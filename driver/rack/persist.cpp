@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <filesystem>
+#include <random>
 #include <string>
 #include <utility>
 
@@ -184,6 +185,16 @@ x::errors::Error rack::Config::load_persisted_state(x::args::Parser &args) {
     if (r_err && !x::errors::NOT_FOUND.matches(r_err)) return r_err;
     auto remote_parser = x::json::Parser(remote_info);
     this->remote_info.override(remote_parser);
+    const auto raw = x::json::json::parse(remote_info, nullptr, false);
+    if (raw.is_object() && raw.contains("enrollment")) {
+        auto [enrollment, e_err] = Enrollment::parse(raw["enrollment"]);
+        if (e_err)
+            LOG(WARNING) << "the saved enrollment is damaged, so the Driver starts a "
+                            "new one: "
+                         << e_err;
+        else
+            this->remote_info.enrollment = enrollment;
+    }
 
     return x::errors::NIL;
 }
@@ -212,6 +223,34 @@ rack::Config::save_remote_info(x::args::Parser &args, const RemoteInfo &remote_i
     auto [kv, err] = open_kv(args);
     if (err) return err;
     return kv->set("remote_info", remote_info.to_json().dump());
+}
+
+Enrollment Enrollment::create() {
+    std::random_device rd;
+    std::string secret(SECRET_SIZE, '\0');
+    for (auto &c: secret)
+        c = static_cast<char>(rd());
+    return Enrollment{.id = x::uuid::create(), .secret = std::move(secret)};
+}
+
+std::pair<Enrollment, x::errors::Error> Enrollment::parse(const x::json::json &j) {
+    x::json::Parser p(j);
+    auto [id, id_err] = x::uuid::UUID::parse(p.field<std::string>("id"));
+    if (id_err) p.field_err("id", id_err);
+    auto [secret, secret_err] = x::base64::decode_strict(
+        p.field<std::string>("secret")
+    );
+    if (secret_err)
+        p.field_err("secret", secret_err);
+    else if (secret.size() != SECRET_SIZE)
+        p.field_err("secret", "must be " + std::to_string(SECRET_SIZE) + " bytes");
+    return {Enrollment{.id = id, .secret = std::move(secret)}, p.error()};
+}
+
+x::errors::Error rack::Config::prepare_enrollment(x::args::Parser &args) {
+    if (this->remote_info.enrollment) return x::errors::NIL;
+    this->remote_info.enrollment = Enrollment::create();
+    return save_remote_info(args, this->remote_info);
 }
 
 x::errors::Error rack::Config::clear_persisted_state(x::args::Parser &args) {

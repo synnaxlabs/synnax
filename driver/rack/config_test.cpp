@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/base64/base64.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/kv/kv.h"
@@ -414,6 +415,109 @@ TEST_F(RackConfigTest, RemoteInfoKeepsUnenrolledRackKey) {
     const RemoteInfo info{.rack_key = 12};
     ASSERT_EQ(info.to_json()["rack_key"], 12);
     ASSERT_FALSE(RemoteInfo{}.to_json().contains("rack_key"));
+}
+
+/// @brief it should save the enrollment before enrollment and keep it across a
+/// restart.
+TEST_F(RackConfigTest, PrepareEnrollmentSavesIt) {
+    Config cfg;
+    ASSERT_NIL(cfg.prepare_enrollment(args));
+    ASSERT_TRUE(cfg.remote_info.enrollment.has_value());
+    const auto enrollment = cfg.remote_info.enrollment.value();
+    ASSERT_EQ(enrollment.secret.size(), 32);
+    ASSERT_EQ(
+        read_state()["remote_info"]["enrollment"]["id"],
+        enrollment.id.to_string()
+    );
+    Config restarted;
+    ASSERT_NIL(restarted.load_persisted_state(args));
+    ASSERT_NIL(restarted.prepare_enrollment(args));
+    ASSERT_EQ(restarted.remote_info.enrollment.value().id, enrollment.id);
+    ASSERT_EQ(restarted.remote_info.enrollment.value().secret, enrollment.secret);
+}
+
+/// @brief it should start a new enrollment when the saved secret has the wrong size.
+TEST_F(RackConfigTest, DamagedEnrollmentStartsNewOne) {
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    const auto damaged = x::uuid::create();
+    ASSERT_NIL(kv->set(
+        "remote_info",
+        x::json::json{
+            {"cluster_key", x::uuid::create().to_string()},
+            {"enrollment",
+             {{"id", damaged.to_string()}, {"secret", x::base64::encode("short")}}},
+        }
+            .dump()
+    ));
+    Config cfg;
+    ASSERT_NIL(cfg.load_persisted_state(args));
+    ASSERT_FALSE(cfg.remote_info.enrollment.has_value());
+    ASSERT_NIL(cfg.prepare_enrollment(args));
+    const auto enrollment = cfg.remote_info.enrollment.value();
+    ASSERT_NE(enrollment.id, damaged);
+    ASSERT_EQ(enrollment.secret.size(), Enrollment::SECRET_SIZE);
+}
+
+/// @brief it should end with one rack and one API key when a retry follows creates
+/// whose responses were lost.
+TEST_F(RackConfigTest, EnrollRetryKeepsOneRackAndKey) {
+    Config cfg{.connection = test_client_config()};
+    ASSERT_NIL(cfg.prepare_enrollment(args));
+    const auto enrollment = cfg.remote_info.enrollment.value();
+    const auto client = new_test_client();
+    synnax::rack::Rack lost{.name = "lost", .enrollment = enrollment.id};
+    ASSERT_NIL(client.racks.create(lost));
+    const auto lost_key = ASSERT_NIL_P(client.api_keys.create(
+        "synnax-driver",
+        synnax::rack::resource_id(lost.key),
+        enrollment.secret
+    ));
+    ASSERT_NIL(cfg.enroll());
+    ASSERT_EQ(cfg.rack.key, lost.key);
+    ASSERT_EQ(cfg.connection.api_key, lost_key.token);
+    ASSERT_FALSE(cfg.remote_info.enrollment.has_value());
+    const auto keys = ASSERT_NIL_P(
+        client.api_keys.retrieve({synnax::rack::resource_id(lost.key)})
+    );
+    ASSERT_EQ(keys.size(), 1);
+}
+
+/// @brief it should keep a saved enrollment when login takes the rack of the saved API
+/// key, and send its secret.
+TEST_F(RackConfigTest, LoginKeepsSavedEnrollment) {
+    const auto first = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    Config saved;
+    ASSERT_NIL(saved.load_persisted_state(args));
+    ASSERT_NIL(saved.prepare_enrollment(args));
+    const auto enrollment = saved.remote_info.enrollment.value();
+    const auto second = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    ASSERT_EQ(second.rack.key, first.rack.key);
+    const auto again = ASSERT_NIL_P(
+        new_test_client().api_keys.create(
+            "synnax-driver",
+            synnax::rack::resource_id(first.rack.key),
+            enrollment.secret
+        )
+    );
+    ASSERT_EQ(second.connection.api_key, again.token);
+    ASSERT_FALSE(read_state()["remote_info"].contains("enrollment"));
+}
+
+/// @brief it should create a new rack for a new enrollment, and clear the saved
+/// enrollment when enrollment succeeds.
+TEST_F(RackConfigTest, EnrollNewIDCreatesRack) {
+    const auto first = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    ASSERT_NIL(Config::clear_persisted_state(args));
+    const auto second = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    ASSERT_NE(second.rack.key, first.rack.key);
+    ASSERT_FALSE(read_state()["remote_info"].contains("enrollment"));
 }
 
 /// @brief it should enroll a new rack when the saved cluster key does not match.

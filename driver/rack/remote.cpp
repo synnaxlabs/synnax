@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <optional>
 #include <tuple>
 
 #include "absl/log/log.h"
@@ -68,9 +69,12 @@ retrieve_key_rack(synnax::Config conn, const std::string &api_key) {
 }
 
 std::pair<synnax::rack::Rack, x::errors::Error>
-create_rack(const synnax::Synnax &client) {
+create_rack(const synnax::Synnax &client, const std::optional<Enrollment> &enrollment) {
     const auto [host_name, ok] = x::os::get_hostname();
-    return client.racks.create(host_name);
+    synnax::rack::Rack rack{.name = host_name};
+    if (enrollment) rack.enrollment = enrollment->id;
+    auto err = client.racks.create(rack);
+    return {rack, err};
 }
 }
 
@@ -87,25 +91,27 @@ x::errors::Error Config::enroll() {
         if (res.second.matches(x::errors::NOT_FOUND)) {
             LOG(INFO) << "rack " << this->remote_info.rack_key
                       << " not found. Creating a new rack";
-            res = create_rack(client);
+            res = create_rack(client, this->remote_info.enrollment);
             created = true;
         }
     } else {
-        res = create_rack(client);
+        res = create_rack(client, this->remote_info.enrollment);
         created = true;
     }
     if (res.second) return res.second;
     auto [key, create_err] = client.api_keys.create(
         API_KEY_NAME,
-        synnax::rack::resource_id(res.first.key)
+        synnax::rack::resource_id(res.first.key),
+        this->remote_info.enrollment ? this->remote_info.enrollment->secret : ""
     );
     if (create_err) {
-        // A retry creates another rack, so remove the one no key logs in as.
+        // A retry of the enrollment gets the same rack back.
+        if (!create_err.matches(synnax::auth::ERR_ACCESS_DENIED)) return create_err;
+        // No key can log in as the created rack. A retry creates it again.
         if (created)
             if (const auto del_err = client.racks.del(res.first.key))
                 LOG(WARNING) << "failed to remove rack " << res.first.key << ": "
                              << del_err;
-        if (!create_err.matches(synnax::auth::ERR_ACCESS_DENIED)) return create_err;
         if (!created) this->rack = res.first;
         return x::errors::Error(
             create_err,
@@ -146,7 +152,10 @@ Config::login(x::args::Parser &args, const synnax::Config &conn) {
             (conn_tls.enabled || !saved_tls.enabled)) {
             const auto [info, err] = retrieve_key_rack(conn, saved.api_key);
             if (err) return {cfg, err};
-            if (info.rack_key != 0) cfg.remote_info = info;
+            if (info.rack_key != 0) {
+                cfg.remote_info.rack_key = info.rack_key;
+                cfg.remote_info.cluster_key = info.cluster_key;
+            }
         } else
             LOG(WARNING) << "the saved API key is for " << saved.address()
                          << (saved_tls.enabled ? " with TLS" : "")
@@ -154,6 +163,7 @@ Config::login(x::args::Parser &args, const synnax::Config &conn) {
                          << " and does not keep the rack of that key";
     }
     cfg.connection = conn;
+    if (auto err = cfg.prepare_enrollment(args)) return {cfg, err};
     if (auto err = cfg.enroll()) return {cfg, err};
     if (auto err = save_api_key(args, cfg.connection)) return {cfg, err};
     return {cfg, save_remote_info(args, cfg.remote_info)};

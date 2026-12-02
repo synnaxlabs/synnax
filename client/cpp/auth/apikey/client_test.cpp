@@ -42,6 +42,25 @@ TEST(TestAPIKeyClient, CreateRejectsNonUUIDKey) {
     ASSERT_OCCURRED_AS_P(client.create("bad"), x::uuid::INVALID);
 }
 
+/// @brief it should send the secret only when one is given.
+TEST(TestAPIKeyClient, CreateSendsSecret) {
+    grpc::auth::APIKeyCreateResponse res;
+    res.mutable_key()->set_key(x::uuid::create().to_string());
+    auto transport = std::make_unique<freighter::testutil::UnaryClient<
+        grpc::auth::APIKeyCreateRequest,
+        grpc::auth::APIKeyCreateResponse>>(
+        std::vector{res, res},
+        std::vector{x::errors::NIL, x::errors::NIL}
+    );
+    const auto *sent = transport.get();
+    const auto client = client_with(std::move(transport));
+    const std::string secret(32, 's');
+    ASSERT_NIL_P(client.create("with secret", {}, secret));
+    ASSERT_NIL_P(client.create("plain"));
+    ASSERT_EQ(sent->requests[0].secret(), secret);
+    ASSERT_TRUE(sent->requests[1].secret().empty());
+}
+
 /// @brief it should fail to list keys when one has a key that is not a UUID.
 TEST(TestAPIKeyClient, RetrieveRejectsNonUUIDKey) {
     grpc::auth::APIKeyRetrieveResponse res;

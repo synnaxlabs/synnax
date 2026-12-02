@@ -79,12 +79,19 @@ public:
         delete_client(std::move(delete_client)) {}
 
     /// @brief creates an API key for the subject, or for the caller when the subject
-    /// is empty. Returns a validation error when the name is empty.
-    [[nodiscard]] std::pair<New, x::errors::Error>
-    create(const std::string &name, const resource::ID &subject = {}) const {
+    /// is empty. Returns a validation error when the name is empty. A non-empty
+    /// secret, of 32 bytes, becomes the secret of the key. When a key of the subject
+    /// already holds it, the Core returns that key and the same token, so a retry after
+    /// a lost response leaves one key.
+    [[nodiscard]] std::pair<New, x::errors::Error> create(
+        const std::string &name,
+        const resource::ID &subject = {},
+        const std::string &secret = ""
+    ) const {
         grpc::auth::APIKeyCreateRequest req;
         req.set_name(name);
         if (!subject.is_zero()) subject_to_pb(subject, req.mutable_subject());
+        if (!secret.empty()) req.set_secret(secret);
         auto [res, err] = this->create_client->send("/auth/api-key/create", req);
         if (err) return {{}, err};
         auto [key, key_err] = from_pb(res.key());

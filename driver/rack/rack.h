@@ -29,6 +29,7 @@
 
 #include "client/cpp/auth/auth.h"
 #include "x/cpp/args/args.h"
+#include "x/cpp/base64/base64.h"
 #include "x/cpp/log/log.h"
 #include "x/cpp/thread/rt/rt.h"
 #include "x/cpp/uuid/uuid.h"
@@ -65,11 +66,34 @@ const std::string OPCUA_STATE_DIR = "opcua";
 /// reads, over the state of the user.
 const std::string MACHINE_STATE_FLAG = "--machine-state";
 
+/// @brief an enrollment in progress. The Core keys the rack on the ID and the API key
+/// on the secret, so a retry after a lost response or a restart gets the same rack and
+/// key.
+struct Enrollment {
+    /// @brief the size of the secret in bytes.
+    static constexpr std::size_t SECRET_SIZE = 32;
+
+    /// @brief the ID that the rack create sends, so a retry gets the same rack.
+    x::uuid::UUID id;
+    /// @brief the secret of the API key, of SECRET_SIZE random bytes.
+    std::string secret;
+
+    /// @brief returns a new enrollment with a random ID and secret.
+    static Enrollment create();
+
+    /// @brief parses an enrollment that to_json of RemoteInfo saved. Returns an error
+    /// when the ID is not a UUID or the secret is not SECRET_SIZE bytes of base64.
+    static std::pair<Enrollment, x::errors::Error> parse(const x::json::json &j);
+};
+
 struct RemoteInfo {
     /// @brief a saved rack that still needs enrollment. It is saved again only while
     /// the Driver cannot enroll it.
     synnax::rack::Key rack_key = 0;
     x::uuid::UUID cluster_key;
+    /// @brief saved before the first attempt of an enrollment, and cleared when it
+    /// succeeds.
+    std::optional<Enrollment> enrollment;
 
     template<typename Parser>
     void override(Parser &p) {
@@ -86,6 +110,11 @@ struct RemoteInfo {
     [[nodiscard]] x::json::json to_json() const {
         x::json::json j = {{"cluster_key", this->cluster_key.to_string()}};
         if (this->rack_key != 0) j["rack_key"] = this->rack_key;
+        if (this->enrollment)
+            j["enrollment"] = {
+                {"id", this->enrollment->id.to_string()},
+                {"secret", x::base64::encode(this->enrollment->secret)},
+            };
         return j;
     }
 };
@@ -240,6 +269,7 @@ struct Config {
         if (err) return {cfg, err};
         if (breaker.retry_count() == 0) LOG(INFO) << cfg;
         if (cfg.connection.api_key.empty()) {
+            if (err = cfg.prepare_enrollment(parser); err) return {cfg, err};
             err = cfg.enroll();
             if (err && cfg.rack.key != 0 &&
                 err.matches(synnax::auth::ERR_ACCESS_DENIED))
@@ -249,6 +279,8 @@ struct Config {
                 return {cfg, err};
             else {
                 if (err = save_api_key(parser, cfg.connection); err) return {cfg, err};
+                if (err = save_remote_info(parser, cfg.remote_info); err)
+                    return {cfg, err};
                 LOG(INFO) << x::log::GREEN() << "enrolled rack " << cfg.rack.name
                           << " and saved its API key" << x::log::RESET();
             }
@@ -284,6 +316,11 @@ struct Config {
 
     static x::errors::Error clear_persisted_state(x::args::Parser &args);
 
+    /// @brief creates an enrollment and saves it with the remote info, unless the
+    /// remote info holds one. Call it before enroll, so every attempt of an enrollment
+    /// sends the same ID and secret.
+    [[nodiscard]] x::errors::Error prepare_enrollment(x::args::Parser &args);
+
     /// @brief sets the owner and mode of the persisted state without opening it. Only
     /// root commands call it. First, on Linux, it moves the state file from the path of
     /// older Drivers. Without root, it changes no owner or mode. As root on Linux, it
@@ -310,10 +347,11 @@ struct Config {
     [[nodiscard]] x::errors::Error load_args(x::args::Parser &args);
 
     /// @brief logs in with the username and password, then creates an API key for the
-    /// saved rack that needs enrollment, or for a new rack when there is none. Sets the
-    /// key and the rack, and clears the username and password. Returns
-    /// synnax::auth::ERR_ACCESS_DENIED when the user cannot create the key, and sets
-    /// the rack only if it was saved.
+    /// saved rack that needs enrollment, or for a new rack when there is none. Both
+    /// creates send the enrollment of the remote info, so a retry gets the same rack
+    /// and key. Sets the key and the rack, and clears the username, password, and
+    /// enrollment. Returns synnax::auth::ERR_ACCESS_DENIED when the user cannot create
+    /// the key, and sets the rack only if it was saved.
     [[nodiscard]] x::errors::Error enroll();
 
     /// @brief enrolls with the given connection and saves its API key. It enrolls the

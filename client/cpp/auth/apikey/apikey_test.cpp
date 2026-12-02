@@ -15,6 +15,7 @@
 #include "client/cpp/synnax.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::auth::apikey {
 namespace {
@@ -44,6 +45,18 @@ TEST(TestAPIKeys, Lifecycle) {
     ASSERT_TRUE(holds(ASSERT_NIL_P(client.api_keys.retrieve()), created.key.key));
     ASSERT_NIL(client.api_keys.del({created.key.key}));
     ASSERT_FALSE(holds(ASSERT_NIL_P(client.api_keys.retrieve()), created.key.key));
+}
+
+/// @brief it should return the same key and token for a repeated secret.
+TEST(TestAPIKeys, RepeatedSecret) {
+    auto client = new_test_client();
+    const auto secret = x::uuid::create().to_string().substr(0, 32);
+    const auto first = ASSERT_NIL_P(client.api_keys.create("secret", {}, secret));
+    const auto retry = ASSERT_NIL_P(client.api_keys.create("secret", {}, secret));
+    ASSERT_EQ(retry.key.key, first.key.key);
+    ASSERT_EQ(retry.token, first.token);
+    ASSERT_NIL(keyed_client(retry.token).auth->authenticate());
+    ASSERT_NIL(client.api_keys.del({retry.key.key}));
 }
 
 /// @brief it should fail the next request of a client whose key was deleted.
