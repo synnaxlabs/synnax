@@ -703,19 +703,6 @@
       "caller": "sy-5127-device-migration-cut"
     },
     {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "HeldFunc",
-      "caller": "https://linear.app/synnax/issue/SY-6524"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "receiver": "Delete",
-      "name": "Held",
-      "caller": "https://linear.app/synnax/issue/SY-6524"
-    },
-    {
       "module": "x/go",
       "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
       "name": "Analyzer",
