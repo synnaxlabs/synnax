@@ -52,7 +52,7 @@ describe("LabJack device tree item", async () => {
             Tree.toResource("labjack_device"),
           ),
         ]),
-        ...LabJack.Device.TREE_ITEMS,
+        ...LabJack.TREE_ITEMS,
       },
     });
     return name;
@@ -98,10 +98,24 @@ describe("LabJack device tree item", async () => {
     expect(screen.queryByText("Configure")).toBeNull();
   });
 
+  it("should offer read and write tasks from the context menu", async () => {
+    const name = await renderDeviceTree("dev1");
+    await openTreeRowContextMenu(name);
+    await screen.findByText("Create read task");
+    expect(screen.getByText("Create write task")).toBeTruthy();
+  });
+
+  it("should configure an unconfigured device before it creates a task", async () => {
+    const name = await renderDeviceTree();
+    await openTreeRowContextMenu(name);
+    fireEvent.click(await screen.findByText("Create read task"));
+    expect(await screen.findByDisplayValue(name)).toBeTruthy();
+  });
+
   it("should preview a dragged device with its type name", () => {
     const key = uuid.create();
     render(
-      LabJack.Device.TREE_ITEMS.labjack_device.haulPreview({
+      LabJack.TREE_ITEMS.labjack_device.haulPreview({
         resource: createResource(labjack.device.resourceID(key), "Device A"),
         client,
         count: 1,
