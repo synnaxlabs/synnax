@@ -7,10 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { NotFoundError } from "@/index";
+import { NotFoundError, ValidationError } from "@/index";
 import { createTestClient } from "@/testutil";
 import { udp } from "@/udp";
 
@@ -46,6 +46,31 @@ describe("UDP socket", async () => {
     it("should create several sockets", async () => {
       const sockets = await client.udp.sockets.create([createNew("A"), createNew("B")]);
       expect(sockets.map((s) => s.name)).toEqual(["A", "B"]);
+    });
+
+    it("should apply a dispatch sent right after the create", async () => {
+      const key = uuid.create();
+      const created = client.udp.sockets.create(
+        { ...createNew(), key },
+        { onOptimistic: async () => await sleep.sleep(TimeSpan.milliseconds(50)) },
+      );
+      const renamed = client.udp.sockets.dispatch(
+        key,
+        udp.socket.set({ path: ["name"], value: "Right after" }),
+      );
+      await created;
+      await renamed;
+      const retrieved = await client.udp.sockets.retrieve({ key });
+      expect(retrieved.name).toBe("Right after");
+    });
+
+    it("should throw a ValidationError for a key that another socket holds", async () => {
+      const s = await create();
+      await expect(
+        client.udp.sockets.create({ ...s, name: "Other" }),
+      ).rejects.toSatisfy(ValidationError.matches);
+      const retrieved = await client.udp.sockets.retrieve({ key: s.key });
+      expect(retrieved.name).toBe(s.name);
     });
   });
 

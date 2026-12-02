@@ -49,7 +49,7 @@ export const DELETE_CHANNEL_NAME = "sy_udp_socket_delete";
 
 type Stored = Omit<Socket, "status">;
 
-const createReqZ = z.object({ sockets: socketZ.array() });
+const createReqZ = z.object({ sockets: socketZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ sockets: socketZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -100,7 +100,7 @@ export interface ClientConfig {
   statuses: status.Client;
 }
 
-/** Client creates, retrieves, updates, and deletes UDP sockets. */
+/** Client creates, retrieves, dispatches actions to, and deletes UDP sockets. */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
@@ -194,9 +194,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the sockets, or replaces the sockets whose keys exist. The Core gives each
-   * new socket an unknown status.
-   * @throws {ValidationError} if a socket is invalid or its rack does not exist.
+   * Creates the sockets. The Core gives each new socket a pending status.
+   * @throws {ValidationError} if a socket is invalid, its rack does not exist, or
+   * another socket holds its key.
    */
   async create(socket: New, opts?: query.WriteOptions): Promise<Socket>;
   async create(sockets: New[], opts?: query.WriteOptions): Promise<Socket[]>;
@@ -205,27 +205,23 @@ export class Client extends query.Retriever<
     opts: query.WriteOptions = {},
   ): Promise<Socket | Socket[]> {
     const isSingle = !Array.isArray(sockets);
-    const normalized = array.toArray(sockets).map((d) => socketZ.parse(d));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/udp/socket/create",
-            { sockets: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.sockets.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
-    });
+    const normalized = array.toArray(sockets).map((s) => socketZ.parse(s));
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/udp/socket/create",
+              { sockets: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.sockets.map(stripStatus));
     return isSingle ? res.sockets[0] : res.sockets;
   }
@@ -236,7 +232,7 @@ export class Client extends query.Retriever<
    * that the Core stores.
    * @throws {Error} if the cached socket cannot hold an action, before any send.
    * @throws {NotFoundError} if the socket does not exist.
-   * @throws {ValidationError} if an action fails, or the result is invalid.
+   * @throws {ValidationError} if an action fails or the result is invalid.
    */
   async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
     await this.dispatcher.send(key, array.toArray(actions));
