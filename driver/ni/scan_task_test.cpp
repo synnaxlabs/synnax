@@ -250,8 +250,8 @@ public:
     }
 };
 
-/// @brief returns a serial number that no other test uses, as the Core keeps NI serial
-/// numbers unique.
+/// @brief returns a serial number that no other test uses, as a scan matches stored
+/// NI devices by serial number on any rack.
 std::string unique_serial() {
     return x::uuid::create().to_string().substr(0, 8);
 }
