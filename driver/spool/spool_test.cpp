@@ -783,6 +783,27 @@ TEST_F(SpoolTest, ResumesFromCommittedOffset) {
     ASSERT_EQ(value_of(frame.value()), 1);
 }
 
+/// @brief it should read a segment as fully read when its offset is at or past the
+/// close record that recover writes.
+TEST_F(SpoolTest, ReadsOffsetAtCloseRecordAsFullyRead) {
+    for (const std::uint64_t past: {0, 1}) {
+        const auto path = this->write_segment();
+        const auto close = std::filesystem::file_size(path) - CLOSE_RECORD_SIZE;
+        ASSERT_NIL(
+            journal::commit_offset(
+                this->dir / "0.offset",
+                OFFSET_MAGIC,
+                {.segment = 0, .pos = close + past}
+            )
+        );
+        ASSERT_TRUE(unseal(path));
+        const auto spool = this->open_spool();
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        ASSERT_FALSE(ASSERT_NIL_P(reader->read()).has_value());
+        ASSERT_NIL(spool->remove(0));
+    }
+}
+
 /// @brief it should fail to open a reader with the read offset of another segment.
 TEST_F(SpoolTest, RejectsOffsetOfOtherSegment) {
     const auto path = this->write_segment();

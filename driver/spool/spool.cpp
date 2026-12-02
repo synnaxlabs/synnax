@@ -837,9 +837,12 @@ Spool::open_reader(const std::uint64_t key) {
             };
         if (offset->pos < reader->pos)
             return {nullptr, x::errors::Error(CORRUPT, "read offset is in the header")};
+        reader->pos = offset->pos;
+        // A reader that committed the last frame reached the close record, also one
+        // that recover wrote.
+        if (end && offset->pos >= *end) return {std::move(reader), x::errors::NIL};
         std::tie(file, err) = open_segment(path, offset->pos, end);
         if (err) return {nullptr, err};
-        reader->pos = offset->pos;
     }
     reader->file = std::move(file);
     return {std::move(reader), x::errors::NIL};
