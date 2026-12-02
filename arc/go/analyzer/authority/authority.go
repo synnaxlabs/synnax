@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -151,7 +152,7 @@ func analyzeChannelEntry(
 	if config.Channels == nil {
 		config.Channels = make(map[uint32]uint8)
 	}
-	config.Channels[uint32(sym.ID)] = v
+	config.Channels[xmath.MustNarrow[uint32](sym.ID)] = v
 }
 
 func parseAuthorityValue(

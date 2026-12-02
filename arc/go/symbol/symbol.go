@@ -40,6 +40,7 @@ import (
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 )
@@ -757,7 +758,7 @@ func (s *Symbol) resolveLexical(
 ) (*Symbol, error) {
 	matches := func(child *Symbol) bool { return child.Name == name }
 	if id, err := strconv.ParseUint(name, 10, 31); err == nil {
-		matches = func(child *Symbol) bool { return child.ID == int(id) }
+		matches = func(child *Symbol) bool { return child.ID == xmath.MustNarrow[int](id) }
 	}
 	if child := s.findChild(matches); child != nil {
 		if opts.includeInternal || (!child.Internal && child.Kind != KindModule) {
@@ -860,7 +861,7 @@ func ResolveInputChannel(
 ) {
 	replaced := false
 	if inputParamSym := fnSym.FindChild(paramName); inputParamSym != nil {
-		inputParamID := uint32(inputParamSym.ID)
+		inputParamID := xmath.MustNarrow[uint32](inputParamSym.ID)
 		if _, ok := fnSym.Channels.Write[inputParamID]; ok {
 			delete(c.Write, inputParamID)
 			c.Write[channelKey] = channelName

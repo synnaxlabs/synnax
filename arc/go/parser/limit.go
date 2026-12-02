@@ -13,6 +13,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/x/diagnostics"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 )
 
@@ -53,7 +54,8 @@ func sizeDiagnostic(source string) diagnostics.Diagnostic {
 }
 
 func (d depthExceeded) diagnostic() diagnostics.Diagnostic {
-	line, column := uint32(d.token.GetLine()-1), uint32(d.token.GetColumn())
+	line := xmath.MustNarrow[uint32](d.token.GetLine() - 1)
+	column := xmath.MustNarrow[uint32](d.token.GetColumn())
 	return codes.SourceLimit.Atf(nil, "nesting is deeper than the parser allows").
 		WithRange(
 			protocol.Position{Line: line, Character: column},

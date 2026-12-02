@@ -23,6 +23,7 @@ package join
 
 import (
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -311,7 +312,9 @@ func (j *Join) add(i int, data, t telem.Series, skip bool) error {
 			_, n := telem.UnmarshalVariableSample(data.Data[pos:])
 			next = pos + n
 		}
-		stamp := telem.TimeStamp(telem.ByteOrder.Uint64(t.Data[k*8:]))
+		stamp := xmath.Reinterpret[telem.TimeStamp](
+			telem.ByteOrder.Uint64(t.Data[k*8:]),
+		)
 		if added && stamp <= last {
 			if !skip {
 				in.stamps, in.alignments = in.stamps[:stamps], in.alignments[:alignments]
@@ -494,7 +497,13 @@ func (in *input) step() {
 // between returns the span from from to to, which does not lie before it, or
 // TimeSpanMax when that overflows.
 func between(from, to telem.TimeStamp) telem.TimeSpan {
-	if span := uint64(to) - uint64(from); span <= uint64(telem.TimeSpanMax) {
+	if span := xmath.Reinterpret[uint64](
+		to,
+	) - xmath.Reinterpret[uint64](
+		from,
+	); span <= uint64(
+		telem.TimeSpanMax,
+	) {
 		return telem.TimeSpan(span)
 	}
 	return telem.TimeSpanMax
@@ -575,7 +584,10 @@ func (j *Join) emit(k int, out *Output) {
 	for i, in := range j.inputs {
 		run.Values[i].Data = append(run.Values[i].Data, in.held...)
 	}
-	run.Time.Data = telem.ByteOrder.AppendUint64(run.Time.Data, uint64(stamp))
+	run.Time.Data = telem.ByteOrder.AppendUint64(
+		run.Time.Data,
+		xmath.Reinterpret[uint64](stamp),
+	)
 	run.Time.TimeRange.End = after(stamp)
 	j.last, j.joined = alignment, true
 }

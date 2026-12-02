@@ -21,6 +21,7 @@ import (
 	basetypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 )
 
@@ -51,7 +52,7 @@ func analyzeFmtStrLiteral[T antlr.ParserRuleContext](
 	}
 	sym := strTerm.GetSymbol()
 	at := bodyPositions(protocol.Position{
-		Line:      uint32(sym.GetLine() - 1),
+		Line:      xmath.MustNarrow[uint32](sym.GetLine() - 1),
 		Character: uint32(sym.GetColumn() + bodyOffset(text)),
 	}, body)
 	stored, analyzed := ctx.FmtStrings[strTerm]

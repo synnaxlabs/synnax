@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // RejectReactiveAssignment reports that '=' cannot write to name in a reactive scope.
@@ -101,7 +102,7 @@ func analyzeRebind(
 	if alias.Channels.Write == nil {
 		alias.Channels = types.NewChannels()
 	}
-	key := uint32(rhs.ID)
+	key := xmath.MustNarrow[uint32](rhs.ID)
 	if rhs.SourceID != nil {
 		key = uint32(*rhs.SourceID)
 	}

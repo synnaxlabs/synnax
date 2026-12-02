@@ -52,6 +52,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 )
 
@@ -271,13 +272,14 @@ func (c Context[AST]) withReplacement(
 		}
 		edits = formatter.AddImport(root, module.Name)
 	}
-	line, column := uint32(token.GetLine()-1), uint32(token.GetColumn())
+	line := xmath.MustNarrow[uint32](token.GetLine() - 1)
+	column := xmath.MustNarrow[uint32](token.GetColumn())
 	edits = append(edits, protocol.TextEdit{
 		Range: protocol.Range{
 			Start: protocol.Position{Line: line, Character: column},
 			End: protocol.Position{
 				Line:      line,
-				Character: column + uint32(len(token.GetText())),
+				Character: column + xmath.MustNarrow[uint32](len(token.GetText())),
 			},
 		},
 		NewText: name,

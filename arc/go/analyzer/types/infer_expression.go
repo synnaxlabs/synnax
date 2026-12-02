@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 	"go.uber.org/zap"
 )
@@ -158,7 +159,8 @@ func checkMinusSpacing(ctx context.Context[parser.IAdditiveExpressionContext]) {
 		if left.GetStop().GetStop()+1 == op.GetStart() ||
 			op.GetStop()+1 == right.GetStart().GetStart() {
 			col := op.GetColumn()
-			line, end := uint32(op.GetLine()-1), uint32(col+len(op.GetText()))
+			line := xmath.MustNarrow[uint32](op.GetLine() - 1)
+			end := xmath.MustNarrow[uint32](col + len(op.GetText()))
 			ctx.Diagnostics.Add(codes.SubtractionSpacing.At(nil).WithRange(
 				protocol.Position{Line: line, Character: uint32(col)},
 				protocol.Position{Line: line, Character: end},

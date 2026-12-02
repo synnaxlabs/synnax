@@ -29,6 +29,7 @@ import (
 	basetypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 )
 
@@ -735,9 +736,9 @@ func recordChannelRead(scope, resolved *symbol.Symbol) {
 		return
 	}
 	// Use SourceID if available, otherwise use symbol's own ID
-	readID := uint32(resolved.ID)
+	readID := xmath.MustNarrow[uint32](resolved.ID)
 	if resolved.SourceID != nil {
-		readID = uint32(*resolved.SourceID)
+		readID = xmath.MustNarrow[uint32](*resolved.SourceID)
 	}
 	fn.Channels.Read[readID] = resolved.Name
 }
@@ -866,7 +867,7 @@ func resolveChannelArg[T antlr.ParserRuleContext](
 	if err != nil || sym.Type.Kind != basetypes.KindChan {
 		return 0, "", false
 	}
-	sourceID := uint32(sym.ID)
+	sourceID := xmath.MustNarrow[uint32](sym.ID)
 	if sym.SourceID != nil {
 		sourceID = uint32(*sym.SourceID)
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -1141,7 +1142,7 @@ func analyzeChannelAssignment(
 	if fn != nil {
 		// Use SourceID if available (for variables assigned from input params),
 		// otherwise use the symbol's own ID
-		writeID := uint32(channelSym.ID)
+		writeID := xmath.MustNarrow[uint32](channelSym.ID)
 		if channelSym.SourceID != nil {
 			writeID = uint32(*channelSym.SourceID)
 		}
