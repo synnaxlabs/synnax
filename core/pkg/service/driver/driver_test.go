@@ -414,6 +414,30 @@ var _ = Describe("Driver", func() {
 			Expect(d.Ready()).To(BeClosed())
 		})
 
+		It("Should close Booted once Run configures the stored tasks", func(
+			ctx SpecContext,
+		) {
+			t := newTask(embeddedRackKey(ctx))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Delete(ctx, t.Key, false)
+				})).To(Succeed())
+			})
+			var configured atomic.Bool
+			d := openDriver(ctx, &mockFactory{
+				name: "test",
+				configureFunc: func(context.Context, task.Task) (driver.Task, error) {
+					configured.Store(true)
+					return &mockTask{key: t.Key}, nil
+				},
+			})
+			Eventually(d.Booted()).Should(BeClosed())
+			Expect(configured.Load()).To(BeTrue())
+		})
+
 		It("Should return an error when called after Close", func(ctx SpecContext) {
 			d := openDriver(ctx, &mockFactory{name: "test"})
 			Expect(d.Close()).To(Succeed())

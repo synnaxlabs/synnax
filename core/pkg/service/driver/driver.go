@@ -50,6 +50,8 @@ type Driver struct {
 	deleted chan struct{}
 	// ready closes once Run takes commands.
 	ready chan struct{}
+	// booted closes once Run has configured the stored tasks of the rack.
+	booted chan struct{}
 	// runs holds the Run of each live task. Run waits for them before it returns.
 	runs sync.WaitGroup
 	// guard orders Run against Close.
@@ -113,7 +115,12 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 	if err != nil {
 		return nil, err
 	}
-	d = &Driver{cfg: cfg, deleted: make(chan struct{}, 1), ready: make(chan struct{})}
+	d = &Driver{
+		cfg:     cfg,
+		deleted: make(chan struct{}, 1),
+		ready:   make(chan struct{}),
+		booted:  make(chan struct{}),
+	}
 	d.mu.instances = make(map[task.Key]instance)
 	d.mu.failures = make(map[task.Key]error)
 	d.mu.stopping = make(map[task.Key]chan struct{})
@@ -155,6 +162,11 @@ func (d *Driver) Run(ctx context.Context) (err error) {
 // command sent before then.
 func (d *Driver) Ready() <-chan struct{} { return d.ready }
 
+// Booted returns a channel that closes once Run has configured the stored tasks of the
+// rack, whether or not each configure succeeded. The tasks that a factory starts when
+// it configures them are running by then.
+func (d *Driver) Booted() <-chan struct{} { return d.booted }
+
 func (d *Driver) run(ctx context.Context) error {
 	g, gCtx := errgroup.WithContext(ctx)
 	// The stored tasks configure while the Driver beats, so a slow factory does not
@@ -163,6 +175,7 @@ func (d *Driver) run(ctx context.Context) error {
 	tasks := d.existingTasks(gCtx)
 	g.Go(func() error {
 		d.configureExistingTasks(gCtx, tasks)
+		close(d.booted)
 		return nil
 	})
 	g.Go(func() error { return d.streamCommands(gCtx) })

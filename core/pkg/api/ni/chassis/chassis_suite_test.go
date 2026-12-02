@@ -60,6 +60,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	StartRun(svc.Run)
+	// The tasks that the Driver starts at boot must run before a spec takes its
+	// goroutine baseline.
+	Eventually(svc.Driver.Booted()).Should(BeClosed())
 	apiSvc = MustSucceed(apichassis.NewService(apichassis.ServiceConfig{
 		Chassis: svc.NI.Chassis,
 		Status:  svc.Status,

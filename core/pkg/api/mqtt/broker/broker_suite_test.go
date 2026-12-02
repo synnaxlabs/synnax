@@ -61,6 +61,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	StartRun(svc.Run)
+	// The tasks that the Driver starts at boot must run before a spec takes its
+	// goroutine baseline.
+	Eventually(svc.Driver.Booted()).Should(BeClosed())
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Rack.NewWriter(tx).Apply(
 			ctx,

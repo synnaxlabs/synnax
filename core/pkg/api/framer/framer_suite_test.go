@@ -97,6 +97,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		SecretsKey: secret.NewEncryptionKey(),
 	}))
 	StartRun(svc.Run)
+	// The tasks that the Driver starts at boot must run before a spec takes its
+	// goroutine baseline.
+	Eventually(svc.Driver.Booted()).Should(BeClosed())
 	framerSvc = svc.Framer
 	channelSvc = svc.Channel
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
