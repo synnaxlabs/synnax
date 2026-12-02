@@ -651,7 +651,7 @@ describe("MQTT read form", () => {
     const entry = await waitFor(async () => {
       const [read] = (await retrieveEntries(draft.key)).map(plainOf);
       expect(await retrieveFields(read.icd)).toMatchObject([
-        { pointer: "/state", type: "integer", enumValues: [] },
+        { pointer: "/state", type: "integer" },
       ]);
       return read;
     });
@@ -1053,7 +1053,7 @@ describe("MQTT read form", () => {
       );
       expect(
         (await retrieveFields(entry.icd)).find(({ pointer }) => pointer === "/status"),
-      ).toMatchObject({ type: "integer", enumValues: [] });
+      ).toMatchObject({ type: "integer" });
     });
 
     describe("split by value", () => {

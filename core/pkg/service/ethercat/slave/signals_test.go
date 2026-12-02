@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -49,7 +50,10 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node = testutil.NewNode(ctx)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: node.DB}))
+		MustOpen(group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+		))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))

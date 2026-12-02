@@ -16,8 +16,18 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 )
+
+// NameRules returns the name rule of each scope that has one, as the service layer
+// gives them to the group service.
+func NameRules() map[resource.Type]group.NameRule {
+	return map[resource.Type]group.NameRule{
+		resource.TypeChannel: channel.CheckFolderName,
+	}
+}
 
 // UniqueChannelName generates a random channel name that should be unique. Channel name
 // uniqueness itself is enforced by the channel service during creation.

@@ -89,9 +89,9 @@ func (w Writer) SetGroup(ctx context.Context, g *group.Key, keys ...Key) error {
 
 // Apply applies the actions to the channel with the given key and attaches them to the
 // transaction of w. An edit of the expression or operations infers the data type again,
-// and Apply attaches and returns a set of a changed data type. A rename reaches storage
-// when the transaction commits. Apply returns an error wrapping validate.ErrValidation
-// for an invalid action or result, and query.ErrNotFound when no channel has the key.
+// and Apply attaches and returns a set of a changed data type. A rename writes only the
+// channel record. Apply returns an error wrapping validate.ErrValidation for an invalid
+// action or result, and query.ErrNotFound when no channel has the key.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var prev Channel
 	if err := w.svc.table.NewRetrieve().
@@ -128,8 +128,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err = next.Validate(); err != nil {
 		return nil, err
 	}
-	renamed := next.Name != prev.Name
-	if renamed {
+	if next.Name != prev.Name {
 		if err = w.checkRename(prev, next.Name, false); err != nil {
 			return nil, validate.PathedError(err, "0")
 		}
@@ -137,9 +136,6 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	// One write of the name and the group checks the name in the new group.
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, nameTaken(err, []string{next.Name}, nil)
-	}
-	if renamed {
-		w.stageRenames(Keys{key}, []string{next.Name})
 	}
 	// Opening the service clears the index of a calculated channel when it is missing.
 	if next.IsCalculated() && next.LocalIndex != 0 &&
@@ -1199,7 +1195,6 @@ func (w Writer) rename(
 		Exec(ctx, w.tx); err != nil {
 		return nameTaken(err, names, nil)
 	}
-	w.stageRenames(keys, names)
 	return nil
 }
 
@@ -1218,20 +1213,6 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
 		return nil
 	}
 	return validate.PathedError(checkNameRule(next, *w.svc.cfg.ValidateNames), "name")
-}
-
-// stageRenames records that the channels with keys take names in storage when the
-// transaction of w commits.
-func (w Writer) stageRenames(keys Keys, names []string) {
-	for i, key := range keys {
-		w.svc.renames.Add(w.tx, rename{key: key, name: names[i]})
-	}
-	if len(keys) > 0 {
-		count := len(w.svc.renames.Pending(w.tx))
-		gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-			return w.renameStored(ctx, count)
-		})
-	}
 }
 
 // checkChainedRenames refuses a rename of a channel to the name that another channel of
@@ -1259,27 +1240,6 @@ func (w Writer) checkChainedRenames(
 		}
 	}
 	return nil
-}
-
-// rename is a new name for a channel.
-type rename struct {
-	key  Key
-	name string
-}
-
-// renameStored sends every rename in the transaction of w to storage in one call when
-// count is the number of renames in the transaction. Only the hook of the last rename
-// sends. It runs after the storage creates registered before that rename.
-func (w Writer) renameStored(ctx context.Context, count int) error {
-	renames := w.svc.renames.Pending(w.tx)
-	if len(renames) != count {
-		return nil
-	}
-	names := make(map[Key]string, len(renames))
-	for _, r := range renames {
-		names[r.key] = r.name
-	}
-	return w.svc.RenameStorage(ctx, names)
 }
 
 // positions maps each value in vals to the positions that hold it, in ascending order.

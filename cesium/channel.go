@@ -89,47 +89,7 @@ func (db *DB) retrieveChannel(key ChannelKey) (Channel, error) {
 	if v, ok := db.mu.dbs.virtual[key]; ok {
 		return v.Channel(), nil
 	}
-	return Channel{}, channel.NewNotFoundError(key)
-}
-
-// RenameChannels renames each channel keyed in renames to its corresponding new name.
-func (db *DB) RenameChannels(
-	ctx context.Context, renames map[ChannelKey]string,
-) error {
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-	for key, name := range renames {
-		if err := db.renameChannel(ctx, key, name); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// renameChannel renames the channel with the specified key to newName. There is a race
-// condition here: one could rename a channel while it is being read or streamed from or
-// written to. We choose to not address this since the name is purely decorative in
-// Cesium and not used to identify channels whereas the key is the unique identifier.
-// The same goes for the virtual database.
-func (db *DB) renameChannel(ctx context.Context, key ChannelKey, newName string) error {
-	if u, ok := db.mu.dbs.unary[key]; ok {
-		if err := u.RenameChannelInMeta(ctx, newName); err != nil {
-			return err
-		}
-		db.mu.dbs.unary[key] = u
-		return nil
-	}
-	if v, ok := db.mu.dbs.virtual[key]; ok {
-		if err := v.RenameChannel(ctx, newName); err != nil {
-			return err
-		}
-		db.mu.dbs.virtual[key] = v
-		return nil
-	}
-	return channel.NewNotFoundError(key)
+	return Channel{}, channel.Wrap(key, channel.ErrNotFound)
 }
 
 func (db *DB) createChannel(ctx context.Context, ch Channel) (err error) {
@@ -156,11 +116,7 @@ func (db *DB) createChannel(ctx context.Context, ch Channel) (err error) {
 }
 
 func indexChannelNotFoundError(key ChannelKey) error {
-	return errors.Wrapf(
-		query.ErrNotFound,
-		"index channel with key %d does not exist",
-		key,
-	)
+	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "does not exist"))
 }
 
 func (db *DB) validateNewChannel(ch Channel) error {
@@ -170,11 +126,10 @@ func (db *DB) validateNewChannel(ch Channel) error {
 	_, unaryExists := db.mu.dbs.unary[ch.Key]
 	_, virtualExists := db.mu.dbs.virtual[ch.Key]
 	if unaryExists || virtualExists {
-		return errors.Wrapf(
+		return channel.Wrap(ch.Key, errors.Wrap(
 			validate.ErrValidation,
-			"cannot create channel %v because it already exists",
-			ch,
-		)
+			"cannot create the channel because it already exists",
+		))
 	}
 	if ch.Virtual {
 		return nil
@@ -186,10 +141,9 @@ func (db *DB) validateNewChannel(ch Channel) error {
 		}
 		if !indexDB.Channel().IsIndex {
 			return validate.PathedError(
-				errors.Wrapf(
-					validate.ErrValidation,
-					"channel %v is not an index",
-					indexDB.Channel(),
+				channel.Wrap(
+					indexDB.Channel().Key,
+					errors.Wrap(validate.ErrValidation, "not an index"),
 				),
 				"index",
 			)
