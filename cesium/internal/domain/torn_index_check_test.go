@@ -10,7 +10,10 @@
 package domain_test
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"sync"
@@ -23,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -175,6 +179,71 @@ type tornCase struct {
 	plain int
 	// gone is the plain domain that the change may remove, or -1.
 	gone int
+}
+
+const (
+	// shiftGone is the domain that a shifted delete removes.
+	shiftGone = 2
+	// pointerSize is the size of one pointer in the index file, and placeOffset is
+	// the offset in a pointer of the file key, offset, and size of its data.
+	pointerSize = 26
+	placeOffset = 16
+	// blockSize is the size of a block of the fault FS.
+	blockSize = 4096
+)
+
+// shiftTear is a crash during a delete that persists the index in place, as earlier
+// releases do: a truncate of the index by one pointer, then one write of each pointer
+// after the deleted one, each moved one slot left.
+type shiftTear struct {
+	// kept reports whether the byte of the index at off that the write changes
+	// reaches the disk.
+	kept func(off int) bool
+	step string
+	// cut is true when the truncate reaches the disk.
+	cut bool
+}
+
+// pointerTears returns a crash after each pointer of the shifted write of an index of
+// count domains, with and without the truncate.
+func pointerTears(count int) []shiftTear {
+	tears := make([]shiftTear, 0, 2*(count-shiftGone))
+	for written := range count - shiftGone {
+		for _, cut := range []bool{false, true} {
+			tears = append(tears, shiftTear{
+				kept: func(off int) bool { return off < (shiftGone+written)*pointerSize },
+				step: fmt.Sprintf(
+					"%d of %d shifted pointers, truncate kept %t",
+					written,
+					count-shiftGone-1,
+					cut,
+				),
+				cut: cut,
+			})
+		}
+	}
+	return tears
+}
+
+// blockTears returns a crash for each set of the blocks of an index of count domains
+// that the shifted write reaches, with and without the truncate.
+func blockTears(count int) []shiftTear {
+	blocks := (count*pointerSize + blockSize - 1) / blockSize
+	tears := make([]shiftTear, 0, 2*(1<<blocks))
+	for set := range 1 << blocks {
+		for _, cut := range []bool{false, true} {
+			tears = append(tears, shiftTear{
+				kept: func(off int) bool { return set>>(off/blockSize)&1 == 1 },
+				step: fmt.Sprintf(
+					"blocks %03b of the shift, truncate kept %t",
+					set,
+					cut,
+				),
+				cut: cut,
+			})
+		}
+	}
+	return tears
 }
 
 var _ = Describe("Torn index", func() {
@@ -337,5 +406,140 @@ var _ = Describe("Torn index", func() {
 				{tr: extendStart.Range(extendEnd2), data: string(extended)},
 			},
 		}),
+	)
+
+	DescribeTable("Should keep each domain whose pointer the index holds whole, and "+
+		"read no bytes that no write or tear made, after a crash during a delete that "+
+		"shifts each later pointer one slot left in place",
+		func(ctx SpecContext, count int, tearsOf func(count int) []shiftTear) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			db := MustSucceed(domain.Open(domain.Config{
+				FS:              disk,
+				Instrumentation: PanicLogger(),
+			}))
+			for i := range count {
+				Expect(
+					testutil.WriteDomain(ctx, db, rangeOf(i), dataOf(i)),
+				).To(Succeed())
+			}
+			Expect(db.Close()).To(Succeed())
+			disk.Writeback()
+			old := MustSucceed(xfs.ReadFile(disk, "index.domain"))
+			Expect(old).To(HaveLen(count * pointerSize))
+			shifted := slices.Concat(
+				old[:shiftGone*pointerSize],
+				old[(shiftGone+1)*pointerSize:],
+			)
+			after := readDomain{
+				tr:   rangeOf(count),
+				data: string(dataOf(count)),
+			}
+			written := make(map[string]int, count)
+			for i := range count {
+				written[string(old[i*pointerSize:(i+1)*pointerSize])] = i
+			}
+			for _, t := range tearsOf(count) {
+				index := slices.Clone(old)
+				if t.cut {
+					index = index[:len(shifted)]
+				}
+				for off := range shifted {
+					if t.kept(off) {
+						index[off] = shifted[off]
+					}
+				}
+				held := make(set.Set[int], count)
+				// torn holds the domain that each slot torn across two pointers names:
+				// the range of one domain and the bytes of another. A read of it is
+				// allowed, since Open cannot always tell the slot from a whole pointer.
+				var torn []readDomain
+				for off := 0; off < len(index); off += pointerSize {
+					slot := index[off : off+pointerSize]
+					if i, ok := written[string(slot)]; ok {
+						held.Add(i)
+						continue
+					}
+					for i := range count {
+						if bytes.Equal(
+							slot[placeOffset:],
+							old[i*pointerSize+placeOffset:(i+1)*pointerSize],
+						) {
+							torn = append(torn, readDomain{
+								tr: telem.TimeRange{
+									Start: telem.TimeStamp(
+										binary.LittleEndian.Uint64(slot),
+									),
+									End: telem.TimeStamp(
+										binary.LittleEndian.Uint64(slot[8:]),
+									),
+								},
+								data: string(dataOf(i)),
+							})
+							break
+						}
+					}
+				}
+				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+				f := MustSucceed(image.Open("index.domain", os.O_RDWR))
+				Expect(f.Truncate(int64(len(index)))).To(Succeed())
+				MustSucceed(f.WriteAt(index, 0))
+				Expect(f.Close()).To(Succeed())
+				expectKept := func(read []readDomain, step string) {
+					GinkgoHelper()
+					for _, d := range read {
+						if d == after || slices.Contains(torn, d) {
+							continue
+						}
+						i := plainOf(d.tr, count)
+						Expect(i).To(
+							BeNumerically(">=", 0),
+							"read a domain over %s, which no write made, after a crash at %s",
+							d.tr,
+							step,
+						)
+						Expect([]byte(d.data)).To(
+							Equal(dataOf(i)),
+							"read bytes of domain %d that no write made after a crash at %s",
+							i,
+							step,
+						)
+					}
+					for i := range count {
+						if i == shiftGone || !held.Contains(i) {
+							continue
+						}
+						Expect(read).To(
+							ContainElement(
+								readDomain{tr: rangeOf(i), data: string(dataOf(i))},
+							),
+							"lost durable domain %d after a crash at %s",
+							i,
+							step,
+						)
+					}
+				}
+				expectKept(readAll(ctx, image, t.step), t.step)
+				// The first write after Open persists the index that Open loaded.
+				db := MustSucceed(domain.Open(domain.Config{
+					FS:              image,
+					Instrumentation: PanicLogger(),
+				}))
+				Expect(testutil.WriteDomain(ctx, db, after.tr, []byte(after.data))).
+					To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				step := t.step + ", then a write"
+				read := readAll(ctx, image, step)
+				Expect(read).To(
+					ContainElement(after),
+					"lost the write after a crash at %s",
+					step,
+				)
+				expectKept(read, step)
+			}
+		},
+		Entry("torn at each pointer", 40, pointerTears),
+		// The index spans three blocks. One block boundary falls in the end time of a
+		// pointer, and the other in the start time of a pointer.
+		Entry("torn at each block", 400, blockTears),
 	)
 })
