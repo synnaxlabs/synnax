@@ -39,8 +39,8 @@ one device behind a gateway.
   each one. The task does not read a field with no channel.
 - **Several messages** -> an entry can read more than one message. The task reads each
   frame as the message whose prefix, identifier, or match rule it meets.
-- **One framing** -> all ICDs of a task must have the same framing. In the Console, all
-  entries of a task read messages of one format.
+- **One framing** -> all ICDs of a task must have the same framing, and all messages of
+  a task must have one format.
 - **Timestamps** -> the task stamps each message with the time that its bytes arrived. A
   JSON message can instead take its time from a timestamp field.
 - **Bad values** -> a field that fails to decode drops the values of its index channel
@@ -201,7 +201,7 @@ Give both ICDs the same framing, or move the messages into one ICD.
 
 <Problem.Item
   message={
-    "A TCP device runs one read task at a time, and the task '<name>' reads from this device."
+    "A TCP device runs one read task at a time, and the task '<name>' reads from this device. Add these entries to that task."
   }
 >
 <Problem.Cause>
@@ -212,6 +212,25 @@ Another read task already reads from the device.
 <Problem.Fix>
 
 Add the entries to that task, or delete one of the tasks.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "messages <a> and <b> have different formats",
+    "message <name> is read twice",
+  ]}
+>
+<Problem.Cause>
+
+The entries of the task read messages of more than one format, or two entries read the
+same message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read messages of one format in each task, and read each message once.
 
 </Problem.Fix>
 </Problem.Item>

@@ -163,7 +163,9 @@ with no binding sends its default.
 
 <Problem.List>
 
-<Problem.Item message={"ICD <name> has no framing to split the stream with"}>
+<Problem.Item
+  message={"target <n>: ICD <name> has no framing to split the stream with"}
+>
 <Problem.Cause>
 
 The ICD of a target has no framing.
@@ -186,7 +188,8 @@ send the command later.
 </Problem.Cause>
 <Problem.Fix>
 
-Check the adapter and the port. Later commands try to open the port again. See
+Check the adapter and the port. After a failure, the Driver waits up to 10 seconds
+before it tries again, and it drops each command in that time. See
 [connect a serial device](/reference/hardware/serial/connect-port#troubleshooting).
 
 </Problem.Fix>

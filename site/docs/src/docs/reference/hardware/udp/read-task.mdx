@@ -39,8 +39,8 @@ A task holds entries. An entry reads the messages of one ICD.
   each one. The task does not read a field with no channel.
 - **Several messages** -> an entry can read more than one message. The task reads each
   datagram or frame as the message whose prefix, identifier, or match rule it meets.
-- **One framing** -> all ICDs of a task must have the same framing. In the Console, all
-  entries of a task read messages of one format.
+- **One framing** -> all ICDs of a task must have the same framing, and all messages of
+  a task must have one format.
 - **Timestamps** -> the task stamps each message with the time that its bytes arrived. A
   JSON message can instead take its time from a timestamp field.
 - **Bad values** -> a field that fails to decode drops the values of its index channel
@@ -187,7 +187,7 @@ Give both ICDs the same framing, or move the messages into one ICD.
 
 <Problem.Item
   message={
-    "A UDP device runs one read task at a time, and the task '<name>' reads from this device."
+    "A UDP device runs one read task at a time, and the task '<name>' reads from this device. Add these entries to that task."
   }
 >
 <Problem.Cause>
@@ -217,6 +217,25 @@ An entry has a query, and the device has no remote address to send it to.
 Set a
 [remote address](/reference/hardware/udp/connect-socket#local-and-remote-addresses) on
 the device, or clear the **Query** of the entry.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={[
+    "messages <a> and <b> have different formats",
+    "message <name> is read twice",
+  ]}
+>
+<Problem.Cause>
+
+The entries of the task read messages of more than one format, or two entries read the
+same message.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read messages of one format in each task, and read each message once.
 
 </Problem.Fix>
 </Problem.Item>

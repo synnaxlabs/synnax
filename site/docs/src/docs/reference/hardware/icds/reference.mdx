@@ -554,8 +554,8 @@ A serial port or a TCP connection carries a stream of bytes with no marks betwee
 messages. The framing of an ICD says how the stream splits into frames. Each frame holds
 one message.
 
-- **Serial and TCP** -> a task needs an ICD with a framing. All ICDs of one task must
-  have the same framing.
+- **Serial and TCP** -> a task needs an ICD with a framing. All ICDs of one read task
+  must have the same framing. Each target of a write task uses the framing of its ICD.
 - **UDP** -> with no framing, each datagram holds one message. With a framing, the task
   splits each datagram into frames.
 - **MQTT, Kafka, and HTTP** -> the tasks ignore the framing.

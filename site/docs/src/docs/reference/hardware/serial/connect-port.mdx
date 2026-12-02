@@ -134,20 +134,35 @@ restart.
 <Problem.Item message={"failed to open serial port <port>: Permission denied"}>
 <Problem.Cause>
 
-The Driver cannot open the port.
+The user that runs the Driver has no access to the port.
 
 </Problem.Cause>
 <Problem.Fix>
 
 On Linux, add the user that runs the Driver to the `dialout` group, then log in again.
-Close any other program that has the port open.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item
+  message={"failed to open serial port <port>: the port is in use by another program"}
+>
+<Problem.Cause>
+
+Another program on the computer of the Driver has the port open.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Close the other program, such as a serial terminal. The task tries to open the port
+again.
 
 </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item
   message={
-    "The device '<name>' has serial port <port> open. Two devices cannot share one port."
+    "The device '<name>' has serial port <port> open. Two devices cannot share one port. Change the port of one of them."
   }
 >
 <Problem.Cause>

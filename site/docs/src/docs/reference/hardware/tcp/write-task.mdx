@@ -164,7 +164,9 @@ with no binding sends its default.
 
 <Problem.List>
 
-<Problem.Item message={"ICD <name> has no framing to split the stream with"}>
+<Problem.Item
+  message={"target <n>: ICD <name> has no framing to split the stream with"}
+>
 <Problem.Cause>
 
 The ICD of a target has no framing.
@@ -187,8 +189,8 @@ command. It does not send the command later.
 </Problem.Cause>
 <Problem.Fix>
 
-Check that the device is on and listens on its port. Later commands try to connect
-again. See
+Check that the device is on and listens on its port. After a failure, the Driver waits
+up to 10 seconds before it tries again, and it drops each command in that time. See
 [connect a TCP device](/reference/hardware/tcp/connect-server#troubleshooting).
 
 </Problem.Fix>

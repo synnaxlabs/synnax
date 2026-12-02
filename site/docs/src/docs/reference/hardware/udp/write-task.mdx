@@ -184,7 +184,8 @@ The task drops the command. It does not send the command later.
 </Problem.Cause>
 <Problem.Fix>
 
-Read the description of the warning. Later commands try again. See
+Read the description of the warning. After a failure, the Driver waits up to 10 seconds
+before it tries again, and it drops each command in that time. See
 [connect a UDP device](/reference/hardware/udp/connect-socket#troubleshooting).
 
 </Problem.Fix>
