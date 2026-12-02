@@ -41,11 +41,12 @@ class USB6000AnalogRead(NIAnalogReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.AIChannel]:
         idx = create_index(client, "hitl_usb6000_ai_time")
         return [
             sy.ni.AIVoltageChannel(
+                device=devices[_LOCATION].key,
                 port=i,
                 channel=create_channel(
                     client,
@@ -73,7 +74,7 @@ class USB6000DigitalRead(NIDigitalReadTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DIChannel]:
         idx = create_index(client, "hitl_usb6000_di_time")
         return [
@@ -101,7 +102,7 @@ class USB6000DigitalWrite(NIDigitalWriteTaskCase):
 
     @staticmethod
     def create_channels(
-        client: sy.Synnax, devices: dict[str, sy.Device]
+        client: sy.Synnax, devices: dict[str, sy.ni.device.Device]
     ) -> list[sy.ni.DOChannel]:
         return [_create_output(client, line) for line in (0, 2)]
 
