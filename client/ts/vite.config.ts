@@ -47,6 +47,8 @@ const NODE_SPECS = [
   "src/schematic/orphans.spec.ts",
   // Reads the path vectors from the file system.
   "src/channel/paths.vectors.spec.ts",
+  // Finds a closed port with a TCP server.
+  "src/impact/unreachable.spec.ts",
 ];
 
 // A stale entry would let a browser run a Node spec.

@@ -90,7 +90,6 @@ describe("ICD inferred formats", () => {
         name: "state",
         pointer: "/state",
         type: "integer",
-        enumValues: [],
         states: {
           enumeration: enumeration.key,
           words: [

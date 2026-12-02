@@ -84,20 +84,8 @@ type Integer = v0.Integer
 // keeps every digit.
 type Unsigned = v0.Unsigned
 
-// FloatEntry maps a payload label to a float channel value.
-type FloatEntry = v0.FloatEntry
-
-// IntegerEntry maps a payload label to a signed integer channel value.
-type IntegerEntry = v0.IntegerEntry
-
-// UnsignedEntry maps a payload label to an unsigned integer channel value.
-type UnsignedEntry = v0.UnsignedEntry
-
 // StringEntry maps a payload label to a string channel value.
 type StringEntry = v0.StringEntry
-
-// BooleanEntry maps a payload label to a boolean channel value.
-type BooleanEntry = v0.BooleanEntry
 
 // EnumEntry maps a string label in a payload to a numeric channel value for enum-style
 // parsing (e.g. "ON" -> 1, "OFF" -> 0).

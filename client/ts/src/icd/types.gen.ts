@@ -762,9 +762,7 @@ export const TEXT_FIELD_SCHEMAS: {
 /** FloatJSONField is a JSON number read as a float. */
 export const floatJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("float"),
-  /** enumValues maps text labels in the document to values. */
-  enumValues: payload.floatEntryZ.array().default(() => []),
-  /** states links the field to an enumeration, in place of enum_values. */
+  /** states links the field to an enumeration. */
   states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
@@ -778,9 +776,7 @@ export interface FloatJSONField extends z.infer<typeof floatJSONFieldZ> {}
 /** IntegerJSONField is a JSON number read as a signed integer. */
 export const integerJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("integer"),
-  /** enumValues maps text labels in the document to values. */
-  enumValues: payload.integerEntryZ.array().default(() => []),
-  /** states links the field to an enumeration, in place of enum_values. */
+  /** states links the field to an enumeration. */
   states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
@@ -794,9 +790,7 @@ export interface IntegerJSONField extends z.infer<typeof integerJSONFieldZ> {}
 /** UnsignedJSONField is a JSON number read as an unsigned integer. */
 export const unsignedJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("unsigned"),
-  /** enumValues maps text labels in the document to values. */
-  enumValues: payload.unsignedEntryZ.array().default(() => []),
-  /** states links the field to an enumeration, in place of enum_values. */
+  /** states links the field to an enumeration. */
   states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
@@ -820,9 +814,7 @@ export interface StringJSONField extends z.infer<typeof stringJSONFieldZ> {}
 /** BooleanJSONField is a JSON boolean. */
 export const booleanJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("boolean"),
-  /** enumValues maps text labels in the document to values. */
-  enumValues: payload.booleanEntryZ.array().default(() => []),
-  /** states links the field to an enumeration, in place of enum_values. */
+  /** states links the field to an enumeration. */
   states: statesZ.optional(),
   /** default is the value when a read finds none or no channel is bound. */
   default: z.boolean().optional(),

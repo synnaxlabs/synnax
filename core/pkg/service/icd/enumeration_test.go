@@ -131,22 +131,6 @@ var _ = Describe("Enumeration", func() {
 		}),
 	)
 
-	It("Should refuse a field that sets both enum_values and states", func(
-		ctx SpecContext,
-	) {
-		ic := plant(icd.JSONField{Variant: icd.FloatJSONField{
-			JSONBaseField: base,
-			EnumValues:    []payload.FloatEntry{{Label: "OPEN", Value: 1}},
-			States:        states(valve.Key, "open"),
-		}})
-		Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(
-				"messages.0.payload.fields.0.states: must not be set with enum_values",
-			),
-		))
-	})
-
 	It("Should refuse a dispatch that gives two words of a field one text", func(
 		ctx SpecContext,
 	) {

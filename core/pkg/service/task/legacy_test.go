@@ -1138,7 +1138,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				}
 			}
 			// The fixture channels are float64, so the field lifts as a float.
-			Expect(as[icd.FloatJSONField](mode.Variant).EnumValues).To(BeEmpty())
+			Expect(mode.Variant).To(BeAssignableToTypeOf(icd.FloatJSONField{}))
 			icdtestutil.ExpectStates(
 				ctx,
 				db,

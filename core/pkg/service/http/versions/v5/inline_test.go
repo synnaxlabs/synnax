@@ -309,7 +309,6 @@ var _ = Describe("ResolveReadConfig", func() {
 			}},
 		}), nil)
 		f := as[icdv1.IntegerJSONField](jsonFields(ic)[0].Variant)
-		Expect(f.EnumValues).To(BeEmpty())
 		Expect(f.States.Words).To(HaveExactElements(HaveField("Text", "on")))
 		Expect(f.Default).To(HaveValue(Equal(payload.Integer(1))))
 	})
@@ -337,7 +336,6 @@ var _ = Describe("ResolveReadConfig", func() {
 		))
 		Expect(ok).To(BeTrue())
 		f := as[icdv1.UnsignedJSONField](jsonFields(ic)[0].Variant)
-		Expect(f.EnumValues).To(BeEmpty())
 		Expect(f.Default).To(HaveValue(Equal(payload.Unsigned(2))))
 		pending := in.Pending()
 		Expect(pending).To(HaveLen(1))
