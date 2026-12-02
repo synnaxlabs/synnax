@@ -23,7 +23,7 @@ import { Fragment, type ReactElement, type Ref, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Enumeration } from "@/platform/enumeration";
-import { EnumValues } from "@/platform/icd/EnumValues";
+import { Form as PlatformForm } from "@/platform/form";
 import {
   hasWords,
   isLinkable,
@@ -311,14 +311,24 @@ export interface MappingProps {
 }
 
 /**
- * Edits how a JSON field maps document values to channel values. A string field, or a
- * field that holds an enum mapping, edits the mapping. Any other number or boolean
- * field picks an enumeration. Renders nothing for another type.
+ * Edits how a JSON field maps document values to channel values. A string field edits
+ * its enum mapping, and a number or boolean field picks an enumeration. Renders nothing
+ * for another type.
  */
 export const Mapping = ({ path }: MappingProps): ReactElement | null => {
   const field = Form.useFieldValue(path);
-  if (field.type === "string" || (isLinkable(field) && field.enumValues.length > 0))
-    return <EnumValues path={path} label="Enum mapping" />;
+  if (field.type === "string")
+    return (
+      <PlatformForm.KeyValueEditor
+        path={deep.variant(path, "type", field.type).enumValues}
+        label="Enum mapping"
+        resourceName="mapping"
+        keyField="label"
+        keyPlaceholder="String (e.g. ON)"
+        valuePlaceholder="String (e.g. running)"
+        valueType="string"
+      />
+    );
   if (!isLinkable(field)) return null;
   return <States path={path} field={field} />;
 };

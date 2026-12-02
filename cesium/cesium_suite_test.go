@@ -55,7 +55,10 @@ func beMarked(ref error) types.GomegaMatcher {
 // part tr of its time range that another writer holds.
 func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
 	return SatisfyAll(
-		MatchError(cesium.ErrHeld),
+		MatchError(func(err error) bool {
+			_, ok := errors.AsType[cesium.HeldError](err)
+			return ok
+		}, "a held refusal"),
 		MatchError(ContainSubstring(fmt.Sprintf(
 			"channel <%d>: time range %v: held by another writer",
 			key,

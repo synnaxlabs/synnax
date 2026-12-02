@@ -67,31 +67,44 @@ func addErrorKeys(keys set.Set[Key], err error) {
 		}
 		return
 	}
-	if ce, ok := asChannelError(err); ok {
-		keys.Add(Key(ce.Key))
+	if ce, ok := findChannelError(err); ok {
+		keys.Add(ce.key)
 	}
 	if wrapper, ok := err.(interface{ Unwrap() error }); ok {
 		addErrorKeys(keys, wrapper.Unwrap())
 	}
 }
 
-// asChannelError returns the first channel error in err, from Cesium or from the
-// distribution layer, as a Cesium channel error.
-func asChannelError(err error) (cesium.ChannelError, bool) {
+// HasError reports whether err holds a channel error, from Cesium or from the
+// distribution layer: an error that NameErrors can name.
+func HasError(err error) bool {
+	_, ok := findChannelError(err)
+	return ok
+}
+
+// channelError is a channel error from Cesium or from the distribution layer.
+type channelError struct {
+	key   Key
+	cause error
+	msg   string
+}
+
+// findChannelError returns the first channel error in err.
+func findChannelError(err error) (channelError, bool) {
 	if ce, ok := errors.AsType[cesium.ChannelError](err); ok {
-		return ce, true
+		return channelError{key: Key(ce.Key), cause: ce.Err, msg: ce.Error()}, true
 	}
 	if de, ok := errors.AsType[distchannel.Error](err); ok {
-		return cesium.ChannelError{Key: uint32(de.Key), Err: de.Err}, true
+		return channelError{key: de.Key, cause: de.Err, msg: de.Error()}, true
 	}
-	return cesium.ChannelError{}, false
+	return channelError{}, false
 }
 
 // render returns the message of err without ref, as errors.MessageWithout does, with
 // each channel error whose key labels holds reading that label in place of its key. A
 // nil ref removes nothing.
 func render(err, ref error, labels map[Key]string) string {
-	ce, ok := asChannelError(err)
+	ce, ok := findChannelError(err)
 	if !ok {
 		return errors.MessageWithout(err, ref)
 	}
@@ -107,8 +120,8 @@ func render(err, ref error, labels map[Key]string) string {
 	msg := err.Error()
 	// An error with the message of the first channel error in it adds no text to that
 	// channel error, so it reads as that channel error.
-	if l, ok := labels[Key(ce.Key)]; ok && msg == ce.Error() {
-		if causeMsg := render(ce.Err, ref, labels); causeMsg != "" {
+	if l, ok := labels[ce.key]; ok && msg == ce.msg {
+		if causeMsg := render(ce.cause, ref, labels); causeMsg != "" {
 			return l + ": " + causeMsg
 		}
 		return l

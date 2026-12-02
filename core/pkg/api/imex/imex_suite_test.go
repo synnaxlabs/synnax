@@ -96,7 +96,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	importer = &recordingImporter{}
 	Expect(imexSvc.RegisterImporter(string(importer.Type()), importer)).To(Succeed())
 	Expect(imexSvc.RegisterExporter(namingExporter{})).To(Succeed())
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+	groupSvc = MustOpen(
+		group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		),
+	)
 	MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
 		DB:    db,
 		Group: groupSvc,

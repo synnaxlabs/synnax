@@ -15,7 +15,6 @@ export * from "@/platform/icd/default";
 export * from "@/platform/icd/Details";
 export * from "@/platform/icd/Entries";
 export { configureEntries } from "@/platform/icd/entryChannels";
-export * from "@/platform/icd/EnumValues";
 export * from "@/platform/icd/fieldNames";
 export * from "@/platform/icd/Fields";
 export * from "@/platform/icd/Formats";

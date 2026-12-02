@@ -18,7 +18,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = ethercat.master.RetrieveSingleParams;
 
 /** The EtherCAT master with the key, with its status. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   ethercat.master.Master
 >({

@@ -830,11 +830,6 @@ RandomUUIDDefault::from_proto(const ::service::icd::pb::UUIDDefaultRandomPayload
 inline std::pair<::service::icd::pb::JSONFieldFloatPayload, x::errors::Error>
 FloatJSONField::to_proto() const {
     ::service::icd::pb::JSONFieldFloatPayload pb;
-    for (const auto &item: this->enum_values) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_enum_values() = v;
-    }
     if (this->states.has_value()) {
         auto [v, err] = this->states->to_proto();
         if (err) return {{}, err};
@@ -847,11 +842,6 @@ FloatJSONField::to_proto() const {
 inline std::pair<FloatJSONField, x::errors::Error>
 FloatJSONField::from_proto(const ::service::icd::pb::JSONFieldFloatPayload &pb) {
     FloatJSONField cpp;
-    if (auto err = x::pb::from_proto_repeated<::x::payload::FloatEntry>(
-            cpp.enum_values,
-            pb.enum_values()
-        ))
-        return {{}, err};
     if (pb.has_states()) {
         auto [v, err] = States::from_proto(pb.states());
         if (err) return {{}, err};
@@ -865,11 +855,6 @@ FloatJSONField::from_proto(const ::service::icd::pb::JSONFieldFloatPayload &pb) 
 inline std::pair<::service::icd::pb::JSONFieldIntegerPayload, x::errors::Error>
 IntegerJSONField::to_proto() const {
     ::service::icd::pb::JSONFieldIntegerPayload pb;
-    for (const auto &item: this->enum_values) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_enum_values() = v;
-    }
     if (this->states.has_value()) {
         auto [v, err] = this->states->to_proto();
         if (err) return {{}, err};
@@ -882,11 +867,6 @@ IntegerJSONField::to_proto() const {
 inline std::pair<IntegerJSONField, x::errors::Error>
 IntegerJSONField::from_proto(const ::service::icd::pb::JSONFieldIntegerPayload &pb) {
     IntegerJSONField cpp;
-    if (auto err = x::pb::from_proto_repeated<::x::payload::IntegerEntry>(
-            cpp.enum_values,
-            pb.enum_values()
-        ))
-        return {{}, err};
     if (pb.has_states()) {
         auto [v, err] = States::from_proto(pb.states());
         if (err) return {{}, err};
@@ -900,11 +880,6 @@ IntegerJSONField::from_proto(const ::service::icd::pb::JSONFieldIntegerPayload &
 inline std::pair<::service::icd::pb::JSONFieldUnsignedPayload, x::errors::Error>
 UnsignedJSONField::to_proto() const {
     ::service::icd::pb::JSONFieldUnsignedPayload pb;
-    for (const auto &item: this->enum_values) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_enum_values() = v;
-    }
     if (this->states.has_value()) {
         auto [v, err] = this->states->to_proto();
         if (err) return {{}, err};
@@ -917,11 +892,6 @@ UnsignedJSONField::to_proto() const {
 inline std::pair<UnsignedJSONField, x::errors::Error>
 UnsignedJSONField::from_proto(const ::service::icd::pb::JSONFieldUnsignedPayload &pb) {
     UnsignedJSONField cpp;
-    if (auto err = x::pb::from_proto_repeated<::x::payload::UnsignedEntry>(
-            cpp.enum_values,
-            pb.enum_values()
-        ))
-        return {{}, err};
     if (pb.has_states()) {
         auto [v, err] = States::from_proto(pb.states());
         if (err) return {{}, err};
@@ -959,11 +929,6 @@ StringJSONField::from_proto(const ::service::icd::pb::JSONFieldStringPayload &pb
 inline std::pair<::service::icd::pb::JSONFieldBooleanPayload, x::errors::Error>
 BooleanJSONField::to_proto() const {
     ::service::icd::pb::JSONFieldBooleanPayload pb;
-    for (const auto &item: this->enum_values) {
-        auto [v, err] = item.to_proto();
-        if (err) return {{}, err};
-        *pb.add_enum_values() = v;
-    }
     if (this->states.has_value()) {
         auto [v, err] = this->states->to_proto();
         if (err) return {{}, err};
@@ -976,11 +941,6 @@ BooleanJSONField::to_proto() const {
 inline std::pair<BooleanJSONField, x::errors::Error>
 BooleanJSONField::from_proto(const ::service::icd::pb::JSONFieldBooleanPayload &pb) {
     BooleanJSONField cpp;
-    if (auto err = x::pb::from_proto_repeated<::x::payload::BooleanEntry>(
-            cpp.enum_values,
-            pb.enum_values()
-        ))
-        return {{}, err};
     if (pb.has_states()) {
         auto [v, err] = States::from_proto(pb.states());
         if (err) return {{}, err};

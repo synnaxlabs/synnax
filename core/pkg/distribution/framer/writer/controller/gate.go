@@ -9,10 +9,7 @@
 
 package controller
 
-import (
-	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/errors"
-)
+import "github.com/synnaxlabs/x/control"
 
 // Gate controls access to a channel for a given region of time.
 type Gate struct {
@@ -38,32 +35,8 @@ func (g *Gate) state() *State {
 	}
 }
 
-// Authorize returns nil if the gate has control of its channel, and otherwise an error
-// that wraps control.ErrUnauthorized and names the gate in control. Control can move
-// once it returns.
-func (g *Gate) Authorize() error {
-	g.region.RLock()
-	defer g.region.RUnlock()
-	if g.unsafeAuthorized() {
-		return nil
-	}
-	if g.region.curr == nil {
-		return errors.Wrapf(
-			control.ErrUnauthorized,
-			"%s has no control authority - gate was already released",
-			g.subject,
-		)
-	}
-	return errors.Wrapf(
-		control.ErrUnauthorized,
-		"%s has no control authority - it is currently held by %s",
-		g.subject,
-		g.region.curr.subject,
-	)
-}
-
-// Authorized reports whether the gate has control of its channel, as Authorize does,
-// with no error to build. Control can move once it returns.
+// Authorized reports whether the gate has control of its channel. Control can move once
+// it returns.
 func (g *Gate) Authorized() bool {
 	g.region.RLock()
 	defer g.region.RUnlock()
