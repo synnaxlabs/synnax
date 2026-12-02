@@ -148,6 +148,7 @@ var _ = Describe("Service", func() {
 					DataType: telem.Int64T,
 				},
 			)).To(Succeed())
+			svc.SetChannelResolver(noRecords{})
 		})
 		open := func(
 			ctx SpecContext,
