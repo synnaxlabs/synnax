@@ -522,45 +522,4 @@ x::errors::Error commit_offset(
     encode_record(buf, header.salt, record);
     return x::fs::create(path, buf, FILE_MODE, on_create);
 }
-
-x::errors::Error remove(const std::filesystem::path &path) {
-    std::error_code ec;
-    std::filesystem::remove(path, ec);
-    if (ec) return fs_error("failed to remove " + path.string(), ec);
-    const auto dir = path.parent_path();
-    return x::fs::sync_dir(dir.empty() ? "." : dir);
-}
-
-Lock::Lock(std::unique_ptr<x::fs::File> file): file(std::move(file)) {}
-
-Lock::~Lock() = default;
-
-std::pair<std::unique_ptr<Lock>, x::errors::Error>
-Lock::open(const std::filesystem::path &dir, const x::fs::OnCreate &on_create) {
-    const auto path = dir / "LOCK";
-    while (true) {
-        std::error_code ec;
-        const auto existed = std::filesystem::exists(path, ec);
-        if (ec) return {nullptr, fs_error("failed to stat " + path.string(), ec)};
-        auto [file, err] = x::fs::File::open(path);
-        if (err) return {nullptr, err};
-        if (err = file->lock(); err.matches(x::fs::LOCKED))
-            return {
-                nullptr,
-                x::errors::Error(x::fs::LOCKED, dir.string() + " is in use")
-            };
-        if (err) return {nullptr, err};
-        auto [removed, removed_err] = file->removed();
-        if (removed_err) return {nullptr, removed_err};
-        // A holder whose create hook failed removed the file.
-        if (removed) continue;
-        // Only the holder of the lock removes the file.
-        if (!existed)
-            if (err = on_create(path); err) {
-                std::filesystem::remove(path, ec);
-                return {nullptr, err};
-            }
-        return {std::unique_ptr<Lock>(new Lock(std::move(file))), x::errors::NIL};
-    }
-}
 }

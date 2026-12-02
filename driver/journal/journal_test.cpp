@@ -976,16 +976,8 @@ TEST_F(JournalTest, OffsetWithBadMagicIsUnknownMagic) {
     ASSERT_OCCURRED_AS_P(read_offset(this->path, OFFSET), UNKNOWN_MAGIC);
 }
 
-/// @brief it should remove a file.
-TEST_F(JournalTest, RemovesFile) {
-    this->write({});
-    ASSERT_NIL(journal::remove(this->path));
-    EXPECT_FALSE(std::filesystem::exists(this->path));
-}
-
-/// @brief it should call on_create with the temp file of an offset and with a new lock
-/// file.
-TEST_F(JournalTest, OffsetAndLockCallOnCreate) {
+/// @brief it should call on_create with the temp file of an offset.
+TEST_F(JournalTest, CommitOffsetCallsOnCreate) {
     std::vector<std::filesystem::path> created;
     const auto record = [&](const std::filesystem::path &p) {
         created.push_back(p);
@@ -995,28 +987,6 @@ TEST_F(JournalTest, OffsetAndLockCallOnCreate) {
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}, record));
     ASSERT_EQ(created.size(), 1);
     EXPECT_TRUE(created[0].filename().string().starts_with("0.offset.tmp."));
-    auto lock = ASSERT_NIL_P(Lock::open(this->dir, record));
-    ASSERT_EQ(created.size(), 2);
-    EXPECT_EQ(created[1], this->dir / "LOCK");
-    lock.reset();
-    ASSERT_NIL_P(Lock::open(this->dir, record));
-    EXPECT_EQ(created.size(), 2);
-    const auto other = this->dir / "other";
-    std::filesystem::create_directories(other);
-    const auto failed = x::errors::Error(BASE_ERROR, "chown failed");
-    ASSERT_OCCURRED_AS_P(
-        Lock::open(other, [&](const std::filesystem::path &) { return failed; }),
-        BASE_ERROR
-    );
-    EXPECT_FALSE(std::filesystem::exists(other / "LOCK"));
-}
-
-/// @brief it should refuse a second lock on a directory until the first releases.
-TEST_F(JournalTest, LockIsExclusive) {
-    auto lock = ASSERT_NIL_P(Lock::open(this->dir));
-    ASSERT_OCCURRED_AS_P(Lock::open(this->dir), x::fs::LOCKED);
-    lock.reset();
-    ASSERT_NIL_P(Lock::open(this->dir));
 }
 
 /// @brief it should sync when sync_interval passes or sync_bytes are written.
