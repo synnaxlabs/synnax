@@ -8,7 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Package license verifies the license that a Core runs under. It checks the signature,
-// expiry, and machine binding of the license at a fixed interval.
+// machine binding, expiry, and version of a license when the Core opens and when a user
+// activates one.
 package license
 
 import (
