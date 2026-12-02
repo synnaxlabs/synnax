@@ -280,7 +280,6 @@ x::errors::Error load_env() {
 }
 
 x::errors::Error install_service() {
-    // Check if service exists and is running
     LOG(INFO) << "checking for existing service";
     if (fs::exists(INIT_SCRIPT_PATH)) {
         LOG(INFO) << "existing service found, removing it";
@@ -408,14 +407,14 @@ int run(const Config &config) {
 namespace {
 /// @brief returns the parent of pid, or 0 when /proc does not hold it.
 pid_t parent_pid(const pid_t pid) {
-    std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+    std::ifstream file("/proc/" + std::to_string(pid) + "/stat");
     std::string line;
-    if (!std::getline(stat, line)) return 0;
+    if (!std::getline(file, line)) return 0;
     // The process name, in parentheses, can hold spaces and parentheses.
     const auto name_end = line.rfind(')');
     if (name_end == std::string::npos) return 0;
     std::istringstream fields(line.substr(name_end + 1));
-    char state;
+    char state = 0;
     pid_t parent = 0;
     fields >> state >> parent;
     return parent;
