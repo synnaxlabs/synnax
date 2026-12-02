@@ -93,7 +93,6 @@ var _ = Describe("Service", func() {
 					key = channel.NewKey(1, 1)
 					Expect(store.TS.CreateChannel(ctx, cesium.Channel{
 						Key:      cesium.ChannelKey(key),
-						Name:     "time",
 						IsIndex:  true,
 						DataType: telem.TimestampT,
 					})).To(Succeed())

@@ -47,7 +47,6 @@ var _ = Describe("Unary racing", func() {
 					FS:        indexFS,
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
-						Name:     "Anker",
 						Key:      indexKey,
 						IsIndex:  true,
 						DataType: telem.TimestampT,
@@ -59,7 +58,6 @@ var _ = Describe("Unary racing", func() {
 					FS:        dataFS,
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
-						Name:     "Jimmy",
 						Key:      dataKey,
 						DataType: telem.Int64T,
 						Index:    indexKey,

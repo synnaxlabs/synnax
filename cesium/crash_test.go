@@ -59,9 +59,9 @@ func openCrashEngine(
 		}
 		e := &crashEngine{db: db, stop: testutil.GoRun(ctx, db.Run), ack: ack}
 		for _, ch := range []cesium.Channel{
-			{Key: crashClock, Name: "clock", IsIndex: true, DataType: telem.TimestampT},
-			{Key: crashData, Name: "data", Index: crashClock, DataType: telem.Uint8T},
-			{Key: crashMirror, Name: "mirror", Index: crashClock, DataType: telem.Uint8T},
+			{Key: crashClock, IsIndex: true, DataType: telem.TimestampT},
+			{Key: crashData, Index: crashClock, DataType: telem.Uint8T},
+			{Key: crashMirror, Index: crashClock, DataType: telem.Uint8T},
 		} {
 			_, err = db.RetrieveChannel(ctx, ch.Key)
 			if errors.Is(err, cesium.ErrChannelNotFound) {
@@ -201,6 +201,10 @@ var _ = DescribeTable("Crash harness",
 		"data_type: required"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
 		"data_type: required"),
+	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
+		"data_type: required"),
+	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
+		"data_type: required"),
 	// One bad read of a meta file stops the open: no checksum, and no second read.
 	Entry("Durable, OneTimeReadFaults: R4", crash.Durable, crash.OneTimeReadFaults,
 		uint64(0), crash.R4, "error decoding meta"),
@@ -210,10 +214,6 @@ var _ = DescribeTable("Crash harness",
 		uint64(0), crash.R4, "error decoding meta"),
 	Entry("Visible, RepeatedReadFaults: R4", crash.Visible, crash.RepeatedReadFaults,
 		uint64(0), crash.R4, "error decoding meta"),
-	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
-		"error decoding meta"),
-	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
-		"error decoding meta"),
 )
 
 // With the directory changes in order, as ext4, XFS, APFS, and NTFS journals keep them,

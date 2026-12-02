@@ -54,14 +54,12 @@ var _ = Describe("Metrics", Ordered, func() {
 
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      indexKey,
-							Name:     "index",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
 
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      dataKey,
-							Name:     "data",
 							Index:    indexKey,
 							DataType: telem.Int64T,
 						})).To(Succeed())

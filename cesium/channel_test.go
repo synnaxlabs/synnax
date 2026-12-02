@@ -45,21 +45,19 @@ var _ = Describe("Channel", Ordered, func() {
 					},
 					Entry("ChannelKey has no datatype",
 						"data_type: required",
-						cesium.Channel{Name: "cat", Key: 9990, IsIndex: true},
-						cesium.Channel{Name: "dog", Key: 9991, Index: 9990},
+						cesium.Channel{Key: 9990, IsIndex: true},
+						cesium.Channel{Key: 9991, Index: 9990},
 					),
 					Entry(
 						"ChannelKey key already exists",
 						"channel <9992>: cannot create the channel because it already exists",
 						cesium.Channel{
-							Name:     "Bob",
 							Key:      9992,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
 							Key:      9992,
-							Name:     "Isaac",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
@@ -68,7 +66,6 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey IsIndex - Non Int64 Series Variant",
 						"data_type: index channel must be of type timestamp",
 						cesium.Channel{
-							Name:     "Richard",
 							Key:      9993,
 							IsIndex:  true,
 							DataType: telem.Float32T,
@@ -78,13 +75,11 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey IsIndex - LocalIndex non-zero",
 						"index: index channel cannot be indexed by another channel",
 						cesium.Channel{
-							Name:     "Feynman",
 							Key:      9995,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
-							Name:     "Cavendish",
 							Key:      9996,
 							IsIndex:  true,
 							Index:    9995,
@@ -95,7 +90,6 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey has index - LocalIndex does not exist",
 						"index: channel <9994>: does not exist",
 						cesium.Channel{
-							Name:     "Laplatz",
 							Key:      9997,
 							Index:    9994,
 							DataType: telem.Float64T,
@@ -105,7 +99,6 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey has no index",
 						"index: non-indexed channel must have an index",
 						cesium.Channel{
-							Name:     "Steinbeck",
 							Key:      9998,
 							DataType: telem.Float32T,
 						},
@@ -114,19 +107,16 @@ var _ = Describe("Channel", Ordered, func() {
 						"ChannelKey has index - provided index key is not an indexed channel",
 						"index: channel <9981>: not an index",
 						cesium.Channel{
-							Name:     "Hemingway",
 							Key:      9980,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
-							Name:     "Sarah",
 							Key:      9981,
 							DataType: telem.Float64T,
 							Index:    9980,
 						},
 						cesium.Channel{
-							Name:     "Kathy",
 							Key:      9982,
 							Index:    9981,
 							DataType: telem.Float32T,
@@ -156,7 +146,6 @@ var _ = Describe("Channel", Ordered, func() {
 						subDB := openDBOnFS(ctx, sub)
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Lebron",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
@@ -177,13 +166,12 @@ var _ = Describe("Channel", Ordered, func() {
 					k1, k2, k3 = GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, []cesium.Channel{
 						{
-							Name:     "Christian",
 							Key:      k1,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
-						{Name: "Ben", Key: k2, DataType: telem.Uint32T, Index: k1},
-						{Name: "Bohmer", Key: k3, DataType: telem.Int8T, Index: k1},
+						{Key: k2, DataType: telem.Uint32T, Index: k1},
+						{Key: k3, DataType: telem.Int8T, Index: k1},
 					}...)).To(Succeed())
 				})
 				It("Should retrieve multiple channels", func(ctx SpecContext) {
@@ -212,20 +200,17 @@ var _ = Describe("Channel", Ordered, func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "var-lc-idx",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "var-lc-str",
 								Index:    idx,
 								DataType: telem.StringT,
 							},
 						)).To(Succeed())
 						ch := MustSucceed(db.RetrieveChannel(ctx, data))
 						Expect(ch.DataType).To(Equal(telem.StringT))
-						Expect(ch.Name).To(Equal("var-lc-str"))
 					},
 				)
 				It("Should delete a variable channel", func(ctx SpecContext) {
@@ -237,13 +222,11 @@ var _ = Describe("Channel", Ordered, func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "var-del-idx",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "var-del-str",
 							Index:    idx,
 							DataType: telem.StringT,
 						},
