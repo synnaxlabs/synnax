@@ -38,13 +38,11 @@ const columnType = (columns: channel.PrimitiveParams): ColumnType => {
 };
 
 /**
- * @returns the column of a record key: a key when the text starts with digits, since a
- * record holds only string keys, and the text otherwise.
+ * @returns the column of a record key: a key when the text holds only digits, as the
+ * Core reads it, since a record holds only string keys, and the text otherwise.
  */
-export const recordColumn = (k: string): channel.Key | channel.Name => {
-  const key = parseInt(k, 10);
-  return isNaN(key) ? k : key;
-};
+export const recordColumn = (k: string): channel.Key | channel.Name =>
+  /^\d+$/.test(k) ? Number(k) : k;
 
 const validateMatchedColsAndSeries = (
   columns: channel.PrimitiveParams,

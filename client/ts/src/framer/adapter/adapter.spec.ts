@@ -20,8 +20,10 @@ const retrieveChannels: ChannelRetriever = async (lookups) =>
   (await client.channels.lookUp(lookups)).map((ch) => ch.payload);
 
 /** Creates a channel in a new folder, and returns it with its path. */
-const createInFolder = async (): Promise<{ ch: channel.Channel; path: string }> => {
-  const folder = await client.groups.create({ name: id.create(), scope: "channel" });
+const createInFolder = async (
+  folderName: string = id.create(),
+): Promise<{ ch: channel.Channel; path: string }> => {
+  const folder = await client.groups.create({ name: folderName, scope: "channel" });
   const ch = await client.channels.create({
     name: id.create(),
     dataType: DataType.FLOAT32,
@@ -136,6 +138,13 @@ describe("WriteFrameAdapter", () => {
 
   it("should adapt a record keyed by the path that the writer opened with", async () => {
     const { ch, path } = await createInFolder();
+    const byPath = await WriteAdapter.open(retrieveChannels, [path]);
+    const res = await byPath.adapt({ [path]: 1 });
+    expect(res.get(ch.key).at(0)).toEqual(1);
+  });
+
+  it("should adapt a record keyed by a path whose folder name starts with digits", async () => {
+    const { ch, path } = await createInFolder(`2024_${id.create()}`);
     const byPath = await WriteAdapter.open(retrieveChannels, [path]);
     const res = await byPath.adapt({ [path]: 1 });
     expect(res.get(ch.key).at(0)).toEqual(1);
