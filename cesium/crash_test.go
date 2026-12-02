@@ -199,21 +199,21 @@ var _ = DescribeTable("Crash harness",
 		uint64(0), crash.R1, "durable commit 1 is missing"),
 	Entry("Durable, RepeatedReadFaults: R1", crash.Durable, crash.RepeatedReadFaults,
 		uint64(0), crash.R1, "durable commit 1 is missing"),
-	// A channel directory that a crash left with no meta file stops the open of the
-	// whole database.
+	// A crash in a recovery's create leaves a channel directory with an empty or torn
+	// meta file. Open skips the directory, and the next create of its key fails on it.
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, uint64(0), crash.R4,
-		"data_type: required"),
+		"error decoding meta in folder for channel"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
-		"data_type: required"),
+		"error decoding meta in folder for channel"),
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
-		"data_type: required"),
+		"error decoding meta in folder for channel"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
-		"data_type: required"),
+		"error decoding meta in folder for channel"),
 )
 
 // With the directory changes in order, as ext4, XFS, APFS, and NTFS journals keep them,
-// Cesium breaks the same rules: it syncs no directory, so a crash still keeps a channel
-// directory and loses its meta file.
+// Cesium breaks the same rules: it syncs no meta file, so a crash still keeps a channel
+// directory and tears its meta file.
 var _ = DescribeTable("Crash harness, ordered entries",
 	func(
 		ctx SpecContext,
@@ -229,13 +229,13 @@ var _ = DescribeTable("Crash harness, ordered entries",
 		Expect(v.Detail).To(ContainSubstring(cause))
 	},
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, crash.R4,
-		"data_type: required"),
+		"error decoding meta in folder for channel"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, crash.R4,
-		"data_type: required"),
+		"error decoding meta in folder for channel"),
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, crash.R4,
-		"data_type: required"),
+		"error decoding meta in folder for channel"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, crash.R4,
-		"data_type: required"),
+		"error decoding meta in folder for channel"),
 )
 
 // Each entry holds only because Cesium syncs nothing: each crash image is empty, so the

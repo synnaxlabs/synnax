@@ -542,27 +542,13 @@ func orphans(locals ...distchannel.LocalKey) []string {
 	return out
 }
 
-// emptyMeta returns the violation of an open that found the meta file of each channel
-// with the local key empty, after cause.
-func emptyMeta(cause string, locals ...distchannel.LocalKey) []string {
-	out := make([]string, len(locals))
-	for i, local := range locals {
-		out[i] = fmt.Sprintf(
-			"R4: %s: error decoding meta in folder for channel %d: failed to decode "+
-				"channel.Channel: EOF",
-			cause,
-			cesium.ChannelKey(distchannel.NewKey(1, local)),
-		)
-	}
-	return out
-}
-
 // Each entry lists every violation that the harness finds in the channel services
 // today, under Strict, where no draw decides what a crash keeps. A delete removes the
 // Cesium data after its record delete commits, and nothing sweeps, so a crash keeps the
 // Cesium channel of each deleted record. When Cesium makes its directory changes
-// durable and syncs no file, a crash also stops the open on a channel directory with no
-// meta file or with an empty one.
+// durable and syncs no file, a crash also keeps the directory of a create with no meta
+// file, or an empty one, and loses its record. Open skips such a directory, and the
+// audit finds its key with no record.
 var _ = DescribeTable("Crash harness on the channel services",
 	func(ctx SpecContext, dirsDurable bool, want []string) {
 		result, err := runOnCore(ctx, dirsDurable)
@@ -576,15 +562,7 @@ var _ = DescribeTable("Crash harness on the channel services",
 		Expect(found.Slice()).To(ConsistOf(want))
 	},
 	Entry("plain", false, orphans(3, 5, 7, 9)),
-	Entry("with durable Cesium directories", true, slices.Concat(
-		emptyMeta("the engine did not recover", 1, 4, 6, 8),
-		emptyMeta("the engine did not recover after a crash in recovery", 1, 2),
-		[]string{
-			"R4: the engine did not recover: data_type: required\n" +
-				"index: non-indexed channel must have an index",
-		},
-		orphans(3, 5, 7, 9),
-	)),
+	Entry("with durable Cesium directories", true, orphans(1, 2, 3, 4, 5, 6, 7, 8, 9)),
 )
 
 var _ = Describe("Crash adapter on the channel services", func() {
