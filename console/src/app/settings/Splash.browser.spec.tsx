@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Settings } from "@/app/settings";
@@ -18,14 +19,24 @@ import { renderWithConsole } from "@/testutil";
 
 beforeAll(Settings.TABS.settings.Content.preload);
 
+const Guarded = (): ReactElement => {
+  const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen();
+  return (
+    <Project.Guard
+      Settings={Settings.Splash}
+      settingsOpen={settingsOpen}
+      onSettingsOpenChange={setSettingsOpen}
+      connectionMenu={<Core.Menu />}
+    >
+      <div>protected content</div>
+    </Project.Guard>
+  );
+};
+
 describe("Settings.Splash", () => {
   describe("Core menu", () => {
     const renderGuard = async () => {
-      const rendered = await renderWithConsole(
-        <Project.Guard Settings={Settings.Splash} connectionMenu={<Core.Menu />}>
-          <div>protected content</div>
-        </Project.Guard>,
-      );
+      const rendered = await renderWithConsole(<Guarded />);
       act(() => {
         rendered.store.dispatch(Session.Core.select("LOCAL"));
       });
