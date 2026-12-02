@@ -112,7 +112,7 @@ public:
     [[nodiscard]] const std::optional<Exit> &requested() const { return this->exit; }
 
     /// @brief forgets the exit of the last run.
-    void reset() { this->exit.reset(); }
+    void clear() { this->exit.reset(); }
 };
 
 /// @brief flow node for `exit`. Each run asks for an exit with its message and

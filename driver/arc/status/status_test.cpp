@@ -233,7 +233,7 @@ TEST(ExitTest, RecordsFirstExit) {
     EXPECT_EQ(exit->requested().value().message, "Done");
     EXPECT_EQ(exit->requested().value().variant, "info");
     EXPECT_FALSE(first_node->is_output_truthy(0));
-    exit->reset();
+    exit->clear();
     EXPECT_FALSE(exit->requested().has_value());
 }
 

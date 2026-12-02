@@ -581,7 +581,7 @@ public:
         }
         // The runtime is stopped, so a past exit thread no longer waits on a lock.
         if (this->exit_thread.joinable()) this->exit_thread.join();
-        this->exit_state->reset();
+        this->exit_state->clear();
         if (this->control) {
             if (this->control->start()) return true;
             // The pipeline of a start that failed can still be on its way out.
