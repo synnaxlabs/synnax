@@ -275,9 +275,12 @@ var _ = Describe("Refused writes across index groups", func() {
 		Expect(a.SetAuthority(writer.Config{
 			Authorities: []control.Authority{5},
 		})).To(Succeed())
-		_, authorized = commit(a)
+		// The held data is stored, so the commits answer the start, as in v0.62.0.
+		end, authorized = commit(a)
+		Expect(end).To(Equal(at(10)))
 		Expect(authorized).To(BeFalse())
-		_, authorized = commit(a)
+		end, authorized = commit(a)
+		Expect(end).To(Equal(at(10)))
 		Expect(authorized).To(BeTrue())
 		Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
 		Expect(a.Write(write(13, group1))).To(BeTrue())
@@ -287,8 +290,8 @@ var _ = Describe("Refused writes across index groups", func() {
 		Expect(stored(ctx, idx1)).To(BeEquivalentTo(3))
 	})
 	Describe("Held data that another holder stored", func() {
-		// hold leaves a holding data at 10 that a refused write held back, and b in
-		// control of keys.
+		// hold opens a, which holds data at 10 behind a refused write, and b, which
+		// controls bKeys.
 		hold := func(
 			ctx SpecContext,
 			aKeys channel.Keys,
@@ -304,8 +307,7 @@ var _ = Describe("Refused writes across index groups", func() {
 			Expect(a.Write(frameOf(aKeys, 11))).To(BeFalse())
 			return a, b
 		}
-		// regain gives a control again, commits twice, and expects the commits to
-		// answer
+		// regain gives a control back, commits twice, and expects the commits to answer
 		// as after a refused write.
 		regain := func(a *writer.Writer) {
 			GinkgoHelper()
