@@ -643,6 +643,10 @@ func (t *impl) handleWriterResponse(
 	return nil
 }
 
+// Run implements driver.Task. It returns nil at once: a start command starts the
+// runtime.
+func (t *impl) Run(context.Context) error { return nil }
+
 // Stop implements driver.Task.
 func (t *impl) Stop() error {
 	if t.closer == nil {
