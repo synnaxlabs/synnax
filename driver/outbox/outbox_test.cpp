@@ -537,6 +537,30 @@ TEST_F(OutboxTest, KeepsEndsWhenFullAfterReopen) {
     );
 }
 
+/// @brief it should count the ends it took while full of calls toward
+/// max_ends_when_full after a reopen.
+TEST_F(OutboxTest, KeepsEndsWhenFullOfCallsAfterReopen) {
+    synnax::ranger::Range first;
+    first.key = x::uuid::create();
+    synnax::ranger::Range second;
+    second.key = x::uuid::create();
+    const auto open = [&] {
+        return this->open_blocked({.max_calls = 4, .max_ends_when_full = 1});
+    };
+    {
+        const auto outbox = open();
+        ASSERT_NIL(outbox->create_range(first, nullptr));
+        ASSERT_NIL(outbox->create_range(second, nullptr));
+        fill(*outbox);
+        ASSERT_NIL(outbox->end_range(first.key, x::telem::TimeStamp(1), nullptr));
+    }
+    const auto outbox = open();
+    ASSERT_OCCURRED_AS(
+        outbox->end_range(second.key, x::telem::TimeStamp(1), nullptr),
+        FULL
+    );
+}
+
 /// @brief it should refuse a range create with a message that says what to do when
 /// range calls alone fill its files.
 TEST_F(OutboxTest, RefusesCreateWhenRangeCallsFill) {
