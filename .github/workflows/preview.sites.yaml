@@ -30,7 +30,7 @@ jobs:
       label: preview/docs
       project: prj_G9x2ZoIrsFQym5DqbqZIM8jUsSer
       title: Docs
-      site: docs
+      prebuilt: true
     secrets:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -44,7 +44,7 @@ jobs:
       label: preview/foundation
       project: prj_plE67kbtkjRiCik08iGvDTcValXJ
       title: Foundation
-      site: foundation
+      prebuilt: true
     secrets:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
@@ -58,7 +58,7 @@ jobs:
       label: preview/landing
       project: prj_WYVMLkCJBhccVrmuYikwgc9QzW46
       title: Landing
-      site: www
+      prebuilt: true
     secrets:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
