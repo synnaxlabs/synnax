@@ -56,8 +56,9 @@ type Returns interface {
 //   - retrieve on each record that a response implementing Returns holds and the
 //     transaction did not change.
 //
-// A link or an owner needs nothing when the write creates or deletes it. A record with
-// no resource type must be placed in exactly one record. Policies are read from
+// A link or an owner needs nothing when the write creates or deletes it, and a record
+// of an implied table (ServiceConfig.Implied) needs nothing. Any other record with no
+// resource type must be placed in exactly one record. Policies are read from
 // committed state, so a policy or role that apply stages grants nothing. A denial wraps
 // access.ErrDenied and names the record.
 func Write[RQ, RS freighter.Payload](
@@ -177,6 +178,9 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 		}
 	}
 	for _, c := range changes {
+		if slices.Contains(s.cfg.Implied, c.Record.Table) {
+			continue
+		}
 		if err := s.changeNeeds(
 			ctx, tx, subject, c, createdOrDeleted, needs,
 		); err != nil {

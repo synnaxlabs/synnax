@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
+	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -1484,6 +1485,63 @@ var _ = Describe("Vouched records", func() {
 			},
 		)
 	})
+})
+
+var _ = Describe("Implied records", func() {
+	// writeImplied runs f through bind.Write as u, with unmapped as an implied table.
+	writeImplied := func(ctx context.Context, u user.User, f apply) error {
+		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+			DB:      db,
+			RBAC:    svc.RBAC,
+			Held:    apiauth.HeldTables(),
+			Implied: []string{xtypes.Name[unmapped]()},
+		}))
+		_, err := bind.Write(
+			binder,
+			func(ctx context.Context, tx gorp.Tx, _ struct{}) (struct{}, error) {
+				return struct{}{}, f(ctx, tx)
+			},
+		)(SubjectCtx(ctx, u.ResourceID()), struct{}{})
+		return err
+	}
+	createUnmapped := func(ctx context.Context, tx gorp.Tx) error {
+		return gorp.NewCreate[string, unmapped]().
+			Entry(&unmapped{Key: "k"}).
+			Exec(ctx, tx)
+	}
+	unmappedExists := func(ctx context.Context) bool {
+		GinkgoHelper()
+		return MustSucceed(gorp.NewRetrieve[string, unmapped]().
+			Where(gorp.MatchKeys[string, unmapped]("k")).
+			Exists(ctx, db))
+	}
+
+	It("Should need no access for a record of an implied table", func(ctx SpecContext) {
+		Expect(writeImplied(ctx, newUser(ctx), createUnmapped)).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return gorp.NewDelete[string, unmapped]().
+					Where(gorp.MatchKeys[string, unmapped]("k")).
+					Exec(ctx, tx)
+			})).To(Succeed())
+		})
+		Expect(unmappedExists(ctx)).To(BeTrue())
+	})
+
+	It(
+		"Should check the other changes of a write that holds an implied record",
+		func(ctx SpecContext) {
+			u := newUser(ctx)
+			l := label.Label{Key: uuid.New(), Name: "refused", Color: labelColor}
+			Expect(writeImplied(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+				if err := createUnmapped(ctx, tx); err != nil {
+					return err
+				}
+				return svc.Label.NewWriter(tx).Create(ctx, &l)
+			})).To(denied(u, access.ActionCreate, l.ResourceID()))
+			Expect(unmappedExists(ctx)).To(BeFalse())
+		},
+	)
 })
 
 var _ = Describe("WritePrepared", func() {
