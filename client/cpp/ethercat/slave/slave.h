@@ -10,6 +10,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,13 @@
 #include "core/pkg/transport/grpc/ethercat/slave/slave.pb.h"
 
 namespace synnax::ethercat::slave {
+/// @brief the channel on which the Core publishes each EtherCAT slave that a write
+/// sets.
+const std::string SET_CHANNEL = "sy_ethercat_slave_set";
+/// @brief the channel on which the Core publishes the key of each deleted EtherCAT
+/// slave.
+const std::string DELETE_CHANNEL = "sy_ethercat_slave_delete";
+
 /// @brief the transport that creates EtherCAT slaves.
 using CreateClient = freighter::UnaryClient<
     grpc::ethercat_slave::CreateRequest,

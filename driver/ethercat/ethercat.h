@@ -24,10 +24,6 @@ namespace driver::ethercat {
 /// @brief integration name for EtherCAT.
 const std::string INTEGRATION_NAME = "ethercat";
 
-/// @brief device make identifier.
-const std::string DEVICE_MAKE = INTEGRATION_NAME;
-/// @brief device model for slave devices.
-const std::string SLAVE_DEVICE_MODEL = "slave";
 /// @brief task type for read tasks.
 const std::string READ_TASK_TYPE = "ethercat_read";
 /// @brief task type for write tasks.
