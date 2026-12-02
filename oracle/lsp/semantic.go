@@ -17,6 +17,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/oracle/parser"
 	"github.com/synnaxlabs/x/lsp"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
@@ -110,7 +111,7 @@ func extractSemanticTokens(content string) []uint32 {
 			continue
 		}
 		tokens = append(tokens, lsp.Token{
-			Line:      uint32(t.GetLine() - 1),
+			Line:      xmath.MustNarrow[uint32](t.GetLine() - 1),
 			StartChar: utf16Len(string([]rune(lines[t.GetLine()-1])[:t.GetColumn()])),
 			Length:    utf16Len(t.GetText()),
 			TokenType: *tokenType,
