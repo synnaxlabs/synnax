@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package cert generates and loads the TLS certificates of the Core. It makes
+// self-signed CA and node certificates and reads the certificates and keys that the
+// Core serves.
 package cert
 
 import (
