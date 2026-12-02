@@ -811,10 +811,13 @@ struct ComputeFixture {
                         .node("write")
                         .strata({{"write"}})
                         .build();
-        auto state = std::make_shared<state::State>(state::Config{
-            .ir = prog,
-            .channels = {{.key = 1, .data_type = x::telem::FLOAT64_T}},
-        });
+        auto [state, open_err] = state::State::open(
+            state::Config{
+                .ir = prog,
+                .channels = {{.key = 1, .data_type = x::telem::FLOAT64_T}},
+            }
+        );
+        if (open_err) throw std::runtime_error(open_err.message());
         auto [node_state, err] = state->node("write");
         if (err) throw std::runtime_error(err.message());
         auto mod = spins > 0 ? testutil::spin_module() : testutil::empty_module();

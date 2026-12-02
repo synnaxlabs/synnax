@@ -4476,9 +4476,8 @@ class HeldSetStreamerFactory final : public pipeline::StreamerFactory {
             std::unique_lock lock(this->factory.mu);
             this->factory.sets.push_back(channels);
             if (!this->factory.holding) return x::errors::NIL;
-            this->factory.cv.wait(lock, [this] {
-                return this->factory.released.has_value();
-            });
+            while (!this->factory.released.has_value())
+                this->factory.cv.wait(lock);
             const auto err = *this->factory.released;
             this->factory.holding = false;
             this->factory.released.reset();
@@ -4649,10 +4648,14 @@ protected:
         httplib::Client http(cfg.host, cfg.port);
         const httplib::Headers accept{{"Accept", "application/json"}};
         const auto login = http.Post(
-            "/api/v1/auth/login",
+            "/api/v1/auth/session/create",
             accept,
-            nlohmann::json{{"username", cfg.username}, {"password", cfg.password}}
-                .dump(),
+            nlohmann::json{
+                {"proof",
+                 {{"method", "password"},
+                  {"username", cfg.username},
+                  {"password", cfg.password}}}
+            }.dump(),
             "application/json"
         );
         ASSERT_TRUE(login);
