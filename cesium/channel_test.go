@@ -11,9 +11,11 @@ package cesium_test
 
 import (
 	"math"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
@@ -308,4 +310,53 @@ var _ = Describe("Channel after a crash", func() {
 		recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
 		Expect(recovered.RetrieveChannel(ctx, 1)).To(Equal(created))
 	})
+	// virtualChannels returns n virtual channels with the keys 1 to n.
+	virtualChannels := func(n int) []cesium.Channel {
+		channels := make([]cesium.Channel, n)
+		for i := range channels {
+			channels[i] = virtualChannel(cesium.ChannelKey(i+1), "virtual")
+		}
+		return channels
+	}
+	It("Should keep each channel of a create of many channels", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, disk)
+		channels := virtualChannels(300)
+		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+		keys := lo.Map(channels, func(c cesium.Channel, _ int) cesium.ChannelKey {
+			return c.Key
+		})
+		created := MustSucceed(db.RetrieveChannels(ctx, keys...))
+		recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
+		Expect(recovered.RetrieveChannels(ctx, keys...)).To(Equal(created))
+	})
+	It(
+		"Should keep only the channels before the first whose write fails",
+		func(ctx SpecContext) {
+			disk := MustSucceed(fault.New(fault.Config{SyncErrorAt: 21}))
+			db := mustOpenDBOnFS(ctx, disk)
+			channels := virtualChannels(20)
+			Expect(db.CreateChannel(ctx, channels...)).To(MatchError(syscall.EIO))
+			var created []cesium.Channel
+			for _, c := range channels {
+				if ch, err := db.RetrieveChannel(ctx, c.Key); err == nil {
+					created = append(created, ch)
+				}
+			}
+			Expect(len(created)).To(BeNumerically("<", len(channels)))
+			recovered := mustOpenDBOnFS(
+				ctx,
+				MustSucceed(disk.Crash(fault.CrashConfig{})),
+			)
+			for i, c := range channels {
+				if i < len(created) {
+					Expect(created[i].Key).To(Equal(c.Key))
+					Expect(recovered.RetrieveChannel(ctx, c.Key)).To(Equal(created[i]))
+					continue
+				}
+				Expect(recovered.RetrieveChannel(ctx, c.Key)).Error().
+					To(MatchError(cesium.ErrChannelNotFound))
+			}
+		},
+	)
 })
