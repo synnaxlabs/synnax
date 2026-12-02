@@ -182,6 +182,9 @@ func checkSize(data msgpack.EncodedJSON) error {
 	}
 }
 
+// Run implements Task. It returns nil at once: Exec runs each command.
+func (c *Commander) Run(context.Context) error { return nil }
+
 // Stop implements Task. It cancels the commands and waits for them to return. It writes
 // no status.
 func (c *Commander) Stop() error {

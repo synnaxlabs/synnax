@@ -290,15 +290,13 @@ func (r *offsetResolver) newTracker() *offsetTracker {
 	return t
 }
 
-// offsetTracker tracks per-domain offset state for a unary writer chain. The tracker
-// is owned by the controlledWriter, so all Writers that share that resource (i.e. that
-// take control of the same region across handoffs) observe the same tracker state.
-// Fixed-density and variable-length channels share the cumulative-count behavior at
-// the alignment math site by deriving it from the underlying domain.Writer for
+// offsetTracker tracks per-domain offset state for a unary writer chain. The tracker is
+// owned by the sharedWriter, so all Writers of one claim observe the same tracker
+// state. Fixed-density and variable-length channels share the cumulative-count behavior
+// at the alignment math site by deriving it from the underlying domain.Writer for
 // fixed-density and from the tracker's running counter for variable-length, both of
-// which advance monotonically across handoff. Variable-length channels additionally
-// track per-domain byte offsets so they can publish them to the offset cache on
-// commit.
+// which advance monotonically across writers. Variable-length channels additionally
+// track per-domain byte offsets so they can publish them to the offset cache on commit.
 type offsetTracker struct {
 	// resolver is the offsetResolver this tracker was created from. Used by publish to
 	// install committed offsets into the resolver's cache.
@@ -318,19 +316,17 @@ type offsetTracker struct {
 	// domainOffsets is the running list of per-sample byte offsets within the current
 	// domain for variable-length trackers; nil for fixed-density. Reset on rollover.
 	domainOffsets []uint32
-	// sessionSamples is the cumulative sample count for variable-length trackers
-	// across every domain in the controlled resource's lifetime. Used for alignment
-	// math and the end-timestamp lookup at commit time. Survives control handoff
-	// because the tracker is shared across Writers via controlledWriter. Unused for
-	// fixed-density (count derives from dw.Len() instead).
+	// sessionSamples is the cumulative sample count for variable-length trackers across
+	// every domain in the shared resource's lifetime. Used for alignment math and the
+	// end-timestamp lookup at commit time. The writers of a claim share it through
+	// sharedWriter. Unused for fixed-density (count derives from dw.Len() instead).
 	sessionSamples int64
 }
 
 // count returns the cumulative sample count visible to the current writer. For
 // fixed-density trackers it derives from dw.Len(); for variable-length trackers it
-// returns the tracker's running session count. Both transfer across control handoff
-// because the underlying domain.Writer and the offsetTracker are shared by every
-// Writer that controls the same region.
+// returns the tracker's running session count. The writers of a claim share both the
+// underlying domain.Writer and the offsetTracker, so the count carries across them.
 func (t *offsetTracker) count(dw *domain.Writer) int64 {
 	if t.density != 0 {
 		return t.density.SampleCount(telem.Size(dw.Len()))

@@ -142,7 +142,7 @@ func ToStorage(channels []Channel) []cesium.Channel {
 			DataType:    c.DataType,
 			Index:       cesium.ChannelKey(c.Index()),
 			Virtual:     c.Virtual,
-			Concurrency: c.Concurrency,
+			Concurrency: cesium.Concurrency(c.Concurrency),
 		})
 	}
 	return stored
