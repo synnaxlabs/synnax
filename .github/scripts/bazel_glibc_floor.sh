@@ -28,8 +28,8 @@ mkdir -p "$root"
 # Each job logs in to its own config, so a job that ends never logs out another.
 DOCKER_CONFIG=$(mktemp -d)
 export DOCKER_CONFIG
-# A cancelled job signals this script, not the container, so the build runs in the
-# background where a trap can stop the container at once.
+# A cancelled job signals the step's shell, not the container, so the step must exec
+# this script. The build runs in the background where a trap can stop the container.
 name="bazel-glibc-floor-$$"
 cleanup() {
     docker kill "$name" > /dev/null 2>&1 || true

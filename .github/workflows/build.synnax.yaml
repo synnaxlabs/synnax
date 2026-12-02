@@ -498,12 +498,18 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # The runner signals only the step's shell on cancel, so the shell becomes the
+      # script through exec. The script's trap then stops its container.
       - name: Build Driver (NI Linux Real-Time)
         if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
-          .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" --config=opt-unix \
-            --define=platform=nilinuxrt //driver
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+            --config=opt-unix --define=platform=nilinuxrt //driver
+
+      - name: Check the glibc floor (NI Linux Real-Time)
+        if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
+        run: |
           python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
           mv bazel-bin/driver/driver "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt"
 
@@ -576,9 +582,14 @@ jobs:
           OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-unix-test' || 'opt-unix' }}
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
-          .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
             --config="$OPT_CONFIG" //driver
-          python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
+
+      - name: Check the glibc floor (Linux)
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
+          'ubuntu-build-bot'
+        run: python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (Linux)
         if:
