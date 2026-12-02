@@ -77,7 +77,8 @@ void configure_state(const Config &config, FactoryList &factories) {
                 .message = OUTBOX_FAILURE_MSG,
                 .description =
                     config.outbox_err.data() +
-                    " Until then, Arc tasks that set statuses fail to start.",
+                    " Until then, Arc tasks that set statuses or use ranges fail to "
+                    "start.",
             })
         );
         return;

@@ -345,6 +345,7 @@ void expect_outbox_failure(const std::string &fix) {
                remote.status->message == OUTBOX_FAILURE_MSG &&
                remote.status->variant == synnax::status::VARIANT_ERROR &&
                remote.status->description.contains(fix) &&
+               remote.status->description.contains("or use ranges fail to start") &&
                remote.status->details.running;
     };
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
