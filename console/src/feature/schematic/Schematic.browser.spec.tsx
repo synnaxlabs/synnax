@@ -9,18 +9,19 @@
 
 import { DataType, framer, panel, project, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { location } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { Profiler, type ReactElement } from "react";
+import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Schematic } from "@/feature/schematic";
-import { useArrange } from "@/feature/schematic/arrange";
+import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
 import {
   client,
   createSymbolPayload,
@@ -520,21 +521,17 @@ describe("Schematic tab content", () => {
 
     // The keys hold a key listener, so a hook that re-renders on each drag frame
     // would drop and add that listener on each frame.
-    it("should not re-render the arrange hook when a symbol moves", async () => {
-      const onRender = vi.fn();
-      const Probe = (): null => {
-        useArrange();
-        return null;
-      };
+    it("should not re-render the arrange keys when a symbol moves", async () => {
+      const { Counted, counts, reset } = createRenderCounter();
       const Bench = (): ReactElement => {
         const { key } = PPanel.useTabResource();
         return (
           <>
             <Content />
             <PSchematic.Suspended schematicKey={key}>
-              <Profiler id="arrange" onRender={onRender}>
-                <Probe />
-              </Profiler>
+              <Counted id="keys">
+                <ArrangeKeys />
+              </Counted>
             </PSchematic.Suspended>
           </>
         );
@@ -546,7 +543,7 @@ describe("Schematic tab content", () => {
         visible: true,
       });
       await waitFor(() => getElement("a"));
-      const renders = onRender.mock.calls.length;
+      reset();
       await act(async () => {
         await client.schematics.dispatch(
           key,
@@ -554,7 +551,7 @@ describe("Schematic tab content", () => {
         );
       });
       await waitFor(() => expect(getElement("a").style.transform).toContain("80px"));
-      expect(onRender).toHaveBeenCalledTimes(renders);
+      expect(counts.get("keys")).toBeUndefined();
     });
   });
 });
