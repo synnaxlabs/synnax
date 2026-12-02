@@ -80,8 +80,7 @@ func openTombstones(
 		}),
 	}
 	t.held = t.write
-	var err error
-	t.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Tombstone]{
+	table, err := gorp.OpenTable(ctx, gorp.TableConfig[Key, Tombstone]{
 		DB:              db,
 		Name:            tombstoneTableName,
 		Indexes:         []gorp.Index[Key, Tombstone]{t.paths},
@@ -97,7 +96,11 @@ func openTombstones(
 			}),
 		},
 	})
-	return t, err
+	if err != nil {
+		return nil, err
+	}
+	t.table = table
+	return t, nil
 }
 
 func rewireTargets(rewires []Rewire) []Key {
