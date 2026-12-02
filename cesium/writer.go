@@ -159,8 +159,8 @@ func (w *Writer) Write(
 // returns true. It returns the end of the commit. The returned bool is true when it
 // skipped a channel of an index with samples to commit, and the end is then zero. The
 // samples of a skipped channel stay uncommitted. Commit calls skip as Write does. A nil
-// skip skips nothing. A group that a write skipped since its last commit, with no
-// later write landing in it, commits nothing; its next commit commits what it holds.
+// skip skips nothing. A group that a write skipped since its last commit, with no later
+// write landing in it, commits nothing.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
