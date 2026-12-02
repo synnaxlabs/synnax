@@ -11,6 +11,7 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -51,9 +52,16 @@ def archive() -> bytes:
 
 
 class Harness:
-    """Runs download.sh as a Linux x64 runner with a stub curl first on PATH."""
+    """Runs a copy of download.sh as a Linux x64 runner with a stub curl first on PATH.
+    The copy pins the checksum of the archive that serve() serves."""
 
     def __init__(self, path: Path) -> None:
+        action = path / "action"
+        action.mkdir()
+        self.script = action / "download.sh"
+        shutil.copy(SCRIPT, self.script)
+        digest = hashlib.sha256(archive()).hexdigest()
+        (action / "uv.sha256").write_text(f"{digest}  {FILE}\n")
         bin_dir = path / "bin"
         bin_dir.mkdir()
         (bin_dir / "curl").write_text(CURL)
@@ -75,17 +83,14 @@ class Harness:
             "GITHUB_OUTPUT": str(self.output),
         }
 
-    def serve(self, host: str, checksum: str | None = None) -> None:
-        data = archive()
+    def serve(self, host: str, data: bytes | None = None) -> None:
         directory = self.serve_dir / host
         directory.mkdir(parents=True)
-        (directory / FILE).write_bytes(data)
-        digest = checksum or hashlib.sha256(data).hexdigest()
-        (directory / f"{FILE}.sha256").write_text(f"{digest}  {FILE}\n")
+        (directory / FILE).write_bytes(archive() if data is None else data)
 
     def run(self) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [str(SCRIPT)], env=self.env, capture_output=True, text=True
+            [str(self.script)], env=self.env, capture_output=True, text=True
         )
 
     def requests(self) -> list[str]:
@@ -119,7 +124,7 @@ class TestDownload:
         result = harness.run()
         assert result.returncode == 0, result.stderr
         assert (harness.dir / "uv").exists()
-        assert harness.requests()[-1] == f"https://{GITHUB}/{FILE}.sha256"
+        assert harness.requests()[-1] == f"https://{GITHUB}/{FILE}"
 
     def test_should_fail_when_every_host_fails(self, harness: Harness) -> None:
         result = harness.run()
@@ -128,10 +133,17 @@ class TestDownload:
         assert not harness.dir.with_name("x86_64.complete").exists()
 
     def test_should_fail_on_a_checksum_mismatch(self, harness: Harness) -> None:
-        harness.serve(MIRROR, checksum="0" * 64)
+        harness.serve(MIRROR, data=b"changed")
         result = harness.run()
         assert result.returncode != 0
         assert not harness.dir.with_name("x86_64.complete").exists()
+
+    def test_should_fail_without_a_pinned_checksum(self, harness: Harness) -> None:
+        harness.env["RUNNER_ARCH"] = "ARM64"
+        result = harness.run()
+        assert result.returncode != 0
+        assert "No pinned checksum" in result.stdout
+        assert harness.requests() == []
 
     def test_should_skip_the_download_when_uv_is_cached(self, harness: Harness) -> None:
         harness.dir.mkdir(parents=True)

@@ -9,8 +9,8 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Puts uv in the runner tool cache, where setup-uv finds it, and writes the version to
-# the step output.
+# Checks uv against uv.sha256 and puts it in the runner tool cache, where setup-uv finds
+# it. Writes the version to the step output.
 
 set -euo pipefail
 
@@ -42,22 +42,24 @@ dir=$cache/uv/$version/$arch
 if [ -f "$dir.complete" ]; then exit 0; fi
 
 file=uv-$target.$ext
+sum=$(grep " $file\$" "$(dirname "$0")/uv.sha256") || {
+    echo "::error::No pinned checksum for $file."
+    exit 1
+}
 tmp=$(mktemp -d)
 # A transfer under 100 kB/s for 20 s counts as stalled.
 get=(curl -fsSL --retry 2 --connect-timeout 10 --speed-limit 100000 --speed-time 20)
 for host in https://releases.astral.sh/github https://github.com/astral-sh; do
-    url=$host/uv/releases/download/$version/$file
-    if "${get[@]}" -o "$tmp/$file" "$url" \
-        && "${get[@]}" -o "$tmp/$file.sha256" "$url.sha256"; then
+    if "${get[@]}" -o "$tmp/$file" "$host/uv/releases/download/$version/$file"; then
         break
     fi
-    rm -f "$tmp/$file" "$tmp/$file.sha256"
+    rm -f "$tmp/$file"
 done
-if [ ! -f "$tmp/$file.sha256" ]; then
+if [ ! -f "$tmp/$file" ]; then
     echo "::error::Failed to download $file from every host."
     exit 1
 fi
-(cd "$tmp" && sha256sum -c "$file.sha256")
+(cd "$tmp" && echo "$sum" | sha256sum -c -)
 mkdir -p "$dir"
 if [ "$ext" = zip ]; then
     unzip -q -o "$tmp/$file" -d "$dir"
