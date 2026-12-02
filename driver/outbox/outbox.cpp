@@ -509,6 +509,9 @@ x::errors::Error Outbox::send(const Call &call) const {
     );
     const auto resolve_err = err ? x::errors::NIL
                                  : this->cfg.on_resolved(set.key_or_name(), res.key);
+    // A set loaded from the disk has no done callback to take the error.
+    if (resolve_err && call.set_status_done == nullptr)
+        LOG(ERROR) << "[outbox] " << resolve_err;
     if ((!err || rejected(err)) && call.set_status_done != nullptr)
         call.set_status_done(res, err ? err : resolve_err);
     return err;

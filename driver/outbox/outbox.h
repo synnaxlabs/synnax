@@ -101,7 +101,8 @@ struct Config {
     /// @brief called on the send thread with the key_or_name and the key of each status
     /// set that the Core took, also a set loaded from the disk, before the done
     /// callback of the set.
-    /// @returns an error that the outbox gives to the done callback of the set.
+    /// @returns an error that the outbox gives to the done callback of the set, or logs
+    /// when the set has none.
     std::function<
         x::errors::Error(const std::string &key_or_name, const std::string &key)>
         on_resolved =
