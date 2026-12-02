@@ -88,6 +88,7 @@ func (s *Service) checkStorage(ctx context.Context) error {
 	var records []Channel
 	if err = s.table.NewRetrieve().
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
+		SkipMissingKeys().
 		Entries(&records).
 		Exec(ctx, s.db); err != nil {
 		return err

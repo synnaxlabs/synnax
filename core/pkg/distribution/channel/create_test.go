@@ -196,26 +196,27 @@ var _ = Describe("Reserve", Ordered, func() {
 		Virtual:     true,
 	}
 
-	It("Should allocate past the highest reserved key of the host and of free keys",
-		func(ctx SpecContext) {
-			last := allocate(ctx, leased).LocalKey()
-			lastFree := allocate(ctx, free).LocalKey()
-			Expect(n.Channel.Reserve(ctx, channel.Keys{
-				channel.NewKey(host, last+5),
-				channel.NewKey(host, last+3),
-				channel.NewKey(node.KeyFree, lastFree+7),
-			})).To(Succeed())
-			Expect(allocate(ctx, leased).LocalKey()).To(Equal(last + 6))
-			Expect(allocate(ctx, free).LocalKey()).To(Equal(lastFree + 8))
-		})
+	It("Should allocate past the highest reserved key of the host", func(
+		ctx SpecContext,
+	) {
+		last := allocate(ctx, leased).LocalKey()
+		Expect(n.Channel.Reserve(ctx, channel.Keys{
+			channel.NewKey(host, last+5),
+			channel.NewKey(host, last+3),
+		})).To(Succeed())
+		Expect(allocate(ctx, leased).LocalKey()).To(Equal(last + 6))
+	})
 
-	It("Should not lower a counter, and raise nothing for a key of another node",
-		func(ctx SpecContext) {
-			last := allocate(ctx, leased).LocalKey()
-			Expect(n.Channel.Reserve(ctx, channel.Keys{
-				channel.NewKey(host, 1),
-				channel.NewKey(host+1, last+50),
-			})).To(Succeed())
-			Expect(allocate(ctx, leased).LocalKey()).To(Equal(last + 1))
-		})
+	It("Should not lower the counter, and raise nothing for a free key or a key of "+
+		"another node", func(ctx SpecContext) {
+		last := allocate(ctx, leased).LocalKey()
+		lastFree := allocate(ctx, free).LocalKey()
+		Expect(n.Channel.Reserve(ctx, channel.Keys{
+			channel.NewKey(host, 1),
+			channel.NewKey(host+1, last+50),
+			channel.NewKey(node.KeyFree, lastFree+50),
+		})).To(Succeed())
+		Expect(allocate(ctx, leased).LocalKey()).To(Equal(last + 1))
+		Expect(allocate(ctx, free).LocalKey()).To(Equal(lastFree + 1))
+	})
 })

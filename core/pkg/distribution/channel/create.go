@@ -58,22 +58,16 @@ func (s *Service) Allocate(ctx context.Context, channels []Channel) ([]Channel, 
 	return out, nil
 }
 
-// Reserve raises the counters of the host node and of free keys, so that no later
-// Allocate returns a key in keys. A key of another node raises nothing.
+// Reserve raises the counter of the host node, so that no later Allocate returns a key
+// in keys. A free key or a key of another node raises nothing.
 func (s *Service) Reserve(ctx context.Context, keys Keys) error {
-	var leased, free LocalKey
+	var highest LocalKey
 	for _, k := range keys {
-		switch {
-		case k.Free():
-			free = max(free, k.LocalKey())
-		case k.Lease() == s.cfg.HostKey:
-			leased = max(leased, k.LocalKey())
+		if k.Lease() == s.cfg.HostKey {
+			highest = max(highest, k.LocalKey())
 		}
 	}
-	return errors.Join(
-		s.leasedCounter.raise(ctx, leased),
-		s.freeCounter.raise(ctx, free),
-	)
+	return s.leasedCounter.raise(ctx, highest)
 }
 
 // Issued reports whether no later Allocate can return key k. A key leased to the host
