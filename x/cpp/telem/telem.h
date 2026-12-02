@@ -841,7 +841,7 @@ TimeSpan span_field(
         else if (value->is_string())
             text = value->template get<std::string>();
         else {
-            p.field_err(name, "expected a duration such as \"1h 30m\" or a number");
+            p.field_err(name, R"(expected a duration such as "1h 30m" or a number)");
             return default_value;
         }
     } else {
