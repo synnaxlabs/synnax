@@ -333,6 +333,18 @@ var _ = Describe("Update", func() {
 			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdatePending))
 		})
 
+		It("Should refuse data that no Core recorded a version for", func(
+			ctx SpecContext,
+		) {
+			Expect(os.Remove(filepath.Join(dir, "VERSION"))).To(Succeed())
+			Expect(openDisabled(ctx, "0.60.0")).Error().To(And(
+				beRefused(),
+				MatchError("Core 0.60.0 has not opened the data. Start Core 0.60.0 on "+
+					"the data, stop it, and try again."),
+			))
+			Expect(filepath.Join(dir, "VERSION")).ToNot(BeAnExistingFile())
+		})
+
 		It("Should open any data as a dev version", func(ctx SpecContext) {
 			Expect(MustSucceed(openDisabled(ctx, "0.0.0")).Close(ctx)).To(Succeed())
 			Expect(recordedVersion(dir)).To(Equal("0.59.0"))

@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -92,6 +93,17 @@ func run(
 	dir, vsn string,
 	keys []channel.Key,
 ) error {
+	// Opening storage creates a missing directory, which a mistyped path must not get.
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"found no data directory at %s. Pass the data directory of the Core with "+
+				"--data",
+			dir,
+		)
+	} else if err != nil {
+		return err
+	}
 	var faults faultLog
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
 		Dirname:        dir,

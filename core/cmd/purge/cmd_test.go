@@ -131,6 +131,18 @@ var _ = Describe("Purge", func() {
 		Expect(MustSucceed(run("12"))).To(Equal("Removed the data of channel 12.\n"))
 	})
 
+	It(
+		"Should refuse a data directory that does not exist, and create nothing",
+		func() {
+			missing := filepath.Join(dir, "missing")
+			Expect(runPurge(missing)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("found no data directory at "+missing)),
+			))
+			Expect(missing).ToNot(BeAnExistingFile())
+		},
+	)
+
 	It("Should refuse an argument that is not a channel key", func() {
 		Expect(run("pump")).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
