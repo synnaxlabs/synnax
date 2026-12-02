@@ -7,8 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""An Arc program on a remote Driver that closes a control loop through the wiring of
-the HITL station."""
+"""An Arc program that closes a control loop through the wiring of the HITL station."""
 
 from abc import abstractmethod
 from typing import Unpack
@@ -33,7 +32,8 @@ class ArcLoopCase(ArcCase):
     input flips once each round trip through the read task, the Core, the Arc, and the
     write task. Fails when one round trip takes longer than max_round_trip.
 
-    Mix in after a RemoteDriverCase, whose setup starts the Driver of the machine.
+    For hardware on another machine, mix in after a RemoteDriverCase, whose setup starts
+    the Driver of the machine and sets rack. Otherwise, override arc_rack.
     """
 
     SAMPLE_RATE = 1000 * sy.Rate.HZ
@@ -80,10 +80,13 @@ class ArcLoopCase(ArcCase):
         try:
             self.verify_sequence_execution()
         finally:
-            # The Core deletes an Arc before its Driver stops it, and the Core keeps
-            # the channels of a running Arc from being deleted.
+            # The Core deletes an Arc or a task before its Driver stops it, and the
+            # Core keeps the channels of a running Arc or task from being deleted.
             with self._try_to(f"stop {self.arc_name}"):
                 self.stop_arc_task(self._arc(self.arc_name).task)
+            for tsk in self._tasks:
+                with self._try_to(f"stop {tsk.name}"):
+                    tsk.stop(timeout=START_TIMEOUT)
 
     def verify_sequence_execution(self) -> None:
         data = self.client.channels.retrieve(self.input_channel)
