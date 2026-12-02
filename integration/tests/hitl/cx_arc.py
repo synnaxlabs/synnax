@@ -87,3 +87,13 @@ class CXArcLoop(CXCase, ArcLoopCase):
             ],
         )
         return [read, write]
+
+
+class CXArcLoopOnCore(CXArcLoop):
+    """Runs the Arc of the CX loop on the embedded Driver of the Core, so each round
+    trip crosses two Drivers."""
+
+    arc_name_prefix = "CXArcLoopOnCore"
+
+    def arc_rack(self) -> sy.Rack:
+        return self.client.racks.retrieve_embedded_rack()

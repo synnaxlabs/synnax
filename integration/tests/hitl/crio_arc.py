@@ -131,3 +131,13 @@ class CRIOArcLoop(CRIOCase, ArcLoopCase):
             ],
         )
         return [read, write]
+
+
+class CRIOArcLoopOnCore(CRIOArcLoop):
+    """Runs the Arc of the cRIO loop on the embedded Driver of the Core, so each round
+    trip crosses two Drivers."""
+
+    arc_name_prefix = "CRIOArcLoopOnCore"
+
+    def arc_rack(self) -> sy.Rack:
+        return self.client.racks.retrieve_embedded_rack()

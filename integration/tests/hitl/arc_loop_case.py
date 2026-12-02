@@ -22,6 +22,8 @@ from tests.driver.task import DriverTask, delete_channels
 from tests.hitl.ethercat import START_TIMEOUT
 
 _DURATION = 10 * sy.TimeSpan.SECOND
+# An Arc on the cRIO acts on its first frame up to 70 ms after it reports that it runs.
+_STARTUP = sy.TimeSpan.SECOND
 _MIN_FLIPS = 20
 
 
@@ -55,12 +57,26 @@ class ArcLoopCase(ArcCase):
     def create_tasks(self) -> list[DriverTask[sy.task.StartConfig]]:
         """Returns the read task of input_channel and the write task of the output."""
 
+    def arc_rack(self) -> sy.Rack:
+        """Returns the rack of the Driver that runs arc_source. Defaults to the Driver
+        of the hardware."""
+        return self.rack
+
     def setup(self) -> None:
         for tsk in self.create_tasks():
             self.client.tasks.configure(tsk)
             self._tasks.append(tsk)
             tsk.start(timeout=START_TIMEOUT)
         super().setup()
+
+    def run(self) -> None:
+        self.arc_name = self.load_arc(
+            self.arc_source,
+            name_prefix=self.arc_name_prefix,
+            trigger=self.start_cmd_channel,
+            rack=self.arc_rack(),
+        )
+        self.verify_sequence_execution()
 
     def verify_sequence_execution(self) -> None:
         data = self.client.channels.retrieve(self.input_channel)
@@ -81,6 +97,10 @@ class ArcLoopCase(ArcCase):
         flips = times[1:][high[1:] != high[:-1]]
         if len(flips) < _MIN_FLIPS:
             self.fail(f"{self.input_channel} flipped {len(flips)} times in {_DURATION}")
+        # A loop that starts late, or a read task that stops early, leaves it short.
+        covered = sy.TimeSpan(int(times[-1] - flips[0]))
+        if covered < _DURATION - _STARTUP:
+            self.fail(f"{self.input_channel} flipped for {covered} of {_DURATION}")
         trips = np.diff(flips)
         # A loop that stops leaves a gap after its last flip.
         worst = sy.TimeSpan(int(max(trips.max(), times[-1] - flips[-1])))
