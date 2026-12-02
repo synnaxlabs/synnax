@@ -29,18 +29,16 @@
 #include "driver/ethercat/slave/slave.h"
 
 namespace driver::ethercat {
-/// @brief returns the properties of slave s on the bus of master m that a task reads:
-/// its network, position, identity, PDO entries, and catalog settings. Returns nullopt
-/// when m does not list s.
-inline std::optional<slave::Properties> properties(
+/// @brief returns the properties of slave s at position on network that a task reads:
+/// its identity, PDO entries, and catalog settings.
+inline slave::Properties properties(
     const ::synnax::ethercat::slave::Slave &s,
-    const ::synnax::ethercat::master::Master &m
+    const std::string &network,
+    const uint16_t position
 ) {
-    const auto at = std::ranges::find(m.slaves, s.key);
-    if (at == m.slaves.end()) return std::nullopt;
     slave::Properties props{
-        .network = m.interface,
-        .position = static_cast<uint16_t>(at - m.slaves.begin() + 1),
+        .network = network,
+        .position = position,
         .vendor_id = s.vendor_id,
         .product_code = s.product_code,
         .revision = s.revision,
@@ -71,6 +69,69 @@ inline std::optional<slave::Properties> properties(
             .pdo_name = e.pdo_name,
         });
     return props;
+}
+
+/// @brief returns the properties of slave s on the bus of master m that a task reads.
+/// Returns nullopt when m does not list s.
+inline std::optional<slave::Properties> properties(
+    const ::synnax::ethercat::slave::Slave &s,
+    const ::synnax::ethercat::master::Master &m
+) {
+    const auto at = std::ranges::find(m.slaves, s.key);
+    if (at == m.slaves.end()) return std::nullopt;
+    return properties(s, m.interface, static_cast<uint16_t>(at - m.slaves.begin() + 1));
+}
+
+/// @brief returns the entry e of a slave as a stored entry, an InputEntry or an
+/// OutputEntry.
+template<typename E>
+E stored_entry(const pdo::Properties &e) {
+    E out;
+    out.name = e.name;
+    out.pdo_name = e.pdo_name;
+    out.index = e.index;
+    out.sub_index = e.sub_index;
+    out.bit_length = e.bit_length;
+    out.data_type = e.data_type;
+    out.pdo_index = e.pdo_index;
+    return out;
+}
+
+/// @brief returns the slave that props describe, with the fields of a new slave. The
+/// error names each invalid settings field, and the slave then holds no settings.
+inline std::pair<::synnax::ethercat::slave::Slave, x::errors::Error>
+from_properties(const slave::Properties &props) {
+    namespace sl = ::synnax::ethercat::slave;
+    sl::Slave s{
+        .name = props.name,
+        .serial = props.serial,
+        .vendor_id = props.vendor_id,
+        .product_code = props.product_code,
+        .revision = props.revision,
+    };
+    for (const auto &e: props.input_pdos)
+        s.pdos.inputs.push_back(stored_entry<sl::InputEntry>(e));
+    for (const auto &e: props.output_pdos)
+        s.pdos.outputs.push_back(stored_entry<sl::OutputEntry>(e));
+    for (const auto &m: props.op_modes) {
+        auto &mode = s.op_modes.emplace_back(
+            sl::OpMode{
+                .assign_activate = m.assign_activate,
+                .sync0_factor = m.sync0_factor,
+                .sync0_shift = x::telem::TimeSpan(m.sync0_shift),
+                .sync1_factor = m.sync1_factor,
+                .sync1_shift = x::telem::TimeSpan(m.sync1_shift),
+            }
+        );
+        if (!m.name.empty()) mode.name = m.name;
+        if (m.sync0_cycle != 0) mode.sync0_cycle = x::telem::TimeSpan(m.sync0_cycle);
+    }
+    if (!props.settings) return {std::move(s), x::errors::NIL};
+    x::json::Parser parser(*props.settings);
+    auto settings = sl::Settings::parse(parser);
+    if (!parser.ok()) return {std::move(s), parser.error()};
+    s.settings = std::move(settings);
+    return {std::move(s), x::errors::NIL};
 }
 
 /// @brief returns the settings that the master applies to slave s when the bus starts.

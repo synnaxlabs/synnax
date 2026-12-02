@@ -105,6 +105,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":slaves",
+        ":store",
         "//client/cpp:synnax",
         "//client/cpp/ethercat",
         "//client/cpp/task",
@@ -146,6 +147,8 @@ cc_test(
     tags = ["requires-core"],
     visibility = ["//visibility:public"],
     deps = [
+        ":slaves",
+        ":store",
         "//client/cpp/testutil",
         "//driver/ethercat",
         "//driver/ethercat/coe",
@@ -154,6 +157,7 @@ cc_test(
         "//driver/ethercat/testutil:slave",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",
+        "//x/cpp/filter",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
