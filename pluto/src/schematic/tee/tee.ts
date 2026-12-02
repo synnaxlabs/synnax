@@ -262,6 +262,7 @@ const halve = (
         key: id.create(),
         source: tail,
         target: pipe.target,
+        zIndex: pipe.zIndex,
         config: { ...config, bends: bendsOf(tailPath), segments: [], label: tailLabel },
       },
     }),
