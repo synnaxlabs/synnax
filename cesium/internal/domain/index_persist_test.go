@@ -952,12 +952,15 @@ var _ = Describe("Index replace", func() {
 			write(ctx, db, 10*telem.SecondTS)
 			write(ctx, db, 20*telem.SecondTS)
 			hooked.failOpens.Store(1)
-			Expect(db.Delete(
+			deleted := (20 * telem.SecondTS).SpanRange(telem.Second)
+			changes, err := db.Delete(
 				ctx,
-				(20 * telem.SecondTS).SpanRange(telem.Second),
+				deleted,
 				fixedOffsetAndTimeStamp(0, 20*telem.SecondTS),
 				fixedOffsetAndTimeStamp(0, 21*telem.SecondTS),
-			)).Error().To(MatchError(ErrFault))
+			)
+			Expect(err).To(MatchError(ErrFault))
+			Expect(changes).To(Equal([]telem.TimeRange{deleted}))
 			write(ctx, db, 30*telem.SecondTS)
 			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
 			Expect(db.Close()).To(Succeed())
