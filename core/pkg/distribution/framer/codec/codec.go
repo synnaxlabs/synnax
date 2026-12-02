@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package codec encodes and decodes telemetry frames in a compact binary format. The
+// gRPC and WebSocket transports use it to move frames between the Core and its clients.
 package codec
 
 import (

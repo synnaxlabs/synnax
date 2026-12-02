@@ -54,7 +54,7 @@ var _ = Describe("Mem", func() {
 		})
 		// Each backend is a root FS with no subFS, so no path.Join cleans a name. The
 		// string is the prefix that puts a relative name under the root.
-		backends := map[string]func() (fs.FS, string){
+		for name, open := range map[string]func() (fs.FS, string){
 			"memFS": func() (fs.FS, string) { return fs.NewMem(), "" },
 			"faultFS": func() (fs.FS, string) {
 				GinkgoHelper()
@@ -63,8 +63,7 @@ var _ = Describe("Mem", func() {
 			"osFS": func() (fs.FS, string) {
 				return fs.Default, GinkgoT().TempDir() + "/"
 			},
-		}
-		for name, open := range backends {
+		} {
 			Context(name, func() {
 				var (
 					fsys fs.FS

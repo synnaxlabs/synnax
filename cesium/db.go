@@ -140,9 +140,6 @@ func (db *DB) WriteSeries(
 	start telem.TimeStamp,
 	series telem.Series,
 ) error {
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
 	return db.Write(ctx, start, telem.UnaryFrame(key, series))
 }
 
@@ -188,6 +185,7 @@ func (db *DB) Metrics() Metrics {
 // returns its error. Call Run once, after Open and before Close. A second Run returns
 // an error, and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
+	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -215,6 +213,7 @@ func (db *DB) Run(ctx context.Context) error {
 // closed. Close waits for the removals of deleted channels and starts none, so the
 // next Open removes the files of a deleted channel that is open when Close starts.
 func (db *DB) Close() error {
+	db.guard.check()
 	first, err := db.run.Close()
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())

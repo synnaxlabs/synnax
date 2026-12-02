@@ -64,7 +64,7 @@ const portOf = (c: WriteChannel): string =>
   `${convertWriteChannelTypeToPortType(c.type)}/${c.port}`;
 
 interface ChannelListItemProps extends Task.ChannelListItemProps {
-  device: Device.Device;
+  device: Device.View;
 }
 
 const COLUMNS: List.Column[] = [
@@ -74,7 +74,7 @@ const COLUMNS: List.Column[] = [
 
 const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
   const entry = path.config.channels[rest.itemKey];
   const { get, set } = PForm.useContext();
   const item = PForm.useFieldValue(entry);
@@ -177,12 +177,13 @@ const createNextChannel = (
 };
 
 interface ChannelListProps {
-  device: Device.Device;
+  device: Device.View;
 }
 
 const ChannelList = ({ device }: ChannelListProps) => {
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
+  const properties = Device.useByKey(device.key)?.properties;
   PForm.useCheck(path.config, uniqueTerminalsZ(model));
   const createChannel = (channels: WriteChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
@@ -203,8 +204,9 @@ const ChannelList = ({ device }: ChannelListProps) => {
     />
   );
   const resolve = (c: WriteChannel) => {
+    if (properties == null) return null;
     const pair =
-      device.properties[convertWriteChannelTypeToPortType(c.type)].channels[c.port] ??
+      properties[convertWriteChannelTypeToPortType(c.type)].channels[c.port] ??
       PlatformDevice.ZERO_COMMAND_STATE_PAIR;
     return { cmdChannel: pair.command, stateChannel: pair.state };
   };
@@ -224,7 +226,7 @@ const ChannelList = ({ device }: ChannelListProps) => {
 };
 
 const Form: FC = PlatformDevice.wrapTaskForm({
-  use: Device.use,
+  use: Device.useView,
   useConfigure,
   useNoneSelected: Device.useNoneSelected,
   Content: ChannelList,

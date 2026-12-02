@@ -703,6 +703,12 @@
       "caller": "sy-5127-device-migration-cut"
     },
     {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
+      "name": "Analyzer",
+      "caller": "golangci-lint custom build (.custom-gcl.yaml)"
+    },
+    {
       "module": "cesium",
       "package": "github.com/synnaxlabs/cesium",
       "name": "WithErrorHandler",

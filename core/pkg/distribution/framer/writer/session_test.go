@@ -220,8 +220,8 @@ var _ = Describe("Session", func() {
 
 	Describe("First error", func() {
 		It(
-			"Should answer a set authority after a failed write with the error of "+
-				"the write",
+			"Should answer a set authority after a failed write as authorized, with "+
+				"the error of the write",
 			func(ctx SpecContext) {
 				w := MustSucceed(svc.NewStream(ctx, writer.Config{
 					Keys:           keysA,
@@ -252,7 +252,7 @@ var _ = Describe("Session", func() {
 				}
 				Eventually(out.Outlet()).Should(Receive(&res))
 				Expect(res.Command).To(Equal(writer.CommandSetAuthority))
-				Expect(res.Authorized).To(BeFalse())
+				Expect(res.Authorized).To(BeTrue())
 				Expect(res.Err).To(MatchError(validate.ErrValidation))
 				Expect(svc.ControlStates()).To(ConsistOf(
 					HaveField("Authority", control.Authority(100)),

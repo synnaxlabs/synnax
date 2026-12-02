@@ -126,6 +126,8 @@ func (r *walkedRef) byVariant() []*walkedRef {
 			case stepVariant:
 				segs = append(segs, st.variant)
 			case stepArray, stepMap:
+			default:
+				panic(fmt.Sprintf("unknown step kind %d", st.kind))
 			}
 		}
 		path := strings.Join(segs, ".")
@@ -628,6 +630,8 @@ func (rd *renderer) walk(
 				v := rd.nextVar("v")
 				fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
 				rd.walk(b, n.children, v, mode, nil, leaf)
+			default:
+				panic(fmt.Sprintf("unknown walk mode %d", mode))
 			}
 			b.WriteString("}\n")
 		case stepMap:
@@ -648,9 +652,13 @@ func (rd *renderer) walk(
 				fmt.Fprintf(b, "for _, %s := range %s {\n", v, expr)
 				rd.walk(b, n.children, v, mode, nil, leaf)
 				b.WriteString("}\n")
+			default:
+				panic(fmt.Sprintf("unknown walk mode %d", mode))
 			}
 		case stepVariant:
 			variants = append(variants, n)
+		default:
+			panic(fmt.Sprintf("unknown step kind %d", n.step.kind))
 		}
 	}
 	if len(variants) == 0 {
@@ -723,6 +731,8 @@ func (rd *renderer) targetsBody(ref *walkedRef) string {
 					grow,
 					rd.target(k),
 				)
+			default:
+				panic(fmt.Sprintf("unknown leaf mode %d", mode))
 			}
 		},
 	)
@@ -829,6 +839,8 @@ func (rd *renderer) locateLeaf(
 			rd.operand(v),
 			found(slices.Concat(path, []string{"fmt.Sprint(" + k + ")"})...),
 		)
+	default:
+		panic(fmt.Sprintf("unknown leaf mode %d", mode))
 	}
 }
 
@@ -904,6 +916,8 @@ func (rd *renderer) detachLeafBody(ref *walkedRef, mode leafMode) string {
 				)
 			case leafRequired:
 				panic("detach walk reached a required leaf")
+			default:
+				panic(fmt.Sprintf("unknown leaf mode %d", mode))
 			}
 		},
 	)
@@ -1045,6 +1059,8 @@ func (rd *renderer) retargetBody(nodes []*stepNode, mode leafMode) string {
 				rd.retargetSlice(b, expr)
 			case leafMap:
 				rd.retargetMap(b, expr)
+			default:
+				panic(fmt.Sprintf("unknown leaf mode %d", mode))
 			}
 		},
 	)

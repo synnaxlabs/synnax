@@ -21,9 +21,10 @@ import (
 )
 
 // CreateChannel creates a channel in the database. It waits for a DeleteTimeRange on
-// the index of a channel in ch to return, and returns ctx.Err() if ctx ends first. A
-// key that Delete took must never be created again.
-func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
+// the index of a channel in ch to return, and returns ctx.Err() if ctx ends first. Each
+// channel that it creates is durable when it returns. A key that Delete took must never
+// be created again.
+func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) (err error) {
 	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
@@ -42,10 +43,19 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 		}
 	}
 	defer db.mu.Unlock()
+	created := 0
+	// One sync of the root makes the directory of each channel created here durable,
+	// also when a later channel fails.
+	defer func() {
+		if created > 0 {
+			err = errors.Combine(err, db.fs.SyncDir(""))
+		}
+	}()
 	for _, c := range ch {
-		if err := db.createChannel(ctx, c); err != nil {
+		if err = db.createChannel(ctx, c); err != nil {
 			return err
 		}
+		created++
 	}
 	return nil
 }
@@ -120,6 +130,15 @@ func indexChannelNotFoundError(key ChannelKey) error {
 	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "does not exist"))
 }
 
+// notAnIndexError returns the error for an index that names the channel with key, which
+// is not an index.
+func notAnIndexError(key ChannelKey) error {
+	return validate.PathedError(
+		channel.Wrap(key, errors.Wrap(validate.ErrValidation, "not an index")),
+		"index",
+	)
+}
+
 func (db *DB) validateNewChannel(ch Channel) error {
 	if err := ch.Validate(); err != nil {
 		return err
@@ -143,13 +162,7 @@ func (db *DB) validateNewChannel(ch Channel) error {
 			return validate.PathedError(indexChannelNotFoundError(ch.Index), "index")
 		}
 		if !indexDB.Channel().IsIndex {
-			return validate.PathedError(
-				channel.Wrap(
-					indexDB.Channel().Key,
-					errors.Wrap(validate.ErrValidation, "not an index"),
-				),
-				"index",
-			)
+			return notAnIndexError(indexDB.Channel().Key)
 		}
 	}
 	return nil

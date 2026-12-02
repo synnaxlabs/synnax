@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package builtin defines the built-in roles of the Core and their policies: Owner,
+// Engineer, Operator, Driver, and Viewer. The Core provisions them on each start.
 package builtin
 
 import (

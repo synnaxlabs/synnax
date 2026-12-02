@@ -64,8 +64,9 @@ func (t Type) String() string {
 		return "boolean"
 	case Number:
 		return "number"
+	default:
+		panic(fmt.Sprintf("json: invalid type %d", t))
 	}
-	panic(fmt.Sprintf("json: invalid type %d", t))
 }
 
 // MarshalText implements encoding.TextMarshaler.
@@ -238,8 +239,9 @@ func (d *Decoder) Append(dst []byte, raw jsontext.Value) ([]byte, error) {
 		telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T:
 		return d.appendNumeric(dst, raw)
+	default:
+		panic(fmt.Sprintf("json: no decoder for data type %q", d.field.DataType))
 	}
-	panic(fmt.Sprintf("json: no decoder for data type %q", d.field.DataType))
 }
 
 func (d *Decoder) appendString(dst []byte, raw jsontext.Value) ([]byte, error) {
@@ -567,8 +569,9 @@ func (e *Encoder) Append(dst, sample []byte) ([]byte, error) {
 		return append(dst, '"'), nil
 	case Number:
 		return appendJSONNumber(dst, n)
+	default:
+		panic(fmt.Sprintf("json: invalid type %d", e.field.Type))
 	}
-	panic(fmt.Sprintf("json: invalid type %d", e.field.Type))
 }
 
 // Number returns sample as a number. ok is false when sample matches an enum, whose
@@ -601,6 +604,8 @@ func matches(dt telem.DataType, a, b []byte) bool {
 	case telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T, telem.TimestampT,
 		telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT:
+		return bytes.Equal(a, b)
+	default:
+		panic(fmt.Sprintf("json: invalid data type %q", dt))
 	}
-	return bytes.Equal(a, b)
 }
