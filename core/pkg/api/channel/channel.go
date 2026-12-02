@@ -29,7 +29,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -368,6 +370,29 @@ func (s *Service) retrieve(
 	return res, nil
 }
 
+// refuseNamed returns the error of the strict lookups that missed with notFound: access
+// denied when each lookup finds a channel through folders that the subject of snap can
+// see, and the subject cannot retrieve one of them, and notFound otherwise. It names no
+// channel that the subject cannot see in the error.
+func (s *Service) refuseNamed(
+	ctx context.Context,
+	snap bind.Snapshot,
+	lookups []string,
+	notFound error,
+) error {
+	foldersOnly := func(id resource.ID) bool {
+		return id.Type == resource.TypeChannel || snap.Allowed(id)
+	}
+	named, err := s.internal.KeysByPaths(ctx, snap, foldersOnly, lookups)
+	if err != nil {
+		return notFound
+	}
+	if err = snap.Enforce(channel.ResourceIDsFromKeys(named)...); err != nil {
+		return err
+	}
+	return notFound
+}
+
 // checkStrict returns a validation error when the strict retrieve req holds a search
 // term, an order, a cursor, or a limit, since a strict retrieve returns each channel
 // that it looks up.
@@ -394,10 +419,12 @@ func checkStrict(req RetrieveRequest) error {
 // lookUp returns the channel at each key, name, and path of the strict where, as the
 // subject of snap sees them (channel.Service.KeysByPaths): a name is the channel of
 // that name at the top level. It returns one channel for each lookup, a repeat
-// included, in the order of the branches of the or and, within a branch, its keys,
-// then its names, then its paths, so a caller can pair each lookup with its channel.
-// It returns a validation error when where holds a match other than a key, name, or
-// path, at the top level or as the branches of one or.
+// included, in the order of the branches of the or and, within a branch, its keys, then
+// its names, then its paths, so a caller can pair each lookup with its channel. A
+// channel that a lookup finds and the subject cannot retrieve fails with access denied,
+// and a path through a folder that the subject cannot see fails as not found. It
+// returns a validation error when where holds a match other than a key, name, or path,
+// at the top level or as the branches of one or.
 func (s *Service) lookUp(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -408,6 +435,9 @@ func (s *Service) lookUp(
 		return nil, err
 	}
 	keys, err := s.internal.KeysByPaths(ctx, snap, snap.Allowed, lookups)
+	if errors.Is(err, query.ErrNotFound) {
+		return nil, s.refuseNamed(ctx, snap, lookups, err)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -176,6 +176,69 @@ var _ = Describe("Strict retrieve", func() {
 		Expect(keysOf(res)).To(Equal(channel.Keys{top.Key(), alone.Key(), top.Key()}))
 	})
 
+	Describe("A subject that cannot retrieve the channel it names", func() {
+		var v user.User
+		BeforeEach(func(ctx SpecContext) {
+			v = MustSucceed(rbactestutil.CreateUser(
+				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+			))
+			grantOn(
+				ctx,
+				v.ResourceID(),
+				[]access.Action{access.ActionRetrieve},
+				shown.ResourceID(),
+				channel.ResourceID(alone.Key()),
+			)
+		})
+		lookUp := func(ctx SpecContext, where channel.Where) error {
+			_, err := retrieveChannels(AuthedCtx(ctx, v), apichannel.RetrieveRequest{
+				Where:  &where,
+				Strict: true,
+			})
+			return err
+		}
+
+		It(
+			"Should find a channel that the subject can retrieve",
+			func(ctx SpecContext) {
+				path := shown.Name + "." + solo
+				res := MustSucceed(retrieveChannels(
+					AuthedCtx(ctx, v),
+					apichannel.RetrieveRequest{
+						Where:  &channel.Where{Path: &filter.Set[string]{Eq: &path}},
+						Strict: true,
+					},
+				))
+				Expect(keysOf(res)).To(Equal(channel.Keys{alone.Key()}))
+			},
+		)
+
+		DescribeTable("Should refuse it with access denied", func(
+			ctx SpecContext,
+			where func() channel.Where,
+		) {
+			Expect(lookUp(ctx, where())).To(MatchError(access.ErrDenied))
+		},
+			Entry("by a name at the top level", func() channel.Where {
+				return channel.Where{Name: &filter.String{Eq: &top.Name}}
+			}),
+			Entry("by a path", func() channel.Where {
+				path := shown.Name + "." + name
+				return channel.Where{Path: &filter.Set[string]{Eq: &path}}
+			}),
+			Entry("by a key", func() channel.Where {
+				return channel.Where{Key: &filter.Set[channel.Key]{Eq: new(top.Key())}}
+			}),
+		)
+
+		It("Should refuse a path through a folder that the subject cannot see as not "+
+			"found", func(ctx SpecContext) {
+			path := hidden.Name + "." + name
+			Expect(lookUp(ctx, channel.Where{Path: &filter.Set[string]{Eq: &path}})).
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	It("Should refuse a name in a branch of the or that no channel at the top level "+
 		"holds", func(ctx SpecContext) {
 		Expect(retrieve(ctx, channel.Where{Or: []channel.Where{
