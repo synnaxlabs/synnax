@@ -240,9 +240,9 @@ var _ = DescribeTable("Crash harness, ordered entries",
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, crash.R4,
 		"data_type: required"),
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, crash.R4,
-		"error decoding meta"),
+		"data_type: required"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, crash.R4,
-		"error decoding meta"),
+		"data_type: required"),
 )
 
 // Each entry holds only because Cesium syncs nothing: each crash image is empty, so the
