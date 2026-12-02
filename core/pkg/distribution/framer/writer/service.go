@@ -496,7 +496,7 @@ func (s *Service) NewStream(ctx context.Context, cfgs ...Config) (StreamWriter, 
 // that a delete removed fails as not found. It returns the function that releases the
 // hold.
 func (s *Service) holdLeased(ctx context.Context, leased Config) (func(), error) {
-	release, err := s.claims.hold(ctx, leased.Keys, false)
+	release, err := s.claims.hold(ctx, leased.Keys)
 	if err != nil {
 		return nil, err
 	}

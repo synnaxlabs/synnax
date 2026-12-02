@@ -2237,8 +2237,8 @@ var _ = Describe("Writer", func() {
 					})).To(SatisfyAll(
 						MatchError(cesium.ErrOpen),
 						MatchError(fmt.Sprintf(
-							"channel <%d>: cannot close channel because there are 1 "+
-								"unclosed writers accessing it: %v",
+							"channel <%d>: there are 1 unclosed writers/iterators "+
+								"accessing it: %v",
 							virtual.Key(),
 							cesium.ErrOpen,
 						)),

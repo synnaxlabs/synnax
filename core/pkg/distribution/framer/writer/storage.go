@@ -55,7 +55,7 @@ func (s *Service) newStorage(
 		gated = withIndexes(gated, indexes)
 		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
 	}
-	releaseStored, err := s.claims.hold(ctx, cfg.Keys, true)
+	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
 	if err != nil {
 		return nil, err
 	}
