@@ -687,8 +687,9 @@ func processDecl(d orderedDecl, data *templateData) (declData, error) {
 			return declData{}, err
 		}
 		return declData{Union: &u}, nil
+	default:
+		return declData{}, errors.Newf("unknown declaration kind %d", d.kind)
 	}
-	return declData{}, errors.Newf("unknown declaration kind %d", d.kind)
 }
 
 func resolveGoImportPath(outputPath, repoRoot string) string {
@@ -939,10 +940,9 @@ func checkHeld(
 		}
 	}
 	for _, field := range fields {
-		held := field
 		// A generic struct sets no defaults, so it holds each of its fields.
-		held.Optional = field.Optional || generic
-		if err := checkHeldEmbedded(structName, held, data); err != nil {
+		field.Optional = field.Optional || generic
+		if err := checkHeldEmbedded(structName, field, data); err != nil {
 			return err
 		}
 	}

@@ -119,7 +119,7 @@ var _ = Describe("Reporter", func() {
 				Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
 			},
 			"storage_fault/metadata/7",
-			"Skipped a channel whose metadata cannot be read",
+			"Skipped a channel whose metadata or index is invalid",
 			SatisfyAll(
 				ContainSubstring("directory of channel 7"),
 				ContainSubstring("Its files stay"),

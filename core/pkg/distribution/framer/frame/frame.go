@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package frame defines the distribution layer frame: a map of channel keys to
+// telemetry series.
 package frame
 
 import (

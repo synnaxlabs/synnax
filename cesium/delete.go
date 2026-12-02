@@ -78,13 +78,15 @@ func dirNameToKey(name string) (ChannelKey, error) {
 
 // Delete deletes the channels with the given keys and skips keys with no channel. It
 // never refuses. It returns once the delete is durable, so a crash before the files go
-// leaves the next Open to remove them. A new writer or iterator on a deleted channel
-// fails at once, and the files of the channel go in the background once no writer,
-// iterator, or hold is open on it, in the call or at the close of the last one. The
-// files of an index go only after the files of each channel that it indexes. Delete
-// also removes the directory that an older Core wrote for a virtual channel with one
-// of the keys. Close waits for the removals, and starts none. A removal that fails goes
-// to the error handler, and the next Open removes the files.
+// leaves the next Open to remove them. When it cannot make the delete durable, Delete
+// returns the error before it drops a channel. Each later Delete then fails until the
+// next Open. A new writer or iterator on a deleted channel fails at once, and the files
+// of the channel go in the background once no writer, iterator, or hold is open on it,
+// in the call or at the close of the last one. The files of an index go only after the
+// files of each channel that it indexes. Delete also removes the directory that an
+// older Core wrote for a virtual channel with one of the keys. Close waits for the
+// removals, and starts none. A removal that fails goes to the error handler, and the
+// next Open removes the files.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	db.mu.Lock()
@@ -198,8 +200,8 @@ func removeChannelDir(fs xfs.FS, name string) error {
 // that waits for removal.
 const deletedDirInfix = "-DELETE-"
 
-// removeDirs removes the named directories in the background. A failed removal goes
-// to the error handler, and the next Open retries it.
+// removeDirs removes the named directories in the background. A failed removal goes to
+// the error handler, and the next Open retries it.
 func (db *DB) removeDirs(names ...string) {
 	if len(names) == 0 {
 		return

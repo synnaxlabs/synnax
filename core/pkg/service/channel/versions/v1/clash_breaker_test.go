@@ -80,11 +80,11 @@ var _ = Describe("Clash breaker", func() {
 				folder(first, v1.MetricsFolder),
 				folder(second, v1.MetricsFolder),
 			)
-			Expect(MustSucceed(resource.StagedRenames(db))).To(ConsistOf(
-				resource.Rename{
+			Expect(MustSucceed(v1.StagedRenames(db))).To(ConsistOf(
+				v1.StagedRename{
 					ID:     folder(second, "").ResourceID(),
 					From:   v1.MetricsFolder,
-					Reason: resource.ReasonRepeat,
+					Reason: v1.ReasonRepeat,
 				},
 			))
 		})

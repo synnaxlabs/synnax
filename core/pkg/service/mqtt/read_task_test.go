@@ -123,7 +123,7 @@ func messageEntry(ctx context.Context, entry map[string]any) map[string]any {
 			f["default"] = v
 		}
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(f)), &fields[i])).To(Succeed())
-		if disabled, _ := spec["disabled"].(bool); !disabled {
+		if disabled, ok := spec["disabled"].(bool); !ok || !disabled {
 			bindings = append(
 				bindings,
 				map[string]any{"field": key, "channel": spec["channel"]},
@@ -138,7 +138,7 @@ func messageEntry(ctx context.Context, entry map[string]any) map[string]any {
 		fields...,
 	)
 	read := map[string]any{"message": m.Key, "bindings": bindings}
-	if index, _ := entry["index"].(string); index != "" {
+	if index, ok := entry["index"].(string); ok && index != "" {
 		key, ok := keys[index]
 		if !ok {
 			key = uuid.New()
@@ -990,6 +990,7 @@ var _ = Describe("Read task", func() {
 			t := newTask(ctx, rackKey, mqtt.ReadTaskType, cfg)
 			configured := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
 			DeferCleanup(func() { Expect(configured.Stop()).To(Succeed()) })
+			StartRun(configured.Run)
 			Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())
 		})
 

@@ -64,8 +64,7 @@ var _ = Describe("Delete claim", func() {
 		Expect(db.svc.ClaimDelete(keys)).Error().To(SatisfyAll(
 			MatchError(cesium.ErrOpen),
 			MatchError(fmt.Sprintf(
-				"channel <%d>: cannot close channel because there are 1 unclosed "+
-					"writers accessing it: %v",
+				"channel <%d>: there are 1 unclosed writers/iterators accessing it: %v",
 				key,
 				cesium.ErrOpen,
 			)),

@@ -124,6 +124,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateBackupDisabled *bool
+	// UpdateDisabled makes Open refuse data that Version did not commit, so the open
+	// neither updates the data nor undoes an update. A dev Version opens any data.
+	//
+	// [OPTIONAL] - Defaults to false.
+	UpdateDisabled *bool
 	// ErrorHandler gets each error that the time-series engine survives and no call
 	// returns. It must not block.
 	//
@@ -140,6 +145,7 @@ func defaultLayerConfig() LayerConfig {
 		KVEngine:             KVEnginePebble,
 		TSEngine:             TSEngineCesium,
 		UpdateBackupDisabled: new(false),
+		UpdateDisabled:       new(false),
 	}
 }
 
@@ -158,6 +164,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 		cfg.UpdateBackupDisabled,
 		other.UpdateBackupDisabled,
 	)
+	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	if cfg.InMemory != nil && *cfg.InMemory {
 		cfg.Dirname = ""
@@ -201,6 +208,7 @@ func (cfg LayerConfig) Report() alamos.Report {
 		"ts_engine":              cfg.TSEngine.String(),
 		"version":                cfg.Version,
 		"update_backup_disabled": cfg.UpdateBackupDisabled,
+		"update_disabled":        cfg.UpdateDisabled,
 	}
 }
 
@@ -449,6 +457,9 @@ func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 	}
 	if err = backups.checkRestore(); err != nil {
 		return nil, err
+	}
+	if *cfg.UpdateDisabled {
+		return nil, backups.checkCommitted(cfg.Version)
 	}
 	if err = backups.checkUpdate(cfg.Version); err != nil {
 		return nil, err

@@ -79,8 +79,8 @@ func (s *Service) checkStorage(ctx context.Context) error {
 	if err = s.cfg.Channel.Reserve(ctx, keys); err != nil {
 		return err
 	}
-	// The status of a failed delete names its keys, and its pending drop stays for the
-	// next start, so the warning leaves them out.
+	// A failed delete raises its own status and keeps its pending drop for the next
+	// start, so the warning leaves its keys out.
 	kept, err := keptData(ctx, s.db, stored)
 	if err != nil {
 		return err

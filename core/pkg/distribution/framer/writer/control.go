@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer/controller"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -137,7 +138,7 @@ type gates struct {
 	controls *controls
 	byKey    map[channel.Key]*gate
 	groups   map[channel.Key]*group
-	// written holds the channels of the Cesium writer of the session.
+	// written holds the channels that the session writes.
 	written set.Set[channel.Key]
 }
 
@@ -255,6 +256,18 @@ func (g *gates) lacks(key cesium.ChannelKey) bool {
 	return ok && !gt.Authorized()
 }
 
+// exclude returns fr without the channels that the session lacks control of, and true
+// when it left one out.
+func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
+	var refused channel.Keys
+	for rawI, key := range fr.RawKeys() {
+		if !fr.ShouldExcludeRaw(rawI) && g.lacks(uint32(key)) {
+			refused = append(refused, key)
+		}
+	}
+	return fr.ExcludeKeys(refused), len(refused) > 0
+}
+
 // setAuthority sets the authority of the session over its channels. Naming a data
 // channel also moves its written index to the highest authority across the index's data
 // channels, unless cfg names the index too. It returns an error when the authority
@@ -354,28 +367,18 @@ func (g *gates) release() []transfer {
 }
 
 // nameHolder names, in a cesium.HeldError refusal, the writer that holds the part of
-// the refused time range that the call reached, and that part. It names the holder that
-// controls the channel, or else the only holder, and otherwise "a writer". A refused
-// write or commit stays a validation error, and a refused delete wraps
-// control.ErrUnauthorized. It returns any other error unchanged.
+// the refused time range that the call reached, and that part. An open reaches the
+// nanosecond at its start when it persists only, and otherwise its start to the end of
+// time. It names the holder that controls the channel, or else the only holder, and
+// otherwise "a writer". A refused write or commit stays a validation error, and a
+// refused open or delete wraps control.ErrUnauthorized. It returns any other error
+// unchanged.
 func (cs *controls) nameHolder(err error) error {
 	held, ok := errors.AsType[cesium.HeldError](err)
 	if !ok {
 		return err
 	}
 	return cs.name(err, held, held.Reached)
-}
-
-// nameOpenHolder names, as nameHolder does, the holder in the refusal of an open at
-// start, and the part of [start, the end of time) that the holder holds. A Cesium claim
-// of an open reaches only its start.
-func (cs *controls) nameOpenHolder(err error, start telem.TimeStamp) error {
-	held, ok := errors.AsType[cesium.HeldError](err)
-	if !ok {
-		return err
-	}
-	open := start.Range(telem.TimeStampMax)
-	return cs.name(err, held, open.Intersection(held.TimeRange))
 }
 
 // name names the holder of held, the refusal in err, as the holder of tr.

@@ -11,18 +11,34 @@ package writer
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
 
+// leasedChannels are the leased virtual channels of a writer.
+type leasedChannels struct {
+	keys     channel.Keys
+	channels []cesium.Channel
+	aligner  *aligner
+	// release releases the hold of the writer on the channels.
+	release func()
+}
+
 // newStorage opens the session that writes the stored channels of cfg, whose Cesium
-// records are channels.
+// records are channels, and the channels of leased. gated holds both, in the order of
+// the writer, which is the order the session opens their gates in. The session
+// releases the hold of leased when it closes, but not when newStorage fails.
 func (s *Service) newStorage(
 	ctx context.Context,
 	cfg Config,
+	gated Config,
 	channels []cesium.Channel,
+	leased leasedChannels,
 ) (StreamWriter, error) {
 	indexes := make(map[cesium.ChannelKey]cesium.ChannelKey, len(channels))
 	for _, ch := range channels {
@@ -36,9 +52,10 @@ func (s *Service) newStorage(
 	)
 	if *cfg.AutoIndex {
 		cfg = withIndexes(cfg, indexes)
+		gated = withIndexes(gated, indexes)
 		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
 	}
-	release, err := s.claims.hold(ctx, cfg.Keys, true)
+	releaseStored, err := s.claims.hold(ctx, cfg.Keys)
 	if err != nil {
 		return nil, err
 	}
@@ -47,23 +64,27 @@ func (s *Service) newStorage(
 	// indexes that withIndexes adds.
 	channels, err = s.cfg.TS.RetrieveChannels(ctx, cfg.Keys.Uint32()...)
 	if err != nil {
-		release()
+		releaseStored()
 		return nil, err
 	}
-	g, transfers, err := s.controls.openGates(cfg, channels)
-	if err != nil {
-		release()
-		return nil, err
-	}
+	// The gates open after the Cesium writer, which can block, so that no other
+	// session's transfer or write waits on it.
 	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
 	if err != nil {
-		// The transfers of the open were never notified, so neither is the release.
-		g.release()
-		release()
-		return nil, s.controls.nameOpenHolder(err, cfg.Start)
+		releaseStored()
+		return nil, s.controls.nameHolder(err)
+	}
+	g, transfers, err := s.controls.openGates(
+		gated,
+		slices.Concat(channels, leased.channels),
+	)
+	if err != nil {
+		err = errors.Combine(err, w.Close())
+		releaseStored()
+		return nil, err
 	}
 	s.controls.notify(transfers)
-	return s.newSession(w, cfg, autoIndex, g, release), nil
+	return s.newSession(w, cfg, autoIndex, g, leased, releaseStored), nil
 }
 
 // unindexedStamper times each sample of a channel with no index 1ns after the one

@@ -68,9 +68,8 @@ var _ = Describe("Update", func() {
 	}
 
 	// deleteAtClose creates a channel in the time-series engine of dir with no Core
-	// open,
-	// and deletes it while an iterator holds it, so its delete is still live at the
-	// close.
+	// open, and deletes it while an iterator holds it, so its delete is still live at
+	// the close.
 	deleteAtClose := func(ctx SpecContext) cesium.ChannelKey {
 		GinkgoHelper()
 		ts := MustSucceed(cesium.Open(ctx, filepath.Join(dir, "cesium")))
@@ -276,6 +275,68 @@ var _ = Describe("Update", func() {
 		Expect(recordedVersion(dir)).To(Equal("0.60.0"))
 		Expect(entries(filepath.Join(dir, "backups"))).To(BeEmpty())
 		Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdateCommitted))
+	})
+
+	Describe("With updates disabled", func() {
+		openDisabled := func(ctx SpecContext, version string) (*storage.Layer, error) {
+			return storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:        dir,
+				Version:        version,
+				UpdateDisabled: new(true),
+			})
+		}
+
+		It("Should open data that the version committed", func(ctx SpecContext) {
+			openAt(ctx, dir, "0.60.0")
+			l := MustSucceed(openDisabled(ctx, "0.60.0"))
+			Expect(l.Update).To(BeNil())
+			Expect(l.Close(ctx)).To(Succeed())
+		})
+
+		It("Should refuse data that an older Core opened, and change nothing", func(
+			ctx SpecContext,
+		) {
+			Expect(openDisabled(ctx, "0.60.0")).Error().To(And(
+				beRefused(),
+				MatchError("Core 0.60.0 has not updated the data from Core 0.59.0. "+
+					"Start Core 0.60.0 on the data, stop it, and try again."),
+			))
+			Expect(recordedVersion(dir)).To(Equal("0.59.0"))
+			Expect(entries(filepath.Join(dir, "backups"))).To(BeEmpty())
+		})
+
+		It("Should refuse data that a newer Core opened", func(ctx SpecContext) {
+			Expect(openDisabled(ctx, "0.58.0")).Error().To(And(
+				beRefused(),
+				MatchError("Data was last opened by Core 0.59.0. Run Core 0.59.0 or "+
+					"newer, or undo the update with `synnax update undo`."),
+			))
+		})
+
+		It("Should refuse the version of a failed update", func(ctx SpecContext) {
+			l := startUpdate(ctx, dir, "0.60.0")
+			Expect(l.Close(ctx)).To(Succeed())
+			Expect(l.Update.Undo(ctx, errors.New("crashed"))).To(beRefused())
+			Expect(openDisabled(ctx, "0.60.0")).Error().
+				To(And(beRefused(), MatchError(failedAt("0.60.0"))))
+		})
+
+		It("Should refuse an update that did not finish, and leave it to undo", func(
+			ctx SpecContext,
+		) {
+			Expect(startUpdate(ctx, dir, "0.60.0").Close(ctx)).To(Succeed())
+			Expect(openDisabled(ctx, "0.60.0")).Error().To(And(
+				beRefused(),
+				MatchError(HavePrefix("An update of the data did not finish.")),
+			))
+			Expect(filepath.Join(dir, updateMarkerFile)).To(BeAnExistingFile())
+			Expect(updateState(dir, "0.60.0")).To(Equal(storage.UpdatePending))
+		})
+
+		It("Should open any data as a dev version", func(ctx SpecContext) {
+			Expect(MustSucceed(openDisabled(ctx, "0.0.0")).Close(ctx)).To(Succeed())
+			Expect(recordedVersion(dir)).To(Equal("0.59.0"))
+		})
 	})
 
 	It("Should not count a version that the data is not at", func() {

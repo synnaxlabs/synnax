@@ -142,9 +142,10 @@ protected:
     }
 
     /// @returns the description of the status of a commanded configure of a write task
-    /// with target that fails.
-    std::string configure_write_error(const synnax::icd::WriteTarget &target) {
-        EXPECT_EQ(this->configure_write_task({target}), nullptr);
+    /// with targets that fails.
+    std::string
+    configure_write_error(const std::vector<synnax::icd::WriteTarget> &targets) {
+        EXPECT_EQ(this->configure_write_task(targets), nullptr);
         const auto statuses = this->ctx->snapshot();
         EXPECT_FALSE(statuses.empty());
         if (statuses.empty()) return "";
@@ -284,7 +285,7 @@ TEST_F(SerialConfigure, NamesWriteTargetOfMissingICD) {
     auto target = this->setpoints(this->channel().key);
     target.icd = x::uuid::create();
     EXPECT_EQ(
-        this->configure_write_error(target),
+        this->configure_write_error({target}),
         "target 0: ICD " + target.icd.to_string() + " does not exist"
     );
 }
@@ -293,8 +294,48 @@ TEST_F(SerialConfigure, NamesWriteTargetOfMissingICD) {
 /// and name the target and its message.
 TEST_F(SerialConfigure, NamesWriteTargetThatBindsChannelZero) {
     EXPECT_EQ(
-        this->configure_write_error(this->setpoints(0)),
+        this->configure_write_error({this->setpoints(0)}),
         "target 0: message setpoint: channel 0 does not exist"
+    );
+}
+
+/// @brief it should refuse a write task whose targets are all disabled.
+TEST_F(SerialConfigure, RefusesWriteTaskWithNoEnabledTarget) {
+    auto target = this->setpoints(this->channel().key);
+    target.disabled = true;
+    EXPECT_EQ(
+        this->configure_write_error({target}),
+        "targets: at least one target must be enabled"
+    );
+}
+
+/// @brief it should configure a write task whose disabled target names an ICD and a
+/// channel that do not exist.
+TEST_F(SerialConfigure, SkipsDisabledWriteTarget) {
+    synnax::icd::ChannelWriteBinding b;
+    b.field = x::uuid::create();
+    b.channel = 4000000;
+    const synnax::icd::WriteTarget off{
+        .disabled = true,
+        .icd = x::uuid::create(),
+        .message = {.message = x::uuid::create(), .bindings = {b}},
+    };
+    EXPECT_NE(
+        this->configure_write_task({off, this->setpoints(this->channel().key)}),
+        nullptr
+    );
+}
+
+/// @brief it should name a failing write target by its position in the task when a
+/// disabled target comes before it.
+TEST_F(SerialConfigure, NamesWriteTargetAfterDisabledTargetByItsPosition) {
+    auto off = this->setpoints(this->channel().key);
+    off.disabled = true;
+    auto missing = this->setpoints(this->channel().key);
+    missing.icd = x::uuid::create();
+    EXPECT_EQ(
+        this->configure_write_error({off, missing}),
+        "target 1: ICD " + missing.icd.to_string() + " does not exist"
     );
 }
 }

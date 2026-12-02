@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package start holds the command that starts a Synnax Core. It reads the Core
+// configuration from flags, files, and the environment, then opens and runs every layer
+// of the Core.
 package start
 
 import (

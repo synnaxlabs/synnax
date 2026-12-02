@@ -481,8 +481,8 @@ var _ = Describe("Writer", func() {
 						"validation error",
 					dataCh.Key(),
 				)))
-				Expect(MustBeOk(errors.AsType[cesium.ChannelError](w.Close())).Key).
-					To(Equal(uint32(dataCh.Key())))
+				Expect(MustBeOk(errors.AsType[distchannel.Error](w.Close())).Key).
+					To(Equal(dataCh.Key()))
 			},
 		)
 
@@ -580,12 +580,11 @@ var _ = Describe("Writer", func() {
 			telem.NewSeriesV[float32](1, 2),
 			telem.NewSeriesV[int64](3, 4),
 		}))).To(BeTrue())
-		// The stored channels and the virtual channel stream in separate frames.
-		var written frame.Frame
-		for written.Count() < len(keys) {
-			Eventually(out.Outlet()).Should(Receive(&res))
-			written = written.Extend(res.Frame)
-		}
+		// The session relays the stored channels and the leased virtual channel in one
+		// frame.
+		Eventually(out.Outlet()).Should(Receive(&res))
+		written := res.Frame
+		Expect(written.Count()).To(Equal(len(keys)))
 		clock := uint32(idxCh.Key())
 		Expect(written.Get(idxCh.Key()).Series[0].Clock).To(Equal(clock))
 		Expect(written.Get(dataCh.Key()).Series[0].Clock).To(Equal(clock))

@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
-	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -71,11 +70,11 @@ var _ = Describe("NameRuleMigration breaker", func() {
 		)
 		names := run(ctx)
 		Expect(names[9]).To(Equal("cafe\u0301"))
-		Expect(MustSucceed(resource.StagedRenames(db))).To(Equal([]resource.Rename{
+		Expect(MustSucceed(v1.StagedRenames(db))).To(Equal([]v1.StagedRename{
 			{
 				ID:     channel(1, "", false).ResourceID(),
 				From:   "caf\u00E9",
-				Reason: resource.ReasonRepeat,
+				Reason: v1.ReasonRepeat,
 			},
 		}))
 		Expect(names[1]).To(

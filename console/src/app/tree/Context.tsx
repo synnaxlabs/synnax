@@ -16,6 +16,7 @@ import { EtherCAT } from "@/feature/ethercat";
 import { Group } from "@/feature/group";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
+import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Log } from "@/feature/log";
 import { MQTT } from "@/feature/mqtt";
@@ -61,6 +62,7 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedEtherCATDevices
     ? { ...EtherCAT.Master.TREE_ITEMS, ...EtherCAT.Slave.TREE_ITEMS }
     : {}),
+  ...(FLAGS.typedLabJackDevices ? LabJack.Device.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,
