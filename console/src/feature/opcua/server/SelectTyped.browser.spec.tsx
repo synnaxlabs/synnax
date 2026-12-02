@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -46,10 +46,17 @@ const renderSelect = async (onConfigure: (key: string) => void) =>
   );
 
 // Other specs share the Core, so the first page of the list can leave the server out.
+// The search answer replaces the rows of the first page, so a row found before it lands
+// can be detached and miss a click.
 const search = async (name: string): Promise<void> => {
   fireEvent.click(await findDialogTrigger());
   const field = await screen.findByPlaceholderText("Search OPC UA servers...");
   fireEvent.change(field, { target: { value: name } });
+  await waitFor(() => {
+    const options = within(screen.getByRole("listbox")).queryAllByRole("option");
+    if (options.length === 0 || options.some((o) => !o.textContent?.includes(name)))
+      throw new Error(`the search for ${name} has not answered`);
+  });
 };
 
 describe("OPCUA.Server.TYPED_SOURCE", async () => {
