@@ -364,7 +364,7 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
 
     auto mock = std::make_shared<daqmx::MockAPI>();
     const auto dmx = std::make_shared<daqmx::SugaredAPI>(mock);
-    ASSERT_NIL(cfg.apply(dmx, nullptr));
+    ASSERT_NIL(cfg.apply(dmx, nullptr, {0, 1}));
     const auto calls = mock->calls_to("CreateAOFuncGenChan");
     ASSERT_EQ(calls.size(), 2);
     EXPECT_EQ(calls[0]["args"]["physicalChannel"], "dev1/ao0");

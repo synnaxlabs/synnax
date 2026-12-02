@@ -108,7 +108,7 @@ TEST(ReadTaskConfigTest, testApplyTurnsOffReadAutoStart) {
     const ni::ReadTaskConfig cfg(client, p, "ni_analog_read");
     ASSERT_NIL(p.error());
     const auto mock = std::make_shared<daqmx::MockAPI>();
-    ASSERT_NIL(cfg.apply(std::make_shared<daqmx::SugaredAPI>(mock), nullptr));
+    ASSERT_NIL(cfg.apply(std::make_shared<daqmx::SugaredAPI>(mock), nullptr, {0}));
     const auto calls = mock->calls_to("SetReadAttributeBool");
     ASSERT_EQ(calls.size(), 1);
     EXPECT_EQ(calls[0]["args"]["attribute"], DAQmx_Read_AutoStart);
