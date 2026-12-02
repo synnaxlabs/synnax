@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat } from "@synnaxlabs/client";
+import { ethercat, type Synnax, ValidationError } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
 import { verbs } from "@synnaxlabs/x";
+
+import { Device } from "@/platform/device";
 
 const RESOURCE_NAME = "EtherCAT slave";
 
@@ -18,7 +20,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = ethercat.slave.RetrieveSingleParams;
 
 /** The EtherCAT slave with the key, with its status. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   ethercat.slave.Slave
 >({
@@ -44,6 +46,81 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
     return data;
   },
 });
+
+const prefixOf = (identifier?: string): string | null =>
+  Device.channelPrefix({ properties: { identifier } });
+
+/**
+ * @throws {ValidationError} if another slave or device, legacy or typed, has an
+ * identifier that gives the same channel names.
+ */
+const checkClash = async (
+  client: Synnax,
+  key: ethercat.slave.Key,
+  identifier: string,
+): Promise<void> => {
+  const prefix = prefixOf(identifier);
+  if (prefix == null) return;
+  const [slaves, niDevices, labjackDevices, devices] = await Promise.all([
+    client.ethercat.slaves.retrieve({}),
+    client.ni.devices.retrieve({}),
+    client.labjack.devices.retrieve({}),
+    client.devices.retrieve({}),
+  ]);
+  const typed = [
+    ...slaves.filter((s) => s.key !== key),
+    ...niDevices,
+    ...labjackDevices,
+  ];
+  const other =
+    typed.find((d) => prefixOf(d.identifier) === prefix) ??
+    devices.find((d) => Device.channelPrefix(d) === prefix);
+  if (other != null)
+    throw new ValidationError(
+      `${other.name} has an identifier that gives the same channel names. Pick ` +
+        "another identifier.",
+    );
+};
+
+export interface SaveParams extends Pick<
+  ethercat.slave.Slave,
+  "key" | "name" | "identifier"
+> {}
+
+/** Names an EtherCAT slave and sets its identifier in one atomic write. */
+export const { useUpdate: useSave } = Flux.createUpdate<SaveParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.UPDATE,
+  update: async ({ client, data }) => {
+    const { key, name, identifier } = data;
+    await checkClash(client, key, identifier);
+    await client.ethercat.slaves.dispatch(key, [
+      ethercat.slave.set({ path: ["name"], value: name }),
+      ethercat.slave.set({ path: ["identifier"], value: identifier }),
+    ]);
+    return data;
+  },
+});
+
+export interface ChangeIdentifierParams extends Pick<
+  ethercat.slave.Slave,
+  "key" | "identifier"
+> {}
+
+export const { useUpdate: useChangeIdentifier } =
+  Flux.createUpdate<ChangeIdentifierParams>({
+    name: "EtherCAT slave identifier",
+    verbs: { present: "change", past: "changed", participle: "changing" },
+    update: async ({ client, data }) => {
+      const { key, identifier } = data;
+      await checkClash(client, key, identifier);
+      await client.ethercat.slaves.dispatch(
+        key,
+        ethercat.slave.set({ path: ["identifier"], value: identifier }),
+      );
+      return data;
+    },
+  });
 
 export type DeleteParams = ethercat.slave.Key | ethercat.slave.Key[];
 
