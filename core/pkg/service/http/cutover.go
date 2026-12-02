@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
@@ -66,14 +67,15 @@ type legacyHealthCheck struct {
 // legacyProperties is a frozen copy of the properties of an HTTP device in the legacy
 // device table, in both the v0 and the v1 shapes that the Console writes.
 type legacyProperties struct {
-	Secure                *bool              `json:"secure"`
-	VerifySSL             *bool              `json:"verify_ssl"`
-	TimeoutMs             *float64           `json:"timeout_ms"`
-	Auth                  legacyAuth         `json:"auth"`
-	MaxConcurrentRequests *float64           `json:"max_concurrent_requests"`
-	HealthCheck           *legacyHealthCheck `json:"health_check"`
-	QueryParams           map[string]string  `json:"query_params"`
-	Version               int                `json:"version"`
+	Secure                *bool                  `json:"secure"`
+	VerifySSL             *bool                  `json:"verify_ssl"`
+	TimeoutMs             *float64               `json:"timeout_ms"`
+	Auth                  legacyAuth             `json:"auth"`
+	MaxConcurrentRequests *float64               `json:"max_concurrent_requests"`
+	HealthCheck           *legacyHealthCheck     `json:"health_check"`
+	QueryParams           map[string]string      `json:"query_params"`
+	Write                 map[string]channel.Key `json:"write"`
+	Version               int                    `json:"version"`
 }
 
 const (
@@ -203,6 +205,10 @@ func (m *move) run(ctx context.Context) error {
 	); err != nil {
 		return err
 	}
+	m.bindings[next.Key] = append(
+		m.bindings[next.Key],
+		m.legacyWrites(p, m.bindings[next.Key])...,
+	)
 	return m.bind(ctx, next.Key)
 }
 
