@@ -311,7 +311,7 @@ Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
     if (!ag.types_declared) {
         plan.ext |= TYPES_DECLARED;
         for (std::size_t i = 0; i < state.keys.size(); i++) {
-            const auto code = x::telem::code_of(ag.data_types[i]);
+            const auto code = ag.data_types[i].code();
             if (code == x::telem::DataTypeCode::Unknown)
                 return no_code(state.keys[i], ag.data_types[i]);
             plan.codes.push_back(static_cast<std::uint8_t>(code));
@@ -339,8 +339,7 @@ Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
                 const auto &ser = series_of(e);
                 const auto i = static_cast<std::size_t>(e.index);
                 if (needs_type_override(ag.data_types[i], ser.data_type())) {
-                    if (x::telem::code_of(ser.data_type()) ==
-                        x::telem::DataTypeCode::Unknown)
+                    if (ser.data_type().code() == x::telem::DataTypeCode::Unknown)
                         return no_code(e.key, ser.data_type());
                     kinds |= TYPE_KIND;
                 }
@@ -455,9 +454,7 @@ Codec::encode(const x::telem::Frame &frame, std::vector<uint8_t> &output) {
         if (const auto kinds = i < plan.kinds.size() ? plan.kinds[i] : 0; kinds != 0) {
             buf.uint8(kinds);
             if (kinds & TYPE_KIND)
-                buf.uint8(
-                    static_cast<std::uint8_t>(x::telem::code_of(ser.data_type()))
-                );
+                buf.uint8(static_cast<std::uint8_t>(ser.data_type().code()));
             if (kinds & CLOCK_KIND) buf.uint32(ser.clock);
             buf.uint32(next_override(i + 1));
         }
