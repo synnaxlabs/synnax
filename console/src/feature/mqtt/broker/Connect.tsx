@@ -25,6 +25,7 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/mqtt/broker/queries";
+import { NETWORK as DEVICE_NETWORK } from "@/feature/mqtt/device/network";
 import { Address } from "@/platform/address";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -239,6 +240,9 @@ const Connect = ({
     </PlatformDevice.ConnectFrame>
   );
 };
+
+/** The connect form of a typed MQTT broker. */
+export const NETWORK: PlatformDevice.Network = { ...DEVICE_NETWORK, Connect };
 
 export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
 
