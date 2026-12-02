@@ -68,8 +68,7 @@ const getAnalogWriteInitialValues: Task.GetInitialValues<AnalogWriteSchemas> = (
   config,
 }) => {
   const cfg = analogWriteConfigZ.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  if (config == null) cfg.channels = [Channel.createNextAO([])];
+  if (config == null) cfg.channels = [Channel.createNextAO([], { device: deviceKey })];
   return { name: "NI analog write task", type: ANALOG_WRITE_TYPE, config: cfg };
 };
 
