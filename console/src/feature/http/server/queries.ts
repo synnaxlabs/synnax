@@ -19,7 +19,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 export type RetrieveQuery = http.server.RetrieveSingleParams;
 
 /** The HTTP server with the key, with its status, from the typed server table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   http.server.Server
 >({

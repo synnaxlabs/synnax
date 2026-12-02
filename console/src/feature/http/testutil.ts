@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, rack, Synnax } from "@synnaxlabs/client";
+import type { device, http, rack, Synnax } from "@synnaxlabs/client";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 
@@ -37,3 +37,22 @@ export const createHTTPDevice = async (
     },
     Device.SCHEMAS,
   );
+
+export interface CreateHTTPServerOptions {
+  rack?: rack.Key;
+  reads?: http.server.Read[];
+  writes?: http.server.Write[];
+}
+
+/** Creates an HTTP server on a new rack, or on rack, on the live Core. */
+export const createHTTPServer = async (
+  client: Synnax,
+  { rack, reads, writes }: CreateHTTPServerOptions = {},
+): Promise<http.server.Server> =>
+  await client.http.servers.create({
+    rack: rack ?? (await client.racks.create({ name: uniqueName("http_rack") })).key,
+    name: uniqueName("http_server"),
+    address: { host: "api.example.com" },
+    reads,
+    writes,
+  });
