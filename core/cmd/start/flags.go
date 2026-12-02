@@ -59,13 +59,13 @@ func AddFlags(cmd *cobra.Command) {
 		FlagEnableIntegrations,
 		nil,
 		"Integrations to enable on the embedded Driver (arc, ethercat, file, "+
-			"http, labjack, modbus, ni, opc)",
+			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	cmd.Flags().StringSlice(
 		FlagDisableIntegrations,
 		nil,
 		"Integrations to disable on the embedded Driver (arc, ethercat, file, "+
-			"http, labjack, modbus, ni, opc)",
+			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	AddDataFlag(cmd)
 	cmd.Flags().BoolP(FlagMem, "m", false, "Use in-memory storage")

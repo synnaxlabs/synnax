@@ -704,6 +704,16 @@ TEST_F(RackConfigTest, SecureUnsetByDefault) {
     ASSERT_EQ(cfg.connection.secure, std::nullopt);
 }
 
+/// @brief it should run every built integration, the bus integrations included, when
+/// no source names any.
+TEST_F(RackConfigTest, RunEveryBuiltIntegrationByDefault) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.integrations, built_integrations());
+    for (const auto &bus:
+         {serial::INTEGRATION_NAME, tcp::INTEGRATION_NAME, udp::INTEGRATION_NAME})
+        EXPECT_NE(std::ranges::find(cfg.integrations, bus), cfg.integrations.end());
+}
+
 /// @brief it should load the CA certificate from environment variables.
 TEST_F(RackConfigTest, LoadCACertFromEnvironmentVariables) {
     x::env::set("SYNNAX_DRIVER_CA_CERT", "/etc/synnax/ca.pem");
