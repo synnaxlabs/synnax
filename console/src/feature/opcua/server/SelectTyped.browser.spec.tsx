@@ -67,6 +67,9 @@ describe("OPCUA.Server.TYPED_SOURCE", async () => {
       name: uniqueName("opcua_server"),
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
+  // The first page then holds a server that no search matches, so search can tell the
+  // first page from the answer.
+  await create();
 
   it("should set the rack and skip the configure form", async () => {
     const server = await create();
