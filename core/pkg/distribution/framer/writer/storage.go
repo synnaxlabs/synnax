@@ -55,7 +55,7 @@ func (s *Service) newStorage(
 		gated = withIndexes(gated, indexes)
 		autoIndex = newIndexStamper(cfg.Keys.Uint32(), indexes, cfg.Start)
 	}
-	release, err := s.claims.hold(ctx, cfg.Keys, true)
+	releaseStored, err := s.claims.hold(ctx, cfg.Keys, true)
 	if err != nil {
 		return nil, err
 	}
@@ -64,14 +64,14 @@ func (s *Service) newStorage(
 	// indexes that withIndexes adds.
 	channels, err = s.cfg.TS.RetrieveChannels(ctx, cfg.Keys.Uint32()...)
 	if err != nil {
-		release()
+		releaseStored()
 		return nil, err
 	}
 	// The gates open after the Cesium writer, which can block, so that no other
 	// session's transfer or write waits on it.
 	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
 	if err != nil {
-		release()
+		releaseStored()
 		return nil, s.controls.nameHolder(err)
 	}
 	g, transfers, err := s.controls.openGates(
@@ -80,11 +80,11 @@ func (s *Service) newStorage(
 	)
 	if err != nil {
 		err = errors.Combine(err, w.Close())
-		release()
+		releaseStored()
 		return nil, err
 	}
 	s.controls.notify(transfers)
-	return s.newSession(w, cfg, autoIndex, g, leased, release), nil
+	return s.newSession(w, cfg, autoIndex, g, leased, releaseStored), nil
 }
 
 // unindexedStamper times each sample of a channel with no index 1ns after the one

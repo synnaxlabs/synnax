@@ -207,11 +207,11 @@ func (db *DB) Run(ctx context.Context) error {
 // any other DB methods concurrently.
 //
 // Close marks the database closed, so that it refuses new operations, and closes each
-// channel, open or deleted, with no open writer, iterator, or delete. While a channel
+// channel with no open writer, iterator, or delete. While a channel, open or deleted,
 // refuses, Close returns an error wrapping ErrOpen. Call it again after closing what
 // holds the channel: it closes the channels still open, and returns nil once all are
-// closed. Close waits for the removals of deleted channels and starts none, so the
-// next Open removes the files of a deleted channel that is open when Close starts.
+// closed. Close waits for the removals of deleted channels and starts none, so the next
+// Open removes the files of a deleted channel that is open when Close starts.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()
