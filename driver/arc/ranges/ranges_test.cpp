@@ -477,18 +477,17 @@ TEST(CallsTest, ReportsRefusedCallsOnce) {
     EXPECT_EQ(got[1].description, "outbox is full. Dropped 1 range change.");
 }
 
-/// @brief it should count and report each reason of a message on its own.
-TEST(CallsTest, ReportsEachReasonOnItsOwn) {
+/// @brief it should count every refused call of a message together, report the reason
+/// of the last one, and end the reason with a full stop.
+TEST(CallsTest, ReportsLastReasonOfAMessage) {
     const auto reports = std::make_shared<Reports>();
     Calls calls(recordingReporter(reports));
-    calls.refuse(CREATE_FAILURE_MSG, "outbox is full.");
-    calls.refuse(CREATE_FAILURE_MSG, "outbox is full.");
     calls.refuse(CREATE_FAILURE_MSG, "The range name is empty.");
+    calls.refuse(CREATE_FAILURE_MSG, "outbox is full");
     calls.report_refused();
     const auto got = reports->snapshot();
-    ASSERT_EQ(got.size(), 2u);
-    EXPECT_EQ(got[0].description, "The range name is empty. Dropped 1 range change.");
-    EXPECT_EQ(got[1].description, "outbox is full. Dropped 2 range changes.");
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0].description, "outbox is full. Dropped 2 range changes.");
 }
 
 #ifndef _WIN32

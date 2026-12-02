@@ -48,9 +48,14 @@ class Calls {
     /// @brief held while a report runs, which can wait on the Core.
     std::mutex report_mu;
     Reporter reporter;
+    /// @brief the dropped calls of one message, and the reason of the last one.
+    struct Refused {
+        size_t count = 0;
+        std::string reason;
+    };
     std::mutex refused_mu;
-    /// @brief the number of dropped calls by their message and reason.
-    std::map<std::pair<std::string, std::string>, size_t> refused;
+    /// @brief the dropped calls by their message, so it holds one entry per message.
+    std::map<std::string, Refused> refused;
 
 public:
     explicit Calls(Reporter reporter): reporter(std::move(reporter)) {}
@@ -67,24 +72,29 @@ public:
     bool refuse(const std::string &message, const std::string &reason) {
         std::lock_guard lock(this->refused_mu);
         const bool first = this->refused.empty();
-        ++this->refused[{message, reason}];
+        auto &refused = this->refused[message];
+        ++refused.count;
+        refused.reason = reason;
         return first;
     }
 
     /// @brief reports the calls refused since the last call, if any. It can wait on
     /// the Core, so only the outbox thread calls it.
     void report_refused() {
-        std::map<std::pair<std::string, std::string>, size_t> reports;
+        std::map<std::string, Refused> reports;
         {
             std::lock_guard lock(this->refused_mu);
             std::swap(reports, this->refused);
         }
-        for (const auto &[key, count]: reports)
+        for (const auto &[message, refused]: reports) {
+            const auto &[count, reason] = refused;
             this->report(
-                key.first,
-                key.second + " Dropped " + std::to_string(count) +
+                message,
+                (reason.ends_with('.') ? reason : reason + ".") + " Dropped " +
+                    std::to_string(count) +
                     (count == 1 ? " range change." : " range changes.")
             );
+        }
     }
 
     /// @brief stops reports, and waits for a report in progress, so the reporter can
