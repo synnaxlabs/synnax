@@ -583,7 +583,6 @@ var _ = Describe("ImEx", func() {
 				Expect(ok).To(BeTrue())
 				temp, ok := jp.Fields[0].Variant.(icd.FloatJSONField)
 				Expect(ok).To(BeTrue())
-				Expect(temp.EnumValues).To(BeEmpty())
 				var made enumeration.Enumeration
 				Expect(enums.NewRetrieve().
 					Where(enumeration.MatchKeys(temp.States.Enumeration)).

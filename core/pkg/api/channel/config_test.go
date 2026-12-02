@@ -17,6 +17,7 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 )
 
@@ -27,6 +28,7 @@ var _ = Describe("ServiceConfig", func() {
 			RBAC:    &rbac.Service{},
 			Channel: &channel.Service{},
 			Status:  &status.Service{},
+			Impact:  &impact.Service{},
 		}
 	}
 
@@ -62,6 +64,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apichannel.ServiceConfig) { c.Status = nil },
 				"status: must be non-nil",
 			),
+			Entry(
+				"impact",
+				func(c *apichannel.ServiceConfig) { c.Impact = nil },
+				"impact: must be non-nil",
+			),
 		)
 	})
 
@@ -73,6 +80,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
+			Expect(merged.Impact).To(BeIdenticalTo(cfg.Impact))
 		})
 
 		It("Should keep the receiver's services when the other's are nil", func() {
@@ -82,6 +90,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
+			Expect(merged.Impact).To(BeIdenticalTo(cfg.Impact))
 		})
 	})
 })
