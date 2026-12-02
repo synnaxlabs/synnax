@@ -13,6 +13,7 @@ import (
 	"context"
 
 	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v3"
 	legacy "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 )
 
@@ -36,4 +37,31 @@ func migrateBaseWriteChannelDevice(_ context.Context, key string) *slave.Key {
 
 func migrateSlaveStartupParametersDevice(_ context.Context, key string) *slave.Key {
 	return typedKey(key)
+}
+
+// MigrateBaseReadChannel lifts a v3 read channel base to v4. It keys the slave by the
+// key that the device cutover gives it.
+func MigrateBaseReadChannel(
+	ctx context.Context,
+	old v3.BaseReadChannel,
+) (BaseReadChannel, error) {
+	return autoMigrateBaseReadChannel(ctx, old)
+}
+
+// MigrateBaseWriteChannel lifts a v3 write channel base to v4. It keys the slave by the
+// key that the device cutover gives it.
+func MigrateBaseWriteChannel(
+	ctx context.Context,
+	old v3.BaseWriteChannel,
+) (BaseWriteChannel, error) {
+	return autoMigrateBaseWriteChannel(ctx, old)
+}
+
+// MigrateSlaveStartupParameters lifts v3 startup parameters to v4. It keys the slave by
+// the key that the device cutover gives it.
+func MigrateSlaveStartupParameters(
+	ctx context.Context,
+	old v3.SlaveStartupParameters,
+) (SlaveStartupParameters, error) {
+	return autoMigrateSlaveStartupParameters(ctx, old)
 }
