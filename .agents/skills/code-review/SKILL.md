@@ -112,8 +112,8 @@ review criterion. A rule is a SHOULD unless root `AGENTS.md` marks it MUST: a br
 its case written in the plan or PR description is not a finding, and a break with no
 written case is:
 
-- Root `AGENTS.md` (naming, namespace-context, comments, architectural principles, git
-  rules) and the component `AGENTS.md`s for every touched directory.
+- Root `AGENTS.md` (MUST rules, writing code, architecture, prose, and commits and PRs)
+  and the component `AGENTS.md`s for every touched directory.
 - `docs/agents/toolchains/<language>.md` for every touched language.
 - The `console-testing` skill for any `console/src/**/*.spec.ts[x]` in the diff;
   `oracle/AGENTS.md` for schemas or generated code.
@@ -167,7 +167,7 @@ yet recorded, record it.
 
 Every finding carries exactly one tier, stated up front:
 
-1. **Blocking** — must fix before merge. Correctness bugs; a broken hard rule (root
+1. **Blocking** — must fix before merge. Correctness bugs; a broken MUST rule (root
    `AGENTS.md`); deleted or trimmed tests, backwards-compat re-export aliases,
    visibility loosening, or type erasure with no written case; missing tests for new
    behavior.

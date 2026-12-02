@@ -183,8 +183,10 @@ Videos come from the studio pipeline (`studio/README.md`, `studio/AUTHORING.md`)
   exists, the names used in the page examples, and the rules in `studio/AUTHORING.md`.
   In the pre-release pass, follow the `studio/AUTHORING.md` loop (draft renders
   included), check each end frame yourself, and upload. Capture agents can work in
-  parallel, each on its own `--port` (`studio/AUTHORING.md`, "Running in parallel").
-  Never edit `videos.ts`, `src/capture`, or `src/cli` while a capture is in progress.
+  parallel, each on its own `--port` (`studio/AUTHORING.md`, "Running in parallel"),
+  except entries that set `port: 9090` in `videos.ts`: they run one at a time, before
+  the pool. Add every new `videos.ts` entry before any capture starts. Never edit
+  `videos.ts`, `src/capture`, or `src/cli` while a capture is in progress.
 - Speed up only typing; every other beat plays at natural speed.
 - Keep the video id when re-recording, so the page does not change.
 - Ask the user for approval before `pnpm upload`. After the upload, confirm each CDN

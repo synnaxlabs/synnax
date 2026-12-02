@@ -214,7 +214,7 @@ pr_lines() { # lines changed per file of PR $1
     --jq '.[] | "\(.additions + .deletions)\t\(.filename)"'
 }
 diff_lines() { # lines changed per file of a git diff; arguments go to git diff
-  git diff --numstat "$@" | awk -F'\t' '$1 != "-" {print $1 + $2 "\t" $3}'
+  git diff --numstat --no-renames "$@" | awk -F'\t' '$1 != "-" {print $1 + $2 "\t" $3}'
 }
 classify() { # reads "count<TAB>file" lines; prints a total per group
   locks='(^|/)(go\.sum|pnpm-lock\.yaml|package-lock\.json|[^/]*\.lock)$'

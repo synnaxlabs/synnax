@@ -44,7 +44,7 @@ does not start a fix. A prototype skips polish, never the research.
 A redesign starts with the approach (`design` section 1). Then:
 
 1. **Study real products.** Look at the products that solve the same problem best,
-   starting from the prior art in `docs/agents/ux/principles.md`, and at the closest
+   starting from the prior art in `docs/agents/ux/prior-art.md`, and at the closest
    product in another domain (for snap to grid, a circuit schematic tool such as KiCad).
    Include products outside industrial software. You SHOULD research how SCADA products
    serve operators, and learn the UI conventions users read, such as P&ID symbols. The
