@@ -4,6 +4,8 @@ CSS rules: @../docs/agents/toolchains/css.md
 
 UI and UX rules: @../docs/agents/ux/principles.md
 
+Status text: @../docs/agents/status.md
+
 ## Namespace casing encodes thread safety
 
 - **lowercase** namespaces (`aether`, `flux`, `lineplot` from `@/lineplot/aether`) are
