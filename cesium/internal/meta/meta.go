@@ -23,8 +23,8 @@ import (
 // File is the name of the metadata file in the directory of a channel.
 const File = "meta.json"
 
-// ErrInvalid is wrapped by the error of a channel directory whose metadata file is
-// missing, or does not decode or validate.
+// ErrInvalid marks the error of a metadata file that does not decode or validate, or
+// that names another channel.
 var ErrInvalid = errors.New("invalid channel metadata")
 
 // ErrIgnoreChannel lets callers know that this channel is no longer valid and should be

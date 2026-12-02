@@ -43,10 +43,10 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
 // back into the database in fs, and keeps the telemetry. It first removes the files of
-// each channel whose delete has not finished, so a channel that backup knows comes
-// back with no data. It moves the directory of each channel that backup has no
-// metadata for into the directory orphans in fs, which it creates when needed. It then
-// clears the deletes. No DB may be open on fs.
+// each channel whose delete has not finished, so a channel that backup knows comes back
+// with no data. It moves the directory of each channel that backup has no metadata for
+// into the directory orphans in fs, which it creates when needed. It then clears the
+// deletes. No DB may be open on fs.
 func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	in, _, err := openIntents(fs)
 	if err != nil {
@@ -88,9 +88,7 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 }
 
 // ClearDeletes clears each delete that has not finished in the database in fs, so the
-// next Open drops none of their channels. A Core that updates data from a Core whose
-// Cesium cannot read deletes calls it, since an undo to that Core left any delete it
-// finds. No DB may be open on fs.
+// next Open drops none of their channels. No DB may be open on fs.
 func ClearDeletes(fs xfs.FS) (err error) {
 	exists, err := fs.Exists(intentsFile)
 	if err != nil || !exists {
@@ -103,8 +101,8 @@ func ClearDeletes(fs xfs.FS) (err error) {
 	return errors.Join(in.reset(), in.Close())
 }
 
-// finishIntents removes the directory of each key in keys that fs holds, then syncs
-// the root of fs.
+// finishIntents removes the directory of each key in keys that fs holds, then syncs the
+// root of fs.
 func finishIntents(fs xfs.FS, keys []ChannelKey) error {
 	for _, key := range keys {
 		dir := keyToDirName(key)

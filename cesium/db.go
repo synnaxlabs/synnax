@@ -51,7 +51,8 @@ var (
 	// of deletes, and the channels that they deleted keep their data.
 	ErrDeletesDamaged = errors.New("damaged channel deletes")
 	// ErrMetaInvalid marks an error of the error handler: Open skipped a channel
-	// directory whose metadata file is missing, or does not decode or validate.
+	// directory whose metadata is missing or invalid, or whose index Open could not
+	// load.
 	ErrMetaInvalid = meta.ErrInvalid
 )
 
