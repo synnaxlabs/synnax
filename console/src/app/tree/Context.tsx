@@ -62,7 +62,7 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedEtherCATDevices
     ? { ...EtherCAT.Master.TREE_ITEMS, ...EtherCAT.Slave.TREE_ITEMS }
     : {}),
-  ...LabJack.Device.TREE_ITEMS,
+  ...LabJack.TREE_ITEMS,
   ...(FLAGS.typedModbusServers ? Modbus.Server.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,

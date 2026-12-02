@@ -58,12 +58,15 @@ const RULES: Notifications.Rules = {
   device: Device.NOTIFICATION_RULE,
   ni_device: NI.Device.NOTIFICATION_RULE,
   rack: Rack.NOTIFICATION_RULE,
-  task: Task.createNotificationRule(Device.INTEGRATIONS, [
-    FileBrowser.TASK_TYPE,
-    HTTP.Device.SCAN_TYPE,
-    Kafka.Device.SCAN_TYPE,
-    MQTT.Device.SCAN_TYPE,
-  ]),
+  task: Task.createNotificationRule(
+    [...Task.createScanners(Device.INTEGRATIONS), LabJack.Device.SCANNER],
+    [
+      FileBrowser.TASK_TYPE,
+      HTTP.Device.SCAN_TYPE,
+      Kafka.Device.SCAN_TYPE,
+      MQTT.Device.SCAN_TYPE,
+    ],
+  ),
 };
 
 const KEY_RULES: Notifications.KeyRules = Sift.NOTIFICATION_KEY_RULES;
