@@ -755,6 +755,31 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					},
 				)
 				It(
+					"Should end the domain of a persist only writer while a live writer "+
+						"holds its data channel",
+					func(ctx SpecContext) {
+						live := MustSucceed(db.OpenWriter(ctx, config(
+							"live",
+							[]cesium.ChannelKey{data},
+							100*telem.SecondTS,
+							1,
+						)))
+						cfg := config("persist", keys, 1*telem.SecondTS, 1)
+						cfg.Mode = cesium.WriterModePersistOnly
+						persist := MustSucceed(db.OpenWriter(ctx, cfg))
+						MustSucceed(persist.Write(ctx, frame(1, 2)))
+						MustSucceed(persist.Commit(ctx))
+						Expect(persist.EndDomain(ctx, idx)).To(Succeed())
+						MustSucceed(persist.Write(ctx, frame(5, 6)))
+						MustSucceed(persist.Commit(ctx))
+						Expect(persist.Close()).To(Succeed())
+						Expect(live.Close()).To(Succeed())
+						series := read(ctx, data).Series
+						Expect(series).To(HaveLen(2))
+						Expect(series[1]).To(MatchSeriesDataV[int64](5, 6))
+					},
+				)
+				It(
 					"Should leave the domain of another writer alone",
 					func(ctx SpecContext) {
 						low := openLive(ctx)

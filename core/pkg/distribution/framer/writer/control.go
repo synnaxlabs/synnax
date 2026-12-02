@@ -120,13 +120,13 @@ func (cs *controls) holderAt(
 	return c.c.HolderAt(tr, self)
 }
 
-// heldIndexed reports whether a gate controls a channel indexed by index that own does
-// not hold.
-func (cs *controls) heldIndexed(index channel.Key, own set.Set[channel.Key]) bool {
+// heldIndexed reports whether a gate controls a channel indexed by index that written
+// does not hold.
+func (cs *controls) heldIndexed(index channel.Key, written set.Set[channel.Key]) bool {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	for key, c := range cs.byKey {
-		if c.index != index || key == index || own.Contains(key) {
+		if c.index != index || key == index || written.Contains(key) {
 			continue
 		}
 		if c.c.LeadingState() != nil {
@@ -153,9 +153,8 @@ type gates struct {
 	controls *controls
 	byKey    map[channel.Key]*gate
 	groups   map[channel.Key]*group
-	own      set.Set[channel.Key]
 	// written holds the channels of the Cesium writer of the session.
-	written []cesium.ChannelKey
+	written set.Set[channel.Key]
 }
 
 // group is the index of the session and the data channels it indexes.
@@ -178,7 +177,7 @@ func (cs *controls) openGates(
 		controls: cs,
 		byKey:    make(map[channel.Key]*gate, len(channels)),
 		groups:   make(map[channel.Key]*group),
-		own:      set.New[channel.Key](),
+		written:  set.New[channel.Key](),
 	}
 	defer func() {
 		if err != nil {
@@ -232,7 +231,7 @@ func (g *gates) open(
 	ch cesium.Channel,
 	transfers []transfer,
 ) ([]transfer, error) {
-	g.written = append(g.written, ch.Key)
+	g.written.Add(channel.Key(ch.Key))
 	if cfg.Mode == ModePersistOnly {
 		return transfers, nil
 	}
@@ -252,7 +251,6 @@ func (g *gates) open(
 		return transfers, cesium.ChannelError{Key: ch.Key, Err: err}
 	}
 	g.byKey[key] = gt
-	g.own.Add(key)
 	return append(transfers, t), nil
 }
 
@@ -350,7 +348,7 @@ func (g *gates) endDomain(indexes channel.Keys) (ended, refused []cesium.Channel
 		if !ok || !grp.written {
 			continue
 		}
-		if g.controls.heldIndexed(index, g.own) {
+		if g.controls.heldIndexed(index, g.written) {
 			refused = append(refused, uint32(index))
 			continue
 		}
