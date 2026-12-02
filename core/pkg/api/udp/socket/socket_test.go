@@ -93,6 +93,30 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("Create", func() {
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_udp_socket_action_set",
+			)
+			s := newSocket()
+			MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.CreateRequest{
+					Sockets:     []socket.Socket{s},
+					DispatchKey: "dk-create",
+				},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.UDP.Sockets.NewWriter(tx).Delete(ctx, s.Key)
+			})).To(Succeed())
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(
@@ -142,7 +166,9 @@ var _ = Describe("Service", func() {
 			res := MustSucceed(retrieve(
 				testutil.AuthedCtx(ctx, u),
 				apisocket.RetrieveRequest{
-					Where:         &socket.Where{Key: &filter.Set[socket.Key]{Eq: &s.Key}},
+					Where: &socket.Where{
+						Key: &filter.Set[socket.Key]{Eq: &s.Key},
+					},
 					IncludeStatus: true,
 				},
 			))
@@ -178,7 +204,7 @@ var _ = Describe("Service", func() {
 		It("Should apply the actions", func(ctx SpecContext) {
 			s := createSocket(ctx)
 			grantWrites(ctx, s.Rack)
-			Expect(update(
+			Expect(dispatch(
 				testutil.AuthedCtx(ctx, u),
 				set(s.Key, "name", "Renamed"),
 			)).Error().ToNot(HaveOccurred())
@@ -187,7 +213,7 @@ var _ = Describe("Service", func() {
 
 		It("Should return not found for a missing socket", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
-			Expect(update(
+			Expect(dispatch(
 				testutil.AuthedCtx(ctx, u),
 				set(uuid.New(), "name", "Missing"),
 			)).Error().To(MatchError(query.ErrNotFound))
@@ -197,7 +223,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			s := createSocket(ctx)
-			Expect(update(
+			Expect(dispatch(
 				testutil.AuthedCtx(ctx, u),
 				set(s.Key, "name", "Renamed"),
 			)).Error().To(MatchError(access.ErrDenied))

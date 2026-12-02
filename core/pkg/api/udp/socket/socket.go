@@ -70,10 +70,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the sockets to create or replace.
+	// CreateRequest carries the sockets to create.
 	CreateRequest struct {
 		// Sockets are the sockets to store. A nil key mints a new one.
 		Sockets []socket.Socket `json:"sockets" msgpack:"sockets"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
 	}
 	// CreateResponse carries the created sockets with their keys.
 	CreateResponse struct {
@@ -88,14 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Socket.NewWriter(tx)
+	w := s.cfg.Socket.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Sockets {
 		req.Sockets[i] = withoutStatus(req.Sockets[i])
 		if err := w.Create(ctx, &req.Sockets[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Sockets: req.Sockets}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
