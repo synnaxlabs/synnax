@@ -94,7 +94,8 @@ type slot struct {
 }
 
 // taskNodes returns the node IDs that the channels of the OPC UA read and write tasks
-// bind, by the server key that the move gives each device, and by slot. It leaves out reads of a structure field.
+// bind, by the server key that the move gives each device, and by slot. It leaves out
+// reads of a structure field.
 func taskNodes(
 	ctx context.Context,
 	tx gorp.Tx,
