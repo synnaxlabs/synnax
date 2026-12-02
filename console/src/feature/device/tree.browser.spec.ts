@@ -157,8 +157,8 @@ describe("device/tree", () => {
     const rack = await client.racks.retrieve({ key: dev.rack });
     const task = await rack.createTask({
       name: uniqueName("read"),
-      type: "modbus_read",
-      config: { device: dev.key, channels: [] },
+      type: "tcp_read",
+      config: { device: dev.key, entries: [] },
     });
     let statuses: Status.NotificationSpec[] = [];
     await renderDeviceTree(
