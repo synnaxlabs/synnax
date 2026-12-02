@@ -28,7 +28,7 @@ import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
 import type { Menu } from "@/schematic/menu";
-import { Context as MenuContext } from "@/schematic/menu/context";
+import { Context } from "@/schematic/menu/context";
 import { targetOf } from "@/schematic/menu/target";
 import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
@@ -60,8 +60,8 @@ export interface SchematicProps extends Omit<
 > {
   enableTriggers?: Triggers.Condition;
   /**
-   * The items of the context menu, built from the parts in {@link SchematicMenu} and
-   * the caller's own. Each part reads what the menu acts on from
+   * The items of the context menu, built from the parts in `Schematic.Menu` and the
+   * caller's own. Each part reads what the menu acts on from
    * `Schematic.Menu.useContext`. With no menu, a right click opens nothing.
    */
   menu?: ReactElement;
@@ -365,7 +365,7 @@ export const Schematic = ({
 
   const renderMenu = (): ReactElement => (
     <LyraMenu.Menu gap="small">
-      <MenuContext value={menuContext}>{menu}</MenuContext>
+      <Context value={menuContext}>{menu}</Context>
     </LyraMenu.Menu>
   );
 

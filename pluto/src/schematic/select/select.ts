@@ -39,8 +39,7 @@ export const connected = ({ nodes, edges, selected }: Params): string[] => {
   const grow = (pass: (node: string) => boolean): Set<string> => {
     const seen = new Set<string>();
     const queue = [...selected];
-    while (queue.length > 0) {
-      const k = queue.pop() as string;
+    for (let k = queue.pop(); k != null; k = queue.pop()) {
       if (seen.has(k)) continue;
       seen.add(k);
       const pipe = pipes.get(k);

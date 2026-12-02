@@ -51,10 +51,12 @@ export interface ContextValue {
   remove: () => void;
 }
 
-export const [Context, useContextBase] = context.create<ContextValue>({
+const [Context, useContextBase] = context.create<ContextValue>({
   displayName: "Schematic.Menu.Context",
   providerName: "Schematic.Schematic",
 });
+
+export { Context };
 
 /**
  * @returns what the open schematic menu acts on.
