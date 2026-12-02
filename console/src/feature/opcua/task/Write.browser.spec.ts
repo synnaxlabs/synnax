@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Synnax, task } from "@synnaxlabs/client";
+import { opcua, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -210,7 +210,7 @@ describe("Write", () => {
     await renderWrite({
       client,
       taskKey: draft.key,
-      as: await createChannelReadOnlyClient(client),
+      as: await createChannelReadOnlyClient(client, [opcua.server.TYPE_RESOURCE_ID]),
     });
     fireEvent.contextMenu(await screen.findByText(new RegExp(ch.nodeName)));
     // Remove is ungated, so its presence proves the menu resolved before the absence

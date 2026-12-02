@@ -636,7 +636,7 @@ describe("Read", () => {
       data: { channels: [secondNode] },
     });
     fireEvent.click(await findDialogTriggerByText(first.device.name));
-    await pickOption(second.device.name, "Search devices...");
+    await pickOption(second.device.name, "Search OPC UA servers...");
     await secondRoot.answered;
     await screen.findByText(secondNode.name);
     expect(screen.queryByText(firstNode.name)).toBeNull();
@@ -676,7 +676,7 @@ describe("Read", () => {
       data: { channels: [] },
     });
     fireEvent.click(await findDialogTriggerByText(first.device.name));
-    await pickOption(second.device.name, "Search devices...");
+    await pickOption(second.device.name, "Search OPC UA servers...");
     await secondRoot.answered;
     await answerCommand(client, first.scan, search, {
       data: {
