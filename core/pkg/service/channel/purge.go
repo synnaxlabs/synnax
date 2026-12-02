@@ -1,0 +1,133 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package channel
+
+import (
+	"context"
+	"uuid"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// KeptData returns each key whose data ts holds with no channel record in db and no
+// pending drop, with the bytes of its data, in key order. No Core may run on db or ts.
+func KeptData(
+	ctx context.Context,
+	db *gorp.DB,
+	ts *cesium.DB,
+) ([]cesium.StoredKey, error) {
+	stored, err := ts.Keys()
+	if err != nil {
+		return nil, err
+	}
+	return keptData(ctx, db, stored)
+}
+
+// Purge removes from ts the data of keys, which KeptData must list. It refuses a key
+// with a channel record, a key with no such data, and a key that another channel of ts
+// names as its index, and then removes nothing. No Core may run on db or ts.
+func Purge(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys []Key) error {
+	stored, err := ts.Keys()
+	if err != nil {
+		return err
+	}
+	kept, err := keptData(ctx, db, stored)
+	if err != nil {
+		return err
+	}
+	keptKeys := set.New(lo.Map(kept, func(k cesium.StoredKey, _ int) Key {
+		return Key(k.Key)
+	})...)
+	for _, k := range keys {
+		if keptKeys.Contains(k) {
+			continue
+		}
+		recorded, err := gorp.NewRetrieve[Key, Channel]().
+			Where(gorp.MatchKeys[Key, Channel](k)).
+			SkipMissingKeys().
+			Exists(ctx, db)
+		if err != nil {
+			return err
+		}
+		if recorded {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"channel %d has a channel record. To remove its data, delete the "+
+					"channel",
+				k,
+			)
+		}
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"channel %d holds no data without a channel record",
+			k,
+		)
+	}
+	purged := set.New(keys...)
+	for _, k := range stored {
+		if k.Deleted || purged.Contains(Key(k.Key)) {
+			continue
+		}
+		ch, err := ts.RetrieveChannel(ctx, k.Key)
+		// A directory that an older Core wrote for a virtual channel holds no channel.
+		if errors.Is(err, cesium.ErrChannelNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !ch.IsIndex && purged.Contains(Key(ch.Index)) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"channel %d is the index of channel %d, which keeps its data. Purge "+
+					"both channels together",
+				ch.Index,
+				k.Key,
+			)
+		}
+	}
+	return ts.Delete(Keys(keys).Uint32())
+}
+
+// keptData returns each key of stored that holds data with no channel record in db and
+// no pending drop.
+func keptData(
+	ctx context.Context,
+	db *gorp.DB,
+	stored []cesium.StoredKey,
+) ([]cesium.StoredKey, error) {
+	keys := lo.Map(stored, func(k cesium.StoredKey, _ int) Key { return Key(k.Key) })
+	var records []Channel
+	if err := gorp.NewRetrieve[Key, Channel]().
+		Where(gorp.MatchKeys[Key, Channel](keys...)).
+		SkipMissingKeys().
+		Entries(&records).
+		Exec(ctx, db); err != nil {
+		return nil, err
+	}
+	var pending []PendingDrop
+	if err := gorp.NewRetrieve[uuid.UUID, PendingDrop]().
+		Entries(&pending).
+		Exec(ctx, db); err != nil {
+		return nil, err
+	}
+	accounted := set.New(KeysFromChannels(records)...)
+	for _, d := range pending {
+		accounted.Add(d.Keys...)
+	}
+	return lo.Filter(stored, func(k cesium.StoredKey, _ int) bool {
+		return !k.Deleted && !accounted.Contains(Key(k.Key))
+	}), nil
+}

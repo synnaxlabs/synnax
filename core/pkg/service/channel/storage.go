@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -67,12 +66,8 @@ func (s *Service) checkStorage(ctx context.Context) error {
 		Exec(ctx, s.db); err != nil {
 		return err
 	}
-	// The status of a failed delete names its keys, and the next start tries it again.
-	failed := set.New[Key]()
 	for _, d := range pending {
-		if !s.deleteStorage(ctx, d) {
-			failed.Add(d.Keys...)
-		}
+		s.deleteStorage(ctx, d)
 	}
 	stored, err := s.cfg.TS.Keys()
 	if err != nil {
@@ -85,19 +80,12 @@ func (s *Service) checkStorage(ctx context.Context) error {
 	if err = s.cfg.Channel.Reserve(ctx, keys); err != nil {
 		return err
 	}
-	var records []Channel
-	if err = s.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		SkipMissingKeys().
-		Entries(&records).
-		Exec(ctx, s.db); err != nil {
+	// The status of a failed delete names its keys, and its pending drop stays for the
+	// next start, so the warning leaves them out.
+	kept, err := keptData(ctx, s.db, stored)
+	if err != nil {
 		return err
 	}
-	recorded := set.New(KeysFromChannels(records)...)
-	kept := lo.Filter(stored, func(k cesium.StoredKey, _ int) bool {
-		key := Key(k.Key)
-		return !k.Deleted && !failed.Contains(key) && !recorded.Contains(key)
-	})
 	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
 		w := s.cfg.Status.NewWriter(tx)
 		if len(kept) == 0 {
