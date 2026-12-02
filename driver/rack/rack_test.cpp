@@ -369,6 +369,7 @@ TEST(RackTest, RunsWithoutOutbox) {
 TEST(RackTest, RunsWithoutDataDirectory) {
     const auto data = outbox_dir().parent_path();
     std::filesystem::remove_all(data);
+    std::filesystem::create_directories(data.parent_path());
     std::ofstream(data) << "x";
     x::defer::defer cleanup([&] { std::filesystem::remove_all(data); });
     expect_outbox_failure("Make sure that the Driver can write to");
