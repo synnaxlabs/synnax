@@ -21,8 +21,9 @@ import (
 )
 
 // CreateChannel creates a channel in the database. It waits for a DeleteTimeRange on
-// the index of a channel in ch to return, and returns ctx.Err() if ctx ends first.
-func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
+// the index of a channel in ch to return, and returns ctx.Err() if ctx ends first. Each
+// channel that it creates is durable when it returns.
+func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) (err error) {
 	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
@@ -41,10 +42,19 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 		}
 	}
 	defer db.mu.Unlock()
+	created := 0
+	// One sync of the root makes the directory of each channel created here durable,
+	// also when a later channel fails.
+	defer func() {
+		if created > 0 {
+			err = errors.Combine(err, db.fs.SyncDir(""))
+		}
+	}()
 	for _, c := range ch {
-		if err := db.createChannel(ctx, c); err != nil {
+		if err = db.createChannel(ctx, c); err != nil {
 			return err
 		}
+		created++
 	}
 	return nil
 }

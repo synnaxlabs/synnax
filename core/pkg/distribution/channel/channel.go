@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel defines the distribution layer channel and its key. It also assigns
+// keys to new channels.
 package channel
 
 import (

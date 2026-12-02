@@ -213,7 +213,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					return Certificate{}, err
 				}
 				if a.Type == ActionTypeReplacePem {
-					s, _ := next.Variant.(StoredCertificate)
+					s, ok := next.Variant.(StoredCertificate)
+					if !ok {
+						return Certificate{}, errors.Newf(
+							"cannot replace the PEM of a %T certificate",
+							next.Variant,
+						)
+					}
 					broadcast[i] = NewPemChangedAction(
 						PemChangedPayload{Pem: s.Pem, Details: s.Details},
 					)

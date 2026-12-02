@@ -42,6 +42,37 @@ var _ = Describe("CopyFile", func() {
 	})
 })
 
+var _ = Describe("WriteFileSynced", func() {
+	DescribeTable(
+		"Should keep the whole file after a power loss",
+		func(crash fault.CrashConfig) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			MustSucceed(disk.Sub("dir"))
+			Expect(disk.SyncDir("")).To(Succeed())
+			Expect(xfs.WriteFileSynced(disk, "dir/f.txt", []byte("tacocat"))).
+				To(Succeed())
+			image := MustSucceed(disk.Crash(crash))
+			Expect(xfs.ReadFile(image, "dir/f.txt")).To(Equal([]byte("tacocat")))
+		},
+		Entry("that keeps no change that is not durable", fault.CrashConfig{}),
+		Entry(
+			"that keeps each directory entry but no data that is not durable",
+			fault.CrashConfig{EntrySurvivalRate: 1},
+		),
+	)
+	It(
+		"Should keep the old file and leave no temporary file when the sync fails",
+		func() {
+			disk := MustSucceed(fault.New(fault.Config{SyncErrorAt: 1}))
+			Expect(xfs.WriteFile(disk, "f.txt", []byte("old"))).To(Succeed())
+			Expect(xfs.WriteFileSynced(disk, "f.txt", []byte("new"))).
+				To(MatchError(syscall.EIO))
+			Expect(xfs.ReadFile(disk, "f.txt")).To(Equal([]byte("old")))
+			Expect(disk.Exists("f.txt.tmp")).To(BeFalse())
+		},
+	)
+})
+
 var _ = Describe("FS", func() {
 	fileSystems := maps.Clone(FileSystems)
 	fileSystems["faultFS"] = func() xfs.FS {

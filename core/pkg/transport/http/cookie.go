@@ -68,7 +68,10 @@ func sessionCookieMiddleware() freighter.Middleware {
 		// Request headers and query parameters become params, so a client could set
 		// the value a handler leaves for this middleware.
 		delete(ctx.Params, auth.SessionCookieParam)
-		host, _ := ctx.GetDefault(fiber.HeaderHost, "").(string)
+		var host string
+		if h, ok := ctx.GetDefault(fiber.HeaderHost, "").(string); ok {
+			host = h
+		}
 		name := sessionCookieName(host, ctx.Sec.TLS.Used)
 		fromCookie := sessionCookieValue(ctx.Params, name)
 		_, hasHeader := ctx.Get(fiber.HeaderAuthorization)
