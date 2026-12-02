@@ -161,6 +161,16 @@ describe("OPC UA Read Task Config Validation", () => {
     ]);
   });
 
+  it("should require a server before deploy", () => {
+    const result = OPCUA.Task.deployReadConfigZ.safeParse({
+      ...createConfig([{}]),
+      device: undefined,
+    });
+    expect(result.error?.issues).toContainEqual(
+      expect.objectContaining({ path: ["device"], message: "Device is required" }),
+    );
+  });
+
   it("should reject a stream rate outside of (0, 10000]", () => {
     const result = OPCUA.Task.deployReadConfigZ.safeParse({
       ...createConfig([{}]),
