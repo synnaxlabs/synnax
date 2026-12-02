@@ -210,6 +210,11 @@ private:
     /// first when regenerate is true.
     void certificates(const synnax::task::Command &cmd, bool regenerate) const;
 
+    /// @brief sets statuses, without the statuses of the servers that left the rack
+    /// of the task since the scan read them.
+    [[nodiscard]] x::errors::Error
+    set_statuses(std::vector<::synnax::opcua::server::Status> &statuses) const;
+
     /// @brief checks the health of a server and sets its status. Connects only when
     /// no task received a reply from the server since the last check, to pin the server
     /// certificate of a secured server that trusts the first one, or to resolve its
