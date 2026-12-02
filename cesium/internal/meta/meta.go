@@ -35,7 +35,8 @@ var ErrIgnoreChannel = errors.New("channel should be ignored")
 // by the provided encoder. If the file does not exist, it will be created and synced
 // with its directory. If the file does exist, it will be read and migrated to the
 // current version in memory, and keeps its stored version. The provided channel should
-// have all fields required by the DB correctly set.
+// have all fields required by the DB correctly set. The error wraps ErrInvalid when the
+// file does not decode or validate, or names a channel other than ch.Key.
 func Open(
 	ctx context.Context,
 	fsys fs.FS,
@@ -47,16 +48,23 @@ func Open(
 		return channel.Channel{}, err
 	}
 	if exists {
-		ch, err = Read(ctx, fsys, codec)
+		read, err := Read(ctx, fsys, codec)
 		if err != nil {
 			return channel.Channel{}, err
 		}
-		state := migrate.Migrate(migrate.DBState{Channel: ch, FS: fsys})
+		state := migrate.Migrate(migrate.DBState{Channel: read, FS: fsys})
 		if state.ShouldIgnoreChannel {
 			return channel.Channel{}, ErrIgnoreChannel
 		}
 		if err := state.Channel.Validate(); err != nil {
 			return channel.Channel{}, errors.Mark(err, ErrInvalid)
+		}
+		if state.Channel.Key != ch.Key {
+			return channel.Channel{}, errors.Mark(errors.Newf(
+				"metadata names channel <%d> in the directory of channel <%d>",
+				state.Channel.Key,
+				ch.Key,
+			), ErrInvalid)
 		}
 		return state.Channel, nil
 	}

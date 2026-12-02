@@ -122,7 +122,7 @@ func (db *DB) createChannel(ctx context.Context, ch Channel) (err error) {
 		ch.Index = ch.Key
 	}
 	ch.Version = channel.VersionCurrent
-	err = db.openChannel(ctx, ch)
+	err = db.openChannel(ctx, ch, false)
 	return err
 }
 
