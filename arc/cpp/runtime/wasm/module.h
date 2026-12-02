@@ -750,9 +750,9 @@ public:
             const types::Params &outputs,
             const types::Params &inputs,
             const uint32_t base,
-            std::optional<Batch> batch = std::nullopt,
-            std::vector<wasmtime::ValKind> params = {},
-            std::vector<wasmtime::ValKind> results = {}
+            std::vector<wasmtime::ValKind> params,
+            std::vector<wasmtime::ValKind> results,
+            std::optional<Batch> batch = std::nullopt
         ):
             module(module),
             fn(fn),
@@ -964,7 +964,7 @@ public:
     std::pair<Function, x::errors::Error>
     func(const std::string &name, const types::Params &node_inputs) {
         const auto export_opt = this->instance.get(this->store, name);
-        const Function zero_func(*this, wasmtime::Func({}), {}, {}, 0);
+        const Function zero_func(*this, wasmtime::Func({}), {}, {}, 0, {}, {});
         if (!export_opt) return {zero_func, x::errors::NOT_FOUND};
 
         const auto *func_ptr = std::get_if<wasmtime::Func>(&*export_opt);
@@ -1009,9 +1009,9 @@ public:
                 func.outputs,
                 inputs_to_use,
                 base,
-                this->batch(name, func, inputs_to_use, base),
                 std::move(params),
-                std::move(results)
+                std::move(results),
+                this->batch(name, func, inputs_to_use, base)
             ),
             x::errors::NIL
         };

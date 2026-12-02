@@ -3676,6 +3676,45 @@ TEST(BatchTest, MatchesSampleBySampleForABoolOutput) {
     );
 }
 
+/// @brief it should carry a stateful variable across the samples of a batch and across
+/// cycles, as it does sample by sample.
+TEST(BatchTest, MatchesSampleBySampleWithAStatefulVariable) {
+    const std::string body = R"(
+func total() {v i64} i64 {
+    sum i64 $= 0
+    sum = sum + v
+    return sum
+}
+)";
+    const auto first = x::telem::Series(std::vector<int64_t>{1, 2, 3, 4});
+    const auto second = x::telem::Series(std::vector<int64_t>{5, 6, 7});
+    const auto batched = run_unary(
+        "total()",
+        body,
+        x::telem::INT64_T,
+        x::telem::INT64_T,
+        frames_of(first.deep_copy(), second.deep_copy())
+    );
+    auto frames = split(first);
+    for (auto &frame: split(second))
+        frames.push_back(std::move(frame));
+    const auto single = run_unary(
+        "total()",
+        body,
+        x::telem::INT64_T,
+        x::telem::INT64_T,
+        frames
+    );
+    ASSERT_TRUE(batched.errors.empty());
+    ASSERT_TRUE(single.errors.empty());
+    std::vector<int64_t> per_sample;
+    for (const auto &out: single.data)
+        per_sample.push_back(out.at<int64_t>(0));
+    EXPECT_EQ(per_sample, (std::vector<int64_t>{1, 3, 6, 10, 15, 21, 28}));
+    EXPECT_EQ(batched.data[0].values<int64_t>(), (std::vector<int64_t>{1, 3, 6, 10}));
+    EXPECT_EQ(batched.data[1].values<int64_t>(), (std::vector<int64_t>{15, 21, 28}));
+}
+
 /// @brief it should drop the cycle's output when the batch traps.
 TEST(BatchTest, TrapDropsTheCycle) {
     const auto run = run_unary(
