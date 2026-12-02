@@ -17,9 +17,19 @@ fix it, or skip it with a reason that names what you read. "Did not read" and "d
 open" are never a reason. A candidate you did not reach goes in the report as not
 reached.
 
-A theme's date range, such as the commits of the last 7 days, is where to start, not a
-limit. When that list is done and time is left, search the rest of the repo for the same
-faults, first in the packages the date range touched.
+The slop, test-quality, and docs-drift themes start from a date range, such as the
+commits of the last 7 days. The range is where to start, not a limit, and an empty list
+is not a reason to stop before your time ends. When the list is done, search the rest of
+the repo for the same faults, first in the packages the range touched. Outside the
+range:
+
+- Skip a finding that has a closed PR (`gh pr list --state closed --search "<words>"`).
+- Skip a file that an open PR changes:
+
+  ```sh
+  gh pr list --limit 200 --json number,files \
+    --jq '.[] | select(any(.files[]; .path == "<file>")) | .number'
+  ```
 
 ## Rules for every theme
 
