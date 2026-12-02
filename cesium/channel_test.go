@@ -11,10 +11,13 @@ package cesium_test
 
 import (
 	"math"
+	"path"
+	"sync/atomic"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
@@ -331,5 +334,60 @@ var _ = Describe("Channel after a crash", func() {
 					To(MatchError(cesium.ErrChannelNotFound))
 			}
 		},
+	)
+})
+
+// rootSyncFS counts the syncs of the root directory of the file system that it wraps.
+type rootSyncFS struct {
+	fs.FS
+	dir   string
+	syncs *atomic.Int32
+}
+
+func (f rootSyncFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return rootSyncFS{FS: sub, dir: path.Join(f.dir, name), syncs: f.syncs}, err
+}
+
+func (f rootSyncFS) SyncDir(name string) error {
+	if path.Join(f.dir, name) == "" {
+		f.syncs.Add(1)
+	}
+	return f.FS.SyncDir(name)
+}
+
+var _ = Describe("Channel root sync", func() {
+	index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+	DescribeTable(
+		"Should sync the root once when CreateChannel creates a channel",
+		func(ctx SpecContext, result types.GomegaMatcher, syncs int, ch ...cesium.Channel) {
+			counted := &atomic.Int32{}
+			db := mustOpenDBOnFS(ctx, rootSyncFS{FS: fs.NewMem(), syncs: counted})
+			before := counted.Load()
+			Expect(db.CreateChannel(ctx, ch...)).To(result)
+			Expect(counted.Load() - before).To(BeEquivalentTo(syncs))
+		},
+		Entry("and not for no channels", Succeed(), 0),
+		Entry(
+			"and not for a first channel that fails",
+			MatchError(validate.ErrValidation),
+			0,
+			cesium.Channel{Key: 2, DataType: telem.Float32T},
+		),
+		Entry(
+			"for many channels",
+			Succeed(),
+			1,
+			index,
+			cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T},
+			virtualChannel(3),
+		),
+		Entry(
+			"for the channels before one that fails",
+			MatchError(validate.ErrValidation),
+			1,
+			index,
+			index,
+		),
 	)
 })

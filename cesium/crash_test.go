@@ -219,8 +219,8 @@ var _ = DescribeTable("Crash harness",
 )
 
 // With the directory changes in order, as ext4, XFS, APFS, and NTFS journals keep them,
-// Cesium breaks the same rules: it syncs no directory, so a crash still keeps a channel
-// directory and loses its meta file.
+// Cesium breaks the same rule: a crash during a create, after Sub makes the channel
+// directory and before the meta file is written, keeps the directory with no meta file.
 var _ = DescribeTable("Crash harness, ordered entries",
 	func(
 		ctx SpecContext,
@@ -245,9 +245,8 @@ var _ = DescribeTable("Crash harness, ordered entries",
 		"data_type: required"),
 )
 
-// Each entry holds only because Cesium syncs nothing: each crash image is empty, so the
-// harness checks only R0. A profile whose faults need a sync fires none here, so the
-// table holds no such profile.
+// Each entry holds: a Visible commit promises only that a read sees it, and each crash
+// image holds the channels that CreateChannel made durable, which open whole.
 var _ = DescribeTable("Crash harness, holding",
 	func(ctx SpecContext, ack crash.Ack, profile crash.Profile, runKey uint64) {
 		Expect(run(ctx, ack, profile, runKey, false)).To(Succeed())
