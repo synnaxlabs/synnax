@@ -137,7 +137,7 @@ var _ = Describe("GoRun", func() {
 		time.AfterFunc(50*time.Millisecond, mu.Unlock)
 		stop := GoRun(ctx, func(ctx context.Context) error {
 			mu.Lock()
-			mu.Unlock()
+			defer mu.Unlock()
 			var g errgroup.Group
 			g.Go(func() error {
 				childStarted.Store(true)
