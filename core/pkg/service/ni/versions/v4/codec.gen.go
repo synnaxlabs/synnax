@@ -1688,12 +1688,6 @@ func (awc AnalogWriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(awc.Key[:])
 	w.Bool(awc.AutoStart)
 	w.Bool(awc.DataSavingDisabled)
-	if awc.Device != nil {
-		w.Bool(true)
-		w.Write((*awc.Device)[:])
-	} else {
-		w.Bool(false)
-	}
 	w.Float64(float64(awc.StateRate))
 	w.Bool(awc.Channels != nil)
 	if awc.Channels != nil {
@@ -1718,19 +1712,6 @@ func (awc *AnalogWriteConfig) DecodeOrc(r *orc.Reader) error {
 	}
 	if awc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv device.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			awc.Device = &hv
-		}
 	}
 	{
 		rawV, err := r.Float64()
@@ -1819,6 +1800,12 @@ func (baoc BaseAOChannel) EncodeOrc(w *orc.Writer) error {
 	w.String(baoc.Key)
 	w.Bool(baoc.Disabled)
 	w.Uint16(uint16(baoc.Port))
+	if baoc.Device != nil {
+		w.Bool(true)
+		w.Write((*baoc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -1833,6 +1820,19 @@ func (baoc *BaseAOChannel) DecodeOrc(r *orc.Reader) error {
 	}
 	if baoc.Port, err = r.Uint16(); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv device.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			baoc.Device = &hv
+		}
 	}
 	return nil
 }
@@ -2572,6 +2572,12 @@ func (dic DIChannel) EncodeOrc(w *orc.Writer) error {
 	w.Bool(dic.Disabled)
 	w.Uint32(uint32(dic.Channel))
 	w.Uint16(uint16(dic.Port))
+	if dic.Device != nil {
+		w.Bool(true)
+		w.Write((*dic.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Uint8(uint8(dic.Line))
 	return nil
 }
@@ -2598,6 +2604,19 @@ func (dic *DIChannel) DecodeOrc(r *orc.Reader) error {
 	if dic.Port, err = r.Uint16(); err != nil {
 		return err
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv device.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			dic.Device = &hv
+		}
+	}
 	if dic.Line, err = r.Uint8(); err != nil {
 		return err
 	}
@@ -2613,6 +2632,12 @@ func (doc DOChannel) EncodeOrc(w *orc.Writer) error {
 	w.String(doc.CmdChannelName)
 	w.String(doc.StateChannelName)
 	w.Uint16(uint16(doc.Port))
+	if doc.Device != nil {
+		w.Bool(true)
+		w.Write((*doc.Device)[:])
+	} else {
+		w.Bool(false)
+	}
 	w.Uint8(uint8(doc.Line))
 	return nil
 }
@@ -2649,6 +2674,19 @@ func (doc *DOChannel) DecodeOrc(r *orc.Reader) error {
 	if doc.Port, err = r.Uint16(); err != nil {
 		return err
 	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv device.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			doc.Device = &hv
+		}
+	}
 	if doc.Line, err = r.Uint8(); err != nil {
 		return err
 	}
@@ -2662,12 +2700,6 @@ func (drc DigitalReadConfig) EncodeOrc(w *orc.Writer) error {
 	w.Bool(drc.DataSavingDisabled)
 	w.Float64(float64(drc.SampleRate))
 	w.Float64(float64(drc.StreamRate))
-	if drc.Device != nil {
-		w.Bool(true)
-		w.Write((*drc.Device)[:])
-	} else {
-		w.Bool(false)
-	}
 	w.Bool(drc.Channels != nil)
 	if drc.Channels != nil {
 		w.Uint32(uint32(len(drc.Channels)))
@@ -2712,19 +2744,6 @@ func (drc *DigitalReadConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv device.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			drc.Device = &hv
-		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
 			n, err := r.CollectionLen()
 			if err != nil {
 				return err
@@ -2745,12 +2764,6 @@ func (dwc DigitalWriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(dwc.Key[:])
 	w.Bool(dwc.AutoStart)
 	w.Bool(dwc.DataSavingDisabled)
-	if dwc.Device != nil {
-		w.Bool(true)
-		w.Write((*dwc.Device)[:])
-	} else {
-		w.Bool(false)
-	}
 	w.Float64(float64(dwc.StateRate))
 	w.Bool(dwc.Channels != nil)
 	if dwc.Channels != nil {
@@ -2775,19 +2788,6 @@ func (dwc *DigitalWriteConfig) DecodeOrc(r *orc.Reader) error {
 	}
 	if dwc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv device.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			dwc.Device = &hv
-		}
 	}
 	{
 		rawV, err := r.Float64()
@@ -2859,12 +2859,6 @@ func (wc WriteConfig) EncodeOrc(w *orc.Writer) error {
 	w.Write(wc.Key[:])
 	w.Bool(wc.AutoStart)
 	w.Bool(wc.DataSavingDisabled)
-	if wc.Device != nil {
-		w.Bool(true)
-		w.Write((*wc.Device)[:])
-	} else {
-		w.Bool(false)
-	}
 	w.Float64(float64(wc.StateRate))
 	return nil
 }
@@ -2880,19 +2874,6 @@ func (wc *WriteConfig) DecodeOrc(r *orc.Reader) error {
 	}
 	if wc.DataSavingDisabled, err = r.Bool(); err != nil {
 		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			var hv device.Key
-			if _, err := r.Read(hv[:]); err != nil {
-				return err
-			}
-			wc.Device = &hv
-		}
 	}
 	{
 		rawV, err := r.Float64()

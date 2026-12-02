@@ -3386,6 +3386,8 @@ type BaseAOChannel struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Port is the physical port the channel writes to.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 }
 
 // CommandedAOChannel carries the command and state channels of a commanded analog
@@ -3638,6 +3640,8 @@ type DIChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Line is the digital line within the port the channel reads from.
 	Line uint8 `json:"line" msgpack:"line"`
 }
@@ -3666,6 +3670,8 @@ type DOChannel struct {
 	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
 	// Port is the physical port the channel writes to.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Line is the digital line within the port the channel writes to.
 	Line uint8 `json:"line" msgpack:"line"`
 }
@@ -3767,8 +3773,6 @@ func (c CounterReadConfig) Validate() error {
 // WriteConfig carries the configuration fields shared by NI write tasks.
 type WriteConfig struct {
 	task.PersistConfig
-	// Device is the key of the device the task writes to, if any.
-	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
 	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
 }
@@ -3831,8 +3835,6 @@ func (a AnalogWriteConfig) Validate() error {
 // DigitalReadConfig configures an NI digital read task.
 type DigitalReadConfig struct {
 	task.ReadConfig
-	// Device is the key of the device the task acquires from, if any.
-	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Channels are the digital input channels the task acquires.
 	Channels []DIChannel `json:"channels" msgpack:"channels"`
 }

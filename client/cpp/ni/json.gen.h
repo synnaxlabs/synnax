@@ -287,6 +287,7 @@ inline BaseAOChannel BaseAOChannel::parse(x::json::Parser parser) {
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .disabled = parser.field<bool>("disabled", false),
         .port = parser.field<std::uint16_t>("port", 0),
+        .device = parser.field<std::optional<::synnax::ni::device::Key>>("device"),
     };
 }
 
@@ -295,6 +296,7 @@ inline x::json::json BaseAOChannel::to_json() const {
     j["key"] = this->key;
     j["disabled"] = this->disabled;
     j["port"] = this->port;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     return j;
 }
 
@@ -308,6 +310,7 @@ inline DIChannel DIChannel::parse(x::json::Parser parser) {
             ::synnax::channel::Key(0)
         ),
         .port = parser.field<std::uint16_t>("port", 0),
+        .device = parser.field<std::optional<::synnax::ni::device::Key>>("device"),
         .line = parser.field<std::uint8_t>("line", 0),
     };
     if (!parser.field_has_err("line") && result.line > 31)
@@ -322,6 +325,7 @@ inline x::json::json DIChannel::to_json() const {
     j["disabled"] = this->disabled;
     j["channel"] = this->channel;
     j["port"] = this->port;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["line"] = this->line;
     return j;
 }
@@ -341,6 +345,7 @@ inline DOChannel DOChannel::parse(x::json::Parser parser) {
         .cmd_channel_name = parser.field<std::string>("cmd_channel_name", ""),
         .state_channel_name = parser.field<std::string>("state_channel_name", ""),
         .port = parser.field<std::uint16_t>("port", 0),
+        .device = parser.field<std::optional<::synnax::ni::device::Key>>("device"),
         .line = parser.field<std::uint8_t>("line", 0),
     };
     if (!parser.field_has_err("line") && result.line > 31)
@@ -357,6 +362,7 @@ inline x::json::json DOChannel::to_json() const {
     j["cmd_channel_name"] = this->cmd_channel_name;
     j["state_channel_name"] = this->state_channel_name;
     j["port"] = this->port;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["line"] = this->line;
     return j;
 }
@@ -424,7 +430,6 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::PersistConfig &>(
         result
     ) = ::synnax::task::PersistConfig::parse(parser);
-    result.device = parser.field<std::optional<::synnax::ni::device::Key>>("device");
     result.state_rate = parser.field<::x::telem::Rate>(
         "state_rate",
         ::x::telem::Rate(10)
@@ -439,7 +444,6 @@ inline x::json::json WriteConfig::to_json() const {
     if (const auto parent = ::synnax::task::PersistConfig::to_json();
         parent.is_object())
         j.update(parent);
-    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["state_rate"] = this->state_rate;
     return j;
 }
@@ -476,7 +480,6 @@ inline DigitalReadConfig DigitalReadConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::ReadConfig &>(
         result
     ) = ::synnax::task::ReadConfig::parse(parser);
-    result.device = parser.field<std::optional<::synnax::ni::device::Key>>("device");
     result.channels = parser.field<std::vector<DIChannel>>(
         "channels",
         std::vector<DIChannel>{}
@@ -488,7 +491,6 @@ inline x::json::json DigitalReadConfig::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = ::synnax::task::ReadConfig::to_json(); parent.is_object())
         j.update(parent);
-    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["channels"] = x::json::to_array(this->channels);
     return j;
 }

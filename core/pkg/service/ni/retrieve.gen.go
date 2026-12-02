@@ -1999,20 +1999,77 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig] {
 	return []gorp.Reference[uuid.UUID, AnalogWriteConfig]{
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogWriteConfig, device.Key]{
-			Name:     "device",
+			Name:     "channels.device",
 			Table:    "ni_device",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
 			Targets: func(e *AnalogWriteConfig) []device.Key {
 				var targets []device.Key
-				if e.Device != nil {
-					targets = append(targets, *e.Device)
+				for _, v1 := range e.Channels {
+					switch v2 := v1.Variant.(type) {
+					case AOCurrentChannel:
+						if v2.Device != nil {
+							if targets == nil {
+								targets = make([]device.Key, 0, len(e.Channels))
+							}
+							targets = append(targets, *v2.Device)
+						}
+					case AOFuncGenChannel:
+						if v2.Device != nil {
+							if targets == nil {
+								targets = make([]device.Key, 0, len(e.Channels))
+							}
+							targets = append(targets, *v2.Device)
+						}
+					case AOVoltageChannel:
+						if v2.Device != nil {
+							if targets == nil {
+								targets = make([]device.Key, 0, len(e.Channels))
+							}
+							targets = append(targets, *v2.Device)
+						}
+					}
 				}
 				return targets
 			},
+			Locate: func(e *AnalogWriteConfig, t device.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case AOCurrentChannel:
+						if v9.Device != nil && *v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AOFuncGenChannel:
+						if v9.Device != nil && *v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AOVoltageChannel:
+						if v9.Device != nil && *v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *AnalogWriteConfig, t device.Key) {
-				if e.Device != nil && *e.Device == t {
-					e.Device = nil
+				for i3 := range e.Channels {
+					switch v4 := e.Channels[i3].Variant.(type) {
+					case AOCurrentChannel:
+						if v4.Device != nil && *v4.Device == t {
+							v4.Device = nil
+						}
+						e.Channels[i3].Variant = v4
+					case AOFuncGenChannel:
+						if v4.Device != nil && *v4.Device == t {
+							v4.Device = nil
+						}
+						e.Channels[i3].Variant = v4
+					case AOVoltageChannel:
+						if v4.Device != nil && *v4.Device == t {
+							v4.Device = nil
+						}
+						e.Channels[i3].Variant = v4
+					}
 				}
 			},
 			Retarget: func(
@@ -2021,9 +2078,29 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 				e *AnalogWriteConfig,
 				to map[device.Key]device.Key,
 			) error {
-				if e.Device != nil {
-					if t, ok := to[*e.Device]; ok {
-						*e.Device = t
+				for i5 := range e.Channels {
+					switch v6 := e.Channels[i5].Variant.(type) {
+					case AOCurrentChannel:
+						if v6.Device != nil {
+							if t, ok := to[*v6.Device]; ok {
+								*v6.Device = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AOFuncGenChannel:
+						if v6.Device != nil {
+							if t, ok := to[*v6.Device]; ok {
+								*v6.Device = t
+							}
+						}
+						e.Channels[i5].Variant = v6
+					case AOVoltageChannel:
+						if v6.Device != nil {
+							if t, ok := to[*v6.Device]; ok {
+								*v6.Device = t
+							}
+						}
+						e.Channels[i5].Variant = v6
 					}
 				}
 				return nil
@@ -2199,37 +2276,6 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 // digitalReadConfigReferences returns the references of DigitalReadConfig.
 func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig] {
 	return []gorp.Reference[uuid.UUID, DigitalReadConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalReadConfig, device.Key]{
-			Name:     "device",
-			Table:    "ni_device",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Targets: func(e *DigitalReadConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != nil {
-					targets = append(targets, *e.Device)
-				}
-				return targets
-			},
-			Detach: func(e *DigitalReadConfig, t device.Key) {
-				if e.Device != nil && *e.Device == t {
-					e.Device = nil
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *DigitalReadConfig,
-				to map[device.Key]device.Key,
-			) error {
-				if e.Device != nil {
-					if t, ok := to[*e.Device]; ok {
-						*e.Device = t
-					}
-				}
-				return nil
-			},
-		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalReadConfig, channel.Key]{
 			Name:     "channels.channel",
 			Table:    "channel",
@@ -2277,43 +2323,60 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 				return nil
 			},
 		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalReadConfig, device.Key]{
+			Name:     "channels.device",
+			Table:    "ni_device",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *DigitalReadConfig) []device.Key {
+				var targets []device.Key
+				for _, v1 := range e.Channels {
+					if v1.Device != nil {
+						if targets == nil {
+							targets = make([]device.Key, 0, len(e.Channels))
+						}
+						targets = append(targets, *v1.Device)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *DigitalReadConfig, t device.Key) []string {
+				for i4, v5 := range e.Channels {
+					if v5.Device != nil && *v5.Device == t {
+						return []string{"channels", strconv.Itoa(i4), "device"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *DigitalReadConfig, t device.Key) {
+				for i2 := range e.Channels {
+					if e.Channels[i2].Device != nil && *e.Channels[i2].Device == t {
+						e.Channels[i2].Device = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalReadConfig,
+				to map[device.Key]device.Key,
+			) error {
+				for i3 := range e.Channels {
+					if e.Channels[i3].Device != nil {
+						if t, ok := to[*e.Channels[i3].Device]; ok {
+							*e.Channels[i3].Device = t
+						}
+					}
+				}
+				return nil
+			},
+		}),
 	}
 }
 
 // digitalWriteConfigReferences returns the references of DigitalWriteConfig.
 func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConfig] {
 	return []gorp.Reference[uuid.UUID, DigitalWriteConfig]{
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, device.Key]{
-			Name:     "device",
-			Table:    "ni_device",
-			OnDelete: gorp.Restrict,
-			Kind:     gorp.Use,
-			Targets: func(e *DigitalWriteConfig) []device.Key {
-				var targets []device.Key
-				if e.Device != nil {
-					targets = append(targets, *e.Device)
-				}
-				return targets
-			},
-			Detach: func(e *DigitalWriteConfig, t device.Key) {
-				if e.Device != nil && *e.Device == t {
-					e.Device = nil
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *DigitalWriteConfig,
-				to map[device.Key]device.Key,
-			) error {
-				if e.Device != nil {
-					if t, ok := to[*e.Device]; ok {
-						*e.Device = t
-					}
-				}
-				return nil
-			},
-		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, channel.Key]{
 			Name:     "channels.cmd_channel",
 			Table:    "channel",
@@ -2403,6 +2466,54 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 				for i3 := range e.Channels {
 					if t, ok := to[e.Channels[i3].StateChannel]; ok {
 						e.Channels[i3].StateChannel = t
+					}
+				}
+				return nil
+			},
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, device.Key]{
+			Name:     "channels.device",
+			Table:    "ni_device",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *DigitalWriteConfig) []device.Key {
+				var targets []device.Key
+				for _, v1 := range e.Channels {
+					if v1.Device != nil {
+						if targets == nil {
+							targets = make([]device.Key, 0, len(e.Channels))
+						}
+						targets = append(targets, *v1.Device)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *DigitalWriteConfig, t device.Key) []string {
+				for i4, v5 := range e.Channels {
+					if v5.Device != nil && *v5.Device == t {
+						return []string{"channels", strconv.Itoa(i4), "device"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *DigitalWriteConfig, t device.Key) {
+				for i2 := range e.Channels {
+					if e.Channels[i2].Device != nil && *e.Channels[i2].Device == t {
+						e.Channels[i2].Device = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalWriteConfig,
+				to map[device.Key]device.Key,
+			) error {
+				for i3 := range e.Channels {
+					if e.Channels[i3].Device != nil {
+						if t, ok := to[*e.Channels[i3].Device]; ok {
+							*e.Channels[i3].Device = t
+						}
 					}
 				}
 				return nil

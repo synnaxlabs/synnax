@@ -34,7 +34,7 @@ func autoMigrateAnalogReadConfig(ctx context.Context, old v3.AnalogReadConfig) (
 }
 
 func autoMigrateAnalogWriteConfig(ctx context.Context, old v3.AnalogWriteConfig) (AnalogWriteConfig, error) {
-	writeConfig, err := MigrateWriteConfig(ctx, old.WriteConfig)
+	writeConfig, err := autoMigrateWriteConfig(ctx, old.WriteConfig)
 	if err != nil {
 		return AnalogWriteConfig{}, err
 	}
@@ -64,7 +64,6 @@ func autoMigrateCounterReadConfig(ctx context.Context, old v3.CounterReadConfig)
 }
 
 func autoMigrateDigitalReadConfig(ctx context.Context, old v3.DigitalReadConfig) (DigitalReadConfig, error) {
-	deviceVal := migrateDigitalReadConfigDevice(ctx, old.Device)
 	channels, err := lo.MapErr(old.Channels, func(v v3.DIChannel, _ int) (DIChannel, error) {
 		return MigrateDIChannel(ctx, v)
 	})
@@ -73,13 +72,12 @@ func autoMigrateDigitalReadConfig(ctx context.Context, old v3.DigitalReadConfig)
 	}
 	return DigitalReadConfig{
 		ReadConfig: old.ReadConfig,
-		Device:     deviceVal,
 		Channels:   channels,
 	}, nil
 }
 
 func autoMigrateDigitalWriteConfig(ctx context.Context, old v3.DigitalWriteConfig) (DigitalWriteConfig, error) {
-	writeConfig, err := MigrateWriteConfig(ctx, old.WriteConfig)
+	writeConfig, err := autoMigrateWriteConfig(ctx, old.WriteConfig)
 	if err != nil {
 		return DigitalWriteConfig{}, err
 	}

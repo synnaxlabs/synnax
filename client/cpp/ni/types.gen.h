@@ -294,6 +294,8 @@ struct BaseAOChannel {
     bool disabled = false;
     /// @brief port is the physical port the channel writes to.
     std::uint16_t port = 0;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
 
     static BaseAOChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -311,6 +313,8 @@ struct DIChannel {
     ::synnax::channel::Key channel = ::synnax::channel::Key(0);
     /// @brief port is the physical port the channel reads from.
     std::uint16_t port = 0;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
     /// @brief line is the digital line within the port the channel reads from.
     std::uint8_t line = 0;
 
@@ -334,6 +338,8 @@ struct DOChannel {
     std::string state_channel_name = "";
     /// @brief port is the physical port the channel writes to.
     std::uint16_t port = 0;
+    /// @brief device is the key of the device the channel belongs to, if any.
+    std::optional<::synnax::ni::device::Key> device;
     /// @brief line is the digital line within the port the channel writes to.
     std::uint8_t line = 0;
 
@@ -343,8 +349,6 @@ struct DOChannel {
 
 /// @brief WriteConfig carries the configuration fields shared by NI write tasks.
 struct WriteConfig : public ::synnax::task::PersistConfig {
-    /// @brief device is the key of the device the task writes to, if any.
-    std::optional<::synnax::ni::device::Key> device;
     /// @brief state_rate is the rate at which output state is reported to Synnax, in
     /// Hertz.
     ::x::telem::Rate state_rate = ::x::telem::Rate(10);
@@ -413,8 +417,6 @@ CJC parse_cjc(x::json::Parser parser);
 
 /// @brief DigitalReadConfig configures an NI digital read task.
 struct DigitalReadConfig : public ::synnax::task::ReadConfig {
-    /// @brief device is the key of the device the task acquires from, if any.
-    std::optional<::synnax::ni::device::Key> device;
     /// @brief channels are the digital input channels the task acquires.
     std::vector<DIChannel> channels;
 
