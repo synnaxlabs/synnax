@@ -45,8 +45,8 @@
 #include "driver/http/http.h"
 #include "driver/labjack/names.h"
 #include "driver/opcua/opcua.h"
-#include "driver/serial/serial.h"
 #include "driver/rack/status/status.h"
+#include "driver/serial/serial.h"
 #include "driver/task/task.h"
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
@@ -276,6 +276,7 @@ struct Config {
         if (const auto err = cfg.load_env()) return {cfg, err};
         VLOG(1) << "loading configuration from command line";
         if (const auto err = cfg.load_args(parser)) return {cfg, err};
+        if (const auto err = cfg.validate_outbox()) return {cfg, err};
         cfg.resolve_credentials(breaker.retry_count() == 0);
         return {cfg, x::errors::NIL};
     }
@@ -429,16 +430,25 @@ struct Config {
             this->outbox.sync_interval
         );
         this->outbox.stuck_after = span("outbox_stuck_after", this->outbox.stuck_after);
-        if (this->outbox.retry.base_interval > this->outbox.retry.max_interval)
-            p.field_err(
-                "outbox_retry_interval",
-                "must be at most outbox_max_retry_interval"
-            );
-        if (this->outbox.max_payload > this->outbox.max_bytes)
-            p.field_err("outbox_max_payload", "must be at most outbox_size");
     }
 
     [[nodiscard]] x::errors::Error load_args(x::args::Parser &args);
+
+    /// @brief checks the outbox settings against each other, after every source loads.
+    /// @returns VALIDATION when one setting is out of range of another.
+    [[nodiscard]] x::errors::Error validate_outbox() const {
+        if (this->outbox.retry.base_interval > this->outbox.retry.max_interval)
+            return {
+                x::errors::VALIDATION,
+                "outbox_retry_interval must be at most outbox_max_retry_interval"
+            };
+        if (this->outbox.max_payload > this->outbox.max_bytes)
+            return {
+                x::errors::VALIDATION,
+                "outbox_max_payload must be at most outbox_size"
+            };
+        return x::errors::NIL;
+    }
 
     /// @brief logs in with the username and password, then creates an API key for the
     /// saved rack that needs enrollment, or for a new rack when there is none. Sets the

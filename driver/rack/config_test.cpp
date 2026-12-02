@@ -819,6 +819,25 @@ TEST_F(RackConfigTest, RefuseConflictingOutboxSettings) {
     }
 }
 
+/// @brief it should check the outbox settings against each other only after the
+/// environment overrides the config file.
+TEST_F(RackConfigTest, ChecksOutboxSettingsAfterEnvironment) {
+    const std::string config_path = "/tmp/rack-config-test/outbox-retry-config.json";
+    std::ofstream(config_path) << R"({"outage": {"outbox_max_retry_interval": 0.5}})";
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::env::set("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL", "0.25");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL");
+    });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.outbox.retry.base_interval, 250 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.outbox.retry.max_interval, 500 * x::telem::MILLISECOND);
+}
+
 /// @brief it should refuse an outbox setting that is not greater than 0.
 TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
     x::env::set("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL", "0");
