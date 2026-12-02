@@ -59,39 +59,45 @@ int stress(
     const CountingNotifier &notifier,
     const std::function<bool(int &)> &pop_one
 ) {
+    const auto seed = std::random_device{}();
     std::atomic<bool> done{false};
     std::thread producer([&] {
-        std::mt19937 rng(42);
+        std::mt19937 rng(seed);
         int i = 0;
         while (i < STRESS_ITEMS) {
             const int burst = static_cast<int>(rng() % 64) + 1;
             for (int b = 0; b < burst && i < STRESS_ITEMS; b++, i++)
-                while (!queue.push(i))
+                while (!queue.push(i)) {
+                    if (done.load()) return;
                     std::this_thread::yield();
+                }
             if (rng() % 4 == 0)
                 std::this_thread::sleep_for(std::chrono::microseconds(rng() % 100));
             else
                 std::this_thread::yield();
         }
     });
+    int received = 0;
     std::thread consumer([&] {
-        for (int i = 0; i < STRESS_ITEMS; i++) {
+        for (; received < STRESS_ITEMS; received++) {
             int value = -1;
-            if (!pop_one(value)) {
-                ADD_FAILURE() << "consumer stuck after " << i << " items";
+            if (!pop_one(value)) break;
+            if (value != received) {
+                ADD_FAILURE() << "popped " << value << ", want " << received
+                              << " (seed " << seed << ")";
                 break;
             }
-            ASSERT_EQ(value, i);
         }
         done.store(true);
     });
-    producer.join();
     const auto deadline = std::chrono::steady_clock::now() + STRESS_DEADLINE;
     while (!done.load() && std::chrono::steady_clock::now() < deadline)
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     // A stuck consumer never wakes on its own, so close the queue to release it.
     if (!done.load()) queue.close();
     consumer.join();
+    producer.join();
+    EXPECT_EQ(received, STRESS_ITEMS) << "consumer stopped early (seed " << seed << ")";
     EXPECT_TRUE(queue.empty());
     return notifier.waits.load();
 }
