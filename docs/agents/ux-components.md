@@ -528,10 +528,11 @@ bound, a log precision, or the line plot X channel.
 - Arrange › has Align › for two or more items that can move, Space evenly › for three or
   more, then Rotate right and Rotate left. Rotate turns the selection around its center
   when two or more items can move. Otherwise it turns each item in place.
-- Select connected is on the line menus. The first click adds the line through its
+- Select connected and Select same kind (⌥⌘A) are on the symbol and line menus, never on
+  a group or the canvas. The first click of Select connected adds the line through its
   junctions, and the next click adds the system: each pipe and symbol joined to it.
-  Select same kind (⌥⌘A) has no menu item. It adds each symbol that draws the same
-  symbol and each pipe of the same variant. Neither adds a group box.
+  Select same kind adds each symbol that draws the same symbol and each pipe of the same
+  variant. Neither adds a group box.
 - The editing keys act only in edit mode and only while the canvas has the focus. R
   rotates the selection on the canvas, and opens the Ranges toolbar everywhere else.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S

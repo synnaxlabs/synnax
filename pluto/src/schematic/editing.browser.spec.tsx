@@ -617,6 +617,31 @@ describe("Schematic editing", () => {
       expect(selected("x")).toBe(false);
     });
 
+    it("should select each symbol of the same kind from a symbol's menu", async () => {
+      await renderSchematic(
+        [
+          ...NODES,
+          {
+            key: "x",
+            position: { x: 700, y: 100 },
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "ball_valve" },
+              orientation: "left",
+            },
+          },
+        ],
+        [],
+        ["a"],
+      );
+      await open(center(query('.react-flow__node[data-id="a"]')));
+      await pick(/Select same kind/);
+      const selected = (key: string): boolean =>
+        query(`.react-flow__node[data-id="${key}"]`).classList.contains("selected");
+      await waitFor(() => expect(selected("b")).toBe(true));
+      expect(selected("x")).toBe(false);
+    });
+
     it("should route a drawn pipe automatically", async () => {
       const s = await renderSchematic(NODES, [BENT], ["e"]);
       await open(midpoint("e"));

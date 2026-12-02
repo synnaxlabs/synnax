@@ -36,6 +36,7 @@ export const ContextMenu = (): ReactElement => {
       <SymbolMenuItems />
       <Schematic.Menu.LineItems />
       <Schematic.Menu.SelectConnectedItem />
+      <Schematic.Menu.SelectSameKindItem />
       <Menu.Divider />
       <Schematic.Menu.HistoryItems />
       <Menu.Divider />

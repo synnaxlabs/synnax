@@ -21,6 +21,7 @@ export const PartsMenu = (): ReactElement => (
     <SchematicMenu.GroupItems />
     <SchematicMenu.LineItems />
     <SchematicMenu.SelectConnectedItem />
+    <SchematicMenu.SelectSameKindItem />
     <Menu.Divider />
     <SchematicMenu.HistoryItems />
     <Menu.Divider />

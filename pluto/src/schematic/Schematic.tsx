@@ -354,6 +354,7 @@ export const Schematic = ({
     pointed: opened?.pointed ?? null,
     select: (keys) => onSelectionChange?.(keys),
     selectAll: handleSelectAll,
+    selectKind: handleSelectKind,
     cut,
     copy,
     paste,

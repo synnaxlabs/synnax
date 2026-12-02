@@ -40,6 +40,8 @@ export interface ContextValue {
   /** Replaces the selection. */
   select: (keys: string[]) => void;
   selectAll: () => void;
+  /** Adds each symbol and line of a kind in the selection. */
+  selectKind: () => void;
   cut: () => void;
   copy: () => void;
   paste: () => void;

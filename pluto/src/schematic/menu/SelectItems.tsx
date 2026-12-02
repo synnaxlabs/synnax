@@ -11,7 +11,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { ReactElement } from "react";
 
-import { useContext } from "@/schematic/menu/context";
+import { type Target, useContext } from "@/schematic/menu/context";
 import { useAllEdges, useAllNodes } from "@/schematic/queries";
 import { Select } from "@/schematic/select";
 import { Diagram } from "@/vis/diagram";
@@ -32,15 +32,17 @@ export const SelectAllItem = (): ReactElement | null => {
   );
 };
 
+const SELECTION_TARGETS = new Set<Target>(["symbol", "symbols", "line", "lines"]);
+
 /**
- * Select connected, for lines in edit mode. The first click adds the line, and the next
- * adds the system. Renders nothing otherwise.
+ * Select connected, for symbols and lines in edit mode. The first click adds the line,
+ * and the next adds the system. Renders nothing otherwise.
  */
 export const SelectConnectedItem = (): ReactElement | null => {
   const { editable, target, keys, select } = useContext();
   const nodes = useAllNodes();
   const edges = useAllEdges();
-  if (!editable || (target !== "line" && target !== "lines")) return null;
+  if (!editable || !SELECTION_TARGETS.has(target)) return null;
   return (
     <Menu.Item
       itemKey="selectConnected"
@@ -48,6 +50,25 @@ export const SelectConnectedItem = (): ReactElement | null => {
     >
       <Icon.Selection />
       Select connected
+    </Menu.Item>
+  );
+};
+
+/**
+ * Select same kind, for symbols and lines in edit mode. Adds each symbol and line of a
+ * kind in the selection. Renders nothing otherwise.
+ */
+export const SelectSameKindItem = (): ReactElement | null => {
+  const { editable, target, selectKind } = useContext();
+  if (!editable || !SELECTION_TARGETS.has(target)) return null;
+  return (
+    <Menu.Item
+      itemKey="selectSameKind"
+      onClick={selectKind}
+      triggerIndicator={Diagram.SELECT_KIND_TRIGGER}
+    >
+      <Icon.Selection />
+      Select same kind
     </Menu.Item>
   );
 };

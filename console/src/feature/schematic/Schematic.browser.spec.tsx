@@ -184,7 +184,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Arrange", "Change symbol"],
+        ["Arrange", "Change symbol", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
@@ -244,7 +244,13 @@ describe("Schematic tab content", () => {
         edges: [],
       });
       await open(getElement("v"));
-      expect(readMenuLabels()[1]).toEqual(["Arrange", "Change symbol", "Edit symbol"]);
+      expect(readMenuLabels()[1]).toEqual([
+        "Arrange",
+        "Change symbol",
+        "Edit symbol",
+        "Select connected",
+        "Select same kind",
+      ]);
       fireEvent.click(
         screen.getByRole("menuitem", { name: "Change symbol", hidden: true }),
       );
@@ -265,7 +271,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Arrange", "Group"],
+        ["Arrange", "Group", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
@@ -279,7 +285,11 @@ describe("Schematic tab content", () => {
     it("should give a selection of symbols and lines the menu of several symbols", async () => {
       await renderMenu(["a", "ab"]);
       await open(getElement("a"));
-      expect(readMenuLabels()[1]).toEqual(["Arrange"]);
+      expect(readMenuLabels()[1]).toEqual([
+        "Arrange",
+        "Select connected",
+        "Select same kind",
+      ]);
     });
 
     it("should act on a group", async () => {
@@ -307,7 +317,7 @@ describe("Schematic tab content", () => {
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Select connected"],
+        ["Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
@@ -319,7 +329,7 @@ describe("Schematic tab content", () => {
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Select connected"],
+        ["Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
