@@ -71,7 +71,8 @@ jobs:
         if: inputs.site != ''
         uses: ./.github/actions/setup-pnpm
 
-      # The Astro Vercel adapter writes the deployment to .vercel/output.
+      # The Astro Vercel adapter writes the deployment to the site's .vercel/output, and
+      # --prebuilt deploys the one in the repository root.
       - name: Build
         if: inputs.site != ''
         env:
@@ -81,11 +82,13 @@ jobs:
           TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
         run: |
           pnpm "build:$SITE"
-          test -f "site/$SITE/.vercel/output/config.json"
+          mkdir .vercel
+          mv "site/$SITE/.vercel/output" .vercel/output
+          test -f .vercel/output/config.json
 
       # The CLI joins the project's root directory to --cwd, so it uploads the
-      # repository root, or the site's .vercel/output with --prebuilt. It runs outside
-      # the repository: npm rejects the repository's devEngines.
+      # repository root. It runs outside the repository: npm rejects the repository's
+      # devEngines.
       - name: Deploy the preview
         id: deploy
         working-directory: ${{ runner.temp }}
