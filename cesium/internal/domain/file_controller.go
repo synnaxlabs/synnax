@@ -70,11 +70,15 @@ type fileController struct {
 const counterFile = "counter" + extension
 
 func openFileController(cfg Config) (*fileController, error) {
+	sizes, err := dataFileSizes(cfg.FS)
+	if err != nil {
+		return nil, err
+	}
 	counterF, err := cfg.FS.Open(counterFile, os.O_CREATE|os.O_RDWR)
 	if err != nil {
 		return nil, err
 	}
-	counter, err := openCounter(cfg.FS, counterF)
+	counter, err := openCounter(counterF, lo.Max(lo.Keys(sizes)))
 	if err != nil {
 		return nil, errors.Join(err, counterF.Close())
 	}
@@ -84,28 +88,28 @@ func openFileController(cfg Config) (*fileController, error) {
 		counterFile: counterF,
 	}
 	fc.writers.open = make(map[uint16]controlledWriter, cfg.MaxDescriptors)
-	fc.readers.files = make(map[uint16]*fileReaders)
-	if fc.writers.unopened, err = fc.scanUnopenedFiles(); err != nil {
-		return nil, err
+	fc.writers.unopened = make(set.Set[uint16])
+	for key, size := range sizes {
+		if size < int64(cfg.FileSize) {
+			fc.writers.unopened.Add(key)
+		}
 	}
+	fc.readers.files = make(map[uint16]*fileReaders)
 	return fc, nil
 }
 
 // openCounter opens the file key counter in f. Its writes are not synced, so a crash
-// can leave it short, zero, or behind the data files. A counter shorter than 4 bytes
-// counts as none, and the counter starts at no less than the highest key of a data
-// file in fsys, so no key is used twice.
-func openCounter(fsys fs.FS, f fs.File) (*xio.Int32Counter, error) {
+// can leave it short, zero, or behind the data files, and a damaged read can give any
+// value. A counter shorter than 4 bytes or past the largest file key counts as none,
+// and the counter starts at no less than highest, so no key is used twice.
+func openCounter(f fs.File, highest uint16) (*xio.Int32Counter, error) {
 	counter, err := xio.NewInt32Counter(f)
-	if errors.Is(err, io.ErrUnexpectedEOF) {
+	if errors.Is(err, io.ErrUnexpectedEOF) ||
+		(err == nil && uint32(counter.Value()) > math.MaxUint16) {
 		if err = f.Truncate(0); err == nil {
 			counter, err = xio.NewInt32Counter(f)
 		}
 	}
-	if err != nil {
-		return nil, err
-	}
-	highest, err := highestFileKey(fsys)
 	if err != nil {
 		return nil, err
 	}
@@ -117,25 +121,24 @@ func openCounter(fsys fs.FS, f fs.File) (*xio.Int32Counter, error) {
 	return counter, nil
 }
 
-// highestFileKey returns the highest key of a data file in fsys, or 0 when it holds
-// none.
-func highestFileKey(fsys fs.FS) (uint16, error) {
+// dataFileSizes returns the size of each data file in fsys by its key.
+func dataFileSizes(fsys fs.FS) (map[uint16]int64, error) {
 	infos, err := fsys.List("")
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	var highest uint16
+	sizes := make(map[uint16]int64, len(infos))
 	for _, info := range infos {
 		stem, ok := strings.CutSuffix(info.Name(), extension)
 		if !ok {
 			continue
 		}
-		// The counter and index files have no key.
-		if key, err := strconv.ParseUint(stem, 10, 16); err == nil {
-			highest = max(highest, uint16(key))
+		// The counter and index files, and key 0, name no data file.
+		if key, err := strconv.ParseUint(stem, 10, 16); err == nil && key > 0 {
+			sizes[uint16(key)] = info.Size()
 		}
 	}
-	return highest, nil
+	return sizes, nil
 }
 
 // realFileSizeCap returns the maximum allowed size of a file — though it may be
@@ -144,29 +147,6 @@ func highestFileKey(fsys fs.FS) (uint16, error) {
 // the real size is 1.25 * the nominal size.
 func (fc *fileController) realFileSizeCap() telem.Size {
 	return telem.Size(math.Round(1.25 * float64(fc.FileSize)))
-}
-
-func (fc *fileController) scanUnopenedFiles() (set.Set[uint16], error) {
-	unopened := make(set.Set[uint16])
-	for i := 1; i <= int(fc.counter.Value()); i++ {
-		e, err := fc.FS.Exists(fileKeyToName(uint16(i)))
-		if err != nil {
-			return nil, err
-		}
-		if !e {
-			continue
-		}
-
-		s, err := fc.FS.Stat(fileKeyToName(uint16(i)))
-		if err != nil {
-			return nil, err
-		}
-		if s.Size() < int64(fc.FileSize) {
-			unopened.Add(uint16(i))
-		}
-	}
-
-	return unopened, nil
 }
 
 // acquireWriter acquires a writer for a file in the file system. The order it acquires

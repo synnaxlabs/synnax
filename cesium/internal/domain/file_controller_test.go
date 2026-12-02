@@ -1058,6 +1058,22 @@ var _ = Describe("File Controller", Ordered, func() {
 			Entry("to 2 bytes", 2),
 			Entry("to 3 bytes", 3),
 		)
+		DescribeTable(
+			"Should write to a new file key when the counter is past the largest key",
+			func(ctx SpecContext, value int32) {
+				fs := xfs.NewMem()
+				db := open(fs)
+				write(ctx, db, 10*telem.SecondTS)
+				Expect(db.Close()).To(Succeed())
+				createCounter(fs, value)
+				db = DeferClose(open(fs))
+				write(ctx, db, 20*telem.SecondTS)
+				Expect(fs.Exists("2.domain")).To(BeTrue())
+			},
+			Entry("by one", int32(math.MaxUint16+1)),
+			Entry("near the largest int32", int32(math.MaxInt32)),
+			Entry("as a negative int32", int32(-1)),
+		)
 		It(
 			"Should not use the key of a data file that the counter is behind",
 			func(ctx SpecContext) {
