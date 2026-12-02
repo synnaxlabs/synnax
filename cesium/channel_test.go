@@ -287,7 +287,7 @@ var _ = Describe("Channel after a crash", func() {
 	virtualChannels := func(n int) []cesium.Channel {
 		channels := make([]cesium.Channel, n)
 		for i := range channels {
-			channels[i] = virtualChannel(cesium.ChannelKey(i+1), "virtual")
+			channels[i] = virtualChannel(cesium.ChannelKey(i + 1))
 		}
 		return channels
 	}
