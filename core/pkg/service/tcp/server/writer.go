@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // Writer creates, updates, and deletes TCP servers in the transaction given to
@@ -45,13 +44,7 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = Status{
-			Owner:   new(s.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Server: s.Key},
-		}
+		st = status.Pending(s.ResourceID(), StatusDetails{Server: s.Key})
 	} else if err != nil {
 		return err
 	}
@@ -60,26 +53,19 @@ func (w Writer) setStatus(ctx context.Context, s Server) error {
 	return w.status.Set(ctx, &st)
 }
 
-func validateServer(s Server) error {
-	if err := s.Validate(); err != nil {
-		return err
-	}
-	return s.ValidateAddress()
-}
-
-// Create stores s and writes an unknown status when it has none. An existing status
+// Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A server with a nil key gets a new one. It returns a
-// validation error when s is invalid, its address has no port, or its rack does not
-// exist. After the transaction commits, Create broadcasts a create action that carries
-// the stored server.
+// validation error when s is invalid, when another server holds its key, or when its
+// rack does not exist. After the transaction commits, Create broadcasts a create action
+// that carries the stored server.
 func (w Writer) Create(ctx context.Context, s *Server) error {
-	if err := validateServer(*s); err != nil {
+	if err := s.Validate(); err != nil {
 		return err
 	}
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *s); err != nil {
@@ -94,8 +80,11 @@ func (w Writer) Create(ctx context.Context, s *Server) error {
 // action edits only its path, so concurrent actions on other paths survive. A rename or
 // rack move updates the status. Apply returns an error wrapping query.ErrNotFound when
 // no server is stored under key, and a validation error when an action is a create or
-// fails, or the result is invalid or has an address with no port.
+// fails, or the result is invalid.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if len(acts) == 0 {
+		return nil
+	}
 	var prev, next Server
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Server](key)).
@@ -106,7 +95,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return Server{}, err
 			}
 			updated.Key = key
-			if err = validateServer(updated); err != nil {
+			if err = updated.Validate(); err != nil {
 				return Server{}, err
 			}
 			next = updated

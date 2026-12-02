@@ -61,7 +61,7 @@ var _ = Describe("Service", func() {
 		return server.Server{
 			Rack:    rackKey,
 			Name:    "PLC",
-			Address: net.Address{Host: "10.0.0.5", Port: new(uint16(502))},
+			Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
 		}
 	}
 	create := func(ctx context.Context) server.Server {
@@ -92,7 +92,7 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("Create", func() {
-		It("Should mint a key, store the server, and write an unknown status", func(
+		It("Should mint a key, store the server, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
@@ -100,15 +100,15 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key)).To(Equal(s))
 			st := MustSucceed(retrieveStatus(ctx, s.Key))
 			Expect(st.Name).To(Equal("PLC"))
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Details).
 				To(Equal(server.StatusDetails{Rack: rackKey, Server: s.Key}))
 		})
 
-		It("Should refuse an address with no port", func(ctx SpecContext) {
+		It("Should refuse an address with port zero", func(ctx SpecContext) {
 			s := newServer()
-			s.Address.Port = nil
+			s.Address.Port = 0
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("address.port")),
@@ -125,16 +125,32 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("does not exist")),
 			))
 		})
+
+		It("Should refuse a key that another server holds", func(ctx SpecContext) {
+			s := create(ctx)
+			again := newServer()
+			again.Key = s.Key
+			again.Name = "Other"
+			Expect(svc.NewWriter(tx).Create(ctx, &again)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).To(Equal(s.Name))
+		})
 	})
 
 	Describe("Apply", func() {
+		It("Should do nothing for an empty action list", func(ctx SpecContext) {
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
+		})
+
 		It("Should set the port and keep the host", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, s.Key, set([]string{"address", "port"}, 503))).
 				To(Succeed())
 			Expect(retrieve(ctx, s.Key).Address).
-				To(Equal(net.Address{Host: "10.0.0.5", Port: new(uint16(503))}))
+				To(Equal(net.Endpoint{Host: "10.0.0.5", Port: 503}))
 		})
 
 		It("Should rename the status with the server", func(ctx SpecContext) {
@@ -162,11 +178,8 @@ var _ = Describe("Service", func() {
 			s := create(ctx)
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, server.NewRemoveAction(
 				server.RemovePayload{Path: []string{"address"}, Key: "port"},
-			))).To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("address.port")),
-			))
-			Expect(retrieve(ctx, s.Key).Address.Port).To(Equal(new(uint16(502))))
+			))).To(MatchError(validate.ErrValidation))
+			Expect(retrieve(ctx, s.Key).Address.Port).To(BeEquivalentTo(502))
 		})
 
 		It("Should refuse a create action", func(ctx SpecContext) {
