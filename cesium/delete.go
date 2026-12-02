@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -146,7 +147,12 @@ func (db *DB) free(u *unary.DB, releaseIndex func()) {
 // which loads both channels and removes the files.
 func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 	db.removals.Go(func() {
-		if err := db.removeChannelDir(keyToDirName(key)); err != nil {
+		// The removal is durable only after the root syncs, so the clear waits for it.
+		err := removeChannelDir(db.fs, keyToDirName(key))
+		if err == nil {
+			err = db.fs.SyncDir("")
+		}
+		if err != nil {
 			db.errorHandler(channel.Wrap(key, errors.Wrap(
 				err,
 				"failed to remove the files of a deleted channel",
@@ -167,11 +173,10 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 	})
 }
 
-// removeChannelDir removes the data files of the channel directory name, then its
-// metadata, then the directory, so that a directory with no metadata holds no data. It
-// then syncs the root, so the removal is durable before the intent clears.
-func (db *DB) removeChannelDir(name string) error {
-	entries, err := db.fs.List(name)
+// removeChannelDir removes the data files of the channel directory name in fs, then its
+// metadata, then the directory, so that a directory with no metadata holds no data.
+func removeChannelDir(fs xfs.FS, name string) error {
+	entries, err := fs.List(name)
 	if err != nil {
 		return err
 	}
@@ -179,17 +184,14 @@ func (db *DB) removeChannelDir(name string) error {
 		if e.Name() == meta.File {
 			continue
 		}
-		if err = db.fs.Remove(path.Join(name, e.Name())); err != nil {
+		if err = fs.Remove(path.Join(name, e.Name())); err != nil {
 			return err
 		}
 	}
-	if err = db.fs.Remove(path.Join(name, meta.File)); err != nil {
+	if err = fs.Remove(path.Join(name, meta.File)); err != nil {
 		return err
 	}
-	if err = db.fs.Remove(name); err != nil {
-		return err
-	}
-	return db.fs.SyncDir("")
+	return fs.Remove(name)
 }
 
 // deletedDirInfix marks a channel directory that a delete of an older Core renamed and
