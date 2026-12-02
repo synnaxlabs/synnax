@@ -40,6 +40,7 @@ Built-in functions need no `import`.
 | Function                                                   | Signature                           | Use                                                                         |
 | ---------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------- |
 | [`select`](/reference/control/arc/standard-library/select) | `bool -> select() -> (true, false)` | Send each value to a `true` or a `false` routing entry.                     |
+| [`exit`](/reference/control/arc/standard-library/exit)     | `T => exit(message, variant)`       | Stop the task of the automation, with a final status.                       |
 | `on`                                                       | `on(channel) -> T`                  | Read a channel. Same as a channel name at the start of a flow.              |
 | `write`                                                    | `T -> write(channel) -> u8`         | Write a channel. Same as a channel name at the end of a flow.               |
 | `ge`, `gt`, `le`, `lt`, `eq`, `ne`                         | `T -> gt(b) -> bool`                | Compare the trigger `a` with `b`. Same as `>=`, `>`, `<=`, `<`, `==`, `!=`. |
