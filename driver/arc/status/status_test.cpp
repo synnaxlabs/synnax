@@ -507,6 +507,22 @@ TEST_F(StatusTest, OutputIsFalsyWhenRefused) {
     EXPECT_FALSE(created->is_output_truthy(0));
 }
 
+/// @brief it should drop a set too large for the outbox without a retry, so a sequence
+/// step moves on.
+TEST_F(StatusTest, DropsASetTooLargeForTheOutbox) {
+    const std::string message(::driver::outbox::Config{}.max_payload + 1, 'x');
+    const auto f = set_spec().config({unique_name("set_too_large_"), message, "info"});
+    Module module(this->outbox, this->keys, noopReporter());
+    auto created = ASSERT_NIL_P(module.create(f.make_config()));
+    bool replay = false;
+    auto ctx = make_context();
+    ctx.mark_self_changed = [&] { replay = true; };
+    ASSERT_NIL(created->next(ctx));
+    EXPECT_FALSE(replay);
+    EXPECT_TRUE(created->is_output_truthy(0));
+    EXPECT_EQ(this->outbox->size(), 0);
+}
+
 /// @brief it should run again after the retry interval while the outbox refuses its
 /// set, and stop once the outbox takes the set.
 TEST_F(StatusTest, RetriesARefusedSet) {
