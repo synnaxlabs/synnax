@@ -176,7 +176,7 @@ func (f *factory) buildReadRecords(
 		groups  []*readGroup
 	)
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil)
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
 		if err != nil {
 			return err
 		}

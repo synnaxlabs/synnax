@@ -66,8 +66,14 @@ func MigrateReadConfig(ctx context.Context, old v1.ReadConfig) (ReadConfig, erro
 	return cfg, nil
 }
 
-// CreateICD creates ic through tx.
-type CreateICD func(ctx context.Context, tx gorp.Tx, ic icd.ICD) error
+// CreateICD creates ic. paths[i] is the path in its config of the entry that message i
+// of ic holds, and note receives the path and each change of a field of ic.
+type CreateICD func(
+	ctx context.Context,
+	ic icd.ICD,
+	paths []string,
+	note func(path, change string),
+) error
 
 // NoteLift returns the note for ResolveReadConfig that logs each change to a field of
 // the config with key through ins.
@@ -84,10 +90,13 @@ func NoteLift(ins alamos.Instrumentation, key uuid.UUID) func(path, change strin
 
 // NewReadMigration returns the migration that lifts stored v1 read configs to v2. It
 // resolves each config as ResolveReadConfig does, with the name of its task, creates
-// the ICD with create, and logs each change to a field. The config of a snapshot task
-// gets no ICD and loses its plain entries, because the task service deletes snapshots
-// after this migration runs.
-func NewReadMigration(channels icd.Channels, create CreateICD) gorp.Migration {
+// the ICD with the CreateICD that open returns for the transaction, and logs each
+// change to a field. The config of a snapshot task gets no ICD and loses its plain
+// entries, because the task service deletes snapshots after this migration runs.
+func NewReadMigration(
+	channels icd.Channels,
+	open func(gorp.Tx) CreateICD,
+) gorp.Migration {
 	return migrate.New(
 		"v62_mqtt_read_icd",
 		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
@@ -101,7 +110,10 @@ func NewReadMigration(channels icd.Channels, create CreateICD) gorp.Migration {
 			if err != nil {
 				return err
 			}
-			news := make([]ReadConfig, len(olds))
+			var (
+				news   = make([]ReadConfig, len(olds))
+				create = open(tx)
+			)
 			for i, old := range olds {
 				if tasks[old.Key].Snapshot {
 					if news[i], err = MigrateReadConfig(ctx, old); err != nil {
@@ -136,17 +148,15 @@ func migrateStored(
 	note func(field, change string),
 ) (ReadConfig, error) {
 	cfg, err := MigrateReadConfig(ctx, old)
+	if err != nil || cfg.Inline == nil {
+		return cfg, err
+	}
+	paths := lo.Map(cfg.Inline.Entries, entryPath)
+	ic, _, err := ResolveReadConfig(ctx, tx, channels, name, &cfg, note)
 	if err != nil {
 		return ReadConfig{}, err
 	}
-	ic, ok, err := ResolveReadConfig(ctx, tx, channels, name, &cfg, note)
-	if err != nil {
-		return ReadConfig{}, err
-	}
-	if !ok {
-		return cfg, nil
-	}
-	if err = create(ctx, tx, ic); err != nil {
+	if err = create(ctx, ic, paths, note); err != nil {
 		return ReadConfig{}, err
 	}
 	return cfg, nil

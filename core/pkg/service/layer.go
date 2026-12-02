@@ -464,6 +464,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			}
 			return nil
 		},
+		NameRules: map[resource.Type]group.NameRule{
+			resource.TypeChannel: channel.CheckFolderName,
+		},
 	}); !ok(err, l.Group) {
 		return nil, err
 	}
@@ -1044,6 +1047,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Enumeration:     l.Enumeration,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Signals:         l.Signals,
@@ -1055,6 +1059,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Enumeration:     l.Enumeration,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,
@@ -1123,6 +1128,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Enumeration:     l.Enumeration,
 		Status:          l.Status,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,

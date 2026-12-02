@@ -35,6 +35,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -543,6 +544,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		toCreated, toFixture map[float64]float64
 		secretSvc            *secret.Service
 		icdSvc               *icd.Service
+		enumerationSvc       *enumeration.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -616,13 +618,14 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		for fixture, created := range toCreated {
 			toFixture[created] = fixture
 		}
+		enumerationSvc = MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		))
 		icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   db,
-			ImEx: imex.NewService(),
-			Enumeration: MustOpen(enumeration.OpenService(
-				ctx,
-				enumeration.ServiceConfig{DB: db},
-			)),
+			DB:          db,
+			ImEx:        imex.NewService(),
+			Enumeration: enumerationSvc,
 		}))
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
@@ -632,16 +635,18 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Status: statusSvc,
 			})).Stores(),
 			MustOpen(http.OpenService(ctx, http.ServiceConfig{
-				DB:      db,
-				Channel: channelSvc,
-				ICD:     icdSvc,
-				Status:  statusSvc,
-				Secret:  secretSvc,
+				DB:          db,
+				Channel:     channelSvc,
+				ICD:         icdSvc,
+				Enumeration: enumerationSvc,
+				Status:      statusSvc,
+				Secret:      secretSvc,
 			})).Stores(),
 			MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
 				DB:          db,
 				Channel:     channelSvc,
 				ICD:         icdSvc,
+				Enumeration: enumerationSvc,
 				Status:      statusSvc,
 				Secret:      secretSvc,
 				Certificate: certSvc,
@@ -1111,6 +1116,41 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 		},
 		Entry(nil, "http_read"),
 		Entry(nil, "http_read_list"),
+	)
+
+	It("gives the enum values of a released 0.62 HTTP read field states",
+		func(ctx SpecContext) {
+			raw := rekeyed(MustSucceed(fs.ReadFile(
+				os.DirFS("testdata"), "released/v0.62.0/http_read.json",
+			)), toCreated)
+			_, imported := importFile(ctx, raw, "http_read")
+			stored := as[map[string]any](as[[]any](imported.Config["endpoints"])[0])
+			var ic icd.ICD
+			Expect(icdSvc.NewRetrieve().
+				Where(icd.MatchKeys(uuid.MustParse(as[string](stored["icd"])))).
+				Entry(&ic).
+				Exec(ctx, db)).To(Succeed())
+			var mode icd.JSONField
+			for _, m := range ic.Messages {
+				for _, f := range as[icd.JSONPayload](m.Payload.Variant).Fields {
+					if f.Base().Name == "fixture_http_mode" {
+						mode = f
+					}
+				}
+			}
+			// The fixture channels are float64, so the field lifts as a float.
+			Expect(as[icd.FloatJSONField](mode.Variant).EnumValues).To(BeEmpty())
+			icdtestutil.ExpectStates(
+				ctx,
+				db,
+				enumerationSvc,
+				mode,
+				ic.Name+": fixture_http_mode",
+				enumeration.Entry{Value: 3, Name: "faulted"},
+				enumeration.Entry{Value: 1, Name: "idle"},
+				enumeration.Entry{Value: 2, Name: "running"},
+			)
+		},
 	)
 })
 
