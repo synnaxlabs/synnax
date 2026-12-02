@@ -414,7 +414,7 @@ var _ = Describe("Driver", func() {
 			Expect(d.Ready()).To(BeClosed())
 		})
 
-		It("Should close Configured once Run configures the stored tasks", func(
+		It("Should log once Run has configured the stored tasks", func(
 			ctx SpecContext,
 		) {
 			t := task.Task{
@@ -432,24 +432,45 @@ var _ = Describe("Driver", func() {
 			})
 			configuring := make(chan struct{})
 			gate := make(chan struct{})
-			d := openDriver(ctx, &mockFactory{
-				name: "test",
-				configureFunc: func(_ context.Context, st task.Task) (driver.Task, error) {
-					if st.Key != t.Key {
-						return nil, driver.ErrTaskNotHandled
-					}
-					close(configuring)
-					<-gate
-					return &mockTask{key: st.Key}, nil
-				},
-			})
+			core, logs := observer.New(zap.InfoLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+				DB:              node.DB,
+				Rack:            rackService,
+				RackKey:         coreRack,
+				Task:            taskService,
+				Framer:          framerSvc,
+				Channel:         channelSvc,
+				Status:          statusSvc,
+				Factories: []driver.Factory{&mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						st task.Task,
+					) (driver.Task, error) {
+						if st.Key != t.Key {
+							return nil, driver.ErrTaskNotHandled
+						}
+						close(configuring)
+						<-gate
+						return &mockTask{key: st.Key}, nil
+					},
+				}},
+				HostKey: 1,
+			}))))
+			configured := func() int {
+				return logs.FilterMessage("configured existing tasks").Len()
+			}
 			// The gate opens before Run stops, so a failed spec does not hang.
 			openGate := sync.OnceFunc(func() { close(gate) })
 			DeferCleanup(openGate)
 			Eventually(configuring).Should(BeClosed())
-			Expect(d.Configured()).ToNot(BeClosed())
+			Expect(configured()).To(BeZero())
 			openGate()
-			Eventually(d.Configured()).Should(BeClosed())
+			Eventually(configured).Should(Equal(1))
 		})
 
 		It("Should return an error when called after Close", func(ctx SpecContext) {

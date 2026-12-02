@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("AuthedCtx", func() {
@@ -45,8 +44,7 @@ var _ = Describe("StreamDispatchKeys", func() {
 		"Should return the dispatch key of the next action batch",
 		func(ctx SpecContext) {
 			node := testutil.NewNode(ctx)
-			svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
-			svctestutil.StartLayer(svc)
+			svc := svctestutil.StartLayer(ctx, node)
 			next := StreamDispatchKeys(ctx, node.DB, svc, "sy_label_action_set")
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Label.NewWriter(tx).

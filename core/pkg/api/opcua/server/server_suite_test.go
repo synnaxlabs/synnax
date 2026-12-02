@@ -58,8 +58,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
-	svctestutil.StartLayer(svc)
+	svc = svctestutil.StartLayer(ctx, node)
 	apiSvc = MustSucceed(apiserver.NewService(apiserver.ServiceConfig{
 		Server: svc.OPCUA.Servers,
 		Status: svc.Status,
