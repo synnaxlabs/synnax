@@ -10,21 +10,72 @@
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 
+import { parse, strip } from "@/platform/link/types";
 import { Session } from "@/session";
 
-/**
- * Deps are the runtime bindings a deep link hook relies on. They default to the live
- * Tauri deep-link plugin and runtime engine; tests inject fakes to drive links without
- * Tauri.
- */
+/** Deps are the runtime bindings a deep link hook relies on. */
 export interface Deps {
-  engine: Session.Runtime.Engine;
+  /** Resolves the link the app holds on load and has not handled, or null. */
   getCurrentURLs: () => Promise<string[] | null>;
+  /** Records that the app has finished handling urls. */
+  markHandled: (urls: string[]) => void;
+  /** Calls handler with each link opened while the app runs. */
   onOpenURL: (handler: (urls: string[]) => void) => Promise<UnlistenFn>;
 }
 
-export const DEFAULT_DEPS: Deps = {
-  engine: Session.Runtime.ENGINE,
-  getCurrentURLs: getCurrent,
+export interface Plugin {
+  getCurrent: () => Promise<string[] | null>;
+  onOpenUrl: (handler: (urls: string[]) => void) => Promise<UnlistenFn>;
+}
+
+const HANDLED_KEY = "link.received";
+
+/**
+ * Binds links to the Tauri deep-link plugin. The plugin holds the launch link across
+ * reloads, so the tab's session storage records the last link handled. A reload passes
+ * on the held link again only when its handling did not finish.
+ */
+export const createTauriDeps = (
+  { getCurrent, onOpenUrl }: Plugin,
+  storage: Storage = sessionStorage,
+): Deps => ({
+  getCurrentURLs: async () => {
+    const urls = await getCurrent();
+    if (urls == null || storage.getItem(HANDLED_KEY) === JSON.stringify(urls))
+      return null;
+    return urls;
+  },
+  markHandled: (urls) => storage.setItem(HANDLED_KEY, JSON.stringify(urls)),
   onOpenURL: onOpenUrl,
+});
+
+/**
+ * Binds links to the page address. A link opens in a new page load, so the page holds
+ * at most one. Handling it removes it from the address, so a reload does not open it
+ * again.
+ */
+export interface Page {
+  location: Pick<Location, "href">;
+  history: Pick<History, "replaceState">;
+}
+
+export const createWebDeps = (win: Page = window): Deps => ({
+  getCurrentURLs: async () => {
+    const { href } = win.location;
+    return parse(href) == null ? null : [href];
+  },
+  markHandled: () => win.history.replaceState(null, "", strip(win.location.href)),
+  onOpenURL: async () => () => {},
+});
+
+/** Receives no links. */
+export const NOOP_DEPS: Deps = {
+  getCurrentURLs: async () => null,
+  markHandled: () => {},
+  onOpenURL: async () => () => {},
 };
+
+export const DEFAULT_DEPS: Deps =
+  Session.Runtime.ENGINE === "tauri"
+    ? createTauriDeps({ getCurrent, onOpenUrl })
+    : createWebDeps();

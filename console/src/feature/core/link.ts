@@ -12,7 +12,7 @@ import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
 import { breaker, TimeSpan } from "@synnaxlabs/x";
 
-import type { Link } from "@/platform/link";
+import { Link } from "@/platform/link";
 import { Session } from "@/session";
 
 const CONNECT_TIMEOUT = TimeSpan.seconds(10);
@@ -90,4 +90,22 @@ export const useLink = (): Link.Connect => {
       setActive: (key) => dispatch(Session.Core.select(key)),
       poll: new breaker.Breaker(SWAP_POLL_BREAKER_CONFIG),
     });
+};
+
+/**
+ * useServedLink returns a connect function for a page that a Core serves. The page
+ * talks to that Core alone, so connect waits until the person logs in, then checks that
+ * the Core reaches the cluster the link names.
+ */
+export const useServedLink = (): Link.Connect => {
+  const client = Synnax.use();
+  const clientRef = useSyncedRef(client);
+  const awaitClient = Link.useWaitFor(client != null);
+  return async (clusterKey) => {
+    await awaitClient();
+    const active = clientRef.current;
+    if (active == null) throw new Error("Lost the connection to the Core");
+    await active.connect({ timeout: CONNECT_TIMEOUT });
+    return verifyReached(active, clusterKey);
+  };
 };

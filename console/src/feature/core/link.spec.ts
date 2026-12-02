@@ -9,7 +9,7 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Synnax } from "@synnaxlabs/pluto";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Core } from "@/feature/core";
@@ -86,6 +86,47 @@ describe("useLink", () => {
     const { result } = await renderLink([core], core.key);
     await expect(result.current.link("stale")).rejects.toThrow(
       `Connected to cluster ${LIVE}, not stale`,
+    );
+  });
+});
+
+describe("useServedLink", () => {
+  const renderServed = async (cores: Session.Core.Core[], selected?: string) => {
+    const { wrapper, store } = await createSessionConsoleWrapper({
+      client: null,
+      preloadedState: createCoreState(cores, selected),
+    });
+    const { result } = renderHook(
+      () => ({ link: Core.useServedLink(), client: Synnax.use() }),
+      { wrapper },
+    );
+    return { result, store };
+  };
+
+  it("should resolve the page's client when it reaches the cluster", async () => {
+    const core = createCore("Served");
+    const { result } = await renderServed([core], core.key);
+    await waitFor(() => expect(result.current.client).not.toBeNull());
+    expect(await result.current.link(LIVE)).toBe(result.current.client);
+  });
+
+  it("should wait for a client before it connects", async () => {
+    const core = createCore("Served");
+    const { result, store } = await renderServed([core]);
+    const linked = result.current.link(LIVE);
+    act(() => {
+      store.dispatch(Session.Core.select(core.key));
+    });
+    await waitFor(() => expect(result.current.client).not.toBeNull());
+    expect(await linked).toBe(result.current.client);
+  });
+
+  it("should throw when the page's Core reaches a different cluster", async () => {
+    const core = createCore("Served");
+    const { result } = await renderServed([core], core.key);
+    await waitFor(() => expect(result.current.client).not.toBeNull());
+    await expect(result.current.link("other")).rejects.toThrow(
+      `Connected to cluster ${LIVE}, not other`,
     );
   });
 });

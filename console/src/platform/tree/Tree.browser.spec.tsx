@@ -24,7 +24,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Group } from "@synnaxlabs/pluto";
-import { map, uuid } from "@synnaxlabs/x";
+import { map, strings, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -43,6 +43,7 @@ import {
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Access } from "@/platform/access";
+import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import {
   countHiddenTrees,
@@ -991,7 +992,10 @@ describe("Tree.Tree", () => {
       const { setData, allowed } = copy(getTreeRow(b.name));
       expect(allowed).toBe(false);
       expect(setData).toHaveBeenCalledWith("text/plain", `${a.name}\n${b.name}`);
-      const href = (key: string) => `synnax://cluster/cluster-9/group/${key}`;
+      const href = (key: string) =>
+        strings.escapeHTML(
+          Link.createWeb(window.location.href, "cluster-9", { type: "group", key }),
+        );
       expect(setData).toHaveBeenCalledWith(
         "text/html",
         `<a href="${href(a.key)}">R&amp;D &lt;a&gt; ${tok}</a><br>` +

@@ -24,13 +24,17 @@ export interface LinkDeps extends Link.Deps {
   license?: Pick<license.Client, "activate">;
 }
 
+// The hub opens Synnax Desktop through the Tauri deep-link plugin alone.
+const DEFAULT_DEPS =
+  Session.Runtime.ENGINE === "tauri" ? Link.DEFAULT_DEPS : Link.NOOP_DEPS;
+
 /**
  * Takes the login link the hub opens Synnax Desktop with: applies its license key to
  * the embedded Core and stores the link. A link whose state this app did not mint is
  * refused. The session store holds the link until its license applies, so a reload or a
  * restart does not lose the login.
  */
-export const useLink = (deps: LinkDeps = Link.DEFAULT_DEPS): void => {
+export const useLink = (deps: LinkDeps = DEFAULT_DEPS): void => {
   const handleError = Status.useErrorHandler();
   const dispatch = Session.useDispatch();
   const store = Session.useStore();

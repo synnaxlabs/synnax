@@ -59,8 +59,8 @@ const setup = async (
     return () => {};
   });
   const deps: Account.LinkDeps = {
-    engine: "tauri",
     getCurrentURLs: async () => null,
+    markHandled: () => {},
     onOpenURL,
     license: { activate },
     ...overrides,
@@ -178,18 +178,5 @@ describe("Account.useLink", () => {
     await act(async () => await scheduler.nextTask());
     expect(failed(next)).toBe(false);
     expect(next.activate).not.toHaveBeenCalled();
-  });
-
-  it("should be a no-op when the engine is not tauri", async () => {
-    const getCurrentURLs = vi.fn(async () => [LINK]);
-    const onOpenURL = vi.fn(async (): Promise<UnlistenFn> => () => {});
-    await renderHookWithConsole(
-      () => Account.useLink({ engine: "web", getCurrentURLs, onOpenURL }),
-      { client: createTestClient() },
-    );
-    // Async effects start after a task queue flush, so wait one out before asserting.
-    await act(async () => await scheduler.nextTask());
-    expect(getCurrentURLs).not.toHaveBeenCalled();
-    expect(onOpenURL).not.toHaveBeenCalled();
   });
 });

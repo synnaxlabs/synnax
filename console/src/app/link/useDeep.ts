@@ -38,9 +38,11 @@ const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   ? useTypedLabJackDeviceLinks
   : useNoLinks;
 
+const useConnect = Session.Runtime.CORE_SELECTABLE ? Core.useLink : Core.useServedLink;
+
 // Keyed by the resource type, the segment after the cluster key in a deep link.
 const useLinks = (): void => {
-  Link.useDeep(Core.useLink(), {
+  Link.useDeep(useConnect(), {
     arc: Arc.useLink(),
     channel: Channel.useLink(),
     device: Device.useLink(),

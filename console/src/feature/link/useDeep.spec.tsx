@@ -11,6 +11,7 @@ import {
   type panel,
   type project,
   query,
+  type resource,
   schematic,
   type Synnax as Client,
 } from "@synnaxlabs/client";
@@ -18,7 +19,7 @@ import { createTestClient, testCoreAddress } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
-import { scheduler, TimeSpan, uuid } from "@synnaxlabs/x";
+import { TimeSpan, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -26,7 +27,7 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Link } from "@/feature/link";
-import type { Link as PlatformLink } from "@/platform/link";
+import { Link as PlatformLink } from "@/platform/link";
 import { Session } from "@/session";
 import {
   createSessionConsoleWrapper,
@@ -81,8 +82,8 @@ const setup = async (overrides: Partial<PlatformLink.Deps> = {}): Promise<Harnes
     },
   );
   const deps: PlatformLink.Deps = {
-    engine: "tauri",
     getCurrentURLs: async () => null,
+    markHandled: () => {},
     onOpenURL,
     ...overrides,
   };
@@ -102,6 +103,17 @@ const setup = async (overrides: Partial<PlatformLink.Deps> = {}): Promise<Harnes
     }),
   });
   return { connect, handlers, deps, openURL: (urls) => openURL(urls) };
+};
+
+const PAGE = "https://core.example.com/console/";
+
+/** createPage returns a browser page whose address holds a web link to id in c1. */
+const createPage = (id: resource.ID): PlatformLink.Page => {
+  const location = { href: `${PlatformLink.createWeb(PAGE, "c1", id)}&tab=2` };
+  const replaceState = (_: unknown, __: string, url?: string | URL | null): void => {
+    if (url != null) location.href = url.toString();
+  };
+  return { location, history: { replaceState } };
 };
 
 const CORE_KEY = "local";
@@ -194,8 +206,8 @@ const setupSettled = async (
     },
   );
   const deps: PlatformLink.Deps = {
-    engine: "tauri",
     getCurrentURLs: async () => null,
+    markHandled: () => {},
     onOpenURL,
     ...depOverrides,
   };
@@ -299,13 +311,16 @@ describe("useDeep", () => {
     expect(handlers.range).not.toHaveBeenCalled();
   });
 
-  it("should be a no-op when the engine is not tauri", async () => {
-    const getCurrentURLs = vi.fn(async () => ["synnax://cluster/c1/schematic/s1"]);
-    const { connect } = await setup({ engine: "web", getCurrentURLs });
-    // Async effects start after a task queue flush, so wait one out before asserting.
-    await act(async () => await scheduler.nextTask());
-    expect(getCurrentURLs).not.toHaveBeenCalled();
-    expect(connect).not.toHaveBeenCalled();
+  it("should open a resource link in the page address in the browser", async () => {
+    const page = createPage({ type: "schematic", key: "s1" });
+    const { connect, handlers } = await setup(PlatformLink.createWebDeps(page));
+    await waitFor(() => expect(connect).toHaveBeenCalledWith("c1"));
+    await waitFor(() =>
+      expect(handlers.schematic).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "s1" }),
+      ),
+    );
+    await waitFor(() => expect(page.location.href).toBe(`${PAGE}?tab=2`));
   });
 
   it("should hold a runtime link until the workspace settles", async () => {
@@ -668,6 +683,21 @@ describe("useDeep", () => {
     });
     await waitFor(() =>
       expect(next.handlers.range).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "r1" }),
+      ),
+    );
+  });
+
+  it("should hold a page address link until a project is selected", async () => {
+    const deps = PlatformLink.createWebDeps(createPage({ type: "range", key: "r1" }));
+    const h = await setupSettled({ projectSelected: false, deps });
+    await waitFor(() => expect(h.awaitingProject()).toBe(true));
+    expect(h.handlers.range).not.toHaveBeenCalled();
+    act(() => {
+      h.store.dispatch(Session.Project.select(h.projectKey));
+    });
+    await waitFor(() =>
+      expect(h.handlers.range).toHaveBeenCalledWith(
         expect.objectContaining({ key: "r1" }),
       ),
     );

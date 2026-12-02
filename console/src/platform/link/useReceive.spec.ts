@@ -38,13 +38,11 @@ const mount = async (
     openURL = h;
     return () => {};
   });
-  renderHook(() =>
-    Link.useReceive(handle, {
-      engine: "tauri",
-      getCurrentURLs: async () => held,
-      onOpenURL,
-    }),
-  );
+  const deps = Link.createTauriDeps({
+    getCurrent: async () => held,
+    onOpenUrl: onOpenURL,
+  });
+  renderHook(() => Link.useReceive(handle, deps));
   await waitFor(() => expect(onOpenURL).toHaveBeenCalled());
   await act(async () => await scheduler.nextTask());
   return (urls) => openURL(urls);
@@ -109,16 +107,42 @@ describe("Link.useReceive", () => {
     expect(h.handle.mock.calls).toEqual([[SECOND], [SECOND]]);
   });
 
-  it("should do nothing outside Tauri", async () => {
-    const getCurrentURLs = vi.fn(async () => FIRST);
-    const onOpenURL = vi.fn(async (): Promise<UnlistenFn> => () => {});
-    const handle = vi.fn();
-    renderHook(() =>
-      Link.useReceive(handle, { engine: "web", getCurrentURLs, onOpenURL }),
-    );
-    await act(async () => await scheduler.nextTask());
-    expect(getCurrentURLs).not.toHaveBeenCalled();
-    expect(onOpenURL).not.toHaveBeenCalled();
-    expect(handle).not.toHaveBeenCalled();
+  describe("web", () => {
+    const WEB = "https://core.example.com/console/?cluster=c1&type=range&key=r1&tab=2";
+
+    const mountWeb = async (href: string, impl?: Handle) => {
+      const location = { href };
+      const replaceState = vi.fn(
+        (_: unknown, __: string, url?: string | URL | null) => {
+          if (url == null) return;
+          location.href = url.toString();
+        },
+      );
+      const handle = vi.fn<Handle>(impl);
+      const deps = Link.createWebDeps({ location, history: { replaceState } });
+      renderHook(() => Link.useReceive(handle, deps));
+      await act(async () => await scheduler.nextTask());
+      return { handle, location };
+    };
+
+    it("should pass on the link in the page address", async () => {
+      const { handle } = await mountWeb(WEB);
+      expect(handle.mock.calls).toEqual([[[WEB]]]);
+    });
+
+    it("should remove the link from the address once handled", async () => {
+      const { location } = await mountWeb(WEB);
+      expect(location.href).toBe("https://core.example.com/console/?tab=2");
+    });
+
+    it("should keep the link in the address while handling waits", async () => {
+      const { location } = await mountWeb(WEB, STALLED);
+      expect(location.href).toBe(WEB);
+    });
+
+    it("should pass on nothing for an address with no link", async () => {
+      const { handle } = await mountWeb("https://core.example.com/console/");
+      expect(handle).not.toHaveBeenCalled();
+    });
   });
 });

@@ -21,10 +21,14 @@ describe("Link.useCopyToClipboard", () => {
     writeText = stubClipboardWriteText();
   });
 
-  it("copies a cluster link when no resource ID is given", async () => {
+  it("copies a web link to the cluster when no resource ID is given", async () => {
     const { result } = await renderHookWithConsole(() => Link.useCopyToClipboard());
     act(() => result.current({ clusterKey: "abc", name: "My Core" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("synnax://cluster/abc"));
+    await waitFor(() =>
+      expect(writeText).toHaveBeenCalledWith(
+        Link.createWeb(window.location.href, "abc"),
+      ),
+    );
   });
 
   it("appends the resource type and key when an ID is given", async () => {
@@ -37,7 +41,9 @@ describe("Link.useCopyToClipboard", () => {
       }),
     );
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith("synnax://cluster/abc/range/r1"),
+      expect(writeText).toHaveBeenCalledWith(
+        Link.createWeb(window.location.href, "abc", { type: "range", key: "r1" }),
+      ),
     );
   });
 
