@@ -25,6 +25,7 @@ from tests.driver.task import create_channel, create_index, delete_channels
 from x import spatial
 
 _LOCATION = "Dev1"
+# From either start level, the input must follow at least one rise and one fall.
 _LEVELS = (1, 0, 1)
 _LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
