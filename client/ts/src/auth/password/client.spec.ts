@@ -128,22 +128,18 @@ describe("password", () => {
       await expect(opener.sessions.retrieve()).rejects.toThrow(InvalidCredentialsError);
     });
 
-    it("should keep its new session when a login on the old one fails late", async () => {
+    it("should keep and own its new session when a login on the old one fails late", async () => {
       const { username } = await createUser();
-      const opener = createTestAuthClient({
-        credentials: { username, password: "old" },
-      });
-      await opener.sessions.retrieve();
-      const token = opener.token;
-      if (token == null) throw new Error("no token");
       const { host, port } = testClientParams();
       const transport = new Transport({
         url: new url.URL({ host, port: Number(port) }),
         secure: false,
       });
-      const resumed = new auth.Client(transport.unary, { token });
-      transport.use(resumed.middleware());
-      // Once armed, the response to the password change and to the next renew wait for
+      const self = new auth.Client(transport.unary, {
+        credentials: { username, password: "old" },
+      });
+      transport.use(self.middleware());
+      // Once armed, the responses to the password change and to the next login wait for
       // the spec to release them.
       const createGate = (target: string) => ({
         target,
@@ -151,8 +147,8 @@ describe("password", () => {
         released: Promise.withResolvers<void>(),
       });
       const set = createGate("/auth/password/set");
-      const renew = createGate("/auth/session/renew");
-      const gates = [set, renew];
+      const login = createGate("/auth/session/create");
+      const gates = [set, login];
       let armed = false;
       transport.use(async (ctx, next) => {
         const gate = gates.find((g) => armed && ctx.target.endsWith(g.target));
@@ -164,11 +160,12 @@ describe("password", () => {
           await gate.released.promise;
         }
       });
-      await resumed.sessions.retrieve();
+      await self.sessions.retrieve();
+      const old = self.session?.key;
       armed = true;
-      const change = resumed.passwords.set({ password: "new", currentPassword: "old" });
+      const change = self.passwords.set({ password: "new", currentPassword: "old" });
       await set.responded.promise;
-      // a stream that the Core closed with the old session reopens on it and logs in
+      // a stream that the Core closed with the old session reopens and logs in again
       const ctx: Context = {
         target: "test",
         role: "client",
@@ -176,20 +173,26 @@ describe("password", () => {
         params: {},
       };
       let calls = 0;
-      const reopen = resumed.middleware()(ctx, async (c) => {
+      const reopen = self.middleware()(ctx, async (c) => {
         calls += 1;
         if (calls === 1) throw new SessionEndedError();
         return c;
       });
-      await renew.responded.promise;
+      await login.responded.promise;
       set.released.resolve();
       await change;
-      const fresh = resumed.token;
-      expect(fresh).not.toEqual(token);
-      renew.released.resolve();
+      const replacement = self.session?.key;
+      expect(replacement).toBeDefined();
+      expect(replacement).not.toEqual(old);
+      login.released.resolve();
       await reopen;
-      expect(resumed.token).toEqual(fresh);
-      await resumed.sessions.retrieve();
+      expect(self.session?.key).toEqual(replacement);
+      await self.release();
+      const observer = createTestAuthClient({
+        credentials: { username, password: "new" },
+      });
+      const sessions = await observer.sessions.retrieve();
+      expect(sessions.map((s) => s.key)).not.toContain(replacement);
     });
 
     it("should keep the owner's session when setting another's password", async () => {

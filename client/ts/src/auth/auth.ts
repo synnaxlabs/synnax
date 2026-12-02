@@ -275,8 +275,9 @@ export class Client {
   }
 
   private replaceSession(token: string, replacement: Session): void {
-    if (this.ownedSession != null && this.session?.key === this.ownedSession)
-      this.ownedSession = replacement.key;
+    // with no session held, the request's session ended and this one succeeds it
+    const succeeds = this.session == null || this.session.key === this.ownedSession;
+    if (this.ownedSession != null && succeeds) this.ownedSession = replacement.key;
     this.authState = { authenticated: true, token, session: replacement };
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
