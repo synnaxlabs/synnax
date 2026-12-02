@@ -191,16 +191,18 @@ var _ = DescribeTable("Crash harness",
 		crash.R1, "durable commit 1 is missing"),
 	Entry("Durable, FullDisk: R1", crash.Durable, crash.FullDisk, uint64(0), crash.R1,
 		"durable commit 1 is missing"),
-	Entry("Durable, OldCorruption: R1", crash.Durable, crash.OldCorruption, uint64(0),
-		crash.R1, "durable commit 1 is missing"),
-	Entry("Durable, NewCorruption: R1", crash.Durable, crash.NewCorruption, uint64(0),
-		crash.R1, "durable commit 1 is missing"),
 	// A channel directory that a crash left with no meta file stops the open of the
 	// whole database.
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, uint64(0), crash.R4,
 		"data_type: required"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
 		"data_type: required"),
+	// A meta file that a corruption damaged stops the open, since it has no checksum.
+	// CreateChannel syncs the file, so a corruption profile reaches it.
+	Entry("Durable, OldCorruption: R4", crash.Durable, crash.OldCorruption, uint64(0),
+		crash.R4, "error decoding meta"),
+	Entry("Durable, NewCorruption: R4", crash.Durable, crash.NewCorruption, uint64(0),
+		crash.R4, "error decoding meta"),
 	// One bad read of a meta file stops the open: no checksum, and no second read.
 	Entry("Durable, OneTimeReadFaults: R4", crash.Durable, crash.OneTimeReadFaults,
 		uint64(0), crash.R4, "error decoding meta"),
