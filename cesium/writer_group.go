@@ -73,6 +73,9 @@ type idxWriter struct {
 	// Commit commits it once the writer commits the index again, or once another holder
 	// commits index stamps past the high water mark.
 	dataPending bool
+	// refused is true when a write skipped a channel of the group and no later write
+	// landed in it. The next Commit then commits nothing.
+	refused bool
 	// lastCommitEnd stores the end timestamp from the last successful commit,
 	// returned when Commit is called with no new data to commit.
 	lastCommitEnd telem.TimeStamp
@@ -184,6 +187,7 @@ func (w *idxWriter) write(
 func (w *idxWriter) holdBack(indexSkipped bool) {
 	w.dataPending = w.dataPending || (indexSkipped && w.hasUncommittedData)
 	w.hasUncommittedData = false
+	w.refused = true
 }
 
 // dataSeries returns the series at raw position i of fr and the writer of its data
@@ -265,14 +269,21 @@ func (w *idxWriter) countSamples(alignment telem.Alignment, n int64) {
 		w.sampleCount += n
 	}
 	w.hasUncommittedData = true
+	w.refused = false
 }
 
 // Commit commits every channel of the group except the channels for which skip returns
 // true. It returns true when it skipped a channel and the group had samples to commit.
+// The commit after a refused write commits nothing and returns the end of the last
+// commit, and the next commit commits the data that the group holds.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
+	if w.refused {
+		w.refused = false
+		return w.lastCommitEnd, false, nil
+	}
 	if w.sampleCount == 0 {
 		return w.lastCommitEnd, false, nil
 	}
@@ -389,6 +400,8 @@ func (w *idxWriter) endDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (bool, error) {
+	// Ending a domain commits the data that a refused write held back.
+	w.refused = false
 	if _, skipped, err := w.Commit(ctx, skip); err != nil || skipped {
 		return skipped, err
 	}
