@@ -81,8 +81,8 @@ type DeleteEffects struct {
 // current reports whether e still describes the delete of the entries with keys from
 // the table named table in tx. It holds when e planned that delete in tx with the
 // references that r holds now, and no write of tx after the plan touched a Cascade
-// holder of e, left another holder of e in place, or left a link to an entry that the
-// delete removes.
+// holder of e, left another holder of e in place, Weak holders included, or left a link
+// to an entry that the delete removes.
 func current[K Key](e DeleteEffects, tx Tx, r *registry, table string, keys []K) bool {
 	st := tx.txIdentity()
 	if st == nil || st != e.tx || e.table != table || e.version != r.version.Load() {
@@ -95,7 +95,12 @@ func current[K Key](e DeleteEffects, tx Tx, r *registry, table string, keys []K)
 	if changes.seq == e.seq {
 		return true
 	}
-	for i, effects := range [...][]DeleteEffect{e.Cascades, e.Detaches, e.Restricts} {
+	for i, effects := range [...][]DeleteEffect{
+		e.Cascades,
+		e.Detaches,
+		e.Restricts,
+		e.Weak,
+	} {
 		for _, d := range effects {
 			at, written := changes.at[d.Holder]
 			if !written || changes.entries[at].seq <= e.seq {

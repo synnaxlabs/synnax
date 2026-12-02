@@ -262,6 +262,36 @@ func (m *Multi[S, K, V]) GetEach(scope S, values []V) ([][]K, error) {
 	return out, nil
 }
 
+// Empty reports whether no key holds a value in committed state, in the changes of
+// scope, or in the changes of a scope in its commit. It is false until the bulk load
+// finishes, and after the load fails.
+func (m *Multi[S, K, V]) Empty(scope S) bool {
+	select {
+	case <-m.population.done:
+	default:
+		return false
+	}
+	// The changes go first: a commit flushes them into committed state before it
+	// drops them, so a holder in either is seen.
+	if m.staged(scope) {
+		return false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.population.err == nil && len(m.forward) == 0
+}
+
+// staged reports whether scope, or a scope in its commit, staged a value.
+func (m *Multi[S, K, V]) staged(scope S) bool {
+	o := &m.overlay
+	o.mu.RLock()
+	defer o.mu.RUnlock()
+	if isNone(o.scope) || (o.scope != scope && !o.scope.Committing()) {
+		return false
+	}
+	return len(o.d.forward) > 0
+}
+
 // CommittingEach returns, at each position of values, the keys that a transaction in
 // its commit maps to that value. See Lookup.Committing for its contract.
 func (m *Multi[S, K, V]) CommittingEach(values []V) [][]K {
