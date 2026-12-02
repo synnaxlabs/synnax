@@ -130,7 +130,7 @@ Rate float64 {
 
 Size int64 {
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/size.h"
     @doc value   """
         is a byte measurement used for storage capacity and data volume representation.
         Supports conversion to human-readable formats (B, kB, MB, GB, TB).
