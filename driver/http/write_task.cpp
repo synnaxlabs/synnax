@@ -186,7 +186,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_write(
 
     auto [conn, conn_err] = device::retrieve_connection(
         ctx->client->devices,
-        cfg.device->to_string()
+        cfg.device.value().to_string()
     );
     if (conn_err) return {common::ConfigureResult{}, conn_err};
 
