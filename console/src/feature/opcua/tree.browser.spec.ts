@@ -9,7 +9,7 @@
 
 import { opcua } from "@synnaxlabs/client";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
@@ -51,7 +51,9 @@ describeResourceItem("OPC UA server tree item", {
     it("should open the typed connect form from the context menu", async () => {
       const { name } = await renderTree();
       await openTreeRowContextMenu(name);
-      fireEvent.click(await screen.findByText("Edit connection"));
+      const edit = await screen.findByText("Edit connection");
+      // Opening the form suspends, so the click waits in act.
+      await act(async () => fireEvent.click(edit));
       expect(await screen.findByDisplayValue(name)).toBeTruthy();
     });
   },
