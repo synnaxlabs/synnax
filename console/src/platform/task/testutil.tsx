@@ -12,11 +12,11 @@ import {
   device,
   type framer,
   group,
-  type ontology,
   panel,
   project,
   query,
   rack,
+  type resource,
   type Synnax as Client,
   task,
 } from "@synnaxlabs/client";
@@ -98,7 +98,7 @@ const TASK_FORM_READS = [
  */
 export const createChannelReadOnlyClient = async (
   client: Client,
-  reads: ontology.ID[] = [],
+  reads: resource.ID[] = [],
 ): Promise<Client> =>
   await createTestClientWithGrants(client, {
     retrieve: [...TASK_FORM_READS, ...reads],
