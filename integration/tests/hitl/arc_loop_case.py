@@ -74,6 +74,7 @@ class ArcLoopCase(ArcCase):
             self.arc_source,
             name_prefix=self.arc_name_prefix,
             trigger=self.start_cmd_channel,
+            performance=self.performance,
             rack=self.arc_rack(),
         )
         self.verify_sequence_execution()
