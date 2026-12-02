@@ -17,6 +17,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"uuid"
@@ -47,6 +48,29 @@ func finite(m codec.JSONMessage, c decodeCase) bool {
 	for k, b := range m.Bindings {
 		float := b.DataType == telem.Float64T || b.DataType == telem.Float32T
 		if float && c.Samples[k][0] == '"' {
+			return false
+		}
+	}
+	return true
+}
+
+// worded reports whether each sample of c that a field with words takes is the value
+// of a word. The encoder refuses any other sample of such a field.
+func worded(m codec.JSONMessage, c decodeCase) bool {
+	GinkgoHelper()
+	for k, b := range m.Bindings {
+		i := slices.IndexFunc(m.Payload.Fields, func(f icd.JSONField) bool {
+			return f.Base().Key == b.Field
+		})
+		Expect(i).To(BeNumerically(">=", 0))
+		f := m.Payload.Fields[i]
+		if !icd.Worded(f) {
+			continue
+		}
+		values := MustSucceed(icd.WordValues(*icd.StatesOf(f), m.Enumerations))
+		var v float64
+		Expect(json.Unmarshal(c.Samples[k], &v)).To(Succeed())
+		if !slices.Contains(values, v) {
 			return false
 		}
 	}
@@ -235,6 +259,13 @@ var _ = Describe("JSONEncoder", func() {
 						Expect(enc.Encode(nil, samples)).Error().To(SatisfyAll(
 							MatchError(validate.ErrValidation),
 							MatchError(ContainSubstring("is not a JSON number")),
+						))
+						continue
+					}
+					if !worded(m, c) {
+						Expect(enc.Encode(nil, samples)).Error().To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring("no word has the value")),
 						))
 						continue
 					}
