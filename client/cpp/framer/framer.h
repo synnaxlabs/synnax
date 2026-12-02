@@ -394,9 +394,9 @@ private:
 
 /// @brief the result of a commit.
 struct CommitResult {
-    /// @brief the end of the committed time range. A commit right after a refused write
-    /// commits nothing in the groups that the refusal reached, and the end is then the
-    /// end of the last commit.
+    /// @brief the end of the committed time range, the latest across the writer's index
+    /// groups. A commit right after a refused write commits nothing in a group that the
+    /// refusal reached, and that group counts the end of its last commit.
     x::telem::TimeStamp end;
     /// @brief false if this commit lacked control of a channel, or if a write since the
     /// last reported commit was refused. Each refusal is reported once.
