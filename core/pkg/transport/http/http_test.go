@@ -986,6 +986,7 @@ var _ = Describe("HTTP", func() {
 					rootToken,
 					apiapikey.CreateRequest{
 						Subject: rack.ResourceIDs([]rack.Key{r.Key})[0],
+						Name:    "rack",
 					},
 					&created,
 				)).To(Equal(http.StatusOK))

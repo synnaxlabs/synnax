@@ -18,23 +18,13 @@ import {
   writtenChannels,
 } from "@/platform/icd/configure";
 import { retrieveMessages } from "@/platform/icd/read";
+import { sourcePrefix } from "@/platform/icd/sources";
 import { Stored } from "@/platform/icd/stored";
 import { Task } from "@/platform/task";
 
 /** @returns the key under which a device stores the channels of a message. */
 const storedKeyOf = ({ source, read }: BoundMessage<icd.ReadEntry>): string =>
   Stored.key(source.key, source.messages[read].message);
-
-/**
- * @param device - The escaped name of the device.
- * @returns the start of the channel names of the entry with key, such as `port_2`: the
- * device and the position of the entry in entries, from 1.
- */
-export const entryPrefix = (
-  device: string,
-  entries: icd.ReadEntry[],
-  key: string,
-): string => `${device}_${entries.findIndex((e) => e.key === key) + 1}`;
 
 /**
  * Plans the channels of each message that entries read, in deploy order with one
@@ -53,7 +43,7 @@ export const planEntries = (
     planner,
     bound,
     writtenChannels(entries),
-    ({ source }) => entryPrefix(device, entries, source.key),
+    ({ source }) => sourcePrefix(device, entries, source.key),
     (b) => stored[storedKeyOf(b)],
   );
 

@@ -55,6 +55,7 @@ class Client:
         """Creates an API key for the subject, or for the caller when none is given.
 
         :returns: the token to log in with, the only copy of its secret, and the key.
+        :raises ValidationError: if the name is empty.
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
         """

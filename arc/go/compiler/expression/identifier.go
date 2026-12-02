@@ -55,6 +55,8 @@ func compileIdentifier[ASTNode antlr.ParserRuleContext](
 	case symbol.KindFunction, symbol.KindBlock, symbol.KindOutput, symbol.KindSequence,
 		symbol.KindStage, symbol.KindLoop, symbol.KindModule, symbol.KindModuleAlias,
 		symbol.KindAmbient:
+	default:
+		panic("unknown symbol kind " + scope.Kind.String())
 	}
 	return types.Type{}, errors.Newf(
 		"unsupported symbol kind: %v for '%s'",
@@ -193,6 +195,8 @@ func castAndEmitConst[ASTNode antlr.ParserRuleContext](
 		types.KindNumericConstant, types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	if cast == nil {
 		return types.Type{}, errors.Newf(

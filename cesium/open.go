@@ -53,6 +53,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
 	}
 	db.mu.dbs.unary = make(map[channel.Key]unary.DB, len(info))
 	db.mu.virtualDirs = set.New[channel.Key]()
+	db.mu.creating = make(set.Set[channel.Key])
 	var detached []string
 	for _, i := range info {
 		if !i.IsDir() {

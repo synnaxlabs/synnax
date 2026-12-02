@@ -14,7 +14,8 @@
 # The App token reaches only the steps that write to GitHub. A replay reviews any commit
 # against any base, posts nothing, and keeps only the record. It can take the policy of
 # another ref, so a new policy can be tried on old commits before it merges. A restore
-# runs no review: it puts the last summary of Sedosaur back in the pull request body.
+# runs no review: it puts the last summary of Sedosaur back in the pull request body,
+# and fails when the dispatch also sets an input of a review.
 
 name: Review - Sedosaur
 run-name:
@@ -447,6 +448,24 @@ jobs:
       pull-requests: read
     timeout-minutes: 10
     steps:
+      # Only this job runs for a restore, so it alone must refuse the other inputs.
+      - name: Refuse inputs that a restore ignores
+        env:
+          REPEAT: ${{ inputs.repeat }}
+          REPLAY: ${{ inputs.replay }}
+          HEAD: ${{ inputs.head }}
+          BASE: ${{ inputs.base }}
+          POLICY: ${{ inputs.policy }}
+        run: |
+          if [ "$REPEAT" = true ] || [ "$REPLAY" = true ] || [ -n "$HEAD$BASE$POLICY" ]
+          then
+            echo "::error::A restore runs no review, so it cannot take repeat," \
+              "replay, head, base, or policy. To review the head again and write" \
+              "a new summary, dispatch with repeat and without restore. To only put" \
+              "back the last summary, dispatch with restore alone."
+            exit 1
+          fi
+
       - name: Check out the scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

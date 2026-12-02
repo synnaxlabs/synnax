@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <mutex>
+
 #include "absl/log/log.h"
 
 #include "client/cpp/task/json.gen.h"
@@ -121,6 +123,10 @@ class ReadTask final : public driver::task::Task {
     /// @brief the task context used to communicate state changes back to Synnax.
     /// @brief tare middleware used for taring values.
     driver::transform::Tare tare;
+    /// @brief orders a start against a stop, so a stop never stops the hardware of a
+    /// start that came after it. Never held while the command thread starts or stops
+    /// the pipeline, since either can wait for the pipeline thread, which takes it.
+    std::mutex run_mu;
     /// @brief handles communicating the task state back to the cluster.
     StatusHandler state;
 
@@ -155,11 +161,14 @@ class ReadTask final : public driver::task::Task {
         void interrupt() override { this->internal->interrupt(); }
 
         void stopped_with_err(const x::errors::Error &err) override {
+            // A stop from the pipeline thread never waits for it, so the lock is held
+            // through the stop.
+            std::lock_guard lock(this->p.run_mu);
             this->p.state.error(
                 err,
                 this->writer_open ? "Failed to read data" : "Failed to start task"
             );
-            this->p.stop("", true);
+            this->p.finish_stop(this->p.pipe.stop(), "", true);
         }
 
         x::errors::Error read(
@@ -216,6 +225,19 @@ class ReadTask final : public driver::task::Task {
     /// @brief the pipeline used to read data from the hardware and pipe it to
     /// Synnax.
     driver::pipeline::Acquisition pipe;
+
+    /// @brief stops the hardware of a pipeline that stopped, and answers cmd_key.
+    /// Requires run_mu.
+    bool finish_stop(
+        const bool stopped,
+        const std::string &cmd_key,
+        const bool propagate_state
+    ) {
+        if (stopped)
+            this->state.error(this->source->internal->stop(), "Failed to stop task");
+        if (propagate_state) this->state.send_stop(cmd_key);
+        return stopped;
+    }
 
 public:
     /// @brief base constructor that takes in a pipeline writer factory to allow the
@@ -274,28 +296,31 @@ public:
     /// communicating success state.
     bool stop(const std::string &cmd_key, const bool propagate_state) {
         const auto stopped = this->pipe.stop();
-        if (stopped)
-            this->state.error(this->source->internal->stop(), "Failed to stop task");
-        if (propagate_state) this->state.send_stop(cmd_key);
-        return stopped;
+        std::lock_guard lock(this->run_mu);
+        return this->finish_stop(stopped, cmd_key, propagate_state);
     }
 
     /// @brief starts the task, using the given command key as a reference for
     /// communicating task state. A task that is already running is not restarted:
     /// the command is answered with the current status.
     bool start(const std::string &cmd_key, x::breaker::Breaker &cancel) {
-        if (this->pipe.running()) {
-            this->state.ack(cmd_key, true);
-            return false;
+        bool start_ok = false;
+        {
+            std::lock_guard lock(this->run_mu);
+            if (this->pipe.running()) {
+                this->state.ack(cmd_key, true);
+                return false;
+            }
+            this->state.reset();
+            this->source->begin_run();
+            start_ok = !this->state.error(
+                this->source->internal->start(cmd_key, cancel),
+                "Failed to start task"
+            );
+            // The pipeline thread writes the status, so the start status goes out
+            // first.
+            this->state.send_start(cmd_key);
         }
-        this->state.reset();
-        this->source->begin_run();
-        const auto start_ok = !this->state.error(
-            this->source->internal->start(cmd_key, cancel),
-            "Failed to start task"
-        );
-        // The pipeline thread writes the status, so the start status goes out first.
-        this->state.send_start(cmd_key);
         if (start_ok) this->pipe.start();
         return start_ok;
     }

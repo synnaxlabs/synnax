@@ -13,6 +13,7 @@ import { caseconv, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { bus } from "@/bus";
+import { channel } from "@/channel";
 import { device } from "@/device";
 import { icd } from "@/icd";
 import { task } from "@/task";
@@ -31,6 +32,12 @@ export const propertiesZ = z.object({
   read: caseconv.preserveKeys(
     z.record(z.string(), bus.readChannelsZ).default(() => ({})),
   ),
+  /**
+   * write holds the command channel that deploying write tasks made for each bound
+   * field, keyed by the key of the write target and the key of the field joined as
+   * <target>#<field>. The next deploy reuses them.
+   */
+  write: caseconv.preserveKeys(z.record(z.string(), channel.keyZ).default(() => ({}))),
 });
 export interface Properties extends z.infer<typeof propertiesZ> {}
 
