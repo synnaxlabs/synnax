@@ -70,6 +70,8 @@ linters:
       use-builtin-exclusions: false
     bodyclose:
       check-consumption: true
+    copyloopvar:
+      check-alias: true
     depguard:
       rules:
         errors:
