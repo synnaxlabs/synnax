@@ -12,6 +12,8 @@
 package cesium_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -78,6 +80,35 @@ var _ = Describe("Skip guard", func() {
 		Expect(func() { MustSucceed(w.EndDomain(ctx, skip, index)) }).
 			To(PanicWith("cesium: a skip predicate called into Cesium"))
 	})
+
+	DescribeTable(
+		"Should panic when a skip calls a database entry point",
+		func(ctx SpecContext, call func(context.Context)) {
+			skip := func(cesium.ChannelKey) bool {
+				call(ctx)
+				return false
+			}
+			Expect(func() { MustSucceed2(w.Write(ctx, fr, skip)) }).
+				To(PanicWith("cesium: a skip predicate called into Cesium"))
+		},
+		Entry("Close", func(context.Context) { Expect(db.Close()).To(Succeed()) }),
+		Entry("Run", func(ctx context.Context) {
+			canceled, cancel := context.WithCancel(ctx)
+			cancel()
+			Expect(db.Run(canceled)).To(Succeed())
+		}),
+		Entry("OnHistoryChange", func(context.Context) {
+			db.OnHistoryChange(func(context.Context, cesium.HistoryChange) {})
+		}),
+		Entry("WriteSeries", func(ctx context.Context) {
+			Expect(db.WriteSeries(
+				ctx,
+				index,
+				10*telem.SecondTS,
+				telem.NewSeriesSecondsTSV(12),
+			)).To(Succeed())
+		}),
+	)
 
 	It("Should pass a skip that makes no call", func(ctx SpecContext) {
 		skip := func(cesium.ChannelKey) bool { return false }
