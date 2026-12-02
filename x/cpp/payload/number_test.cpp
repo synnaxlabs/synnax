@@ -16,7 +16,7 @@
 #include "gtest/gtest.h"
 
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/payload/json.gen.h"
+#include "x/cpp/payload/number.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace x::payload {
@@ -26,58 +26,53 @@ constexpr std::uint64_t UINT64_MAX_VALUE = std::numeric_limits<std::uint64_t>::m
 
 /// @brief it should parse a float from a JSON number.
 TEST(PayloadFloat, ParseNumber) {
-    const x::json::Parser parser(x::json::json{{"label", "ON"}, {"value", 1.5}});
-    const auto entry = FloatEntry::parse(parser);
+    const x::json::Parser parser(x::json::json(1.5));
+    const auto f = Float::parse(parser);
     ASSERT_NIL(parser.error());
-    EXPECT_EQ(entry.value.value, 1.5);
+    EXPECT_EQ(f.value, 1.5);
 }
 
 /// @brief it should parse a non-finite float from its text.
 TEST(PayloadFloat, ParseNonFiniteText) {
-    const x::json::Parser parser(
-        x::json::json{{"label", "LOW"}, {"value", "-Infinity"}}
-    );
-    const auto entry = FloatEntry::parse(parser);
+    const x::json::Parser parser(x::json::json("-Infinity"));
+    const auto f = Float::parse(parser);
     ASSERT_NIL(parser.error());
-    EXPECT_EQ(entry.value.value, -INF);
+    EXPECT_EQ(f.value, -INF);
 }
 
 /// @brief it should parse NaN from its text.
 TEST(PayloadFloat, ParseNaNText) {
-    const x::json::Parser parser(x::json::json{{"label", "OFF"}, {"value", "NaN"}});
-    const auto entry = FloatEntry::parse(parser);
+    const x::json::Parser parser(x::json::json("NaN"));
+    const auto f = Float::parse(parser);
     ASSERT_NIL(parser.error());
-    EXPECT_TRUE(std::isnan(entry.value.value));
+    EXPECT_TRUE(std::isnan(f.value));
 }
 
 /// @brief it should reject text that names no float.
 TEST(PayloadFloat, ParseInvalidText) {
-    const x::json::Parser parser(x::json::json{{"label", "OFF"}, {"value", "inf"}});
-    FloatEntry::parse(parser);
+    const x::json::Parser parser(x::json::json("inf"));
+    Float::parse(parser);
     ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
 }
 
 /// @brief it should write a float as a number when finite and as text when not.
 TEST(PayloadFloat, ToJSON) {
-    EXPECT_EQ(FloatEntry{.value = Float{2.5}}.to_json()["value"], 2.5);
-    EXPECT_EQ(FloatEntry{.value = Float{INF}}.to_json()["value"], "Infinity");
-    EXPECT_EQ(FloatEntry{.value = Float{-INF}}.to_json()["value"], "-Infinity");
-    const auto nan = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_EQ(FloatEntry{.value = Float{nan}}.to_json()["value"], "NaN");
+    EXPECT_EQ(Float{2.5}.to_json(), 2.5);
+    EXPECT_EQ(Float{INF}.to_json(), "Infinity");
+    EXPECT_EQ(Float{-INF}.to_json(), "-Infinity");
+    EXPECT_EQ(Float{std::numeric_limits<double>::quiet_NaN()}.to_json(), "NaN");
 }
 
 /// @brief it should parse an integer from a string of decimal digits or a number.
 TEST(PayloadInteger, Parse) {
-    const x::json::Parser parser(
-        x::json::json{{"label", "LOW"}, {"value", "-9223372036854775808"}}
-    );
-    const auto entry = IntegerEntry::parse(parser);
+    const x::json::Parser parser(x::json::json("-9223372036854775808"));
+    const auto i = Integer::parse(parser);
     ASSERT_NIL(parser.error());
-    EXPECT_EQ(entry.value.value, INT64_MIN_VALUE);
-    const x::json::Parser number_parser(x::json::json{{"label", "L"}, {"value", -12}});
-    const auto number = IntegerEntry::parse(number_parser);
+    EXPECT_EQ(i.value, INT64_MIN_VALUE);
+    const x::json::Parser number_parser(x::json::json(-12));
+    const auto number = Integer::parse(number_parser);
     ASSERT_NIL(number_parser.error());
-    EXPECT_EQ(number.value.value, -12);
+    EXPECT_EQ(number.value, -12);
 }
 
 /// @brief it should reject an integer that is out of range or not decimal digits.
@@ -92,8 +87,8 @@ TEST(PayloadInteger, ParseInvalid) {
              true,
          }) {
         SCOPED_TRACE(value.dump());
-        const x::json::Parser parser(x::json::json{{"label", "L"}, {"value", value}});
-        IntegerEntry::parse(parser);
+        const x::json::Parser parser(value);
+        Integer::parse(parser);
         ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
         EXPECT_EQ(
             parser.errors->at(0)["message"],
@@ -104,28 +99,24 @@ TEST(PayloadInteger, ParseInvalid) {
 
 /// @brief it should write every digit of an integer as a string.
 TEST(PayloadInteger, ToJSON) {
-    const IntegerEntry low{.label = "LOW", .value = Integer{INT64_MIN_VALUE}};
-    EXPECT_EQ(low.to_json()["value"], "-9223372036854775808");
-    const IntegerEntry on{.label = "ON", .value = Integer{1}};
-    EXPECT_EQ(on.to_json()["value"], "1");
+    EXPECT_EQ(Integer{INT64_MIN_VALUE}.to_json(), "-9223372036854775808");
+    EXPECT_EQ(Integer{1}.to_json(), "1");
 }
 
 /// @brief it should parse an unsigned integer from a string of decimal digits.
 TEST(PayloadUnsigned, Parse) {
-    const x::json::Parser parser(
-        x::json::json{{"label", "MAX"}, {"value", "18446744073709551615"}}
-    );
-    const auto entry = UnsignedEntry::parse(parser);
+    const x::json::Parser parser(x::json::json("18446744073709551615"));
+    const auto u = Unsigned::parse(parser);
     ASSERT_NIL(parser.error());
-    EXPECT_EQ(entry.value.value, UINT64_MAX_VALUE);
+    EXPECT_EQ(u.value, UINT64_MAX_VALUE);
 }
 
 /// @brief it should parse an unsigned integer from a positive signed JSON number.
 TEST(PayloadUnsigned, ParseSignedNumber) {
-    const x::json::Parser parser(x::json::json{{"label", "L"}, {"value", 5}});
-    const auto entry = UnsignedEntry::parse(parser);
+    const x::json::Parser parser(x::json::json(5));
+    const auto u = Unsigned::parse(parser);
     ASSERT_NIL(parser.error());
-    EXPECT_EQ(entry.value.value, 5);
+    EXPECT_EQ(u.value, 5);
 }
 
 /// @brief it should reject a negative or out of range unsigned integer.
@@ -133,8 +124,8 @@ TEST(PayloadUnsigned, ParseInvalid) {
     for (const auto &value:
          std::vector<x::json::json>{"-1", "18446744073709551616", -1, "+1"}) {
         SCOPED_TRACE(value.dump());
-        const x::json::Parser parser(x::json::json{{"label", "L"}, {"value", value}});
-        UnsignedEntry::parse(parser);
+        const x::json::Parser parser(value);
+        Unsigned::parse(parser);
         ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
         EXPECT_EQ(
             parser.errors->at(0)["message"],
@@ -145,8 +136,7 @@ TEST(PayloadUnsigned, ParseInvalid) {
 
 /// @brief it should write every digit of an unsigned integer as a string.
 TEST(PayloadUnsigned, ToJSON) {
-    const UnsignedEntry entry{.label = "MAX", .value = Unsigned{UINT64_MAX_VALUE}};
-    EXPECT_EQ(entry.to_json()["value"], "18446744073709551615");
+    EXPECT_EQ(Unsigned{UINT64_MAX_VALUE}.to_json(), "18446744073709551615");
 }
 
 /// @brief it should keep a non-finite float through its protobuf form.
