@@ -680,7 +680,6 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    @abstractmethod
     def create(
         self,
         *,
@@ -689,21 +688,26 @@ class TaskCase[TaskT: Task](TestCase):
         sample_rate: sy.Rate,
         stream_rate: sy.Rate,
     ) -> TaskT:
-        """Factory method to create protocol-specific task."""
+        """Returns the task on the device of retrieve_device. A case whose device is
+        not in the generic device table overrides build instead."""
+        raise NotImplementedError
 
     def retrieve_device(self) -> sy.Device:
         """Return the device that the task reads from or writes to."""
         return self.client.devices.retrieve(name=self.device_name)
 
-    def setup(self) -> None:
-        """Create and configure task."""
-        # Create task using child implementation
-        self.tsk = self.create(
+    def build(self) -> TaskT:
+        """Returns the task that setup configures."""
+        return self.create(
             device=self.retrieve_device(),
             task_name=self.task_name,
             sample_rate=self.SAMPLE_RATE,
             stream_rate=self.STREAM_RATE,
         )
+
+    def setup(self) -> None:
+        """Create and configure task."""
+        self.tsk = self.build()
 
         # Configure task in Synnax
         try:

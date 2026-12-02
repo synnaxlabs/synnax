@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Iterator
+import random
 from typing import ClassVar
 from uuid import UUID
 
@@ -15,10 +15,26 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 import synnax as sy
-from tests.json_value import obj
 from tests.task_targets import TaskTargets
 from x.strings import random_name
 from x.testutil import untyped
+
+DEVICE_KEY = UUID("22222222-2222-4222-8222-222222222222")
+"""A device key for configs that no Core reads."""
+
+
+def _create_device(client: sy.Synnax, task_targets: TaskTargets) -> UUID:
+    """Creates a typed LabJack T7 on the rack of task_targets and returns its key."""
+    return client.labjack.devices.create(
+        sy.labjack.device.Device(
+            rack=task_targets.rack,
+            name=random_name(),
+            serial=random.randint(1, 2**32 - 1),
+            connection=sy.labjack.device.CONNECTION_USB,
+            model=sy.labjack.device.MODEL_T7,
+            ports=sy.labjack.device.T7Ports(),
+        )
+    ).key
 
 
 @pytest.mark.labjack
@@ -31,7 +47,7 @@ class TestLabJackReadTask:
             {
                 "name": "basic_analog_input",
                 "data": {
-                    "device": "labjack-device-key",
+                    "device": "22222222-2222-4222-8222-222222222222",
                     "sample_rate": 100,
                     "stream_rate": 25,
                     "data_saving_disabled": True,
@@ -52,7 +68,7 @@ class TestLabJackReadTask:
             {
                 "name": "thermocouple_k_type",
                 "data": {
-                    "device": "labjack-device-key",
+                    "device": "22222222-2222-4222-8222-222222222222",
                     "sample_rate": 10,
                     "stream_rate": 10,
                     "data_saving_disabled": False,
@@ -77,7 +93,7 @@ class TestLabJackReadTask:
             {
                 "name": "digital_input",
                 "data": {
-                    "device": "labjack-device-key",
+                    "device": "22222222-2222-4222-8222-222222222222",
                     "sample_rate": 50,
                     "stream_rate": 25,
                     "data_saving_disabled": False,
@@ -96,7 +112,7 @@ class TestLabJackReadTask:
             {
                 "name": "mixed_channels",
                 "data": {
-                    "device": "labjack-device-key",
+                    "device": "22222222-2222-4222-8222-222222222222",
                     "sample_rate": 1000,
                     "stream_rate": 250,
                     "data_saving_disabled": False,
@@ -139,7 +155,7 @@ class TestLabJackReadTask:
 
     def test_read_config_defaults(self) -> None:
         """Test that ReadConfig applies the shared task config defaults."""
-        config = sy.labjack.ReadConfig(device="test-device")
+        config = sy.labjack.ReadConfig(device=DEVICE_KEY)
         assert config.sample_rate == sy.Rate(10)
         assert config.stream_rate == sy.Rate(5)
         assert config.data_saving_disabled is False
@@ -150,7 +166,7 @@ class TestLabJackReadTask:
         """Test that the ReadTask assigns keys to channels missing one."""
         task = sy.labjack.ReadTask(
             name="test",
-            device="test-device",
+            device=DEVICE_KEY,
             channels=[
                 sy.labjack.AnalogReadChannel(
                     type="analog",
@@ -213,7 +229,7 @@ class TestLabJackReadTask:
         """Test that ReadTask can be created and retrieved from the database."""
         task = sy.labjack.ReadTask(
             name="test-labjack-read-task",
-            device="some-device-key",
+            device=_create_device(client, task_targets),
             sample_rate=100,
             stream_rate=25,
             data_saving_disabled=True,
@@ -255,7 +271,7 @@ class TestLabJackWriteTask:
             {
                 "name": "basic_analog_output",
                 "data": {
-                    "device": "labjack-device-key",
+                    "device": "22222222-2222-4222-8222-222222222222",
                     "state_rate": 20,
                     "data_saving_disabled": True,
                     "auto_start": True,
@@ -274,7 +290,7 @@ class TestLabJackWriteTask:
             {
                 "name": "basic_digital_output",
                 "data": {
-                    "device": "labjack-device-key",
+                    "device": "22222222-2222-4222-8222-222222222222",
                     "state_rate": 10,
                     "data_saving_disabled": False,
                     "auto_start": False,
@@ -293,7 +309,7 @@ class TestLabJackWriteTask:
             {
                 "name": "mixed_outputs",
                 "data": {
-                    "device": "labjack-device-key",
+                    "device": "22222222-2222-4222-8222-222222222222",
                     "state_rate": 50,
                     "data_saving_disabled": False,
                     "auto_start": True,
@@ -343,7 +359,7 @@ class TestLabJackWriteTask:
     def test_write_task_disabled_channels(self) -> None:
         """Test that disabled channels are handled correctly."""
         config = sy.labjack.WriteConfig(
-            device="test-device",
+            device=DEVICE_KEY,
             state_rate=sy.Rate(20),
             auto_start=False,
             channels=[
@@ -371,7 +387,7 @@ class TestLabJackWriteTask:
         """Test that the WriteTask assigns keys to channels missing one."""
         task = sy.labjack.WriteTask(
             name="test",
-            device="test-device",
+            device=DEVICE_KEY,
             state_rate=20,
             channels=[
                 sy.labjack.AnalogWriteChannel(
@@ -392,7 +408,7 @@ class TestLabJackWriteTask:
         """Test that WriteTask can be created and retrieved from the database."""
         task = sy.labjack.WriteTask(
             name="test-labjack-write-task",
-            device="some-device-key",
+            device=_create_device(client, task_targets),
             state_rate=20,
             data_saving_disabled=False,
             auto_start=False,
@@ -428,7 +444,7 @@ class TestLabJackWriteTask:
         """Test that task can be serialized and deserialized correctly."""
         original_task = sy.labjack.WriteTask(
             name="test-round-trip",
-            device="some-device-key",
+            device=_create_device(client, task_targets),
             state_rate=20,
             data_saving_disabled=False,
             auto_start=False,
@@ -505,174 +521,6 @@ class TestLabJackDevice:
                 model="LJM_dtDIGIT",
                 serial_number=1,
             )
-
-
-@pytest.mark.labjack
-class TestLabJackDevicePropertyUpdates:
-    """Tests that device properties are correctly updated with channel mappings."""
-
-    @pytest.fixture
-    def device(self, client: sy.Synnax) -> Iterator[sy.labjack.Device]:
-        """A T7 on the embedded rack, deleted after the test."""
-        dev = sy.labjack.Device(
-            model=sy.labjack.T7,
-            serial_number=470000001,
-            name="Test LabJack T7",
-            location="LJM_ctUSB",
-            rack=client.racks.retrieve_embedded_rack().key,
-        )
-        client.devices.create(dev)
-        yield dev
-        client.devices.delete(keys=[dev.key])
-
-    def test_read_task_updates_device_properties(
-        self, client: sy.Synnax, device: sy.labjack.Device
-    ) -> None:
-        """Test that configuring a ReadTask updates device properties with channel
-        mappings.
-        """
-        # Create channels
-        suffix = random_name()
-        time_ch = client.channels.create(
-            name=f"labjack_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-
-        ch1 = client.channels.create(
-            name=f"ain0_{suffix}",
-            data_type=sy.DataType.FLOAT32,
-            index=time_ch.key,
-        )
-
-        ch2 = client.channels.create(
-            name=f"fio4_{suffix}",
-            data_type=sy.DataType.UINT8,
-            index=time_ch.key,
-        )
-
-        ch3 = client.channels.create(
-            name=f"mio1_{suffix}",
-            data_type=sy.DataType.UINT8,
-            index=time_ch.key,
-        )
-
-        # Create task with multiple channel types
-        task = sy.labjack.ReadTask(
-            name="Test Read Task",
-            device=device.key,
-            sample_rate=100,
-            stream_rate=25,
-            channels=[
-                sy.labjack.AnalogReadChannel(
-                    type="analog",
-                    port="AIN0",
-                    channel=ch1.key,
-                    range=10.0,
-                    scale=sy.labjack.NoneScale(type="none"),
-                ),
-                sy.labjack.DigitalReadChannel(
-                    type="digital",
-                    port="FIO4",
-                    channel=ch2.key,
-                ),
-                sy.labjack.DigitalReadChannel(
-                    type="digital",
-                    port="MIO1",
-                    channel=ch3.key,
-                ),
-            ],
-        )
-
-        # Trigger device property update
-        task.update_device_properties(client.devices)
-
-        # Retrieve device and check properties
-        updated_device = client.devices.retrieve(key=device.key)
-        props = updated_device.properties
-
-        assert obj(props, "AI", "channels") == {"AIN0": ch1.key}
-        assert obj(props, "DI", "channels") == {"DIO4": ch2.key, "DIO21": ch3.key}
-
-    def test_write_task_updates_device_properties(
-        self, client: sy.Synnax, device: sy.labjack.Device
-    ) -> None:
-        """Test that configuring a WriteTask updates device properties with channel
-        mappings.
-        """
-        suffix = random_name()
-
-        # Create command and state channels
-        cmd_time = client.channels.create(
-            name=f"cmd_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-
-        state_time = client.channels.create(
-            name=f"state_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-
-        dac0_cmd = client.channels.create(
-            name=f"dac0_command_{suffix}",
-            data_type=sy.DataType.FLOAT32,
-            index=cmd_time.key,
-        )
-
-        dac0_state = client.channels.create(
-            name=f"dac0_state_{suffix}",
-            data_type=sy.DataType.FLOAT32,
-            index=state_time.key,
-        )
-
-        fio4_cmd = client.channels.create(
-            name=f"fio4_command_{suffix}",
-            data_type=sy.DataType.UINT8,
-            index=cmd_time.key,
-        )
-
-        fio4_state = client.channels.create(
-            name=f"fio4_state_{suffix}",
-            data_type=sy.DataType.UINT8,
-            index=state_time.key,
-        )
-
-        # Create write task
-        task = sy.labjack.WriteTask(
-            name="Test Write Task",
-            device=device.key,
-            state_rate=20,
-            channels=[
-                sy.labjack.AnalogWriteChannel(
-                    type="analog",
-                    port="DAC0",
-                    cmd_channel=dac0_cmd.key,
-                    state_channel=dac0_state.key,
-                ),
-                sy.labjack.DigitalWriteChannel(
-                    type="digital",
-                    port="FIO4",
-                    cmd_channel=fio4_cmd.key,
-                    state_channel=fio4_state.key,
-                ),
-            ],
-        )
-
-        # Trigger device property update
-        task.update_device_properties(client.devices)
-
-        # Retrieve device and check properties
-        updated_device = client.devices.retrieve(key=device.key)
-        props = updated_device.properties
-
-        assert obj(props, "AO", "channels") == {
-            "DAC0": {"command": dac0_cmd.key, "state": dac0_state.key}
-        }
-        assert obj(props, "DO", "channels") == {
-            "DIO4": {"command": fio4_cmd.key, "state": fio4_state.key}
-        }
 
 
 @pytest.mark.labjack

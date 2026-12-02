@@ -30,8 +30,8 @@ from tests.driver.task import (
     delete_channels,
 )
 
-SERIAL = "440022190"
-"""The serial number of the T4, which the Driver uses as the key of its device."""
+SERIAL = 440022190
+"""The serial number of the T4, which the Driver matches its device by."""
 
 # The Driver scans USB for LabJacks every few seconds.
 _PRESENT_TIMEOUT = 30 * sy.TimeSpan.SECOND
@@ -43,19 +43,18 @@ _LEVEL_TOLERANCE_V = 0.05
 _LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
 
-def retrieve_t4(client: sy.Synnax) -> sy.Device:
+def retrieve_t4(client: sy.Synnax) -> sy.labjack.device.Device:
     """Returns the device of the T4 once the Driver reports it as present.
 
     :raises TimeoutError: If the Driver does not report the T4 within 30 seconds.
     """
 
-    def present() -> sy.Device | None:
-        device = client.devices.retrieve(
-            key=SERIAL, include_status=True, ignore_not_found=True
-        )
-        if device is None or device.status is None:
-            return None
-        return device if device.status.variant == "success" else None
+    def present() -> sy.labjack.device.Device | None:
+        devices = client.labjack.devices.retrieve(serial=SERIAL, include_status=True)
+        found = [
+            d for d in devices if d.status is not None and d.status.variant == "success"
+        ]
+        return found[0] if found else None
 
     device = sy.poll(present, timeout=_PRESENT_TIMEOUT, interval=0.5)
     if device is None:
@@ -70,22 +69,12 @@ class _T4Read(ReadTaskCase[sy.labjack.ReadTask]):
     @abstractmethod
     def create_channels(client: sy.Synnax) -> list[sy.labjack.ReadChannel]: ...
 
-    def retrieve_device(self) -> sy.Device:
-        return retrieve_t4(self.client)
-
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.labjack.ReadTask:
+    def build(self) -> sy.labjack.ReadTask:
         return sy.labjack.ReadTask(
-            name=task_name,
-            device=device.key,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
+            name=self.task_name,
+            device=retrieve_t4(self.client).key,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
             channels=self.create_channels(self.client),
         )
 
@@ -100,21 +89,11 @@ class _T4Write(WriteTaskCase[sy.labjack.WriteTask]):
     @abstractmethod
     def create_channels(client: sy.Synnax) -> list[sy.labjack.WriteChannel]: ...
 
-    def retrieve_device(self) -> sy.Device:
-        return retrieve_t4(self.client)
-
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.labjack.WriteTask:
+    def build(self) -> sy.labjack.WriteTask:
         return sy.labjack.WriteTask(
-            name=task_name,
-            device=device.key,
-            state_rate=sample_rate,
+            name=self.task_name,
+            device=retrieve_t4(self.client).key,
+            state_rate=self.SAMPLE_RATE,
             channels=self.create_channels(self.client),
         )
 
@@ -178,7 +157,7 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
         )
         write = sy.labjack.WriteTask(
             name="HITL LabJack Analog Loopback Write",
-            device=SERIAL,
+            device=self.tsk.config.device,
             channels=[output],
         )
         self.client.tasks.configure(write)
