@@ -634,22 +634,14 @@ TEST_F(RackConfigTest, LoadTimingConfigFromFile) {
 
 /// @brief it should load the Arc calculation reload delay from the config file.
 TEST_F(RackConfigTest, LoadArcConfigFromFile) {
-    const std::string config_path = "/tmp/rack-config-test/config.json";
+    const std::string config_path = DIR + "/arc-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"arc": {"calculation_reload_delay": 0.5}})";
     config_file.close();
-    x::args::Parser config_args(
-        std::vector<std::string>{
-            "program",
-            "--state-file",
-            "/tmp/rack-config-test/state.json",
-            "--config",
-            config_path
-        }
-    );
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    auto config_args = core_args({"--config", config_path});
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
     ASSERT_EQ(cfg.arc.calculation_reload_delay, 500 * x::telem::MILLISECOND);
-    std::remove(config_path.c_str());
 }
 
 /// @brief it should load task manager configuration from config file.
