@@ -21,8 +21,6 @@ import (
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
-	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -58,11 +56,9 @@ func NewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			ins := instrumentation.Configure()
-			return run(cmd.Context(), cmd.OutOrStdout(), ins, dir, version.Get(), keys)
+			return run(cmd.Context(), cmd.OutOrStdout(), dir, version.Get(), keys)
 		},
 	}
-	instrumentation.AddFlags(cmd)
 	start.AddDataFlag(cmd)
 	return cmd
 }
@@ -84,26 +80,24 @@ func parseKeys(args []string) ([]channel.Key, error) {
 }
 
 // run lists the data of dir that no channel names, or removes the data of keys, as a
-// Core of version vsn.
+// Core of version vsn. It reports only through w and its error, and writes no log.
 func run(
 	ctx context.Context,
 	w io.Writer,
-	ins alamos.Instrumentation,
 	dir, vsn string,
 	keys []channel.Key,
 ) (err error) {
 	// Only a start of vsn makes the data what vsn reads, and a purge must not update
 	// it.
 	if !version.IsDev(vsn) {
-		if err = checkVersion(ins, dir, vsn); err != nil {
+		if err = checkVersion(dir, vsn); err != nil {
 			return err
 		}
 	}
-	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
-		Instrumentation: ins,
-		Dirname:         dir,
-		Version:         vsn,
-	})
+	layer, err := storage.OpenLayer(
+		ctx,
+		storage.LayerConfig{Dirname: dir, Version: vsn},
+	)
 	if err != nil {
 		return err
 	}
@@ -145,9 +139,9 @@ func run(
 
 // checkVersion refuses data that a Core other than vsn opened last, since only a start
 // of vsn makes the data what vsn reads.
-func checkVersion(ins alamos.Instrumentation, dir, vsn string) error {
+func checkVersion(dir, vsn string) error {
 	backups, err := storage.NewBackups(
-		storage.BackupsConfig{Instrumentation: ins, Dirname: dir},
+		storage.BackupsConfig{Dirname: dir},
 	)
 	if err != nil {
 		return err
