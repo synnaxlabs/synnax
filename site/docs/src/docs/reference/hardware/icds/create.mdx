@@ -128,8 +128,8 @@ words. The [words](/reference/hardware/icds/reference#words) reference tells how
 and a write use them.
 
 **Add data** in an MQTT or Kafka read task gives words to a field for you. When a field
-holds only text, with 2 to 16 different labels and a label that repeats, Add data makes
-it a signed integer field. It also creates an enumeration named
+holds only text, with 2 to 16 different labels of at most 64 bytes each and a label that
+repeats, Add data makes it a signed integer field. It also creates an enumeration named
 `<ICD name>: <field name>`, such as `Oven: valve`, with one entry for each label. The
 entries take the values 0, 1, 2, and so on, in the sorted order of the labels, and each
 label becomes the word of its entry. Labels that all spell numbers, such as `"1"` and
