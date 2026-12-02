@@ -3922,6 +3922,19 @@ TEST_F(ArcExit, DeliversWritesThenReleasesControl) {
     ASSERT_NIL(streamer.close());
 }
 
+/// @brief it should start again after an exit, with no wait on the past exit thread.
+TEST_F(ArcExit, StartsAgainAfterExit) {
+    this->start(this->trig.name + " == 1 => program.exit()\n", {1});
+    ASSERT_EVENTUALLY_TRUE(this->exited() != nullptr);
+    const auto exits = this->ctx->snapshot().size();
+    synnax::task::Command start_cmd{.type = "start", .key = "exit_restart"};
+    x::breaker::Breaker breaker;
+    this->task->exec(start_cmd, breaker);
+    const auto statuses = this->ctx->snapshot();
+    ASSERT_GT(statuses.size(), exits);
+    EXPECT_TRUE(statuses[exits].details.running);
+}
+
 /// @brief it should report an unknown variant as an error.
 TEST(ArcExitStatus, UnknownVariantIsError) {
     const auto s = exit_status({.message = "", .variant = "bogus"});

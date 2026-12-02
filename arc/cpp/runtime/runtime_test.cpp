@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <functional>
 #include <mutex>
 
 #include "gtest/gtest.h"
@@ -61,8 +63,10 @@ std::shared_ptr<Runtime> create_test_runtime(
 /// @brief Creates a Runtime for lifecycle testing with MockLoop and minimal components.
 /// @param loop Unique pointer to the MockLoop (ownership transferred).
 /// @returns Pair of (runtime, raw pointer to loop for inspection).
-std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *>
-create_lifecycle_runtime(std::unique_ptr<testutil::MockLoop> loop) {
+std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *> create_lifecycle_runtime(
+    std::unique_ptr<testutil::MockLoop> loop,
+    std::function<bool()> exited = nullptr
+) {
     auto *loop_ptr = loop.get();
 
     state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
@@ -78,6 +82,7 @@ create_lifecycle_runtime(std::unique_ptr<testutil::MockLoop> loop) {
         .input_queue_capacity = 256,
         .output_queue_capacity = 256,
         .loop = {},
+        .exited = std::move(exited),
     };
 
     auto runtime = std::make_shared<Runtime>(
@@ -328,6 +333,26 @@ TEST(RuntimeLifecycleTest, ReadReturnsFalseAfterStop) {
 
     Output out;
     EXPECT_FALSE(runtime->read(out)) << "Read should return false when stopped";
+}
+
+/// @brief it should close its queues and end its thread once exited returns true,
+/// and stay running until a stop.
+TEST(RuntimeLifecycleTest, ExitedClosesQueuesWithoutStop) {
+    std::atomic<int> calls = 0;
+    auto [runtime, loop] = create_lifecycle_runtime(
+        std::make_unique<testutil::MockLoop>(),
+        [&calls] {
+            ++calls;
+            return true;
+        }
+    );
+    ASSERT_TRUE(runtime->start());
+    ASSERT_EVENTUALLY_GE(calls.load(), 1);
+    Output out;
+    EXPECT_FALSE(runtime->read(out));
+    EXPECT_TRUE(runtime->running());
+    ASSERT_TRUE(runtime->stop());
+    EXPECT_EQ(calls.load(), 1);
 }
 
 /// @brief Test that double stop returns false on second call.

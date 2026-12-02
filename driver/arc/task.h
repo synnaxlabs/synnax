@@ -299,6 +299,8 @@ class Task final : public task::Task {
                 std::lock_guard lock(this->task.state_mu);
                 this->task.state.error(err, "Failed to run Arc program");
             }
+            // The error is the final status, so a pending exit gives way to it.
+            this->task.cancel_exit();
             this->task.stop("", true);
         }
     };
@@ -376,9 +378,24 @@ class Task final : public task::Task {
         }
         this->stop("", false);
         std::lock_guard lock(this->state_mu);
+        // A pipeline that failed while the stop wrote the last outputs cancels the
+        // exit.
+        if (!this->exiting) return;
         this->exiting = false;
         const auto [variant, message, description] = exit_status(e);
         this->state.send_stopped(variant, message, description);
+    }
+
+    /// @brief joins the exit thread of a stopped runtime. It does not hold
+    /// lifecycle_mu while it joins, since the exit thread can wait for that lock.
+    void join_exit() {
+        std::thread past;
+        {
+            std::lock_guard lock(this->lifecycle_mu);
+            // A runtime runs until a stop, so a running one has no exit thread to join.
+            if (!this->runtime->running()) past = std::move(this->exit_thread);
+        }
+        if (past.joinable()) past.join();
     }
 
     /// @brief cancels the stop of a pending exit call, since a stop command comes
@@ -580,8 +597,6 @@ public:
                 this->pending_starts = {cmd_key};
             }
         }
-        // The runtime is stopped, so a past exit thread no longer waits on a lock.
-        if (this->exit_thread.joinable()) this->exit_thread.join();
         this->exit_state->clear();
         if (this->control) {
             if (this->control->start()) return true;
@@ -626,6 +641,7 @@ public:
 
     void exec(synnax::task::Command &cmd, x::breaker::Breaker &) override {
         if (cmd.type == synnax::task::START_CMD_TYPE) {
+            this->join_exit();
             std::lock_guard lock(this->lifecycle_mu);
             this->start(cmd.key);
         } else if (cmd.type == synnax::task::STOP_CMD_TYPE) {
