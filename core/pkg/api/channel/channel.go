@@ -12,7 +12,6 @@ package channel
 
 import (
 	"context"
-	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -394,8 +393,11 @@ func checkStrict(req RetrieveRequest) error {
 
 // lookUp returns the channel at each key, name, and path of the strict where, as the
 // subject of snap sees them (channel.Service.KeysByPaths): a name is the channel of
-// that name at the top level. It returns a validation error when where holds a match
-// other than a key, name, or path, at the top level or as the branches of one or.
+// that name at the top level. It returns one channel for each lookup, a repeat
+// included, in the order of the branches of the or and, within a branch, its keys,
+// then its names, then its paths, so a caller can pair each lookup with its channel.
+// It returns a validation error when where holds a match other than a key, name, or
+// path, at the top level or as the branches of one or.
 func (s *Service) lookUp(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -409,14 +411,17 @@ func (s *Service) lookUp(
 	if err != nil {
 		return nil, err
 	}
-	var res []channel.Channel
+	var found []channel.Channel
 	if err = s.internal.NewRetrieve().
 		Where(channel.MatchKeys(keys...)).
-		Entries(&res).
+		Entries(&found).
 		Exec(ctx, snap); err != nil {
 		return nil, err
 	}
-	return res, nil
+	byKey := lo.KeyBy(found, func(ch channel.Channel) channel.Key { return ch.Key() })
+	return lo.Map(keys, func(k channel.Key, _ int) channel.Channel {
+		return byKey[k]
+	}), nil
 }
 
 // strictLookups returns each key, name, and path that a strict where looks up, a key as
@@ -455,10 +460,11 @@ func appendBranchLookups(lookups []string, b channel.Where) ([]string, bool) {
 		return nil, false
 	}
 	if k := b.Key; k != nil {
-		for _, key := range append(slices.Clone(k.In), lo.FromPtr(k.Eq)) {
-			if key != 0 {
-				lookups = append(lookups, key.String())
-			}
+		for _, key := range k.In {
+			lookups = append(lookups, key.String())
+		}
+		if k.Eq != nil {
+			lookups = append(lookups, k.Eq.String())
 		}
 	}
 	if n := b.Name; n != nil {

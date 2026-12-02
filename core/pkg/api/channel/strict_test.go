@@ -147,6 +147,35 @@ var _ = Describe("Strict retrieve", func() {
 		))
 	})
 
+	It("Should return one channel for each branch of the or in the order of the "+
+		"branches, a repeat included", func(ctx SpecContext) {
+		path := shown.Name + "." + solo
+		res := MustSucceed(retrieve(ctx, channel.Where{Or: []channel.Where{
+			{Path: &filter.Set[string]{Eq: &path}},
+			{Key: &filter.Set[channel.Key]{Eq: new(top.Key())}},
+			{Name: &filter.String{Eq: &top.Name}},
+			{Path: &filter.Set[string]{Eq: &path}},
+		}}, true))
+		Expect(keysOf(res)).
+			To(Equal(channel.Keys{alone.Key(), top.Key(), top.Key(), alone.Key()}))
+	})
+
+	It("Should refuse a key of zero as not found", func(ctx SpecContext) {
+		Expect(retrieve(ctx, channel.Where{Or: []channel.Where{
+			{Key: &filter.Set[channel.Key]{Eq: new(top.Key())}},
+			{Key: &filter.Set[channel.Key]{Eq: new(channel.Key(0))}},
+		}}, true)).Error().To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should return the channels of one match in the order of its list", func(
+		ctx SpecContext,
+	) {
+		res := MustSucceed(retrieve(ctx, channel.Where{Path: &filter.Set[string]{
+			In: []string{top.Name, shown.Name + "." + solo, top.Name},
+		}}, true))
+		Expect(keysOf(res)).To(Equal(channel.Keys{top.Key(), alone.Key(), top.Key()}))
+	})
+
 	It("Should refuse a name in a branch of the or that no channel at the top level "+
 		"holds", func(ctx SpecContext) {
 		Expect(retrieve(ctx, channel.Where{Or: []channel.Where{
@@ -218,6 +247,15 @@ var _ = Describe("Strict retrieve", func() {
 		),
 	)
 })
+
+// keysOf returns the key of each channel of res, in order.
+func keysOf(res apichannel.RetrieveResponse) channel.Keys {
+	keys := make(channel.Keys, len(res.Channels))
+	for i, ch := range res.Channels {
+		keys[i] = ch.Key
+	}
+	return keys
+}
 
 // otherWhereFields returns an entry with a where for each field of a where, and of its
 // key, name, and path filters, that a strict retrieve refuses.
