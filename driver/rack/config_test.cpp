@@ -489,6 +489,20 @@ TEST_F(RackConfigTest, EnrollRetryKeepsOneRackAndKey) {
     ASSERT_EQ(keys.size(), 1);
 }
 
+/// @brief it should enroll with the saved enrollment on load, and clear it after.
+TEST_F(RackConfigTest, LoadEnrollsWithSavedEnrollment) {
+    Config saved;
+    ASSERT_NIL(saved.prepare_enrollment(args));
+    synnax::rack::Rack lost{
+        .name = "lost",
+        .enrollment = saved.remote_info.enrollment.value().id,
+    };
+    ASSERT_NIL(new_test_client().racks.create(lost));
+    const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
+    ASSERT_EQ(cfg.rack.key, lost.key);
+    ASSERT_FALSE(read_state()["remote_info"].contains("enrollment"));
+}
+
 /// @brief it should keep a saved enrollment when login takes the rack of the saved API
 /// key, and send its secret.
 TEST_F(RackConfigTest, LoginKeepsSavedEnrollment) {
