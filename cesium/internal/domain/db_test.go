@@ -12,6 +12,7 @@ package domain_test
 import (
 	"encoding/binary"
 	"os"
+	"slices"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -278,6 +279,25 @@ var _ = Describe("DB", func() {
 					Expect(db.Close()).To(Succeed())
 				},
 			)
+			It("Should skip a copy of the pointer before it", func(ctx SpecContext) {
+				mem := fs.NewMem()
+				all := append(
+					slices.Clone(ranges),
+					(30 * telem.SecondTS).SpanRange(telem.Second),
+				)
+				db := open(mem)
+				for _, tr := range all {
+					Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
+						To(Succeed())
+				}
+				Expect(db.Close()).To(Succeed())
+				// A torn write in place that shifts the pointers left leaves a copy of
+				// the second pointer after it.
+				b := MustSucceed(fs.ReadFile(mem, "index.domain"))
+				torn := slices.Concat(b[:52], b[26:52], b[52:])
+				Expect(fs.WriteFile(mem, "index.domain", torn)).To(Succeed())
+				Expect(walk(ctx, mem)).To(Equal(all))
+			})
 			DescribeTable(
 				"Should drop a pointer that no write could leave",
 				func(ctx SpecContext, tr telem.TimeRange, size uint32) {

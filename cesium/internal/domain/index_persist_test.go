@@ -30,14 +30,19 @@ import (
 )
 
 // hookedFS runs write on each write of the index file, in place or through the
-// temporary file that replaces it, and counts the replaces.
+// temporary file that replaces it, counts the replaces, and fails the next failOpens
+// opens of the index file.
 type hookedFS struct {
 	xfs.FS
-	write    func(p []byte) error
-	replaces atomic.Int32
+	write     func(p []byte) error
+	replaces  atomic.Int32
+	failOpens atomic.Int32
 }
 
 func (fs *hookedFS) Open(name string, flag int) (xfs.File, error) {
+	if name == "index.domain" && fs.failOpens.Add(-1) >= 0 {
+		return nil, ErrFault
+	}
 	f, err := fs.FS.Open(name, flag)
 	if err != nil {
 		return nil, err
@@ -810,7 +815,11 @@ var _ = Describe("Writer Persist", func() {
 })
 
 var _ = Describe("Index replace", func() {
-	var hooked *hookedFS
+	var (
+		hooked *hookedFS
+		// current is the DB that a BeforeEach opens and its spec closes.
+		current *domain.DB
+	)
 	BeforeEach(func() { hooked = &hookedFS{FS: xfs.NewMem()} })
 	open := func() *domain.DB {
 		GinkgoHelper()
@@ -906,6 +915,35 @@ var _ = Describe("Index replace", func() {
 			10 * telem.SecondTS,
 			30 * telem.SecondTS,
 		}))
+	})
+	Describe("A failed open of the replaced file", func() {
+		BeforeEach(func(ctx SpecContext) {
+			db := open()
+			write(ctx, db, 10*telem.SecondTS)
+			write(ctx, db, 30*telem.SecondTS)
+			hooked.failOpens.Store(1)
+			Expect(testutil.WriteDomain(
+				ctx,
+				db,
+				(20 * telem.SecondTS).SpanRange(telem.Second),
+				[]byte{1, 2, 3, 4},
+			)).To(MatchError(ErrFault))
+			current = db
+		})
+		It("Should let the next commit persist", func(ctx SpecContext) {
+			write(ctx, current, 40*telem.SecondTS)
+			Expect(current.Close()).To(Succeed())
+			db := DeferClose(open())
+			Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				20 * telem.SecondTS,
+				30 * telem.SecondTS,
+				40 * telem.SecondTS,
+			}))
+		})
+		It("Should let the DB close", func() {
+			Expect(current.Close()).To(Succeed())
+		})
 	})
 	It(
 		"Should replace the file for a write before its last pointer",

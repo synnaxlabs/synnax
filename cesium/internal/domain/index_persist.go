@@ -46,15 +46,23 @@ func (ip *indexPersist) load() ([]pointer, error) {
 
 // writtenPrefix returns the pointers of ptrs before the first that no write of the
 // index could leave: one that holds no bytes, ends before it starts, or starts before
-// the one before it ends. A crash or a failed write between the truncate and the write
-// of a persist leaves such a tail.
+// the one before it ends. It skips a pointer equal to the one before it, which a torn
+// write in place that shifts the pointers can leave. A crash or a failed write between
+// the truncate and the write of a persist leaves such pointers. It reuses the memory of
+// ptrs.
 func writtenPrefix(ptrs []pointer) []pointer {
-	for i, p := range ptrs {
-		if p.size == 0 || p.End < p.Start || (i > 0 && p.Start < ptrs[i-1].End) {
-			return ptrs[:i]
+	kept := ptrs[:0]
+	for _, p := range ptrs {
+		if len(kept) > 0 && p == kept[len(kept)-1] {
+			continue
 		}
+		if p.size == 0 || p.End < p.Start ||
+			(len(kept) > 0 && p.Start < kept[len(kept)-1].End) {
+			break
+		}
+		kept = append(kept, p)
 	}
-	return ptrs
+	return kept
 }
 
 // prepare encodes the pointers from start or from the first unpersisted pointer, if
@@ -136,6 +144,9 @@ func (w preparedWrite) run() (err error) {
 	if w.full {
 		return w.p.replace(*w.buf, w.files)
 	}
+	if err := w.p.open(); err != nil {
+		return err
+	}
 	if err := w.p.Truncate(int64(w.count) * pointerByteSize); err != nil {
 		return err
 	}
@@ -211,7 +222,8 @@ func (p *pointerPersist) hold(ptrs []pointer) {
 
 // replace syncs each data file of files, then writes b as the whole index file through
 // a synced temporary file and a rename, and opens the new file in place of the old. The
-// data syncs come first, since the rename makes every pointer of b durable.
+// data syncs come first, since the rename makes every pointer of b durable. It holds no
+// handle from the close of the old file until the open of the new one succeeds.
 func (p *pointerPersist) replace(b []byte, files []uint16) error {
 	for _, key := range files {
 		if err := p.syncData(key); err != nil {
@@ -221,12 +233,34 @@ func (p *pointerPersist) replace(b []byte, files []uint16) error {
 	if err := p.Close(); err != nil {
 		return err
 	}
-	err := fs.WriteFileSynced(p.fs, indexFile, b)
-	f, openErr := p.fs.Open(indexFile, os.O_RDWR)
-	if openErr == nil {
-		p.File = f
+	if err := fs.WriteFileSynced(p.fs, indexFile, b); err != nil {
+		return err
 	}
-	return errors.Combine(err, openErr)
+	return p.open()
+}
+
+// open opens the index file when a replace left no handle.
+func (p *pointerPersist) open() error {
+	if p.File != nil {
+		return nil
+	}
+	f, err := p.fs.Open(indexFile, os.O_RDWR)
+	if err != nil {
+		return err
+	}
+	p.File = f
+	return nil
+}
+
+// Close closes the index file and holds no handle after, also when it fails. It
+// returns nil when it holds no handle.
+func (p *pointerPersist) Close() error {
+	if p.File == nil {
+		return nil
+	}
+	f := p.File
+	p.File = nil
+	return f.Close()
 }
 
 // uncovered returns whether a write failed at or after the full rewrite that
