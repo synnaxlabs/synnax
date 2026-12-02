@@ -225,8 +225,8 @@ func (m *Multi[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := m.population.err; err != nil {
 		return nil, err
 	}
-	return orderedKeys(&m.overlay, scope, values, func(v V, add func(K)) {
-		m.forward[v].each(add)
+	return orderedKeys(&m.overlay, scope, values, func(keys []K, v V) []K {
+		return m.forward[v].appendTo(keys)
 	}), nil
 }
 

@@ -155,10 +155,11 @@ func (s *Sorted[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := s.population.err; err != nil {
 		return nil, err
 	}
-	return orderedKeys(&s.overlay, scope, values, func(v V, add func(K)) {
+	return orderedKeys(&s.overlay, scope, values, func(keys []K, v V) []K {
 		for i, hi := s.lowerBound(v), s.upperBound(v); i < hi; i++ {
-			add(s.entries[i].Key)
+			keys = append(keys, s.entries[i].Key)
 		}
+		return keys
 	}), nil
 }
 

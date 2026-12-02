@@ -185,6 +185,12 @@ func (d *delta[K, V]) unstage(key K) {
 	}
 }
 
+// changes reports whether the delta stages a change to key.
+func (d *delta[K, V]) changes(key K) bool {
+	_, ok := d.state[key]
+	return ok
+}
+
 // merge returns the keys holding any of values once the delta applies to committed.
 func (d *delta[K, V]) merge(committed set.Set[K], values []V) []K {
 	in := AnyOf(values)
@@ -312,38 +318,36 @@ func (o *overlay[S, D]) committing() (D, bool) {
 
 // orderedKeys returns the keys that hold any of values once the delta of scope applies,
 // in the order of values. A key that holds more than one of values comes once, at the
-// first of them. committed calls add with each key that holds v in committed state. The
+// first of them. committed appends to keys the keys that hold v in committed state. The
 // result is never nil.
 func orderedKeys[S Scope, K, V comparable](
 	o *overlay[S, *delta[K, V]],
 	scope S,
 	values []V,
-	committed func(v V, add func(K)),
+	committed func(keys []K, v V) []K,
 ) []K {
 	keys := make([]K, 0, len(values))
 	seen := make(set.Set[K], len(values))
-	add := func(k K) {
-		if !seen.Contains(k) {
-			seen.Add(k)
-			keys = append(keys, k)
-		}
-	}
 	d, staged := o.get(scope)
-	if !staged {
-		for _, v := range values {
-			committed(v, add)
-		}
-		return keys
-	}
-	addCommitted := func(k K) {
-		// The delta decides the values of a key that it changes.
-		if _, changed := d.state[k]; !changed {
-			add(k)
-		}
-	}
 	for _, v := range values {
-		committed(v, addCommitted)
-		d.forward[v].each(add)
+		from := len(keys)
+		keys = committed(keys, v)
+		held := len(keys)
+		if staged {
+			keys = d.forward[v].appendTo(keys)
+		}
+		n := from
+		for i := from; i < len(keys); i++ {
+			k := keys[i]
+			// The delta decides the values of a key that it changes.
+			if i < held && staged && d.changes(k) || seen.Contains(k) {
+				continue
+			}
+			seen.Add(k)
+			keys[n] = k
+			n++
+		}
+		keys = keys[:n]
 	}
 	return keys
 }
@@ -426,15 +430,6 @@ func (h holders[K]) len() int {
 		return len(h.many)
 	}
 	return len(h.few)
-}
-
-func (h holders[K]) each(f func(K)) {
-	for _, k := range h.few {
-		f(k)
-	}
-	for k := range h.many {
-		f(k)
-	}
 }
 
 // find returns a key of h that f accepts, and false when f accepts none.

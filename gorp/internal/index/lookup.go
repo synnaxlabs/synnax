@@ -102,10 +102,8 @@ func (l *Lookup[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := l.population.err; err != nil {
 		return nil, err
 	}
-	return orderedKeys(&l.overlay, scope, values, func(v V, add func(K)) {
-		for _, k := range l.forward[v] {
-			add(k)
-		}
+	return orderedKeys(&l.overlay, scope, values, func(keys []K, v V) []K {
+		return append(keys, l.forward[v]...)
 	}), nil
 }
 
