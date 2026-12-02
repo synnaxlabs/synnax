@@ -14,6 +14,7 @@ import (
 	"compress/gzip"
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -592,9 +593,7 @@ var _ = Describe("Unary", func() {
 				"http://"+unaryAddr.String()+"/?"+query,
 				bytes.NewReader(body),
 			))
-			for k, v := range headers {
-				httpReq.Header[k] = v
-			}
+			maps.Copy(httpReq.Header, headers)
 			httpReq.Header.Set(fiber.HeaderContentType, "application/json")
 			httpRes := MustSucceed((&http.Client{}).Do(httpReq))
 			DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
