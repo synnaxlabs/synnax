@@ -205,7 +205,13 @@ var _ = Describe("Torn index", func() {
 		for ok := iter.SeekFirst(ctx); ok && len(read) <= 1000; ok = iter.Next() {
 			r := MustSucceed(iter.OpenReader(ctx))
 			data := make([]byte, r.Size())
-			MustSucceed(r.ReadAt(data, 0))
+			_, err := r.ReadAt(data, 0)
+			Expect(err).ToNot(
+				HaveOccurred(),
+				"read of the domain over %s after a crash at %s",
+				iter.TimeRange(),
+				step,
+			)
 			Expect(r.Close()).To(Succeed())
 			read = append(read, readDomain{tr: iter.TimeRange(), data: string(data)})
 		}
@@ -284,10 +290,17 @@ var _ = Describe("Torn index", func() {
 			plain:   400,
 			gone:    -1,
 			crashes: crashesOf(0.5),
+			// The data of the domain is durable before its commit, so the images test
+			// only the persist of the index.
 			change: func(ctx SpecContext, db *domain.DB, arm func()) {
+				w := MustSucceed(
+					db.OpenWriter(ctx, domain.WriterConfig{End: backfill.End}),
+				)
+				Expect(w.SetStart(backfill.Start)).To(Succeed())
+				MustSucceed(w.Write(backfillData))
 				arm()
-				Expect(testutil.WriteDomain(ctx, db, backfill, backfillData)).
-					To(Succeed())
+				Expect(w.Commit(ctx, backfill.End, nil)).To(Succeed())
+				Expect(w.Close()).To(Succeed())
 			},
 			may: []readDomain{{tr: backfill, data: string(backfillData)}},
 		}),
