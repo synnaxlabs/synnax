@@ -21,9 +21,11 @@ import (
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -68,15 +70,18 @@ func openRack(ctx SpecContext, db *gorp.DB, statusSvc *status.Service) *rack.Ser
 	}))
 }
 
-// createServer creates a Modbus server on rack rk and returns its key.
+// createServer creates a Modbus server under key on rack rk and returns its key. A
+// zero key gets a new one.
 func createServer(
 	ctx SpecContext,
 	db *gorp.DB,
 	servers *server.Service,
+	key server.Key,
 	rk rack.Key,
 ) server.Key {
 	GinkgoHelper()
 	srv := server.Server{
+		Key:  key,
 		Rack: rk,
 		Name: "Pump PLC",
 		Connection: server.Connection{Variant: server.TCPConnection{
@@ -159,7 +164,7 @@ var _ = Describe("Service", func() {
 		It("Should store a decoded read config under the given key", func(
 			ctx SpecContext,
 		) {
-			srv := createServer(ctx, db, svc.Servers, racks.EmbeddedKey)
+			srv := createServer(ctx, db, svc.Servers, uuid.UUID{}, racks.EmbeddedKey)
 			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
 			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
 				"device":      srv.String(),
@@ -528,34 +533,35 @@ var _ = Describe("Service", func() {
 					ctx,
 					stored.DB,
 					servers,
+					legacydevice.TypedKey("kept"),
 					openRack(ctx, stored.DB, statusSvc).EmbeddedKey,
 				)
 				Expect(servers.Close()).To(Succeed())
-				gone := uuid.New()
+				// A released Core stored v3 configs that name legacy devices.
 				key := uuid.New()
-				read := modbus.ReadConfig{
-					Device: &gone,
-					Channels: []modbus.ReadChannel{
-						{Variant: modbus.CoilReadChannel{
-							BaseReadChannel: modbus.BaseReadChannel{
+				read := v3.ReadConfig{
+					Key:    key,
+					Device: "gone",
+					Channels: []v3.ReadChannel{
+						{Variant: v3.CoilReadChannel{
+							BaseReadChannel: v3.BaseReadChannel{
 								Key:     "a",
 								Channel: 9,
 							},
 						}},
-						{Variant: modbus.CoilReadChannel{
-							BaseReadChannel: modbus.BaseReadChannel{
+						{Variant: v3.CoilReadChannel{
+							BaseReadChannel: v3.BaseReadChannel{
 								Key:     "b",
 								Channel: ch,
 							},
 						}},
 					},
 				}
-				read.SetKey(key)
-				write := modbus.WriteConfig{Device: &kept}
-				write.SetKey(key)
-				Expect(gorp.NewCreate[uuid.UUID, modbus.ReadConfig]().
+				var write v3.WriteConfig
+				write.Key, write.Device = key, "kept"
+				Expect(gorp.NewCreate[uuid.UUID, v3.ReadConfig]().
 					Entry(&read).Exec(ctx, stored.DB)).To(Succeed())
-				Expect(gorp.NewCreate[uuid.UUID, modbus.WriteConfig]().
+				Expect(gorp.NewCreate[uuid.UUID, v3.WriteConfig]().
 					Entry(&write).Exec(ctx, stored.DB)).To(Succeed())
 				opened := MustOpen(
 					modbus.OpenService(ctx, modbus.ServiceConfig{
