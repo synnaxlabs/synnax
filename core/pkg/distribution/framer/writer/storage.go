@@ -51,7 +51,7 @@ func (s *Service) newStorage(ctx context.Context, cfg Config) (StreamWriter, err
 	// session's transfer or write waits on it.
 	w, err := s.cfg.TS.OpenWriter(ctx, cfg.toStorage())
 	if err != nil {
-		return nil, s.controls.nameOpenHolder(err, cfg.Start)
+		return nil, s.controls.nameOpenHolder(err, cfg)
 	}
 	g, transfers, err := s.controls.openGates(cfg, channels)
 	if err != nil {
