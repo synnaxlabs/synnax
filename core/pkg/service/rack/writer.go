@@ -133,25 +133,13 @@ func (w Writer) writeStatus(ctx context.Context, r *Rack) error {
 // holds the enrollment.
 func (w Writer) Create(ctx context.Context, r *Rack) error {
 	if r.Enrollment != nil {
-		if *r.Enrollment == uuid.Nil() {
-			return errors.Wrap(validate.ErrValidation, "enrollment must not be nil")
+		enrolled, found, err := w.retrieveEnrolled(ctx, *r)
+		if err != nil {
+			return err
 		}
-		enrolled, err := w.retrieveEnrolled(ctx, *r.Enrollment)
-		if err == nil {
-			if !r.Key.IsZero() && r.Key != enrolled.Key {
-				return errors.Wrapf(
-					validate.ErrValidation,
-					"enrollment %s is held by rack %s, not %s",
-					*r.Enrollment,
-					enrolled.Key,
-					r.Key,
-				)
-			}
+		if found {
 			*r = enrolled
 			return w.writeStatus(ctx, r)
-		}
-		if !errors.Is(err, query.ErrNotFound) {
-			return err
 		}
 	}
 	var err error
@@ -185,16 +173,36 @@ func (w Writer) Create(ctx context.Context, r *Rack) error {
 	return nil
 }
 
-func (w Writer) retrieveEnrolled(
-	ctx context.Context,
-	enrollment uuid.UUID,
-) (Rack, error) {
-	var r Rack
+// retrieveEnrolled returns the stored rack that holds the enrollment of r, and false
+// when none does.
+func (w Writer) retrieveEnrolled(ctx context.Context, r Rack) (Rack, bool, error) {
+	if *r.Enrollment == uuid.Nil() {
+		return Rack{}, false, errors.Wrap(
+			validate.ErrValidation,
+			"enrollment must not be nil",
+		)
+	}
+	var enrolled Rack
 	err := Retrieve{indexes: w.indexes, gorp: w.table.NewRetrieve()}.
-		Where(MatchEnrollments(enrollment)).
-		Entry(&r).
+		Where(MatchEnrollments(*r.Enrollment)).
+		Entry(&enrolled).
 		Exec(ctx, w.tx)
-	return r, err
+	if errors.Is(err, query.ErrNotFound) {
+		return Rack{}, false, nil
+	}
+	if err != nil {
+		return Rack{}, false, err
+	}
+	if !r.Key.IsZero() && r.Key != enrolled.Key {
+		return Rack{}, false, errors.Wrapf(
+			validate.ErrValidation,
+			"enrollment %s is held by rack %s, not %s",
+			*r.Enrollment,
+			enrolled.Key,
+			r.Key,
+		)
+	}
+	return enrolled, true, nil
 }
 
 // SetGroup applies a set of the group to each rack with keys, moving it into g, or out
