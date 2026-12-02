@@ -104,6 +104,12 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			}
 			start => outer(50.0, valve_a)
 		`),
+		Entry("the parameters of a calling stage as arguments", `
+			stage outer(top f64, out chan f64) {
+				start => main(top, out)
+			}
+			start => outer(50.0, valve_a)
+		`),
 		Entry("a variable of the calling sequence", `
 			sequence outer {
 				local := 5.0

@@ -208,6 +208,12 @@ var _ = Describe("Sequence Analyzer", func() {
 					}
 				}
 			`, "conflicts with existing stage"),
+			Entry("duplicate top-level stage names", `
+				stage main {
+				}
+				stage main {
+				}
+			`, "conflicts with existing stage"),
 		)
 	})
 
@@ -603,6 +609,15 @@ var _ = Describe("Sequence Analyzer", func() {
 	})
 
 	Describe("Top-Level Stages", func() {
+		It("Should record a top-level stage as a stage", func(bCtx SpecContext) {
+			ast := MustSucceed(parser.Parse(`stage main {}`))
+			ctx := context.NewRoot(bCtx, ast, NewRoot(nil, resolver...))
+			analyzer.AnalyzeProgram(ctx)
+			main := MustSucceed(ctx.Scope.Resolve(ctx, "main"))
+			Expect(main.Kind).To(Equal(symbol.KindStage))
+			Expect(main.Type.Kind).To(Equal(types.KindStage))
+		})
+
 		DescribeTable(
 			"Valid Top-Level Stages",
 			analyzeAndExpectSuccess,

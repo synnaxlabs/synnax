@@ -200,7 +200,8 @@ func BodyNoun(body *symbol.Symbol) string {
 func enclosingBody(scope *symbol.Symbol) *symbol.Symbol {
 	root := scope.Root()
 	for s := scope; s != nil && s != root; s = s.Parent {
-		if s.Parent == root && s.Kind == symbol.KindSequence {
+		if s.Parent == root &&
+			(s.Kind == symbol.KindSequence || s.Kind == symbol.KindStage) {
 			return s
 		}
 	}

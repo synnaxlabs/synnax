@@ -147,7 +147,7 @@ func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
 		case parser.ISequenceDeclarationContext:
 			collectSequenceDecl(ctx.Child(decl), ctx.Scope)
 		case parser.IStageDeclarationContext:
-			collectTopLevelStage(ctx.Child(decl), ctx.Scope)
+			collectStageDecl(ctx.Child(decl), ctx.Scope)
 		}
 	}
 	desugarAnonymousDecls(ctx)
@@ -401,17 +401,20 @@ func collectSequenceDecl(
 // Anonymous stages get a synthetic name so they remain addressable.
 func collectStageDecl(
 	ctx context.Context[parser.IStageDeclarationContext],
-	seqScope *symbol.Symbol,
+	parentScope *symbol.Symbol,
 ) {
 	stageName := ""
 	if id := ctx.AST.IDENTIFIER(); id != nil {
 		stageName = id.GetText()
 	}
-	collectParameters(ctx, ctx.AST, "stage", stageName, false)
-	stageScope, err := seqScope.Add(ctx, symbol.Symbol{
+	t := types.Stage()
+	t.Inputs = collectParameters(
+		ctx, ctx.AST, "stage", stageName, parentScope == ctx.Scope,
+	)
+	stageScope, err := parentScope.Add(ctx, symbol.Symbol{
 		Name: stageName,
 		Kind: symbol.KindStage,
-		Type: types.Stage(),
+		Type: t,
 		AST:  ctx.AST,
 	})
 	if err != nil {
@@ -473,36 +476,6 @@ func AnalyzeSequence(ctx context.Context[parser.ISequenceDeclarationContext]) {
 	ctx = ctx.WithScope(seqScope)
 	function.AddInputsToScope(ctx, ctx.AST.InputList(), seqScope)
 	analyzeBody(ctx, ctx.AST.Body())
-}
-
-// collectTopLevelStage registers a top-level stage as a sequence in the symbol
-// table (since the compiler wraps it in a single-step sequence for activation).
-// Anonymous top-level stages get a synthetic name so the scope remains
-// addressable via GetChildByParserRule.
-func collectTopLevelStage(
-	ctx context.Context[parser.IStageDeclarationContext],
-	parentScope *symbol.Symbol,
-) {
-	name := ""
-	if id := ctx.AST.IDENTIFIER(); id != nil {
-		name = id.GetText()
-	}
-	t := types.Sequence()
-	t.Inputs = collectParameters(ctx, ctx.AST, "stage", name, true)
-	stageScope, err := parentScope.Add(ctx, symbol.Symbol{
-		Name: name,
-		Kind: symbol.KindSequence,
-		Type: t,
-		AST:  ctx.AST,
-	})
-	if err != nil {
-		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-		return
-	}
-	if name == "" {
-		stageScope.AutoName("stage_")
-	}
-	collectBodies(ctx, ctx.AST.Body(), stageScope)
 }
 
 // AnalyzeTopLevelStage performs semantic analysis on a top-level stage declaration.

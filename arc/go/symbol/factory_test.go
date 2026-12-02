@@ -392,6 +392,9 @@ var _ = Describe("Sequence parameters", func() {
 		Entry("a sequence with no inputs",
 			symbol.Symbol{Kind: symbol.KindSequence, Type: types.Sequence()},
 			false),
+		Entry("a stage with inputs",
+			symbol.Symbol{Kind: symbol.KindStage, Type: withInputs(types.Stage())},
+			true),
 		Entry("a function with inputs",
 			symbol.Symbol{
 				Kind: symbol.KindFunction,
@@ -404,8 +407,9 @@ var _ = Describe("Sequence parameters", func() {
 		func(bCtx SpecContext, source string, nested, template bool) {
 			item := MustSucceed(parser.Parse(source)).TopLevelItem(0)
 			var ast antlr.ParserRuleContext = item.StageDeclaration()
+			kind, t := symbol.KindStage, types.Stage()
 			if sequence := item.SequenceDeclaration(); sequence != nil {
-				ast = sequence
+				ast, kind, t = sequence, symbol.KindSequence, types.Sequence()
 			}
 			parent := symbol.NewRoot(nil, nil)
 			if nested {
@@ -416,8 +420,8 @@ var _ = Describe("Sequence parameters", func() {
 			}
 			sym := MustSucceed(parent.Add(bCtx, symbol.Symbol{
 				Name: "main",
-				Kind: symbol.KindSequence,
-				Type: types.Sequence(),
+				Kind: kind,
+				Type: t,
 				AST:  ast,
 			}))
 			Expect(sym.IsTemplate()).To(Equal(template))
@@ -426,6 +430,7 @@ var _ = Describe("Sequence parameters", func() {
 		Entry("a named stage at the top level", "stage main {}", false, true),
 		Entry("an anonymous sequence at the top level", "sequence {}", false, false),
 		Entry("a named sequence inside a sequence", "sequence main {}", true, false),
+		Entry("a named stage inside a sequence", "stage main {}", true, false),
 	)
 
 	DescribeTable(
@@ -441,6 +446,7 @@ var _ = Describe("Sequence parameters", func() {
 			Expect(sym.IsSequenceInput()).To(Equal(input))
 		},
 		Entry("an input of a sequence", symbol.KindSequence, symbol.KindInput, true),
+		Entry("an input of a stage", symbol.KindStage, symbol.KindInput, true),
 		Entry("an input of a function", symbol.KindFunction, symbol.KindInput, false),
 		Entry(
 			"a variable of a sequence",
