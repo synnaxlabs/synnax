@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -194,6 +195,8 @@ class SetStatus : public ::arc::runtime::node::Node {
     std::shared_ptr<::driver::outbox::Outbox> outbox;
     std::shared_ptr<Sets> sets;
     bool queued = false;
+    /// @brief the elapsed time of the next try of a refused set.
+    std::optional<x::telem::TimeSpan> retry_at;
 
 public:
     SetStatus(
@@ -204,6 +207,15 @@ public:
         state(std::move(state)), outbox(std::move(outbox)), sets(std::move(sets)) {}
 
     x::errors::Error next(::arc::runtime::node::Context &ctx) override {
+        // A refused set tries again only at its deadline. An early wake re-arms it.
+        if (this->retry_at.has_value() &&
+            (ctx.cycle.reason != ::arc::runtime::node::RunReason::TimerTick ||
+             ctx.cycle.elapsed < *this->retry_at)) {
+            ctx.mark_self_changed();
+            ctx.set_deadline(*this->retry_at, this->outbox->retry_interval());
+            return x::errors::NIL;
+        }
+        this->retry_at.reset();
         const auto [resolved_key, queued] = queue_set(
             *this->outbox,
             this->sets,
@@ -218,8 +230,9 @@ public:
         // trigger moves on once the outbox takes it.
         if (!queued) {
             const auto retry = this->outbox->retry_interval();
+            this->retry_at = ctx.cycle.elapsed + retry;
             ctx.mark_self_changed();
-            ctx.set_deadline(ctx.cycle.elapsed + retry, retry);
+            ctx.set_deadline(*this->retry_at, retry);
         }
         this->state.emit(ctx.mark_changed, 0);
         return x::errors::NIL;
@@ -228,6 +241,7 @@ public:
     void reset(::arc::runtime::node::Context &) override {
         this->state.reset();
         this->queued = false;
+        this->retry_at.reset();
     }
 
     [[nodiscard]] bool is_output_truthy(size_t) const override { return this->queued; }
