@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/binary"
 	"github.com/synnaxlabs/x/bit"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -76,8 +77,8 @@ func unpackBoolBits(src []byte, n int) []byte {
 }
 
 func writeTimeRange(w *binary.Writer, tr telem.TimeRange) {
-	w.Uint64(uint64(tr.Start))
-	w.Uint64(uint64(tr.End))
+	w.Uint64(xmath.Reinterpret[uint64](tr.Start))
+	w.Uint64(xmath.Reinterpret[uint64](tr.End))
 }
 
 type sorter struct {
@@ -467,6 +468,8 @@ func mergeable(s1, s2 telem.Series) bool {
 type mergedSeriesInfo struct {
 	series telem.Series
 	key    channel.Key
+	// length is the length field of series on the wire. Encode sets it.
+	length uint32
 	// index is the position of key in the requested keys of the state, or -1 for a
 	// declared clock.
 	index int32
@@ -534,11 +537,11 @@ func contiguousRunEnd(
 	runStart, groupEnd int,
 ) int {
 	runEnd := runStart + 1
-	size := uint64(len(src.RawSeriesAt(sortedIndices[runStart]).Data))
+	size := int64(len(src.RawSeriesAt(sortedIndices[runStart]).Data))
 	for runEnd < groupEnd {
 		prevSeries := src.RawSeriesAt(sortedIndices[runEnd-1])
 		currSeries := src.RawSeriesAt(sortedIndices[runEnd])
-		size += uint64(len(currSeries.Data))
+		size += int64(len(currSeries.Data))
 		if size > math.MaxUint32 || !mergeable(prevSeries, currSeries) {
 			break
 		}
@@ -630,8 +633,8 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 	if err != nil {
 		return err
 	}
-	for _, msi := range mergedSeries {
-		if err = checkLength(msi.key, msi.series); err != nil {
+	for i, msi := range mergedSeries {
+		if mergedSeries[i].length, err = wireLength(msi.key, msi.series); err != nil {
 			return err
 		}
 	}
@@ -653,13 +656,13 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 		c.buf.Write(c.codes)
 	}
 	if clocksDeclaredFlagPos.Get(ext) {
-		c.buf.Uint32(uint32(len(c.declared)))
+		c.buf.Uint32(xmath.MustNarrow[uint32](len(c.declared)))
 		for _, key := range c.declared {
 			c.buf.Uint32(uint32(key))
 		}
 	}
 	if h.fgs.equalLens {
-		c.buf.Uint32(uint32(h.dataSize))
+		c.buf.Uint32(xmath.MustNarrow[uint32](h.dataSize))
 	}
 	if h.fgs.equalTimeRanges && !h.fgs.timeRangesZero {
 		writeTimeRange(c.buf, h.tr)
@@ -672,12 +675,12 @@ func (c *Codec) encodeInternal(ctx context.Context, src framer.Frame) error {
 		for i, msi := range mergedSeries {
 			c.writeKey(h.fgs, msi.key)
 			c.writeOverride(i, msi.series)
-			c.writeSeries(h.fgs, msi.series)
+			c.writeSeries(h.fgs, msi)
 		}
 	} else {
 		for _, msi := range mergedSeries {
 			c.writeKey(h.fgs, msi.key)
-			c.writeSeries(h.fgs, msi.series)
+			c.writeSeries(h.fgs, msi)
 		}
 	}
 	c.commit(ext, &currState.enc)
@@ -700,7 +703,7 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 		}
 		key := src.RawKeyAt(rawI)
 		if position, ok := currState.index[key]; ok {
-			c.encodeSorter.insert(key, rawI, int32(position))
+			c.encodeSorter.insert(key, rawI, xmath.MustNarrow[int32](position))
 			diff.clocks |= s.Clock ^ ag.clocks[position]
 			diff.types = diff.types ||
 				needsTypeOverride(ag.dataTypes[position], s.DataType)
@@ -722,23 +725,24 @@ func (c *Codec) sortSeries(src framer.Frame, currState *state) frameDiff {
 	return diff
 }
 
-// checkLength returns an error when the length field of s, a sample count or a byte
-// size for a variable type, cannot hold its length.
-func checkLength(key channel.Key, s telem.Series) error {
-	n, unit := uint64(s.Size()), "bytes"
+// wireLength returns the length field of s: a byte size for a variable type, else a
+// sample count. It returns a validation error when the field cannot hold the length.
+func wireLength(key channel.Key, s telem.Series) (uint32, error) {
+	n, unit := int64(s.Size()), "bytes"
 	if !s.DataType.IsVariable() {
-		n, unit = uint64(s.Len()), "samples"
+		n, unit = s.Len(), "samples"
 	}
-	if n <= math.MaxUint32 {
-		return nil
+	length, err := xmath.Narrow[uint32](n)
+	if err != nil {
+		return 0, errors.Wrapf(
+			validate.ErrValidation,
+			"series of channel %d holds %d %s, more than a frame length field holds",
+			key,
+			n,
+			unit,
+		)
 	}
-	return errors.Wrapf(
-		validate.ErrValidation,
-		"series of channel %d holds %d %s, more than a frame length field holds",
-		key,
-		n,
-		unit,
-	)
+	return length, nil
 }
 
 // encodeHeader holds the flags, the shared reference values, and the total byte size
@@ -854,13 +858,10 @@ func (c *Codec) writeKey(fgs flags, key channel.Key) {
 }
 
 // writeSeries writes the length, data, and metadata of s that the flags do not share.
-func (c *Codec) writeSeries(fgs flags, s telem.Series) {
+func (c *Codec) writeSeries(fgs flags, msi mergedSeriesInfo) {
+	s := msi.series
 	if !fgs.equalLens {
-		if s.DataType.IsVariable() {
-			c.buf.Uint32(uint32(s.Size()))
-		} else {
-			c.buf.Uint32(uint32(s.Len()))
-		}
+		c.buf.Uint32(msi.length)
 	}
 	if s.DataType == telem.BooleanT {
 		c.buf.Write(packBoolBits(s.Data))
@@ -915,7 +916,7 @@ func (c *Codec) DecodeStream(reader io.Reader) (framer.Frame, error) {
 	// The frame is built here, not in a helper, since each return copies it.
 	var (
 		ag = &h.state.dec
-		n  = uint32(len(ag.all))
+		n  = xmath.MustNarrow[uint32](len(ag.all))
 		fr = frame.Alloc(len(ag.all))
 	)
 	for i := uint32(0); ; i++ {
@@ -1203,8 +1204,8 @@ func (c *Codec) readTimeRange() (telem.TimeRange, error) {
 		return telem.TimeRange{}, err
 	}
 	return telem.TimeRange{
-		Start: telem.TimeStamp(start),
-		End:   telem.TimeStamp(end),
+		Start: xmath.Reinterpret[telem.TimeStamp](start),
+		End:   xmath.Reinterpret[telem.TimeStamp](end),
 	}, nil
 }
 
@@ -1217,7 +1218,10 @@ func (c *Codec) readBytes(n int64) ([]byte, error) {
 	buf := make([]byte, 0, min(n, readChunk))
 	for int64(len(buf)) < n {
 		if len(buf) == cap(buf) {
-			buf = slices.Grow(buf, int(min(n-int64(len(buf)), int64(len(buf)))))
+			buf = slices.Grow(
+				buf,
+				xmath.MustNarrow[int](min(n-int64(len(buf)), int64(len(buf)))),
+			)
 		}
 		chunk := buf[len(buf):min(int64(cap(buf)), n)]
 		read, err := c.reader.Read(chunk)
