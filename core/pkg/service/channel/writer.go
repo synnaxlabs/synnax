@@ -105,7 +105,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	if err != nil {
 		return nil, err
 	}
-	if err = w.checkGroup(ctx, prev, next); err != nil {
+	if err := w.checkGroup(ctx, prev, next); err != nil {
 		return nil, err
 	}
 	if next.Expression != prev.Expression ||
@@ -125,7 +125,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	}
 	// Validate after the analysis, so an expression edit can repair a stored channel
 	// with no data type.
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return nil, err
 	}
 	if next.Name != prev.Name {
@@ -140,7 +140,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	// Opening the service clears the index of a calculated channel when it is missing.
 	if next.IsCalculated() && next.LocalIndex != 0 &&
 		!sameGroup(prev.Group, next.Group) {
-		if err = w.regroupIndex(ctx, key, next); err != nil {
+		if err := w.regroupIndex(ctx, key, next); err != nil {
 			return nil, err
 		}
 	}
@@ -442,7 +442,11 @@ func (w Writer) create(
 			return err
 		}
 	}
-	if err = checkCreatedNames(channels, stored, *w.svc.cfg.ValidateNames); err != nil {
+	if err := checkCreatedNames(
+		channels,
+		stored,
+		*w.svc.cfg.ValidateNames,
+	); err != nil {
 		return err
 	}
 	// Auto-create index channels for calculated channels that do not yet have one (both
@@ -808,7 +812,7 @@ func (w Writer) linkStoredIndexes(
 		if !exists {
 			continue
 		}
-		if err = w.svc.table.NewUpdate().
+		if err := w.svc.table.NewUpdate().
 			Where(gorp.MatchKeys[Key, Channel](ch.Key())).
 			Change(func(_ gorp.Context, c Channel) Channel {
 				c.LocalIndex = ch.LocalIndex

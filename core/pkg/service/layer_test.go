@@ -177,7 +177,7 @@ func storeReadConfigV4(
 		return err
 	}
 	var cfg httpv4.ReadConfig
-	if err = json.Unmarshal(b, &cfg); err != nil {
+	if err := json.Unmarshal(b, &cfg); err != nil {
 		return err
 	}
 	cfg.Key = key

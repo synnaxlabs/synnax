@@ -65,7 +65,7 @@ func parseChain(text string) (string, *x509.Certificate, error) {
 		if leaf == nil {
 			leaf = cert
 		}
-		if err = pem.Encode(&out, &pem.Block{
+		if err := pem.Encode(&out, &pem.Block{
 			Type:  "CERTIFICATE",
 			Bytes: block.Bytes,
 		}); err != nil {

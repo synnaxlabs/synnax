@@ -100,7 +100,7 @@ func (d durableDirs) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = d.SyncDir(parent(name)); err != nil {
+	if err := d.SyncDir(parent(name)); err != nil {
 		return nil, err
 	}
 	return durableDirs{FS: sub, mu: d.mu}, nil
@@ -153,19 +153,19 @@ func openEngine(
 		return nil, err
 	}
 	if dirsDurable {
-		if err = fs.SyncDir(""); err != nil {
+		if err := fs.SyncDir(""); err != nil {
 			return nil, err
 		}
 		e.ts = durableDirs{FS: e.ts, mu: &sync.Mutex{}}
 	}
-	if err = e.openKV(ctx, kv); err != nil {
+	if err := e.openKV(ctx, kv); err != nil {
 		return nil, err
 	}
 	if e.cesium, err = cesium.Open(ctx, "", cesium.WithFS(e.ts)); err != nil {
 		return nil, err
 	}
 	e.closers = append(e.closers, e.cesium.Close, GoRun(ctx, e.cesium.Run))
-	if err = e.openServices(ctx, e.store); err != nil {
+	if err := e.openServices(ctx, e.store); err != nil {
 		return nil, err
 	}
 	e.clock = channel.Channel{Name: "clock", DataType: telem.TimestampT, IsIndex: true}
@@ -390,7 +390,7 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 			return nil, err
 		}
 		if scratch, ok := byName["s"+name]; ok {
-			if err = e.checkScratch(ctx, scratch, data); err != nil {
+			if err := e.checkScratch(ctx, scratch, data); err != nil {
 				return nil, err
 			}
 		}

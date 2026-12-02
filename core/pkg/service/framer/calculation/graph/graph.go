@@ -308,7 +308,7 @@ func (g *Graph) updateSingle(
 	if err != nil {
 		return err
 	}
-	if err = g.updateDepCounts(ch, oldCalcDeps, newCalcDeps); err != nil {
+	if err := g.updateDepCounts(ch, oldCalcDeps, newCalcDeps); err != nil {
 		return err
 	}
 
@@ -357,7 +357,7 @@ func (g *Graph) addCalcDeps(
 			continue
 		}
 		// Check for circular dependencies before adding
-		if err = g.checkCircularDependency(ch.Key(), depCh.Key()); err != nil {
+		if err := g.checkCircularDependency(ch.Key(), depCh.Key()); err != nil {
 			return nil, nil, err
 		}
 		// Add dependency if not already in graph

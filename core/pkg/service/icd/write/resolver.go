@@ -236,7 +236,7 @@ func (r Resolver) Hash(
 	}
 	for _, w := range writes {
 		if w.Framed {
-			if err = icd.HashFraming(h, icds[w.ICD]); err != nil {
+			if err := icd.HashFraming(h, icds[w.ICD]); err != nil {
 				return err
 			}
 		}

@@ -172,7 +172,7 @@ func (w Writer) update(
 				return Slave{}, err
 			}
 			updated.Key = key
-			if err = validateSlave(updated); err != nil {
+			if err := validateSlave(updated); err != nil {
 				return Slave{}, err
 			}
 			next = updated

@@ -65,13 +65,13 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	f := file{EnumerationVersion: enumerationversions.EnumerationLadder.Latest}
-	if err = s.NewRetrieve().
+	if err := s.NewRetrieve().
 		Where(MatchKeys(key)).
 		Entry(&f.ICD).
 		Exec(ctx, snap); err != nil {
 		return imex.Envelope{}, err
 	}
-	if err = s.enumerations.NewRetrieve().
+	if err := s.enumerations.NewRetrieve().
 		Where(enumeration.MatchKeys(linkedEnumerations(f.ICD)...)).
 		Entries(&f.Enumerations).
 		Exec(ctx, snap); err != nil {
@@ -80,7 +80,7 @@ func (s *Service) Export(
 	env := imex.Envelope{
 		Version: versions.Latest, Type: string(s.Type()), Name: f.Name,
 	}
-	if err = env.Encode(f); err != nil {
+	if err := env.Encode(f); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil
@@ -109,7 +109,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 	if err != nil {
 		return nil, err
 	}
-	if err = checkCarried(ic, enumerations); err != nil {
+	if err := checkCarried(ic, enumerations); err != nil {
 		return nil, err
 	}
 	return func(
@@ -247,7 +247,7 @@ func (s *Service) linkEnumerations(
 		if held {
 			en.Key = uuid.Nil()
 		}
-		if err = s.enumerations.DropDangling(ctx, tx, &en); err != nil {
+		if err := s.enumerations.DropDangling(ctx, tx, &en); err != nil {
 			return err
 		}
 		copies := []enumeration.Enumeration{en}

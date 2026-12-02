@@ -150,7 +150,7 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	if err != nil {
 		return err
 	}
-	if err = w.table.NewDelete().
+	if err := w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Arc](keys...)).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -169,7 +169,7 @@ func (w Writer) deleteChildTasks(ctx context.Context, key Key) error {
 	}
 	tw := w.tasks.NewWriter(w.tx)
 	for _, taskKey := range taskKeys {
-		if err = tw.Delete(ctx, taskKey, false); err != nil {
+		if err := tw.Delete(ctx, taskKey, false); err != nil {
 			return err
 		}
 	}
@@ -256,7 +256,7 @@ func (w Writer) UpdateTask(
 		return nil, err
 	}
 	rec.Task = written.Key
-	if err = w.writeRecord(ctx, tsk, rec, hashes); err != nil {
+	if err := w.writeRecord(ctx, tsk, rec, hashes); err != nil {
 		return nil, err
 	}
 	return written, nil
@@ -406,13 +406,13 @@ func (w Writer) writeTask(
 		return nil, err
 	}
 	var encoded msgpack.EncodedJSON
-	if err = json.Unmarshal(b, &encoded); err != nil {
+	if err := json.Unmarshal(b, &encoded); err != nil {
 		return nil, err
 	}
 	tw := w.tasks.NewWriter(w.tx)
 	if len(existing) == 0 {
 		tsk := task.Task{Rack: rackKey, Name: a.Name, Type: TaskType, Config: encoded}
-		if err = tw.Create(ctx, &tsk); err != nil {
+		if err := tw.Create(ctx, &tsk); err != nil {
 			return nil, err
 		}
 		return &tsk, nil
@@ -493,7 +493,7 @@ func (w Writer) clearRack(ctx context.Context, taskKeys []task.Key) error {
 				"cannot clear the rack of a running arc; stop it first",
 			)
 		}
-		if err = w.tasks.NewWriter(w.tx).Delete(ctx, taskKey, false); err != nil {
+		if err := w.tasks.NewWriter(w.tx).Delete(ctx, taskKey, false); err != nil {
 			return err
 		}
 	}

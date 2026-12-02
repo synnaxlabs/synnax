@@ -166,7 +166,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				return Log{}, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = validateWrite(next); err != nil {
+			if err := validateWrite(next); err != nil {
 				return Log{}, err
 			}
 			return next, project.CheckMember(next.Project)

@@ -72,37 +72,37 @@ func (u *Auth) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		Type AuthType `msgpack:"type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err := msgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.Type {
 	case NoneAuthType:
 		var v NoneAuth
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case BearerAuthType:
 		var v BearerAuth
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case BasicAuthType:
 		var v BasicAuth
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case APIKeyHeaderAuthType:
 		var v APIKeyHeaderAuth
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case APIKeyQueryParamAuthType:
 		var v APIKeyQueryParamAuth
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
@@ -167,31 +167,31 @@ func (u *Response) DecodeMsgpack(dec *msgpack.Decoder) error {
 	var disc struct {
 		ExpectedValueType ResponseType `msgpack:"expected_value_type"`
 	}
-	if err = msgpack.Unmarshal(raw, &disc); err != nil {
+	if err := msgpack.Unmarshal(raw, &disc); err != nil {
 		return err
 	}
 	switch disc.ExpectedValueType {
 	case StringResponseType:
 		var v StringResponse
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case NumberResponseType:
 		var v NumberResponse
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case BooleanResponseType:
 		var v BooleanResponse
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v
 	case NullResponseType:
 		var v NullResponse
-		if err = msgpack.Unmarshal(raw, &v); err != nil {
+		if err := msgpack.Unmarshal(raw, &v); err != nil {
 			return err
 		}
 		u.Variant = v

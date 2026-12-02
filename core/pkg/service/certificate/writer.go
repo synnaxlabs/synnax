@@ -165,13 +165,13 @@ func (w Writer) prepareStored(
 	if len(privateKey) == 0 {
 		return c, nil
 	}
-	if err = checkPrivateKey(leaf, privateKey); err != nil {
+	if err := checkPrivateKey(leaf, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
 	key := secret.Secret{Variant: secret.StoredSecret{
 		Base: secret.Base{Name: keyName(c.Name)},
 	}}
-	if err = w.secrets.Create(ctx, &key, privateKey); err != nil {
+	if err := w.secrets.Create(ctx, &key, privateKey); err != nil {
 		return StoredCertificate{}, err
 	}
 	c.PrivateKey = new(key.Base().Key)
@@ -226,7 +226,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					added = append(added, broadcast[i])
 				}
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return Certificate{}, err
 			}
 			return next, nil

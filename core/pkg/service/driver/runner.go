@@ -299,7 +299,7 @@ func (r *Runner) stop(ctx context.Context, cmdKey string) (err, answerErr error)
 	if !r.release(active) {
 		return nil, r.status.Ack(ctx, cmdKey, false)
 	}
-	if err = halt(active); err != nil {
+	if err := halt(active); err != nil {
 		return err, r.status.Send(
 			ctx,
 			cmdKey,

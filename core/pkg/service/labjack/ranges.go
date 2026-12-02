@@ -135,7 +135,7 @@ func readModelRangeMigration(devices *device.Service) gorp.Migration {
 						zap.String("channel", c.Channels[i].Base().Key),
 					)
 				}
-				if err = gorp.NewCreate[uuid.UUID, ReadConfig]().
+				if err := gorp.NewCreate[uuid.UUID, ReadConfig]().
 					Entry(&c).
 					Exec(ctx, tx); err != nil {
 					return err

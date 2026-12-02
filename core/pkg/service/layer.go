@@ -1514,7 +1514,7 @@ func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
 			}
 			w := svc.NewWriter(tx)
 			for _, k := range keys {
-				if err = w.Delete(ctx, k, false); err != nil {
+				if err := w.Delete(ctx, k, false); err != nil {
 					return err
 				}
 			}

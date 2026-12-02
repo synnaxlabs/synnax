@@ -133,7 +133,7 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 				}
 				if err != nil {
 					reason := errors.Wrap(err, "properties do not decode").Error()
-					if err = m.quarantine(ctx, d, reason); err != nil {
+					if err := m.quarantine(ctx, d, reason); err != nil {
 						return err
 					}
 					continue

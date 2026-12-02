@@ -81,11 +81,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return Policy{}, err
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return Policy{}, err
 			}
 			if !w.allowInternal && next.Role != p.Role {
-				if err = w.checkRole(ctx, next.Role); err != nil {
+				if err := w.checkRole(ctx, next.Role); err != nil {
 					return Policy{}, err
 				}
 			}

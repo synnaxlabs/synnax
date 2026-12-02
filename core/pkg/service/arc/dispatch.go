@@ -55,7 +55,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return a, err
 			}
-			if err = a.Validate(); err != nil {
+			if err := a.Validate(); err != nil {
 				return Arc{}, err
 			}
 			module = a.Type() == TypeModule
@@ -63,7 +63,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			pathChanged = next.Name != prev.Name ||
 				lo.FromPtr(next.Directory) != lo.FromPtr(prev.Directory)
 			if pathChanged && next.Directory != nil {
-				if err = w.validateEntry(
+				if err := w.validateEntry(
 					ctx, *next.Directory, ResourceID(key), next.Name, module,
 				); err != nil {
 					return Arc{}, err
@@ -163,7 +163,7 @@ func (s *Service) resync(ctx context.Context, key Key) {
 				s.taskSync.Trigger(key)
 				return nil
 			}
-			if err = s.table.NewRetrieve().
+			if err := s.table.NewRetrieve().
 				Where(gorp.MatchKeys[Key, Arc](key)).
 				Entry(&a).
 				Exec(ctx, tx); err != nil {

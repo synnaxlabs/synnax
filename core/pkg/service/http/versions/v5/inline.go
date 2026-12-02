@@ -114,7 +114,7 @@ func ResolveReadConfig(
 		return icdv1.ICD{}, false, err
 	}
 	liftFills(ic, lifted, staged, inline, paths, indexes, note)
-	if err = icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
+	if err := icdv1.InternStates(ctx, &ic, lifted, paths, intern, note); err != nil {
 		return icdv1.ICD{}, false, err
 	}
 	cfg.Inline = nil

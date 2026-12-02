@@ -133,7 +133,7 @@ func browseTopics(ctx context.Context, conn connection) ([]browsedTopic, error) 
 			measureTopic(&topics[i], starts, ends, recent, configs)...,
 		)
 	}
-	if err = fetchNewest(ctx, conn, topics, newest); err != nil {
+	if err := fetchNewest(ctx, conn, topics, newest); err != nil {
 		return nil, err
 	}
 	return topics, nil

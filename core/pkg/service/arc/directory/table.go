@@ -151,7 +151,7 @@ func (w Writer) Update(
 			if err != nil {
 				return Directory{}, err
 			}
-			if err = d.Validate(); err != nil {
+			if err := d.Validate(); err != nil {
 				return Directory{}, err
 			}
 			return d, nil

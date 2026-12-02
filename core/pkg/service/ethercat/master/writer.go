@@ -122,7 +122,7 @@ func (w Writer) update(
 				return Master{}, err
 			}
 			updated.Key = key
-			if err = validateMaster(updated); err != nil {
+			if err := validateMaster(updated); err != nil {
 				return Master{}, err
 			}
 			next = updated

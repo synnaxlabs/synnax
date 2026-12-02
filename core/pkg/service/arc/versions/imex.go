@@ -80,7 +80,7 @@ func withVariantType(env imex.Envelope) (imex.Envelope, error) {
 		return imex.Envelope{}, err
 	}
 	var typed imex.Envelope
-	if err = imex.Codec.Decode(raw, &typed); err != nil {
+	if err := imex.Codec.Decode(raw, &typed); err != nil {
 		return imex.Envelope{}, err
 	}
 	typed.Type = env.Type
@@ -92,7 +92,7 @@ func decodeConsole(ctx context.Context, env imex.Envelope) (legacy.Document, err
 	if err != nil {
 		return legacy.Document{}, err
 	}
-	if err = imex.RequireFields(body, "an Arc", "graph"); err != nil {
+	if err := imex.RequireFields(body, "an Arc", "graph"); err != nil {
 		return legacy.Document{}, err
 	}
 	if !isConsoleState(body) {

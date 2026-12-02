@@ -237,7 +237,7 @@ func newJSONField(
 	if err != nil {
 		return jsonField{}, err
 	}
-	if err = field.compile(v); err != nil {
+	if err := field.compile(v); err != nil {
 		return jsonField{}, err
 	}
 	return field, nil
@@ -311,12 +311,12 @@ func (f *jsonField) readVariant(
 		out.sample.Range = new(telem.Uint64T)
 	case icd.TimestampJSONField:
 		out.sample.TimeFormat = v.TimeFormat
-		if err = f.readTimestampDefault(v.Default); err != nil {
+		if err := f.readTimestampDefault(v.Default); err != nil {
 			return jsonVariant{}, err
 		}
 		return out, nil
 	case icd.UUIDJSONField:
-		if err = f.readUUIDDefault(v.Default); err != nil {
+		if err := f.readUUIDDefault(v.Default); err != nil {
 			return jsonVariant{}, err
 		}
 		return out, nil

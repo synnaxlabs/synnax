@@ -60,7 +60,7 @@ func (t *Timer) wait() error {
 				return nil
 			}
 		}
-		if err = t.expire(); err != nil {
+		if err := t.expire(); err != nil {
 			return err
 		}
 	}
