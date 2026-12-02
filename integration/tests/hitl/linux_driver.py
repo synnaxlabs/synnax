@@ -11,14 +11,14 @@
 
 import pathlib
 
-from tests.hitl.remote_driver_case import RemoteDriverCase
+from tests.hitl.remote_driver import RemoteDriver
 
 _MAX_CLOCK_OFFSET_S = 0.01
 
 
-class LinuxCase(RemoteDriverCase):
-    """Runs the Linux Driver on a machine that syncs its clock to this one with chrony.
-    The SSH user of the machine runs sudo with no password."""
+class LinuxDriver(RemoteDriver):
+    """The Linux Driver on a machine that syncs its clock to this one with chrony. The
+    SSH user of the machine runs sudo with no password."""
 
     binary = pathlib.Path.home() / "synnax-binaries" / "synnax-driver-linux"
 
@@ -40,6 +40,6 @@ class LinuxCase(RemoteDriverCase):
             or fields[-1] != "Normal"
             or abs(float(fields[4])) > _MAX_CLOCK_OFFSET_S
         ):
-            self.fail(
+            raise RuntimeError(
                 f"The clock of {self.rack_name} is not in sync with chrony: {reply}"
             )
