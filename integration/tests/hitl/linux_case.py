@@ -23,8 +23,8 @@ class LinuxCase(RemoteDriverCase):
     binary = pathlib.Path.home() / "synnax-binaries" / "synnax-driver-linux"
 
     def prepare_binary(self) -> None:
-        # The capabilities that the Linux service gives the Driver: raw sockets for the
-        # bus, and a real-time thread with locked memory for its loop.
+        # The capabilities that the Linux service gives the Driver: raw sockets for
+        # EtherCAT, and a real-time thread with locked memory for its loop.
         self.ssh(
             "sudo -n setcap cap_net_raw,cap_sys_nice,cap_ipc_lock+ep "
             "$HOME/hitl/synnax-driver"

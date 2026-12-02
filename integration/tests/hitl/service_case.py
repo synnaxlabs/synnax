@@ -42,14 +42,14 @@ class ServiceCase(RemoteDriverCase):
     holds the password of the Core."""
 
     _log_mark: str
-    _arc: UUID | None = None
+    _arc_key: UUID | None = None
 
     @abstractmethod
     def mark_log(self) -> str:
         """Returns where the log of the service ends now."""
 
     @abstractmethod
-    def read_log(self, mark: str) -> str:
+    def log_command(self, mark: str) -> str:
         """Returns a shell command that prints the log of the service after mark."""
 
     def prepare_binary(self) -> None:
@@ -79,7 +79,7 @@ class ServiceCase(RemoteDriverCase):
         # Teardown copies driver.log into the results.
         self.ssh(
             f"sudo -n {DRIVER} stop; "
-            f"{self.read_log(self._log_mark)} > $HOME/hitl/driver.log"
+            f"{self.log_command(self._log_mark)} > $HOME/hitl/driver.log"
         )
 
     def run(self) -> None:
@@ -87,13 +87,13 @@ class ServiceCase(RemoteDriverCase):
         arc = self.client.arcs.create(
             name="HITL Service Crash", text=sy.Text(raw=_SOURCE), mode="text"
         )
-        self._arc = arc.key
+        self._arc_key = arc.key
         internal = self.client.arcs.update_task(arc.key, rack=self.rack.key)
         assert internal is not None
         tsk = ArcTask(internal=internal)
         tsk.config.auto_start = True
         self.client.tasks.configure(tsk)
-        # A Driver starts an auto-start task when it starts, so only the restart does.
+        # A Driver starts an auto-start task only when the Driver starts.
         tsk.start()
         self._wait_for_ticks()
         killed = self._driver_pid()
@@ -124,9 +124,9 @@ class ServiceCase(RemoteDriverCase):
 
     def teardown(self) -> None:
         try:
-            if self._arc is not None:
+            if self._arc_key is not None:
                 with self._try_to("delete the Arc"):
-                    self.client.arcs.delete(self._arc)
+                    self.client.arcs.delete(self._arc_key)
             super().teardown()
         finally:
             with self._try_to("uninstall the Driver service"):

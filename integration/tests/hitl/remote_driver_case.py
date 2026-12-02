@@ -52,7 +52,7 @@ class RemoteDriverCase(HardwareCase):
 
     def setup(self) -> None:
         self.check_clock()
-        self.stop_stale_drivers()
+        self._stop_stale_drivers()
         self.ssh(f"rm -rf {_DIR} && mkdir -p {_DIR}")
         # scp does not expand $HOME. A relative scp path starts at the home directory.
         self._scp([str(self.binary), f"{self.host}:hitl/synnax-driver"])
@@ -67,9 +67,9 @@ class RemoteDriverCase(HardwareCase):
         # Later setups in the chain, such as ArcCase's, deploy to the running Driver.
         super().setup()
 
-    def stop_stale_drivers(self) -> None:
-        """Stops each Driver that a run the conductor abandoned left on the machine,
-        after the service that would start a stopped Driver again."""
+    def _stop_stale_drivers(self) -> None:
+        """Stops each Driver that an abandoned run left on the machine. Uninstalls the
+        Driver service first, so it cannot start a Driver again."""
         self.ssh(
             f"if [ -e {DRIVER} ]; then sudo -n {DRIVER} uninstall || exit 1; fi; "
             "pkill -9 -x synnax-driver; true"

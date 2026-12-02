@@ -19,7 +19,7 @@ class Server2ServiceCrash(ServiceCase, Server2Case):
     def mark_log(self) -> str:
         return self.ssh("date +%s").strip()
 
-    def read_log(self, mark: str) -> str:
+    def log_command(self, mark: str) -> str:
         return (
             f"journalctl -u synnax-driver --no-pager -o short-precise --since @{mark}"
         )
