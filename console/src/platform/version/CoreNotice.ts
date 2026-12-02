@@ -15,6 +15,7 @@ import { z } from "zod";
 
 import { isDev } from "@/platform/version/build";
 import type { Target } from "@/platform/version/check";
+import { format } from "@/platform/version/format";
 import { Session } from "@/session";
 
 const RELEASE_URL = "https://docs.synnaxlabs.com/releases/core/latest.json";
@@ -61,7 +62,7 @@ export const CoreNotice = ({ target }: CoreNoticeProps): ReactElement | null => 
         key: `coreUpdate-${latest}`,
         variant: "info",
         name: "Core",
-        message: `Version ${latest} available`,
+        message: `Version ${format(latest)} available`,
         description: `Run synnax update ${latest} as an administrator on the computer that runs the Core. In Docker, or if the command fails, follow the upgrade guide at ${UPGRADE_URL}.`,
       });
     },
