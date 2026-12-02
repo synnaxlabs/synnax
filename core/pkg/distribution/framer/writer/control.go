@@ -120,23 +120,20 @@ func (cs *controls) holderAt(
 	return c.c.HolderAt(tr, self)
 }
 
-// heldIndexed returns the subject and key of a channel indexed by index that a gate
-// controls and that own does not hold.
-func (cs *controls) heldIndexed(
-	index channel.Key,
-	own set.Set[channel.Key],
-) (control.Subject, channel.Key, bool) {
+// heldIndexed reports whether a gate controls a channel indexed by index that own does
+// not hold.
+func (cs *controls) heldIndexed(index channel.Key, own set.Set[channel.Key]) bool {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	for key, c := range cs.byKey {
 		if c.index != index || key == index || own.Contains(key) {
 			continue
 		}
-		if s := c.c.LeadingState(); s != nil {
-			return s.Subject, key, true
+		if c.c.LeadingState() != nil {
+			return true
 		}
 	}
-	return control.Subject{}, 0, false
+	return false
 }
 
 // notify notifies handlers of the transfers that occurred.
@@ -345,53 +342,22 @@ func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
 	return auths
 }
 
-// endDomain returns the indexes of indexes whose domains the session may end, the
-// channels it must not commit, and the refusal of the other indexes. The session must
-// control an index and the channels it indexes in the session, and no other session may
-// control a channel the index indexes.
-func (g *gates) endDomain(
-	indexes channel.Keys,
-) (ended []cesium.ChannelKey, skip set.Set[cesium.ChannelKey], refusal error) {
-	refusedGroups := set.New[channel.Key]()
+// endDomain returns the indexes of indexes whose domains the session may end, and the
+// indexes it refuses. The session must control an index and the channels it indexes in
+// the session, and no other session may control a channel the index indexes.
+func (g *gates) endDomain(indexes channel.Keys) (ended, refused []cesium.ChannelKey) {
 	for _, index := range indexes {
 		grp, ok := g.groups[index]
 		if !ok || !grp.written {
 			continue
 		}
-		if err := g.authorizeGroup(index); err != nil {
-			refusal = err
-			refusedGroups.Add(index)
-			continue
-		}
-		if subject, held, ok := g.controls.heldIndexed(index, g.own); ok {
-			refusal = cesium.ChannelError{Key: uint32(index), Err: errors.Wrap(
-				cesium.ChannelError{Key: uint32(held), Err: errors.Wrapf(
-					control.ErrUnauthorized,
-					"writer %v holds the channel",
-					subject,
-				)},
-				"cannot end the domain of the index",
-			)}
-			refusedGroups.Add(index)
+		if g.authorizeGroup(index) != nil || g.controls.heldIndexed(index, g.own) {
+			refused = append(refused, uint32(index))
 			continue
 		}
 		ended = append(ended, uint32(index))
 	}
-	if len(refusedGroups) == 0 {
-		return ended, nil, refusal
-	}
-	// A refused index still commits the channels of its group that the session
-	// controls, and nothing else.
-	skip = set.New[cesium.ChannelKey]()
-	for _, key := range g.written {
-		k := channel.Key(key)
-		if !refusedGroups.Contains(g.indexOf(k)) {
-			skip.Add(key)
-		} else if gt, ok := g.byKey[k]; ok && !gt.Authorized() {
-			skip.Add(key)
-		}
-	}
-	return ended, skip, refusal
+	return ended, refused
 }
 
 // authorizeGroup returns the refusal of the first channel of the group of index that
@@ -417,19 +383,6 @@ func (g *gates) authorizeKey(key channel.Key) error {
 		return cesium.ChannelError{Key: uint32(key), Err: err}
 	}
 	return nil
-}
-
-// indexOf returns the index of the group that holds key, or zero.
-func (g *gates) indexOf(key channel.Key) channel.Key {
-	if _, ok := g.groups[key]; ok {
-		return key
-	}
-	for index, grp := range g.groups {
-		if _, ok := grp.dataAuth[key]; ok {
-			return index
-		}
-	}
-	return 0
 }
 
 // release releases every gate of the session and returns the transfers.

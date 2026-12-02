@@ -171,12 +171,13 @@ func (s *session) exec(
 		}
 		s.controls.notify(transfers)
 	case CommandEndDomain:
-		err = s.endDomain(ctx, req.Config.Keys)
-		if err == nil || errors.Is(err, control.ErrUnauthorized) {
-			if syncErr := s.maybeSync(); syncErr != nil {
-				err = syncErr
-			}
+		if authorized, err = s.endDomain(ctx, req.Config.Keys); err != nil {
+			return 0, false, err
 		}
+		if err = s.maybeSync(); err != nil {
+			return 0, false, err
+		}
+		return 0, authorized, nil
 	case CommandOpen:
 		fallthrough
 	default:
@@ -234,19 +235,19 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 }
 
 // endDomain commits and ends the domains of the indexes the session may end, and
-// commits the channels it controls of the others. It returns an error that wraps
-// control.ErrUnauthorized for an index it may not end.
-func (s *session) endDomain(ctx context.Context, indexes channel.Keys) error {
-	ended, skip, refusal := s.gates.endDomain(indexes)
-	if skip != nil {
-		if _, _, err := s.w.Commit(ctx, skip.Contains); err != nil {
-			return s.fail(err)
+// commits the channels it controls in the groups of the others. It returns false when
+// it refuses an index.
+func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, error) {
+	ended, refused := s.gates.endDomain(indexes)
+	if len(refused) > 0 {
+		if _, _, err := s.w.Commit(ctx, s.lacks, refused...); err != nil {
+			return false, s.fail(err)
 		}
 	}
 	if err := s.w.EndDomain(ctx, ended...); err != nil {
-		return s.fail(err)
+		return false, s.fail(err)
 	}
-	return refusal
+	return len(refused) == 0, nil
 }
 
 // fail names the holder in a refusal of err for a time range that another writer holds.

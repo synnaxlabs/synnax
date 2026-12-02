@@ -701,6 +701,53 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					},
 				)
 				It(
+					"Should keep the samples of another group when it refuses an end "+
+						"of domain",
+					func(ctx SpecContext) {
+						sibling := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Key:      sibling,
+							Index:    idx,
+							DataType: telem.Int64T,
+						})).To(Succeed())
+						idxB, dataB := createPair(ctx, telem.Int64T)
+						stamps := MustSucceed(db.OpenWriter(ctx, config(
+							"stamps",
+							[]cesium.ChannelKey{idxB},
+							10*telem.SecondTS,
+							1,
+						)))
+						MustSucceed(stamps.Write(ctx, telem.UnaryFrame(
+							idxB,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)))
+						MustSucceed(stamps.Commit(ctx))
+						Expect(stamps.Close()).To(Succeed())
+						other := MustSucceed(db.OpenWriter(ctx, config(
+							"other",
+							[]cesium.ChannelKey{sibling},
+							1*telem.SecondTS,
+							1,
+						)))
+						live := MustSucceed(db.OpenWriter(ctx, config(
+							"live",
+							[]cesium.ChannelKey{idx, data, dataB},
+							10*telem.SecondTS,
+							1,
+						)))
+						MustSucceed(live.Write(ctx, frame(10, 11).Extend(
+							telem.UnaryFrame(dataB, telem.NewSeriesV[int64](1, 2)),
+						)))
+						Expect(
+							live.EndDomain(ctx, idx),
+						).To(MatchError(control.ErrUnauthorized))
+						MustSucceed(live.Commit(ctx))
+						Expect(read(ctx, dataB).Len()).To(Equal(int64(2)))
+						Expect(other.Close()).To(Succeed())
+						Expect(live.Close()).To(Succeed())
+					},
+				)
+				It(
 					"Should leave the domain of another writer alone",
 					func(ctx SpecContext) {
 						low := openLive(ctx)

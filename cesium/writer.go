@@ -154,14 +154,16 @@ func (w *Writer) Write(
 	return fr.ExcludeKeys(w.excluded), commitSkipped || len(w.excluded) > 0, nil
 }
 
-// Commit makes the written samples of every channel except the channels for which skip
-// returns true available to reads, and returns the end of the commit. The returned bool
-// is true when it skipped a channel of an index with samples to commit, and the end is
-// then zero. The samples of a skipped channel stay uncommitted. Commit calls skip as
-// Write does. A nil skip skips nothing.
+// Commit makes the written samples of the groups of the given indexes, or of every
+// group when it names none, available to reads, except the channels for which skip
+// returns true. It returns the end of the commit. The returned bool is true when it
+// skipped a channel of an index with samples to commit, and the end is then zero. The
+// samples of a skipped channel stay uncommitted. Commit calls skip as Write does. A nil
+// skip skips nothing.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
+	indexes ...ChannelKey,
 ) (telem.TimeStamp, bool, error) {
 	if err := w.check(); err != nil {
 		return 0, false, err
@@ -171,6 +173,9 @@ func (w *Writer) Commit(
 		skipped bool
 	)
 	for _, idxW := range w.internal {
+		if len(indexes) > 0 && !slices.Contains(indexes, idxW.idx.ch.Key) {
+			continue
+		}
 		ts, idxSkipped, err := idxW.Commit(ctx, skip)
 		if err != nil {
 			return 0, false, w.fail(err)
