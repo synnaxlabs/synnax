@@ -98,7 +98,10 @@ const fieldsPath = (message: icd.MessageKey): string[] => [
   "fields",
 ];
 
-/** Gives a field a new kind, in the ICD. after names the field it then follows. */
+/**
+ * Gives a field a new kind, in the ICD, and drops each option that the kind does not
+ * have. after names the field it then follows.
+ */
 export const retype = async (
   client: Synnax,
   { icd: key, message }: MessageRef,
@@ -107,9 +110,10 @@ export const retype = async (
   after?: icd.FieldKey,
 ): Promise<void> => {
   const path = fieldsPath(message);
+  const value = icd.jsonFieldZ.parse({ ...field, type: kind });
   await client.icds.dispatch(key, [
     icd.remove({ path, key: field.key }),
-    icd.insert({ path, value: { ...field, type: kind }, after }),
+    icd.insert({ path, value, after }),
   ]);
 };
 

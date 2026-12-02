@@ -105,45 +105,6 @@ TimeFormat enum {
     @pb
 }
 
-FloatEntry struct {
-    label string {
-        @doc value "is the label in the payload."
-    }
-    value Float  {
-        @doc value "is the channel value the label maps to."
-    }
-
-    @doc value  "maps a payload label to a float channel value."
-    @go marshal
-    @pb
-}
-
-IntegerEntry struct {
-    label string  {
-        @doc value "is the label in the payload."
-    }
-    value Integer {
-        @doc value "is the channel value the label maps to."
-    }
-
-    @doc value  "maps a payload label to a signed integer channel value."
-    @go marshal
-    @pb
-}
-
-UnsignedEntry struct {
-    label string   {
-        @doc value "is the label in the payload."
-    }
-    value Unsigned {
-        @doc value "is the channel value the label maps to."
-    }
-
-    @doc value  "maps a payload label to an unsigned integer channel value."
-    @go marshal
-    @pb
-}
-
 StringEntry struct {
     label string {
         @doc value "is the label in the payload."
@@ -153,19 +114,6 @@ StringEntry struct {
     }
 
     @doc value  "maps a payload label to a string channel value."
-    @go marshal
-    @pb
-}
-
-BooleanEntry struct {
-    label string {
-        @doc value "is the label in the payload."
-    }
-    value bool   {
-        @doc value "is the channel value the label maps to."
-    }
-
-    @doc value  "maps a payload label to a boolean channel value."
     @go marshal
     @pb
 }

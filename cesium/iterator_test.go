@@ -59,25 +59,21 @@ var _ = Describe("Iterator Behavior", func() {
 						GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 					index1 = cesium.Channel{
 						Key:      index1Key,
-						Name:     "Magellan",
 						IsIndex:  true,
 						DataType: telem.TimestampT,
 					}
 					data1 = cesium.Channel{
 						Key:      data1Key,
-						Name:     "Columbus",
 						Index:    index1Key,
 						DataType: telem.Uint16T,
 					}
 					index2 = cesium.Channel{
 						Key:      index2Key,
-						Name:     "DaGama",
 						IsIndex:  true,
 						DataType: telem.TimestampT,
 					}
 					data2 = cesium.Channel{
 						Key:      data2Key,
-						Name:     "Vespucci",
 						Index:    index2Key,
 						DataType: telem.Uint16T,
 					}
@@ -411,13 +407,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Amundsen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Scott",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -646,13 +640,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Shackleton",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Crean",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -789,13 +781,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Nansen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Johansen",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -867,13 +857,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      varIdxKey,
-							Name:     "var-iter-idx",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      varDataKey,
-							Name:     "var-iter-data",
 							Index:    varIdxKey,
 							DataType: telem.StringT,
 						},
@@ -970,19 +958,16 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      mixIdx,
-							Name:     "mix-iter-idx",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      fixedKey,
-							Name:     "mix-iter-fixed",
 							Index:    mixIdx,
 							DataType: telem.Int64T,
 						},
 						cesium.Channel{
 							Key:      varKey,
-							Name:     "mix-iter-var",
 							Index:    mixIdx,
 							DataType: telem.StringT,
 						},
@@ -1057,25 +1042,21 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxA,
-							Name:     "Amundsen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataA,
-							Name:     "Scott",
 							Index:    idxA,
 							DataType: telem.Int64T,
 						},
 						cesium.Channel{
 							Key:      idxB,
-							Name:     "Mawson",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataB,
-							Name:     "Byrd",
 							Index:    idxB,
 							DataType: telem.Int64T,
 						},
@@ -1271,13 +1252,11 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Nansen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Peary",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
@@ -1356,13 +1335,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "Amundsen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "Scott",
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
@@ -1393,13 +1370,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "Nansen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "Mawson",
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
@@ -1430,13 +1405,11 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Peary",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Henson",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
@@ -1493,13 +1466,11 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Shackleton",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Wild",
 								Index:    idx,
 								DataType: telem.Float64T,
 							},
@@ -1556,13 +1527,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "Shackleton",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "Bancroft",
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
@@ -1640,13 +1609,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Shackleton",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Cook",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -1688,25 +1655,21 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      fastIdx,
-								Name:     "Amundsen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      fastData,
-								Name:     "Scott",
 								Index:    fastIdx,
 								DataType: telem.Float32T,
 							},
 							cesium.Channel{
 								Key:      slowIdx,
-								Name:     "Nansen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      slowData,
-								Name:     "Peary",
 								Index:    slowIdx,
 								DataType: telem.Float32T,
 							},
@@ -1772,7 +1735,6 @@ var _ = Describe("Iterator Behavior", func() {
 						key := GenerateChannelKey()
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Marco",
 							DataType: telem.Float32T,
 							Virtual:  true,
 						})).To(Succeed())
@@ -1793,7 +1755,6 @@ var _ = Describe("Iterator Behavior", func() {
 					key := GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      key,
-						Name:     "Magellan",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
@@ -1816,7 +1777,6 @@ var _ = Describe("Iterator Behavior", func() {
 						key := GenerateChannelKey()
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Cook",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						})).To(Succeed())
@@ -1843,13 +1803,11 @@ var _ = Describe("Iterator Behavior", func() {
 					indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      indexKey,
-						Name:     "Scott",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      dataKey,
-						Name:     "Amundsen",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					})).To(Succeed())
@@ -1888,13 +1846,11 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      indexKey,
-								Name:     "Shackleton",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      dataKey,
-								Name:     "Endurance",
 								DataType: telem.Int64T,
 								Index:    indexKey,
 							},
@@ -1936,17 +1892,15 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      indexKey,
-								Name:     "Nansen",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      dataKey,
-								Name:     "Fram",
 								DataType: telem.Int64T,
 								Index:    indexKey,
 							},
-							virtualChannel(virtualKey, "Polar"),
+							virtualChannel(virtualKey),
 						)).To(Succeed())
 						Expect(closing.OpenIterator(cesium.IteratorConfig{
 							Bounds:   telem.TimeRangeMax,
@@ -1973,13 +1927,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      indexKey,
-							Name:     "Mawson",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Wilkins",
 							DataType: telem.Int64T,
 							Index:    indexKey,
 						},
@@ -2083,7 +2035,6 @@ var _ = Describe("Iterator Behavior", func() {
 					key := GenerateChannelKey()
 					Expect(countedDB.CreateChannel(ctx, cesium.Channel{
 						Key:      key,
-						Name:     "Scott",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
@@ -2141,7 +2092,6 @@ var _ = Describe("Iterator Behavior", func() {
 						subDB := openDBOnFS(ctx, sub)
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Drake",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						})).To(Succeed())
@@ -2163,7 +2113,6 @@ var _ = Describe("Iterator Behavior", func() {
 					subDB := openDBOnFS(ctx, sub)
 					Expect(subDB.CreateChannel(ctx, cesium.Channel{
 						Key:      key,
-						Name:     "Zheng",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
@@ -2187,7 +2136,6 @@ var _ = Describe("Iterator index lookups", func() {
 		idxKey := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      idxKey,
-			Name:     "Lovelace",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
@@ -2197,11 +2145,10 @@ var _ = Describe("Iterator index lookups", func() {
 		}
 		keys := append(make([]cesium.ChannelKey, 0, 5), idxKey)
 		series := append(make([]telem.Series, 0, 5), telem.NewSeries(stamps))
-		for i := range 4 {
+		for range 4 {
 			key := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key:      key,
-				Name:     "Babbage" + strconv.Itoa(i),
 				Index:    idxKey,
 				DataType: telem.Float32T,
 			})).To(Succeed())
@@ -2230,13 +2177,11 @@ var _ = Describe("Iterator index lookups", func() {
 			ctx,
 			cesium.Channel{
 				Key:      idxKey,
-				Name:     "Hopper",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      dataKey,
-				Name:     "Turing",
 				Index:    idxKey,
 				DataType: telem.Int64T,
 			},
@@ -2304,10 +2249,10 @@ var _ = Describe("Iterator read failures", func() {
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{
-				Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
 			},
-			cesium.Channel{Key: good, Name: "good", Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: bad, Name: "bad", Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: good, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: bad, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, good, bad},

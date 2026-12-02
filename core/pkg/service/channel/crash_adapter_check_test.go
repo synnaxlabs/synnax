@@ -179,7 +179,6 @@ var _ = Describe("Crash adapter check", func() {
 				DeferCleanup(func() { Expect(e.Close()).To(Succeed()) })
 				Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
 					Key:      99,
-					Name:     "stray",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				})).To(Succeed())
@@ -327,7 +326,7 @@ var _ = Describe("Crash adapter check", func() {
 			emptyMeta("the engine did not recover", 1, 4, 6, 8),
 			emptyMeta("the engine did not recover after a crash in recovery", 1, 2),
 			[]string{
-				"R4: the engine did not recover: data_type: required\nname: required\n" +
+				"R4: the engine did not recover: data_type: required\n" +
 					"index: non-indexed channel must have an index",
 			},
 			orphans(3, 5, 7, 9),

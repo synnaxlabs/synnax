@@ -41,7 +41,6 @@ var _ = Describe("Aggregated Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      indexKey,
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 						Index:    indexKey,
@@ -52,7 +51,6 @@ var _ = Describe("Aggregated Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
@@ -63,7 +61,6 @@ var _ = Describe("Aggregated Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "string",
 						DataType: telem.StringT,
 						Index:    indexKey,
 					},
@@ -588,7 +585,6 @@ var _ = Describe("Aggregated Iteration", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     name,
 								DataType: telem.Float64T,
 								Index:    indexDB.Channel().Key,
 							},

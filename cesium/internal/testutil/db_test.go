@@ -91,7 +91,6 @@ var _ = Describe("ReadUnary", func() {
 			FS:        fs.NewMem(),
 			MetaCodec: json.Codec,
 			Channel: channel.Channel{
-				Name:     "time",
 				Key:      1,
 				DataType: telem.TimestampT,
 				IsIndex:  true,

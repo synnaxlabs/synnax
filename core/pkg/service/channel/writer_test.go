@@ -1144,9 +1144,9 @@ var _ = Describe("Writer", func() {
 			)
 			It("Should delete the channel without error", func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).DeleteMany(
+					return svc.NewWriter(tx).DeleteManyByNames(
 						ctx,
-						channel.Keys{idxCh.Key(), ch.Key()},
+						[]string{idxCh.Name, ch.Name},
 						true,
 					)
 				})).To(Succeed())
@@ -1265,9 +1265,9 @@ var _ = Describe("Writer", func() {
 						}),
 					)
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).DeleteMany(
+						return svc.NewWriter(tx).DeleteManyByNames(
 							ctx,
-							channel.Keys{kept, open},
+							[]string{chs[0].Name, chs[1].Name},
 							true,
 						)
 					})).To(MatchError(ContainSubstring("unclosed writers/iterators")))
@@ -1335,7 +1335,7 @@ var _ = Describe("Writer", func() {
 						distchannel.NewKey(1, 40002),
 					}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).DeleteMany(ctx, keys, false)
+						return Delete(ctx, svc, tx, keys...)
 					})).To(Succeed())
 				},
 			)
@@ -1432,7 +1432,7 @@ var _ = Describe("Writer", func() {
 					})).To(Succeed())
 					keys := channel.Keys{externalCh.Key(), builtInCh.Key()}
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).DeleteMany(ctx, keys, false)
+						return Delete(ctx, svc, tx, keys...)
 					})).
 						To(MatchError(ContainSubstring("can't delete built-in channel")))
 					var remaining []channel.Channel
@@ -1911,7 +1911,7 @@ var _ = Describe("Writer", func() {
 					expectNotStored(ctx, ch)
 					return nil
 				})).To(Succeed())
-				Expect(stored(ctx, ch).Name).To(Equal(ch.Name))
+				stored(ctx, ch)
 			},
 		)
 		It(
@@ -1997,23 +1997,19 @@ var _ = Describe("Writer", func() {
 					Exists(ctx, db)).To(BeTrue())
 			},
 		)
-		It(
-			"Should rename the record and keep the name in storage",
-			func(ctx SpecContext) {
-				ch := create(ctx)
-				name := UniqueChannelName()
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
-				})).To(Succeed())
-				Expect(stored(ctx, ch).Name).To(Equal(ch.Name))
-				var res channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchKeys(ch.Key())).
-					Entry(&res).
-					Exec(ctx, db)).To(Succeed())
-				Expect(res.Name).To(Equal(name))
-			},
-		)
+		It("Should rename the record", func(ctx SpecContext) {
+			ch := create(ctx)
+			name := UniqueChannelName()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+			})).To(Succeed())
+			var res channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(res.Name).To(Equal(name))
+		})
 	})
 
 	Describe("ChangeDataType", Ordered, func() {
