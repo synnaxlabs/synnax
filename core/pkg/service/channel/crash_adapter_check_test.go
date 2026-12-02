@@ -297,9 +297,11 @@ var _ = Describe("Crash adapter check", func() {
 		},
 	)
 
-	// The plain violations come from a removal that no sync makes durable, so they stay
-	// when the record delete comes first. In the durable mode, a crash between the two
-	// deletes then keeps the Cesium channel instead of losing the samples of d<k>.
+	// The plain violations stay when the record delete comes first. A removal that no
+	// sync makes durable keeps the Cesium channel of each deleted record, 3, 5, 7, and
+	// 9, and a crash between the durable Cesium create and the record commit keeps one
+	// with no record, 4, 6, and 8. In the durable mode, a crash between the two deletes
+	// then keeps the Cesium channel instead of losing the samples of d<k>.
 	DescribeTable("Should find the violations of a delete whose record goes first",
 		func(ctx SpecContext, dirsDurable bool, want []string) {
 			result, err := crash.Run(ctx, crash.Config{
