@@ -117,6 +117,8 @@ class ReadTask(
         "{type}-{address}-{bit}" for register bit channels, with underscores replaced
         by hyphens.
         """
+        if self.config.device is None:
+            raise ValidationError("Select a server for the task")
         dev = device_client.retrieve(key=str(self.config.device))
         props = dict(dev.properties)
         if "read" not in props:
@@ -187,6 +189,8 @@ class WriteTask(
         "{type}-{address}-{bit}" for register bits, with underscores replaced by
         hyphens.
         """
+        if self.config.device is None:
+            raise ValidationError("Select a server for the task")
         dev = device_client.retrieve(key=str(self.config.device))
         props = dict(dev.properties)
         channels = device.ensure_object(props, "write", "channels")
