@@ -62,6 +62,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	StartRun(svc.Run)
 	apiSvc = MustSucceed(apiserver.NewService(apiserver.ServiceConfig{
 		Server: svc.Modbus.Servers,
 		Status: svc.Status,
