@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/invariants"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -113,7 +114,7 @@ func Read(fs xfs.FS, generation uint64) (h Header, s *state.Snapshot, err error)
 		if lo == hi {
 			return nil
 		}
-		_, err := f.ReadAt(b[lo:hi], int64(lo))
+		_, err := f.ReadAt(b[lo:hi], xmath.MustNarrow[int64](lo))
 		if errors.Is(err, io.EOF) {
 			err = io.ErrUnexpectedEOF
 		}

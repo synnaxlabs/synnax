@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 const (
@@ -62,7 +63,7 @@ func encode(db, generation uint64, s *state.Snapshot) []byte {
 	var l layout
 	l.counts[sectionChans] = uint64(len(s.Channels))
 	for _, c := range s.Channels {
-		l.counts[sectionSegs] += uint64(c.Len())
+		l.counts[sectionSegs] += xmath.MustNarrow[uint64](c.Len())
 		for seg := range c.All() {
 			l.counts[sectionPtrs] += uint64(len(seg.Pointers))
 		}
@@ -133,11 +134,16 @@ func putChannels(b []byte, l *layout, s *state.Snapshot) {
 			}
 			sAt += uint64(recordSizes[sectionSegs])
 			for _, p := range seg.Pointers {
-				putLE64(b[pAt:], uint64(p.First), uint64(p.Last), uint64(p.Alignment))
+				putLE64(
+					b[pAt:],
+					xmath.Reinterpret[uint64](p.First),
+					xmath.Reinterpret[uint64](p.Last),
+					uint64(p.Alignment),
+				)
 				putLE32(b[pAt+24:], p.Offset, p.Length, p.Samples)
 				pAt += uint64(recordSizes[sectionPtrs])
 			}
-			ptrs += uint32(len(seg.Pointers))
+			ptrs += xmath.MustNarrow[uint32](len(seg.Pointers))
 			segs++
 		}
 	}

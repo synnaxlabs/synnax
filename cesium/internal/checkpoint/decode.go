@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -340,8 +341,12 @@ func parsePointers(b []byte, ps section, seg *state.Segment, first, end uint64) 
 	for i := range seg.Pointers {
 		r := b[ps.off+(first+uint64(i))*size:]
 		seg.Pointers[i] = state.Pointer{
-			First:     telem.TimeStamp(binary.LittleEndian.Uint64(r)),
-			Last:      telem.TimeStamp(binary.LittleEndian.Uint64(r[8:])),
+			First: xmath.Reinterpret[telem.TimeStamp](
+				binary.LittleEndian.Uint64(r),
+			),
+			Last: xmath.Reinterpret[telem.TimeStamp](
+				binary.LittleEndian.Uint64(r[8:]),
+			),
 			Alignment: telem.Alignment(binary.LittleEndian.Uint64(r[16:])),
 			Offset:    binary.LittleEndian.Uint32(r[24:]),
 			Length:    binary.LittleEndian.Uint32(r[28:]),
