@@ -123,7 +123,6 @@ type Shape interface {
 // baseZ provides the base implementation for all schema types.
 type baseZ struct {
 	expectedType reflect.Type
-	wrapper      Schema
 	dataType     DataType
 	optional     bool
 }
@@ -139,12 +138,3 @@ func (b baseZ) DataType() DataType { return b.dataType }
 
 // Fields returns nil as baseZ is not an object schema.
 func (b baseZ) Fields() map[string]Shape { return nil }
-
-func (b baseZ) Validate(data any) error {
-	if b.expectedType != nil {
-		dest := reflect.New(b.expectedType).Interface()
-		return b.wrapper.Parse(data, dest)
-	}
-	var dest any
-	return b.wrapper.Parse(data, &dest)
-}

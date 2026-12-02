@@ -49,27 +49,31 @@ var _ = Describe("String", func() {
 		})
 	})
 
-	Describe("Validate", func() {
+	Describe("Parse checks", func() {
 		It("Should return nil if the value is a valid string", func() {
-			Expect(zyn.String().Validate("hello")).To(Succeed())
+			Expect(zyn.String().Parse("hello", new(string))).To(Succeed())
 		})
 		It("Should return nil if the value is not a valid string", func() {
 			Expect(
-				zyn.String().Validate(struct{}{}),
+				zyn.String().Parse(struct{}{}, new(string)),
 			).To(MatchError(validate.ErrInvalidType))
 		})
 		It("Should succeed when an optional string receives nil", func() {
-			Expect(zyn.String().Optional().Validate(nil)).To(Succeed())
+			Expect(zyn.String().Optional().Parse(nil, new(string))).To(Succeed())
 		})
 		It("Should fail when a required string receives nil", func() {
-			Expect(zyn.String().Validate(nil)).To(MatchError(validate.ErrRequired))
+			Expect(
+				zyn.String().Parse(nil, new(string)),
+			).To(MatchError(validate.ErrRequired))
 		})
 		It("Should succeed when an optional UUID string receives nil", func() {
-			Expect(zyn.String().UUID().Optional().Validate(nil)).To(Succeed())
+			Expect(
+				zyn.String().UUID().Optional().Parse(nil, new(uuid.UUID)),
+			).To(Succeed())
 		})
 		It("Should fail when a required UUID string receives nil", func() {
 			Expect(
-				zyn.String().UUID().Validate(nil),
+				zyn.String().UUID().Parse(nil, new(uuid.UUID)),
 			).To(MatchError(validate.ErrRequired))
 		})
 	})

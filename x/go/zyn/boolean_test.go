@@ -80,17 +80,19 @@ var _ = Describe("Bool", func() {
 		})
 	})
 
-	Describe("Validate", func() {
+	Describe("Parse checks", func() {
 		It("Should return nil if the value is a valid boolean", func() {
-			Expect(zyn.Bool().Validate(true)).To(Succeed())
+			Expect(zyn.Bool().Parse(true, new(bool))).To(Succeed())
 		})
 		It("Should return nil if the value is not a valid boolean", func() {
 			Expect(
-				zyn.Bool().Validate(struct{}{}),
+				zyn.Bool().Parse(struct{}{}, new(bool)),
 			).To(MatchError(validate.ErrInvalidType))
 		})
 		It("Should fail when a required boolean receives nil", func() {
-			Expect(zyn.Bool().Validate(nil)).To(MatchError(validate.ErrRequired))
+			Expect(
+				zyn.Bool().Parse(nil, new(bool)),
+			).To(MatchError(validate.ErrRequired))
 		})
 	})
 

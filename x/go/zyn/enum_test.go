@@ -36,18 +36,18 @@ var _ = Describe("Enum", func() {
 			Expect(dest).To(Equal(1.0))
 		})
 	})
-	Describe("Validate", func() {
+	Describe("Parse checks", func() {
 		It("Should return nil if the value is a valid enum", func() {
-			Expect(zyn.Enum("a", "b", "c").Validate("a")).To(Succeed())
+			Expect(zyn.Enum("a", "b", "c").Parse("a", new(string))).To(Succeed())
 		})
 		It("Should return nil if the value is not a valid enum", func() {
 			Expect(
-				zyn.Enum("a", "b", "c").Validate("d"),
+				zyn.Enum("a", "b", "c").Parse("d", new(string)),
 			).To(MatchError(ContainSubstring("invalid enum value d")))
 		})
 		It("Should fail when a required enum receives nil", func() {
 			Expect(
-				zyn.Enum("a", "b", "c").Validate(nil),
+				zyn.Enum("a", "b", "c").Parse(nil, new(string)),
 			).To(MatchError(validate.ErrRequired))
 		})
 	})
