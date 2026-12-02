@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	xio "github.com/synnaxlabs/x/io"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -38,6 +39,9 @@ type blocked struct {
 	channels map[channel.Key]control.Subject
 	// changed holds a signal while a change of channels waits for the reader.
 	changed chan struct{}
+	// applied holds the channels that apply recorded before the seed, which skips them
+	// because its state can be older. It is nil after the seed.
+	applied set.Set[channel.Key]
 }
 
 // openBlocked returns the tracker of the channels that deps writes, and adds the closer
@@ -54,6 +58,7 @@ func (t *impl) openBlocked(
 		holders:  make(map[channel.Key]control.Subject),
 		channels: make(map[channel.Key]control.Subject),
 		changed:  make(chan struct{}, 1),
+		applied:  make(set.Set[channel.Key]),
 	}
 	for k := range deps.Writes {
 		b.names[k] = deps.Names[k]
@@ -69,8 +74,11 @@ func (t *impl) openBlocked(
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, s := range states {
-		b.set(s.Resource, &s)
+		if !b.applied.Contains(s.Resource) {
+			b.set(s.Resource, &s)
+		}
 	}
+	b.applied = nil
 	return b, nil
 }
 
@@ -108,10 +116,19 @@ func (b *blocked) apply(_ context.Context, u control.Update) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, t := range u.Transfers {
-		if t.To != nil {
-			b.set(t.To.Resource, t.To)
-		} else if t.From != nil {
-			b.set(t.From.Resource, nil)
+		var key channel.Key
+		switch {
+		case t.To != nil:
+			key = t.To.Resource
+			b.set(key, t.To)
+		case t.From != nil:
+			key = t.From.Resource
+			b.set(key, nil)
+		default:
+			continue
+		}
+		if b.applied != nil {
+			b.applied.Add(key)
 		}
 	}
 }
