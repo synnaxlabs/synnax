@@ -193,6 +193,11 @@ Check that the device is on and listens on its port. After a failure, the Driver
 up to 10 seconds before it tries again, and it drops each command in that time. See
 [connect a TCP device](/reference/hardware/tcp/connect-server#troubleshooting).
 
+A command whose message does not fit the framing stops the task with the error "Failed
+to write commands". The description names the cause, such as "the frame holds the
+delimiter" for a text value that holds the delimiter. Fix the ICD or the command, then
+start the task again.
+
 </Problem.Fix>
 </Problem.Item>
 

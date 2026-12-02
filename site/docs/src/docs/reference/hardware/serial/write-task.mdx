@@ -196,6 +196,11 @@ An error in the settings stops the task with "Failed to start task", and the tas
 not try again. Examples are "Permission denied" and a port that another device in Synnax
 holds. Fix the cause, then start the task again.
 
+A command whose message does not fit the framing stops the task with the error "Failed
+to write commands". The description names the cause, such as "the frame holds the
+delimiter" for a text value that holds the delimiter. Fix the ICD or the command, then
+start the task again.
+
 </Problem.Fix>
 </Problem.Item>
 

@@ -192,6 +192,11 @@ A local port that is in use, or that the Driver may not open, stops the task wit
 "Failed to start task", and the task does not try again. Fix the cause, then start the
 task again.
 
+A command whose message does not fit the framing stops the task with the error "Failed
+to write commands". The description names the cause, such as "the frame holds the
+delimiter" for a text value that holds the delimiter. A message larger than one datagram
+also stops the task. Fix the ICD or the command, then start the task again.
+
 </Problem.Fix>
 </Problem.Item>
 
