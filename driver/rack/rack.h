@@ -494,6 +494,12 @@ inline bool waits_out(const x::errors::Error &err, const bool reconnecting) {
            (reconnecting && kind == synnax::errors::Kind::INTERRUPTED);
 }
 
+/// @brief opens the status keys and the outbox of client in the data directory of cfg,
+/// and sets cfg.outbox_err and cfg.status_keys_store.
+/// @returns the outbox, or null when it cannot open. The Driver then runs without it.
+std::unique_ptr<outbox::Outbox>
+open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client);
+
 /// @brief rack is the entry point for driver operation. It is responsible for
 /// communicating its identity to the Synnax cluster and managing the lifecycle
 /// of tasks that are assigned to it.

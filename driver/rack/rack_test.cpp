@@ -379,4 +379,61 @@ TEST_F(RackTest, RunsWithoutDataDirectory) {
     x::defer::defer cleanup([&] { std::filesystem::remove_all(data); });
     expect_outbox_failure("Make sure that the Driver can write to");
 }
+
+/// @brief returns a config for the test Core whose state directory is new.
+Config open_outbox_config() {
+    Config cfg;
+    cfg.connection = test_client_config();
+    cfg.state_dir = std::filesystem::temp_directory_path() /
+                    ("open_outbox_" + x::uuid::create().to_string());
+    return cfg;
+}
+
+/// @brief it should remove the temp file of a keys save that a crash stopped.
+TEST(OpenOutboxTest, RemovesAKeysTemp) {
+    auto cfg = open_outbox_config();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
+    const auto data = cfg.state_dir / DATA_DIR;
+    std::filesystem::create_directories(data);
+    const auto temp = data / (arc::status::KEYS_FILE + ".tmp");
+    std::ofstream(temp) << "partial";
+    const auto outbox = open_outbox(cfg, cfg.new_client());
+    ASSERT_NE(outbox, nullptr);
+    ASSERT_NE(ASSERT_NIL_P(cfg.status_keys_store), nullptr);
+    ASSERT_FALSE(std::filesystem::exists(temp));
+}
+
+/// @brief it should tell the user to move a damaged keys file aside, and keep the
+/// outbox open.
+TEST(OpenOutboxTest, ReportsADamagedKeysFile) {
+    auto cfg = open_outbox_config();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
+    const auto data = cfg.state_dir / DATA_DIR;
+    std::filesystem::create_directories(data);
+    const auto path = data / arc::status::KEYS_FILE;
+    std::ofstream(path, std::ios::binary) << std::string(2 * journal::HEADER_SIZE, 'x');
+    const auto outbox = open_outbox(cfg, cfg.new_client());
+    ASSERT_NE(outbox, nullptr);
+    const auto &[keys, err] = cfg.status_keys_store;
+    ASSERT_EQ(keys, nullptr);
+    ASSERT_MATCHES(err, journal::UNKNOWN_MAGIC);
+    EXPECT_TRUE(err.data().contains("Move " + path.string() + " aside"));
+}
+
+/// @brief it should save the key of each set that the Core resolves.
+TEST(OpenOutboxTest, SavesTheKeyOfAResolvedSet) {
+    auto cfg = open_outbox_config();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
+    const auto outbox = open_outbox(cfg, cfg.new_client());
+    ASSERT_NE(outbox, nullptr);
+    const auto keys = ASSERT_NIL_P(cfg.status_keys_store);
+    const auto name = "open_outbox_" + x::uuid::create().to_string();
+    ::grpc::status::SetByKeyOrNameRequest req;
+    req.set_key_or_name(name);
+    req.set_message("msg");
+    req.set_variant("info");
+    req.set_time(x::telem::TimeStamp::now().nanoseconds());
+    ASSERT_NIL(outbox->set_status(req, nullptr));
+    ASSERT_EVENTUALLY_FALSE(keys->get(name).empty());
+}
 }
