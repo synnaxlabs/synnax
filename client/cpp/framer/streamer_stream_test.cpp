@@ -177,6 +177,8 @@ public:
     }
 
     void close_send() override {}
+
+    void cancel() override {}
 };
 
 class KeyChangeThenMissedClient final : public StreamerClient {
