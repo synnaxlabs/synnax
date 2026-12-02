@@ -287,6 +287,60 @@ class TestHTTPReadTask:
         server = client.http.servers.retrieve(key=http_server)
         assert [r.channel for r in server.reads] == [replaced.key]
 
+    def test_configure_swaps_the_pointers_of_two_channels(
+        self, client: sy.Synnax, http_server: sy.http.server.Key
+    ) -> None:
+        """Should keep both read bindings when a configure swaps their pointers."""
+        index = client.channels.create(
+            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
+        )
+        a, b = client.channels.create(
+            [
+                sy.Channel(
+                    name=random_name(), data_type=sy.DataType.FLOAT64, index=index.key
+                )
+                for _ in range(2)
+            ]
+        )
+        temp = sy.icd.FloatJSONField(name="temp", pointer="/temp")
+        hum = sy.icd.FloatJSONField(name="hum", pointer="/hum")
+        data = sy.icd.Message(
+            name="Data", payload=sy.icd.JSONPayload(fields=[temp, hum])
+        )
+        ic = client.icds.create(name=random_name(), messages=[data])
+
+        def bindings(
+            temp_ch: sy.channel.Key, hum_ch: sy.channel.Key
+        ) -> list[sy.icd.ReadBinding]:
+            return [
+                sy.icd.ReadBinding(field=temp.key, channel=temp_ch),
+                sy.icd.ReadBinding(field=hum.key, channel=hum_ch),
+            ]
+
+        task = sy.http.ReadTask(
+            name="test-http-read-task",
+            device=http_server,
+            endpoints=[
+                sy.http.ReadEndpoint(
+                    path="/data",
+                    icd=ic.key,
+                    messages=[
+                        sy.icd.ReadMessage(
+                            message=data.key, bindings=bindings(a.key, b.key)
+                        )
+                    ],
+                )
+            ],
+        )
+        client.tasks.configure(task)
+        task.config.endpoints[0].messages[0].bindings = bindings(b.key, a.key)
+        client.tasks.configure(task)
+        server = client.http.servers.retrieve(key=http_server)
+        assert {(r.pointer, r.channel) for r in server.reads} == {
+            ("/temp", b.key),
+            ("/hum", a.key),
+        }
+
 
 @pytest.mark.http
 class TestHTTPWriteTask:
