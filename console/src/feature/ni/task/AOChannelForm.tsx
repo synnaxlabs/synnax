@@ -34,7 +34,7 @@ import {
   type AOChannelType,
   type WaveType,
 } from "@/feature/ni/task/types";
-import { allowedTypes } from "@/feature/ni/task/usePort";
+import { allowedTypes, useChannelDevice } from "@/feature/ni/task/usePort";
 
 interface SelectWaveTypeProps extends Select.ButtonsProps<WaveType> {}
 
@@ -115,20 +115,23 @@ export interface AOChannelFormProps {
 
 const TypeFields = createTypeFields<AOChannel>(CHANNEL_FORMS);
 
+const deviceOf = (c: AOChannel) => c.device;
+
 export const AOChannelForm = ({ type, path, channelsPath }: AOChannelFormProps) => {
-  const device = Device.useViewFromConfig();
+  const device = useChannelDevice(path);
   const port = Form.useFieldValue(path.port);
   const entry = device?.hardware?.analogOutputs.find((p) => p.port === port);
   const types = allowedTypes(AO_CHANNEL_TYPES, type, entry);
   return (
     <Form.Sections>
       <Form.Section title="Source">
+        <Device.Select path={path.device} />
         <PortField
           path={path}
           channelsPath={channelsPath}
           device={device}
           kind={ANALOG_OUTPUT}
-          deviceOf={() => device?.key ?? ""}
+          deviceOf={deviceOf}
         />
       </Form.Section>
       <Form.Section title="Signal">
