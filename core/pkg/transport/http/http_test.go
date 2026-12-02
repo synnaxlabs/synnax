@@ -675,7 +675,10 @@ var _ = Describe("HTTP", func() {
 			Expect(parsed.Token).To(BeEmpty())
 			cookies := res.Cookies()
 			Expect(cookies).To(HaveLen(1))
-			_, port := MustSucceed2(net.SplitHostPort(host))
+			_, port, err := net.SplitHostPort(host)
+			if err != nil {
+				port = "80"
+			}
 			Expect(cookies[0].Name).To(Equal("synnax-session-" + port))
 			Expect(cookies[0].HttpOnly).To(BeTrue())
 			Expect(cookies[0].Value).To(HavePrefix("sys_"))
@@ -698,13 +701,28 @@ var _ = Describe("HTTP", func() {
 			Expect(parsed.User).ToNot(BeNil())
 			Expect(parsed.User.Name).To(Equal(creds.Username))
 		})
-		It("Should authenticate a cookie sent from the Core's own origin", func() {
-			cookie := loginWithCookie("localhost:9090")
-			headers := withCookie("localhost:9090", cookie)
-			headers[fiber.HeaderOrigin] = "https://LOCALHOST:9090"
-			res := post("/api/v1/auth/session/renew", headers, struct{}{})
-			Expect(res.StatusCode).To(Equal(http.StatusOK))
-		})
+		DescribeTable(
+			"Should authenticate a cookie sent from the Core's own origin",
+			func(host, origin string) {
+				cookie := loginWithCookie(host)
+				headers := withCookie(host, cookie)
+				headers[fiber.HeaderOrigin] = origin
+				res := post("/api/v1/auth/session/renew", headers, struct{}{})
+				Expect(res.StatusCode).To(Equal(http.StatusOK))
+			},
+			Entry("another case", "localhost:9090", "https://LOCALHOST:9090"),
+			Entry(
+				"a default port in the Host header only",
+				"core.example.com:443",
+				"https://core.example.com",
+			),
+			Entry(
+				"a default port in the origin only",
+				"core.example.com",
+				"http://core.example.com:80",
+			),
+			Entry("an IPv6 host", "[::1]:9090", "http://[::1]:9090"),
+		)
 		DescribeTable(
 			"Should refuse a cookie sent from another origin",
 			func(path, origin string) {
@@ -713,11 +731,21 @@ var _ = Describe("HTTP", func() {
 				headers[fiber.HeaderOrigin] = origin
 				res := post(path, headers, struct{}{})
 				Expect(res.StatusCode).To(Equal(http.StatusBadRequest))
-				Expect(MustSucceed(io.ReadAll(res.Body))).To(
-					ContainSubstring("sy.auth.access_denied"),
-				)
+				body := string(MustSucceed(io.ReadAll(res.Body)))
+				Expect(body).To(ContainSubstring("sy.auth.access_denied"))
+				Expect(body).To(ContainSubstring("must forward the Host header"))
 				Expect(res.Cookies()).To(BeEmpty())
 			},
+			Entry(
+				"an origin with the default port",
+				"/api/v1/auth/session/renew",
+				"http://localhost",
+			),
+			Entry(
+				"a scheme other than HTTP",
+				"/api/v1/auth/session/renew",
+				"tauri://localhost:9090",
+			),
 			Entry(
 				"another port",
 				"/api/v1/auth/session/renew",
