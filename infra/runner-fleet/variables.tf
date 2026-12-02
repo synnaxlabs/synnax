@@ -18,3 +18,15 @@ variable "sandbox_instance" {
   type        = string
   default     = "i-0daf42c1631de819a"
 }
+
+variable "remote_region" {
+  description = "Region of the runners outside the VPC of the Core"
+  type        = string
+  default     = "us-east-2"
+}
+
+variable "nat_subnet" {
+  description = "Free range in the remote VPC for the subnet of the NAT gateway"
+  type        = string
+  default     = "172.31.255.240/28"
+}

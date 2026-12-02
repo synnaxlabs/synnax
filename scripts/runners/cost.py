@@ -8,11 +8,11 @@
 #  included in the file licenses/APL.txt.
 
 """Fleet spend, fetched once every INTERVAL and written every LIVE_INTERVAL. Cost
-Explorer gives the account, region, service, and instance type totals, usage only and
-with credits (_net), plus the month forecast. List prices and CloudWatch hours give
-each runner's estimate. Between fetches, each runner's rate follows its instance's
-state from cached list prices, so no billed call runs per write. Sums are calculated
-channels. Data Exports to S3 is the path to per-instance actuals."""
+Explorer gives the account, region, service, NAT gateway, and instance type totals,
+usage only and with credits (_net), plus the month forecast. List prices and CloudWatch
+hours give each runner's estimate. Between fetches, each runner's rate follows its
+instance's state from cached list prices, so no billed call runs per write. Sums are
+calculated channels. Data Exports to S3 is the path to per-instance actuals."""
 
 import datetime as dt
 import json
@@ -71,6 +71,7 @@ SERVICES = {
     "AmazonCloudWatch": "cloudwatch",
 }
 OTHER = "other"
+NAT = "nat"
 WINDOWS = ("1d", "7d", "mtd", "30d", "90d", "lm", "ytd", "365d")
 COST, USAGE = "UnblendedCost", "UsageQuantity"
 REGION = {"Type": "DIMENSION", "Key": "REGION"}
@@ -81,6 +82,8 @@ USAGE_RECORD = "Usage"
 # A type channel is cost_<family>_<size>_<window>, the family a letter then a digit.
 TYPE_CHANNEL = re.compile(r"^cost_([a-z]\d[a-z\d]*_[a-z\d]+)_365d$")
 OUR_REGIONS = {"Dimensions": {"Key": "REGION", "Values": list(REGIONS)}}
+# AWS bills the hours and the data of a NAT gateway under this operation.
+NAT_ONLY = {"Dimensions": {"Key": "OPERATION", "Values": ["NatGateway"]}}
 USAGE_ONLY: Any = {"Dimensions": {"Key": "RECORD_TYPE", "Values": [USAGE_RECORD]}}
 
 
@@ -314,6 +317,15 @@ def type_names(types: set[str]) -> list[str]:
     ]
 
 
+def nat_names() -> list[str]:
+    return [
+        name(r, NAT, w, *net)
+        for r in REGIONS.values()
+        for w in WINDOWS
+        for net in ((), ("net",))
+    ]
+
+
 def runner_names(known: list[str]) -> list[str]:
     return [channel_name(s, runner=r) for r in known for s in PER_RUNNER]
 
@@ -344,6 +356,7 @@ class Cost:
         names = [
             *spend_names(net=False),
             *spend_names(net=True),
+            *nat_names(),
             *type_names(self.types),
             *runner_names(self.known),
             MONTH_REMAINING_FORECAST,
@@ -581,6 +594,28 @@ class Cost:
                 values[name(t, w, "net")] = v
         return values
 
+    def nat(self, today: dt.date) -> dict[str, float]:
+        """Windows of NAT gateway spend per region, in one query. Grouped by record
+        type as well, the usage rows alone are the gross."""
+        rows = self.query(
+            today,
+            group_by=[REGION, RECORD_TYPE],
+            filter={"And": [OUR_REGIONS, NAT_ONLY]},
+        )
+        gross = amounts(
+            rows,
+            key=lambda keys: (REGIONS[keys[0]],) if keys[1] == USAGE_RECORD else None,
+            metric=COST,
+        )
+        net = amounts(rows, key=lambda keys: (REGIONS[keys[0]],), metric=COST)
+        values: dict[str, float] = {}
+        for r in REGIONS.values():
+            for w, v in windows(gross.get((r,), {}), today=today).items():
+                values[name(r, NAT, w)] = v
+            for w, v in windows(net.get((r,), {}), today=today).items():
+                values[name(r, NAT, w, "net")] = v
+        return values
+
     def part(
         self, what: str, *, names: list[str], get: Callable[[], dict[str, float]]
     ) -> dict[str, float]:
@@ -627,6 +662,7 @@ class Cost:
         values |= self.part(
             "net", names=spend_names(net=True), get=lambda: self.spend(today, net=True)
         )
+        values |= self.part("nat", names=nat_names(), get=lambda: self.nat(today))
         values |= self.part(
             "types", names=type_names(self.types), get=lambda: self.by_type(today)
         )
