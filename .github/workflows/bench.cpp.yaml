@@ -1,0 +1,164 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+# Runs every C++ benchmark binary, a cc_binary named *_bench under driver/, x/cpp/, or
+# arc/cpp/, built from the head and from the base on one runner. It fails when a case
+# regresses past the budget, and writes the comparison to the job summary.
+
+name: Bench - C++
+
+on:
+  workflow_call:
+    inputs: &inputs
+      base:
+        description: The Git ref or commit to compare the head against
+        required: false
+        type: string
+        default: main
+      budget:
+        description: The percent a case may slow down before the job fails
+        required: false
+        type: number
+        default: 10
+      core_image:
+        description:
+          The Core image for the benchmarks that need a Core, or empty to skip them
+        required: false
+        type: string
+        default: ""
+      min_time:
+        description:
+          The least time each case runs per round, as Google Benchmark reads it
+        required: false
+        type: string
+        default: 0.25s
+      rounds:
+        description: The number of times each binary of each build runs
+        required: false
+        type: number
+        default: 5
+    secrets:
+      SYNNAX_LICENSE_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs: *inputs
+
+# A fork's run gets no secrets, so its Core would have no license.
+env:
+  FORK:
+    ${{ github.event_name == 'pull_request' &&
+    github.event.pull_request.head.repo.full_name != github.repository }}
+  BAZEL_REMOTE_CACHE_FLAGS:
+    --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
+    --remote_cache_compression=true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  bench:
+    name: Bench
+    runs-on: ubuntu-build-bot
+    timeout-minutes: 120
+    steps:
+      - name: Checkout the head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: head
+          persist-credentials: false
+
+      - name: Checkout the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: base
+          ref: ${{ inputs.base }}
+          persist-credentials: false
+
+      - name: Start Core
+        id: core
+        if: inputs.core_image != '' && env.FORK != 'true'
+        uses: ./head/.github/actions/start-service
+        env:
+          SYNNAX_LISTEN: localhost:9090
+          SYNNAX_INSECURE: true
+          SYNNAX_MEM: true
+          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+        with:
+          name: synnax
+          image: ${{ inputs.core_image }}
+          port: 9090
+          token: ${{ github.token }}
+          variables: SYNNAX_LISTEN SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
+
+      - name: Update submodules
+        run: |
+          (cd head && .github/scripts/update_submodules.sh)
+          (cd base && "$GITHUB_WORKSPACE/head/.github/scripts/update_submodules.sh")
+
+      - name: Setup Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: false
+          disk-cache: false
+          repository-cache: false
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+
+      # Each build copies its binaries out and stops its Bazel server, so only one
+      # server holds memory at a time.
+      - name: Build
+        env:
+          CORE: ${{ steps.core.outcome == 'success' }}
+        run: |
+          skip=manual
+          if [ "$CORE" != true ]; then skip="$skip|requires-core"; fi
+          query="let b = attr(name, '_bench\$', kind(cc_binary,
+            //driver/... + //x/cpp/... + //arc/cpp/...))
+            in \$b except attr(tags, '$skip', \$b)"
+          read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
+          for build in base head; do
+            out="$RUNNER_TEMP/bench/$build"
+            pushd "$build" > /dev/null
+            found=$(bazel query "$query")
+            mapfile -t targets <<< "$found"
+            printf '%s: %s\n' "$build" "${targets[*]}"
+            bazel build -c opt --jobs=4 "${flags[@]}" "${targets[@]}"
+            bazel cquery -c opt "${flags[@]}" --output=files "set(${targets[*]})" |
+              while read -r file; do
+                mkdir -p "$(dirname "$out/${file#bazel-out/*/bin/}")"
+                cp -L "$file" "$out/${file#bazel-out/*/bin/}"
+              done
+            bazel shutdown
+            popd > /dev/null
+          done
+
+      - name: Compare
+        env:
+          BUDGET: ${{ inputs.budget }}
+          MIN_TIME: ${{ inputs.min_time }}
+          ROUNDS: ${{ inputs.rounds }}
+        run: |
+          uv run --locked --project head/.github/scripts \
+            python head/.github/scripts/compare_cpp_bench.py \
+            "$RUNNER_TEMP/bench/base" "$RUNNER_TEMP/bench/head" \
+            "$ROUNDS" "$BUDGET" "$MIN_TIME"
+
+      - name: Clean build caches
+        if: always()
+        run: head/integration/scripts/clean_build_caches.sh 25
+
+      - name: Stop the services
+        if: always()
+        run: |
+          docker rm --force synnax 2> /dev/null || true
+          rm -rf "$RUNNER_TEMP/bench"

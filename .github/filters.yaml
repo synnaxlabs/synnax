@@ -545,6 +545,11 @@ integration:
   - .github/workflows/test.integration.yaml
   - integration/**
 
+cpp_bench: &cpp_bench
+  - *driver
+  - .github/scripts/compare_cpp_bench.py
+  - .github/workflows/bench.cpp.yaml
+
 core_image:
   - *arc_cpp
   - *client_cpp
@@ -552,6 +557,7 @@ core_image:
   - *client_ts
   - *console
   - *core
+  - *cpp_bench
   - *driver
   - *pluto
   - .github/workflows/build.docker.yaml

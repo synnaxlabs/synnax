@@ -1,0 +1,227 @@
+#  Copyright 2026 Synnax Labs, Inc.
+#
+#  Use of this software is governed by the Business Source License included in the file
+#  licenses/BSL.txt.
+#
+#  As of the Change Date specified in that file, in accordance with the Business Source
+#  License, use of this software will be governed by the Apache License, Version 2.0,
+#  included in the file licenses/APL.txt.
+
+import json
+import stat
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import compare_cpp_bench
+from compare_cpp_bench import (
+    Case,
+    binaries,
+    change,
+    duration,
+    main,
+    measure,
+    regressed,
+    run,
+    table,
+    times,
+)
+
+
+def make_binary(directory: Path, name: str, script: str = "") -> Path:
+    path = directory / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n{script}\n")
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+class TestBinaries:
+    """Tests for finding the benchmark binaries of a build."""
+
+    def test_should_list_executables_by_relative_path(self, tmp_path: Path) -> None:
+        make_binary(tmp_path, "driver/codec/codec_bench")
+        (tmp_path / "notes.txt").write_text("")
+        assert binaries(tmp_path) == {"driver/codec/codec_bench"}
+
+
+class TestTimes:
+    """Tests for reading a Google Benchmark JSON report."""
+
+    def test_should_convert_each_case_to_nanoseconds(self) -> None:
+        report = {
+            "benchmarks": [
+                {"name": "BM_A", "real_time": 2.0, "time_unit": "us"},
+                {"name": "BM_B/8", "real_time": 3.0, "time_unit": "ns"},
+                {"name": "BM_C", "real_time": 1.5, "time_unit": "ms"},
+            ]
+        }
+        assert times(report) == {"BM_A": 2000.0, "BM_B/8": 3.0, "BM_C": 1.5e6}
+
+    def test_should_skip_aggregates(self) -> None:
+        report = {
+            "benchmarks": [
+                {"name": "BM_A", "real_time": 1.0, "time_unit": "ns"},
+                {
+                    "name": "BM_A_mean",
+                    "run_type": "aggregate",
+                    "real_time": 9.0,
+                    "time_unit": "ns",
+                },
+            ]
+        }
+        assert times(report) == {"BM_A": 1.0}
+
+    def test_should_raise_on_a_case_error(self) -> None:
+        report = {
+            "benchmarks": [
+                {
+                    "name": "BM_A",
+                    "error_occurred": True,
+                    "error_message": "no Core",
+                    "real_time": 0.0,
+                    "time_unit": "ns",
+                }
+            ]
+        }
+        with pytest.raises(ValueError, match="BM_A: no Core"):
+            times(report)
+
+
+class TestRun:
+    """Tests for running one binary."""
+
+    def test_should_read_the_report_the_binary_writes(self, tmp_path: Path) -> None:
+        report = json.dumps(
+            {"benchmarks": [{"name": "BM_A", "real_time": 4, "time_unit": "ns"}]}
+        )
+        script = f"""for arg; do case $arg in
+            --benchmark_out=*) printf '%s' '{report}' > "${{arg#*=}}";;
+        esac; done"""
+        assert run(make_binary(tmp_path, "a_bench", script), "0.1s") == {"BM_A": 4}
+
+    def test_should_raise_when_the_binary_fails(self, tmp_path: Path) -> None:
+        with pytest.raises(subprocess.CalledProcessError):
+            run(make_binary(tmp_path, "a_bench", "exit 3"), "0.1s")
+
+
+class TestMeasure:
+    """Tests for running both builds."""
+
+    def test_should_alternate_the_build_that_runs_first(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        base, head = tmp_path / "base", tmp_path / "head"
+        make_binary(base, "x_bench")
+        make_binary(head, "x_bench")
+        make_binary(head, "new_bench")
+        order: list[str] = []
+
+        def fake_run(binary: Path, min_time: str) -> dict[str, float]:
+            order.append(f"{binary.parent.name}/{binary.name}")
+            return {"BM_A": 1.0 if binary.parent == base else 2.0}
+
+        monkeypatch.setattr(compare_cpp_bench, "run", fake_run)
+        cases = measure(base, head, 2, "0.1s")
+        assert order == [
+            "head/new_bench",
+            "base/x_bench",
+            "head/x_bench",
+            "head/new_bench",
+            "head/x_bench",
+            "base/x_bench",
+        ]
+        assert cases[("x_bench", "BM_A")] == Case([1.0, 1.0], [2.0, 2.0])
+        assert cases[("new_bench", "BM_A")] == Case([], [2.0, 2.0])
+
+
+class TestRegressed:
+    """Tests for judging one case against the budget."""
+
+    def test_should_flag_a_slowdown_past_the_budget(self) -> None:
+        assert regressed(Case([100, 101, 99], [120, 121, 119]), 10)
+
+    def test_should_pass_a_slowdown_within_the_budget(self) -> None:
+        assert not regressed(Case([100, 101, 99], [105, 106, 104]), 10)
+
+    def test_should_pass_when_the_times_overlap(self) -> None:
+        assert not regressed(Case([100, 101, 140], [120, 121, 119]), 10)
+
+    def test_should_pass_a_speedup(self) -> None:
+        assert not regressed(Case([100, 101, 99], [50, 51, 49]), 10)
+
+    def test_should_pass_a_case_one_build_lacks(self) -> None:
+        assert not regressed(Case([], [100]), 10)
+        assert not regressed(Case([100], []), 10)
+
+    def test_should_compute_the_change_of_the_medians(self) -> None:
+        assert change(Case([100, 200, 300], [150, 300, 450])) == 50
+
+
+class TestDuration:
+    """Tests for formatting a time."""
+
+    @pytest.mark.parametrize(
+        ("ns", "text"),
+        [(12.34, "12.3 ns"), (1500, "1.5 µs"), (2.5e6, "2.5 ms"), (3e9, "3 s")],
+    )
+    def test_should_pick_the_largest_unit(self, ns: float, text: str) -> None:
+        assert duration(ns) == text
+
+
+class TestTable:
+    """Tests for the Markdown report."""
+
+    def test_should_list_regressions_first(self) -> None:
+        report = table(
+            {
+                ("a_bench", "BM_Fast"): Case([100, 100], [100, 100]),
+                ("b_bench", "BM_Slow"): Case([100, 100], [200, 200]),
+                ("c_bench", "BM_New"): Case([], [10]),
+                ("d_bench", "BM_Gone"): Case([10], []),
+            },
+            10,
+        )
+        rows = report.splitlines()[4:]
+        assert rows == [
+            "| `b_bench` | `BM_Slow` | 100 ns | 200 ns | +100.0% | regressed |",
+            "| `a_bench` | `BM_Fast` | 100 ns | 100 ns | +0.0% | ok |",
+            "| `c_bench` | `BM_New` | - | 10 ns | - | new |",
+            "| `d_bench` | `BM_Gone` | 10 ns | - | - | removed |",
+        ]
+        assert report.startswith("Budget: 10%.")
+
+
+class TestMain:
+    """Tests for the command line."""
+
+    def fake_measure(self, monkeypatch: pytest.MonkeyPatch, head: list[float]) -> None:
+        def fake(
+            base: Path, head_dir: Path, rounds: int, min_time: str
+        ) -> dict[tuple[str, str], Case]:
+            return {("a_bench", "BM_A"): Case([100, 100, 100], head)}
+
+        monkeypatch.setattr(compare_cpp_bench, "measure", fake)
+
+    def test_should_fail_on_a_regression(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        summary = tmp_path / "summary.md"
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+        self.fake_measure(monkeypatch, [150, 150, 150])
+        assert main("base", "head", "3", "10", "0.1s") == 1
+        assert "| regressed |" in summary.read_text()
+        assert "::error::a_bench BM_A regressed past the 10% budget" in (
+            capsys.readouterr().out
+        )
+
+    def test_should_pass_within_the_budget(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+        self.fake_measure(monkeypatch, [105, 105, 105])
+        assert main("base", "head", "3", "10", "0.1s") == 0
