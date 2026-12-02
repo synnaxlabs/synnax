@@ -56,15 +56,22 @@
 }
 
 /* The name fills the trigger, so end content sits before the caret at the trailing
-   edge. */
+   edge. A caller can set --pluto-select-label-grow to 0 so that end content follows
+   the name. */
 .lyra-dialog__trigger > .lyra-select__label:has(+ .lyra-select-single-trigger__end) {
-    flex-grow: 1;
+    flex-grow: var(--pluto-select-label-grow, 1);
 }
 
+/* End content keeps its own width. With the label grow at 0, a caller can set
+   --pluto-select-end-flex to 1 1 0 to give it all the room that the name leaves, and
+   --pluto-select-end-contain to inline-size so that it never widens a trigger that
+   sizes to its content. */
 .lyra-select-single-trigger__end {
     display: inline-flex;
-    flex-shrink: 0;
+    flex: var(--pluto-select-end-flex, 0 0 auto);
     align-items: center;
+    min-width: 0;
+    contain: var(--pluto-select-end-contain, none);
 }
 
 /* A fixed item's label fills the trigger, so its content can push a part, such as an
