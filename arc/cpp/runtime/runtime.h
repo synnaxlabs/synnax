@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <set>
 #include <utility>
@@ -86,6 +87,10 @@ struct Config {
     /// @brief bytes of guest memory that each node's batch call can take. A longer
     /// series runs in slices that fit.
     std::uint32_t batch_capacity = wasm::DEFAULT_BATCH_CAPACITY;
+    /// @brief returns true when the cycle that just ran asked to stop the task. The
+    /// runtime calls it on its thread after it pushes the outputs of each cycle, and
+    /// on true closes its queues and ends without a wait for stop. Optional.
+    std::function<bool()> exited;
 };
 
 /// @brief callback invoked when a fatal error occurs in the runtime.
@@ -109,6 +114,7 @@ class Runtime {
     /// @brief measures the elapsed time since run() started.
     x::telem::Stopwatch stopwatch;
     errors::Handler error_handler;
+    std::function<bool()> exited;
 
 public:
     std::vector<types::ChannelKey> read_channels;
@@ -134,6 +140,7 @@ public:
         inputs(x::queue::SPSC<x::telem::Frame>(cfg.input_queue_capacity)),
         outputs(x::queue::SPSC<Output>(cfg.output_queue_capacity)),
         error_handler(std::move(error_handler)),
+        exited(cfg.exited),
         read_channels(read_channels),
         write_channels(std::move(write_channels)) {}
 
@@ -207,6 +214,12 @@ public:
                             "output data."
                         )
                     );
+                }
+                // A consumer drains the closed outputs before it sees the close.
+                if (this->exited && this->exited()) {
+                    this->inputs.close();
+                    this->outputs.close();
+                    return;
                 }
             }
             // The timeout counts from now, so that the work of the cycle does not delay
