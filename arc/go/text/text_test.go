@@ -8849,12 +8849,28 @@ time.wait(duration=500ms) -> output`
 						ID:   10097,
 					}}
 					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
-					_, diag := text.Analyze(
+					inter, diag := text.Analyze(
 						ctx,
 						parsedText,
 						NewRoot(nil, resolver...),
 					)
 					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					first := findMember(findTopLevelScope(inter, "main"), "first").Scope
+					var body *ir.Scope
+					for _, stratum := range first.Strata {
+						for _, m := range stratum {
+							if m.Scope != nil &&
+								strings.HasPrefix(m.Scope.Key, "__inline_") {
+								body = m.Scope
+							}
+						}
+					}
+					Expect(body).ToNot(BeNil())
+					inner := findMember(*body, "inner").Scope
+					Expect(inner.Transitions).To(HaveLen(1))
+					Expect(
+						inner.Transitions[0].Target.Variant,
+					).To(Equal(ir.ExitTarget{}))
 				},
 			)
 
