@@ -83,7 +83,7 @@ class CXArcLoopMove(CXArcLoopOnServer2):
     loop stops for longer than max_move_gap."""
 
     arc_name_prefix = "CXArcLoopMove"
-    # Twice max_round_trip. The worst gap on the station was 16 ms, one round trip,
+    # Twice max_round_trip. The worst gap on the station was 21 ms, one round trip,
     # since the Core's Driver starts its copy as server-2 releases its own.
     max_move_gap = 100 * sy.TimeSpan.MILLISECOND
     _move_start: int
