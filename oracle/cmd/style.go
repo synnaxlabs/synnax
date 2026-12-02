@@ -52,13 +52,14 @@ func printSuccess(msg string) {
 }
 
 // printError writes msg to stderr, styling only its first line.
-func printError(msg string) {
+func printError(msg string) error {
 	first, rest, _ := strings.Cut(strings.TrimRight(msg, "\n"), "\n")
-	sym := errorStyle.Render(symbolError)
-	fmt.Fprintf(os.Stderr, "%s %s\n", sym, errorStyle.Render(first))
+	out := errorStyle.Render(symbolError) + " " + errorStyle.Render(first) + "\n"
 	if rest != "" {
-		fmt.Fprintln(os.Stderr, rest)
+		out += rest + "\n"
 	}
+	_, err := fmt.Fprint(os.Stderr, out)
+	return err
 }
 
 func printInfo(msg string) {

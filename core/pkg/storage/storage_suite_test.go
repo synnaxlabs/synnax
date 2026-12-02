@@ -29,27 +29,28 @@ const holdLockEnv = "STORAGE_SPEC_HOLD_LOCK"
 
 func TestMain(m *testing.M) {
 	if dir := os.Getenv(holdLockEnv); dir != "" {
-		os.Exit(holdLock(dir))
+		err := holdLock(dir)
+		if err == nil {
+			os.Exit(0)
+		}
+		if _, printErr := fmt.Fprintln(os.Stderr, err); printErr != nil {
+			os.Exit(2)
+		}
+		os.Exit(1)
 	}
 	os.Exit(m.Run())
 }
 
-func holdLock(dir string) int {
+func holdLock(dir string) error {
 	lock, err := vfs.Default.Lock(filepath.Join(dir, "LOCK"))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		return err
 	}
 	fmt.Println("locked")
 	if _, err = io.Copy(io.Discard, os.Stdin); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		return err
 	}
-	if err = lock.Close(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	return 0
+	return lock.Close()
 }
 
 func TestStorage(t *testing.T) {
