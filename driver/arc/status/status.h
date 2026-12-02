@@ -33,6 +33,7 @@
 #include "arc/cpp/types/types.h"
 #include "driver/arc/reporter.h"
 #include "driver/arc/status/keys.h"
+#include "driver/journal/journal.h"
 #include "driver/outbox/outbox.h"
 
 namespace driver::arc::status {
@@ -125,8 +126,8 @@ public:
 /// through sets. Reports a set the outbox refuses from the send thread of the outbox.
 /// Never waits for the Core.
 /// @returns the key of the last resolved set of key_or_name, or "" when none has
-/// resolved, and whether the outbox took the set.
-inline std::pair<std::string, bool> queue_set(
+/// resolved, and the error of the outbox when it refused the set.
+inline std::pair<std::string, x::errors::Error> queue_set(
     ::driver::outbox::Outbox &outbox,
     const std::shared_ptr<Sets> &sets,
     const std::string &key_or_name,
@@ -162,7 +163,7 @@ inline std::pair<std::string, bool> queue_set(
         outbox.post([weak = std::weak_ptr(sets)] {
             if (const auto sets = weak.lock(); sets != nullptr) sets->report_refused();
         });
-    return {sets->key(key_or_name), !err};
+    return {sets->key(key_or_name), err};
 }
 
 /// @brief validates that the named param of a node of type node_type holds a string
@@ -188,7 +189,8 @@ inline x::errors::Error validate_string(
 /// @brief Flow node for `status.set`. Queues a set on every trigger and emits the
 /// last resolved key on Output(0). Inputs are read at fire time so
 /// var-bound params track the referenced variable's latest value. Its output is truthy
-/// once it queues a set, so a sequence step moves on before the set resolves.
+/// once it queues a set, or drops one too large for the outbox, so a sequence step
+/// moves on before the set resolves.
 class SetStatus : public ::arc::runtime::node::Node {
     ::arc::runtime::state::Node state;
     std::shared_ptr<::driver::outbox::Outbox> outbox;
@@ -215,7 +217,7 @@ public:
             return x::errors::NIL;
         }
         this->retry_at.reset();
-        const auto [resolved_key, queued] = queue_set(
+        const auto [resolved_key, err] = queue_set(
             *this->outbox,
             this->sets,
             this->state.string_input("key_or_name"),
@@ -224,10 +226,11 @@ public:
         );
         *this->state.output(0) = x::telem::Series(resolved_key);
         *this->state.output_time(0) = x::telem::Series(ctx.cycle.now);
-        this->queued = queued;
+        // A retry never fits a set that is too large, so the node drops it.
+        this->queued = !err || err.matches(::driver::journal::TOO_LARGE);
         // A refused set tries again while the node is active, so a step that has no
         // trigger moves on once the outbox takes it.
-        if (!queued) {
+        if (!this->queued) {
             const auto retry = this->outbox->retry_interval();
             this->retry_at = ctx.cycle.elapsed + retry;
             ctx.mark_self_changed();
