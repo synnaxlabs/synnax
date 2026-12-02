@@ -368,10 +368,10 @@ var _ = Describe("Metrics", func() {
 			holder string
 		)
 		holders := func() []string {
-			states := dist.Storage.TS.ControlStates()
-			names := make([]string, 0, len(states.Transfers))
-			for _, t := range states.Transfers {
-				names = append(names, t.To.Subject.Name)
+			states := dist.Framer.ControlStates()
+			names := make([]string, 0, len(states))
+			for _, s := range states {
+				names = append(names, s.Subject.Name)
 			}
 			return names
 		}

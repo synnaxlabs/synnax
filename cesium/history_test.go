@@ -75,9 +75,8 @@ var _ = Describe("History", func() {
 			) *cesium.Writer {
 				GinkgoHelper()
 				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{key},
-					Start:          start,
-					ControlSubject: testSubject,
+					Channels: []cesium.ChannelKey{key},
+					Start:    start,
 				}))
 				DeferCleanup(func() { Expect(w.Close()).To(Succeed()) })
 				return w
@@ -90,11 +89,11 @@ var _ = Describe("History", func() {
 				stamps ...telem.TimeStamp,
 			) {
 				GinkgoHelper()
-				MustSucceed(w.Write(ctx, telem.UnaryFrame(
+				mustWrite(ctx, w, telem.UnaryFrame(
 					key,
 					telem.NewSeriesSecondsTSV(stamps...),
-				)))
-				MustSucceed(w.Commit(ctx))
+				))
+				mustCommit(ctx, w)
 			}
 
 			It(
