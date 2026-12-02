@@ -162,171 +162,6 @@ func (TimeFormat) EnumDescriptor() ([]byte, []int) {
 	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{1}
 }
 
-// FloatEntry maps a payload label to a float channel value.
-type FloatEntry struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// label is the label in the payload.
-	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
-	// value is the channel value the label maps to.
-	Value         float64 `protobuf:"fixed64,2,opt,name=value,proto3" json:"value,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *FloatEntry) Reset() {
-	*x = FloatEntry{}
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *FloatEntry) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*FloatEntry) ProtoMessage() {}
-
-func (x *FloatEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use FloatEntry.ProtoReflect.Descriptor instead.
-func (*FloatEntry) Descriptor() ([]byte, []int) {
-	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *FloatEntry) GetLabel() string {
-	if x != nil {
-		return x.Label
-	}
-	return ""
-}
-
-func (x *FloatEntry) GetValue() float64 {
-	if x != nil {
-		return x.Value
-	}
-	return 0
-}
-
-// IntegerEntry maps a payload label to a signed integer channel value.
-type IntegerEntry struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// label is the label in the payload.
-	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
-	// value is the channel value the label maps to.
-	Value         int64 `protobuf:"varint,2,opt,name=value,proto3" json:"value,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *IntegerEntry) Reset() {
-	*x = IntegerEntry{}
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[1]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *IntegerEntry) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*IntegerEntry) ProtoMessage() {}
-
-func (x *IntegerEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[1]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use IntegerEntry.ProtoReflect.Descriptor instead.
-func (*IntegerEntry) Descriptor() ([]byte, []int) {
-	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{1}
-}
-
-func (x *IntegerEntry) GetLabel() string {
-	if x != nil {
-		return x.Label
-	}
-	return ""
-}
-
-func (x *IntegerEntry) GetValue() int64 {
-	if x != nil {
-		return x.Value
-	}
-	return 0
-}
-
-// UnsignedEntry maps a payload label to an unsigned integer channel value.
-type UnsignedEntry struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// label is the label in the payload.
-	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
-	// value is the channel value the label maps to.
-	Value         uint64 `protobuf:"varint,2,opt,name=value,proto3" json:"value,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *UnsignedEntry) Reset() {
-	*x = UnsignedEntry{}
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[2]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *UnsignedEntry) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*UnsignedEntry) ProtoMessage() {}
-
-func (x *UnsignedEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[2]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use UnsignedEntry.ProtoReflect.Descriptor instead.
-func (*UnsignedEntry) Descriptor() ([]byte, []int) {
-	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{2}
-}
-
-func (x *UnsignedEntry) GetLabel() string {
-	if x != nil {
-		return x.Label
-	}
-	return ""
-}
-
-func (x *UnsignedEntry) GetValue() uint64 {
-	if x != nil {
-		return x.Value
-	}
-	return 0
-}
-
 // StringEntry maps a payload label to a string channel value.
 type StringEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -340,7 +175,7 @@ type StringEntry struct {
 
 func (x *StringEntry) Reset() {
 	*x = StringEntry{}
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[3]
+	mi := &file_x_go_payload_pb_payload_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -352,7 +187,7 @@ func (x *StringEntry) String() string {
 func (*StringEntry) ProtoMessage() {}
 
 func (x *StringEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[3]
+	mi := &file_x_go_payload_pb_payload_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -365,7 +200,7 @@ func (x *StringEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StringEntry.ProtoReflect.Descriptor instead.
 func (*StringEntry) Descriptor() ([]byte, []int) {
-	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{3}
+	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *StringEntry) GetLabel() string {
@@ -382,82 +217,14 @@ func (x *StringEntry) GetValue() string {
 	return ""
 }
 
-// BooleanEntry maps a payload label to a boolean channel value.
-type BooleanEntry struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// label is the label in the payload.
-	Label string `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
-	// value is the channel value the label maps to.
-	Value         bool `protobuf:"varint,2,opt,name=value,proto3" json:"value,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *BooleanEntry) Reset() {
-	*x = BooleanEntry{}
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[4]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *BooleanEntry) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*BooleanEntry) ProtoMessage() {}
-
-func (x *BooleanEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_x_go_payload_pb_payload_proto_msgTypes[4]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use BooleanEntry.ProtoReflect.Descriptor instead.
-func (*BooleanEntry) Descriptor() ([]byte, []int) {
-	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{4}
-}
-
-func (x *BooleanEntry) GetLabel() string {
-	if x != nil {
-		return x.Label
-	}
-	return ""
-}
-
-func (x *BooleanEntry) GetValue() bool {
-	if x != nil {
-		return x.Value
-	}
-	return false
-}
-
 var File_x_go_payload_pb_payload_proto protoreflect.FileDescriptor
 
 const file_x_go_payload_pb_payload_proto_rawDesc = "" +
 	"\n" +
-	"\x1dx/go/payload/pb/payload.proto\x12\fx.payload.pb\"8\n" +
-	"\n" +
-	"FloatEntry\x12\x14\n" +
-	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x01R\x05value\":\n" +
-	"\fIntegerEntry\x12\x14\n" +
-	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value\";\n" +
-	"\rUnsignedEntry\x12\x14\n" +
-	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x04R\x05value\"9\n" +
+	"\x1dx/go/payload/pb/payload.proto\x12\fx.payload.pb\"9\n" +
 	"\vStringEntry\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\":\n" +
-	"\fBooleanEntry\x12\x14\n" +
-	"\x05label\x18\x01 \x01(\tR\x05label\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\bR\x05value*\xb6\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value*\xb6\x01\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
@@ -494,15 +261,11 @@ func file_x_go_payload_pb_payload_proto_rawDescGZIP() []byte {
 }
 
 var file_x_go_payload_pb_payload_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_x_go_payload_pb_payload_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_x_go_payload_pb_payload_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_x_go_payload_pb_payload_proto_goTypes = []any{
-	(Kind)(0),             // 0: x.payload.pb.Kind
-	(TimeFormat)(0),       // 1: x.payload.pb.TimeFormat
-	(*FloatEntry)(nil),    // 2: x.payload.pb.FloatEntry
-	(*IntegerEntry)(nil),  // 3: x.payload.pb.IntegerEntry
-	(*UnsignedEntry)(nil), // 4: x.payload.pb.UnsignedEntry
-	(*StringEntry)(nil),   // 5: x.payload.pb.StringEntry
-	(*BooleanEntry)(nil),  // 6: x.payload.pb.BooleanEntry
+	(Kind)(0),           // 0: x.payload.pb.Kind
+	(TimeFormat)(0),     // 1: x.payload.pb.TimeFormat
+	(*StringEntry)(nil), // 2: x.payload.pb.StringEntry
 }
 var file_x_go_payload_pb_payload_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for method output_type
@@ -523,7 +286,7 @@ func file_x_go_payload_pb_payload_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_x_go_payload_pb_payload_proto_rawDesc), len(file_x_go_payload_pb_payload_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   5,
+			NumMessages:   1,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

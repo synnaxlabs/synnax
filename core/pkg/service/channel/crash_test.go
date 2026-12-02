@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -214,7 +215,10 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 	if err != nil {
 		return err
 	}
-	groups, err := group.OpenService(ctx, group.ServiceConfig{DB: e.db})
+	groups, err := group.OpenService(ctx, group.ServiceConfig{
+		DB:        e.db,
+		NameRules: channeltestutil.NameRules(),
+	})
 	if err != nil {
 		return err
 	}

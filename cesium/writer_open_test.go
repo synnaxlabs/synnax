@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strconv"
 	"sync"
@@ -281,9 +282,13 @@ var _ = Describe("Writer open", func() {
 			gate.open()
 			var w *cesium.Writer
 			Eventually(opened).Should(Receive(&w))
-			Eventually(deleted).Should(Receive(MatchError(
-				ContainSubstring("depending on it"),
-			)))
+			Eventually(deleted).Should(Receive(MatchError(fmt.Sprintf(
+				"channel <%d>: cannot delete the index on the time range %v: "+
+					"channel <%d>: depends on the index",
+				idxKey,
+				(10 * telem.SecondTS).Range(12*telem.SecondTS),
+				dataKey,
+			))))
 			Expect(w.Close()).To(Succeed())
 		})
 	})

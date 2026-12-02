@@ -23,10 +23,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -38,6 +40,7 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
@@ -58,6 +61,8 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -105,20 +110,30 @@ var _ = Describe("Task", Ordered, func() {
 		framerSvc  *framer.Service
 		rangerSvc  *ranger.Service
 		taskSvc    *task.Service
+		// storageTS stores the samples of the channels in faultyFS, so a spec can drop
+		// a channel from storage alone or fail its writes.
+		storageTS *cesium.DB
+		faultyFS  *fstestutil.FaultyFS
 	)
 
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		st := DeferClose(storagetestutil.OpenLayer(GinkgoT().Context()))
+		faultyFS = fstestutil.WrapFaultyFS(xfs.NewMem())
+		storageTS = DeferClose(MustSucceed(
+			cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
+		))
+		StartRun(storageTS.Run)
 		hookedKV := hookkv.Wrap(st.KV)
 		hookedDB := gorp.Wrap(hookedKV)
 		StartRun(hookedDB.Run)
 		node := testutil.NewNode(ctx, distribution.LayerConfig{
-			Storage: &storage.Layer{KV: hookedKV, TS: st.TS, Gorp: hookedDB},
+			Storage: &storage.Layer{KV: hookedKV, TS: storageTS, Gorp: hookedDB},
 		})
 		db = node.DB
 		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: node.DB,
+			NameRules: channeltestutil.NameRules(),
+			DB:        node.DB,
 		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: node.DB,
@@ -1133,7 +1148,123 @@ var _ = Describe("Task", Ordered, func() {
 		)
 	})
 
+	Describe("Write Error Paths", func() {
+		// startFailedWrite starts a task that copies a virtual channel into a stored
+		// channel, then fails the write of the copy in storage. It returns the task,
+		// its stored record, and the index and channel that the task writes.
+		startFailedWrite := func(
+			ctx SpecContext,
+		) (driver.Task, task.Task, channel.Channel, channel.Channel) {
+			GinkgoHelper()
+			idx, out := createIndexed(ctx, "faulty_out")
+			src := createVirtualCh(ctx, "faulty_src", telem.Uint8T)
+			svcTask := task.Task{
+				Key:    uuid.New(),
+				Name:   "test-write-storage-fail",
+				Type:   arctask.Type,
+				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+			}
+			createTask(ctx, svcTask)
+			prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
+			t := MustSucceed(newTextFactory(ctx, prog).
+				ConfigureTask(ctx, svcTask, "cmd-1"))
+			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
+				To(Succeed())
+			faultyFS.SetOptions(fstestutil.WithFailWrite())
+			DeferCleanup(func() { faultyFS.SetOptions() })
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				ControlSubject: testSubject,
+				Keys:           []channel.Key{src.Key()},
+				Start:          telem.Now(),
+			}))
+			Expect(w.Write(frame.NewUnary(src.Key(), telem.NewSeriesV[uint8](1)))).
+				To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			return t, svcTask, idx, out
+		}
+		// named matches the description of the error that the write of idx or out
+		// returned, which names its channel.
+		named := func(idx, out channel.Channel) types.GomegaMatcher {
+			return Or(
+				Equal(fmt.Sprintf("channel %q: %v", idx.Name, fstestutil.ErrFault)),
+				Equal(fmt.Sprintf("channel %q: %v", out.Name, fstestutil.ErrFault)),
+			)
+		}
+		retrieve := func(ctx SpecContext, t task.Task) task.Status {
+			GinkgoHelper()
+			var stat task.Status
+			Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+				Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+				Entry(&stat).Exec(ctx, db)).To(Succeed())
+			return stat
+		}
+
+		It("Should name the channel of a storage error that fails a write",
+			func(ctx SpecContext) {
+				t, svcTask, idx, out := startFailedWrite(ctx)
+				DeferCleanup(func() {
+					Expect(t.Stop()).To(MatchError(fstestutil.ErrFault))
+				})
+				Eventually(func(g Gomega) {
+					stat := retrieve(ctx, svcTask)
+					g.Expect(stat.Message).To(Equal("Failed to write channel data"))
+					g.Expect(stat.Description).To(named(idx, out))
+				}).Should(Succeed())
+			},
+		)
+
+		It("Should name the channel of a storage error that a stop returns",
+			func(ctx SpecContext) {
+				t, svcTask, idx, out := startFailedWrite(ctx)
+				Eventually(func(g Gomega) {
+					g.Expect(retrieve(ctx, svcTask).Message).
+						To(Equal("Failed to write channel data"))
+				}).Should(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "stop", Key: "cmd-stop"})).
+					To(Succeed())
+				stat := retrieve(ctx, svcTask)
+				Expect(stat.Message).To(Equal("Failed to stop task"))
+				Expect(stat.Description).To(named(idx, out))
+			},
+		)
+	})
+
 	Describe("Start Error Paths", func() {
+		It(
+			"Should name the channel of a storage error that fails a start",
+			func(ctx SpecContext) {
+				_, out := createIndexed(ctx, "lost_out")
+				src := createVirtualCh(ctx, "lost_src", telem.Uint8T)
+				Expect(storageTS.DeleteChannels([]cesium.ChannelKey{
+					uint32(out.Key()),
+				})).To(Succeed())
+				svcTask := task.Task{
+					Key:    uuid.New(),
+					Name:   "test-start-storage-fail",
+					Type:   arctask.Type,
+					Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
+				}
+				createTask(ctx, svcTask)
+				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
+				t := MustSucceed(newTextFactory(ctx, prog).
+					ConfigureTask(ctx, svcTask, "cmd-1"))
+				Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
+					To(Succeed())
+				var stat task.Status
+				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+					Where(status.MatchOwners[task.StatusDetails](
+						svcTask.ResourceID(),
+					)).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Description).To(Equal(fmt.Sprintf(
+					"channel %q: %v",
+					out.Name,
+					cesium.ErrChannelNotFound,
+				)))
+			},
+		)
+
 		It(
 			"Should report a flow over a bytes channel as a failed start",
 			func(ctx SpecContext) {

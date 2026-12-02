@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -116,7 +117,10 @@ var _ = Describe("Service", func() {
 		It("Should drop a named color the Core lacks and keep a held one", func(
 			ctx SpecContext,
 		) {
-			groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+			groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+				DB:        db,
+				NameRules: channeltestutil.NameRules(),
+			}))
 			colors := MustOpen(
 				color.OpenService(ctx, color.ServiceConfig{DB: db, Group: groups}),
 			)

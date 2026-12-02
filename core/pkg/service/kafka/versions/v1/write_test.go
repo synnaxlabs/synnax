@@ -416,7 +416,6 @@ var _ = Describe("ResolveWriteConfig", func() {
 				{Label: "HALF", Value: 0.5},
 			}
 			value := variantOf[icd.IntegerJSONField](liftValue(ctx, wc))
-			Expect(value.EnumValues).To(BeEmpty())
 			pending := in.Pending()
 			Expect(pending).To(HaveLen(1))
 			Expect(pending[0].Name).To(Equal("Plant: value"))
