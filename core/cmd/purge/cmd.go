@@ -14,13 +14,16 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"text/tabwriter"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/cmd/service"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -35,11 +38,11 @@ func NewCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "purge [channel...]",
 		Short: "List or remove data that has no channel",
-		Long: "Lists the channels whose data storage holds with no channel record and " +
-			"no delete, with the bytes of their data. With channel keys, the command " +
-			"removes the data of those channels. Stop the Core first. Without " +
-			"--data, the command uses the data directory of the Core service, if " +
-			"there is one.",
+		Long: "Lists the channels whose data storage holds with no channel record " +
+			"and no delete, with the bytes of their data. With channel keys, the " +
+			"command removes the data of those channels. Stop the Core first. " +
+			"Without --data, the command uses the data directory of the Core " +
+			"service, if there is one.",
 		Example: "synnax purge --data /mnt/ssd1\n" +
 			"synnax purge 12 13 --data /mnt/ssd1",
 		PreRunE: func(cmd *cobra.Command, _ []string) error {
@@ -86,56 +89,94 @@ func run(
 	w io.Writer,
 	dir, vsn string,
 	keys []channel.Key,
-) (err error) {
+) error {
 	// Only a start of vsn makes the data what vsn reads, and a purge must not update
 	// it.
 	if !version.IsDev(vsn) {
-		if err = checkVersion(dir, vsn); err != nil {
+		if err := checkVersion(dir, vsn); err != nil {
 			return err
 		}
 	}
-	layer, err := storage.OpenLayer(
-		ctx,
-		storage.LayerConfig{Dirname: dir, Version: vsn},
-	)
+	var faults faultLog
+	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
+		Dirname:      dir,
+		Version:      vsn,
+		ErrorHandler: faults.add,
+	})
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, layer.Close(ctx)) }()
 	if len(keys) > 0 {
-		if err = channel.Purge(ctx, layer.Gorp, layer.TS, keys); err != nil {
+		err = channel.Purge(ctx, layer.Gorp, layer.TS, keys)
+		// Close waits for the removals, so a removal that fails reaches faults first.
+		if err = errors.Join(err, layer.Close(ctx), faults.join()); err != nil {
 			return err
 		}
 		_, err = fmt.Fprintf(w, "Removed the data of %s.\n", channels(keys))
 		return err
 	}
 	kept, err := channel.KeptData(ctx, layer.Gorp, layer.TS)
-	if err != nil {
+	if err = errors.Join(err, layer.Close(ctx)); err != nil {
 		return err
 	}
-	if len(kept) == 0 {
-		_, err = fmt.Fprintln(w, "No channel holds data without a channel record.")
+	if err = list(w, kept); err != nil {
 		return err
 	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	if _, err = fmt.Fprintln(tw, "CHANNEL\tBYTES"); err != nil {
-		return err
-	}
-	for _, k := range kept {
-		if _, err = fmt.Fprintf(tw, "%d\t%d\n", k.Key, k.Size); err != nil {
+	// Open reports a channel directory that it skips, which the list leaves out.
+	for _, fault := range faults.all() {
+		if _, err = fmt.Fprintf(w, "\nStorage reported: %s\n", fault); err != nil {
 			return err
 		}
 	}
-	if err = tw.Flush(); err != nil {
+	return nil
+}
+
+// list writes kept as a table, or says that no channel holds such data.
+func list(w io.Writer, kept []cesium.StoredKey) error {
+	if len(kept) == 0 {
+		_, err := fmt.Fprintln(w, "No channel holds data without a channel record.")
 		return err
 	}
-	_, err = fmt.Fprintln(
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	if _, err := fmt.Fprintln(tw, "CHANNEL\tBYTES"); err != nil {
+		return err
+	}
+	for _, k := range kept {
+		if _, err := fmt.Fprintf(tw, "%d\t%d\n", k.Key, k.Size); err != nil {
+			return err
+		}
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(
 		w,
 		"\nTo remove the data, run synnax purge <channel>. To keep it, restore the "+
 			"channel records from a backup.",
 	)
 	return err
 }
+
+// faultLog collects the errors that the storage layer survives. It is safe for
+// concurrent use, since removals report from their own routines.
+type faultLog struct {
+	mu   sync.Mutex
+	errs []error
+}
+
+func (f *faultLog) add(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.errs = append(f.errs, err)
+}
+
+func (f *faultLog) all() []error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.errs)
+}
+
+func (f *faultLog) join() error { return errors.Join(f.all()...) }
 
 // checkVersion refuses data that a Core other than vsn opened last, since only a start
 // of vsn makes the data what vsn reads.

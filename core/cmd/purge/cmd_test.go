@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"path/filepath"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,36 +25,46 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// createKept makes a data directory in a new temporary directory that holds channel
+// 12 with data and no channel record, and returns it.
+func createKept(ctx SpecContext) string {
+	GinkgoHelper()
+	dir := MustSucceed(os.MkdirTemp("", "synnax-purge"))
+	DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
+	l := MustSucceed(storage.OpenLayer(
+		ctx,
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+	))
+	Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+		Key:      12,
+		IsIndex:  true,
+		DataType: telem.TimestampT,
+	})).To(Succeed())
+	Expect(l.TS.Write(ctx, telem.SecondTS, telem.UnaryFrame(
+		cesium.ChannelKey(12),
+		telem.NewSeriesSecondsTSV(1, 2, 3),
+	))).To(Succeed())
+	Expect(l.Close(ctx)).To(Succeed())
+	return dir
+}
+
+// runPurge runs synnax purge with args on the data directory dir, and returns its
+// output.
+func runPurge(dir string, args ...string) (string, error) {
+	var out bytes.Buffer
+	cmd := purge.NewCmd()
+	cmd.SetOut(&out)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs(append(args, "--data", dir))
+	err := cmd.Execute()
+	return out.String(), err
+}
+
 var _ = Describe("Purge", func() {
 	var dir string
-	BeforeEach(func(ctx SpecContext) {
-		dir = MustSucceed(os.MkdirTemp("", "synnax-purge"))
-		DeferCleanup(func() { Expect(os.RemoveAll(dir)).To(Succeed()) })
-		l := MustSucceed(storage.OpenLayer(
-			ctx,
-			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
-		))
-		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
-			Key:      12,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
-		Expect(l.TS.Write(ctx, telem.SecondTS, telem.UnaryFrame(
-			cesium.ChannelKey(12),
-			telem.NewSeriesSecondsTSV(1, 2, 3),
-		))).To(Succeed())
-		Expect(l.Close(ctx)).To(Succeed())
-	})
+	BeforeEach(func(ctx SpecContext) { dir = createKept(ctx) })
 
-	run := func(args ...string) (string, error) {
-		var out bytes.Buffer
-		cmd := purge.NewCmd()
-		cmd.SetOut(&out)
-		cmd.SetErr(io.Discard)
-		cmd.SetArgs(append(args, "--data", dir))
-		err := cmd.Execute()
-		return out.String(), err
-	}
+	run := func(args ...string) (string, error) { return runPurge(dir, args...) }
 
 	It("Should list the data that no channel names, then remove it", func() {
 		Expect(MustSucceed(run())).To(SatisfyAll(
@@ -72,6 +83,14 @@ var _ = Describe("Purge", func() {
 			MatchError(ContainSubstring("channel 13 holds no data")),
 		))
 		Expect(MustSucceed(run())).To(MatchRegexp(`(?m)^12 +\d+$`))
+	})
+
+	It("Should print a channel directory that the open skips with the list", func() {
+		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
+		Expect(MustSucceed(run())).To(SatisfyAll(
+			MatchRegexp(`(?m)^12 +\d+$`),
+			ContainSubstring("Storage reported: channel <77>"),
+		))
 	})
 
 	It("Should refuse an argument that is not a channel key", func() {
