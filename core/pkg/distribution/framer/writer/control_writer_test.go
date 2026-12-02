@@ -10,10 +10,17 @@
 package writer_test
 
 import (
+	"regexp"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/control"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -701,6 +708,78 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					},
 				)
 				It(
+					"Should keep the samples of another group when it refuses an end "+
+						"of domain",
+					func(ctx SpecContext) {
+						sibling := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, cesium.Channel{
+							Key:      sibling,
+							Index:    idx,
+							DataType: telem.Int64T,
+						})).To(Succeed())
+						idxB, dataB := createPair(ctx, telem.Int64T)
+						stamps := MustSucceed(db.OpenWriter(ctx, config(
+							"stamps",
+							[]cesium.ChannelKey{idxB},
+							10*telem.SecondTS,
+							1,
+						)))
+						MustSucceed(stamps.Write(ctx, telem.UnaryFrame(
+							idxB,
+							telem.NewSeriesSecondsTSV(10, 11),
+						)))
+						MustSucceed(stamps.Commit(ctx))
+						Expect(stamps.Close()).To(Succeed())
+						other := MustSucceed(db.OpenWriter(ctx, config(
+							"other",
+							[]cesium.ChannelKey{sibling},
+							1*telem.SecondTS,
+							1,
+						)))
+						live := MustSucceed(db.OpenWriter(ctx, config(
+							"live",
+							[]cesium.ChannelKey{idx, data, dataB},
+							10*telem.SecondTS,
+							1,
+						)))
+						MustSucceed(live.Write(ctx, frame(10, 11).Extend(
+							telem.UnaryFrame(dataB, telem.NewSeriesV[int64](1, 2)),
+						)))
+						Expect(
+							live.EndDomain(ctx, idx),
+						).To(MatchError(control.ErrUnauthorized))
+						MustSucceed(live.Commit(ctx))
+						Expect(read(ctx, dataB).Len()).To(Equal(int64(2)))
+						Expect(other.Close()).To(Succeed())
+						Expect(live.Close()).To(Succeed())
+					},
+				)
+				It(
+					"Should end the domain of a persist only writer while a live "+
+						"writer holds its data channel",
+					func(ctx SpecContext) {
+						live := MustSucceed(db.OpenWriter(ctx, config(
+							"live",
+							[]cesium.ChannelKey{data},
+							100*telem.SecondTS,
+							1,
+						)))
+						cfg := config("persist", keys, 1*telem.SecondTS, 1)
+						cfg.Mode = cesium.WriterModePersistOnly
+						persist := MustSucceed(db.OpenWriter(ctx, cfg))
+						MustSucceed(persist.Write(ctx, frame(1, 2)))
+						MustSucceed(persist.Commit(ctx))
+						Expect(persist.EndDomain(ctx, idx)).To(Succeed())
+						MustSucceed(persist.Write(ctx, frame(5, 6)))
+						MustSucceed(persist.Commit(ctx))
+						Expect(persist.Close()).To(Succeed())
+						Expect(live.Close()).To(Succeed())
+						series := read(ctx, data).Series
+						Expect(series).To(HaveLen(2))
+						Expect(series[1]).To(MatchSeriesDataV[int64](5, 6))
+					},
+				)
+				It(
 					"Should leave the domain of another writer alone",
 					func(ctx SpecContext) {
 						low := openLive(ctx)
@@ -837,4 +916,136 @@ var _ = Describe("Writer control moved from Cesium", func() {
 			})
 		})
 	}
+})
+
+// domainFile matches the name of a domain data file.
+var domainFile = regexp.MustCompile(`^\d+\.domain$`)
+
+// holdFS holds the first Stat or Open of a domain data file in the directory dir once
+// armed, until release.
+type holdFS struct {
+	xfs.FS
+	*hold
+	// sub is the directory the FS is rooted at.
+	sub string
+}
+
+type hold struct {
+	dir     string
+	armed   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func newHoldFS(dir string) *holdFS {
+	return &holdFS{
+		FS: xfs.NewMem(),
+		hold: &hold{
+			dir:     dir,
+			entered: make(chan struct{}),
+			release: make(chan struct{}),
+		},
+	}
+}
+
+func (h *hold) free() { h.once.Do(func() { close(h.release) }) }
+
+func (f *holdFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return &holdFS{FS: sub, hold: f.hold, sub: name}, nil
+}
+
+func (f *holdFS) park(name string) {
+	if f.sub != f.dir || !domainFile.MatchString(name) ||
+		!f.armed.CompareAndSwap(true, false) {
+		return
+	}
+	close(f.entered)
+	select {
+	case <-f.release:
+	case <-time.After(10 * time.Second):
+	}
+}
+
+func (f *holdFS) Stat(name string) (xfs.FileInfo, error) {
+	f.park(name)
+	return f.FS.Stat(name)
+}
+
+func (f *holdFS) Open(name string, flag int) (xfs.File, error) {
+	f.park(name)
+	return f.FS.Open(name, flag)
+}
+
+var _ = Describe("End domain while control moves", func() {
+	It(
+		"Should keep the domain of a group whose control moves while an earlier "+
+			"group ends",
+		func(ctx SpecContext) {
+			idx0, data0 := GenerateChannelKey(), GenerateChannelKey()
+			idx1, data1 := GenerateChannelKey(), GenerateChannelKey()
+			fs := newHoldFS(strconv.Itoa(int(idx0)))
+			DeferCleanup(fs.free)
+			db := mustOpenDBOnFS(ctx, fs)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx0, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data0, Index: idx0, DataType: telem.Int64T},
+				cesium.Channel{Key: idx1, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data1, Index: idx1, DataType: telem.Int64T},
+			)).To(Succeed())
+			frameOf := func(i, d cesium.ChannelKey) cesium.Frame {
+				return telem.MultiFrame(
+					[]cesium.ChannelKey{i, d},
+					[]telem.Series{
+						telem.NewSeriesSecondsTSV(10, 11),
+						telem.NewSeriesV[int64](1, 2),
+					},
+				)
+			}
+			a := MustSucceed(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: control.Subject{Key: "a", Name: "a"},
+				Channels:       []cesium.ChannelKey{idx0, data0, idx1, data1},
+				Start:          10 * telem.SecondTS,
+				Authorities:    []control.Authority{10},
+			}))
+			b := MustSucceed(db.OpenWriter(ctx, storageConfig{
+				ControlSubject: control.Subject{Key: "b", Name: "b"},
+				Channels:       []cesium.ChannelKey{idx1, data1},
+				Start:          10 * telem.SecondTS,
+				Authorities:    []control.Authority{5},
+			}))
+			MustSucceed(a.Write(ctx, frameOf(idx0, data0)))
+			MustSucceed(a.Commit(ctx))
+			fs.armed.Store(true)
+			ended := make(chan error, 1)
+			go func() {
+				defer GinkgoRecover()
+				ended <- a.EndDomain(ctx, idx0, idx1)
+			}()
+			Eventually(fs.entered).Should(BeClosed())
+			Expect(b.SetAuthority(storageConfig{
+				Channels:    []cesium.ChannelKey{data1},
+				Authorities: []control.Authority{20},
+			})).To(Succeed())
+			MustSucceed(b.Write(ctx, frameOf(idx1, data1)))
+			Expect(ended).ToNot(Receive())
+			fs.free()
+			Eventually(ended).Should(Receive(MatchError(control.ErrUnauthorized)))
+			visible := func() int64 {
+				GinkgoHelper()
+				return MustSucceed(db.Read(ctx, telem.TimeRangeMax, data1)).
+					Get(data1).Len()
+			}
+			Expect(visible()).To(BeZero())
+			MustSucceed(b.Commit(ctx))
+			Expect(visible()).To(Equal(int64(2)))
+			Expect(b.Close()).To(Succeed())
+			Expect(a.Close()).To(Succeed())
+		},
+	)
 })
