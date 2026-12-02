@@ -71,8 +71,9 @@ func (m MultiRouter[V]) Route(p *Pipeline) error {
 		return m.weave(p)
 	case StitchConvergent:
 		return m.convergent(p)
+	default:
+		panic("[confluence.Router] - invalid stitch provided")
 	}
-	panic("[confluence.Router] - invalid stitch provided")
 }
 
 func (m MultiRouter[V]) MustRoute(p *Pipeline) {
