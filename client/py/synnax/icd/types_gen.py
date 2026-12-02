@@ -830,15 +830,23 @@ class WriteTarget(BaseModel):
     """Sends one message to one device on a serial port or a socket.
 
     Attributes:
+        key: Uniquely identifies the target within the task.
+        disabled: Is true when the target is excluded from the task.
         icd: Is the key of the ICD that holds the message.
         message: Is the message the target sends.
         period: Is how often the target sends the message, with the last command of each
             bound channel. Absent when the target sends one message for each command.
     """
 
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    disabled: bool = False
     icd: Key
     message: WriteMessage
     period: telem.TimeSpan | None = Field(default=None, gt=0, le=9223372036854775807)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class Message(BaseModel):

@@ -57,7 +57,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						FS:        fs,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Conrad",
 							Key:      2,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -887,7 +886,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
 							Key:      index,
-							Name:     "Cayley",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
@@ -902,7 +900,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
 							Key:      data,
-							Name:     "Maxwell",
 							DataType: telem.Int64T,
 							Index:    index,
 						},
@@ -1572,7 +1569,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						FS:        fs,
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
-							Name:     "Frederick",
 							Key:      2,
 							DataType: telem.TimestampT,
 							IsIndex:  true,
@@ -1851,7 +1847,6 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
 							Key:      key,
-							Name:     "gauss",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
@@ -1911,7 +1906,6 @@ var _ = Describe("Writer Persist", func() {
 		mem := MustSucceed(fs.NewMem().Sub("persist"))
 		ch := channel.Channel{
 			Key:      GenerateChannelKey(),
-			Name:     "Mawson",
 			DataType: telem.TimestampT,
 			IsIndex:  true,
 		}
@@ -1961,7 +1955,6 @@ var _ = Describe("DB Persist", func() {
 			mem := MustSucceed(fs.NewMem().Sub("persist"))
 			ch := channel.Channel{
 				Key:      GenerateChannelKey(),
-				Name:     "Scott",
 				DataType: telem.TimestampT,
 				IsIndex:  true,
 			}

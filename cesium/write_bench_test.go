@@ -107,13 +107,11 @@ func createBenchChannels(b *testing.B, db *cesium.DB, keys []cesium.ChannelKey) 
 		b.Context(),
 		cesium.Channel{
 			Key:      keys[0],
-			Name:     "time",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		},
 		cesium.Channel{
 			Key:      keys[1],
-			Name:     "data",
 			Index:    keys[0],
 			DataType: telem.Float32T,
 		},

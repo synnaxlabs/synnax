@@ -59,9 +59,9 @@ func openCrashEngine(
 		}
 		e := &crashEngine{db: db, stop: testutil.GoRun(ctx, db.Run), ack: ack}
 		for _, ch := range []cesium.Channel{
-			{Key: crashClock, Name: "clock", IsIndex: true, DataType: telem.TimestampT},
-			{Key: crashData, Name: "data", Index: crashClock, DataType: telem.Uint8T},
-			{Key: crashMirror, Name: "mirror", Index: crashClock, DataType: telem.Uint8T},
+			{Key: crashClock, IsIndex: true, DataType: telem.TimestampT},
+			{Key: crashData, Index: crashClock, DataType: telem.Uint8T},
+			{Key: crashMirror, Index: crashClock, DataType: telem.Uint8T},
 		} {
 			_, err = db.RetrieveChannel(ctx, ch.Key)
 			if errors.Is(err, cesium.ErrChannelNotFound) {
@@ -191,16 +191,22 @@ var _ = DescribeTable("Crash harness",
 		crash.R1, "durable commit 1 is missing"),
 	Entry("Durable, FullDisk: R1", crash.Durable, crash.FullDisk, uint64(0), crash.R1,
 		"durable commit 1 is missing"),
-	Entry("Durable, OldCorruption: R1", crash.Durable, crash.OldCorruption, uint64(0),
-		crash.R1, "durable commit 1 is missing"),
-	Entry("Durable, NewCorruption: R1", crash.Durable, crash.NewCorruption, uint64(0),
-		crash.R1, "durable commit 1 is missing"),
 	// A channel directory that a crash left with no meta file stops the open of the
 	// whole database.
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, uint64(0), crash.R4,
 		"data_type: required"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
 		"data_type: required"),
+	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
+		"data_type: required"),
+	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
+		"data_type: required"),
+	// A meta file that a corruption damaged stops the open, since it has no checksum.
+	// CreateChannel syncs the file, so a corruption profile reaches it.
+	Entry("Durable, OldCorruption: R4", crash.Durable, crash.OldCorruption, uint64(0),
+		crash.R4, "error decoding meta"),
+	Entry("Durable, NewCorruption: R4", crash.Durable, crash.NewCorruption, uint64(0),
+		crash.R4, "error decoding meta"),
 	// One bad read of a meta file stops the open: no checksum, and no second read.
 	Entry("Durable, OneTimeReadFaults: R4", crash.Durable, crash.OneTimeReadFaults,
 		uint64(0), crash.R4, "error decoding meta"),
@@ -210,15 +216,11 @@ var _ = DescribeTable("Crash harness",
 		uint64(0), crash.R4, "error decoding meta"),
 	Entry("Visible, RepeatedReadFaults: R4", crash.Visible, crash.RepeatedReadFaults,
 		uint64(0), crash.R4, "error decoding meta"),
-	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
-		"error decoding meta"),
-	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
-		"error decoding meta"),
 )
 
 // With the directory changes in order, as ext4, XFS, APFS, and NTFS journals keep them,
-// Cesium breaks the same rules: it syncs no directory, so a crash still keeps a channel
-// directory and loses its meta file.
+// Cesium breaks the same rule: a crash during a create, after Sub makes the channel
+// directory and before the meta file is written, keeps the directory with no meta file.
 var _ = DescribeTable("Crash harness, ordered entries",
 	func(
 		ctx SpecContext,
@@ -238,14 +240,13 @@ var _ = DescribeTable("Crash harness, ordered entries",
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, crash.R4,
 		"data_type: required"),
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, crash.R4,
-		"error decoding meta"),
+		"data_type: required"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, crash.R4,
-		"error decoding meta"),
+		"data_type: required"),
 )
 
-// Each entry holds only because Cesium syncs nothing: each crash image is empty, so the
-// harness checks only R0. A profile whose faults need a sync fires none here, so the
-// table holds no such profile.
+// Each entry holds: a Visible commit promises only that a read sees it, and each crash
+// image holds the channels that CreateChannel made durable, which open whole.
 var _ = DescribeTable("Crash harness, holding",
 	func(ctx SpecContext, ack crash.Ack, profile crash.Profile, runKey uint64) {
 		Expect(run(ctx, ack, profile, runKey, false)).To(Succeed())
