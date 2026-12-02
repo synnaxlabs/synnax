@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""How evenly an Arc timer fires on the Drivers of the HITL station."""
+"""The timing of Arc timers and sequence waits on the Drivers of the HITL station."""
 
 import contextlib
 from collections.abc import Iterator
@@ -63,14 +63,14 @@ class _TimerSpacing(ArcCase):
     arc_source = ""
     arc_name_prefix = "HITLArcTimer"
     start_cmd_channel = "hitl_arc_timer_start_cmd"
-    subscribe_channels = ["hitl_arc_timer_start_cmd"]
+    subscribe_channels: list[str] = []
 
     def setup(self) -> None:
         create_indexed_pair(self.client, SPACING, data_type=sy.DataType.FLOAT64)
         super().setup()
         self.set_manual_timeout(len(self.bounds) * 60 + 120)
 
-    def load(self) -> contextlib.AbstractContextManager[None]:
+    def background_load(self) -> contextlib.AbstractContextManager[None]:
         """Returns the load that runs while the case measures."""
         return contextlib.nullcontext()
 
@@ -80,13 +80,13 @@ class _TimerSpacing(ArcCase):
 
     def verify_sequence_execution(self) -> None:
         self.log(f"{'level':<7} {'rate':>9} {'p99':>8} {'max':>8} {'bound':>8} (µs)")
-        with self.load():
+        with self.background_load():
             results = [self._measure(bound) for bound in self.bounds]
-        failures = [f for f in results if f is not None] + self.log_warnings()
+        failures = [f for f in results if f is not None] + self.driver_warnings()
         if failures:
             self.fail("; ".join(failures))
 
-    def log_warnings(self) -> list[str]:
+    def driver_warnings(self) -> list[str]:
         """Returns the lines of the Driver log that say a level could not take hold."""
         return []
 
@@ -168,7 +168,7 @@ _WINDOWS_IDLE = [
 
 
 class _OnServer2(Server2Case):
-    def log_warnings(self) -> list[str]:
+    def driver_warnings(self) -> list[str]:
         pattern = "|".join(_LOG_WARNINGS)
         lines = self.ssh(f"grep -E '{pattern}' $HOME/hitl/driver.log; true")
         return [line for line in lines.splitlines() if line]
@@ -187,11 +187,11 @@ class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
     bounds = _RT_LOADED
 
     @contextlib.contextmanager
-    def load(self) -> Iterator[None]:
+    def background_load(self) -> Iterator[None]:
         seconds = len(self.bounds) * 60
         # stress-ng stops on its own, so a run that dies leaves no load behind.
         self.ssh(
-            f"setsid nohup stress-ng --cpu 0 --vm 2 --vm-bytes 1G --hdd 1 "
+            "setsid nohup stress-ng --cpu 0 --vm 2 --vm-bytes 1G --hdd 1 "
             f"--timeout {seconds}s > /dev/null 2>&1 < /dev/null &"
         )
         try:
