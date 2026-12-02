@@ -408,7 +408,7 @@ describe("UtilityButtons", () => {
     clickIcon(container, "link");
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0][0]).toBe(
-      Link.createWeb(window.location.href, "cluster-1", {
+      Link.createWeb(window.location.href, {
         type: "task",
         key: "task_123",
       }),

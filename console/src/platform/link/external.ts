@@ -13,4 +13,3 @@ export * from "@/platform/link/deps";
 export * from "@/platform/link/types";
 export * from "@/platform/link/useCopyToClipboard";
 export * from "@/platform/link/useReceive";
-export * from "@/platform/link/useWaitFor";

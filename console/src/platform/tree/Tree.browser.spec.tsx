@@ -994,7 +994,7 @@ describe("Tree.Tree", () => {
       expect(setData).toHaveBeenCalledWith("text/plain", `${a.name}\n${b.name}`);
       const href = (key: string) =>
         strings.escapeHTML(
-          Link.createWeb(window.location.href, "cluster-9", { type: "group", key }),
+          Link.createWeb(window.location.href, { type: "group", key }),
         );
       expect(setData).toHaveBeenCalledWith(
         "text/html",

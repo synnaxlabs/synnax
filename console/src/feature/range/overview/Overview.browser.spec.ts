@@ -11,16 +11,12 @@ import { label, lineplot, panel, project, query, ranger } from "@synnaxlabs/clie
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { assert, describe, expect, it } from "vitest";
 
 import { Range } from "@/feature/range";
-import {
-  CORE,
-  preloadOverview,
-  renderOverview,
-} from "@/feature/range/overview/testutil";
+import { preloadOverview, renderOverview } from "@/feature/range/overview/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { Link } from "@/platform/link";
 import { createTestRange, rangeColorBeside } from "@/platform/range/testutil";
@@ -162,17 +158,12 @@ describe("range/overview", () => {
 
     it("should copy a link to the range", async () => {
       const writeText = stubClipboardWriteText();
-      const { clusterKey } = CORE;
-      assertDefined(clusterKey);
       const rng = await createTestRange(client);
       await renderOverview(rng.key);
       fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          Link.createWeb(window.location.href, clusterKey, {
-            type: "range",
-            key: rng.key,
-          }),
+          Link.createWeb(window.location.href, { type: "range", key: rng.key }),
         ),
       );
     });
@@ -186,8 +177,6 @@ describe("range/overview", () => {
 
     it("should offer the exports in the more menu and close it on a pick", async () => {
       const writeText = stubClipboardWriteText();
-      const { clusterKey } = CORE;
-      assertDefined(clusterKey);
       const rng = await createTestRange(client);
       // The exports fold into the More menu in a pane narrower than 56rem.
       const { statuses } = await renderOverview(rng.key, client, { width: "40rem" });
@@ -219,10 +208,7 @@ describe("range/overview", () => {
       await pick("Copy link");
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          Link.createWeb(window.location.href, clusterKey, {
-            type: "range",
-            key: rng.key,
-          }),
+          Link.createWeb(window.location.href, { type: "range", key: rng.key }),
         ),
       );
       await pick("Download as CSV");

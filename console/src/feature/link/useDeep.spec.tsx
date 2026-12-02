@@ -107,9 +107,9 @@ const setup = async (overrides: Partial<PlatformLink.Deps> = {}): Promise<Harnes
 
 const PAGE = "https://core.example.com/console/";
 
-/** createPage returns a browser page whose address holds a web link to id in c1. */
+/** createPage returns a browser page whose address holds a web link to id. */
 const createPage = (id: resource.ID): PlatformLink.Page => {
-  const location = { href: `${PlatformLink.createWeb(PAGE, "c1", id)}&tab=2` };
+  const location = { href: `${PlatformLink.createWeb(PAGE, id)}&tab=2` };
   const replaceState = (_: unknown, __: string, url?: string | URL | null): void => {
     if (url != null) location.href = url.toString();
   };
@@ -174,6 +174,8 @@ interface SetupSettledOptions {
   projectSelected?: boolean;
   /** When false no panel is created or selected. */
   panelSelected?: boolean;
+  /** When false no Core is selected, as before a login. */
+  coreSelected?: boolean;
 }
 
 /**
@@ -191,6 +193,7 @@ const setupSettled = async (
     preMount,
     projectSelected = true,
     panelSelected = true,
+    coreSelected = true,
   } = options;
   const resolved = client;
   const connect: Mock<PlatformLink.Connect> = vi.fn(async () => resolved);
@@ -217,7 +220,12 @@ const setupSettled = async (
   const doc = panelSelected ? await createPanel(proj.key) : null;
   const { wrapper: Console, store } = await createSessionConsoleWrapper({
     client: null,
-    preloadedState: { [Session.Core.SLICE_NAME]: createCoreState() },
+    preloadedState: {
+      [Session.Core.SLICE_NAME]: {
+        ...createCoreState(),
+        selected: coreSelected ? CORE_KEY : undefined,
+      },
+    },
   });
   if (projectSelected) store.dispatch(Session.Project.select(proj.key));
   if (doc != null)
@@ -309,18 +317,6 @@ describe("useDeep", () => {
     await waitFor(() => expect(connect).toHaveBeenCalledWith("c1"));
     expect(handlers.schematic).not.toHaveBeenCalled();
     expect(handlers.range).not.toHaveBeenCalled();
-  });
-
-  it("should open a resource link in the page address in the browser", async () => {
-    const page = createPage({ type: "schematic", key: "s1" });
-    const { connect, handlers } = await setup(PlatformLink.createWebDeps(page));
-    await waitFor(() => expect(connect).toHaveBeenCalledWith("c1"));
-    await waitFor(() =>
-      expect(handlers.schematic).toHaveBeenCalledWith(
-        expect.objectContaining({ key: "s1" }),
-      ),
-    );
-    await waitFor(() => expect(page.location.href).toBe(`${PAGE}?tab=2`));
   });
 
   it("should hold a runtime link until the workspace settles", async () => {
@@ -683,6 +679,33 @@ describe("useDeep", () => {
     });
     await waitFor(() =>
       expect(next.handlers.range).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "r1" }),
+      ),
+    );
+  });
+
+  it("should open a page address link on the page's Core", async () => {
+    const page = createPage({ type: "schematic", key: "s1" });
+    const h = await setupSettled({ deps: PlatformLink.createWebDeps(page) });
+    await waitFor(() =>
+      expect(h.handlers.schematic).toHaveBeenCalledWith(
+        expect.objectContaining({ key: "s1" }),
+      ),
+    );
+    expect(h.connect).not.toHaveBeenCalled();
+    await waitFor(() => expect(page.location.href).toBe(`${PAGE}?tab=2`));
+  });
+
+  it("should hold a page address link until a Core connects", async () => {
+    const deps = PlatformLink.createWebDeps(createPage({ type: "range", key: "r1" }));
+    const h = await setupSettled({ coreSelected: false, deps });
+    await act(async () => {});
+    expect(h.handlers.range).not.toHaveBeenCalled();
+    act(() => {
+      h.store.dispatch(Session.Core.select(CORE_KEY));
+    });
+    await waitFor(() =>
+      expect(h.handlers.range).toHaveBeenCalledWith(
         expect.objectContaining({ key: "r1" }),
       ),
     );

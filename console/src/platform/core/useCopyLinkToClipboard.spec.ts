@@ -40,9 +40,7 @@ describe("useCopyLinkToClipboard", () => {
       result.current({ name: "My Channel", resourceID: id });
     });
     expect(writeText).toHaveBeenCalledTimes(1);
-    expect(writeText.mock.calls[0][0]).toBe(
-      Link.createWeb(window.location.href, "cluster-1", id),
-    );
+    expect(writeText.mock.calls[0][0]).toBe(Link.createWeb(window.location.href, id));
   });
 
   it("should not copy anything when there is no active Core", async () => {

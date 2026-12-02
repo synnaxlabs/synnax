@@ -67,7 +67,7 @@ describe("CopyContextMenuItem", () => {
     const [item] = write.mock.calls[0][0];
     expect(await item.data["text/plain"].text()).toBe("R&D <pressure>\nmy_rack");
     expect(await item.data["text/html"].text()).toBe(
-      `<a href="${strings.escapeHTML(Link.createWeb(window.location.href, "cluster-9", { type: "channel", key: "1" }))}">` +
+      `<a href="${strings.escapeHTML(Link.createWeb(window.location.href, { type: "channel", key: "1" }))}">` +
         "R&amp;D &lt;pressure&gt;</a>" +
         "<br>my_rack",
     );

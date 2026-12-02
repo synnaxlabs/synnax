@@ -107,9 +107,7 @@ describe("Core List", () => {
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0][0]).toBe(
-      Link.createWeb(window.location.href, "cluster-alpha"),
-    );
+    expect(writeText.mock.calls[0][0]).toBe(Link.createWeb(window.location.href));
   });
 
   it("should copy no link and report it for a Core that has never connected", async () => {

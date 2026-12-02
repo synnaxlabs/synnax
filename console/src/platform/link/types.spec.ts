@@ -26,15 +26,13 @@ describe("Link.createDesktop", () => {
 });
 
 describe("Link.createWeb", () => {
-  it("should name the cluster on the Console at the base address", () => {
-    expect(Link.createWeb(BASE, "c1")).toBe(
-      "https://core.example.com/console/?cluster=c1",
-    );
+  it("should be the Console's address alone without a resource", () => {
+    expect(Link.createWeb(BASE)).toBe("https://core.example.com/console/");
   });
 
-  it("should name the resource in the cluster", () => {
-    expect(Link.createWeb(BASE, "c1", RANGE)).toBe(
-      "https://core.example.com/console/?cluster=c1&type=range&key=r1",
+  it("should name the resource on the Console at the base address", () => {
+    expect(Link.createWeb(BASE, RANGE)).toBe(
+      "https://core.example.com/console/?type=range&key=r1",
     );
   });
 });
@@ -52,26 +50,17 @@ describe("Link.parse", () => {
   });
 
   it("should parse the web link that createWeb makes", () => {
-    expect(Link.parse(Link.createWeb(BASE, "c1", RANGE))).toEqual({
-      clusterKey: "c1",
-      resource: RANGE,
-    });
-  });
-
-  it("should parse a web link to a cluster", () => {
-    expect(Link.parse(Link.createWeb(BASE, "c1"))).toEqual({ clusterKey: "c1" });
+    expect(Link.parse(Link.createWeb(BASE, RANGE))).toEqual({ resource: RANGE });
   });
 
   it.each([
     ["text that is not a URL", "not-a-synnax-link"],
     ["a desktop link with two parts", "synnax://cluster/c1/range"],
+    ["a desktop link with four parts", "synnax://cluster/c1/range/r1/x"],
     ["a desktop link with no cluster", "synnax://cluster/"],
-    ["an address with no cluster", "https://core.example.com/?type=range&key=r1"],
-    [
-      "a web link with a type and no key",
-      "https://core.example.com/?cluster=c1&type=range",
-    ],
-    ["a web link with an empty cluster", "https://core.example.com/?cluster="],
+    ["an address with no resource", "https://core.example.com/?tab=2"],
+    ["a web link with a type and no key", "https://core.example.com/?type=range"],
+    ["a web link with an empty key", "https://core.example.com/?type=range&key="],
   ])("should return null for %s", (_, url) => {
     expect(Link.parse(url)).toBeNull();
   });
@@ -79,8 +68,8 @@ describe("Link.parse", () => {
 
 describe("Link.strip", () => {
   it("should remove only the link parameters", () => {
-    expect(
-      Link.strip("https://core.example.com/?cluster=c1&type=range&key=r1&tab=2"),
-    ).toBe("https://core.example.com/?tab=2");
+    expect(Link.strip("https://core.example.com/?type=range&key=r1&tab=2")).toBe(
+      "https://core.example.com/?tab=2",
+    );
   });
 });

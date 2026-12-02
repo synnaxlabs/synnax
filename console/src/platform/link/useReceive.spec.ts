@@ -108,7 +108,7 @@ describe("Link.useReceive", () => {
   });
 
   describe("web", () => {
-    const WEB = "https://core.example.com/console/?cluster=c1&type=range&key=r1&tab=2";
+    const WEB = "https://core.example.com/console/?type=range&key=r1&tab=2";
 
     const mountWeb = async (href: string, impl?: Handle) => {
       const location = { href };
