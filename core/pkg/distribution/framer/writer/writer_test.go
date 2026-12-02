@@ -926,8 +926,8 @@ var _ = Describe("Writer", func() {
 				),
 			)
 			It(
-				"Should store nothing on the commit after a refused write and store the "+
-					"data written before it on the next commit",
+				"Should store nothing on the commit after a refused write and store "+
+					"the data written before it on the next commit",
 				func(ctx SpecContext) {
 					w1 := openFirst(ctx)
 					w2 := open(ctx, "second", 200, channel.Keys{keys[0]})
