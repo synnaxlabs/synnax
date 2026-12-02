@@ -149,9 +149,8 @@ inline std::pair<std::string, bool> queue_set(
                 LOG(ERROR) << "status.set failed: key_or_name=" << key_or_name
                            << " error=" << err.data();
                 if (sets != nullptr) sets->report(SET_FAILURE_MSG, err.data());
-                return;
             }
-            // The outbox saved the key before this callback.
+            // The Core can take a set whose key the outbox fails to save.
             if (sets != nullptr && res.multiple_matches)
                 sets->report(
                     MULTI_MATCH_MSG,
