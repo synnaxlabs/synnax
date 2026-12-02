@@ -42,6 +42,23 @@ cc_library(
 )
 
 cc_test(
+    name = "device_test",
+    size = "small",
+    srcs = ["device_test.cpp"],
+    deps = [
+        ":device",
+        "//client/cpp/tcp",
+        "//client/cpp/udp",
+        "//driver/transport",
+        "//x/cpp/errors",
+        "//x/cpp/json",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "retrieve_device_test",
     srcs = ["retrieve_device_test.cpp"],
     tags = ["requires-core"],

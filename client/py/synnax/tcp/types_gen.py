@@ -15,7 +15,7 @@ from typing import override as _override
 
 from pydantic import BaseModel, Field
 
-from synnax import device as device_, icd, task
+from synnax import bus, device as device_, icd, task
 
 
 class Properties(BaseModel):
@@ -24,10 +24,14 @@ class Properties(BaseModel):
     Attributes:
         host: Is the host name or IP address of the server.
         port: Is the TCP port of the server.
+        read: Holds the channels that deploying read tasks made for each message, keyed
+            by the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
     """
 
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
+    read: dict[str, bus.ReadChannels] = Field(default_factory=dict)
 
 
 class ReadConfig(task.PersistConfig):
