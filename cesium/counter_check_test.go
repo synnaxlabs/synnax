@@ -13,15 +13,42 @@ import (
 	"encoding/binary"
 	"os"
 	"path"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// probeLimitFS fails each Exists past the limit, so an open that probes a file key for
+// each value of a damaged counter fails at once in place of running on. An open of a
+// whole counter probes each file key at most once.
+type probeLimitFS struct {
+	xfs.FS
+	probes *atomic.Int64
+	limit  int64
+}
+
+func (f probeLimitFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	f.FS = sub
+	return f, nil
+}
+
+func (f probeLimitFS) Exists(name string) (bool, error) {
+	if f.probes.Add(1) > f.limit {
+		return false, errors.New("the open probed more files than the directory holds")
+	}
+	return f.FS.Exists(name)
+}
 
 var _ = Describe("File counter after a crash", func() {
 	const key cesium.ChannelKey = 1
@@ -33,7 +60,9 @@ var _ = Describe("File counter after a crash", func() {
 		db := MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(fs),
+			cesium.WithFS(
+				probeLimitFS{FS: fs, probes: &atomic.Int64{}, limit: 1<<16 + 1<<10},
+			),
 			cesium.WithFileSizeCap(8*telem.Byte),
 			cesium.WithInstrumentation(PanicLogger()),
 		))
@@ -126,6 +155,14 @@ var _ = Describe("File counter after a crash", func() {
 		Entry(
 			"names a file key below a data file that survived",
 			binary.LittleEndian.AppendUint32(nil, 1),
+		),
+		Entry(
+			"names a value past the largest file key",
+			binary.LittleEndian.AppendUint32(nil, 1<<16+1),
+		),
+		Entry(
+			"holds a value that a damaged read could give",
+			binary.LittleEndian.AppendUint32(nil, 1<<30),
 		),
 	)
 })
