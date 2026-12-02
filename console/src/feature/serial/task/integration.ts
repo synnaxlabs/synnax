@@ -7,8 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/platform/device";
+import { Device } from "@/feature/serial/device";
+import { PREFIX, READ_SCHEMAS } from "@/feature/serial/task/types";
+import { Bus } from "@/platform/bus";
 
-export const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-  <Device.EditConnectionMenuItem {...props} />
-);
+export const { INTEGRATION, COMMANDS, ContextMenuItems } = Bus.createIntegration({
+  prefix: PREFIX,
+  name: "serial",
+  network: Device.NETWORK,
+  read: READ_SCHEMAS,
+});
