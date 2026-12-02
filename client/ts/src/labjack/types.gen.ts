@@ -13,7 +13,7 @@ import { id, thermocouple, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { device } from "@/device";
+import { labjackDevice } from "@/labjack/device";
 import { task } from "@/task";
 
 export const TEMPERATURE_UNITS = ["C", "F", "K"] as const;
@@ -183,14 +183,15 @@ export const READ_CHANNEL_SCHEMAS: {
   thermocouple: thermocoupleReadChannelZ,
 };
 
-export const writeConfigZ = task.writeConfigZ.extend({
+export const writeConfigZ = task.persistConfigZ.extend({
+  device: labjackDevice.keyZ.optional(),
   stateRate: z.number().gt(0).default(10),
   channels: writeChannelZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
 export const readConfigZ = task.readConfigZ.extend({
-  device: device.keyZ.default(""),
+  device: labjackDevice.keyZ.optional(),
   channels: readChannelZ.array().default(() => []),
   deviceScanBacklogWarnOnCount: z.uint32().min(1).optional(),
   ljmScanBacklogWarnOnCount: z.uint32().min(1).optional(),
