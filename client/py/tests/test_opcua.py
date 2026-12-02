@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 import synnax as sy
 from tests.task_targets import TaskTargets
+from x.strings import random_name
 
 
 @pytest.fixture
@@ -298,6 +299,59 @@ class TestOPCReadTask:
         retrieved = client.tasks.retrieve(key=created.key)
         assert sy.opcua.ReadTask(retrieved).config.nan_fill_enabled is True
 
+    def test_configure_binds_the_nodes_on_the_server(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+    ) -> None:
+        """Should bind each read channel to its node on the server, and rebind a node
+        to the channel of a later configure."""
+        index = client.channels.create(
+            name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
+        )
+        speed, double, replaced = client.channels.create(
+            [
+                sy.Channel(
+                    name=random_name(), data_type=sy.DataType.FLOAT32, index=index.key
+                )
+                for _ in range(3)
+            ]
+        )
+        task = sy.opcua.ReadTask(
+            name="test-task",
+            device=opc_server,
+            channels=[
+                sy.opcua.ReadChannel(
+                    node_id="nsu=urn:test;s=Motor", field="Speed", channel=speed.key
+                ),
+                sy.opcua.ReadChannel(node_id="NS=2;I=8", channel=double.key),
+            ],
+        )
+        client.tasks.configure(task)
+        server = client.opcua.servers.retrieve(key=opc_server)
+        assert server.reads == [
+            sy.opcua.server.Read(
+                key=str(speed.key),
+                node="nsu=urn:test;s=Motor",
+                field="Speed",
+                index=index.key,
+                channel=speed.key,
+            )
+        ]
+        assert server.unresolved == [
+            sy.opcua.server.ReadUnresolved(
+                key=str(double.key),
+                node="NS=2;I=8",
+                index=index.key,
+                channel=double.key,
+            )
+        ]
+        task.config.channels[0].channel = replaced.key
+        client.tasks.configure(task)
+        server = client.opcua.servers.retrieve(key=opc_server)
+        assert [r.channel for r in server.reads] == [replaced.key]
+        assert [u.channel for u in server.unresolved] == [double.key]
+
 
 @pytest.mark.opcua
 class TestOPCWriteTask:
@@ -472,6 +526,26 @@ class TestOPCWriteTask:
             assert retr_ch.node_id == orig_ch.node_id
             assert retr_ch.cmd_channel == orig_ch.cmd_channel
             assert retr_ch.disabled == orig_ch.disabled
+
+    def test_configure_binds_the_nodes_on_the_server(
+        self,
+        client: sy.Synnax,
+        opc_server: sy.opcua.server.Key,
+    ) -> None:
+        """Should bind each command channel to its node on the server."""
+        cmd = client.channels.create(
+            name=random_name(), data_type=sy.DataType.FLOAT32, virtual=True
+        )
+        task = sy.opcua.WriteTask(
+            name="test-task",
+            device=opc_server,
+            channels=[sy.opcua.WriteChannel(node_id="i=2258", cmd_channel=cmd.key)],
+        )
+        client.tasks.configure(task)
+        server = client.opcua.servers.retrieve(key=opc_server)
+        assert server.writes == [
+            sy.opcua.server.Write(key=str(cmd.key), node="i=2258", channel=cmd.key)
+        ]
 
 
 @pytest.mark.opcua
