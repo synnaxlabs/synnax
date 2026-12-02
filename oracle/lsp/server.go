@@ -85,7 +85,7 @@ func (g *gatedStream) Read(ctx context.Context) (jsonrpc2.Message, int64, error)
 	return g.Stream.Read(ctx)
 }
 
-// Serve starts the LSP server on the given ReadWriteCloser (typically xos.StdIO).
+// Serve starts the LSP server on rwc.
 func (s *Server) Serve(ctx context.Context, rwc io.ReadWriteCloser) error {
 	stream := &gatedStream{Stream: jsonrpc2.NewStream(rwc), ready: make(chan struct{})}
 	conn, client := xlsp.NewConn(ctx, s, stream)
