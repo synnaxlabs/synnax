@@ -24,7 +24,7 @@ import type { Server } from "@/tcp/server/types.gen";
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
-  address: net.addressZ,
+  address: net.endpointZ,
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>
