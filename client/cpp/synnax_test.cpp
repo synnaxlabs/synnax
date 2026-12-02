@@ -283,7 +283,8 @@ protected:
     void SetUp() override { x::env::unset("SYNNAX_CA_CERT"); }
 
     /// @brief sends one request to the TLS server through the pool for cfg.
-    std::pair<test::Message, x::errors::Error> send(const synnax::Config &cfg) const {
+    [[nodiscard]] std::pair<test::Message, x::errors::Error>
+    send(const synnax::Config &cfg) const {
         auto client = freighter::grpc::
             UnaryClient<test::Message, test::Message, test::UnaryMessageService>(
                 synnax::details::new_pool(cfg),
