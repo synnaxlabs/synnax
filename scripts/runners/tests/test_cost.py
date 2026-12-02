@@ -11,6 +11,7 @@ import datetime as dt
 import json
 import math
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 import synnax as sy
@@ -85,23 +86,14 @@ class Unreachable:
 
 class NatBill(Unreachable):
     """Stands in for Cost Explorer: one day of NAT gateway spend in us-east-2 with a
-    credit, and the filter of each request."""
+    credit, and each request."""
 
     def __init__(self, day: dt.date) -> None:
         self.day = day
-        self.filters: list[ExpressionTypeDef | None] = []
+        self.requests: list[dict[str, Any]] = []
 
-    def get_cost_and_usage(
-        self,
-        *,
-        TimePeriod: DateIntervalTypeDef,
-        Granularity: GranularityType,
-        Metrics: list[str],
-        GroupBy: list[GroupDefinitionTypeDef] | None = None,
-        Filter: ExpressionTypeDef | None = None,
-        NextPageToken: str | None = None,
-    ) -> Usage:
-        self.filters.append(Filter)
+    def get_cost_and_usage(self, **request: Any) -> Usage:
+        self.requests.append(request)
 
         def group(record: str, usd: str) -> GroupTypeDef:
             amount: MetricValueTypeDef = {"Amount": usd, "Unit": "USD"}
@@ -260,6 +252,7 @@ class TestNat:
         assert values["cost_use2_nat_1d"] == pytest.approx(1.08)
         assert values["cost_use2_nat_1d_net"] == pytest.approx(1.0)
         assert values["cost_use1_nat_1d"] == 0
-        assert bill.filters == [{"And": [OUR_REGIONS, NAT_ONLY]}]
+        (request,) = bill.requests
+        assert request["Filter"] == {"And": [OUR_REGIONS, NAT_ONLY]}
         assert values.keys() <= c.channels().keys()
         c.close()
