@@ -11,6 +11,7 @@ import { DataType, type schematic } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -20,6 +21,7 @@ import { z } from "zod";
 import { aether } from "@/aether/aether";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
+import { PartsMenu } from "@/schematic/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
@@ -89,25 +91,28 @@ const renderSchematic = async (
   });
   // A tooltip that shows again does so at once, so a spec sees it before it settles.
   const View = (): ReactElement => (
-    <Tooltip.Config skipDelay={TimeSpan.HOUR}>
-      <Errors.SuspenseBoundary loading={null}>
-        <Schematic.Suspended schematicKey={key}>
-          <Schematic.Schematic
-            editable={editable}
-            visible
-            viewport={{ position: xy.ZERO, zoom: 1 }}
-            onViewportChange={() => {}}
-            onEditableChange={() => {}}
-            fitViewOnResize={false}
-            setFitViewOnResize={() => {}}
-            viewportMode="zoom"
-            onViewportModeChange={() => {}}
-            selected={selected}
-            onSelectionChange={onSelectionChange}
-          />
-        </Schematic.Suspended>
-      </Errors.SuspenseBoundary>
-    </Tooltip.Config>
+    <Triggers.Provider>
+      <Tooltip.Config skipDelay={TimeSpan.HOUR}>
+        <Errors.SuspenseBoundary loading={null}>
+          <Schematic.Suspended schematicKey={key}>
+            <Schematic.Schematic
+              editable={editable}
+              visible
+              viewport={{ position: xy.ZERO, zoom: 1 }}
+              onViewportChange={() => {}}
+              onEditableChange={() => {}}
+              fitViewOnResize={false}
+              setFitViewOnResize={() => {}}
+              viewportMode="zoom"
+              onViewportModeChange={() => {}}
+              selected={selected}
+              onSelectionChange={onSelectionChange}
+              menu={<PartsMenu />}
+            />
+          </Schematic.Suspended>
+        </Errors.SuspenseBoundary>
+      </Tooltip.Config>
+    </Triggers.Provider>
   );
   let utils!: ReturnType<typeof render>;
   await act(async () => {
@@ -243,6 +248,39 @@ describe("Schematic", () => {
       await utils.findByText("Pump");
       fireEvent.contextMenu(node(utils));
       expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    const pressMenuKey = async (target: Element): Promise<void> =>
+      await act(async () => {
+        fireEvent.keyDown(target, { code: "ShiftLeft", shiftKey: true });
+        fireEvent.keyDown(target, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(target, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(target, { code: "ShiftLeft" });
+      });
+
+    it("should open the menu of the selection on Shift+F10 in the canvas", async () => {
+      const { utils } = await renderSchematic(PUMP, { selected: ["n1"] });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      await pressMenuKey(container);
+      expect(
+        await utils.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      ).toBeTruthy();
+    });
+
+    it("should leave the menu closed on Shift+F10 outside the canvas", async () => {
+      const { utils } = await renderSchematic(PUMP, { selected: ["n1"] });
+      await utils.findByText("Pump");
+      const outside = document.createElement("button");
+      document.body.appendChild(outside);
+      outside.focus();
+      await pressMenuKey(outside);
+      outside.remove();
+      expect(utils.queryByRole("menuitem", { hidden: true })).toBeNull();
     });
 
     it("should clear the selection on a right click of the empty canvas", async () => {

@@ -18,6 +18,7 @@ import { page } from "vitest/browser";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
+import { PartsMenu } from "@/schematic/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -221,6 +222,7 @@ const renderSchematic = async (
             onViewportModeChange={() => {}}
             selected={keys}
             onSelectionChange={setKeys}
+            menu={<PartsMenu />}
           />
         </Schematic.Suspended>
       </Errors.SuspenseBoundary>
@@ -570,6 +572,49 @@ describe("Schematic editing", () => {
       await waitFor(async () =>
         expect((await s.stored()).edges[0].config.bends).toHaveLength(2),
       );
+    });
+
+    it("should make every corner of the selected lines 45°", async () => {
+      const s = await renderSchematic(
+        [...NODES, valve("c", { x: 500, y: 100 }), valve("d", { x: 800, y: 300 })],
+        [
+          BENT,
+          pipe("f", ["c", "2"], ["d", "1"], {
+            bends: [
+              { x: 700, y: 118 },
+              { x: 700, y: 318 },
+            ],
+          }),
+        ],
+        ["e", "f"],
+      );
+      await open(midpoint("e"));
+      await pick(/Make corners 45°/);
+      await waitFor(async () =>
+        expect(
+          (await s.stored()).edges.map((e) => e.config.bends.length).sort(),
+        ).toEqual([4, 4]),
+      );
+      await open(midpoint("e"));
+      await pick(/Make corners square/);
+      await waitFor(async () =>
+        expect(
+          (await s.stored()).edges.map((e) => e.config.bends.length).sort(),
+        ).toEqual([2, 2]),
+      );
+    });
+
+    it("should select the symbols and lines joined to a line", async () => {
+      await renderSchematic(
+        [...NODES, valve("x", { x: 700, y: 100 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+      );
+      await open(midpoint("e"));
+      await pick(/Select connected/);
+      const selected = (key: string): boolean =>
+        query(`.react-flow__node[data-id="${key}"]`).classList.contains("selected");
+      await waitFor(() => expect(selected("a") && selected("b")).toBe(true));
+      expect(selected("x")).toBe(false);
     });
 
     it("should route a drawn pipe automatically", async () => {
