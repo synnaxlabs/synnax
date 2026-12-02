@@ -54,11 +54,11 @@ ENV_FILE="/etc/synnax/driver.env"
 START_CMD="start -s --disable-stdin-stop"
 HEALTH_CHECK_DELAY_SECONDS=2
 
-# Store additional arguments passed to start command
+# The command, then the arguments that start and supervise pass to the Driver
 COMMAND="$1"
 ADDITIONAL_ARGS=""
 if [ "$#" -gt 1 ]; then
-    shift  # Remove the first argument (which is 'start')
+    shift
     ADDITIONAL_ARGS="$@"
 fi
 
