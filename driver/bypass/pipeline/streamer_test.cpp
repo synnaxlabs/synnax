@@ -76,6 +76,11 @@ public:
     x::errors::Error close() override { return this->inner->close(); }
 
     void close_send() override { this->inner->close_send(); }
+
+    x::errors::Error
+    set_channels(const std::vector<synnax::channel::Key> &channels) override {
+        return this->inner->set_channels(channels);
+    }
 };
 
 /// @brief opens one HandledStreamer over the given factory.
