@@ -22,8 +22,8 @@
 namespace driver::labjack {
 /// @brief creates a LabJack device of the model on the rack. The serial number is the
 /// rack key, so each call needs a fresh rack.
-/// @returns the key that a task config names the device by.
-inline std::string create_task_device(
+/// @returns the created device.
+inline synnax::labjack::device::Device create_task_device(
     const synnax::Synnax &client,
     const synnax::rack::Key rack,
     const std::string &model = synnax::labjack::device::MODEL_T_7
@@ -41,6 +41,6 @@ inline std::string create_task_device(
         .ports = ports,
     };
     EXPECT_NIL(client.labjack.devices.create(dev));
-    return std::to_string(dev.serial);
+    return dev;
 }
 }

@@ -20,7 +20,6 @@
 #include "driver/errors/errors.h"
 #include "driver/labjack/device/device.h"
 #include "driver/labjack/labjack.h"
-#include "driver/labjack/store.h"
 
 namespace driver::labjack {
 /// @brief configuration for an output channel on a LabJack device.
