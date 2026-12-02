@@ -298,10 +298,11 @@ func (s *Service) ClaimDelete(keys channel.Keys) (release func(), err error) {
 	return s.claims.claim(keys)
 }
 
-// NameHolder returns err with a refusal of the time range tr that a writer holds
-// rewritten to name that writer, as the refusal of a writer open does.
-func (s *Service) NameHolder(err error, tr telem.TimeRange) error {
-	return s.controls.nameHolder(err, tr)
+// NameHolder returns err with a refusal of a time range that a writer holds rewritten
+// to name that writer and the part of the time range it holds, as the refusal of a
+// writer open does.
+func (s *Service) NameHolder(err error) error {
+	return s.controls.nameHolder(err)
 }
 
 // SetChannelResolver injects the resolver used to look up the records of free and
