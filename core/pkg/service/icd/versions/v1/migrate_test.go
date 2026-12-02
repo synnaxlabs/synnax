@@ -22,6 +22,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
@@ -88,7 +89,28 @@ var jsonBase = v0.JSONBaseField{
 	Pointer: "/value",
 }
 
-var _ = Describe("Migration", func() {
+// migrate opens the v1 table on db, which runs the v0 to v1 migration through ins with
+// the interner of a real enumeration service.
+func migrate(
+	ctx SpecContext,
+	db *gorp.DB,
+	ins alamos.Instrumentation,
+) *enumeration.Service {
+	GinkgoHelper()
+	enums := MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+	MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
+		DB: db,
+		Migrations: []gorp.Migration{v1.NewMigration(v1.MigrationConfig{
+			Intern: func(tx gorp.Tx) v1.Intern {
+				return enums.NewWriter(tx).NewInterner().Intern
+			},
+		})},
+		Instrumentation: ins,
+	}))
+	return enums
+}
+
+var _ = Describe("NewMigration", func() {
 	It("Should lift each stored ICD", func(ctx SpecContext) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
@@ -101,9 +123,7 @@ var _ = Describe("Migration", func() {
 		}
 		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
-			DB: db, Migrations: []gorp.Migration{v1.Migration},
-		}))
+		migrate(ctx, db, alamos.Instrumentation{})
 		var got v1.ICD
 		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
 			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
@@ -141,9 +161,7 @@ var _ = Describe("Migration", func() {
 		old := v0.ICD{Key: uuid.New(), Name: "engine", Messages: []v0.Message{m}}
 		Expect(gorp.NewCreate[v0.Key, v0.ICD]().Entry(&old).Exec(ctx, db)).
 			To(Succeed())
-		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
-			DB: db, Migrations: []gorp.Migration{v1.Migration},
-		}))
+		migrate(ctx, db, alamos.Instrumentation{})
 		var got v1.ICD
 		Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
 			Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).
@@ -181,11 +199,7 @@ var _ = Describe("Migration", func() {
 			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 				ZapLogger: zap.New(core),
 			}))
-			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v1.Key, v1.ICD]{
-				DB:              db,
-				Migrations:      []gorp.Migration{v1.Migration},
-				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
-			}))
+			migrate(ctx, db, alamos.New("test", alamos.WithLogger(logger)))
 			var got v1.ICD
 			Expect(gorp.NewRetrieve[v1.Key, v1.ICD]().
 				Where(gorp.MatchKeys[v1.Key, v1.ICD](old.Key)).

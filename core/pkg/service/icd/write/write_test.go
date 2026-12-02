@@ -162,6 +162,7 @@ func payloadsOf(
 		[]write.Write{{ICD: ic.Key, Message: wm}},
 		nil,
 		map[icd.Key]icd.ICD{ic.Key: ic},
+		nil,
 	)
 	if err != nil {
 		return nil, err

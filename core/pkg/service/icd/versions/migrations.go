@@ -16,5 +16,10 @@ import (
 	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 )
 
-// Migrations is the ordered migration chain for stored ICDs.
-var Migrations = []gorp.Migration{v1.Migration}
+// MigrationsConfig configures the stored-ICD migration chain.
+type MigrationsConfig = v1.MigrationConfig
+
+// NewMigrations returns the ordered migration chain for stored ICDs.
+func NewMigrations(cfg MigrationsConfig) []gorp.Migration {
+	return []gorp.Migration{v1.NewMigration(cfg)}
+}
