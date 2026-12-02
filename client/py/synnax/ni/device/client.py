@@ -146,7 +146,7 @@ class Client:
         :param where: A filter tree that the devices must also match.
         :param search_term: A fuzzy search term matched against device names.
         :param limit: The maximum number of devices to retrieve.
-        :param order: The order of the devices. Defaults to key order.
+        :param order: The order of the devices. Defaults to no set order.
         :param after: Retrieves the devices past this position in the order.
         :param include_status: Whether to populate the status of each device.
         :param one: Returns one device for any filter.

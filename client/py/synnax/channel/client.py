@@ -558,7 +558,7 @@ class Client:
         :param node_key: Keeps channels whose leaseholder is this node.
         :param search_term: Fuzzy matches channel names.
         :param limit: The maximum number of channels to retrieve.
-        :param order: The order of the channels. Defaults to key order.
+        :param order: The order of the channels. Defaults to no set order.
         :param after: Retrieves the channels past this position in the order: the key of
             the last channel of the page before, and its value of the order field.
         :param include_status: Attaches each channel's status. A channel with no

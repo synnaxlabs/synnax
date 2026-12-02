@@ -120,7 +120,7 @@ class Order(BaseModel):
     """Is a sort of icds.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -516,7 +516,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the icds to retrieve. An absent where selects all of them.
         search_term: Keeps the icds that match the term, closest match first.
-        order: Sorts the icds. An absent order sorts them by key.
+        order: Sorts the icds. An absent order returns them in no set order.
         after: Starts the icds strictly past this position in their order.
         limit: Is the most icds to return.
     """

@@ -288,7 +288,7 @@ class Client:
         :param names: Keeps Arcs with one of these names.
         :param search_term: A fuzzy search term matched against Arc names.
         :param limit: The maximum number of Arcs to retrieve.
-        :param order: The order of the Arcs. Defaults to key order.
+        :param order: The order of the Arcs. Defaults to no set order.
         :param after: Retrieves the Arcs past this position in the order: the key of the
             last Arc of the page before, and its value of the order field.
         :param include_program: Whether the Core compiles each automation and sets

@@ -146,7 +146,7 @@ class Client:
         :param where: A filter tree that the chassis must also match.
         :param search_term: A fuzzy search term matched against chassis names.
         :param limit: The maximum number of chassis to retrieve.
-        :param order: The order of the chassis. Defaults to key order.
+        :param order: The order of the chassis. Defaults to no set order.
         :param after: Retrieves the chassis past this position in the order.
         :param include_status: Whether to populate the status of each chassis.
         :param one: Returns one chassis for any filter.

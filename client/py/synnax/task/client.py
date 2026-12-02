@@ -663,7 +663,7 @@ class Client:
         :param types: Keeps tasks of one of these types.
         :param search_term: A fuzzy search term matched against task names.
         :param limit: The maximum number of tasks to retrieve.
-        :param order: The order of the tasks. Defaults to key order.
+        :param order: The order of the tasks. Defaults to no set order.
         :param after: Retrieves the tasks past this position in the order: the key of
             the last task of the page before, and its value of the order field.
         :param include_status: Whether to populate each task's status. Tasks come
