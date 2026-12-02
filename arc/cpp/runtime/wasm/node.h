@@ -34,6 +34,8 @@ using SampleReader = x::telem::SampleValue (*)(const x::telem::Series &, size_t)
 using SampleWriter =
     void (*)(x::telem::Series &, size_t, const x::telem::SampleValue &);
 
+/// @brief returns sample i of a series that holds values of type T. Does not check
+/// bounds.
 template<typename T>
 x::telem::SampleValue read_sample(const x::telem::Series &series, const size_t i) {
     T value;
@@ -66,6 +68,9 @@ inline SampleReader reader_for(const x::telem::DataType &data_type) {
     return nullptr;
 }
 
+/// @brief writes value to sample i of a series that holds values of type T. Does not
+/// check bounds. When Bool is true, writes 1 for any nonzero value.
+/// @throws std::runtime_error if value is a string.
 template<typename T, bool Bool = false>
 void write_sample(
     x::telem::Series &series,
