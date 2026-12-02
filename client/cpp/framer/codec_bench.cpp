@@ -53,15 +53,3 @@ static void BM_CodecEncode(benchmark::State &state) {
         benchmark::DoNotOptimize(codec.encode(fr, out));
 }
 BENCHMARK(BM_CodecEncode)->Arg(1)->Arg(40)->Arg(400);
-
-static void BM_CodecDecode(benchmark::State &state) {
-    auto codec = create_codec();
-    const auto fr = create_frame(state.range(0));
-    std::vector<uint8_t> out;
-    benchmark::DoNotOptimize(codec.encode(fr, out));
-    for (auto _: state) {
-        auto [decoded, err] = codec.decode(out.data(), out.size());
-        benchmark::DoNotOptimize(decoded.series->data());
-    }
-}
-BENCHMARK(BM_CodecDecode)->Arg(1)->Arg(400);
