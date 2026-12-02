@@ -18,6 +18,10 @@
       ]
     },
     {
+      "sequence_name": "USB-6000",
+      "tests": [{ "case": "hitl/ni_usb6000" }]
+    },
+    {
       "sequence_name": "LabJack",
       "tests": [{ "case": "hitl/labjack" }]
     },
