@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiimpact "github.com/synnaxlabs/synnax/pkg/api/impact"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -62,9 +63,10 @@ var _ = Describe("Running task deletes", Ordered, func() {
 			Impact: layer.Impact,
 		}))
 		binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-			DB:   db,
-			RBAC: layer.RBAC,
-			Held: apiauth.HeldTables(),
+			DB:      db,
+			RBAC:    layer.RBAC,
+			Held:    apiauth.HeldTables(),
+			Implied: apichannel.ImpliedTables(),
 		}))
 	})
 
