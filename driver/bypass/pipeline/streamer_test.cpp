@@ -454,7 +454,7 @@ TEST(StreamerTest, ServerFramesAdvanceBusAlignment) {
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
     // The bus frame must publish after the Core frame arrives but before read()
     // consumes it.
-    handled.wait();
+    ASSERT_EQ(handled.wait_for(std::chrono::seconds(5)), std::future_status::ready);
 
     x::telem::Frame bus_frame;
     bus_frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
