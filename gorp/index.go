@@ -242,7 +242,7 @@ func (l *LookupIndex[K, E, V]) Get(
 //
 // Filter blocks the Retrieve until the index has finished populating. If population
 // fails, the Filter falls back to a sequential scan, so queries continue to return
-// correct results at scan cost.
+// correct results at scan cost, in storage order instead of the order of values.
 func (l *LookupIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 	return indexFilter[K, E](l.store, holdsValue(l.extract), values)
 }
