@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions"
 	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/spatial"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -154,17 +155,14 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		ctx SpecContext,
 	) {
 		sch := decode(ctx, "../testdata/released/v0.62.0/locked_groups.json")
-		locked := map[string]bool{}
+		Expect(sch.Nodes).To(HaveLen(5))
+		locked := set.New[string]()
 		for _, n := range sch.Nodes {
-			locked[n.Key] = n.Locked
+			if n.Locked {
+				locked.Add(n.Key)
+			}
 		}
-		Expect(locked).To(Equal(map[string]bool{
-			"locked": true,
-			"valve":  false,
-			"tank":   false,
-			"open":   false,
-			"pump":   false,
-		}))
+		Expect(locked).To(Equal(set.New("locked")))
 		Expect(nodeConfig(sch, "locked").Variant).
 			To(Equal(versions.GroupBoxNodeConfig{}))
 	})
