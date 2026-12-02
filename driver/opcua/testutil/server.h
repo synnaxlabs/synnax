@@ -1020,9 +1020,6 @@ private:
         server_config->serverUrls = UA_String_new();
         *server_config->serverUrls = UA_STRING_ALLOC(url.c_str());
         server_config->serverUrlsSize = 1;
-        // A free port binds without reuse flags, so no other server shares it. A
-        // restart needs them to bind its port again past TIME_WAIT.
-        server_config->tcpReuseAddr = cfg.port != 0;
         server_config->maxSessionTimeout = 3600000;
         if (cfg.max_sessions > 0) server_config->maxSessions = cfg.max_sessions;
         server_config->maxNodesPerRead = cfg.max_nodes_per_read;
