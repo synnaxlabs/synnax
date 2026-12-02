@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -65,7 +66,7 @@ func replay(image *fault.FS, h *state.Snapshot) error {
 	s := MustSucceed(state.Open(config(&appended{}), h))
 	// A frame that fails to decode, again at the next block, ends the replay.
 	decode := func(at int64) (log.Frame, bool) {
-		fr, err := log.DecodeFrame(b[at:], 7, 1, uint64(at))
+		fr, err := log.DecodeFrame(b[at:], 7, 1, xmath.MustNarrow[uint64](at))
 		return fr, err == nil
 	}
 	at := int64(log.FramesStart)

@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // benchEntry uses a numeric (int32) key, exercising big-endian byte reversal
@@ -169,7 +170,7 @@ func benchmarkCreateInt32Key(b *testing.B) {
 				e := make([]benchEntry, len(entries))
 				for j := range e {
 					e[j] = benchEntry{
-						ID:   int32(i*size+j) + 1,
+						ID:   xmath.MustNarrow[int32](i*size+j) + 1,
 						Data: entries[j].Data,
 					}
 				}
@@ -219,7 +220,7 @@ func benchmarkCreateLargeValue(b *testing.B) {
 				e := make([]benchLargeEntry, len(base))
 				for j := range e {
 					e[j] = base[j]
-					e[j].ID = int32(i*size+j) + 1
+					e[j].ID = xmath.MustNarrow[int32](i*size+j) + 1
 				}
 				if err := gorp.NewCreate[int32, benchLargeEntry]().Entries(&e).
 					Exec(ctx, db); err != nil {
@@ -320,7 +321,7 @@ func BenchmarkRetrieveByFilter(b *testing.B) {
 			t, db := openBenchTable[int32, benchEntry](b)
 			ctx := b.Context()
 			populateEntries(b, db, size)
-			half := int32(size / 2)
+			half := xmath.MustNarrow[int32](size / 2)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
@@ -411,7 +412,7 @@ func BenchmarkDeleteByKeys(b *testing.B) {
 				e := make([]benchEntry, len(base))
 				for j := range e {
 					e[j] = benchEntry{
-						ID:   int32(i*size + j),
+						ID:   xmath.MustNarrow[int32](i*size + j),
 						Data: base[j].Data,
 					}
 				}
@@ -421,7 +422,7 @@ func BenchmarkDeleteByKeys(b *testing.B) {
 				}
 				keys := make([]int32, size)
 				for j := range keys {
-					keys[j] = int32(i*size + j)
+					keys[j] = xmath.MustNarrow[int32](i*size + j)
 				}
 				if err := gorp.NewDelete[int32, benchEntry]().
 					Where(gorp.MatchKeys[int32, benchEntry](keys...)).

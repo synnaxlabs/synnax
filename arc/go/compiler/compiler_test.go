@@ -33,6 +33,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
@@ -94,23 +95,23 @@ func assertResult(result uint64, expected any) {
 	case float64:
 		Expect(math.Float64frombits(result)).To(Equal(v))
 	case float32:
-		Expect(math.Float32frombits(uint32(result))).To(Equal(v))
+		Expect(api.DecodeF32(result)).To(Equal(v))
 	case int64:
-		Expect(int64(result)).To(Equal(v))
+		Expect(xmath.Reinterpret[int64](result)).To(Equal(v))
 	case int32:
-		Expect(int32(result)).To(Equal(v))
+		Expect(api.DecodeI32(result)).To(Equal(v))
 	case int16:
-		Expect(int16(result)).To(Equal(v))
+		Expect(xmath.Reinterpret[int16](uint16(result & math.MaxUint16))).To(Equal(v))
 	case int8:
-		Expect(int8(result)).To(Equal(v))
+		Expect(xmath.Reinterpret[int8](uint8(result & math.MaxUint8))).To(Equal(v))
 	case uint64:
 		Expect(result).To(Equal(v))
 	case uint32:
-		Expect(uint32(result)).To(Equal(v))
+		Expect(api.DecodeU32(result)).To(Equal(v))
 	case uint16:
-		Expect(uint16(result)).To(Equal(v))
+		Expect(uint16(result & math.MaxUint16)).To(Equal(v))
 	case uint8:
-		Expect(uint8(result)).To(Equal(v))
+		Expect(uint8(result & math.MaxUint8)).To(Equal(v))
 	case bool:
 		if v {
 			Expect(result).ToNot(BeZero())
@@ -181,21 +182,21 @@ func decodeNumeric(typeName string, raw uint64) float64 {
 	case "f64":
 		return math.Float64frombits(raw)
 	case "f32":
-		return float64(math.Float32frombits(uint32(raw)))
+		return float64(api.DecodeF32(raw))
 	case "i8":
-		return float64(int8(raw))
+		return float64(xmath.Reinterpret[int8](uint8(raw & math.MaxUint8)))
 	case "i16":
-		return float64(int16(raw))
+		return float64(xmath.Reinterpret[int16](uint16(raw & math.MaxUint16)))
 	case "i32":
-		return float64(int32(raw))
+		return float64(api.DecodeI32(raw))
 	case "i64":
-		return float64(int64(raw))
+		return float64(xmath.Reinterpret[int64](raw))
 	case "u8":
-		return float64(uint8(raw))
+		return float64(uint8(raw & math.MaxUint8))
 	case "u16":
-		return float64(uint16(raw))
+		return float64(uint16(raw & math.MaxUint16))
 	case "u32":
-		return float64(uint32(raw))
+		return float64(api.DecodeU32(raw))
 	default:
 		return float64(raw)
 	}

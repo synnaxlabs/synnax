@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/join"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -95,7 +96,7 @@ func pace(
 		}
 		hi := min(len(ts[best]), pos[best]+chunk)
 		t := telem.NewSeries(ts[best][pos[best]:hi])
-		t.Alignment = telem.Alignment(pos[best])
+		t.Alignment = xmath.MustNarrow[telem.Alignment](pos[best])
 		if err := j.Push(
 			best,
 			telem.NewSeries(make([]float64, hi-pos[best])),

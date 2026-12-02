@@ -13,10 +13,11 @@ import (
 	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 var k atomic.Int64
 
 func GenerateChannelKey() cesium.ChannelKey {
-	return cesium.ChannelKey(k.Add(1))
+	return xmath.MustNarrow[cesium.ChannelKey](k.Add(1))
 }

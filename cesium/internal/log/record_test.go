@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/place"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // decodeAll decodes the entry at the start of b and returns copies of its records.
@@ -103,11 +104,14 @@ func rawEntry(records ...raw) []byte {
 	for _, r := range records {
 		body = binary.LittleEndian.AppendUint16(body, r.t)
 		body = binary.LittleEndian.AppendUint16(body, 0)
-		body = binary.LittleEndian.AppendUint32(body, uint32(len(r.body)))
+		body = binary.LittleEndian.AppendUint32(
+			body,
+			xmath.MustNarrow[uint32](len(r.body)),
+		)
 		body = append(body, r.body...)
 	}
-	out := binary.LittleEndian.AppendUint32(nil, uint32(len(body)))
-	out = binary.LittleEndian.AppendUint32(out, uint32(len(records)))
+	out := binary.LittleEndian.AppendUint32(nil, xmath.MustNarrow[uint32](len(body)))
+	out = binary.LittleEndian.AppendUint32(out, xmath.MustNarrow[uint32](len(records)))
 	return append(out, body...)
 }
 

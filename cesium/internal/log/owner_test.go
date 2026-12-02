@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	xmath "github.com/synnaxlabs/x/math"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -150,7 +151,12 @@ func walkLog(b []byte, gen uint64) []log.Frame {
 				return frames
 			}
 			at = aligned
-			if f, err = log.DecodeFrame(b[at:], db, gen, uint64(at)); err != nil {
+			if f, err = log.DecodeFrame(
+				b[at:],
+				db,
+				gen,
+				xmath.MustNarrow[uint64](at),
+			); err != nil {
 				return frames
 			}
 		}

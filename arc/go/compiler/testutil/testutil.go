@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	arctypes "github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
 )
@@ -122,11 +123,11 @@ func call(w *wasm.Writer, op wasm.Opcode, rest []any) int {
 	w.WriteOpcode(op)
 	switch v := rest[0].(type) {
 	case uint32:
-		w.WriteLEB128Fixed5(uint64(v))
+		w.WriteLEB128Fixed5(xmath.MustNarrow[uint64](v))
 	case uint64:
 		w.WriteLEB128Fixed5(v)
 	case int:
-		w.WriteLEB128Fixed5(uint64(v))
+		w.WriteLEB128Fixed5(xmath.MustNarrow[uint64](v))
 	default:
 		panic(fmt.Sprintf("call index must be an integer, got %T", rest[0]))
 	}

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/join"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -47,7 +48,9 @@ func floats(s telem.Series) []float64 {
 func times(s telem.Series) []telem.TimeStamp {
 	out := make([]telem.TimeStamp, s.Len())
 	for i := range out {
-		out[i] = telem.TimeStamp(telem.ByteOrder.Uint64(s.Data[i*8:]))
+		out[i] = xmath.Reinterpret[telem.TimeStamp](
+			telem.ByteOrder.Uint64(s.Data[i*8:]),
+		)
 	}
 	return out
 }
@@ -133,7 +136,7 @@ func readPaced(j *join.Join, size int, inputs ...[]float64) join.Output {
 		Expect(j.Push(
 			pick,
 			values(chunk...),
-			stamps(telem.Alignment(next[pick]), chunk...),
+			stamps(xmath.MustNarrow[telem.Alignment](next[pick]), chunk...),
 		)).To(Succeed())
 		next[pick], newest[pick] = end, chunk[len(chunk)-1]
 		if earliest := slices.Min(newest); !math.IsInf(earliest, -1) {

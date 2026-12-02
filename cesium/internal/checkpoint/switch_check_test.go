@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/state"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -117,7 +118,12 @@ func sealSequence(b []byte) uint64 {
 				return 0
 			}
 			at = aligned
-			if f, err = log.DecodeFrame(b[at:], db, 2, uint64(at)); err != nil {
+			if f, err = log.DecodeFrame(
+				b[at:],
+				db,
+				2,
+				xmath.MustNarrow[uint64](at),
+			); err != nil {
 				return 0
 			}
 		}

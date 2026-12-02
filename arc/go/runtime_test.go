@@ -37,6 +37,7 @@ import (
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/tetratelabs/wazero"
@@ -217,7 +218,7 @@ func (h *runtimeHarness) Tick(ctx context.Context, elapsed telem.TimeSpan) {
 
 func (h *runtimeHarness) Ingest(channelKey uint32, data telem.Series) {
 	data.Alignment = h.alignment
-	h.alignment += telem.Alignment(data.Len())
+	h.alignment += xmath.MustNarrow[telem.Alignment](data.Len())
 	fr := telem.Frame[uint32]{}
 	fr = fr.Append(channelKey, data)
 	h.channelState.Ingest(fr)
@@ -231,7 +232,7 @@ func (h *runtimeHarness) IngestIndexed(
 ) {
 	timestamps.Alignment = h.alignment
 	data.Alignment = h.alignment
-	h.alignment += telem.Alignment(data.Len())
+	h.alignment += xmath.MustNarrow[telem.Alignment](data.Len())
 	fr := telem.Frame[uint32]{}
 	fr = fr.Append(indexKey, timestamps)
 	fr = fr.Append(dataKey, data)

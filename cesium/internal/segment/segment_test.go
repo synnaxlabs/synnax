@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
+	xmath "github.com/synnaxlabs/x/math"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -57,7 +58,14 @@ func pattern(n int) []byte {
 
 // placeAt returns the place of bytes at file offset off of the segment of c.
 func placeAt(c segment.Config, off int64) place.Place {
-	return place.Segment(c.DB, c.ID, uint64(off), version, c.DataType, c.Clock)
+	return place.Segment(
+		c.DB,
+		c.ID,
+		xmath.MustNarrow[uint64](off),
+		version,
+		c.DataType,
+		c.Clock,
+	)
 }
 
 // samples returns the stream of variable-density samples with the body sizes, and the
@@ -65,7 +73,10 @@ func placeAt(c segment.Config, off int64) place.Place {
 func samples(sizes ...int) (stream []byte, starts []int64) {
 	for i, size := range sizes {
 		starts = append(starts, int64(len(stream)))
-		stream = binary.LittleEndian.AppendUint32(stream, uint32(size))
+		stream = binary.LittleEndian.AppendUint32(
+			stream,
+			xmath.MustNarrow[uint32](size),
+		)
 		for j := range size {
 			stream = append(stream, byte(i+j*3))
 		}
@@ -87,7 +98,7 @@ func expectVariableTrailers(b, stream []byte, starts []int64) {
 			if s < lo {
 				pos++
 			} else if s < hi && off == noStart {
-				off = uint32(s - lo)
+				off = xmath.MustNarrow[uint32](s - lo)
 			}
 		}
 		fileOff := varCfg.FileOffset(lo)

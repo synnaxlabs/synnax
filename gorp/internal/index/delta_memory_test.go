@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp/internal/index"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // heapAlloc returns the live heap after two collections.
@@ -25,7 +26,7 @@ func heapAlloc() int64 {
 	runtime.GC()
 	var s runtime.MemStats
 	runtime.ReadMemStats(&s)
-	return int64(s.HeapAlloc)
+	return xmath.MustNarrow[int64](s.HeapAlloc)
 }
 
 // bytesPerScope returns the heap bytes that one run of stage in txn and the abort of

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -30,7 +31,7 @@ func readStamps(iter *unary.Iterator) []telem.TimeStamp {
 	for s := range iter.Value().Series() {
 		for k := range int(s.Len()) {
 			ts := binary.LittleEndian.Uint64(s.At(k))
-			stamps = append(stamps, telem.TimeStamp(ts))
+			stamps = append(stamps, xmath.Reinterpret[telem.TimeStamp](ts))
 		}
 	}
 	return stamps

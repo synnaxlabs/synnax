@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -1028,23 +1029,23 @@ func parseWASMImports(wasm []byte) []wasmImport {
 		pos += n
 		if sectionID != 0x02 {
 			// Not the import section — skip
-			pos += int(sectionSize)
+			pos += xmath.MustNarrow[int](sectionSize)
 			continue
 		}
 		// Parse import section
-		sectionEnd := pos + int(sectionSize)
+		sectionEnd := pos + xmath.MustNarrow[int](sectionSize)
 		count, n := binary.Uvarint(wasm[pos:])
 		pos += n
 		var imports []wasmImport
-		for i := 0; i < int(count) && pos < sectionEnd; i++ {
+		for i := 0; i < xmath.MustNarrow[int](count) && pos < sectionEnd; i++ {
 			modLen, n := binary.Uvarint(wasm[pos:])
 			pos += n
-			modName := string(wasm[pos : pos+int(modLen)])
-			pos += int(modLen)
+			modName := string(wasm[pos : pos+xmath.MustNarrow[int](modLen)])
+			pos += xmath.MustNarrow[int](modLen)
 			nameLen, n := binary.Uvarint(wasm[pos:])
 			pos += n
-			funcName := string(wasm[pos : pos+int(nameLen)])
-			pos += int(nameLen)
+			funcName := string(wasm[pos : pos+xmath.MustNarrow[int](nameLen)])
+			pos += xmath.MustNarrow[int](nameLen)
 			// Skip import kind (1 byte) + type index (LEB128)
 			pos++ // kind
 			_, n = binary.Uvarint(wasm[pos:])

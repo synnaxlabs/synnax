@@ -12,6 +12,7 @@ package segment_test
 import (
 	"encoding/binary"
 	"io"
+	"math"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -22,6 +23,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xmath "github.com/synnaxlabs/x/math"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -83,7 +85,7 @@ func reference(c segment.Config, stream []byte, starts []int64) []byte {
 			if s < int64(lo) {
 				pos++
 			} else if s < int64(hi) && off == noStart {
-				off = uint32(s - int64(lo))
+				off = xmath.MustNarrow[uint32](s - int64(lo))
 			}
 		}
 		t := binary.LittleEndian.AppendUint32(nil, pos)
@@ -125,7 +127,7 @@ func batchOf(r *rand.Rand, c segment.Config, at int, n *int) ([]byte, []int64) {
 		}
 		batch = binary.LittleEndian.AppendUint32(batch, uint32(size))
 		for j := range size {
-			batch = append(batch, byte(*n+j*5))
+			batch = append(batch, byte((*n+j*5)&math.MaxUint8))
 		}
 		*n++
 	}

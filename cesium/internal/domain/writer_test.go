@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	timetestutil "github.com/synnaxlabs/x/time/testutil"
@@ -40,8 +41,8 @@ func extractPointer(f xfs.File) (p struct {
 	GinkgoHelper()
 	b := make([]byte, 26)
 	MustSucceed(f.Read(b))
-	p.Start = telem.TimeStamp(binary.LittleEndian.Uint64(b[:8]))
-	p.End = telem.TimeStamp(binary.LittleEndian.Uint64(b[8:16]))
+	p.Start = xmath.Reinterpret[telem.TimeStamp](binary.LittleEndian.Uint64(b[:8]))
+	p.End = xmath.Reinterpret[telem.TimeStamp](binary.LittleEndian.Uint64(b[8:16]))
 	p.fileKey = binary.LittleEndian.Uint16(b[16:18])
 	p.offset = binary.LittleEndian.Uint32(b[18:22])
 	p.length = binary.LittleEndian.Uint32(b[22:26])

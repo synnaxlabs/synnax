@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/api"
@@ -149,17 +150,17 @@ func (r *Runtime) CallVoid(
 
 func U32(v uint32) uint64  { return uint64(v) }
 func U64(v uint64) uint64  { return v }
-func I32(v int32) uint64   { return uint64(uint32(v)) }
-func I64(v int64) uint64   { return uint64(v) }
+func I32(v int32) uint64   { return api.EncodeI32(v) }
+func I64(v int64) uint64   { return api.EncodeI64(v) }
 func F32(v float32) uint64 { return uint64(math.Float32bits(v)) }
 func F64(v float64) uint64 { return math.Float64bits(v) }
 
 // Result decoding helpers. These convert the uint64 WASM ABI result back
 // into typed Go values.
 
-func AsU32(v uint64) uint32  { return uint32(v) }
+func AsU32(v uint64) uint32  { return api.DecodeU32(v) }
 func AsU64(v uint64) uint64  { return v }
-func AsF32(v uint64) float32 { return math.Float32frombits(uint32(v)) }
+func AsF32(v uint64) float32 { return api.DecodeF32(v) }
 func AsF64(v uint64) float64 { return math.Float64frombits(v) }
 
 // funcImport describes a single function to import and re-export.
@@ -185,30 +186,33 @@ func buildPassthroughWASM(moduleName string, imports []funcImport) []byte {
 
 	// Import section (id=2)
 	var impSec bytes.Buffer
-	writeULEB128(&impSec, uint32(n))
+	writeULEB128(&impSec, xmath.MustNarrow[uint32](n))
 	for i, imp := range imports {
 		writeWASMString(&impSec, moduleName)
 		writeWASMString(&impSec, imp.name)
-		impSec.WriteByte(0x00)           // import kind: function
-		writeULEB128(&impSec, uint32(i)) // type index
+		impSec.WriteByte(0x00)                             // import kind: function
+		writeULEB128(&impSec, xmath.MustNarrow[uint32](i)) // type index
 	}
 	writeSection(&buf, 2, impSec.Bytes())
 
 	// Function section (id=3): wrapper funcs with same types
 	var funcSec bytes.Buffer
-	writeULEB128(&funcSec, uint32(n))
+	writeULEB128(&funcSec, xmath.MustNarrow[uint32](n))
 	for i := range imports {
-		writeULEB128(&funcSec, uint32(i))
+		writeULEB128(&funcSec, xmath.MustNarrow[uint32](i))
 	}
 	writeSection(&buf, 3, funcSec.Bytes())
 
 	// Export section (id=7)
 	var expSec bytes.Buffer
-	writeULEB128(&expSec, uint32(n))
+	writeULEB128(&expSec, xmath.MustNarrow[uint32](n))
 	for i, imp := range imports {
 		writeWASMString(&expSec, imp.name)
-		expSec.WriteByte(0x00)             // export kind: function
-		writeULEB128(&expSec, uint32(n+i)) // func index (after imports)
+		expSec.WriteByte(0x00) // export kind: function
+		writeULEB128(
+			&expSec,
+			xmath.MustNarrow[uint32](n+i),
+		) // func index (after imports)
 	}
 	writeSection(&buf, 7, expSec.Bytes())
 
@@ -220,14 +224,14 @@ func buildPassthroughWASM(moduleName string, imports []funcImport) []byte {
 
 func typeSection(imports []funcImport) []byte {
 	var sec bytes.Buffer
-	writeULEB128(&sec, uint32(len(imports)))
+	writeULEB128(&sec, xmath.MustNarrow[uint32](len(imports)))
 	for _, imp := range imports {
 		sec.WriteByte(0x60) // func type tag
-		writeULEB128(&sec, uint32(len(imp.params)))
+		writeULEB128(&sec, xmath.MustNarrow[uint32](len(imp.params)))
 		for _, p := range imp.params {
 			sec.WriteByte(p)
 		}
-		writeULEB128(&sec, uint32(len(imp.results)))
+		writeULEB128(&sec, xmath.MustNarrow[uint32](len(imp.results)))
 		for _, r := range imp.results {
 			sec.WriteByte(r)
 		}
@@ -237,19 +241,19 @@ func typeSection(imports []funcImport) []byte {
 
 func codeSection(imports []funcImport) []byte {
 	var codeSec bytes.Buffer
-	writeULEB128(&codeSec, uint32(len(imports)))
+	writeULEB128(&codeSec, xmath.MustNarrow[uint32](len(imports)))
 	for i, imp := range imports {
 		var body bytes.Buffer
 		writeULEB128(&body, 0) // no locals
 		for j := range imp.params {
 			body.WriteByte(0x20) // local.get
-			writeULEB128(&body, uint32(j))
+			writeULEB128(&body, xmath.MustNarrow[uint32](j))
 		}
-		body.WriteByte(0x10)           // call
-		writeULEB128(&body, uint32(i)) // import function index
-		body.WriteByte(0x0b)           // end
+		body.WriteByte(0x10)                             // call
+		writeULEB128(&body, xmath.MustNarrow[uint32](i)) // import function index
+		body.WriteByte(0x0b)                             // end
 
-		writeULEB128(&codeSec, uint32(body.Len()))
+		writeULEB128(&codeSec, xmath.MustNarrow[uint32](body.Len()))
 		codeSec.Write(body.Bytes())
 	}
 	return codeSec.Bytes()
@@ -257,12 +261,12 @@ func codeSection(imports []funcImport) []byte {
 
 func writeSection(buf *bytes.Buffer, id byte, content []byte) {
 	buf.WriteByte(id)
-	writeULEB128(buf, uint32(len(content)))
+	writeULEB128(buf, xmath.MustNarrow[uint32](len(content)))
 	buf.Write(content)
 }
 
 func writeWASMString(buf *bytes.Buffer, s string) {
-	writeULEB128(buf, uint32(len(s)))
+	writeULEB128(buf, xmath.MustNarrow[uint32](len(s)))
 	buf.WriteString(s)
 }
 

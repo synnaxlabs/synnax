@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"os"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/io/fs/testutil/crash"
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -84,7 +86,7 @@ func reversed(payload []byte) []byte {
 // clock returns the timestamps of the record id with n payload bytes: one for each
 // byte, from the second of id.
 func clock(id uint64, n int) telem.Series {
-	start := telem.TimeStamp(id) * telem.SecondTS
+	start := xmath.MustNarrow[telem.TimeStamp](id) * telem.SecondTS
 	stamps := make([]telem.TimeStamp, n)
 	for i := range stamps {
 		stamps[i] = start + telem.TimeStamp(i)
@@ -105,7 +107,7 @@ func (e *crashEngine) Commit(
 			telem.NewSeries(reversed(r.Payload)),
 		},
 	)
-	start := telem.TimeStamp(r.ID) * telem.SecondTS
+	start := xmath.MustNarrow[telem.TimeStamp](r.ID) * telem.SecondTS
 	if err := e.db.Write(ctx, start, frame); err != nil {
 		return 0, err
 	}
@@ -122,7 +124,7 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	parts := map[uint64]map[cesium.ChannelKey][]byte{}
 	for i, key := range frame.KeysSlice() {
 		s := frame.SeriesAt(i)
-		id := uint64(s.TimeRange.Start / telem.SecondTS)
+		id := xmath.MustNarrow[uint64](s.TimeRange.Start / telem.SecondTS)
 		if parts[id] == nil {
 			parts[id] = map[cesium.ChannelKey][]byte{}
 		}
@@ -140,7 +142,7 @@ func (e *crashEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 		records = append(records, r)
 	}
 	slices.SortFunc(records, func(a, b crash.Record) int {
-		return int(a.ID) - int(b.ID)
+		return cmp.Compare(a.ID, b.ID)
 	})
 	return records, nil
 }
@@ -274,7 +276,7 @@ var _ = Describe("Crash adapter", func() {
 		keys []cesium.ChannelKey,
 	) {
 		GinkgoHelper()
-		start := telem.TimeStamp(id) * telem.SecondTS
+		start := xmath.MustNarrow[telem.TimeStamp](id) * telem.SecondTS
 		stamps := make([]telem.TimeStamp, len(payload))
 		for i := range stamps {
 			stamps[i] = start + telem.TimeStamp(i)

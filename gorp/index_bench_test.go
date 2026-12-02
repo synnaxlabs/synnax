@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -226,7 +227,7 @@ func BenchmarkLookupUpdate(b *testing.B) {
 			b.ResetTimer()
 			for i := range b.N {
 				e := indexBenchEntry{
-					ID:    int32(size + i),
+					ID:    xmath.MustNarrow[int32](size + i),
 					Name:  "new-" + strconv.Itoa(i),
 					Score: int64(size + i),
 				}
@@ -379,7 +380,7 @@ func BenchmarkSortedUpdate(b *testing.B) {
 			b.ResetTimer()
 			for i := range b.N {
 				e := indexBenchEntry{
-					ID:    int32(size + i),
+					ID:    xmath.MustNarrow[int32](size + i),
 					Name:  "new-" + strconv.Itoa(i),
 					Score: midScore,
 				}

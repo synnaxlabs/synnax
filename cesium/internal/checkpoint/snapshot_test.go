@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -112,7 +113,7 @@ func encode(dbID, gen uint64, s *state.Snapshot) ([]byte, error) {
 // section returns the offset and record count of section kind of head b.
 func section(b []byte, kind int) (off, count uint64) {
 	table := binary.LittleEndian.Uint64(b[72:])
-	e := b[table+uint64(kind-1)*24:]
+	e := b[table+xmath.MustNarrow[uint64](kind-1)*24:]
 	return binary.LittleEndian.Uint64(e[8:]), binary.LittleEndian.Uint64(e[16:])
 }
 

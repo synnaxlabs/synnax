@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -89,7 +90,11 @@ func (f *handleFaultFile) Close() error {
 func createCounter(fs xfs.FS, value int32) {
 	GinkgoHelper()
 	f := MustSucceed(fs.Open("counter.domain", os.O_CREATE|os.O_RDWR))
-	Expect(f.Write(binary.LittleEndian.AppendUint32(nil, uint32(value)))).To(Equal(4))
+	Expect(
+		f.Write(
+			binary.LittleEndian.AppendUint32(nil, xmath.Reinterpret[uint32](value)),
+		),
+	).To(Equal(4))
 	Expect(f.Close()).To(Succeed())
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/freighter/grpc"
 	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	"github.com/synnaxlabs/freighter/testutil"
+	xmath "github.com/synnaxlabs/x/math"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,7 +47,7 @@ func (requestForwardTranslator) Forward(
 	_ context.Context,
 	req testutil.Request,
 ) (*v1.Request, error) {
-	return &v1.Request{Id: int32(req.ID), Message: req.Message}, nil
+	return &v1.Request{Id: xmath.MustNarrow[int32](req.ID), Message: req.Message}, nil
 }
 
 func (requestBackwardTranslator) Backward(
@@ -60,7 +61,7 @@ func (responseForwardTranslator) Forward(
 	_ context.Context,
 	res testutil.Response,
 ) (*v1.Response, error) {
-	return &v1.Response{Id: int32(res.ID), Message: res.Message}, nil
+	return &v1.Response{Id: xmath.MustNarrow[int32](res.ID), Message: res.Message}, nil
 }
 
 func (responseBackwardTranslator) Backward(

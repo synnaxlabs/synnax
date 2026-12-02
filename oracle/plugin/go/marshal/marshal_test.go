@@ -19,6 +19,7 @@ import (
 	. "github.com/synnaxlabs/oracle/testutil"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -1929,7 +1930,7 @@ var _ = Describe("Union Codec Round Trip", func() {
 type rtNode struct{ Children []rtNode }
 
 func (n rtNode) EncodeOrc(w *orc.Writer) error {
-	w.Uint32(uint32(len(n.Children)))
+	w.Uint32(xmath.MustNarrow[uint32](len(n.Children)))
 	for _, c := range n.Children {
 		if err := c.EncodeOrc(w); err != nil {
 			return err

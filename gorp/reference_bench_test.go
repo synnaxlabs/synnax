@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // refBenchHolder references target entries by key.
@@ -105,7 +106,7 @@ func BenchmarkReferenceWrite(b *testing.B) {
 					h.Note = strconv.Itoa(i)
 					switch edit {
 					case "move":
-						h.Targets[n-1] = int32(n - 1 + i%2)
+						h.Targets[n-1] = xmath.MustNarrow[int32](n - 1 + i%2)
 					case "shift":
 						h.Targets = all[(i+1)%2:]
 					}
