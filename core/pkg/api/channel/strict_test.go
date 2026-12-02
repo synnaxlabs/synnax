@@ -231,6 +231,27 @@ var _ = Describe("Strict retrieve", func() {
 			}),
 		)
 
+		DescribeTable(
+			"Should refuse a name that misses as not found beside a name of a "+
+				"channel that the subject cannot retrieve",
+			func(
+				ctx SpecContext,
+				deniedFirst bool,
+			) {
+				missing := UniqueChannelName()
+				names := []string{missing, top.Name}
+				if deniedFirst {
+					names = []string{top.Name, missing}
+				}
+				Expect(lookUp(ctx, byName(names...))).To(SatisfyAll(
+					MatchError(query.ErrNotFound),
+					MatchError(missing+" does not exist"),
+				))
+			},
+			Entry("before it", true),
+			Entry("after it", false),
+		)
+
 		It("Should refuse a path through a folder that the subject cannot see as not "+
 			"found", func(ctx SpecContext) {
 			path := hidden.Name + "." + name

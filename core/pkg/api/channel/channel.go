@@ -370,10 +370,11 @@ func (s *Service) retrieve(
 	return res, nil
 }
 
-// refuseNamed returns the error of the strict lookups that missed with notFound: access
-// denied when each lookup finds a channel through folders that the subject of snap can
-// see, and the subject cannot retrieve one of them, and notFound otherwise. It names no
-// channel that the subject cannot see in the error.
+// refuseNamed returns the error of the strict lookups that missed with notFound. The
+// first lookup that finds no channel through folders that the subject of snap can see
+// fails as not found, whatever the other lookups find. Otherwise, it returns access
+// denied when the subject cannot retrieve a channel that a lookup finds, and notFound
+// when it can. It names no channel that the subject cannot see in the error.
 func (s *Service) refuseNamed(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -383,14 +384,19 @@ func (s *Service) refuseNamed(
 	foldersOnly := func(id resource.ID) bool {
 		return id.Type == resource.TypeChannel || snap.Allowed(id)
 	}
-	named, err := s.internal.KeysByPaths(ctx, snap, foldersOnly, lookups)
-	if errors.Is(err, query.ErrNotFound) {
-		return notFound
+	named := make(channel.Keys, 0, len(lookups))
+	for _, l := range lookups {
+		keys, err := s.internal.KeysByPaths(ctx, snap, foldersOnly, []string{l})
+		if errors.Is(err, query.ErrNotFound) {
+			_, err = s.internal.KeysByPaths(ctx, snap, snap.Allowed, []string{l})
+			return err
+		}
+		if err != nil {
+			return err
+		}
+		named = append(named, keys...)
 	}
-	if err != nil {
-		return err
-	}
-	if err = snap.Enforce(channel.ResourceIDsFromKeys(named)...); err != nil {
+	if err := snap.Enforce(channel.ResourceIDsFromKeys(named)...); err != nil {
 		return err
 	}
 	return notFound
