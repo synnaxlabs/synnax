@@ -10,10 +10,13 @@
 package wasm
 
 import (
+	"math"
+
 	"github.com/synnaxlabs/arc/compiler"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/tetratelabs/wazero/api"
 )
@@ -96,11 +99,11 @@ func align8(v uint32) uint32 { return (v + 7) &^ 7 }
 func putValue(dst []byte, density int, v uint64) {
 	switch density {
 	case 1:
-		dst[0] = byte(v)
+		dst[0] = byte(v & math.MaxUint8)
 	case 2:
-		telem.ByteOrder.PutUint16(dst, uint16(v))
+		telem.ByteOrder.PutUint16(dst, uint16(v&math.MaxUint16))
 	case 4:
-		telem.ByteOrder.PutUint32(dst, uint32(v))
+		telem.ByteOrder.PutUint32(dst, uint32(v&math.MaxUint32))
 	case 8:
 		telem.ByteOrder.PutUint64(dst, v)
 	}
@@ -132,7 +135,7 @@ func (n *nodeImpl) runBatch(ctx node.Context, count int64, stamps sampleStamps) 
 		return false
 	}
 	n.stageBatchInputs(buf, count)
-	b.stack[compiler.BatchCountParam] = uint64(count)
+	b.stack[compiler.BatchCountParam] = xmath.MustNarrow[uint64](count)
 	b.stack[compiler.BatchOutParam] = uint64(b.ptr)
 	if err := b.fn.CallWithStack(ctx.Context, b.stack); err != nil {
 		ctx.ReportError(errors.Wrapf(
@@ -143,7 +146,7 @@ func (n *nodeImpl) runBatch(ctx node.Context, count int64, stamps sampleStamps) 
 		))
 		return true
 	}
-	copy(out.Data, buf[:uint32(count)*uint32(b.outDensity)])
+	copy(out.Data, buf[:count*int64(b.outDensity)])
 	outTime := n.OutputTime(0)
 	if stamps.clock {
 		for i := range count {
@@ -161,7 +164,11 @@ func (n *nodeImpl) runBatch(ctx node.Context, count int64, stamps sampleStamps) 
 // reporting false when a streamed input's density does not match the wrapper's.
 func (n *nodeImpl) layoutBatch(count int64) (uint32, bool) {
 	b := n.batch
-	size := align8(uint32(count) * uint32(b.outDensity))
+	c, err := xmath.Narrow[uint32](count)
+	if err != nil {
+		return 0, false
+	}
+	size := align8(c * xmath.MustNarrow[uint32](b.outDensity))
 	for i := range n.ir.Inputs {
 		samples := uint32(1)
 		if n.streamed(i) {
@@ -170,11 +177,11 @@ func (n *nodeImpl) layoutBatch(count int64) (uint32, bool) {
 				return 0, false
 			}
 			if in.Len() != 1 {
-				samples = uint32(count)
+				samples = c
 			}
 		}
 		b.offsets[i], b.samples[i] = size, samples
-		size += align8(samples * uint32(b.densities[i]))
+		size += align8(samples * xmath.MustNarrow[uint32](b.densities[i]))
 	}
 	return size, true
 }
@@ -187,8 +194,8 @@ func (n *nodeImpl) stageBatchInputs(buf []byte, count int64) {
 		var (
 			density = b.densities[i]
 			off     = b.offsets[i]
-			dst     = buf[off : off+b.samples[i]*uint32(density)]
-			stride  = uint64(density)
+			dst     = buf[off : off+b.samples[i]*xmath.MustNarrow[uint32](density)]
+			stride  = xmath.MustNarrow[uint64](density)
 		)
 		switch in := n.Input(i); {
 		case b.samples[i] == 1 && n.streamed(i):

@@ -11,6 +11,7 @@ package wasm
 
 import (
 	"context"
+	"math"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
@@ -19,6 +20,7 @@ import (
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/tetratelabs/wazero/api"
 	"go.uber.org/zap"
@@ -281,7 +283,7 @@ type sampleStamps struct {
 
 func (s sampleStamps) at(i int64) uint64 {
 	if s.clock {
-		return uint64(s.clockStart) + uint64(i)
+		return xmath.Reinterpret[uint64](s.clockStart + telem.TimeStamp(i))
 	}
 	return valueAt(s.input, int(i))
 }
@@ -352,7 +354,7 @@ func (n *nodeImpl) appendResults(
 		if n.stringOutputs[j] {
 			// WASM returned an i32 string handle; materialize it to its actual string
 			// value, mirroring loadSampleParams.
-			s, ok := n.strings.Get(uint32(value.Value))
+			s, ok := n.strings.Get(uint32(value.Value & math.MaxUint32))
 			if !ok {
 				// An unregistered handle is an Arc compiler/runtime
 				// defect, not anything a .arc program can provoke.
@@ -404,11 +406,11 @@ func setValueAt(s telem.Series, i int, v uint64) {
 	offset := i * int(density)
 	switch density {
 	case telem.Bit8:
-		s.Data[offset] = byte(v)
+		s.Data[offset] = byte(v & math.MaxUint8)
 	case telem.Bit16:
-		telem.ByteOrder.PutUint16(s.Data[offset:offset+2], uint16(v))
+		telem.ByteOrder.PutUint16(s.Data[offset:offset+2], uint16(v&math.MaxUint16))
 	case telem.Bit32:
-		telem.ByteOrder.PutUint32(s.Data[offset:offset+4], uint32(v))
+		telem.ByteOrder.PutUint32(s.Data[offset:offset+4], uint32(v&math.MaxUint32))
 	case telem.Bit64:
 		telem.ByteOrder.PutUint64(s.Data[offset:offset+8], v)
 	case telem.UnknownDensity, telem.Bit128:
@@ -424,12 +426,14 @@ func valueAt(s telem.Series, i int) uint64 {
 	switch density {
 	case telem.Bit8:
 		if s.DataType == telem.Int8T {
-			return uint64(int8(data[0]))
+			return xmath.Reinterpret[uint64](xmath.Reinterpret[int8](data[0]))
 		}
 		return uint64(data[0])
 	case telem.Bit16:
 		if s.DataType == telem.Int16T {
-			return uint64(int16(telem.ByteOrder.Uint16(data)))
+			return xmath.Reinterpret[uint64](
+				xmath.Reinterpret[int16](telem.ByteOrder.Uint16(data)),
+			)
 		}
 		return uint64(telem.ByteOrder.Uint16(data))
 	case telem.Bit32:

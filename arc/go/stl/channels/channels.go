@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/zyn"
@@ -227,10 +228,12 @@ func tail(s telem.Series, from int) telem.Series {
 		}
 	}
 	return telem.Series{
-		TimeRange:         s.TimeRange,
-		DataType:          s.DataType,
-		Data:              s.Data[offset:],
-		Alignment:         s.Alignment + telem.Alignment(uint32(from)*s.Multiple()),
+		TimeRange: s.TimeRange,
+		DataType:  s.DataType,
+		Data:      s.Data[offset:],
+		Alignment: s.Alignment + telem.Alignment(
+			xmath.MustNarrow[uint32](from)*s.Multiple(),
+		),
 		AlignmentMultiple: s.AlignmentMultiple,
 		Clock:             s.Clock,
 	}
@@ -337,7 +340,9 @@ func (s *source) alignToIndex(
 	if timeSeries.AlignmentBounds() != ab {
 		var (
 			density = int64(timeSeries.DataType.Density())
-			start   = int64(ser.Alignment-timeSeries.Alignment) * density
+			start   = xmath.Reinterpret[int64](
+				ser.Alignment-timeSeries.Alignment,
+			) * density
 		)
 		timeSeries.Data = timeSeries.Data[start : start+ser.Len()*density]
 		timeSeries.Alignment = ser.Alignment

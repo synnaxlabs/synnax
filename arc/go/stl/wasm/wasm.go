@@ -19,6 +19,7 @@ import (
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -155,7 +156,7 @@ func outputMemOffsets(
 		if t.Type.Kind == types.KindString {
 			offset += 4 // strings are i32 handles in WASM
 		} else {
-			offset += uint32(t.Type.Density())
+			offset += xmath.MustNarrow[uint32](t.Type.Density())
 		}
 	}
 	return memOffsets, nil
@@ -178,13 +179,13 @@ func ConvertLiteralValue(v any) (uint64, error) {
 		}
 		return 0, nil
 	case int8:
-		return uint64(val), nil
+		return xmath.Reinterpret[uint64](val), nil
 	case int16:
-		return uint64(val), nil
+		return xmath.Reinterpret[uint64](val), nil
 	case int32:
-		return uint64(val), nil
+		return xmath.Reinterpret[uint64](val), nil
 	case int64:
-		return uint64(val), nil
+		return xmath.Reinterpret[uint64](val), nil
 	case uint8:
 		return uint64(val), nil
 	case uint16:
@@ -198,9 +199,9 @@ func ConvertLiteralValue(v any) (uint64, error) {
 	case float64:
 		return math.Float64bits(val), nil
 	case telem.TimeStamp:
-		return uint64(val), nil
+		return xmath.Reinterpret[uint64](val), nil
 	case telem.TimeSpan:
-		return uint64(val), nil
+		return xmath.Reinterpret[uint64](val), nil
 	default:
 		err := errors.Newf("unsupported literal value type: %T", v)
 		zap.S().DPanic(err.Error())

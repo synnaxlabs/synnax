@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lsp/doc"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/tz"
@@ -240,7 +241,7 @@ func NewHost(
 	builder := rt.NewHostModuleBuilder(name)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context) uint64 {
-			return uint64(h.now)
+			return xmath.Reinterpret[uint64](h.now)
 		}).Export(nowSymbolName)
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(ctx context.Context, v int64, format, zone uint32) uint32 {

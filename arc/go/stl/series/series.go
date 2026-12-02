@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/lsp/doc"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/telem/op"
 	"github.com/tetratelabs/wazero"
@@ -220,7 +221,7 @@ func bindHandleOps(
 	builder = builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, handle uint32) uint64 {
 			if ser, ok := s.Get(handle); ok {
-				return uint64(ser.Len())
+				return xmath.MustNarrow[uint64](ser.Len())
 			}
 			return 0
 		}).Export("len")
@@ -259,7 +260,7 @@ const indexOverflow = "index %d out of bounds for an i32 series index"
 // mustIndex returns index as an offset into ser, where a negative index counts from
 // the end. It panics when index is outside ser, which traps the guest call.
 func mustIndex(ser telem.Series, index uint32) int {
-	i, n := int64(int32(index)), ser.Len()
+	i, n := int64(xmath.Reinterpret[int32](index)), ser.Len()
 	if i < -n || i >= n {
 		panic(fmt.Sprintf("index %d out of bounds for series of size %d", i, n))
 	}
@@ -269,7 +270,7 @@ func mustIndex(ser telem.Series, index uint32) int {
 // sliceBound returns bound as an offset into a series of length samples. A negative
 // bound counts from the end, and a bound outside the series stops at the nearer end.
 func sliceBound(bound uint32, length int) int {
-	b := int(int32(bound))
+	b := int(xmath.Reinterpret[int32](bound))
 	if b < 0 {
 		b += length
 	}

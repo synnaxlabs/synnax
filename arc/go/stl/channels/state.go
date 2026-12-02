@@ -15,6 +15,7 @@ import (
 	"slices"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -166,7 +167,10 @@ func (ps *ProgramState) stampAlone(
 		highest = max(now, ps.lastStamps[idx]+1)
 		times.Data = slices.Grow(times.Data, n*int(telem.TimestampT.Density()))
 		for range n {
-			times.Data = telem.ByteOrder.AppendUint64(times.Data, uint64(highest))
+			times.Data = telem.ByteOrder.AppendUint64(
+				times.Data,
+				xmath.Reinterpret[uint64](highest),
+			)
 		}
 		data = ps.appendBody(data, key)
 		if pos := ps.positions[key]; len(pos) > 0 {
@@ -273,7 +277,10 @@ func sortByTime(data, times *telem.Series, order []int) {
 	}
 	sortedStamps := make([]byte, 0, len(times.Data))
 	for _, i := range order {
-		sortedStamps = telem.ByteOrder.AppendUint64(sortedStamps, uint64(stamps[i]))
+		sortedStamps = telem.ByteOrder.AppendUint64(
+			sortedStamps,
+			xmath.Reinterpret[uint64](stamps[i]),
+		)
 	}
 	sortedData := make([]byte, 0, len(data.Data))
 	if data.DataType.IsVariable() {
@@ -281,7 +288,7 @@ func sortByTime(data, times *telem.Series, order []int) {
 		for _, i := range order {
 			sortedData = telem.ByteOrder.AppendUint32(
 				sortedData,
-				uint32(len(samples[i])),
+				xmath.MustNarrow[uint32](len(samples[i])),
 			)
 			sortedData = append(sortedData, samples[i]...)
 		}

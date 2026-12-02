@@ -660,7 +660,9 @@ func bindI64Pow[T i64Powable](
 ) wazero.HostModuleBuilder {
 	return builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, base, exp uint64) uint64 {
-			return uint64(xmath.IntPow(T(base), int(exp)))
+			return uint64(
+				xmath.IntPow(T(base), xmath.MustNarrow[int](min(exp, math.MaxInt64))),
+			)
 		}).Export("pow_" + suffix)
 }
 
