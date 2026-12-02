@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -35,7 +36,10 @@ var _ = Describe("Policies", Ordered, func() {
 		node := testutil.NewNode(ctx)
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
