@@ -13,6 +13,7 @@ package v2
 
 import (
 	"strconv"
+	"uuid"
 
 	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
@@ -103,4 +104,16 @@ func (c Channel) Validate() error {
 		v.Exec(func() error { return validate.PathedError(c.Operations[i].Validate(), "operations", strconv.Itoa(i)) })
 	}
 	return v.Error()
+}
+
+// PendingDrop is a channel delete whose storage drop has not finished. The delete saves
+// it in the transaction that removes the records, and the drop clears it once the
+// storage is gone. Each start drops the storage of every pending drop left, then clears
+// it.
+type PendingDrop struct {
+	// Key is the key of the pending drop, made by the delete.
+	Key uuid.UUID `json:"key" msgpack:"key"`
+	// Keys are the channels whose records the delete removed and whose storage it
+	// drops.
+	Keys []Key `json:"keys" msgpack:"keys"`
 }
