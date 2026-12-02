@@ -444,6 +444,20 @@ var _ = Describe("Torn index", func() {
 			sizedOf := func(i int) []byte {
 				return append(dataOf(i), bytes.Repeat([]byte{byte(i)}, i*97%300)...)
 			}
+			// spanOf is the range of domain i, which ends where the range of domain
+			// i+1 starts, as the domains of one writer do.
+			spanOf := func(i int) telem.TimeRange {
+				return (telem.TimeStamp(10+i) * telem.SecondTS).SpanRange(telem.Second)
+			}
+			// domainOf returns the domain of the count domains over tr, or -1.
+			domainOf := func(tr telem.TimeRange, count int) int {
+				for i := range count {
+					if spanOf(i) == tr {
+						return i
+					}
+				}
+				return -1
+			}
 			disk := MustSucceed(fault.New(fault.Config{}))
 			db := MustSucceed(domain.Open(domain.Config{
 				FS:              disk,
@@ -451,7 +465,7 @@ var _ = Describe("Torn index", func() {
 			}))
 			for i := range count {
 				Expect(
-					testutil.WriteDomain(ctx, db, rangeOf(i), sizedOf(i)),
+					testutil.WriteDomain(ctx, db, spanOf(i), sizedOf(i)),
 				).To(Succeed())
 			}
 			Expect(db.Close()).To(Succeed())
@@ -463,7 +477,7 @@ var _ = Describe("Torn index", func() {
 				old[(shiftGone+1)*pointerSize:],
 			)
 			after := readDomain{
-				tr:   rangeOf(count),
+				tr:   spanOf(count),
 				data: string(sizedOf(count)),
 			}
 			written := make(map[string]int, count)
@@ -526,7 +540,7 @@ var _ = Describe("Torn index", func() {
 				expectKept := func(read []readDomain, step string) {
 					GinkgoHelper()
 					for _, d := range read {
-						i := plainOf(d.tr, count)
+						i := domainOf(d.tr, count)
 						if d == after ||
 							(slices.Contains(torn, d) && !held.Contains(i)) {
 							continue
@@ -550,7 +564,7 @@ var _ = Describe("Torn index", func() {
 						}
 						Expect(read).To(
 							ContainElement(
-								readDomain{tr: rangeOf(i), data: string(sizedOf(i))},
+								readDomain{tr: spanOf(i), data: string(sizedOf(i))},
 							),
 							"lost durable domain %d after a crash at %s",
 							i,
