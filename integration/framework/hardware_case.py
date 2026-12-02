@@ -31,6 +31,7 @@ class HardwareCase(TestCase):
         self._test_rack_keys: list[int] = []
         self._test_device_keys: list[str] = []
         self._test_ni_device_keys: list[sy.ni.device.Key] = []
+        self._test_http_server_keys: list[sy.http.server.Key] = []
         self._test_task_keys: list[sy.task.Key] = []
         self._test_icd_keys: list[sy.icd.Key] = []
 
@@ -65,6 +66,10 @@ class HardwareCase(TestCase):
         """Mark existing devices for deletion in teardown."""
         self._test_device_keys.extend(d.key for d in devices)
 
+    def track_test_http_servers(self, keys: list[sy.http.server.Key]) -> None:
+        """Mark existing HTTP servers for deletion in teardown."""
+        self._test_http_server_keys.extend(keys)
+
     def track_test_racks(self, racks: list[sy.Rack]) -> None:
         """Mark existing racks for deletion in teardown."""
         self._test_rack_keys.extend(r.key for r in racks)
@@ -88,8 +93,8 @@ class HardwareCase(TestCase):
         self.client.racks.delete(keys)
 
     def teardown(self) -> None:
-        """Run the chained teardown, then delete tracked tasks, ICDs, devices, and
-        racks.
+        """Run the chained teardown, then delete tracked tasks, ICDs, devices, HTTP
+        servers, and racks.
 
         The deletions are server-side, so they run after the chain to stay out of
         Console traces captured by earlier teardowns.
@@ -113,6 +118,9 @@ class HardwareCase(TestCase):
                     self.client.devices.delete(self._test_device_keys)
                 if self._test_ni_device_keys:
                     self.client.ni.devices.delete(self._test_ni_device_keys)
+            with self._try_to("delete test HTTP servers"):
+                if self._test_http_server_keys:
+                    self.client.http.servers.delete(self._test_http_server_keys)
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

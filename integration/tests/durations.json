@@ -33,7 +33,6 @@
   "console/device/connect_opcua": 13.7,
   "console/device/connect_serial": 0.3,
   "console/device/devices_toolbar": 53.4,
-  "console/device/http_legacy_device": 15.5,
   "console/documentation": 4.9,
   "console/label/label_lifecycle": 19.8,
   "console/secret/secret_lifecycle": 20.0,
