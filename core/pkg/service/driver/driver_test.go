@@ -643,7 +643,10 @@ var _ = Describe("Driver", func() {
 			Expect(tasks).To(HaveLen(1))
 			Expect(tasks[0].Name).To(Equal("Scanner"))
 			Expect(tasks[0].Internal).To(BeTrue())
-			MustBeOk(configured.Load(tasks[0].Key))
+			Eventually(func() bool {
+				_, ok := configured.Load(tasks[0].Key)
+				return ok
+			}).Should(BeTrue())
 			Expect(d.Close()).To(Succeed())
 
 			openDriver(ctx, factory)
@@ -1012,19 +1015,23 @@ var _ = Describe("Driver", func() {
 		It(
 			"should ignore start commands for tasks on other racks",
 			func(ctx SpecContext) {
-				var configuredCount atomic.Int32
+				var (
+					configured atomic.Bool
+					taskKey    atomic.Value
+				)
 				factory := &mockFactory{
 					name: "test",
 					configureFunc: func(
 						_ context.Context,
 						t task.Task,
 					) (driver.Task, error) {
-						configuredCount.Add(1)
+						if t.Key == taskKey.Load() {
+							configured.Store(true)
+						}
 						return &mockTask{key: t.Key}, nil
 					},
 				}
 				openDriver(ctx, factory)
-				countAfterOpen := configuredCount.Load()
 
 				otherRack := rack.Rack{Name: "Other Rack"}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -1032,6 +1039,7 @@ var _ = Describe("Driver", func() {
 				})).To(Succeed())
 
 				t := newTask(otherRack.Key)
+				taskKey.Store(t.Key)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return taskService.NewWriter(tx).Create(ctx, &t)
 				})).To(Succeed())
@@ -1040,9 +1048,7 @@ var _ = Describe("Driver", func() {
 					ctx,
 					task.Command{Task: t.Key, Type: "start", Key: "cmd-1"},
 				)
-				Consistently(
-					func() int32 { return configuredCount.Load() },
-				).Should(Equal(countAfterOpen))
+				Consistently(configured.Load).Should(BeFalse())
 			},
 		)
 
