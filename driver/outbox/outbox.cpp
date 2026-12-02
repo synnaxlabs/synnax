@@ -507,9 +507,10 @@ x::errors::Error Outbox::send(const Call &call) const {
         x::telem::TimeStamp(set.time()),
         this->cfg.send_timeout
     );
-    if (!err) this->cfg.on_resolved(set.key_or_name(), res.key);
+    const auto resolve_err = err ? x::errors::NIL
+                                 : this->cfg.on_resolved(set.key_or_name(), res.key);
     if ((!err || rejected(err)) && call.set_status_done != nullptr)
-        call.set_status_done(res, err);
+        call.set_status_done(res, err ? err : resolve_err);
     return err;
 }
 
@@ -587,7 +588,7 @@ void Outbox::sync_once(
         }
         this->spare_wanted = false;
     }
-    // A push can wait for the spare, so it opens first.
+    // A full tail takes calls until the spare opens, so the spare opens first.
     if (spare_key.has_value()) {
         auto [writer, err] = this->open_writer(*spare_key);
         // Each push during a fault retries the open, so the log is limited.

@@ -164,12 +164,18 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
         );
         cfg.status_keys_store = {keys, keys_err};
         if (keys != nullptr)
-            outbox_cfg.on_resolved =
-                [keys](const std::string &key_or_name, const std::string &key) {
-                    if (const auto err = keys->set(key_or_name, key))
-                        LOG(ERROR) << "[rack] failed to save the key of " << key_or_name
-                                   << ": " << err.data();
-                };
+            outbox_cfg.on_resolved = [keys](
+                                         const std::string &key_or_name,
+                                         const std::string &key
+                                     ) {
+                const auto err = keys->set(key_or_name, key);
+                if (!err) return x::errors::NIL;
+                return x::errors::Error(
+                    err,
+                    "The Core took the set, but the Driver cannot save the key of \"" +
+                        key_or_name + "\": " + err.data()
+                );
+            };
         return outbox::Outbox::open(outbox_cfg);
     }();
     if (outbox_err) {
