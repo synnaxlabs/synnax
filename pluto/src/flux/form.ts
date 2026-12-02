@@ -84,6 +84,13 @@ export interface CreateFormParams<
    */
   getCached?: (params: Suspend.RetrieveParams<Query>) => z.infer<Schema> | undefined;
   update: (params: FormUpdateParams<Schema>) => Promise<void>;
+  /** Names the record in the status of a failed save, such as by its name field. */
+  statusName?: (values: z.infer<Schema>) => string;
+  /**
+   * Reports whether a save of the values creates their record, so a failed save says
+   * "create". Defaults to whether the form holds no stored record.
+   */
+  isNew?: (values: z.infer<Schema>) => boolean;
   mountListeners?: (
     params: FormMountListenersParams<Query, Schema>,
   ) => destructor.Destructor | destructor.Destructor[];
@@ -236,7 +243,10 @@ interface PersistParams<
 >
   extends
     Pick<UseFormParams<Query, Schema>, "beforeValidate" | "beforeSave" | "afterSave">,
-    Pick<CreateFormParams<Query, Schema>, "name" | "schema" | "update"> {
+    Pick<
+      CreateFormParams<Query, Schema>,
+      "name" | "schema" | "update" | "statusName" | "isNew"
+    > {
   params: FormBeforeSaveParams<Query, Schema>;
   stored: RefObject<z.infer<Schema> | undefined>;
   setResult: Dispatch<SetStateAction<Result<undefined>>>;
@@ -289,6 +299,8 @@ const persist = async <
   params,
   stored,
   update,
+  statusName,
+  isNew,
   beforeValidate,
   beforeSave,
   afterSave,
@@ -340,7 +352,15 @@ const persist = async <
       setResult(successResult(`updated ${name}`, undefined));
       return undefined;
     }
-    const res = errorResult(`update ${name}`, error);
+    const created = isNew?.(params.value()) ?? stored.current == null;
+    const verb = created ? "create" : "update";
+    const res = errorResult(
+      {
+        message: `Failed to ${verb} ${name}`,
+        name: statusName?.(params.value()) ?? "",
+      },
+      error,
+    );
     addStatus(res.status);
     setResult(res);
     return undefined;
@@ -365,6 +385,8 @@ export const createForm = <
   getCached,
   mountListeners,
   update,
+  statusName,
+  isNew,
   initialValues: baseInitialValues,
   normalizeQuery,
 }: CreateFormParams<Query, Schema>): UseForm<Query, Schema> => {
@@ -508,6 +530,8 @@ export const createForm = <
         },
         stored,
         update,
+        statusName,
+        isNew,
         beforeValidate,
         beforeSave,
         afterSave,

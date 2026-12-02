@@ -202,6 +202,7 @@ func liftWrite(ctx context.Context, in kafka.InlineWrite) []kafka.WriteTarget {
 			icd.ReadChannels(channelSvc),
 			"Plant",
 			&cfg,
+			enumerationSvc.NewWriter(tx).NewInterner().Intern,
 			func(string, string) {},
 		)
 		if err != nil {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
@@ -24,23 +25,26 @@ import (
 
 // readResolver resolves read configs against the ICDs and channels they read.
 type readResolver struct {
-	icds     *icd.Service
-	channels icdv0.Channels
-	reads    read.Resolver
-	ins      alamos.Instrumentation
+	icds         *icd.Service
+	enumerations *enumeration.Service
+	channels     icdv0.Channels
+	reads        read.Resolver
+	ins          alamos.Instrumentation
 }
 
 // resolve moves the inline fields of cfg into a new ICD named name, then checks each
 // endpoint of cfg against its ICD and its channels, read through snap. It returns the
-// write that creates the ICD, or nil when cfg holds no inline fields.
+// write that creates the ICD and the enumerations of its fields, or nil when cfg holds
+// no inline fields.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
 	cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
+	in := enumeration.NewPendingInterner()
 	ic, ok, err := v5.ResolveReadConfig(
-		ctx, snap, r.channels, name, cfg, v5.NoteLift(r.ins, cfg.Key),
+		ctx, snap, r.channels, name, cfg, in.Intern, v5.NoteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
 		return nil, err
@@ -49,10 +53,15 @@ func (r readResolver) resolve(
 	if ok {
 		icds[ic.Key] = ic
 	}
-	if err = r.reads.Check(ctx, snap, readsOf(cfg), icds); err != nil || !ok {
+	err = r.reads.Check(ctx, snap, readsOf(cfg), icds, in.Pending())
+	if err != nil || !ok {
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
+		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		if err != nil {
+			return err
+		}
 		return r.icds.NewWriter(tx).Create(ctx, &ic)
 	}, nil
 }
@@ -77,7 +86,7 @@ func (r readResolver) checkReferences(
 	cfg *ReadConfig,
 ) error {
 	reads := readsOf(cfg)
-	if err := r.reads.Check(ctx, snap, reads, nil); err != nil {
+	if err := r.reads.Check(ctx, snap, reads, nil, nil); err != nil {
 		return err
 	}
 	return r.reads.CheckBound(ctx, snap, reads)
