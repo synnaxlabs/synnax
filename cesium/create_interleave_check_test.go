@@ -10,6 +10,7 @@
 package cesium_test
 
 import (
+	"fmt"
 	"path"
 	"strings"
 	"sync"
@@ -21,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -110,8 +112,8 @@ var _ = Describe("Create interleavings", func() {
 		}
 	}
 
-	It("Should refuse a delete of the index of a channel that a held create adds, "+
-		"and open after", func(ctx SpecContext) {
+	It("Should let a delete of the index end while a held create adds a channel on "+
+		"it, then fail the create and open with neither channel", func(ctx SpecContext) {
 		create := newOpHold(createSync)
 		fs := xfs.NewMem()
 		db := openDBOnFS(ctx, opHoldFS{FS: fs, holds: []*opHold{create}})
@@ -136,94 +138,80 @@ var _ = Describe("Create interleavings", func() {
 			})
 		}()
 		Eventually(create.held).Should(BeClosed())
-		var (
-			deleted   atomic.Bool
-			deleteErr atomic.Pointer[error]
-		)
-		go func() {
-			err := db.DeleteChannels([]cesium.ChannelKey{index})
-			deleteErr.Store(&err)
-			deleted.Store(true)
-		}()
-		Consistently(func() bool {
-			return deleted.Load() && *deleteErr.Load() == nil
-		}).WithTimeout(300*time.Millisecond).Should(
-			BeFalse(),
-			"the delete of the index ended while a create of its dependent was held",
-		)
+		deleted := make(chan error, 1)
+		go func() { deleted <- db.DeleteChannels([]cesium.ChannelKey{index}) }()
+		Eventually(deleted).Should(Receive(BeNil()))
 		create.release()
-		Eventually(created).Should(Receive(BeNil()))
-		Eventually(deleted.Load).Should(BeTrue())
-		Expect(*deleteErr.Load()).To(MatchError(ContainSubstring("indexes data")))
+		Eventually(created).Should(Receive(SatisfyAll(
+			MatchError(query.ErrNotFound),
+			MatchError(ContainSubstring(fmt.Sprintf("channel <%d>", index))),
+		)))
+		Expect(fs.Exists(channelKeyToPath(index))).To(BeFalse())
 		Expect(closeDB()).To(Succeed())
 		db = mustOpenDBOnFS(ctx, fs)
-		MustSucceed(db.RetrieveChannels(ctx, index, data))
+		for _, key := range []cesium.ChannelKey{index, data} {
+			Expect(db.RetrieveChannel(ctx, key)).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
+		}
 	})
 
-	It("Should hold a write in the range of a time range delete of the index of a "+
-		"channel that a held create adds, until the delete ends", func(ctx SpecContext) {
-		create := newOpHold(createSync)
-		indexWrite := newOpHold(func(op, name string) bool {
-			return op == "write" && name == path.Join("1", "index.domain")
-		})
-		db := mustOpenDBOnFS(ctx, opHoldFS{
-			FS:    xfs.NewMem(),
-			holds: []*opHold{create, indexWrite},
-		})
-		holdWhile(create, indexWrite)
-		Expect(db.CreateChannel(ctx, cesium.Channel{
-			Key:      index,
-			IsIndex:  true,
-			DataType: telem.TimestampT,
-		})).To(Succeed())
-		Expect(db.Write(ctx, telem.SecondTS, telem.UnaryFrame(
-			index,
-			telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9),
-		))).To(Succeed())
-		create.armed.Store(true)
-		created := make(chan error, 1)
-		go func() {
-			created <- db.CreateChannel(ctx, cesium.Channel{
-				Key:      data,
-				Index:    index,
-				DataType: telem.Int64T,
+	It(
+		"Should hold a create of a channel on an index until a time range delete of the "+
+			"index that starts while the create syncs ends",
+		func(ctx SpecContext) {
+			create := newOpHold(createSync)
+			indexWrite := newOpHold(func(op, name string) bool {
+				return op == "write" && name == path.Join("1", "index.domain")
 			})
-		}()
-		Eventually(create.held).Should(BeClosed())
-		indexWrite.armed.Store(true)
-		deleted := make(chan error, 1)
-		go func() {
-			deleted <- db.DeleteTimeRange(
-				ctx,
-				[]cesium.ChannelKey{index},
-				(2 * telem.SecondTS).Range(5*telem.SecondTS),
+			db := mustOpenDBOnFS(ctx, opHoldFS{
+				FS:    xfs.NewMem(),
+				holds: []*opHold{create, indexWrite},
+			})
+			holdWhile(create, indexWrite)
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key:      index,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})).To(Succeed())
+			Expect(db.Write(ctx, telem.SecondTS, telem.UnaryFrame(
+				index,
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7, 8, 9),
+			))).To(Succeed())
+			create.armed.Store(true)
+			created := make(chan error, 1)
+			go func() {
+				created <- db.CreateChannel(ctx, cesium.Channel{
+					Key:      data,
+					Index:    index,
+					DataType: telem.Int64T,
+				})
+			}()
+			Eventually(create.held).Should(BeClosed())
+			indexWrite.armed.Store(true)
+			deleted := make(chan error, 1)
+			go func() {
+				deleted <- db.DeleteTimeRange(
+					ctx,
+					[]cesium.ChannelKey{index},
+					(2 * telem.SecondTS).Range(5*telem.SecondTS),
+				)
+			}()
+			Eventually(indexWrite.held).Should(BeClosed())
+			create.release()
+			Consistently(created).WithTimeout(300*time.Millisecond).ShouldNot(
+				Receive(),
+				"the create of a channel on the index ended during a time range delete of "+
+					"the index",
 			)
-		}()
-		Eventually(indexWrite.held).Should(BeClosed())
-		create.release()
-		Eventually(created).Should(Receive(BeNil()))
-		type opened struct {
-			w   *cesium.Writer
-			err error
-		}
-		opens := make(chan opened, 1)
-		go func() {
-			w, err := db.OpenWriter(ctx, cesium.WriterConfig{
+			indexWrite.release()
+			Eventually(deleted).Should(Receive(BeNil()))
+			Eventually(created).Should(Receive(BeNil()))
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels:       []cesium.ChannelKey{data},
 				Start:          3 * telem.SecondTS,
 				ControlSubject: testSubject,
-			})
-			opens <- opened{w: w, err: err}
-		}()
-		Consistently(opens).WithTimeout(300*time.Millisecond).ShouldNot(
-			Receive(),
-			"a writer opened in the range of a running time range delete",
-		)
-		indexWrite.release()
-		Eventually(deleted).Should(Receive(BeNil()))
-		var o opened
-		Eventually(opens).Should(Receive(&o))
-		Expect(o.err).ToNot(HaveOccurred())
-		Expect(o.w.Close()).To(Succeed())
-	})
+			}))
+			Expect(w.Close()).To(Succeed())
+		},
+	)
 })
