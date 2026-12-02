@@ -14,8 +14,9 @@
 # The App token reaches only the steps that write to GitHub. A replay reviews any commit
 # against any base, posts nothing, and keeps only the record. It can take the policy of
 # another ref, so a new policy can be tried on old commits before it merges. A restore
-# runs no review: it puts the last summary of Sedosaur back in the pull request body,
-# and fails when the dispatch also sets an input of a review.
+# runs no review: it puts the last summary of Sedosaur back in the pull request body.
+# When the dispatch also sets an input of a review, it restores nothing and replies on
+# the pull request with the correct inputs.
 
 name: Review - Sedosaur
 run-name:
@@ -448,8 +449,9 @@ jobs:
       pull-requests: read
     timeout-minutes: 10
     steps:
-      # Only this job runs for a restore, so it alone must refuse the other inputs.
-      - name: Refuse inputs that a restore ignores
+      # Only this job runs for a restore, so it alone must check the other inputs.
+      - name: Check for inputs that a restore ignores
+        id: inputs
         env:
           REPEAT: ${{ inputs.repeat }}
           REPLAY: ${{ inputs.replay }}
@@ -459,11 +461,7 @@ jobs:
         run: |
           if [ "$REPEAT" = true ] || [ "$REPLAY" = true ] || [ -n "$HEAD$BASE$POLICY" ]
           then
-            echo "::error::A restore runs no review, so it cannot take repeat," \
-              "replay, head, base, or policy. To review the head again and write" \
-              "a new summary, dispatch with repeat and without restore. To only put" \
-              "back the last summary, dispatch with restore alone."
-            exit 1
+            echo "mixed=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Check out the scripts
@@ -490,9 +488,28 @@ jobs:
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
           permission-pull-requests: write
 
+      - name: Reply with the inputs of a restore
+        if: steps.pr.outputs.refused != 'true' && steps.inputs.outputs.mixed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ inputs.pr }}
+        run: |
+          w="gh workflow run review.sedosaur.yaml -f pr=$PR"
+          body="A restore runs no review, so it cannot take \`repeat\`, \`replay\`,"
+          body+=" \`head\`, \`base\`, or \`policy\`."
+          body+=" This run did not restore the summary."
+          body+=$'\n\n'"To review the head again and write a new summary:"
+          body+=$'\n\n```sh\n'"$w -f repeat=true"$'\n```\n\n'
+          body+="To only put back the last summary:"
+          body+=$'\n\n```sh\n'"$w -f restore=true"$'\n```'
+          # A comment is not safe to send twice, so this write has no retry.
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" \
+            --silent
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
+
       # One step, so the body is read again just before the write.
       - name: Restore the summary
-        if: steps.pr.outputs.refused != 'true'
+        if: steps.pr.outputs.refused != 'true' && steps.inputs.outputs.mixed != 'true'
         working-directory: .github/scripts
         env:
           GH_TOKEN: ${{ github.token }}
