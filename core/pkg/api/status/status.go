@@ -118,6 +118,12 @@ func resolveDetails(s *status.Status[any]) error {
 		resource.TypeTCPServer,
 		resource.TypeUDPSocket,
 		resource.TypeSerialPort:
+	default:
+		err = errors.Wrapf(
+			validate.ErrValidation,
+			"unknown owner type %s",
+			s.Owner.Type,
+		)
 	}
 	return err
 }
