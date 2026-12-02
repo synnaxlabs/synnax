@@ -49,16 +49,16 @@ export const createTauriDeps = (
   onOpenURL: onOpenUrl,
 });
 
-/**
- * Binds links to the page address. A link opens in a new page load, so the page holds
- * at most one. Handling it removes it from the address, so a reload does not open it
- * again.
- */
 export interface Page {
   location: Pick<Location, "href">;
   history: Pick<History, "replaceState">;
 }
 
+/**
+ * Binds links to the page address. A link opens in a new page load, so the page holds
+ * at most one. Handling it removes it from the address, so a reload does not open it
+ * again.
+ */
 export const createWebDeps = (win: Page = window): Deps => ({
   getCurrentURLs: async () => {
     const { href } = win.location;

@@ -25,6 +25,7 @@ import { describe, expect, it } from "vitest";
 import { LinePlot } from "@/feature/lineplot";
 import { client, createPreloadedState, project } from "@/feature/lineplot/testutil";
 import { Project } from "@/feature/project";
+import { Link } from "@/platform/link";
 import {
   createBaseProps,
   createResource,
@@ -168,7 +169,9 @@ describe("lineplot/tree", () => {
       await renderMenu({ plots: [plot], withCore: true });
       fireEvent.click(await screen.findByText("Copy link"));
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(writeText.mock.calls[0][0]).toContain(`lineplot/${plot.key}`);
+      expect(writeText.mock.calls[0][0]).toBe(
+        Link.createWeb(window.location.href, { type: "lineplot", key: plot.key }),
+      );
     });
 
     it("leaves the plot in place when deletion is canceled", async () => {

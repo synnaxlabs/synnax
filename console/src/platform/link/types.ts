@@ -18,7 +18,7 @@ import { Session } from "@/session";
 // served Console's URL with the resource's type and key as query parameters. The page
 // talks to the Core that serves it alone, so a web link names no cluster.
 
-export const PREFIX = `synnax://cluster/`;
+const PREFIX = `synnax://cluster/`;
 
 const TYPE_PARAM = "type";
 const KEY_PARAM = "key";

@@ -75,7 +75,9 @@ export const useDeep = (
   };
   const awaitPanel = useWaitFor(Session.Panel.useSelectSelected() != null);
   const client = Synnax.use();
-  const awaitClient = useWaitFor(client != null);
+  const { authenticated } = Synnax.useConnectionStatus().details;
+  // A client exists before a login succeeds, so only an authenticated one counts.
+  const awaitLogin = useWaitFor(client != null && authenticated);
   // A parked link outlives the handlers and client of the render that received it.
   // Synced refs resolve both at invoke time.
   const handlersRef = useSyncedRef(handlers);
@@ -91,7 +93,7 @@ export const useDeep = (
         // A web link names no cluster: it opens on the page's Core once logged in.
         let connected: Client | null = null;
         if (target.clusterKey != null) connected = await connect(target.clusterKey);
-        else await awaitClient();
+        else await awaitLogin();
         if (target.resource == null) return;
         const coreKey = Session.Core.selectSelectedKey(store.getState());
 

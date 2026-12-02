@@ -29,6 +29,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import { Range } from "@/feature/range";
 import { createSiftDevice } from "@/feature/sift/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
+import { Link } from "@/platform/link";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import { createPlannedTestRange, createTestRange } from "@/platform/range/testutil";
@@ -659,7 +660,9 @@ describe("range/explorer/Explorer", () => {
       const copy = await openSubmenu("Copy");
       fireEvent.click(within(copy).getByRole("menuitem", { name: "Link" }));
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(writeText.mock.calls[0][0]).toContain(`range/${rng.key}`);
+      expect(writeText.mock.calls[0][0]).toBe(
+        Link.createWeb(window.location.href, { type: "range", key: rng.key }),
+      );
     });
 
     it("should open a new line plot of the range on Plot", async () => {

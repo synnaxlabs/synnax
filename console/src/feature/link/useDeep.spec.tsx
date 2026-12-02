@@ -711,6 +711,35 @@ describe("useDeep", () => {
     );
   });
 
+  it("should hold a page address link past the settle timeout until a login", async () => {
+    const page = createPage({ type: "range", key: "r1" });
+    const link = page.location.href;
+    const { markHandled } = PlatformLink.createWebDeps(page);
+    const h = await setupSettled({
+      deps: { markHandled },
+      preMount: (pre) => {
+        const { clusterKey: _, user: __, ...core } = createCoreState().cores[CORE_KEY];
+        pre.dispatch(Session.Core.set({ ...core, password: "wrong" }));
+      },
+    });
+    await waitFor(() =>
+      expect(h.activeClient()?.connection.status.variant).toBe("error"),
+    );
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    h.openURL([link]);
+    await act(async () => {});
+    await act(async () => {
+      vi.advanceTimersByTime(Number(TimeSpan.seconds(31).milliseconds));
+    });
+    vi.useRealTimers();
+    await act(async () => {});
+    expect(h.statuses()).not.toContainEqual(
+      expect.objectContaining({ message: "Failed to open link" }),
+    );
+    expect(h.handlers.range).not.toHaveBeenCalled();
+    expect(page.location.href).toBe(link);
+  });
+
   it("should hold a page address link until a project is selected", async () => {
     const deps = PlatformLink.createWebDeps(createPage({ type: "range", key: "r1" }));
     const h = await setupSettled({ projectSelected: false, deps });
