@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -52,7 +53,8 @@ var _ = Describe("Where", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			NameRules: channeltestutil.NameRules(),
+			DB:        db,
 		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: db,

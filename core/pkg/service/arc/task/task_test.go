@@ -40,6 +40,7 @@ import (
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
@@ -131,7 +132,8 @@ var _ = Describe("Task", Ordered, func() {
 		})
 		db = node.DB
 		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: node.DB,
+			NameRules: channeltestutil.NameRules(),
+			DB:        node.DB,
 		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{
 			DB: node.DB,

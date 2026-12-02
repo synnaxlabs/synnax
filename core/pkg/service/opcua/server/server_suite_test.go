@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -82,7 +83,12 @@ type env struct {
 func openEnv(ctx SpecContext, db *gorp.DB) env {
 	GinkgoHelper()
 	var e env
-	MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+	MustOpen(
+		group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		),
+	)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	e.status = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))

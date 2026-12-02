@@ -17,6 +17,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	enumerationversions "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions"
@@ -493,7 +494,10 @@ var _ = Describe("ImEx", func() {
 			ctx SpecContext,
 		) {
 			groups := MustOpen(
-				group.OpenService(ctx, group.ServiceConfig{DB: exportDB}),
+				group.OpenService(ctx, group.ServiceConfig{
+					DB:        exportDB,
+					NameRules: channeltestutil.NameRules(),
+				}),
 			)
 			colors := MustOpen(color.OpenService(
 				ctx, color.ServiceConfig{DB: exportDB, Group: groups},
@@ -517,7 +521,10 @@ var _ = Describe("ImEx", func() {
 			env := export(ctx, plant)
 			otherDB := openDB()
 			otherGroups := MustOpen(
-				group.OpenService(ctx, group.ServiceConfig{DB: otherDB}),
+				group.OpenService(ctx, group.ServiceConfig{
+					DB:        otherDB,
+					NameRules: channeltestutil.NameRules(),
+				}),
 			)
 			MustOpen(color.OpenService(
 				ctx, color.ServiceConfig{DB: otherDB, Group: otherGroups},
