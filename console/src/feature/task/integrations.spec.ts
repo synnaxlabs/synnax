@@ -23,9 +23,13 @@ vi.mock("@/flags", async (importOriginal) => {
   };
 });
 
-const BUS_PREFIXES = ["serial"];
+const BUS_PREFIXES = ["serial", "tcp", "udp"];
 
-const BUS_COMMANDS = ["Create serial read task"];
+const BUS_COMMANDS = [
+  "Create serial read task",
+  "Create TCP read task",
+  "Create UDP read task",
+];
 
 // The lists are built when the module loads, so each case loads it again.
 const load = async () => {

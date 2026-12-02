@@ -7,8 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/platform/device";
+import { READ_TYPE } from "@/feature/tcp/task/types";
+import { Panel } from "@/platform/panel";
+import type { Task } from "@/platform/task";
 
-export const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-  <Device.EditConnectionMenuItem {...props} />
-);
+export * from "@/feature/tcp/task/integration";
+export * from "@/feature/tcp/task/types";
+
+export const FORMS: Task.Forms = {
+  [READ_TYPE]: Panel.lazyComponent(() => import("@/feature/tcp/task/Read"), "Read"),
+};

@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Device } from "@/platform/device";
+import { Device } from "@/feature/tcp/device";
+import { deployReadConfigZ, READ_SCHEMAS } from "@/feature/tcp/task/types";
+import { Bus } from "@/platform/bus";
 
-export const ContextMenuItems = (props: Device.ContextMenuItemsProps) => (
-  <Device.EditConnectionMenuItem {...props} />
-);
+export const Read = Bus.createRead({
+  device: Device,
+  schemas: READ_SCHEMAS,
+  deployConfigZ: deployReadConfigZ,
+});

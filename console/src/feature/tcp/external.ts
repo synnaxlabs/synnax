@@ -9,3 +9,4 @@
 
 export * from "@/feature/tcp/ContextMenuItems";
 export * from "@/feature/tcp/device";
+export * from "@/feature/tcp/task";
