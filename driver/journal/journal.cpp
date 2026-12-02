@@ -520,7 +520,7 @@ x::errors::Error commit_offset(
     };
     auto buf = encode_header(magic, header);
     encode_record(buf, header.salt, record);
-    return x::fs::create(path, buf, on_create);
+    return x::fs::create(path, buf, FILE_MODE, on_create);
 }
 
 x::errors::Error remove(const std::filesystem::path &path) {
