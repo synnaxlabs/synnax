@@ -10,7 +10,7 @@
 import { http } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
@@ -52,7 +52,10 @@ describe("HTTP server tree context menu", async () => {
       },
     });
     await openTreeRowContextMenu(server.name);
-    fireEvent.click(await screen.findByText("Edit connection"));
+    const edit = await screen.findByText("Edit connection");
+    await act(async () => {
+      fireEvent.click(edit);
+    });
     expect(await screen.findByDisplayValue("plc.local")).toBeTruthy();
   });
 
