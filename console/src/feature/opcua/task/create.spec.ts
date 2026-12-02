@@ -11,23 +11,23 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
-import { createTestDevice } from "@/platform/device/testutil";
+import { createOPCServer } from "@/feature/opcua/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 describe("OPCUA.Task create", () => {
-  it("should create a read task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a read task on the given server", async () => {
+    const server = await createOPCServer(client);
     const tsk = await createWithHook(
       OPCUA.Task.useCreateRead,
       OPCUA.Task.READ_SCHEMAS,
       {
-        deviceKey: dev.key,
+        deviceKey: server.key,
       },
     );
     expect(tsk.name).toBe("OPC UA read task");
-    expect(tsk.config.device).toBe(dev.key);
+    expect(tsk.config.device).toBe(server.key);
   });
 
   it("should create a read task with the given config", async () => {
@@ -42,15 +42,15 @@ describe("OPCUA.Task create", () => {
     expect(tsk.config.sampleRate).toBe(7);
   });
 
-  it("should create a write task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a write task on the given server", async () => {
+    const server = await createOPCServer(client);
     const tsk = await createWithHook(
       OPCUA.Task.useCreateWrite,
       OPCUA.Task.WRITE_SCHEMAS,
-      { deviceKey: dev.key },
+      { deviceKey: server.key },
     );
     expect(tsk.name).toBe("OPC UA write task");
-    expect(tsk.config.device).toBe(dev.key);
+    expect(tsk.config.device).toBe(server.key);
   });
 
   it("should create a write task with the given config", async () => {
