@@ -35,7 +35,9 @@ cleanup() {
     docker kill "$name" > /dev/null 2>&1 || true
     rm -rf "$DOCKER_CONFIG"
 }
-trap cleanup INT TERM EXIT
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 docker login ghcr.io --username "${GITHUB_ACTOR:?}" --password-stdin <<< "${GH_TOKEN:?}"
 docker pull --quiet "$image"
 # The image joins every action key, so the remote cache never serves a tool that a host
