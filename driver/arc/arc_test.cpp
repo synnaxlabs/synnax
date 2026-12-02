@@ -3910,7 +3910,7 @@ TEST(ArcFactory, BytesFlowWritesAnErrorStatus) {
     const auto ctx = std::make_shared<driver::task::MockContext>(client);
     synnax::task::Task task{.name = "arc_bytes_flow", .type = TASK_TYPE};
     task.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
-    Factory factory;
+    Factory factory(nullptr, test_keys());
     x::breaker::Breaker cancel;
     auto [tsk, handled] = factory.configure_task(ctx, task, task::NO_COMMAND, cancel);
     EXPECT_TRUE(handled);
