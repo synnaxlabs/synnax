@@ -9,16 +9,19 @@
 
 """Runs the Google Benchmark binaries of two builds and fails on a regression.
 
-    python3 compare_cpp_bench.py <base dir> <head dir> <rounds> <budget> <min time>
+    python3 compare_cpp_bench.py <base dir> <head dir> [--rounds N] [--budget PERCENT]
+        [--min-time TIME] [--advisory]
 
 Each directory holds the benchmark binaries of one build, at the same relative paths. In
 each round, every binary runs once per build, and the build that runs first alternates.
 A case regresses when the median time of head is more than budget percent over the
-median of base, and every head time is over every base time. The script prints a
-Markdown table, appends it to $GITHUB_STEP_SUMMARY when set, and exits 1 on a
-regression.
+median of base, and every head time is over every base time. A binary that exits
+non-zero or reports a case error stops running for that build. The script prints a
+Markdown table and appends it to $GITHUB_STEP_SUMMARY when set. It exits 1 on a
+regression, unless advisory, or on a head failure. A base failure is a warning.
 """
 
+import argparse
 import json
 import os
 import statistics
@@ -38,6 +41,10 @@ class Case:
 
     base: list[float]
     head: list[float]
+
+
+Key = tuple[str, str]
+"""A build or binary path, then a binary path or case name."""
 
 
 def binaries(directory: Path) -> set[str]:
@@ -80,10 +87,12 @@ def run(binary: Path, min_time: str) -> dict[str, float]:
 
 def measure(
     base: Path, head: Path, rounds: int, min_time: str
-) -> dict[tuple[str, str], Case]:
-    """Runs every binary of both builds once per round, interleaved, and returns the
-    times of each case keyed by binary and case name."""
-    cases: dict[tuple[str, str], Case] = {}
+) -> tuple[dict[Key, Case], dict[Key, str]]:
+    """Runs every binary of both builds once per round, interleaved. Returns the times
+    of each case keyed by binary and case name, and the error of each failed binary
+    keyed by build and binary."""
+    cases: dict[Key, Case] = {}
+    failures: dict[Key, str] = {}
     names = sorted(binaries(base) | binaries(head))
     for r in range(rounds):
         builds = [("base", base), ("head", head)]
@@ -91,13 +100,18 @@ def measure(
             builds.reverse()
         for name in names:
             for build, directory in builds:
-                if not (directory / name).exists():
+                if not (directory / name).exists() or (build, name) in failures:
                     continue
                 print(f"Round {r + 1}/{rounds}: {build} {name}", flush=True)
-                for case, t in run(directory / name, min_time).items():
+                try:
+                    found = run(directory / name, min_time)
+                except (subprocess.CalledProcessError, ValueError) as e:
+                    failures[(build, name)] = str(e)
+                    continue
+                for case, t in found.items():
                     entry = cases.setdefault((name, case), Case([], []))
                     getattr(entry, build).append(t)
-    return cases
+    return cases, failures
 
 
 def change(case: Case) -> float:
@@ -116,28 +130,35 @@ def regressed(case: Case, budget: float) -> bool:
 
 
 def duration(ns: float) -> str:
-    """Formats a time in nanoseconds with the largest unit that keeps it over 1."""
+    """Formats a time in nanoseconds to 3 digits, in the largest unit that keeps it at
+    1 or over."""
     for unit, scale in (("s", 1e9), ("ms", 1e6), ("µs", 1e3)):
-        if ns >= scale:
-            return f"{ns / scale:.3g} {unit}"
+        if float(text := f"{ns / scale:.3g}") >= 1:
+            return f"{text} {unit}"
     return f"{ns:.3g} ns"
 
 
-def table(cases: dict[tuple[str, str], Case], budget: float) -> str:
-    """Returns a Markdown table that compares each case, regressions first."""
+def table(cases: dict[Key, Case], failures: dict[Key, str], budget: float) -> str:
+    """Returns a Markdown report that compares each case, regressions first, then lists
+    the failed binaries."""
+    failed = {binary for _, binary in failures}
 
-    def row(key: tuple[str, str]) -> tuple[int, str]:
+    def row(key: Key) -> tuple[int, str]:
         case = cases[key]
+        binary, name = key
         base = duration(statistics.median(case.base)) if case.base else "-"
         head = duration(statistics.median(case.head)) if case.head else "-"
-        if not case.base:
-            delta, status, rank = "-", "new", 2
+        delta = f"{change(case):+.1f}%" if case.base and case.head else "-"
+        if binary in failed:
+            status, rank = "failed", 0
+        elif not case.base:
+            status, rank = "new", 2
         elif not case.head:
-            delta, status, rank = "-", "removed", 2
+            status, rank = "removed", 2
+        elif regressed(case, budget):
+            status, rank = "regressed", 0
         else:
-            delta = f"{change(case):+.1f}%"
-            status, rank = ("regressed", 0) if regressed(case, budget) else ("ok", 1)
-        binary, name = key
+            status, rank = "ok", 1
         return rank, f"| `{binary}` | `{name}` | {base} | {head} | {delta} | {status} |"
 
     rows = sorted(row(k) for k in cases)
@@ -148,23 +169,43 @@ def table(cases: dict[tuple[str, str], Case], budget: float) -> str:
             "| Binary | Case | Base | Head | Change | Status |",
             "| --- | --- | --- | --- | ---: | --- |",
             *(line for _, line in rows),
+            *(
+                f"\n{build} `{binary}` failed: {error}"
+                for (build, binary), error in sorted(failures.items())
+            ),
         ]
     )
 
 
-def main(base: str, head: str, rounds: str, budget: str, min_time: str) -> int:
-    limit = float(budget)
-    cases = measure(Path(base), Path(head), int(rounds), min_time)
-    report = table(cases, limit)
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("base", type=Path)
+    parser.add_argument("head", type=Path)
+    parser.add_argument("--rounds", type=int, default=5)
+    parser.add_argument("--budget", type=float, default=10)
+    parser.add_argument("--min-time", default="0.25s")
+    parser.add_argument("--advisory", action="store_true")
+    args = parser.parse_args(argv)
+    cases, failures = measure(args.base, args.head, args.rounds, args.min_time)
+    report = table(cases, failures, args.budget)
     print(report)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a") as f:
             f.write(f"## C++ benchmarks\n\n{report}\n")
-    failed = [k for k, c in cases.items() if regressed(c, limit)]
-    for binary, case in failed:
-        print(f"::error::{binary} {case} regressed past the {limit:g}% budget")
-    return 1 if failed else 0
+    failed = {binary for _, binary in failures}
+    regressions = [
+        k for k, c in cases.items() if k[0] not in failed and regressed(c, args.budget)
+    ]
+    level = "warning" if args.advisory else "error"
+    for binary, case in regressions:
+        print(f"::{level}::{binary} {case} regressed past the {args.budget:g}% budget")
+    for (build, binary), error in sorted(failures.items()):
+        print(
+            f"::{'error' if build == 'head' else 'warning'}::{build} {binary}: {error}"
+        )
+    head_failed = any(build == "head" for build, _ in failures)
+    return 1 if head_failed or (regressions and not args.advisory) else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(*sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))

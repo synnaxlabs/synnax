@@ -9,13 +9,19 @@
 
 # Runs every C++ benchmark binary, a cc_binary named *_bench under driver/, x/cpp/, or
 # arc/cpp/, built from the head and from the base on one runner. It fails when a case
-# regresses past the budget, and writes the comparison to the job summary.
+# regresses past the budget, and writes the comparison to the job summary. A benchmark
+# tagged requires-core does not run: the base would need a Core built from the base.
 
 name: Bench - C++
 
 on:
   workflow_call:
     inputs: &inputs
+      advisory:
+        description: Whether a regression only warns instead of failing the job
+        required: false
+        type: boolean
+        default: false
       base:
         description: The Git ref or commit to compare the head against
         required: false
@@ -26,12 +32,6 @@ on:
         required: false
         type: number
         default: 10
-      core_image:
-        description:
-          The Core image for the benchmarks that need a Core, or empty to skip them
-        required: false
-        type: string
-        default: ""
       min_time:
         description:
           The least time each case runs per round, as Google Benchmark reads it
@@ -43,24 +43,16 @@ on:
         required: false
         type: number
         default: 5
-    secrets:
-      SYNNAX_LICENSE_TOKEN:
-        required: false
   workflow_dispatch:
     inputs: *inputs
 
-# A fork's run gets no secrets, so its Core would have no license.
 env:
-  FORK:
-    ${{ github.event_name == 'pull_request' &&
-    github.event.pull_request.head.repo.full_name != github.repository }}
   BAZEL_REMOTE_CACHE_FLAGS:
     --remote_cache=${{ vars.BAZEL_REMOTE_CACHE_GRPC_URL }}
     --remote_cache_compression=true
 
 permissions:
   contents: read
-  packages: read
 
 jobs:
   bench:
@@ -81,22 +73,6 @@ jobs:
           ref: ${{ inputs.base }}
           persist-credentials: false
 
-      - name: Start Core
-        id: core
-        if: inputs.core_image != '' && env.FORK != 'true'
-        uses: ./head/.github/actions/start-service
-        env:
-          SYNNAX_LISTEN: localhost:9090
-          SYNNAX_INSECURE: true
-          SYNNAX_MEM: true
-          SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-        with:
-          name: synnax
-          image: ${{ inputs.core_image }}
-          port: 9090
-          token: ${{ github.token }}
-          variables: SYNNAX_LISTEN SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
-
       - name: Update submodules
         run: |
           (cd head && .github/scripts/update_submodules.sh)
@@ -115,16 +91,13 @@ jobs:
           version: latest-known
 
       # Each build copies its binaries out and stops its Bazel server, so only one
-      # server holds memory at a time.
+      # server holds memory at a time. No other job cleans the output base of the base
+      # checkout, so the job cleans it at once.
       - name: Build
-        env:
-          CORE: ${{ steps.core.outcome == 'success' }}
         run: |
-          skip=manual
-          if [ "$CORE" != true ]; then skip="$skip|requires-core"; fi
           query="let b = attr(name, '_bench\$', kind(cc_binary,
             //driver/... + //x/cpp/... + //arc/cpp/...))
-            in \$b except attr(tags, '$skip', \$b)"
+            in \$b except attr(tags, 'manual|requires-core', \$b)"
           read -ra flags <<< "$BAZEL_REMOTE_CACHE_FLAGS"
           for build in base head; do
             out="$RUNNER_TEMP/bench/$build"
@@ -138,27 +111,27 @@ jobs:
                 mkdir -p "$(dirname "$out/${file#bazel-out/*/bin/}")"
                 cp -L "$file" "$out/${file#bazel-out/*/bin/}"
               done
+            if [ "$build" = base ]; then bazel clean; fi
             bazel shutdown
             popd > /dev/null
           done
 
       - name: Compare
         env:
+          ADVISORY: ${{ inputs.advisory }}
           BUDGET: ${{ inputs.budget }}
           MIN_TIME: ${{ inputs.min_time }}
           ROUNDS: ${{ inputs.rounds }}
         run: |
+          flags=(--rounds "$ROUNDS" --budget "$BUDGET" --min-time "$MIN_TIME")
+          if [ "$ADVISORY" = true ]; then flags+=(--advisory); fi
           uv run --locked --project head/.github/scripts \
             python head/.github/scripts/compare_cpp_bench.py \
-            "$RUNNER_TEMP/bench/base" "$RUNNER_TEMP/bench/head" \
-            "$ROUNDS" "$BUDGET" "$MIN_TIME"
+            "$RUNNER_TEMP/bench/base" "$RUNNER_TEMP/bench/head" "${flags[@]}"
 
       - name: Clean build caches
         if: always()
-        run: head/integration/scripts/clean_build_caches.sh 25
-
-      - name: Stop the services
-        if: always()
+        working-directory: head
         run: |
-          docker rm --force synnax 2> /dev/null || true
           rm -rf "$RUNNER_TEMP/bench"
+          integration/scripts/clean_build_caches.sh 25

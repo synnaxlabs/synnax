@@ -537,18 +537,17 @@ jobs:
         ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
 
   # Pull requests only: a merge group's change already passed it, and a full run has no
-  # base to compare against.
+  # base to compare against. The bench/accepted label turns a regression into a warning.
   cpp-bench:
-    needs: [changes, core-image]
+    needs: changes
     if:
       github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
       || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
     uses: ./.github/workflows/bench.cpp.yaml
     with:
+      advisory:
+        ${{ contains(github.event.pull_request.labels.*.name, 'bench/accepted') }}
       base: ${{ needs.changes.outputs.base }}
-      core_image: ${{ needs.core-image.outputs.image }}
-    secrets:
-      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
   # Fails on a Go function that no main package or test of any module reaches, unless
   # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
