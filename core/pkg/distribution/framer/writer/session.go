@@ -57,9 +57,6 @@ type session struct {
 	relayStopped <-chan struct{}
 	mode         Mode
 	group        uint32
-	// timeRange is the time range of the session, which a refused write or commit
-	// names.
-	timeRange telem.TimeRange
 	// err is the first error of a command.
 	err     error
 	errSent bool
@@ -92,7 +89,6 @@ func (s *Service) newSession(
 		lastSync:        s.cfg.Clock.Now(),
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
-		timeRange:       cfg.Start.Range(telem.TimeStampMax),
 		synchronous:     *cfg.Sync,
 	}
 }
@@ -248,7 +244,7 @@ func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, er
 
 // fail names the holder in a refusal of err for a time range that another writer holds.
 func (s *session) fail(err error) error {
-	return s.controls.nameHolder(err, s.timeRange)
+	return s.controls.nameHolder(err)
 }
 
 // maybeSync syncs the Cesium writer on every commit when the session does not auto
