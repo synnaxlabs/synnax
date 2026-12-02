@@ -107,7 +107,7 @@ func migrateFields[K gorp.Key, E gorp.Entry[K]](
 		return err
 	}
 	var entries []E
-	if err = gorp.NewRetrieve[K, E]().Entries(&entries).Exec(ctx, tx); err != nil {
+	if err := gorp.NewRetrieve[K, E]().Entries(&entries).Exec(ctx, tx); err != nil {
 		return err
 	}
 	byKey := make(map[string]int, len(entries))
@@ -132,7 +132,7 @@ func migrateFields[K gorp.Key, E gorp.Entry[K]](
 	for i := range changed {
 		updated = append(updated, entries[i])
 	}
-	if err = gorp.WrapWriter[K, E](tx).Set(ctx, updated...); err != nil {
+	if err := gorp.WrapWriter[K, E](tx).Set(ctx, updated...); err != nil {
 		return err
 	}
 	return DeleteRelationships(ctx, tx, rels...)
@@ -160,7 +160,7 @@ func DeleteResources(ctx context.Context, tx gorp.Tx, ids ...resource.ID) error 
 	if err != nil {
 		return err
 	}
-	if err = DeleteRelationships(ctx, tx, rels...); err != nil {
+	if err := DeleteRelationships(ctx, tx, rels...); err != nil {
 		return err
 	}
 	keys := make([]string, len(ids))

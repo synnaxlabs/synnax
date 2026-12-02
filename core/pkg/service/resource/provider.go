@@ -114,7 +114,7 @@ func (p *TableProvider[K, E]) Search(
 		}
 		// The index can still hold a key whose record a commit just deleted.
 		var entries []E
-		if err = p.cfg.Table.NewRetrieve().
+		if err := p.cfg.Table.NewRetrieve().
 			Where(gorp.MatchKeys[K, E](res.Keys...)).
 			SkipMissingKeys().
 			Entries(&entries).

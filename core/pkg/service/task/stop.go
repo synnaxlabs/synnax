@@ -120,7 +120,7 @@ func (s *Stopper) stopAndWait(ctx context.Context, keys []Key) error {
 	if err != nil || len(running) == 0 {
 		return err
 	}
-	if err = s.sendStops(ctx, running); err != nil {
+	if err := s.sendStops(ctx, running); err != nil {
 		return err
 	}
 	ticker := time.NewTicker(stopPollInterval)

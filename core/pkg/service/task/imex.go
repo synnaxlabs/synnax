@@ -46,7 +46,7 @@ func (s *Service) Export(
 		return imex.Envelope{}, err
 	}
 	var t Task
-	if err = s.NewRetrieve().
+	if err := s.NewRetrieve().
 		Where(MatchKeys(key)).
 		Entry(&t).
 		Exec(ctx, snap); err != nil {
@@ -70,7 +70,7 @@ func (s *Service) Export(
 	body["type"] = t.Type
 	body["name"] = t.Name
 	env := imex.Envelope{Version: store.Version()}
-	if err = env.Encode(body); err != nil {
+	if err := env.Encode(body); err != nil {
 		return imex.Envelope{}, err
 	}
 	return env, nil

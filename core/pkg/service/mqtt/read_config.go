@@ -45,7 +45,7 @@ func createICD(
 			if err != nil {
 				return err
 			}
-			if err = icdv1.InternStates(
+			if err := icdv1.InternStates(
 				ctx,
 				&ic,
 				old,

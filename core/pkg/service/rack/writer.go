@@ -133,11 +133,11 @@ func (w Writer) Create(ctx context.Context, r *Rack) error {
 			return err
 		}
 	}
-	if err = r.Validate(); err != nil {
+	if err := r.Validate(); err != nil {
 		return err
 	}
 	r.Role = w.driverRole
-	if err = group.CheckMember(
+	if err := group.CheckMember(
 		ctx,
 		w.tx,
 		r.Group,
@@ -146,11 +146,11 @@ func (w Writer) Create(ctx context.Context, r *Rack) error {
 	); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Exclusive().Entry(r).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(r).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	r.Status = resolveStatus(r)
-	if err = w.status.Set(ctx, r.Status); err != nil {
+	if err := w.status.Set(ctx, r.Status); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(w.tx, r.Key, NewCreateAction(CreatePayload{Rack: *r}))
@@ -208,10 +208,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err != nil {
 		return err
 	}
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return err
 	}
-	if err = group.CheckMember(
+	if err := group.CheckMember(
 		ctx,
 		w.tx,
 		next.Group,
@@ -220,11 +220,11 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if next.Name != prev.Name {
-		if err = w.writeStatus(ctx, &next); err != nil {
+		if err := w.writeStatus(ctx, &next); err != nil {
 			return err
 		}
 	}

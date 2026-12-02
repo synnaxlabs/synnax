@@ -156,7 +156,7 @@ func migrateStored(
 	if err != nil {
 		return ReadConfig{}, err
 	}
-	if err = create(ctx, ic, paths, note); err != nil {
+	if err := create(ctx, ic, paths, note); err != nil {
 		return ReadConfig{}, err
 	}
 	return cfg, nil

@@ -110,7 +110,7 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		return configError(err)
 	}
 	placed := t.Rack
-	if err = w.place(ctx, t); err != nil {
+	if err := w.place(ctx, t); err != nil {
 		return err
 	}
 	// The hash also covers the records that the config references, which the write of
@@ -120,12 +120,12 @@ func (w Writer) Create(ctx context.Context, t *Task) error {
 		return err
 	}
 	if !rewritten && t.Rack != placed {
-		if err = w.writeRow(ctx, *t); err != nil {
+		if err := w.writeRow(ctx, *t); err != nil {
 			return err
 		}
 	}
 	t.Status = resolveStatus(t, providedStatus)
-	if err = w.status.Set(ctx, t.Status); err != nil {
+	if err := w.status.Set(ctx, t.Status); err != nil {
 		return err
 	}
 	reported, err := w.reportFit(ctx, *t, store)
@@ -199,7 +199,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 	if err != nil {
 		return nil, err
 	}
-	if err = next.Validate(); err != nil {
+	if err := next.Validate(); err != nil {
 		return nil, err
 	}
 	var computed []Action
@@ -208,7 +208,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 			return nil, err
 		}
 		placed := next.Rack
-		if err = w.place(ctx, &next); err != nil {
+		if err := w.place(ctx, &next); err != nil {
 			return nil, err
 		}
 		if next.Rack != placed {
@@ -218,11 +218,11 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) ([]Action, er
 			}))
 		}
 	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
 	if next.Name != prev.Name {
-		if err = w.renameStatus(ctx, key, next.Name); err != nil {
+		if err := w.renameStatus(ctx, key, next.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -323,7 +323,7 @@ func (w Writer) syncConfig(ctx context.Context, key Key) error {
 	if t.ConfigHash, err = store.Hash(ctx, w.tx, key); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(&t).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&t).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	w.dispatcher.Attach(
@@ -449,7 +449,7 @@ func (w Writer) reportFit(
 			next.Description += " Deploy the task to run it."
 		}
 	}
-	if err = w.status.Set(ctx, &next); err != nil {
+	if err := w.status.Set(ctx, &next); err != nil {
 		return nil, err
 	}
 	return &next, nil

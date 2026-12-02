@@ -57,7 +57,7 @@ func migrateLayoutsToStaging(
 		if err != nil {
 			return errors.Wrapf(err, "marshal layout for project %s", p.Key)
 		}
-		if err = tx.Set(
+		if err := tx.Set(
 			ctx,
 			[]byte(LegacyLayoutKVPrefix+p.Key.String()),
 			blob,

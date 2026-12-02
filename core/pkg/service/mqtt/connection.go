@@ -1084,7 +1084,7 @@ func (p *pool) refresh(
 		conn.mu.Unlock()
 	}()
 	var dev device.Device
-	if err = p.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := p.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return p.devices.NewRetrieve().
 			Where(device.MatchKeys(key)).
 			Entry(&dev).

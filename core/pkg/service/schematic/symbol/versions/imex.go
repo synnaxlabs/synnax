@@ -61,7 +61,7 @@ func decodeConsoleEnvelope(ctx context.Context, env imex.Envelope) (Symbol, erro
 	if err != nil {
 		return Symbol{}, err
 	}
-	if err = imex.RequireFields(body, "a symbol", "data.svg"); err != nil {
+	if err := imex.RequireFields(body, "a symbol", "data.svg"); err != nil {
 		return Symbol{}, err
 	}
 	d, err := env.Decode[legacy.Data]()

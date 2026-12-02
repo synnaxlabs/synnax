@@ -290,7 +290,7 @@ func (f *Factory) ConfigureTask(
 	// A successful configure writes no status: the start that follows it answers the
 	// command, and a "configured" status would answer it first with running false.
 	if autoStart && cmdKey == driver.NoCommand {
-		if err = configured.Start(ctx, cmdKey); err != nil {
+		if err := configured.Start(ctx, cmdKey); err != nil {
 			return nil, err
 		}
 	}
@@ -382,7 +382,7 @@ func (f *Factory) configureRead(
 		ins:        f.cfg.Child(t.Key.String()),
 	}
 	var w writers
-	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
 		if err != nil {
 			return err
@@ -542,7 +542,7 @@ func (f *Factory) configureWrite(
 		broker:    dev.Key,
 		byChannel: make(map[channel.Key][]int),
 	}
-	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := f.writes.NewChecker(ctx, snap, writesOf(&cfg), tags, nil, nil)
 		if err != nil {
 			return err
@@ -649,7 +649,7 @@ func (f *Factory) configureEdge(
 		return nil, cfg.AutoStart, err
 	}
 	node := sparkplug.NodeID{Group: cfg.Group, EdgeNode: cfg.EdgeNode}
-	if err = node.Validate(); err != nil {
+	if err := node.Validate(); err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	keys, err := enabledTagKeys(cfg.Tags)

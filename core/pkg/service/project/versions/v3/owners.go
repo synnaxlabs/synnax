@@ -162,10 +162,10 @@ func deleteOrphans[K gorp.Key, E gorp.Entry[K]](
 	if err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[K, E](tx).Delete(ctx, orphans...); err != nil {
+	if err := gorp.WrapWriter[K, E](tx).Delete(ctx, orphans...); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[string, ontology.Resource](tx).
+	if err := gorp.WrapWriter[string, ontology.Resource](tx).
 		Delete(ctx, resources...); err != nil {
 		return err
 	}

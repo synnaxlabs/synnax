@@ -362,7 +362,7 @@ func (w Writer) update(
 				return Server{}, err
 			}
 			updated.Key = key
-			if err = prepare(&updated); err != nil {
+			if err := prepare(&updated); err != nil {
 				return Server{}, err
 			}
 			next = updated

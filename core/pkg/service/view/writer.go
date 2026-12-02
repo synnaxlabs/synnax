@@ -69,7 +69,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return View{}, err
 			}
-			if err = w.validate(next); err != nil {
+			if err := w.validate(next); err != nil {
 				return View{}, err
 			}
 			return next, nil

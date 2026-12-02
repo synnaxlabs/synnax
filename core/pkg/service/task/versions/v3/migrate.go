@@ -126,7 +126,7 @@ func migrateConfigsToRecords(
 			)
 			continue
 		}
-		if err = rows.Set(ctx, migrated); err != nil {
+		if err := rows.Set(ctx, migrated); err != nil {
 			return err
 		}
 	}

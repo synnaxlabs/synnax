@@ -63,7 +63,7 @@ func (r Retrieve) descendants(ctx gorp.Context, keys []Key) ([]Key, error) {
 	}
 	// Scan when the index failed to populate, as an index Filter does.
 	var ranges []Range
-	if err = gorp.NewRetrieve[Key, Range]().
+	if err := gorp.NewRetrieve[Key, Range]().
 		Entries(&ranges).
 		Exec(ctx, ctx.Snapshot); err != nil {
 		return nil, err

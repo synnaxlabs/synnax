@@ -97,7 +97,7 @@ func queueUpload(
 	if dev.Rack != rk {
 		return "", validate.Errorf("device %s belongs to another rack", dev.Name)
 	}
-	if err = ingest.Validate(ctx, cfg.DB, cfg.Channel, args.Channels); err != nil {
+	if err := ingest.Validate(ctx, cfg.DB, cfg.Channel, args.Channels); err != nil {
 		return "", err
 	}
 	name, tr, err := uploadSpan(ctx, cfg, args)
@@ -118,7 +118,7 @@ func queueUpload(
 			Asset:     args.Asset,
 		},
 	}
-	if err = cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+	if err := cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return cfg.Status.NewWriter(tx).Set(ctx, &s)
 	}); err != nil {
 		return "", err
@@ -419,7 +419,7 @@ func (u *uploader) send(ctx context.Context, s *UploadStatus) error {
 	if err != nil {
 		return err
 	}
-	if err = e.Upload(ctx, d.TimeRange, fromPositions(d.Positions)); err != nil {
+	if err := e.Upload(ctx, d.TimeRange, fromPositions(d.Positions)); err != nil {
 		return err
 	}
 	// A plain time span makes no run.

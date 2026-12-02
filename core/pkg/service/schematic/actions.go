@@ -127,7 +127,7 @@ func apply[A patch.Action](state Schematic, a A) (Schematic, error) {
 	if err != nil {
 		return Schematic{}, err
 	}
-	if err = state.Patch(c); err != nil {
+	if err := state.Patch(c); err != nil {
 		return Schematic{}, err
 	}
 	return state, nil

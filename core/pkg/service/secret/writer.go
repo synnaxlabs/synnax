@@ -100,7 +100,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 					return Secret{}, err
 				}
 			}
-			if err = s.Validate(); err != nil {
+			if err := s.Validate(); err != nil {
 				return Secret{}, err
 			}
 			return s, nil

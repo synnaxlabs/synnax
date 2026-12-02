@@ -113,7 +113,7 @@ func (w Writer) Update(
 				return Device{}, err
 			}
 			updated.Key = key
-			if err = updated.Validate(); err != nil {
+			if err := updated.Validate(); err != nil {
 				return Device{}, err
 			}
 			next = updated

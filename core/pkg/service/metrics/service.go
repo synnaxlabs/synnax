@@ -166,7 +166,7 @@ func openFolder(ctx context.Context, cfg ServiceConfig) (group.Group, error) {
 	if _, clash := errors.AsType[gorp.UniqueError](err); !clash {
 		return g, err
 	}
-	if err = yieldName(ctx, cfg); err != nil {
+	if err := yieldName(ctx, cfg); err != nil {
 		return group.Group{}, err
 	}
 	return cfg.Group.CreateOrRetrieve(ctx, folderName, resource.TypeChannel)
@@ -231,7 +231,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	}
 	// Do this in a separate transaction otherwise the Arc analyzer won't parse the
 	// calculated channel expressions.
-	if err = s.createCalculatedChannels(ctx, namePrefix); err != nil {
+	if err := s.createCalculatedChannels(ctx, namePrefix); err != nil {
 		return nil, err
 	}
 	return s, nil

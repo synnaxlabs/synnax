@@ -119,7 +119,7 @@ func variantName(cfg v13.NodeConfig) (string, error) {
 	var tagged struct {
 		Variant string `json:"variant"`
 	}
-	if err = json.Unmarshal(b, &tagged); err != nil {
+	if err := json.Unmarshal(b, &tagged); err != nil {
 		return "", err
 	}
 	return tagged.Variant, nil
@@ -216,10 +216,10 @@ func actuate(
 			continue
 		}
 		sym.Data = symbol.Actuate(sym.Data)
-		if err = linkActuatorEntries(ctx, tx, intern, &sym); err != nil {
+		if err := linkActuatorEntries(ctx, tx, intern, &sym); err != nil {
 			return err
 		}
-		if err = gorp.NewCreate[symbol.Key, symbol.Symbol]().
+		if err := gorp.NewCreate[symbol.Key, symbol.Symbol]().
 			Entry(&sym).
 			Exec(ctx, tx); err != nil {
 			return err

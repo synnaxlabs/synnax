@@ -89,19 +89,19 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 				return Symbol{}, err
 			}
 			saved = next
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return Symbol{}, err
 			}
-			if err = validateScale(&s, next); err != nil {
+			if err := validateScale(&s, next); err != nil {
 				return Symbol{}, err
 			}
-			if err = checkSpec(next.Data); err != nil {
+			if err := checkSpec(next.Data); err != nil {
 				return Symbol{}, err
 			}
 			if lo.FromPtr(next.Group) == lo.FromPtr(s.Group) {
 				return next, nil
 			}
-			if err = group.CheckMember(
+			if err := group.CheckMember(
 				ctx,
 				w.tx,
 				next.Group,

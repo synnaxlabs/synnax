@@ -169,13 +169,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				return Schematic{}, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return Schematic{}, err
 			}
-			if err = validateParents(next); err != nil {
+			if err := validateParents(next); err != nil {
 				return Schematic{}, err
 			}
-			if err = w.checkBindings(ctx, next, only); err != nil {
+			if err := w.checkBindings(ctx, next, only); err != nil {
 				return Schematic{}, err
 			}
 			return next, project.CheckMember(next.Project)
