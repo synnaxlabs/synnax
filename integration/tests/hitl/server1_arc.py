@@ -169,7 +169,9 @@ class MixedArcLoop(_EmbeddedArcLoop):
 
 
 # DAQmx refuses a task name with a period, so the task names hold no P0.0 or P0.1.
-def _read_line_1(case: ArcLoopCase, device: str, name: str) -> sy.ni.DigitalReadTask:
+def _read_line_1(
+    case: ArcLoopCase, device: sy.ni.device.Key, name: str
+) -> sy.ni.DigitalReadTask:
     """Returns a task that reads P0.1 of the USB-6000 into the channel name."""
     return sy.ni.DigitalReadTask(
         name=f"HITL {case.arc_name_prefix} Line 1 Read",
@@ -192,7 +194,7 @@ def _read_line_1(case: ArcLoopCase, device: str, name: str) -> sy.ni.DigitalRead
 
 
 def _write_line_0(
-    case: ArcLoopCase, device: str, prefix: str
+    case: ArcLoopCase, device: sy.ni.device.Key, prefix: str
 ) -> sy.ni.DigitalWriteTask:
     """Returns a task that writes P0.0 of the USB-6000 from the channel prefix_cmd."""
     client = case.client
