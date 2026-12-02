@@ -21,21 +21,17 @@ import (
 
 // MigrateReadChannel lifts a v3 read channel to v4. An entry channel with an empty data
 // type gets none.
-func MigrateReadChannel(_ context.Context, old v3.ReadChannel) (ReadChannel, error) {
-	switch v := old.Variant.(type) {
-	case v3.EntryReadChannel:
-		return ReadChannel{Variant: EntryReadChannel{
-			BaseReadChannel: v.BaseReadChannel,
-			Index:           v.Index,
-			SubIndex:        v.SubIndex,
-			DataType:        lo.EmptyableToPtr(v.DataType),
-			Calibrated:      v.Calibrated,
-			Scale:           v.Scale,
-		}}, nil
-	case v3.UnresolvedReadChannel:
-		return ReadChannel{Variant: UnresolvedReadChannel(v)}, nil
+func MigrateReadChannel(ctx context.Context, old v3.ReadChannel) (ReadChannel, error) {
+	ch, err := autoMigrateReadChannel(ctx, old)
+	if err != nil {
+		return ReadChannel{}, err
 	}
-	return ReadChannel{}, nil
+	v, wasEntry := old.Variant.(v3.EntryReadChannel)
+	if e, ok := ch.Variant.(EntryReadChannel); ok && wasEntry {
+		e.DataType = lo.EmptyableToPtr(v.DataType)
+		ch.Variant = e
+	}
+	return ch, nil
 }
 
 // MigrateReadConfig lifts a v3 read config to v4.
@@ -48,20 +44,20 @@ var ReadMigration = migrate.NewEntry("v63_ethercat_read_data_type", MigrateReadC
 
 // MigrateWriteChannel lifts a v3 write channel to v4. An entry channel with an empty
 // data type gets none.
-func MigrateWriteChannel(_ context.Context, old v3.WriteChannel) (WriteChannel, error) {
-	switch v := old.Variant.(type) {
-	case v3.EntryWriteChannel:
-		return WriteChannel{Variant: EntryWriteChannel{
-			BaseWriteChannel: v.BaseWriteChannel,
-			Index:            v.Index,
-			SubIndex:         v.SubIndex,
-			DataType:         lo.EmptyableToPtr(v.DataType),
-			StopValue:        v.StopValue,
-		}}, nil
-	case v3.UnresolvedWriteChannel:
-		return WriteChannel{Variant: UnresolvedWriteChannel(v)}, nil
+func MigrateWriteChannel(
+	ctx context.Context,
+	old v3.WriteChannel,
+) (WriteChannel, error) {
+	ch, err := autoMigrateWriteChannel(ctx, old)
+	if err != nil {
+		return WriteChannel{}, err
 	}
-	return WriteChannel{}, nil
+	v, wasEntry := old.Variant.(v3.EntryWriteChannel)
+	if e, ok := ch.Variant.(EntryWriteChannel); ok && wasEntry {
+		e.DataType = lo.EmptyableToPtr(v.DataType)
+		ch.Variant = e
+	}
+	return ch, nil
 }
 
 // MigrateWriteConfig lifts a v3 write config to v4.
