@@ -27,9 +27,9 @@ import (
 
 // session runs the Cesium writer of a writer's stored channels behind the writer's
 // request and response streams. The first error ends the work of the session: every
-// later request gets it. A refusal for no control is not an error. A refused write
-// makes the next commit unauthorized, and a refused commit or end of domain is
-// unauthorized.
+// later request gets it. A refusal for no control is not an error. The commit after a
+// refused write commits nothing and answers the end of the last commit, unauthorized.
+// A refused commit or end of domain is unauthorized.
 type session struct {
 	confluence.UnarySink[Request]
 	confluence.AbstractUnarySource[Response]
@@ -66,6 +66,9 @@ type session struct {
 	// writeRefused is true when a write was refused for no control since the last
 	// commit.
 	writeRefused bool
+	// committedEnd is the end of the last commit, or the start of the session before
+	// the first.
+	committedEnd telem.TimeStamp
 	// synchronous is true when every write gets a response.
 	synchronous bool
 }
@@ -93,6 +96,7 @@ func (s *Service) newSession(
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
 		timeRange:       cfg.Start.Range(telem.TimeStampMax),
+		committedEnd:    cfg.Start,
 		synchronous:     *cfg.Sync,
 	}
 }
@@ -153,14 +157,16 @@ func (s *session) exec(
 		authorized, err = s.write(ctx, req.Frame)
 		return 0, authorized && err == nil, err
 	case CommandCommit:
+		if s.writeRefused {
+			s.writeRefused = false
+			return s.committedEnd, false, nil
+		}
 		var refused bool
-		end, refused, err = s.commit(ctx)
-		writeRefused := s.writeRefused
-		s.writeRefused = false
-		if err != nil || refused {
+		if end, refused, err = s.commit(ctx); err != nil || refused {
 			return 0, false, err
 		}
-		return end, !writeRefused, nil
+		s.committedEnd = end
+		return end, true, nil
 	case CommandSetAuthority:
 		var transfers []transfer
 		if transfers, err = s.gates.setAuthority(req.Config); err != nil {
