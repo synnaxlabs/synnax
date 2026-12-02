@@ -26,6 +26,15 @@ class Server2Case(LinuxCase):
     # Serial ships dark, so a Driver runs it only when a flag names it.
     start_args = "--enable-integrations arc,serial"
 
+    def prepare_binary(self) -> None:
+        super().prepare_binary()
+        # The udev rule of the Linux service gives its Driver /dev/cpu_dma_latency,
+        # which keeps the cores out of deep idle at High.
+        self.ssh(
+            "sudo -n chgrp $(id -gn) /dev/cpu_dma_latency && "
+            "sudo -n chmod 0660 /dev/cpu_dma_latency"
+        )
+
     @classmethod
     def resources(cls) -> frozenset[str]:
         return super().resources() | {resources.SERVER_2}

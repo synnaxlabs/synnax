@@ -55,12 +55,9 @@ public:
 
 std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
 Ports::acquire(const Device &dev) {
-    // Each deploy changes the channels in read, which tasks on one port may share.
-    auto settings = dev.props;
-    settings.read.clear();
     return this->connections.acquire(
         dev.key,
-        settings.to_json(),
+        dev.props.to_json(),
         {.open = [devices = this->devices, dev]()
              -> std::pair<std::unique_ptr<transport::Transport>, x::errors::Error> {
             auto [key, key_err] = native::identity(dev.props.port);

@@ -110,6 +110,19 @@ var _ = Describe("Text upgrade", func() {
 		Expect(keptStatuses(ctx, n)).To(HaveLen(2))
 	})
 
+	It("Should delete each staged text site once it reports them", func(
+		ctx SpecContext,
+	) {
+		n := testutil.NewNode(ctx)
+		storeMetrics(ctx, n)
+		storeGraph(ctx, n, ir.Functions{
+			{Key: "f", Body: ir.Body{Raw: "{ return Metrics * }"}},
+		})
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		Expect(keptStatuses(ctx, n)).To(HaveLen(1))
+		Expect(channelv1.StagedTextSites(n.DB)).To(BeEmpty())
+	})
+
 	It("Should keep a graph body when a sibling function holds the new name, as "+
 		"v0.62 bound each body with every function of the graph in scope", func(
 		ctx SpecContext,

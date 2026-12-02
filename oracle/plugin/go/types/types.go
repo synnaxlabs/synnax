@@ -939,10 +939,9 @@ func checkHeld(
 		}
 	}
 	for _, field := range fields {
-		held := field
 		// A generic struct sets no defaults, so it holds each of its fields.
-		held.Optional = field.Optional || generic
-		if err := checkHeldEmbedded(structName, held, data); err != nil {
+		field.Optional = field.Optional || generic
+		if err := checkHeldEmbedded(structName, field, data); err != nil {
 			return err
 		}
 	}
