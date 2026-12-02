@@ -10,6 +10,7 @@
 package unary_test
 
 import (
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1548,7 +1549,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
+								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      iKey,
@@ -1560,7 +1561,9 @@ var _ = Describe("Delete", func() {
 								FileSize:        40 * telem.Byte,
 							}))
 							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
+								FS: MustSucceed(
+									fs.Sub(strconv.Itoa(int(dbKey))),
+								),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
@@ -1636,7 +1639,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
+								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      iKey,
@@ -1648,7 +1651,9 @@ var _ = Describe("Delete", func() {
 								FileSize:        40 * telem.Byte,
 							}))
 							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
+								FS: MustSucceed(
+									fs.Sub(strconv.Itoa(int(dbKey))),
+								),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
@@ -1737,7 +1742,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
+								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      iKey,
@@ -1749,7 +1754,9 @@ var _ = Describe("Delete", func() {
 								FileSize:        40 * telem.Byte,
 							}))
 							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
+								FS: MustSucceed(
+									fs.Sub(strconv.Itoa(int(dbKey))),
+								),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
@@ -1835,7 +1842,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
+								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      iKey,
@@ -1847,7 +1854,9 @@ var _ = Describe("Delete", func() {
 								FileSize:        40 * telem.Byte,
 							}))
 							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
+								FS: MustSucceed(
+									fs.Sub(strconv.Itoa(int(dbKey))),
+								),
 								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
