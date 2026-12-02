@@ -25,7 +25,7 @@ from agent_deploy import (
     STOP_WINDOWS,
     Invocations,
     install_commands,
-    public_address,
+    public_hostname,
     run,
     scaler_paused,
 )
@@ -312,22 +312,25 @@ class TestInstallCommands:
         ) in windows[-1]
 
 
-class TestPublicAddress:
-    """Tests for reading the public address of the box."""
+class TestPublicHostname:
+    """Tests for reading the public DNS name of the box."""
 
     def test_should_ask_the_metadata_service_with_a_session_token(self) -> None:
         requests: list[Request] = []
+        hostname = "ec2-203-0-113-7.compute-1.amazonaws.com"
 
         def fetch(request: Request) -> bytes:
             requests.append(request)
-            return b"token" if request.get_method() == "PUT" else b"203.0.113.7\n"
+            if request.get_method() == "PUT":
+                return b"token"
+            return f"{hostname}\n".encode()
 
-        assert public_address(fetch) == "203.0.113.7"
-        token, address = requests
+        assert public_hostname(fetch) == hostname
+        token, name = requests
         assert token.full_url == "http://169.254.169.254/latest/api/token"
         assert token.get_header("X-aws-ec2-metadata-token-ttl-seconds") == "60"
-        assert address.full_url.endswith("/meta-data/public-ipv4")
-        assert address.get_header("X-aws-ec2-metadata-token") == "token"
+        assert name.full_url.endswith("/meta-data/public-hostname")
+        assert name.get_header("X-aws-ec2-metadata-token") == "token"
 
 
 class Switch(conftest.Writer):
