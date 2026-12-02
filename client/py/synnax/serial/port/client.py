@@ -47,7 +47,7 @@ class _DeleteRequest(BaseModel):
 
 
 class Client:
-    """Creates, retrieves, updates, and deletes serial ports."""
+    """Creates, retrieves, dispatches actions to, and deletes serial ports."""
 
     _client: UnaryClient
 
@@ -61,12 +61,12 @@ class Client:
     def create(self, ports: list[Port]) -> list[Port]: ...
 
     def create(self, ports: Port | list[Port]) -> Port | list[Port]:
-        """Creates ports, or replaces the ports whose keys exist. The Core gives
-        each new port an unknown status.
+        """Creates ports. The Core gives each new port a pending status.
 
-        :param ports: The ports to create or replace.
+        :param ports: The ports to create.
         :returns: The stored ports, without their statuses.
-        :raises ValidationError: If a port is invalid or its rack does not exist.
+        :raises ValidationError: If a port is invalid, its rack does not exist, or
+            another port holds its key.
         """
         is_single = not isinstance(ports, list)
         req = _CreateRequest(ports=normalize(ports))
