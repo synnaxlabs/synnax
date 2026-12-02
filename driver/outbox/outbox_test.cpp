@@ -882,6 +882,17 @@ TEST_F(OutboxTest, RefusesUndecodableCall) {
     ASSERT_EQ(std::filesystem::file_size(this->segment()), size);
 }
 
+/// @brief it should refuse to open, and keep, a range call whose key is not a UUID, so
+/// the send thread never retries it forever.
+TEST_F(OutboxTest, RefusesRangeCallWithInvalidKey) {
+    pb::Call call;
+    call.mutable_end_range()->set_key("not-a-key");
+    this->write_call(call.SerializeAsString());
+    const auto size = std::filesystem::file_size(this->segment());
+    ASSERT_OCCURRED_AS_P(Outbox::open({.dir = this->dir}), CORRUPT);
+    ASSERT_EQ(std::filesystem::file_size(this->segment()), size);
+}
+
 /// @brief it should refuse to open, and keep, a call of a kind it does not know.
 TEST_F(OutboxTest, RefusesUnknownCallKind) {
     this->write_call(std::string("\x4a\x00", 2));

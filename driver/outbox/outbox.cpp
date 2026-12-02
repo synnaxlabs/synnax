@@ -45,6 +45,28 @@ x::errors::Error fs_error(const std::string &msg, const std::error_code &ec) {
     return x::errors::Error(BASE_ERROR, msg + ": " + ec.message());
 }
 
+std::pair<x::uuid::UUID, x::errors::Error> parse_key(const std::string &key) {
+    auto [parsed, err] = x::uuid::UUID::parse(key);
+    if (err) return {parsed, x::errors::Error(CORRUPT, "invalid range key " + key)};
+    return {parsed, x::errors::NIL};
+}
+
+/// @returns CORRUPT when a range key of call is not a UUID, which no send can fix.
+x::errors::Error check_keys(const pb::Call &call) {
+    std::vector<std::string> keys;
+    if (call.has_end_range()) keys.push_back(call.end_range().key());
+    if (call.has_create_range()) {
+        const auto &create = call.create_range();
+        keys.push_back(create.key());
+        if (create.has_parent()) keys.push_back(create.parent());
+        if (create.has_named_color()) keys.push_back(create.named_color());
+        keys.insert(keys.end(), create.labels().begin(), create.labels().end());
+    }
+    for (const auto &key: keys)
+        if (const auto err = parse_key(key).second) return err;
+    return x::errors::NIL;
+}
+
 std::pair<pb::Call, x::errors::Error> decode(const journal::Record &record) {
     pb::Call call;
     if (!call.ParseFromString(record.payload))
@@ -53,13 +75,7 @@ std::pair<pb::Call, x::errors::Error> decode(const journal::Record &record) {
     // call for that Driver.
     if (call.call_case() == pb::Call::CALL_NOT_SET)
         return {call, x::errors::Error(UNKNOWN_VERSION, "call has an unknown kind")};
-    return {call, x::errors::NIL};
-}
-
-std::pair<x::uuid::UUID, x::errors::Error> parse_key(const std::string &key) {
-    auto [parsed, err] = x::uuid::UUID::parse(key);
-    if (err) return {parsed, x::errors::Error(CORRUPT, "invalid range key " + key)};
-    return {parsed, x::errors::NIL};
+    return {call, check_keys(call)};
 }
 
 }
