@@ -5,9 +5,11 @@ rules. Nobody watches this session, so do not ask questions.
 
 ## How to work
 
-You have 180 minutes. Run `date` at the start. Work the theme's candidate list from the
-top until 150 minutes pass or the list is empty, then write the report. One PR is not a
-stopping point: open as many as the list gives.
+Your GitHub token expires one hour after the job starts, and pushes and `gh` then fail.
+Run `date` at the start. Work the theme's candidate list from the top until 40 minutes
+pass or the list is empty, then write the report. Push and open each PR as soon as its
+checks pass. One PR is not a stopping point: open as many as the list gives. Name any
+work you could not push in the report.
 
 For each candidate, open the code and read it with its callers and tests. Then decide:
 fix it, or skip it with a reason that names what you read. "Did not read" and "did not

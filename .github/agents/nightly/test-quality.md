@@ -8,7 +8,7 @@ guide of each language you touch first.
    ```sh
    git log --since=14.days --no-merges --format='%h %s' main
    git show -U0 --format= "$sha" -- '*_test.go' '*.spec.ts' '*.spec.tsx' \
-     '*_test.cpp' '*/test_*.py' | grep '^+[^+]'
+     '*_test.cpp' '*/test_*.py' | grep '^[+@]'
    ```
 
 2. Each added line that matches a pattern below is a candidate. Open the test, read it

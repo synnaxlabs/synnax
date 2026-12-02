@@ -3,18 +3,18 @@
 Remove code and comments that break the `AGENTS.md` rules. New code is where slop lands,
 so read what merged on `main` in the last 7 days, one commit at a time.
 
-1. List the commits, newest first, and skip bot bumps and commits over 1,500 changed
-   lines:
+1. List the commits, newest first:
 
    ```sh
-   git log --since=7.days --no-merges --format='%h %s' --shortstat main
+   git log --since=7.days --no-merges --format='%h %s' main
    ```
 
-2. For each commit `$sha`, read only its added lines:
+2. For each commit `$sha`, read only its added lines, with their file and line headers.
+   Skip a commit when this prints over 1,500 lines:
 
    ```sh
    git show -U0 --format= "$sha" -- '*.go' '*.ts' '*.tsx' '*.py' '*.cpp' '*.h' \
-     ':!*.gen.*' ':!*_gen.*' ':!**/versions/**' | grep '^+[^+]'
+     ':!*.gen.*' ':!*_gen.*' ':!**/versions/**' | grep '^[+@]'
    ```
 
 3. Each line that matches a pattern below is a candidate. Open its file and read the
