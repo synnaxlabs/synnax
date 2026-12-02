@@ -266,6 +266,7 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
         warn(failure_message(err, cfg, "Failed to read certificate"), err.data());
         return err;
     }
+    std::string parked;
     const auto previous = this->checked[key];
     const bool pin = cfg.secured() && !cfg.certificate_validation_disabled &&
                      !cfg.server_certificate.has_value();
@@ -293,7 +294,7 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
                 stored.name = server.name + " server certificate";
                 stored.pem = cert->pem();
                 auto err = this->ctx->client->certificates.create(pinned);
-                if (!err)
+                if (!err) {
                     err = this->ctx->client->opcua.servers
                               .dispatch(
                                   server.key,
@@ -304,6 +305,14 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
                                   })}
                               )
                               .second;
+                    if (err)
+                        if (const auto del_err = this->ctx->client->certificates.del(
+                                {stored.key}
+                            ))
+                            LOG(WARNING)
+                                << SCAN_LOG_PREFIX
+                                << "failed to delete unpinned certificate: " << del_err;
+                }
                 if (err) {
                     status.variant = synnax::status::VARIANT_WARNING;
                     status.message = "Failed to save server certificate";
@@ -311,12 +320,7 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
                     return err;
                 }
             }
-        if (const auto parked = this->resolve(server, conn); !parked.empty()) {
-            status.variant = synnax::status::VARIANT_WARNING;
-            status.message = "Failed to resolve node IDs";
-            status.description = parked;
-            return x::errors::NIL;
-        }
+        parked = this->resolve(server, conn);
     } else
         this->checked[key] = x::telem::TimeStamp::now();
 
@@ -337,6 +341,10 @@ x::errors::Error Scanner::check_health(const srv::Server &server, srv::Status &s
                              this->renewal.thumbprint + " on the server before " +
                              current.certificate.not_after().iso8601() +
                              ", when the current certificate expires.";
+    } else if (!parked.empty()) {
+        status.variant = synnax::status::VARIANT_WARNING;
+        status.message = "Failed to resolve node IDs";
+        status.description = parked;
     }
     return x::errors::NIL;
 }
