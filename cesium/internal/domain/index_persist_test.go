@@ -850,6 +850,63 @@ var _ = Describe("Index replace", func() {
 			Expect(hooked.replaces.Load()).To(BeZero())
 		},
 	)
+	// commit opens a writer at start, which writes and commits one byte each second
+	// until end, and returns it open.
+	commit := func(
+		ctx SpecContext,
+		db *domain.DB,
+		start, end telem.TimeStamp,
+	) *domain.Writer {
+		GinkgoHelper()
+		w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+			Start:            start,
+			End:              end + telem.SecondTS,
+			EnableAutoCommit: new(false),
+		}))
+		for at := start + telem.SecondTS; at <= end; at += telem.SecondTS {
+			MustSucceed(w.Write([]byte{1}))
+			Expect(w.Commit(ctx, at, nil)).To(Succeed())
+		}
+		return w
+	}
+	It("Should write each commit of the last domain in place", func(ctx SpecContext) {
+		db := DeferClose(open())
+		write(ctx, db, 10*telem.SecondTS)
+		w := commit(ctx, db, 20*telem.SecondTS, 23*telem.SecondTS)
+		Expect(w.Close()).To(Succeed())
+		Expect(hooked.replaces.Load()).To(BeZero())
+	})
+	It(
+		"Should replace the file for a commit before the last domain",
+		func(ctx SpecContext) {
+			db := DeferClose(open())
+			w := commit(ctx, db, 10*telem.SecondTS, 11*telem.SecondTS)
+			write(ctx, db, 20*telem.SecondTS)
+			MustSucceed(w.Write([]byte{1}))
+			Expect(w.Commit(ctx, 12*telem.SecondTS, nil)).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+		},
+	)
+	It("Should replace the file for a delete of a domain", func(ctx SpecContext) {
+		db := open()
+		for _, start := range []telem.TimeStamp{10, 20, 30} {
+			write(ctx, db, start*telem.SecondTS)
+		}
+		MustSucceed(db.Delete(
+			ctx,
+			(20 * telem.SecondTS).SpanRange(telem.Second),
+			fixedOffsetAndTimeStamp(0, 20*telem.SecondTS),
+			fixedOffsetAndTimeStamp(0, 21*telem.SecondTS),
+		))
+		Expect(hooked.replaces.Load()).To(BeEquivalentTo(1))
+		Expect(db.Close()).To(Succeed())
+		db = DeferClose(open())
+		Expect(starts(ctx, db)).To(Equal([]telem.TimeStamp{
+			10 * telem.SecondTS,
+			30 * telem.SecondTS,
+		}))
+	})
 	It(
 		"Should replace the file for a write before its last pointer",
 		func(ctx SpecContext) {

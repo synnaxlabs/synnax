@@ -43,3 +43,45 @@ func BenchmarkBackfill(b *testing.B) {
 		gap++
 	}
 }
+
+// BenchmarkCommit commits a writer again and again after an index of 100,000 domains
+// on the OS file system, which writes the last pointer of the index each time.
+func BenchmarkCommit(b *testing.B) {
+	const n = 100_000
+	fsys, err := xfs.Default.Sub(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	db, err := domain.Open(domain.Config{FS: fsys})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer closeBenchDB(b, db)
+	for i := range n {
+		writeBenchDomain(b, db, telem.TimeStamp(2*i)*telem.SecondTS)
+	}
+	start := telem.TimeStamp(2*n) * telem.SecondTS
+	w, err := db.OpenWriter(b.Context(), domain.WriterConfig{
+		Start:            start,
+		EnableAutoCommit: new(false),
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() {
+		if err := w.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
+	end := start
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := w.Write([]byte{1}); err != nil {
+			b.Fatal(err)
+		}
+		end += telem.SecondTS
+		if err := w.Commit(b.Context(), end, nil); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

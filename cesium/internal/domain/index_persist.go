@@ -58,11 +58,10 @@ func writtenPrefix(ptrs []pointer) []pointer {
 }
 
 // prepare encodes the pointers from start or from the first unpersisted pointer, if
-// earlier, so the returned write can run after the pointers change. A write that starts
-// before the end of the pointers the file holds encodes every pointer, and replaces the
-// whole file when it runs, since a torn write in place could mix the bytes of two
-// pointers into one. Prepared writes run in the order they prepare, so the caller must
-// hold idx.mu for writing and must run the returned write.
+// earlier, so the returned write can run after the pointers change. A write that cannot
+// run in place encodes every pointer and replaces the whole file when it runs. Prepared
+// writes run in the order they prepare, so the caller must hold idx.mu for writing and
+// must run the returned write.
 func (ip *indexPersist) prepare(start int) preparedWrite {
 	ticket := ip.p.tickets.Add(1) - 1
 	start = min(start, ip.idx.persistHead)
@@ -70,14 +69,14 @@ func (ip *indexPersist) prepare(start int) preparedWrite {
 	if ip.p.uncovered(ip.p.rewritten) {
 		start = 0
 	}
-	full := start < ip.p.held
+	full := !ip.p.inPlace(start, ip.idx.mu.pointers)
 	if full {
 		start = 0
 	}
 	if start == 0 {
 		ip.p.rewritten = ticket + 1
 	}
-	ip.p.held = len(ip.idx.mu.pointers)
+	ip.p.hold(ip.idx.mu.pointers)
 	ip.idx.persistHead = len(ip.idx.mu.pointers)
 	buf, ok := ip.p.buffers.Get().(*[]byte)
 	if !ok {
@@ -160,9 +159,29 @@ type pointerPersist struct {
 	// pointer, or zero. Guarded by idx.mu.
 	rewritten uint64
 	// held is the number of pointers that the file holds after the last prepared
-	// write, or after load before any. Guarded by idx.mu.
-	held int
-	fs   fs.FS
+	// write, or after load before any, and heldLast is the start of the last of them.
+	// Guarded by idx.mu.
+	held     int
+	heldLast telem.TimeStamp
+	fs       fs.FS
+}
+
+// inPlace reports whether a write of ptrs from start can run in place: it appends to
+// the pointers the file holds, or changes only the end and size of the last of them.
+// A torn write in place then cannot give one pointer the range of another.
+func (p *pointerPersist) inPlace(start int, ptrs []pointer) bool {
+	if start >= p.held {
+		return true
+	}
+	return start == p.held-1 && start < len(ptrs) && ptrs[start].Start == p.heldLast
+}
+
+// hold notes ptrs as the pointers that the file holds once the prepared write runs.
+func (p *pointerPersist) hold(ptrs []pointer) {
+	p.held = len(ptrs)
+	if len(ptrs) > 0 {
+		p.heldLast = ptrs[len(ptrs)-1].Start
+	}
 }
 
 // replace writes b as the whole index file through a synced temporary file and a
@@ -210,7 +229,7 @@ func (p *pointerPersist) load() ([]pointer, error) {
 		}
 	}
 	pointers := p.decode(b)
-	p.held = len(pointers)
+	p.hold(pointers)
 	return pointers, nil
 }
 
