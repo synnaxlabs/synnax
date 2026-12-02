@@ -1166,6 +1166,8 @@ public:
 
     [[nodiscard]] std::string name() const override { return "Arc Runtime Task"; }
 
+    /// @brief keeps a late status report from reaching the runtime while it ends, and
+    /// stops the scopes and exit threads.
     ~Task() override {
         // A control change calls into the task through the tracker.
         if (this->blocked != nullptr) this->blocked->close();
