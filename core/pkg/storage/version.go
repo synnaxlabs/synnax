@@ -103,8 +103,9 @@ func (b *Backups) checkVersion(current string, backupDisabled bool) (*Update, er
 }
 
 // deleteIntentsVersion is the first release whose time-series engine keeps the deletes
-// that have not finished.
-const deleteIntentsVersion = "0.63.0"
+// that have not finished. The "-0" pre-release orders it before each 0.63.0 candidate,
+// whose engine keeps them too.
+const deleteIntentsVersion = "0.63.0-0"
 
 // clearDeletes clears the deletes of the time-series engine.
 func (b *Backups) clearDeletes() error {
