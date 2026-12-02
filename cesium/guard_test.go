@@ -67,6 +67,18 @@ var _ = Describe("Skip guard", func() {
 			To(PanicWith("cesium: a skip predicate called into Cesium"))
 	})
 
+	It("Should panic when an end of domain skip calls RetrieveChannel", func(
+		ctx SpecContext,
+	) {
+		mustWrite(ctx, w, fr)
+		skip := func(cesium.ChannelKey) bool {
+			MustSucceed(db.RetrieveChannel(ctx, index))
+			return false
+		}
+		Expect(func() { MustSucceed(w.EndDomain(ctx, skip, index)) }).
+			To(PanicWith("cesium: a skip predicate called into Cesium"))
+	})
+
 	It("Should pass a skip that makes no call", func(ctx SpecContext) {
 		skip := func(cesium.ChannelKey) bool { return false }
 		written, skipped := MustSucceed2(w.Write(ctx, fr, skip))

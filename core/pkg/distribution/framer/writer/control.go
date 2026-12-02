@@ -104,39 +104,20 @@ func (cs *controls) states() []ControlState {
 	return states
 }
 
-// holderAt returns the subject that controls a region of key that tr reaches and that
-// self has no gate in, with the time range of that region.
-func (cs *controls) holderAt(
-	key channel.Key,
-	tr telem.TimeRange,
-	self control.Subject,
-) (control.Subject, telem.TimeRange, bool) {
-	cs.mu.Lock()
-	c, ok := cs.byKey[key]
-	cs.mu.Unlock()
-	if !ok {
-		return control.Subject{}, telem.TimeRange{}, false
-	}
-	return c.c.HolderAt(tr, self)
-}
-
-// heldIndexed returns the subject and key of a channel indexed by index that a gate
-// controls and that own does not hold.
-func (cs *controls) heldIndexed(
-	index channel.Key,
-	own set.Set[channel.Key],
-) (control.Subject, channel.Key, bool) {
+// heldIndexed reports whether a gate controls a channel indexed by index that written
+// does not hold.
+func (cs *controls) heldIndexed(index channel.Key, written set.Set[channel.Key]) bool {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	for key, c := range cs.byKey {
-		if c.index != index || key == index || own.Contains(key) {
+		if c.index != index || key == index || written.Contains(key) {
 			continue
 		}
-		if s := c.c.LeadingState(); s != nil {
-			return s.Subject, key, true
+		if c.c.LeadingState() != nil {
+			return true
 		}
 	}
-	return control.Subject{}, 0, false
+	return false
 }
 
 // notify notifies handlers of the transfers that occurred.
@@ -156,9 +137,8 @@ type gates struct {
 	controls *controls
 	byKey    map[channel.Key]*gate
 	groups   map[channel.Key]*group
-	own      set.Set[channel.Key]
 	// written holds the channels of the Cesium writer of the session.
-	written []cesium.ChannelKey
+	written set.Set[channel.Key]
 }
 
 // group is the index of the session and the data channels it indexes.
@@ -181,7 +161,7 @@ func (cs *controls) openGates(
 		controls: cs,
 		byKey:    make(map[channel.Key]*gate, len(channels)),
 		groups:   make(map[channel.Key]*group),
-		own:      set.New[channel.Key](),
+		written:  set.New[channel.Key](),
 	}
 	defer func() {
 		if err != nil {
@@ -235,7 +215,7 @@ func (g *gates) open(
 	ch cesium.Channel,
 	transfers []transfer,
 ) ([]transfer, error) {
-	g.written = append(g.written, ch.Key)
+	g.written.Add(channel.Key(ch.Key))
 	if cfg.Mode == ModePersistOnly {
 		return transfers, nil
 	}
@@ -255,7 +235,6 @@ func (g *gates) open(
 		return transfers, channel.Error{Key: key, Err: err}
 	}
 	g.byKey[key] = gt
-	g.own.Add(key)
 	return append(transfers, t), nil
 }
 
@@ -345,91 +324,21 @@ func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
 	return auths
 }
 
-// endDomain returns the indexes of indexes whose domains the session may end, the
-// channels it must not commit, and the refusal of the other indexes. The session must
-// control an index and the channels it indexes in the session, and no other session may
-// control a channel the index indexes.
-func (g *gates) endDomain(
-	indexes channel.Keys,
-) (ended []cesium.ChannelKey, skip set.Set[cesium.ChannelKey], refusal error) {
-	refusedGroups := set.New[channel.Key]()
+// endDomain returns the indexes of indexes whose domains the session may end, and the
+// indexes it refuses because another session controls a channel that the index indexes.
+func (g *gates) endDomain(indexes channel.Keys) (ended, refused []cesium.ChannelKey) {
 	for _, index := range indexes {
 		grp, ok := g.groups[index]
 		if !ok || !grp.written {
 			continue
 		}
-		if err := g.authorizeGroup(index); err != nil {
-			refusal = err
-			refusedGroups.Add(index)
-			continue
-		}
-		if subject, held, ok := g.controls.heldIndexed(index, g.own); ok {
-			refusal = channel.Error{Key: index, Err: errors.Wrap(
-				channel.Error{Key: held, Err: errors.Wrapf(
-					control.ErrUnauthorized,
-					"writer %v holds the channel",
-					subject,
-				)},
-				"cannot end the domain of the index",
-			)}
-			refusedGroups.Add(index)
+		if g.controls.heldIndexed(index, g.written) {
+			refused = append(refused, uint32(index))
 			continue
 		}
 		ended = append(ended, uint32(index))
 	}
-	if len(refusedGroups) == 0 {
-		return ended, nil, refusal
-	}
-	// A refused index still commits the channels of its group that the session
-	// controls, and nothing else.
-	skip = set.New[cesium.ChannelKey]()
-	for _, key := range g.written {
-		k := channel.Key(key)
-		if !refusedGroups.Contains(g.indexOf(k)) {
-			skip.Add(key)
-		} else if gt, ok := g.byKey[k]; ok && !gt.Authorized() {
-			skip.Add(key)
-		}
-	}
-	return ended, skip, refusal
-}
-
-// authorizeGroup returns the refusal of the first channel of the group of index that
-// the session does not control.
-func (g *gates) authorizeGroup(index channel.Key) error {
-	if err := g.authorizeKey(index); err != nil {
-		return err
-	}
-	for key := range g.groups[index].dataAuth {
-		if err := g.authorizeKey(key); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (g *gates) authorizeKey(key channel.Key) error {
-	gt, ok := g.byKey[key]
-	if !ok {
-		return nil
-	}
-	if err := gt.Authorize(); err != nil {
-		return channel.Error{Key: key, Err: err}
-	}
-	return nil
-}
-
-// indexOf returns the index of the group that holds key, or zero.
-func (g *gates) indexOf(key channel.Key) channel.Key {
-	if _, ok := g.groups[key]; ok {
-		return key
-	}
-	for index, grp := range g.groups {
-		if _, ok := grp.dataAuth[key]; ok {
-			return index
-		}
-	}
-	return 0
+	return ended, refused
 }
 
 // release releases every gate of the session and returns the transfers.
@@ -444,23 +353,21 @@ func (g *gates) release() []transfer {
 	return transfers
 }
 
-// nameHolder names, in a refusal of Cesium that wraps cesium.ErrHeld from a call of the
-// writer self on tr, the writer that holds part of tr and that part, and returns true.
-// With no writer to name, it names "a writer" and tr. A refused write or commit stays a
-// validation error, and a refused open or delete wraps control.ErrUnauthorized. It
-// returns err and false for any other error.
-func (cs *controls) nameHolder(
-	err error,
-	tr telem.TimeRange,
-	self control.Subject,
-) (error, bool) {
+// nameHolder names, in a refusal of Cesium that wraps cesium.ErrHeld from a call on tr,
+// the writer that holds part of tr and that part. It names the holder that controls the
+// channel, or else the only holder, and otherwise "a writer". A refused write or commit
+// stays a validation error, and a refused open or delete wraps control.ErrUnauthorized.
+// It returns any other error unchanged.
+func (cs *controls) nameHolder(err error, tr telem.TimeRange) error {
+	held, ok := errors.AsType[cesium.HeldError](err)
 	var chErr cesium.ChannelError
-	if !errors.Is(err, cesium.ErrHeld) || !errors.As(err, &chErr) {
-		return err, false
+	if !ok || !errors.As(err, &chErr) {
+		return err
 	}
+	tr = tr.Intersection(held.TimeRange)
 	holder := "a writer"
-	if subject, held, ok := cs.holderAt(channel.Key(chErr.Key), tr, self); ok {
-		holder, tr = "writer "+subject.String(), tr.Intersection(held)
+	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
+		holder = "writer " + subject.String()
 	}
 	if errors.Is(err, validate.ErrValidation) {
 		return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
@@ -468,12 +375,33 @@ func (cs *controls) nameHolder(
 			"cannot write to time range %v because %s holds it",
 			tr,
 			holder,
-		)}, true
+		)}
 	}
 	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
 		control.ErrUnauthorized,
 		"cannot access time range %v because %s holds it",
 		tr,
 		holder,
-	)}, true
+	)}
+}
+
+// holder returns the subject among holders that controls key, or else the only holder.
+func (cs *controls) holder(key channel.Key, holders []any) (control.Subject, bool) {
+	cs.mu.Lock()
+	c, ok := cs.byKey[key]
+	cs.mu.Unlock()
+	if ok {
+		if state := c.c.LeadingState(); state != nil {
+			for _, h := range holders {
+				if s, ok := h.(control.Subject); ok && s.Key == state.Subject.Key {
+					return s, true
+				}
+			}
+		}
+	}
+	if len(holders) != 1 {
+		return control.Subject{}, false
+	}
+	s, ok := holders[0].(control.Subject)
+	return s, ok
 }

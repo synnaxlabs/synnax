@@ -71,6 +71,11 @@ type WriterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to WriterModePersistStream.
 	Mode WriterMode
+	// Holder names the writer in the HeldError of a refusal that reaches its time
+	// range. Cesium copies it into the refusal and never reads it.
+	//
+	// [OPTIONAL]
+	Holder any
 }
 
 // commitsNeverPersist is the persist interval of the internal writers. Their commits
@@ -93,6 +98,7 @@ func (c WriterConfig) Override(other WriterConfig) WriterConfig {
 	c.Channels = override.Slice(c.Channels, other.Channels)
 	c.Mode = override.Numeric(c.Mode, other.Mode)
 	c.EnableAutoCommit = override.Nil(c.EnableAutoCommit, other.EnableAutoCommit)
+	c.Holder = override.Nil(c.Holder, other.Holder)
 	return c
 }
 
@@ -103,6 +109,7 @@ func (c WriterConfig) unaryConfig() unary.WriterConfig {
 		Start:                    c.Start,
 		Persist:                  new(c.Mode.persist()),
 		Bounded:                  new(!c.Mode.Stream()),
+		Holder:                   c.Holder,
 	}
 }
 
