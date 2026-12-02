@@ -12,7 +12,11 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
 
-import { HARDWARE } from "@/feature/labjack/device/hardware";
+import {
+  HARDWARE,
+  TYPED_ADAPTER,
+  TYPED_HARDWARE,
+} from "@/feature/labjack/device/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/labjack/device/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device } from "@/platform/device";
@@ -30,6 +34,13 @@ const useRenameDevice = Tree.createUseRename({
   convertKey: String,
 });
 
+const ConfigureMenuItem = Device.createConfigureMenuItem(TYPED_ADAPTER);
+
+const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
+  adapter: TYPED_ADAPTER,
+  icon: "Logo.LabJack",
+});
+
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
     selection: { ids },
@@ -39,9 +50,22 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteDevice(props);
   const rename = useRenameDevice(props);
+  const configure = Device.useConfigureModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
+      {ids.length === 1 && (
+        <>
+          <ConfigureMenuItem
+            {...props}
+            onConfigure={(deviceKey) =>
+              configure({ deviceKey, hardware: TYPED_HARDWARE })
+            }
+          />
+          <ChangeIdentifierMenuItem {...props} />
+          <Menu.Divider />
+        </>
+      )}
       {hasUpdatePermission && ids.length === 1 && (
         <ContextMenu.RenameItem onClick={rename} />
       )}
