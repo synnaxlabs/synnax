@@ -27,13 +27,22 @@ inputs:
     description: Whether to install the workspace dependencies
     required: false
     default: "true"
+  runtime-attempts:
+    description: How many times to try the Node.js download
+    required: false
+    default: "2"
+  runtime-timeout:
+    description: How many seconds one Node.js download attempt may take
+    required: false
+    default: "240"
 
 runs:
   using: composite
   steps:
     # pnpm/setup installs the runtime with no time limit, and a download from nodejs.org
     # can trickle for the whole job. A manifest with no runtime makes it install only
-    # pnpm, and the step after it installs the runtime with a timeout.
+    # pnpm, and a later step installs the runtime with a timeout. Perl and JSON::PP
+    # ship with Git for Windows, Linux, and macOS, so every runner has them.
     - name: Write a manifest with no runtime
       id: manifest
       shell: bash
@@ -42,11 +51,17 @@ runs:
       run: |
         dir="$RUNNER_TEMP/setup-pnpm"
         mkdir -p "$dir"
-        jq '{devEngines: {packageManager: .devEngines.packageManager}}' package.json \
-          > "$dir/package.json"
+        pinned=$(perl -MJSON::PP -e '
+          local $/;
+          open my $in, "<", "package.json" or die $!;
+          my $engines = decode_json(<$in>)->{devEngines};
+          open my $out, ">", $ARGV[0] or die $!;
+          my $manifest = {devEngines => {packageManager => $engines->{packageManager}}};
+          print $out encode_json($manifest);
+          print $engines->{runtime}{version};
+        ' "$dir/package.json")
         echo "path=$dir/package.json" >> "$GITHUB_OUTPUT"
-        echo "node=${NODE:-$(jq -r .devEngines.runtime.version package.json)}" \
-          >> "$GITHUB_OUTPUT"
+        echo "node=${NODE:-$pinned}" >> "$GITHUB_OUTPUT"
 
     # pnpm/setup saves a new store under a unique key from every job, about 8 GB per
     # CI run, which evicts every other cache in the repository within minutes.
@@ -78,8 +93,8 @@ runs:
       shell: bash
       env:
         NODE: ${{ steps.manifest.outputs.node }}
-        ATTEMPTS: 3
-        TIMEOUT_SECONDS: 120
+        ATTEMPTS: ${{ inputs.runtime-attempts }}
+        TIMEOUT_SECONDS: ${{ inputs.runtime-timeout }}
       run: |
         for attempt in $(seq "$ATTEMPTS"); do
           pnpm runtime set node "$NODE" -g &
