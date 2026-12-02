@@ -24,12 +24,12 @@ import {
   type Key,
   keyZ,
   type New,
+  type Port,
+  portZ,
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
   retrieveResponseZ,
-  type Port,
-  portZ,
   statusZ,
 } from "@/serial/port/types.gen";
 import {
@@ -49,7 +49,7 @@ export const DELETE_CHANNEL_NAME = "sy_serial_port_delete";
 
 type Stored = Omit<Port, "status">;
 
-const createReqZ = z.object({ ports: portZ.array() });
+const createReqZ = z.object({ ports: portZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ ports: portZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -100,7 +100,7 @@ export interface ClientConfig {
   statuses: status.Client;
 }
 
-/** Client creates, retrieves, updates, and deletes serial ports. */
+/** Client creates, retrieves, dispatches actions to, and deletes serial ports. */
 export class Client extends query.Retriever<
   typeof retrieveMultiParamsZ,
   Key,
@@ -194,9 +194,9 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the ports, or replaces the ports whose keys exist. The Core gives each
-   * new port an unknown status.
-   * @throws {ValidationError} if a port is invalid or its rack does not exist.
+   * Creates the ports. The Core gives each new port a pending status.
+   * @throws {ValidationError} if a port is invalid, its rack does not exist, or
+   * another port holds its key.
    */
   async create(port: New, opts?: query.WriteOptions): Promise<Port>;
   async create(ports: New[], opts?: query.WriteOptions): Promise<Port[]>;
@@ -205,27 +205,23 @@ export class Client extends query.Retriever<
     opts: query.WriteOptions = {},
   ): Promise<Port | Port[]> {
     const isSingle = !Array.isArray(ports);
-    const normalized = array.toArray(ports).map((d) => portZ.parse(d));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/serial/port/create",
-            { ports: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.ports.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
-    });
+    const normalized = array.toArray(ports).map((s) => portZ.parse(s));
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/serial/port/create",
+              { ports: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.ports.map(stripStatus));
     return isSingle ? res.ports[0] : res.ports;
   }
@@ -236,7 +232,7 @@ export class Client extends query.Retriever<
    * that the Core stores.
    * @throws {Error} if the cached port cannot hold an action, before any send.
    * @throws {NotFoundError} if the port does not exist.
-   * @throws {ValidationError} if an action fails, or the result is invalid.
+   * @throws {ValidationError} if an action fails or the result is invalid.
    */
   async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
     await this.dispatcher.send(key, array.toArray(actions));
