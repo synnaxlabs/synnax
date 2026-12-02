@@ -514,17 +514,17 @@ var _ = Describe("Service", func() {
 		It("Should clear a device the Core does not hold on import", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.DigitalWrite.Normalize(ctx, db, v3.Version,
+			out := MustSucceed(MustSucceed(svc.DigitalWrite.Decode(ctx, v3.Version,
 				msgpack.EncodedJSON{"device": "01BB4F2A", "channels": []any{}},
-			))
+			)).Normalize(ctx, db))
 			Expect(out["device"]).To(BeNil())
-			read := MustSucceed(svc.AnalogRead.Normalize(ctx, db, v3.Version,
+			read := MustSucceed(MustSucceed(svc.AnalogRead.Decode(ctx, v3.Version,
 				msgpack.EncodedJSON{"channels": []any{map[string]any{
 					"type":   "ai_voltage",
 					"key":    "ai",
 					"device": "01BB4F2A",
 				}}},
-			))
+			)).Normalize(ctx, db))
 			Expect(channel(read)["device"]).To(BeNil())
 		})
 
