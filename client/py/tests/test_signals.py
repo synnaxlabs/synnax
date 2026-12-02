@@ -170,6 +170,45 @@ class TestRegistry:
             await write_until(fresh_client, virtual_channel, 4, lambda: len(values) > 0)
         assert values[-1] == 4
 
+    @pytest.mark.asyncio
+    async def test_look_up_a_missing_path_once(
+        self,
+        fresh_client: sy.Synnax,
+        virtual_channel: sy.Channel,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should ask the Core once for a path that no channel is at, across two
+        process calls that read it."""
+        missing = f"test_{random_name()}_missing"
+        retriever = fresh_client.signals._channel_retriever
+        look_up = retriever.look_up
+        asked: list[sy.channel.Params] = []
+
+        def counted(channels: sy.channel.Params) -> list[sy.channel.Payload]:
+            if channels == missing:
+                asked.append(channels)
+            return look_up(channels)
+
+        monkeypatch.setattr(retriever, "look_up", counted)
+        reads = 0
+
+        @fresh_client.signals.on(virtual_channel.key, filter_f=lambda _: True)
+        def handler(state: Latest) -> None:
+            nonlocal reads
+            reads += 1
+            with pytest.raises(KeyError):
+                state[missing]
+
+        for run in (1, 2):
+            async with processing(fresh_client):
+                await write_until(
+                    fresh_client,
+                    virtual_channel,
+                    1,
+                    lambda run=run: reads >= 2 * run,
+                )
+        assert asked == [missing]
+
 
 @pytest.mark.signals
 class TestRegistryDispatch:

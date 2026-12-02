@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import cast
+
 import pytest
 
 import synnax as sy
@@ -76,6 +78,27 @@ class TestState:
         assert not hasattr(state, "humidity")
         with pytest.raises(AttributeError):
             _ = state.humidity
+
+    def test_look_up_a_missing_path_once(self) -> None:
+        """Should ask the Core once for a path that no channel is at, however often
+        handlers read it, while states share their misses.
+        """
+
+        class Missing:
+            calls = 0
+
+            def look_up(self, _: str) -> list[sy.channel.Payload]:
+                self.calls += 1
+                raise sy.NotFoundError("missing does not exist")
+
+        retriever = Missing()
+        missing: set[str] = set()
+        for _ in range(2):
+            state = State({}, cast(sy.channel.Retriever, retriever), missing)
+            for _ in range(2):
+                with pytest.raises(KeyError):
+                    state["missing"]
+        assert retriever.calls == 1
 
     def test_update_by_name(self) -> None:
         """Should store a frame entry keyed by name under the channel's key."""

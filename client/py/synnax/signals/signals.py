@@ -28,6 +28,9 @@ class Registry:
     _handlers: list[_Handler]
     _channels: list[channel.Key]
     _keys: dict[str, channel.Key]
+    # _missing holds the paths that handlers read and the Core found no channel at,
+    # until the stream's channels change.
+    _missing: set[str]
     _frame_client: framer.Client
     _channel_retriever: channel.Retriever
 
@@ -35,6 +38,7 @@ class Registry:
         self._handlers = []
         self._channels = []
         self._keys = {}
+        self._missing = set()
         self._frame_client = frame_client
         self._channel_retriever = channels
 
@@ -63,6 +67,7 @@ class Registry:
             self._keys.update({str(p): ch.key for p, ch in found.items()})
             keys.update(ch.key for ch in found.values())
         self._channels.extend(keys)
+        self._missing.clear()
 
         def decorator(
             f: Callable[[Latest], None],
@@ -76,7 +81,7 @@ class Registry:
         """Streams the registered channels and runs handlers until cancelled. Closes the
         streamer on exit.
         """
-        state = State(self._keys, self._channel_retriever)
+        state = State(self._keys, self._channel_retriever, self._missing)
         async with await self._frame_client.open_async_streamer(
             self._channels
         ) as streamer:
