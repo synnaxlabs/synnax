@@ -98,6 +98,9 @@ Create a new sentinel only when no existing one fits and the error is part of th
 package's public contract. Never speculatively. Message starts lowercase, no trailing
 period, doc comment says when it's returned.
 
+Every package-level variable of type `error` starts with `Err`, or `err` when
+unexported. The `errvar` linter enforces it.
+
 ### Rule 4: Validation errors wrap `validate.ErrValidation`
 
 Any error for caller-provided data failing a rule, format, or completeness check wraps
