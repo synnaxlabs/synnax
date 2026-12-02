@@ -427,8 +427,9 @@ var _ = Describe("Analyze", func() {
 		It("Should not resolve exit, which stops an Arc task", func(ctx SpecContext) {
 			a := channel.NewCalculationAnalyzer(StaticResolver{})
 			ch := channel.Channel{Name: "calc", Expression: "exit()\nreturn 1.0"}
-			Expect(a.Analyze(ctx, ch)).Error().
-				To(MatchError(ContainSubstring("undefined symbol: exit")))
+			res, err := a.Analyze(ctx, ch)
+			Expect(err).To(MatchError(ContainSubstring("undefined symbol: exit")))
+			Expect(res.Unresolved).To(ConsistOf("exit"))
 		})
 
 		It("Should return unresolved names on analysis error", func(ctx SpecContext) {
