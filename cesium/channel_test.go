@@ -12,6 +12,7 @@ package cesium_test
 import (
 	"math"
 	"path"
+	"sync"
 	"sync/atomic"
 	"syscall"
 
@@ -390,4 +391,85 @@ var _ = Describe("Channel root sync", func() {
 			index,
 		),
 	)
+})
+
+// syncHold holds each file sync from its arm until its release.
+type syncHold struct {
+	armed   atomic.Bool
+	once    sync.Once
+	held    chan struct{}
+	release chan struct{}
+}
+
+func (h *syncHold) wait() {
+	if !h.armed.Load() {
+		return
+	}
+	h.once.Do(func() { close(h.held) })
+	<-h.release
+}
+
+// holdSyncFS holds the file syncs of the file system that it wraps with h.
+type holdSyncFS struct {
+	fs.FS
+	h *syncHold
+}
+
+func (f holdSyncFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	return holdSyncFS{FS: sub, h: f.h}, err
+}
+
+func (f holdSyncFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return holdSyncFile{File: file, h: f.h}, nil
+}
+
+type holdSyncFile struct {
+	fs.File
+	h *syncHold
+}
+
+func (f holdSyncFile) Sync() error {
+	f.h.wait()
+	return f.File.Sync()
+}
+
+var _ = Describe("Channel create", func() {
+	It("Should serve other calls while it syncs its files", func(ctx SpecContext) {
+		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, holdSyncFS{FS: disk, h: h})
+		// Cleanups run last first, so a failed spec releases the hold before it closes
+		// db, which waits for the held create.
+		release := sync.OnceFunc(func() { close(h.release) })
+		DeferCleanup(release)
+		index := cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT}
+		data := cesium.Channel{Key: 2, Index: 1, DataType: telem.Float32T}
+		Expect(db.CreateChannel(ctx, index)).To(Succeed())
+		h.armed.Store(true)
+		created := make(chan error, 1)
+		go func() { created <- db.CreateChannel(ctx, data) }()
+		Eventually(h.held).Should(BeClosed())
+		retrieved := make(chan error, 1)
+		go func() {
+			_, err := db.RetrieveChannel(ctx, index.Key)
+			retrieved <- err
+		}()
+		Eventually(retrieved).Should(Receive(BeNil()))
+		Expect(db.RetrieveChannel(ctx, data.Key)).Error().
+			To(MatchError(cesium.ErrChannelNotFound))
+		again := make(chan error, 1)
+		go func() { again <- db.CreateChannel(ctx, data) }()
+		Eventually(again).Should(Receive(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("already exists")),
+		)))
+		release()
+		Eventually(created).Should(Receive(BeNil()))
+		Expect(db.RetrieveChannel(ctx, data.Key)).To(HaveField("Index", index.Key))
+	})
 })

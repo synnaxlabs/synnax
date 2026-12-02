@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -60,6 +61,9 @@ type DB struct {
 		dbs channelDBs
 		// indexDeletes holds a record for each DeleteTimeRange running on an index.
 		indexDeletes []*indexDelete
+		// creating holds the keys of the channels that a CreateChannel writes with no
+		// lock held, so no other call creates them meanwhile.
+		creating set.Set[ChannelKey]
 		sync.RWMutex
 	}
 }

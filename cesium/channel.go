@@ -30,11 +30,33 @@ const metaWrites = 128
 // CreateChannel creates the channels of ch in order, up to the first that fails, and
 // returns that failure. It waits for a DeleteTimeRange on the index of a channel in ch
 // to return, and returns ctx.Err() if ctx ends first. Each channel that it creates is
-// durable when it returns.
-func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) (err error) {
+// durable when it returns. It writes and syncs the channels' files with no lock held,
+// so reads and writes of other channels go on meanwhile.
+func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
+	valid, err := db.reserveNewChannels(ctx, ch)
+	if len(valid) == 0 {
+		return err
+	}
+	defer db.releaseNewChannels(valid)
+	written, writeErr := db.writeMeta(ctx, valid)
+	syncErr := db.keepDirs(valid, len(written))
+	db.mu.Lock()
+	opened, openErr := db.openNewChannels(ctx, written)
+	db.mu.Unlock()
+	if len(opened) < len(written) {
+		syncErr = errors.Combine(syncErr, db.keepDirs(valid, len(opened)))
+	}
+	return errors.Combine(lo.CoalesceOrEmpty(openErr, writeErr, err), syncErr)
+}
+
+// reserveNewChannels waits for a DeleteTimeRange on the index of a channel in ch to
+// return. It returns the channels of ch before the first that cannot be created, as
+// they are stored, and the error of that channel. It reserves their keys, so no other
+// call creates them until releaseNewChannels.
+func (db *DB) reserveNewChannels(ctx context.Context, ch []Channel) ([]Channel, error) {
 	for {
 		db.mu.Lock()
 		done := db.indexDeleteDone(ch)
@@ -45,26 +67,35 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) (err error) {
 		select {
 		case <-done:
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 	}
 	defer db.mu.Unlock()
 	valid, err := db.validateNewChannels(ch)
-	if len(valid) == 0 {
-		return err
+	for _, c := range valid {
+		db.mu.creating.Add(c.Key)
 	}
-	// One sync of the root makes the directory of each channel created here durable,
-	// also when a later channel fails.
-	defer func() { err = errors.Combine(err, db.fs.SyncDir("")) }()
-	written, writeErr := db.writeMeta(ctx, valid)
-	opened, openErr := db.openNewChannels(ctx, written)
-	err = lo.CoalesceOrEmpty(openErr, writeErr, err)
-	// writeMeta wrote the files of the channels after the first that failed, so they
-	// would open as channels at the next Open.
-	for _, c := range valid[len(opened):] {
+	return valid, err
+}
+
+// releaseNewChannels releases the keys that reserveNewChannels reserved for ch.
+func (db *DB) releaseNewChannels(ch []Channel) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	for _, c := range ch {
+		db.mu.creating.Remove(c.Key)
+	}
+}
+
+// keepDirs removes the directories of the channels of ch from the nth on, which would
+// open as channels at the next Open, and syncs the root, so the directories of the
+// first n channels are durable.
+func (db *DB) keepDirs(ch []Channel, n int) error {
+	var err error
+	for _, c := range ch[n:] {
 		err = errors.Combine(err, db.fs.Remove(keyToDirName(c.Key)))
 	}
-	return err
+	return errors.Combine(err, db.fs.SyncDir(""))
 }
 
 // RetrieveChannels retrieves the channels by the specified keys. It is atomic and will
@@ -163,8 +194,12 @@ func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
 
 // openNewChannels opens the channels of ch in order, so an index opens before the
 // channels that it indexes. It returns the channels before the first that failed to
-// open, and that failure.
+// open, and that failure, or ErrDBClosed and no channel after Close. The caller holds
+// db.mu.
 func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, error) {
+	if db.closed.Load() {
+		return nil, ErrDBClosed
+	}
 	for i, c := range ch {
 		err := db.openVirtualOrUnary(ctx, c)
 		db.logCreate(c, err)
@@ -198,7 +233,8 @@ func (db *DB) validateNewChannel(ch Channel, pending map[ChannelKey]Channel) err
 	_, unaryExists := db.mu.dbs.unary[ch.Key]
 	_, virtualExists := db.mu.dbs.virtual[ch.Key]
 	_, pendingExists := pending[ch.Key]
-	if unaryExists || virtualExists || pendingExists {
+	if unaryExists || virtualExists || pendingExists ||
+		db.mu.creating.Contains(ch.Key) {
 		return channel.Wrap(ch.Key, errors.Wrap(
 			validate.ErrValidation,
 			"cannot create the channel because it already exists",
