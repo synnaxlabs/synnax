@@ -17,6 +17,10 @@ fix it, or skip it with a reason that names what you read. "Did not read" and "d
 open" are never a reason. A candidate you did not reach goes in the report as not
 reached.
 
+A theme's date range, such as the commits of the last 7 days, is where to start, not a
+limit. When that list is done and time is left, search the rest of the repo for the same
+faults, first in the packages the date range touched.
+
 ## Rules for every theme
 
 1. Read `AGENTS.md`, `CONTRIBUTING.md`, and the guides they name for the code you touch.
