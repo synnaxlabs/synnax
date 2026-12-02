@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 const (
@@ -142,7 +143,10 @@ func (f *Frame) Append(dst []byte, db, generation, offset uint64) []byte {
 	start := len(dst)
 	dst = binary.LittleEndian.AppendUint32(dst, frameMagic)
 	dst = binary.LittleEndian.AppendUint32(dst, 0)
-	dst = binary.LittleEndian.AppendUint32(dst, uint32(len(f.Entries)))
+	dst = binary.LittleEndian.AppendUint32(
+		dst,
+		xmath.MustNarrow[uint32](len(f.Entries)),
+	)
 	dst = binary.LittleEndian.AppendUint32(dst, f.Count)
 	dst = binary.LittleEndian.AppendUint64(dst, f.Sequence)
 	dst = binary.LittleEndian.AppendUint32(dst, f.PrevCRC)
@@ -172,8 +176,8 @@ func DecodeFrame(b []byte, db, generation, offset uint64) (Frame, error) {
 	if binary.LittleEndian.Uint32(b) != frameMagic {
 		return Frame{}, errors.Wrapf(place.ErrCorrupt, "no frame magic at %d", offset)
 	}
-	size := uint64(binary.LittleEndian.Uint32(b[8:]))
-	if size > MaxFrame-FrameHeaderSize || size > uint64(len(b)-FrameHeaderSize) {
+	size := int(binary.LittleEndian.Uint32(b[8:]))
+	if size > MaxFrame-FrameHeaderSize || size > len(b)-FrameHeaderSize {
 		return Frame{}, errors.Wrapf(
 			place.ErrCorrupt,
 			"frame at %d holds %d bytes of entries, past its bounds",
@@ -181,7 +185,7 @@ func DecodeFrame(b []byte, db, generation, offset uint64) (Frame, error) {
 			size,
 		)
 	}
-	end := FrameHeaderSize + int(size)
+	end := FrameHeaderSize + size
 	crc := binary.LittleEndian.Uint32(b[4:])
 	if place.Log(db, generation, offset, headerVersion).Sum(b[8:end]) != crc {
 		return Frame{}, errors.Wrapf(

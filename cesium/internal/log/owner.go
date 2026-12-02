@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/override"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
@@ -412,7 +413,11 @@ func (l *Log) write(queue []pending) {
 		if len(batch) == 0 {
 			return
 		}
-		l.frame = Frame{Count: uint32(len(batch)), Sequence: l.seq, PrevCRC: l.prevCRC}
+		l.frame = Frame{
+			Count:    xmath.MustNarrow[uint32](len(batch)),
+			Sequence: l.seq,
+			PrevCRC:  l.prevCRC,
+		}
 		l.frame.Entries = l.buf
 		if failed = l.writeFrame(start); failed != nil {
 			for _, p := range batch {
@@ -504,7 +509,12 @@ func (l *Log) writeFrame(start int64) error {
 	if err := l.failure(); err != nil {
 		return err
 	}
-	l.wbuf = l.frame.Append(l.wbuf[:0], l.cfg.DB, l.gen, uint64(start))
+	l.wbuf = l.frame.Append(
+		l.wbuf[:0],
+		l.cfg.DB,
+		l.gen,
+		xmath.MustNarrow[uint64](start),
+	)
 	b := l.wbuf
 	if _, err := l.file.WriteAt(b, start); err != nil {
 		l.fail(err)

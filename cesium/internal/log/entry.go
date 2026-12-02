@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 const entryHeaderSize = 8
@@ -47,8 +48,11 @@ func (e *Entry) Bytes() []byte {
 	if len(e.b) == 0 {
 		e.b = append(e.b, 0, 0, 0, 0, 0, 0, 0, 0)
 	}
-	binary.LittleEndian.PutUint32(e.b, uint32(len(e.b)-entryHeaderSize))
-	binary.LittleEndian.PutUint32(e.b[4:], uint32(len(e.records)))
+	binary.LittleEndian.PutUint32(
+		e.b,
+		xmath.MustNarrow[uint32](len(e.b)-entryHeaderSize),
+	)
+	binary.LittleEndian.PutUint32(e.b[4:], xmath.MustNarrow[uint32](len(e.records)))
 	return e.b
 }
 
@@ -89,7 +93,7 @@ func (d *Decoder) Reset(b []byte) (int, error) {
 	}
 	size := binary.LittleEndian.Uint32(b)
 	count := binary.LittleEndian.Uint32(b[4:])
-	if uint64(size) > uint64(len(b)-entryHeaderSize) {
+	if int(size) > len(b)-entryHeaderSize {
 		return 0, errors.Wrapf(
 			place.ErrCorrupt,
 			"entry holds %d bytes of records, but %d remain",
@@ -124,7 +128,7 @@ func (d *Decoder) Next() (Record, bool, error) {
 				t,
 			)
 		}
-		if uint64(size) > uint64(len(d.b)-recordHeaderSize) {
+		if int(size) > len(d.b)-recordHeaderSize {
 			return nil, false, errors.Wrapf(
 				place.ErrCorrupt,
 				"record of type %d holds %d bytes, but %d remain in its entry",

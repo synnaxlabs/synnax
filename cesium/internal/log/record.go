@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // ErrUnknown is the error of a log format version or record type that this binary does
@@ -193,7 +194,7 @@ type Intent struct {
 func appendHeader(dst []byte, t uint16, size int) []byte {
 	dst = binary.LittleEndian.AppendUint16(dst, t)
 	dst = binary.LittleEndian.AppendUint16(dst, 0)
-	return binary.LittleEndian.AppendUint32(dst, uint32(size))
+	return binary.LittleEndian.AppendUint32(dst, xmath.MustNarrow[uint32](size))
 }
 
 func le32(dst []byte, vs ...uint32) []byte {
@@ -244,8 +245,13 @@ func (r *Create) decode(b []byte) error {
 
 func (r *Commit) append(dst []byte) []byte {
 	dst = appendHeader(dst, typeCommit, commitBaseSize+slotSize*len(r.Slots))
-	dst = le32(dst, uint32(len(r.Slots)), r.Samples)
-	dst = le64(dst, r.Alignment, uint64(r.First), uint64(r.Last))
+	dst = le32(dst, xmath.MustNarrow[uint32](len(r.Slots)), r.Samples)
+	dst = le64(
+		dst,
+		r.Alignment,
+		xmath.Reinterpret[uint64](r.First),
+		xmath.Reinterpret[uint64](r.Last),
+	)
 	for _, s := range r.Slots {
 		dst = le32(le64(dst, s.Segment), s.Length, s.TailCRC)
 	}
@@ -267,8 +273,8 @@ func (r *Commit) decode(b []byte) error {
 	}
 	r.Samples = binary.LittleEndian.Uint32(b[4:])
 	r.Alignment = binary.LittleEndian.Uint64(b[8:])
-	r.First = int64(binary.LittleEndian.Uint64(b[16:]))
-	r.Last = int64(binary.LittleEndian.Uint64(b[24:]))
+	r.First = xmath.Reinterpret[int64](binary.LittleEndian.Uint64(b[16:]))
+	r.Last = xmath.Reinterpret[int64](binary.LittleEndian.Uint64(b[24:]))
 	r.Slots = r.Slots[:0]
 	for at := commitBaseSize; at < len(b); at += slotSize {
 		r.Slots = append(r.Slots, Slot{
@@ -310,7 +316,11 @@ func (r *Tombstone) append(dst []byte) []byte {
 		flags |= flagRightCut
 	}
 	dst = le32(appendHeader(dst, typeTombstone, tombstoneSize), r.Key, flags)
-	dst = le64(dst, uint64(r.Start), uint64(r.End))
+	dst = le64(
+		dst,
+		xmath.Reinterpret[uint64](r.Start),
+		xmath.Reinterpret[uint64](r.End),
+	)
 	return appendCut(appendCut(dst, r.Left), r.Right)
 }
 
@@ -345,8 +355,8 @@ func (r *Tombstone) decode(b []byte) error {
 			flags,
 		)
 	}
-	r.Start = int64(binary.LittleEndian.Uint64(b[8:]))
-	r.End = int64(binary.LittleEndian.Uint64(b[16:]))
+	r.Start = xmath.Reinterpret[int64](binary.LittleEndian.Uint64(b[8:]))
+	r.End = xmath.Reinterpret[int64](binary.LittleEndian.Uint64(b[16:]))
 	var err error
 	if r.Left, err = decodeCut(b[24:], flags&flagLeftCut != 0, &r.left); err != nil {
 		return err
@@ -357,10 +367,21 @@ func (r *Tombstone) decode(b []byte) error {
 
 func (r *Replace) append(dst []byte) []byte {
 	dst = appendHeader(dst, typeReplace, replaceBaseSize+pointerSize*len(r.Pointers))
-	dst = le32(le64(dst, r.Old, r.New), r.Length, r.TailCRC, uint32(len(r.Pointers)), 0)
+	dst = le32(
+		le64(dst, r.Old, r.New),
+		r.Length,
+		r.TailCRC,
+		xmath.MustNarrow[uint32](len(r.Pointers)),
+		0,
+	)
 	for _, p := range r.Pointers {
 		dst = le32(dst, p.Offset, p.Length, p.Samples, 0)
-		dst = le64(dst, p.Alignment, uint64(p.First), uint64(p.Last))
+		dst = le64(
+			dst,
+			p.Alignment,
+			xmath.Reinterpret[uint64](p.First),
+			xmath.Reinterpret[uint64](p.Last),
+		)
 	}
 	return dst
 }
@@ -395,8 +416,8 @@ func (r *Replace) decode(b []byte) error {
 			Length:    binary.LittleEndian.Uint32(b[at+4:]),
 			Samples:   binary.LittleEndian.Uint32(b[at+8:]),
 			Alignment: binary.LittleEndian.Uint64(b[at+16:]),
-			First:     int64(binary.LittleEndian.Uint64(b[at+24:])),
-			Last:      int64(binary.LittleEndian.Uint64(b[at+32:])),
+			First:     xmath.Reinterpret[int64](binary.LittleEndian.Uint64(b[at+24:])),
+			Last:      xmath.Reinterpret[int64](binary.LittleEndian.Uint64(b[at+32:])),
 		})
 	}
 	return nil
