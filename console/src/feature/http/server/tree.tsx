@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http, status } from "@synnaxlabs/client";
+import { http, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -18,7 +18,9 @@ import { Access, Status } from "@synnaxlabs/pluto";
 
 import { useConnectModal } from "@/feature/http/server/Connect";
 import { useDelete, useRetrieve } from "@/feature/http/server/queries";
+import { useCreateRead, useCreateWrite } from "@/feature/http/task/create";
 import { ContextMenu } from "@/platform/context-menu";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteServer = Tree.createUseDelete({
@@ -27,6 +29,19 @@ const useDeleteServer = Tree.createUseDelete({
   convertKey: String,
 });
 
+const TASK_ITEMS = [
+  Device.createTaskContextMenuItem({
+    itemKey: "http.readTask",
+    label: "Create read task",
+    useCreate: useCreateRead,
+  }),
+  Device.createTaskContextMenuItem({
+    itemKey: "http.writeTask",
+    label: "Create write task",
+    useCreate: useCreateWrite,
+  }),
+];
+
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
     selection: { ids },
@@ -34,6 +49,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const resourceIDs = ids.map((id) => http.server.resourceID(id.key));
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
+  const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const handleDelete = useDeleteServer(props);
   const resources = Tree.useResources(props.state, ids);
   const connect = useConnectModal();
@@ -48,6 +64,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           <Icon.Edit />
           Edit connection
         </Menu.Item>
+      )}
+      {ids.length === 1 && hasCreateTaskPermission && (
+        <>
+          {TASK_ITEMS.map((Item) => (
+            <Item
+              key={Item.itemKey}
+              deviceKeys={[ids[0].key]}
+              beforeCreate={() => {}}
+            />
+          ))}
+          <Menu.Divider />
+        </>
       )}
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />

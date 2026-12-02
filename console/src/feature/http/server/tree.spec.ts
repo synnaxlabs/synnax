@@ -21,6 +21,7 @@ import {
   createResource,
   findTreeRow,
   HOST_ID,
+  openTreeRowContextMenu,
   renderLiveTree,
 } from "@/platform/tree/testutil";
 
@@ -65,6 +66,13 @@ describe("HTTP server tree item", async () => {
       http.server.set({ path: ["name"], value: renamed }),
     );
     await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
+  });
+
+  it("should offer read and write tasks from the context menu", async () => {
+    const { name } = await renderServerTree();
+    await openTreeRowContextMenu(name);
+    await screen.findByText("Create read task");
+    expect(screen.getByText("Create write task")).toBeTruthy();
   });
 
   it("should preview a dragged server with its type name", () => {
