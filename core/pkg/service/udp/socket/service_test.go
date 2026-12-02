@@ -59,10 +59,10 @@ var _ = Describe("Service", func() {
 
 	newSocket := func() socket.Socket {
 		return socket.Socket{
-			Rack:      rackKey,
-			Name:      "Telemetry downlink",
-			LocalPort: new(uint16(5020)),
-			Remote:    &net.Address{Host: "10.0.0.5", Port: new(uint16(6000))},
+			Rack:   rackKey,
+			Name:   "Telemetry downlink",
+			Local:  net.BindAddress{Port: new(uint16(5020))},
+			Remote: &net.Endpoint{Host: "10.0.0.5", Port: 6000},
 		}
 	}
 	create := func(ctx context.Context) socket.Socket {
@@ -93,7 +93,7 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("Create", func() {
-		It("Should mint a key, store the socket, and write an unknown status", func(
+		It("Should mint a key, store the socket, and write a pending status", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
@@ -101,8 +101,8 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key)).To(Equal(s))
 			st := MustSucceed(retrieveStatus(ctx, s.Key))
 			Expect(st.Name).To(Equal("Telemetry downlink"))
-			Expect(st.Variant).To(Equal(status.VariantWarning))
-			Expect(st.Message).To(Equal("Status unknown"))
+			Expect(st.Variant).To(Equal(status.VariantInfo))
+			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(st.Details).
 				To(Equal(socket.StatusDetails{Rack: rackKey, Socket: s.Key}))
 		})
@@ -111,10 +111,10 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			s := newSocket()
-			s.LocalAddress = new("localhost")
+			s.Local.Host = new("localhost")
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("local_address")),
+				MatchError(ContainSubstring("Host must be an IP address")),
 			))
 		})
 
@@ -128,16 +128,32 @@ var _ = Describe("Service", func() {
 				MatchError(ContainSubstring("does not exist")),
 			))
 		})
+
+		It("Should refuse a key that another socket holds", func(ctx SpecContext) {
+			s := create(ctx)
+			again := newSocket()
+			again.Key = s.Key
+			again.Name = "Other"
+			Expect(svc.NewWriter(tx).Create(ctx, &again)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, s.Key).Name).To(Equal(s.Name))
+		})
 	})
 
 	Describe("Apply", func() {
+		It("Should do nothing for an empty action list", func(ctx SpecContext) {
+			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New())).To(Succeed())
+		})
+
 		It("Should set the remote port and keep the host", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, s.Key, set([]string{"remote", "port"}, 7000))).
 				To(Succeed())
 			Expect(retrieve(ctx, s.Key).Remote).
-				To(Equal(&net.Address{Host: "10.0.0.5", Port: new(uint16(7000))}))
+				To(Equal(&net.Endpoint{Host: "10.0.0.5", Port: 7000}))
 		})
 
 		It("Should rename the status with the socket", func(ctx SpecContext) {
@@ -165,13 +181,13 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			s := newSocket()
-			s.LocalPort = nil
+			s.Local.Port = nil
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
 			Expect(svc.NewWriter(tx).Apply(ctx, s.Key, socket.NewRemoveAction(
 				socket.RemovePayload{Key: "remote"},
 			))).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("local_port")),
+				MatchError(ContainSubstring("local.port")),
 			))
 			Expect(retrieve(ctx, s.Key).Remote).ToNot(BeNil())
 		})

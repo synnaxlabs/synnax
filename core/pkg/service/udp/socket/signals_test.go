@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
@@ -47,7 +49,10 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node = testutil.NewNode(ctx)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: node.DB}))
+		MustOpen(group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: node.DB, NameRules: channeltestutil.NameRules()},
+		))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
@@ -87,15 +92,15 @@ var _ = Describe("Signals", Ordered, func() {
 			Status:  stat,
 			Signals: sigs,
 		}))
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 	})
 
 	newSocket := func() socket.Socket {
 		return socket.Socket{
-			Rack:      rackSvc.EmbeddedKey,
-			Name:      "Telemetry downlink",
-			LocalPort: new(uint16(5020)),
-			Remote:    &net.Address{Host: "10.0.0.5", Port: new(uint16(6000))},
+			Rack:   rackSvc.EmbeddedKey,
+			Name:   "Telemetry downlink",
+			Local:  net.BindAddress{Port: new(uint16(5020))},
+			Remote: &net.Endpoint{Host: "10.0.0.5", Port: 6000},
 		}
 	}
 
@@ -113,8 +118,8 @@ var _ = Describe("Signals", Ordered, func() {
 			Keys:        channel.Keys{ch.Key()},
 			SendOpenAck: true,
 		}))
-		requests, responses := confluence.Attach(streamer, 2)
-		sCtx, cancel := signal.Isolated()
+		requests, responses := confluencetestutil.Attach(streamer, 2)
+		sCtx, cancel := signal.WithCancel(ctx)
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		DeferCleanup(func() {

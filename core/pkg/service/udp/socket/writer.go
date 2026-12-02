@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // Writer creates, updates, and deletes UDP sockets in the transaction given to
@@ -45,13 +44,7 @@ func (w Writer) setStatus(ctx context.Context, s Socket) error {
 		Entry(&st).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		st = Status{
-			Owner:   new(s.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Socket: s.Key},
-		}
+		st = status.Pending(s.ResourceID(), StatusDetails{Socket: s.Key})
 	} else if err != nil {
 		return err
 	}
@@ -67,7 +60,7 @@ func validateSocket(s Socket) error {
 	return s.ValidateLocal()
 }
 
-// Create stores s and writes an unknown status when it has none. An existing status
+// Create stores s and writes a pending status when it has none. An existing status
 // takes the name and rack of s. A socket with a nil key gets a new one. It returns a
 // validation error when s is invalid, its local side does not validate, or its rack
 // does not exist. After the transaction commits, Create broadcasts a create action that
@@ -79,7 +72,7 @@ func (w Writer) Create(ctx context.Context, s *Socket) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if err := w.setStatus(ctx, *s); err != nil {
@@ -96,6 +89,9 @@ func (w Writer) Create(ctx context.Context, s *Socket) error {
 // no socket is stored under key, and a validation error when an action is a create or
 // fails, or the result is invalid or its local side does not validate.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if len(acts) == 0 {
+		return nil
+	}
 	var prev, next Socket
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Socket](key)).
