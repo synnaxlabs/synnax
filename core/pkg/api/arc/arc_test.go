@@ -818,6 +818,17 @@ var _ = Describe("Service", func() {
 		)
 
 		It(
+			"Should deny a subject that cannot retrieve a requested channel",
+			func(ctx SpecContext) {
+				_, _, outer := createCalculated(ctx, "calc_req_denied")
+				Expect(calculations(
+					AuthedCtx(ctx, author),
+					apiarc.CalculationsRequest{Channels: channel.Keys{outer.Key()}},
+				)).Error().To(MatchError(access.ErrDenied))
+			},
+		)
+
+		It(
 			"Should deny a subject that cannot retrieve a channel that a calculation reads",
 			func(ctx SpecContext) {
 				base, inner, outer := createCalculated(ctx, "calc_denied")

@@ -64,12 +64,8 @@ var (
 	_ grpc.Translator[arc.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
 		nil,
 	)
-	_ grpc.Translator[arc.CalculationsRequest, *CalculationsRequest] = (*calculationsRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[arc.CalculationsResponse, *CalculationsResponse] = (*calculationsResponseTranslator)(
-		nil,
-	)
+	_ grpc.BackwardTranslator[arc.CalculationsRequest, *CalculationsRequest]  = calculationsRequestTranslator{}
+	_ grpc.ForwardTranslator[arc.CalculationsResponse, *CalculationsResponse] = calculationsResponseTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -153,13 +149,6 @@ func (retrieveResponseTranslator) Backward(
 	return pb.RetrieveResponseFromPB(res)
 }
 
-func (calculationsRequestTranslator) Forward(
-	_ context.Context,
-	msg arc.CalculationsRequest,
-) (*CalculationsRequest, error) {
-	return &CalculationsRequest{Channels: msg.Channels.Uint32()}, nil
-}
-
 func (calculationsRequestTranslator) Backward(
 	_ context.Context,
 	msg *CalculationsRequest,
@@ -181,21 +170,6 @@ func (calculationsResponseTranslator) Forward(
 		Calculations: calculations,
 		Channels:     msg.Channels.Uint32(),
 		Omitted:      msg.Omitted.Uint32(),
-	}, nil
-}
-
-func (calculationsResponseTranslator) Backward(
-	_ context.Context,
-	msg *CalculationsResponse,
-) (arc.CalculationsResponse, error) {
-	calculations, err := arcpb.CalculationsFromPB(msg.Calculations)
-	if err != nil {
-		return arc.CalculationsResponse{}, err
-	}
-	return arc.CalculationsResponse{
-		Calculations: calculations,
-		Channels:     channel.KeysFromUint32(msg.Channels),
-		Omitted:      channel.KeysFromUint32(msg.Omitted),
 	}, nil
 }
 
