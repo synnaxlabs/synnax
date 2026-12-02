@@ -13,50 +13,11 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { ICD as PICD, Panel } from "@synnaxlabs/pluto";
-import { array, type CrudeTimeSpan, deep, type payload, TimeSpan } from "@synnaxlabs/x";
+import { array, deep, type payload } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { ICD } from "@/platform/icd";
-
-const checkCycleTime = (span: TimeSpan): string | null => {
-  if (span.lessThan(TimeSpan.NANOSECOND)) return "Cycle time must be 1ns or more";
-  if (span.greaterThan(TimeSpan.MAX)) return "Cycle time is too long";
-  return null;
-};
-
-interface CycleTimeProps {
-  path: deep.Target<CrudeTimeSpan | undefined>;
-}
-
-/** Edits the cycle time of a message. A number typed alone is in milliseconds. */
-const CycleTime = ({ path }: CycleTimeProps): ReactElement => {
-  const { set, remove, mode } = Form.useContext();
-  const state = Form.useFieldState(path, { optional: true });
-  // The form store clones its values, which strips the TimeSpan class.
-  const value = state?.value == null ? undefined : new TimeSpan(state.value);
-  return (
-    <Input.Item
-      label="Cycle time"
-      padHelpText
-      helpText={state?.status.message}
-      status={state?.status.variant}
-    >
-      <Input.TimeSpan
-        inline
-        unit={TimeSpan.MILLISECOND}
-        precision={TimeSpan.NANOSECOND}
-        value={value == null ? undefined : Number(value.valueOf())}
-        onChange={(ns) => set(path, new TimeSpan(ns))}
-        onClear={() => remove(path)}
-        check={checkCycleTime}
-        placeholder="None"
-        aria-label="Cycle time"
-        preview={mode === "preview"}
-      />
-    </Input.Item>
-  );
-};
 
 export interface MessageProps {
   /** The form path of the message. */
@@ -136,7 +97,12 @@ export const Message = ({ path, autoFocus = false }: MessageProps): ReactElement
             </Select.Buttons>
           </Input.Item>
         </Flex.Box>
-        <CycleTime path={path.cycleTime} />
+        <ICD.CycleField
+          path={path.cycleTime}
+          label="Cycle time"
+          placeholder="None"
+          toValue={(span) => span}
+        />
       </Form.Section>
       {format === "binary" && (
         <>

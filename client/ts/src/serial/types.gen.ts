@@ -13,6 +13,7 @@ import { caseconv } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { bus } from "@/bus";
+import { channel } from "@/channel";
 import { device } from "@/device";
 import { icd } from "@/icd";
 import { serialPort } from "@/serial/port";
@@ -23,6 +24,7 @@ export const propertiesZ = serialPort.lineZ.extend({
   read: caseconv.preserveKeys(
     z.record(z.string(), bus.readChannelsZ).default(() => ({})),
   ),
+  write: caseconv.preserveKeys(z.record(z.string(), channel.keyZ).default(() => ({}))),
 });
 export interface Properties extends z.infer<typeof propertiesZ> {}
 

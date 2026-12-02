@@ -11,11 +11,11 @@
 
 from __future__ import annotations
 
-from typing import override as _override
+from typing import Annotated, override as _override
 
 from pydantic import BaseModel, Field
 
-from synnax import bus, device as device_, icd, task
+from synnax import bus, channel, device as device_, icd, task
 
 
 class Remote(BaseModel):
@@ -75,9 +75,15 @@ class Properties(BaseModel):
         read: Holds the channels that deploying read tasks made for each message, keyed
             by the key of the read entry and the key of the message joined as
             <entry>#<message>. The next deploy reuses them.
+        write: Holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
     """
 
     local_address: str = ""
     local_port: int = Field(default=0, ge=0, le=65535)
     remote: Remote | None = None
     read: dict[str, bus.ReadChannels] = Field(default_factory=dict)
+    write: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
