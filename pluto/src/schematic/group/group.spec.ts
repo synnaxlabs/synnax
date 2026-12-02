@@ -17,7 +17,7 @@ const box = schematic.nodeConfigZ.parse({ variant: "box" });
 
 const groupConfig = (): Node.GroupBox.Config => ({
   variant: Node.GroupBox.VARIANT,
-  locked: false,
+  name: "",
 });
 
 const node = (
@@ -30,6 +30,7 @@ const node = (
   key,
   position: { x, y },
   zIndex: 0,
+  locked: false,
   config,
   ...(parent != null && { parent }),
 });
@@ -68,11 +69,7 @@ const forestNodes = [
 ];
 const forest = configsByKey(forestNodes);
 const forestParentOf = Group.buildParentOf(forestNodes);
-
-const withLocked = (key: string): Record<string, schematic.ElementConfig> => ({
-  ...forest,
-  [key]: { ...groupConfig(), locked: true },
-});
+const unlocked: ReadonlySet<string> = new Set();
 
 // Applies the actions with the client reducer, as a dispatch does.
 const reduce = (
@@ -330,7 +327,7 @@ describe("group", () => {
 
   describe("lockMembers", () => {
     it("should mark every grouped symbol as non-draggable", () => {
-      const locked = Group.lockMembers(forestNodes, forestParentOf, forest);
+      const locked = Group.lockMembers(forestNodes, forestParentOf);
       locked.forEach((n, i) => {
         if (forestParentOf.has(n.key))
           expect(n).toEqual({ ...forestNodes[i], draggable: false });
@@ -339,15 +336,25 @@ describe("group", () => {
     });
 
     it("should return the input unchanged when there are no groups", () => {
-      expect(Group.lockMembers(forestNodes, new Map(), {})).toBe(forestNodes);
+      expect(Group.lockMembers(forestNodes, new Map())).toBe(forestNodes);
     });
 
     it("should mark a locked group's box as non-draggable", () => {
-      const locked = Group.lockMembers(forestNodes, forestParentOf, withLocked("side"));
+      const nodes = forestNodes.map((n) =>
+        n.key === "side" ? { ...n, locked: true } : n,
+      );
+      const locked = Group.lockMembers(nodes, forestParentOf);
       const byKey = new Map(locked.map((n) => [n.key, n]));
       expect(byKey.get("side")?.draggable).toBe(false);
       expect(byKey.get("outer")?.draggable).toBeUndefined();
       expect(byKey.get("l1")?.draggable).toBeUndefined();
+    });
+  });
+
+  describe("lockedOf", () => {
+    it("should return the keys of the locked nodes", () => {
+      const nodes = [{ ...group("g1"), locked: true }, group("g2"), node("s1")];
+      expect(Group.lockedOf(nodes)).toEqual(new Set(["g1"]));
     });
   });
 
@@ -403,11 +410,11 @@ describe("group", () => {
 
   describe("drillIn", () => {
     it("should select a grouped member alone", () => {
-      expect(Group.drillIn("s6", forestParentOf, forest)).toEqual(["s6"]);
+      expect(Group.drillIn("s6", forestParentOf, unlocked)).toEqual(["s6"]);
     });
 
     it("should select a nested group with its members", () => {
-      expect(Group.drillIn("mid1", forestParentOf, forest)).toEqual([
+      expect(Group.drillIn("mid1", forestParentOf, unlocked)).toEqual([
         "mid1",
         "inner1",
         "s6",
@@ -418,46 +425,46 @@ describe("group", () => {
     });
 
     it("should not drill into an outermost group", () => {
-      expect(Group.drillIn("outer", forestParentOf, forest)).toBeNull();
+      expect(Group.drillIn("outer", forestParentOf, unlocked)).toBeNull();
     });
 
     it("should not drill into a loose symbol", () => {
-      expect(Group.drillIn("l1", forestParentOf, forest)).toBeNull();
+      expect(Group.drillIn("l1", forestParentOf, unlocked)).toBeNull();
     });
 
     it("should not drill into an unknown key", () => {
-      expect(Group.drillIn("nope", forestParentOf, forest)).toBeNull();
+      expect(Group.drillIn("nope", forestParentOf, unlocked)).toBeNull();
     });
 
     it("should not drill under a locked root group", () => {
-      const configs = withLocked("outer");
-      expect(Group.drillIn("s6", forestParentOf, configs)).toBeNull();
-      expect(Group.drillIn("mid1", forestParentOf, configs)).toBeNull();
+      const locked = new Set(["outer"]);
+      expect(Group.drillIn("s6", forestParentOf, locked)).toBeNull();
+      expect(Group.drillIn("mid1", forestParentOf, locked)).toBeNull();
     });
 
     it("should not drill under a locked inner group", () => {
-      const configs = withLocked("mid1");
-      expect(Group.drillIn("s2", forestParentOf, configs)).toBeNull();
-      expect(Group.drillIn("s6", forestParentOf, configs)).toBeNull();
-      expect(Group.drillIn("s4", forestParentOf, configs)).toEqual(["s4"]);
+      const locked = new Set(["mid1"]);
+      expect(Group.drillIn("s2", forestParentOf, locked)).toBeNull();
+      expect(Group.drillIn("s6", forestParentOf, locked)).toBeNull();
+      expect(Group.drillIn("s4", forestParentOf, locked)).toEqual(["s4"]);
     });
 
     it("should still drill in a sibling unlocked group", () => {
-      expect(Group.drillIn("s8", forestParentOf, withLocked("outer"))).toEqual(["s8"]);
+      expect(Group.drillIn("s8", forestParentOf, new Set(["outer"]))).toEqual(["s8"]);
     });
   });
 
   describe("shielded", () => {
     it("should shield members of a locked group but not the box itself", () => {
       const keys = ["side", "s8", "s9", "l1"];
-      expect(Group.shielded(keys, forestParentOf, withLocked("side"))).toEqual(
+      expect(Group.shielded(keys, forestParentOf, new Set(["side"]))).toEqual(
         new Set(["s8", "s9"]),
       );
     });
 
     it("should shield the whole subtree of a locked outer group", () => {
       const keys = Group.withMembers(["outer"], forestParentOf);
-      expect(Group.shielded(keys, forestParentOf, withLocked("outer"))).toEqual(
+      expect(Group.shielded(keys, forestParentOf, new Set(["outer"]))).toEqual(
         new Set(keys.filter((k) => k !== "outer")),
       );
     });
@@ -467,7 +474,7 @@ describe("group", () => {
         Group.shielded(
           Group.withMembers(["side"], forestParentOf),
           forestParentOf,
-          forest,
+          unlocked,
         ),
       ).toEqual(new Set());
     });

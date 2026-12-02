@@ -362,6 +362,38 @@ var _ = Describe("Reducer", func() {
 		)
 	})
 
+	Describe("Set", func() {
+		state := func() schematic.Schematic {
+			return schematic.Schematic{
+				Nodes: []schematic.Node{groupBox("g1"), node("n1", 0, 0)},
+				Edges: []schematic.Edge{edge("e1", "g1", "o", "n1", "i")},
+			}
+		}
+		set := func(path []string, value any) schematic.Schematic {
+			GinkgoHelper()
+			return MustSucceed(schematic.Reduce(
+				state(),
+				schematic.NewSetAction(schematic.SetPayload{Path: path, Value: value}),
+			))
+		}
+
+		It("Should lock a node", func() {
+			out := set([]string{"nodes", "g1", "locked"}, true)
+			Expect(out.Nodes[0].Locked).To(BeTrue())
+			Expect(out.Nodes[1].Locked).To(BeFalse())
+		})
+
+		It("Should set the level of a node", func() {
+			out := set([]string{"nodes", "n1", "z_index"}, int16(-2))
+			Expect(out.Nodes[1].ZIndex).To(BeEquivalentTo(-2))
+		})
+
+		It("Should set the stacking rank of an edge", func() {
+			out := set([]string{"edges", "e1", "z_index"}, int16(3))
+			Expect(out.Edges[0].ZIndex).To(BeEquivalentTo(3))
+		})
+	})
+
 	Describe("AddEdge", func() {
 		It("Should append an edge whose key is not yet present", func() {
 			state := schematic.Schematic{

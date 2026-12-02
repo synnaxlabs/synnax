@@ -409,6 +409,21 @@ var _ = Describe("Writer", func() {
 				})
 			}
 
+			It("Should set the stacking rank of the edge", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					schematic.NewSetAction(schematic.SetPayload{
+						Path:  []string{"edges", "e1", "z_index"},
+						Value: 3,
+					}),
+				})).To(Succeed())
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res.Edges[0].ZIndex).To(BeEquivalentTo(3))
+			})
+
 			It("Should store the default stroke width", func(ctx SpecContext) {
 				Expect(retrieve(ctx).StrokeWidth).To(BeEquivalentTo(2))
 			})
@@ -505,6 +520,26 @@ var _ = Describe("Writer", func() {
 					Value: parent,
 				})
 			}
+
+			It("Should lock and unlock a group box", func(ctx SpecContext) {
+				lock := func(locked bool) bool {
+					GinkgoHelper()
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						schematic.NewSetAction(schematic.SetPayload{
+							Path:  []string{"nodes", "g1", "locked"},
+							Value: locked,
+						}),
+					})).To(Succeed())
+					var res schematic.Schematic
+					Expect(svc.NewRetrieve().
+						Where(schematic.MatchKeys(s.Key)).
+						Entry(&res).
+						Exec(ctx, db)).To(Succeed())
+					return res.Nodes[0].Locked
+				}
+				Expect(lock(true)).To(BeTrue())
+				Expect(lock(false)).To(BeFalse())
+			})
 
 			It("Should accept a parent that is a group box", func(ctx SpecContext) {
 				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{

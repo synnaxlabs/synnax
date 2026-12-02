@@ -141,10 +141,30 @@ class TestNodeConfig:
         assert NODE.validate_json(NODE.dump_json(config)) == config
 
     def test_group_box(self) -> None:
-        """Should default a group box to unlocked."""
+        """Should default a group box to no name."""
         config = NODE.validate_python({"variant": "group_box"})
         assert isinstance(config, schematic.GroupBoxNodeConfig)
-        assert config.locked is False
+        assert config.name == ""
+
+    def test_unlocked(self) -> None:
+        """Should default a node to unlocked and an edge to the default rank."""
+        node = schematic.Node.model_validate(
+            {
+                "key": "g",
+                "position": {"x": 0, "y": 0},
+                "config": {"variant": "group_box"},
+            }
+        )
+        assert node.locked is False
+        edge = schematic.Edge.model_validate(
+            {
+                "key": "e",
+                "source": {"node": "a", "param": "o"},
+                "target": {"node": "b", "param": "i"},
+                "config": {"variant": "pipe"},
+            }
+        )
+        assert edge.z_index == 0
 
 
 class TestEdgeConfig:

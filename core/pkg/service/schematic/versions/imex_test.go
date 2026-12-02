@@ -150,6 +150,25 @@ var _ = Describe("DecodeImExEnvelope", func() {
 		Expect(pipe.StrokeColor).To(HaveValue(Equal(fixed(5))))
 	})
 
+	It("Should move the lock of a group box in a v0.62 export onto its node", func(
+		ctx SpecContext,
+	) {
+		sch := decode(ctx, "../testdata/released/v0.62.0/locked_groups.json")
+		locked := map[string]bool{}
+		for _, n := range sch.Nodes {
+			locked[n.Key] = n.Locked
+		}
+		Expect(locked).To(Equal(map[string]bool{
+			"locked": true,
+			"valve":  false,
+			"tank":   false,
+			"open":   false,
+			"pump":   false,
+		}))
+		Expect(nodeConfig(sch, "locked").Variant).
+			To(Equal(versions.GroupBoxNodeConfig{}))
+	})
+
 	It("Should lift a v7 envelope, dropping measured", func(ctx SpecContext) {
 		sch := decode(ctx, "testdata/import_v7.json")
 		expectNode(sch, "n1", spatial.XY{X: 1, Y: 2}, 4)
