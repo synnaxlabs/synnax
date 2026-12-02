@@ -52,7 +52,7 @@ LISTED = 25
 # Characters in the whole report, which keeps it within a Linear description.
 LIMIT = 60_000
 SEVERITY = re.compile(r"^### (Critical|High|Medium|Low): (.+)$", re.MULTILINE)
-NONE = re.compile(r"^No findings\.$", re.MULTILINE)
+NONE = re.compile(r"^No findings\.", re.MULTILINE)
 
 # Sends a JSON payload to a URL with headers and returns the response body.
 Send = Callable[[str, dict[str, Any], dict[str, str]], bytes]

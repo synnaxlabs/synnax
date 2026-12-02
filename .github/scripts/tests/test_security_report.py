@@ -287,6 +287,7 @@ class TestAgents:
         [
             "No findings.\n\nI read every file.\n",
             "I checked each entry point.\n\nNo findings.\n\nI read every file.\n",
+            "No findings. I read a.go.\n",
         ],
     )
     def test_should_keep_a_report_with_no_findings(
@@ -296,7 +297,7 @@ class TestAgents:
         key: tuple[list[str], str],
         report: str,
     ) -> None:
-        """Should accept a `No findings.` line anywhere in the report."""
+        """Should accept a line that starts with `No findings.` anywhere."""
         gpg, private = key
         encrypt = [*gpg, "--armor", "--trust-model", "always", "--encrypt", "-r"]
         armor = subprocess.check_output(
