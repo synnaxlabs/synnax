@@ -83,7 +83,7 @@ Put code in the lowest package that can hold it without gaining a forbidden depe
 These apply to every design, plan, and review. Each is a default: follow it, or break it
 with a deviation record (root `AGENTS.md`, "How rules work"). Client libraries are in
 `client.md`, stored data and links in `stored-data.md`, and friction and safety in
-`ux.md`.
+`ux/principles.md`.
 
 ### 1. Boundaries
 

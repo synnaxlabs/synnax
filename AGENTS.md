@@ -130,7 +130,7 @@ review.
 - `docs/agents/client.md`: 8 the client API is the surface we optimize most; 9 the
   simple call is a short form of the powerful call.
 - `docs/agents/stored-data.md`: 10 stored data; 11 the Core owns every link.
-- `docs/agents/ux.md`: 12 balance friction and safety.
+- `docs/agents/ux/principles.md`: 12 balance friction and safety.
 
 Dependencies are explicit, injected inputs — never reached for ambiently. All languages.
 

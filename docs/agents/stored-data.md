@@ -3,7 +3,7 @@
 These apply to every shape the Core stores, imports, or exports, and to the links
 between records. Each is a default: follow it, or break it with a deviation record (root
 `AGENTS.md`, "How rules work"). What the user sees when a change touches links is in
-`ux.md`, "Friction and safety".
+`ux/principles.md`, "Friction and safety".
 
 ## 10. Stored data
 

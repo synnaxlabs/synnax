@@ -1,1 +1,1 @@
-UI and UX rules: @../docs/agents/ux.md
+UI and UX rules: @../docs/agents/ux/principles.md

@@ -2,7 +2,7 @@ TypeScript development rules: @../docs/agents/toolchains/typescript.md
 
 CSS rules: @../docs/agents/toolchains/css.md
 
-UI and UX rules: @../docs/agents/ux.md
+UI and UX rules: @../docs/agents/ux/principles.md
 
 # Console application
 
