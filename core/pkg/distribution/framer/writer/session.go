@@ -92,7 +92,7 @@ func (s *Service) newSession(
 		lastSync:        s.cfg.Clock.Now(),
 		mode:            cfg.Mode,
 		group:           cfg.ControlSubject.Group,
-		branch:          branch{sync: *cfg.Sync},
+		sync:            *cfg.Sync,
 	}
 }
 

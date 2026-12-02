@@ -69,7 +69,7 @@ func (s *Service) newFree(
 	release func(),
 ) StreamWriter {
 	return &freeWriter{
-		branch:       branch{sync: sync},
+		sync:         sync,
 		writes:       s.cfg.Writes,
 		relayStopped: s.cfg.RelayStopped,
 		mode:         mode,
@@ -157,6 +157,7 @@ func (w *freeWriter) exec(
 			return 0, false, err
 		}
 		w.controls.notify(transfers)
+	case CommandOpen, CommandEndDomain:
 	}
 	return 0, true, nil
 }
