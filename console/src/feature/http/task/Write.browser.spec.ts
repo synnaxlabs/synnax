@@ -36,11 +36,13 @@ const client = createTestClient();
 const storedWrite = (
   ch: channel.Key,
   path: string,
+  field: icd.FieldKey,
   method: http.server.Request["method"] = "PUT",
 ): http.server.Write => ({
   key: String(ch),
   request: { method, path, query: [] },
   channel: ch,
+  field,
 });
 
 const retrieveWrites = async (key: string) =>
@@ -379,6 +381,26 @@ describe("Write", () => {
     expect(second).toBe(first);
   });
 
+  it("should reuse the command channel that the server stores for a method, path, and field in a recreated task and a second task", async () => {
+    const value = createField("value", "float");
+    const { ic, message } = await createFormat([value]);
+    const first = await deployEndpoint(
+      createEndpoint("ep1", "/setpoint", ic, message, [value]),
+    );
+    expect(first.channel).not.toBe(0);
+    await client.tasks.delete(first.task.key);
+    const recreated = await deployEndpoint(
+      createEndpoint("ep2", "/setpoint", ic, message, [value]),
+      first.httpServer,
+    );
+    expect(recreated.channel).toBe(first.channel);
+    const second = await deployEndpoint(
+      createEndpoint("ep3", "/setpoint", ic, message, [value]),
+      first.httpServer,
+    );
+    expect(second.channel).toBe(first.channel);
+  });
+
   it("should give a deployed endpoint new command channels when its path changes, and leave the old ones to the old path", async () => {
     const value = createField("value", "float");
     const { ic, message } = await createFormat([value]);
@@ -403,8 +425,8 @@ describe("Write", () => {
     expect(moved).not.toBe(0);
     expect(moved).not.toBe(first.channel);
     expect(await retrieveWrites(first.httpServer.key)).toEqual([
-      storedWrite(first.channel, "/setpoint"),
-      storedWrite(moved, "/speed"),
+      storedWrite(first.channel, "/setpoint", value.key),
+      storedWrite(moved, "/speed", value.key),
     ]);
   });
 
@@ -421,8 +443,8 @@ describe("Write", () => {
     expect(post.channel).not.toBe(0);
     expect(post.channel).not.toBe(put.channel);
     expect(await retrieveWrites(put.httpServer.key)).toEqual([
-      storedWrite(put.channel, "/setpoint"),
-      storedWrite(post.channel, "/setpoint", "POST"),
+      storedWrite(put.channel, "/setpoint", value.key),
+      storedWrite(post.channel, "/setpoint", value.key, "POST"),
     ]);
   });
 
@@ -654,8 +676,8 @@ describe("Write", () => {
       { type: "channel", field: open.key, channel: 0 },
     ]);
     expect(await retrieveWrites(httpServer.key)).toEqual([
-      storedWrite(keys[0], "/setpoint"),
-      storedWrite(keys[1], "/setpoint"),
+      storedWrite(keys[0], "/setpoint", value.key),
+      storedWrite(keys[1], "/setpoint", open.key),
     ]);
   });
 });

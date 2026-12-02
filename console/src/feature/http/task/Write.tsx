@@ -103,10 +103,6 @@ const RequestSection = ({ path, onChange }: RequestSectionProps) => (
 
 const PATH_INPUT_PROPS = { placeholder: "/api/control" } as const;
 
-// A server stores no command channel by field, so a plan reuses only the channel that
-// a binding holds.
-const NO_STORED: Record<string, channel.Key> = {};
-
 /** An endpoint whose request body is a message of an ICD. */
 interface ICDEndpoint extends WriteEndpoint {
   icd: icd.Key;
@@ -129,7 +125,7 @@ const namingOf = (
 ): ICD.Write.ChannelNaming => {
   const prefix = channel.escapeInvalidName(device) + channel.escapeInvalidName(path);
   return {
-    key: (field) => `${method} ${path}#${field.key}`,
+    key: (field) => Server.writeKey(method, path, field.key),
     name: (field) => ICD.Write.commandName(prefix, field),
   };
 };
@@ -310,7 +306,7 @@ const Endpoints = ({
   const specs = sending
     .filter(({ disabled }) => !disabled)
     .flatMap((ep) => commandChannelsOf(ep, namingOf(device.name, ep)));
-  const plans = Task.useCommandChannelPlans(NO_STORED, specs);
+  const plans = Task.useCommandChannelPlans(Server.storedWrites(device), specs);
   const messageOf = (ep: WriteEndpoint): ICD.Write.TargetMessage | null => {
     if (!sendsICD(ep)) return null;
     const naming = namingOf(device.name, ep);
@@ -442,7 +438,7 @@ const writeBindings = (endpoints: WriteEndpoint[]): Server.WriteBinding[] =>
       ? []
       : ep.message.bindings.flatMap((b) =>
           b.type === "channel" && b.channel !== 0
-            ? [{ request: Server.requestOf(ep), channel: b.channel }]
+            ? [{ request: Server.requestOf(ep), channel: b.channel, field: b.field }]
             : [],
         ),
   );
@@ -458,7 +454,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   if (config.device == null) throw new Error("Select a server for the task");
   const server = await client.http.servers.retrieve({ key: config.device });
   // Endpoints that send one field to one request share its channel.
-  const shared: Record<string, channel.Key> = {};
+  const shared = Server.storedWrites(server);
   try {
     for (const ep of config.endpoints.filter(sendsICD)) {
       if (ep.disabled) continue;

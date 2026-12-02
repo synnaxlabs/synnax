@@ -119,13 +119,21 @@ describe("HTTP.Server bindings", () => {
           { request: GET_DATA, pointer: "/a", channel: a.key },
           { request: GET_DATA, pointer: "/v", channel: virtual.key },
         ],
-        [{ request: { ...GET_DATA, method: "PUT" }, channel: b.key }],
+        [{ request: { ...GET_DATA, method: "PUT" }, channel: b.key, field: FIELD }],
       );
       const stored = await client.http.servers.retrieve({ key: server.key });
       expect(stored.reads).toEqual([read(a.key, "/a", a.index)]);
       expect(stored.writes).toEqual([
-        { key: String(b.key), request: { ...GET_DATA, method: "PUT" }, channel: b.key },
+        {
+          key: String(b.key),
+          request: { ...GET_DATA, method: "PUT" },
+          channel: b.key,
+          field: FIELD,
+        },
       ]);
+      expect(HTTP.Server.storedWrites(stored)).toEqual({
+        [HTTP.Server.writeKey("PUT", GET_DATA.path, FIELD)]: b.key,
+      });
     });
 
     it("should swap the pointers of two stored reads", async () => {
