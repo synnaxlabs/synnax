@@ -157,7 +157,9 @@ func UnmarshalVariableSample(data []byte) (sample []byte, n int) {
 func marshalVariable[T VariableSample](data []T) []byte {
 	total := lo.SumBy(
 		data,
-		func(v T) int { return len(v) + variableLengthPrefixSize },
+		func(v T) int {
+			return int(xmath.MustNarrow[uint32](len(v))) + variableLengthPrefixSize
+		},
 	)
 	b := make([]byte, total)
 	offset := 0
