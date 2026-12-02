@@ -49,14 +49,14 @@ do_1_state = client.channels.create(
 tsk = sy.ni.DigitalWriteTask(
     # A name to find and monitor the task via the Synnax Console.
     name="Basic Digital Write",
-    # The key of the device to execute the task on.
-    device=dev.key,
     # The rate at which the task will sample the current state of the digital
     # outputs on the device.
     state_rate=sy.Rate.HZ * 2000,
     # The mapping of the digital output channels on the device to the Synnax channels.
     channels=[
         sy.ni.DOChannel(
+            # The key of the device that the output is on.
+            device=dev.key,
             # The cmd channel will be used to send commands to the device.
             cmd_channel=do_1_cmd.key,
             # The state channel will be used to store the state of the digital output

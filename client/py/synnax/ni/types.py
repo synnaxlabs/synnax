@@ -12,7 +12,6 @@ from uuid import uuid4
 
 from synnax import device, rack as rack_, task
 from synnax.exceptions import ValidationError
-from synnax.ni import device as ni_device
 from synnax.ni.types_gen import (
     AIChannel,
     AnalogReadConfig,
@@ -36,12 +35,6 @@ def _refuse_task_device(device_key: object) -> None:
         raise ValidationError(
             "The device argument of this task is removed. Set device on each channel."
         )
-
-
-def _require_device(device_key: ni_device.Key | None) -> ni_device.Key:
-    if device_key is None:
-        raise ValidationError("A device is required to create this task.")
-    return device_key
 
 
 class AnalogReadTask(
@@ -101,7 +94,7 @@ class AnalogWriteTask(
     on configuring and operating an analog write task, see
     https://docs.synnaxlabs.com/reference/hardware/ni/analog-write-task
 
-    :param device: The key of the NI device to write to. Required to create the task.
+    :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param state_rate: The rate at which to write task channel states to the Synnax
         cluster.
@@ -118,7 +111,7 @@ class AnalogWriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: ni_device.Key | None = None,
+        device: object = None,
         name: str = "",
         state_rate: CrudeRate = 10,
         data_saving_disabled: bool = False,
@@ -129,9 +122,9 @@ class AnalogWriteTask(
             self._internal = internal
             self.config = AnalogWriteConfig.model_validate(internal.config)
             return
+        _refuse_task_device(device)
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = AnalogWriteConfig(
-            device=_require_device(device),
             state_rate=Rate(state_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,
@@ -197,7 +190,7 @@ class DigitalReadTask(
     cluster. For detailed information on configuring and operating a digital read
     task, see https://docs.synnaxlabs.com/reference/hardware/ni/digital-read-task
 
-    :param device: The key of the NI device to read from. Required to create the task.
+    :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param sample_rate: The rate at which to sample data from the NI device.
     :param stream_rate: The rate at which acquired data will be streamed to the Synnax
@@ -215,7 +208,7 @@ class DigitalReadTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: ni_device.Key | None = None,
+        device: object = None,
         name: str = "",
         sample_rate: CrudeRate = 10,
         stream_rate: CrudeRate = 5,
@@ -227,9 +220,9 @@ class DigitalReadTask(
             self._internal = internal
             self.config = DigitalReadConfig.model_validate(internal.config)
             return
+        _refuse_task_device(device)
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = DigitalReadConfig(
-            device=_require_device(device),
             sample_rate=Rate(sample_rate),
             stream_rate=Rate(stream_rate),
             data_saving_disabled=data_saving_disabled,
@@ -246,7 +239,7 @@ class DigitalWriteTask(
     on configuring and operating a digital write task, see
     https://docs.synnaxlabs.com/reference/hardware/ni/digital-write-task
 
-    :param device: The key of the NI device to write to. Required to create the task.
+    :param device: Removed. Set ``device`` on each channel instead.
     :param name: A human-readable name for the task.
     :param state_rate: The rate at which to write task channel states to the Synnax
         cluster.
@@ -263,7 +256,7 @@ class DigitalWriteTask(
         self,
         internal: task.Task | None = None,
         *,
-        device: ni_device.Key | None = None,
+        device: object = None,
         name: str = "",
         state_rate: CrudeRate = 10,
         data_saving_disabled: bool = False,
@@ -274,9 +267,9 @@ class DigitalWriteTask(
             self._internal = internal
             self.config = DigitalWriteConfig.model_validate(internal.config)
             return
+        _refuse_task_device(device)
         self._internal = task.Task(name=name, type=self.TYPE)
         self.config = DigitalWriteConfig(
-            device=_require_device(device),
             state_rate=Rate(state_rate),
             data_saving_disabled=data_saving_disabled,
             auto_start=auto_start,

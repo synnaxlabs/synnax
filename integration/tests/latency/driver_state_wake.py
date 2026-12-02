@@ -139,10 +139,10 @@ class DriverNIStateWake(DriverStateWake):
         return self.client.tasks.configure(
             sy.ni.DigitalWriteTask(
                 name=type(self).__name__,
-                device=dev.key,
                 state_rate=self.state_rate,
                 channels=[
                     sy.ni.DOChannel(
+                        device=dev.key,
                         cmd_channel=cmd.key,
                         state_channel=state.key,
                         port=0,

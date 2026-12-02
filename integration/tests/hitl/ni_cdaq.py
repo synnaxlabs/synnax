@@ -42,6 +42,7 @@ class CDAQDigitalRead(NIDigitalReadTaskCase):
         idx = create_index(client, "hitl_cdaq_di_time")
         return [
             sy.ni.DIChannel(
+                device=devices["SY2Mod1"].key,
                 port=0,
                 line=i,
                 channel=create_channel(
@@ -71,6 +72,7 @@ class CDAQDigitalWrite(NIDigitalWriteTaskCase):
         state_idx = create_index(client, "hitl_cdaq_do_state_time")
         return [
             sy.ni.DOChannel(
+                device=devices["SY2Mod1"].key,
                 cmd_channel=create_channel(
                     client,
                     name=f"hitl_cdaq_do_cmd_{i}",

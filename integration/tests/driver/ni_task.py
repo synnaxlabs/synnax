@@ -158,7 +158,6 @@ class _NIWriteTaskBase[TaskT: Task](_NITaskMixin[TaskT], WriteTaskCase[TaskT]):
     def create_task(self) -> TaskT:
         return self._task_class(
             name=self.task_name,
-            device=self.device.key,
             state_rate=self.SAMPLE_RATE,
             channels=self.create_channels(self.client, self.devices),
         )
@@ -186,15 +185,6 @@ class NIDigitalReadTaskCase(_NIReadTaskBase[sy.ni.DigitalReadTask]):
     """Base class for NI digital read task tests."""
 
     _task_class: Callable[..., sy.ni.DigitalReadTask] = sy.ni.DigitalReadTask
-
-    def create_task(self) -> sy.ni.DigitalReadTask:
-        return sy.ni.DigitalReadTask(
-            name=self.task_name,
-            device=self.device.key,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-            channels=self.create_channels(self.client, self.devices),
-        )
 
     @staticmethod
     @abstractmethod

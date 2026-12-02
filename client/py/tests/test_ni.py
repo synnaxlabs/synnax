@@ -360,25 +360,32 @@ class TestNITask:
         )
         assert ch.device is None
 
-    def test_write_config_without_device(self) -> None:
-        """Should load a stored write config whose device was cleared."""
-        cfg = sy.ni.DigitalWriteConfig.model_validate(
-            {"state_rate": 10, "channels": []}
-        )
-        assert cfg.device is None
+    def test_digital_output_channel_without_device(self) -> None:
+        """Should leave the device of an output channel that names none absent."""
+        ch = sy.ni.DOChannel.model_validate({"port": 0, "line": 1})
+        assert ch.device is None
 
-    @pytest.mark.parametrize("task_type", [sy.ni.AnalogReadTask, sy.ni.CounterReadTask])
-    def test_read_task_refuses_task_device(
-        self, task_type: type[sy.ni.AnalogReadTask] | type[sy.ni.CounterReadTask]
+    @pytest.mark.parametrize(
+        "task_type",
+        [
+            sy.ni.AnalogReadTask,
+            sy.ni.AnalogWriteTask,
+            sy.ni.CounterReadTask,
+            sy.ni.DigitalReadTask,
+            sy.ni.DigitalWriteTask,
+        ],
+    )
+    def test_task_refuses_task_device(
+        self,
+        task_type: type[sy.ni.AnalogReadTask]
+        | type[sy.ni.AnalogWriteTask]
+        | type[sy.ni.CounterReadTask]
+        | type[sy.ni.DigitalReadTask]
+        | type[sy.ni.DigitalWriteTask],
     ) -> None:
         """Should tell the caller to set the device on each channel."""
         with pytest.raises(sy.ValidationError, match="Set device on each channel"):
             task_type(name="test", device=uuid4(), channels=[])
-
-    def test_digital_read_task_requires_device(self) -> None:
-        """Should refuse to create a digital read task with no NI device."""
-        with pytest.raises(sy.ValidationError):
-            sy.ni.DigitalReadTask(name="test", channels=[])
 
     def test_analog_read_task_accepts_channel_tuple(self) -> None:
         """Should accept channels as a tuple and store them as a list."""
@@ -396,11 +403,11 @@ class TestNITask:
 
     def test_parse_analog_write_task(self) -> None:
         data = {
-            "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
             "state_rate": 10,
             "channels": [
                 {
                     "key": "AnalogOut1",
+                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
                     "type": "ao_voltage",
                     "disabled": False,
                     "cmd_channel": 1048610,
@@ -578,10 +585,10 @@ class TestNITask:
 
     def test_parse_digital_read_task(self) -> None:
         data = {
-            "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
             "channels": [
                 {
                     "key": "5DSZbDQy6a4",
+                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
                     "disabled": False,
                     "port": 0,
                     "line": 1,
@@ -597,11 +604,11 @@ class TestNITask:
 
     def test_parse_digital_write_task(self) -> None:
         data = {
-            "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
             "state_rate": 10,
             "channels": [
                 {
                     "key": "Xph3kNL7twt",
+                    "device": "474503CF-49FD-11EF-80E5-91C59E7C9645",
                     "disabled": False,
                     "cmd_channel": 1048605,
                     "state_channel": 1048603,
@@ -667,12 +674,12 @@ class TestNITask:
     def test_digital_read_config_parses_channels(self) -> None:
         """Test that DigitalReadConfig accepts digital input channel models."""
         config = sy.ni.DigitalReadConfig(
-            device=UUID("4c7d3a61-2e0b-4b8f-9a35-6d1e0f2b7c48"),
             sample_rate=sy.Rate(1000),
             stream_rate=sy.Rate(500),
             channels=[
                 sy.ni.DIChannel(
                     key="test",
+                    device=UUID("4c7d3a61-2e0b-4b8f-9a35-6d1e0f2b7c48"),
                     port=0,
                     line=0,
                     channel=1234,

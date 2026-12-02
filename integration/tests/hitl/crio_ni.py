@@ -88,6 +88,7 @@ class CRIOAnalogWrite(CRIOCase, NIAnalogWriteTaskCase):
         state_idx = create_index(client, "hitl_crio_ao_state_time")
         return [
             sy.ni.AOVoltageChannel(
+                device=devices["Mod2"].key,
                 cmd_channel=create_channel(
                     client,
                     name=f"hitl_crio_ao_cmd_{i}",
@@ -120,7 +121,6 @@ class CRIOAnalogLoopback(CRIOAnalogRead):
         outputs = CRIOAnalogWrite.create_channels(self.client, {"Mod2": output})
         write = sy.ni.AnalogWriteTask(
             name="HITL cRIO Analog Loopback Write",
-            device=output.key,
             state_rate=self.SAMPLE_RATE,
             channels=outputs,
         )
