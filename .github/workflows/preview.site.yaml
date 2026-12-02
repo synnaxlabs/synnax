@@ -85,6 +85,9 @@ jobs:
           [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
           npx --yes vercel@63.1.2 pull --yes --environment=preview \
             --cwd "$GITHUB_WORKSPACE"
+          # The pull writes a sensitive variable as an empty string. Unset, the docs
+          # fall back to GITHUB_TOKEN; empty, they fail to sign a GitHub App token.
+          sed -i '/^[A-Za-z0-9_]*=""$/d' "$GITHUB_WORKSPACE/.vercel/.env.preview.local"
 
       # vercel build runs the build Vercel would run, with VERCEL_ENV and the routes in
       # vercel.json, and writes it to the repository's .vercel/output for --prebuilt.
