@@ -39,8 +39,9 @@ Unix seconds, as the `login-broken` step output and exits with REJECTED.
 
 --app names the GitHub App that `gh` and Git act as, and --app-key-fd the open file
 descriptor to read its private key from. The wrapper mints an installation token at
-start and every 45 minutes, so a run can outlast the hour a token lives. Without --app,
-`gh` and Git use their own logins.
+start and every 45 minutes while the agent runs, so a run can outlast the hour a token
+lives. --recipient takes no --app. Without --app, `gh` and Git use GH_TOKEN or their own
+logins.
 
 Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_GIT_NAME and
 AGENT_GIT_EMAIL are the bot identity for commits. BLOB_READ_WRITE_TOKEN stores
@@ -51,6 +52,7 @@ login authenticates the CLI. pr and comment need a clean checkout.
 import argparse
 import base64
 import hashlib
+import http.client
 import json
 import mimetypes
 import os
@@ -67,7 +69,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -150,6 +152,8 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("--recipient needs --output report")
     if (a.app is None) != (a.app_key_fd is None):
         p.error("--app and --app-key-fd go together")
+    if a.app is not None and a.recipient is not None:
+        p.error("--recipient takes no --app: a private agent gets no token")
     text = a.prompt if a.prompt is not None else a.prompt_file.read_text()
     if not text.strip():
         p.error("the prompt is empty")
@@ -590,12 +594,13 @@ def keep_token(
     masked: bool,
     refresh: float = REFRESH_SECONDS,
     retry: float = RETRY_SECONDS,
-) -> threading.Event:
-    """Writes a new token of app to path, then starts a daemon thread that replaces it
-    every refresh seconds, and retry seconds after a failed attempt. masked prints each
-    token as a GitHub Actions mask command first, so no log shows it.
+) -> Callable[[], None]:
+    """Writes a new token of app to path, then starts a thread that replaces it every
+    refresh seconds, and retry seconds after a failed attempt. masked prints each token
+    to stdout as a GitHub Actions mask command first, so no log shows it.
 
-    Returns an event that stops the refreshes when set. Raises when the first mint
+    Returns a function that stops the thread and waits for it. Stop it before any other
+    write to stdout, which could split a mask command. Raises when the first mint
     fails.
     """
 
@@ -613,14 +618,19 @@ def keep_token(
             try:
                 write()
                 wait = refresh
-            except OSError as e:
-                print(f"Failed to refresh the App token: {e}", file=sys.stderr)
+            except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
+                print(f"Failed to refresh the App token: {e!r}", file=sys.stderr)
                 wait = retry
+
+    def halt() -> None:
+        stop.set()
+        thread.join()
 
     write()
     stop = threading.Event()
-    threading.Thread(target=loop, daemon=True).start()
-    return stop
+    thread = threading.Thread(target=loop, daemon=True)
+    thread.start()
+    return halt
 
 
 def gh_auth(env: dict[str, str], *, token: Path) -> dict[str, str]:
@@ -694,6 +704,7 @@ def deliver(argv: Sequence[str]) -> int:
     (out / "images").mkdir()
     repo = env.get("GITHUB_REPOSITORY", "synnaxlabs/synnax")
     gh_env = git_env = env
+    stop_refresh: Callable[[], None] | None = None
     if opts.app is not None and opts.app_key_fd is not None:
         with open(opts.app_key_fd, "rb") as f:
             key = f.read()
@@ -703,7 +714,7 @@ def deliver(argv: Sequence[str]) -> int:
         app_dir = Path(tempfile.mkdtemp(prefix="app-", dir=env.get("RUNNER_TEMP")))
         token_file = app_dir / "token"
         masked = env.get("GITHUB_ACTIONS") == "true"
-        keep_token(app, path=token_file, masked=masked)
+        stop_refresh = keep_token(app, path=token_file, masked=masked)
         gh_env = gh_auth(env, token=token_file)
         git_env = git_auth(gh_env, token=token_file)
     r = Runner(dry_run=opts.dry_run, env=git_env)
@@ -752,7 +763,12 @@ def deliver(argv: Sequence[str]) -> int:
     report = opts.output == "report" and not opts.dry_run
     agent_env = git_env if report else gh_env
     agent_env = {**agent_env, "AGENT_OUT_DIR": str(out)}
-    stdout = run_cli(opts, cmd, env=agent_env)
+    try:
+        stdout = run_cli(opts, cmd, env=agent_env)
+    finally:
+        # The last token lives at least 15 more minutes, which delivery fits in.
+        if stop_refresh is not None:
+            stop_refresh()
     message = read(out / "last-message.md") or stdout.strip()
 
     images = find_images(opts, out=out)

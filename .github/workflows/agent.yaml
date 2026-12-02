@@ -184,9 +184,12 @@ jobs:
           APP_CLIENT_ID:
             ${{ env.AGENT == 'codex' && vars.CODEX_CLIENT_ID ||
             vars.CLAUDE_CODE_CLIENT_ID }}
+          # A private agent gets no token, so its wrapper mints none and uses GH_TOKEN.
           APP_KEY:
-            ${{ env.AGENT == 'codex' && secrets.CODEX_APP_PRIVATE_KEY ||
-            secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
+            ${{ inputs.recipient == '' && (env.AGENT == 'codex' &&
+            secrets.CODEX_APP_PRIVATE_KEY || secrets.CLAUDE_CODE_APP_PRIVATE_KEY) || ''
+            }}
+          GH_TOKEN: ${{ inputs.recipient != '' && steps.app.outputs.token || '' }}
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SYNNAX_LICENSE_KEY:
             ${{ inputs.licensed && secrets.SYNNAX_LICENSE_TOKEN || '' }}
@@ -207,7 +210,6 @@ jobs:
             exit 1
           fi
           args=(--agent "$AGENT" --output "$OUTPUT" --prompt "$PROMPT")
-          args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
           # Leave ten minutes to deliver.
           left=$((BUDGET - ($(date +%s) - STARTED) / 60))
           minutes=$((left > 20 ? left - 10 : left / 2))
@@ -218,6 +220,8 @@ jobs:
           if [ -n "$RECIPIENT" ]; then
             printf '%s\n' "$RECIPIENT" > "$RUNNER_TEMP/recipient.asc"
             args+=(--recipient "$RUNNER_TEMP/recipient.asc")
+          else
+            args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
           fi
           # The wrapper mints a token every 45 minutes, since one lives an hour. The
           # key reaches it on a descriptor, so no process environment holds it.

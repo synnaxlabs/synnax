@@ -82,6 +82,12 @@ class TestParse:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x"], env={})
 
+    def test_should_reject_an_app_for_a_private_report(self) -> None:
+        argv = ["--prompt", "x", "--agent", "claude", "--output", "report"]
+        argv += ["--recipient", "key.asc", "--app", "c", "--app-key-fd", "3"]
+        with pytest.raises(SystemExit):
+            parse(argv, env={})
+
     def test_should_reject_a_comment_without_a_pr(self) -> None:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x", "--agent", "claude", "--output", "comment"], env={})
@@ -623,12 +629,14 @@ class TestDelivery:
 
 class FakeGitHub:
     """A local GitHub API that mints an installation token for the App of one
-    installation. Records each request, and fails the next ones with `failures`."""
+    installation. Records each request. Answers the next ones with `failures`: a status
+    fails a request, and bytes are the body of a 200 reply."""
 
     def __init__(self) -> None:
         self.requests: list[tuple[str, str, dict[str, str], Any]] = []
-        self.failures: list[int] = []
+        self.failures: list[int | bytes] = []
         self.minted = 0
+        self._minted = threading.Condition()
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -636,16 +644,22 @@ class FakeGitHub:
                 self._answer({"id": 42})
 
             def do_POST(self) -> None:
-                fake.minted += 1
-                self._answer({"token": f"ghs_{fake.minted}"})
+                with fake._minted:
+                    self._answer({"token": f"ghs_{fake.minted + 1}"})
 
             def _answer(self, reply: dict[str, Any]) -> None:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length)) if length else None
                 headers = {k.lower(): v for k, v in self.headers.items()}
                 fake.requests.append((self.command, self.path, headers, body))
-                status = fake.failures.pop(0) if fake.failures else 200
-                data = json.dumps(reply).encode()
+                failure = fake.failures.pop(0) if fake.failures else 200
+                if isinstance(failure, bytes):
+                    status, data = 200, failure
+                else:
+                    status, data = failure, json.dumps(reply).encode()
+                if failure == 200 and self.command == "POST":
+                    fake.minted += 1
+                    fake._minted.notify_all()
                 self.send_response(status)
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
@@ -657,6 +671,12 @@ class FakeGitHub:
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self._server.server_port}"
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def wait_minted(self, count: int) -> None:
+        """Waits until the fake has minted count tokens."""
+        with self._minted:
+            if not self._minted.wait_for(lambda: self.minted >= count, timeout=10):
+                pytest.fail(f"minted {self.minted} tokens, not {count}")
 
     def close(self) -> None:
         self._server.shutdown()
@@ -690,14 +710,6 @@ def key(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def b64url_decode(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-
-
-def wait_for(path: Path, text: str) -> None:
-    for _ in range(100):
-        if path.is_file() and path.read_text() == text:
-            return
-        time.sleep(0.05)
-    pytest.fail(f"{path} never read {text!r}")
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="signs through /dev/fd")
@@ -747,15 +759,16 @@ class TestAppToken:
     ) -> None:
         app = App(client_id="c", key=key.read_bytes(), repo="o/r", api=github.url)
         token = tmp_path / "token"
-        stop = keep_token(app, path=token, masked=True, refresh=0.2, retry=0.01)
-        assert token.read_text() == "ghs_1"
-        github.failures = [502]
-        wait_for(token, "ghs_3")
-        stop.set()
+        github.failures = [200, 200, 502, b"<html>"]
+        stop = keep_token(app, path=token, masked=True, refresh=0.01, retry=0.01)
+        github.wait_minted(2)
+        stop()
+        assert token.read_text() == f"ghs_{github.minted}"
         captured = capfd.readouterr()
-        assert "::add-mask::ghs_1\n" in captured.out
-        assert "::add-mask::ghs_3\n" in captured.out
-        assert "Failed to refresh the App token" in captured.err
+        masks = [f"::add-mask::ghs_{n}" for n in range(1, github.minted + 1)]
+        assert captured.out.splitlines() == masks
+        assert "HTTPError" in captured.err
+        assert "JSONDecodeError" in captured.err
 
     def test_should_fail_when_the_first_mint_fails(
         self, key: Path, github: FakeGitHub, tmp_path: Path
