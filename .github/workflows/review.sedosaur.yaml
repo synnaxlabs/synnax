@@ -15,8 +15,9 @@
 # against any base, posts nothing, and keeps only the record. It can take the policy of
 # another ref, so a new policy can be tried on old commits before it merges. A restore
 # runs no review: it puts the last summary of Sedosaur back in the pull request body.
-# When the dispatch also sets an input of a review, it restores nothing and replies on
-# the pull request with the correct inputs.
+# When the dispatch also sets an input of a review, it restores nothing and writes the
+# correct inputs to the step summary. It also replies with them on the pull request,
+# except for a replay, which posts nothing.
 
 name: Review - Sedosaur
 run-name:
