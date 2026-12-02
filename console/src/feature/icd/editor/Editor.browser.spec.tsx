@@ -163,7 +163,6 @@ const createJSONBase = (name: string, pointer: string) => ({
 const createJSONField = (name: string, pointer: string): icd.JSONField => ({
   ...createJSONBase(name, pointer),
   type: "float",
-  enumValues: [],
 });
 
 const createJSONMessage = (fields: icd.JSONField[]): icd.Message => ({
@@ -1290,18 +1289,10 @@ describe("ICD editor", () => {
     );
   });
 
-  it("should keep the mappings and default a JSON field's new number type holds", async () => {
+  it("should keep the default a JSON field's new number type holds", async () => {
     const ic = await createICD([
       createJSONMessage([
-        {
-          ...createJSONBase("State", "/state"),
-          type: "integer",
-          enumValues: [
-            { label: "RUN", value: "1" },
-            { label: "HUGE", value: "9007199254740993" },
-          ],
-          default: "2",
-        },
+        { ...createJSONBase("State", "/state"), type: "integer", default: "2" },
       ]),
     ]);
     await renderEditor(ic);
@@ -1310,7 +1301,6 @@ describe("ICD editor", () => {
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({
         type: "float",
-        enumValues: [{ label: "RUN", value: 1 }],
         default: 2,
       }),
     );
@@ -1369,7 +1359,6 @@ describe("ICD editor", () => {
           {
             ...createJSONBase("State", "/state"),
             type: "integer",
-            enumValues: [],
             states,
           },
         ]),
@@ -1430,7 +1419,6 @@ describe("ICD editor", () => {
           {
             ...createJSONBase(uniqueName("State"), "/state"),
             type: "unsigned",
-            enumValues: [],
           },
         ]),
       ]);
@@ -1712,25 +1700,6 @@ describe("ICD editor", () => {
       expect(await screen.findByRole("list", { name: "Entries" })).toBeTruthy();
     });
 
-    it("should move a number field to the picker when its last mapping is removed", async () => {
-      const ic = await createICD([
-        createJSONMessage([
-          {
-            ...createJSONBase("State", "/state"),
-            type: "integer",
-            enumValues: [{ label: "ON", value: "1" }],
-          },
-        ]),
-      ]);
-      await renderEditor(ic);
-      await openOptions(1);
-      fireEvent.click(await screen.findByRole("button", { name: "Remove mapping 1" }));
-      await waitFor(async () =>
-        expect(await retrieveJSONField(ic.key)).toMatchObject({ enumValues: [] }),
-      );
-      expect(await screen.findByRole("button", { name: /^Enumeration/ })).toBeTruthy();
-    });
-
     it("should keep the enumeration of a field that becomes a boolean, and drop it for a string", async () => {
       const e = await createValve();
       const ic = await createLinkedICD({ enumeration: e.key, words: [] });
@@ -1769,8 +1738,8 @@ describe("ICD editor", () => {
       createJSONMessage([
         {
           ...createJSONBase("State", "/state"),
-          type: "unsigned",
-          enumValues: [{ label: "", value: "1" }],
+          type: "string",
+          enumValues: [{ label: "", value: "running" }],
         },
       ]),
     ]);
@@ -1820,9 +1789,7 @@ describe("ICD editor", () => {
 
   it("should store the default of an integer JSON field as text", async () => {
     const ic = await createICD([
-      createJSONMessage([
-        { ...createJSONBase("State", "/state"), type: "unsigned", enumValues: [] },
-      ]),
+      createJSONMessage([{ ...createJSONBase("State", "/state"), type: "unsigned" }]),
     ]);
     await renderEditor(ic);
     await openOptions(1);
@@ -1839,24 +1806,16 @@ describe("ICD editor", () => {
 
   it("should set the default of a boolean JSON field", async () => {
     const ic = await createICD([
-      createJSONMessage([
-        {
-          ...createJSONBase("Valve", "/valve"),
-          type: "boolean",
-          enumValues: [{ label: "OPEN", value: true }],
-        },
-      ]),
+      createJSONMessage([{ ...createJSONBase("Valve", "/valve"), type: "boolean" }]),
     ]);
     await renderEditor(ic);
-    expect(await screen.findByText("1 mapping")).toBeTruthy();
     await openOptions(1);
-    expect(await screen.findByDisplayValue("OPEN")).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: "Optional" }));
     fireEvent.click(await screen.findByText("True"));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({ default: true }),
     );
-    expect(await screen.findByText("Default True, 1 mapping")).toBeTruthy();
+    expect(await screen.findByText("Default True")).toBeTruthy();
   });
 
   it("should show and remove the default of a timestamp JSON field", async () => {

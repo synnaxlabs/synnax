@@ -51,15 +51,15 @@ describe("ICD.parseDefault", () => {
     });
   });
 
-  it("should give an enum field the value of a label", () => {
-    const field = fieldOf("integer", {
+  it("should give a string field the value of a label", () => {
+    const field = fieldOf("string", {
       enumValues: [
-        { label: "idle", value: "0" },
-        { label: "running", value: "1" },
+        { label: "idle", value: "stopped" },
+        { label: "running", value: "active" },
       ],
     });
-    expect(ICD.parseDefault(field, "running").default).toBe("1");
-    expect(ICD.parseDefault(field, "0").default).toBe("0");
+    expect(ICD.parseDefault(field, "running").default).toBe("active");
+    expect(ICD.parseDefault(field, "paused").default).toBe("paused");
   });
 
   describe("a field with words", () => {

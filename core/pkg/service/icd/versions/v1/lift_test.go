@@ -227,7 +227,6 @@ var _ = Describe("LiftWrite", func() {
 			))
 			open := pending[0].Entries[0].Key
 			lifted := variantOf[icd.IntegerJSONField](f[0])
-			Expect(lifted.EnumValues).To(BeEmpty())
 			Expect(lifted.States).To(Equal(&icd.States{
 				Enumeration: pending[0].Key,
 				Words: []icd.Word{
@@ -259,7 +258,6 @@ var _ = Describe("LiftWrite", func() {
 				SatisfyAll(HaveField("Value", 0.0), HaveField("Name", "SHUT")),
 			))
 			lifted := variantOf[icd.BooleanJSONField](f[0])
-			Expect(lifted.EnumValues).To(BeEmpty())
 			Expect(lifted.States.Words).To(Equal([]icd.Word{
 				{Text: "OPEN", Entry: pending[0].Entries[0].Key},
 				{Text: "SHUT", Entry: pending[0].Entries[1].Key},

@@ -1026,9 +1026,7 @@ text_field_from_proto(const ::service::icd::pb::TextField &pb);
 /// @brief FloatJSONField is a JSON number read as a float.
 struct FloatJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_FLOAT;
-    /// @brief enum_values maps text labels in the document to values.
-    std::vector<::x::payload::FloatEntry> enum_values;
-    /// @brief states links the field to an enumeration, in place of enum_values.
+    /// @brief states links the field to an enumeration.
     std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
     /// none or no channel is bound. On a field with words, it is an entry value, which
@@ -1048,9 +1046,7 @@ struct FloatJSONField : public JSONBaseField {
 /// @brief IntegerJSONField is a JSON number read as a signed integer.
 struct IntegerJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_INTEGER;
-    /// @brief enum_values maps text labels in the document to values.
-    std::vector<::x::payload::IntegerEntry> enum_values;
-    /// @brief states links the field to an enumeration, in place of enum_values.
+    /// @brief states links the field to an enumeration.
     std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
     /// none or no channel is bound. On a field with words, it is an entry value, which
@@ -1071,9 +1067,7 @@ struct IntegerJSONField : public JSONBaseField {
 /// @brief UnsignedJSONField is a JSON number read as an unsigned integer.
 struct UnsignedJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_UNSIGNED;
-    /// @brief enum_values maps text labels in the document to values.
-    std::vector<::x::payload::UnsignedEntry> enum_values;
-    /// @brief states links the field to an enumeration, in place of enum_values.
+    /// @brief states links the field to an enumeration.
     std::optional<States> states;
     /// @brief default_ is the raw value, before scale and offset, when a read finds
     /// none or no channel is bound. On a field with words, it is an entry value, which
@@ -1113,9 +1107,7 @@ struct StringJSONField : public JSONBaseField {
 /// @brief BooleanJSONField is a JSON boolean.
 struct BooleanJSONField : public JSONBaseField {
     std::string type = ::x::payload::KIND_BOOLEAN;
-    /// @brief enum_values maps text labels in the document to values.
-    std::vector<::x::payload::BooleanEntry> enum_values;
-    /// @brief states links the field to an enumeration, in place of enum_values.
+    /// @brief states links the field to an enumeration.
     std::optional<States> states;
     /// @brief default_ is the value when a read finds none or no channel is bound.
     std::optional<bool> default_;
