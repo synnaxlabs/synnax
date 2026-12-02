@@ -437,11 +437,6 @@ export const Connect = ({
   );
 };
 
-export const useConnectModal = PlatformDevice.createConnectModal(
-  Connect,
-  INTEGRATION_KEY,
-);
-
 const SecurityPolicyField = ({ value, onChange }: Input.Control<SecurityPolicy>) => (
   <>
     <SelectSecurityPolicy value={value} onChange={onChange} />
