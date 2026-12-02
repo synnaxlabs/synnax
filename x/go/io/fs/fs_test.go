@@ -60,6 +60,17 @@ var _ = Describe("WriteFileSynced", func() {
 			fault.CrashConfig{EntrySurvivalRate: 1},
 		),
 	)
+	It(
+		"Should keep the old file and leave no temporary file when the sync fails",
+		func() {
+			disk := MustSucceed(fault.New(fault.Config{SyncErrorAt: 1}))
+			Expect(xfs.WriteFile(disk, "f.txt", []byte("old"))).To(Succeed())
+			Expect(xfs.WriteFileSynced(disk, "f.txt", []byte("new"))).
+				To(MatchError(syscall.EIO))
+			Expect(xfs.ReadFile(disk, "f.txt")).To(Equal([]byte("old")))
+			Expect(disk.Exists("f.txt.tmp")).To(BeFalse())
+		},
+	)
 })
 
 var _ = Describe("FS", func() {

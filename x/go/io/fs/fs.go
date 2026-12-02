@@ -170,9 +170,9 @@ func WriteFile(fsys FS, name string, data []byte) error {
 	return writeFile(fsys, name, data, false)
 }
 
-// WriteFileSynced is WriteFile that syncs the temporary file before the rename and the
-// directory of name after it, so a power loss never leaves part of the file either, and
-// keeps the write once WriteFileSynced returns.
+// WriteFileSynced is WriteFile that also syncs the temporary file before the rename and
+// the directory of name after it. A power loss then leaves the old file or the whole
+// new one, and keeps the new one once WriteFileSynced returns.
 func WriteFileSynced(fsys FS, name string, data []byte) error {
 	return writeFile(fsys, name, data, true)
 }

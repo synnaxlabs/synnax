@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Channel", Ordered, func() {
@@ -261,19 +262,20 @@ var _ = Describe("Channel", Ordered, func() {
 })
 
 var _ = Describe("Channel after a crash", func() {
+	index := cesium.Channel{
+		Key:      1,
+		Name:     "time",
+		IsIndex:  true,
+		DataType: telem.TimestampT,
+	}
 	DescribeTable(
 		"Should keep each channel that CreateChannel created",
 		func(ctx SpecContext, crash fault.CrashConfig) {
 			disk := MustSucceed(fault.New(fault.Config{}))
-			db := openDBOnFS(ctx, disk)
+			db := mustOpenDBOnFS(ctx, disk)
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{
-					Key:      1,
-					Name:     "time",
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
+				index,
 				cesium.Channel{
 					Key:      2,
 					Name:     "data",
@@ -283,10 +285,8 @@ var _ = Describe("Channel after a crash", func() {
 				virtualChannel(3, "virtual"),
 			)).To(Succeed())
 			created := MustSucceed(db.RetrieveChannels(ctx, 1, 2, 3))
-			image := MustSucceed(disk.Crash(crash))
-			Expect(db.Close()).To(Succeed())
-			db = mustOpenDBOnFS(ctx, image)
-			Expect(db.RetrieveChannels(ctx, 1, 2, 3)).To(Equal(created))
+			recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(crash)))
+			Expect(recovered.RetrieveChannels(ctx, 1, 2, 3)).To(Equal(created))
 		},
 		Entry(
 			"when the crash keeps no change that is not durable",
@@ -297,4 +297,15 @@ var _ = Describe("Channel after a crash", func() {
 			fault.CrashConfig{EntrySurvivalRate: 1},
 		),
 	)
+	It("Should keep the channels created before one that fails", func(ctx SpecContext) {
+		disk := MustSucceed(fault.New(fault.Config{}))
+		db := mustOpenDBOnFS(ctx, disk)
+		Expect(db.CreateChannel(ctx, index, index)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("already exists")),
+		))
+		created := MustSucceed(db.RetrieveChannel(ctx, 1))
+		recovered := mustOpenDBOnFS(ctx, MustSucceed(disk.Crash(fault.CrashConfig{})))
+		Expect(recovered.RetrieveChannel(ctx, 1)).To(Equal(created))
+	})
 })
