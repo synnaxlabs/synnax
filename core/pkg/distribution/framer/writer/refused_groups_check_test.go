@@ -11,6 +11,8 @@ package writer_test
 
 import (
 	"context"
+	"path"
+	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -35,11 +37,17 @@ var _ = Describe("Refused writes across index groups", func() {
 		// Each group is an index and one data channel of it.
 		idx1, data1 = channel.NewKey(1, 1), channel.NewKey(1, 2)
 		idx2, data2 = channel.NewKey(1, 3), channel.NewKey(1, 4)
-		group1      = channel.Keys{idx1, data1}
-		all         = channel.Keys{idx1, data1, idx2, data2}
+		// data1b is a second data channel of idx1.
+		data1b = channel.NewKey(1, 5)
+		group1 = channel.Keys{idx1, data1}
+		all    = channel.Keys{idx1, data1, idx2, data2}
+		fs     xfs.FS
 	)
-	BeforeEach(func(ctx SpecContext) {
-		db = MustOpen(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
+	// setup opens db with opts and the writer service over it.
+	setup := func(ctx SpecContext, opts ...cesium.Option) {
+		GinkgoHelper()
+		fs = xfs.NewMem()
+		db = MustOpen(cesium.Open(ctx, "db", append(opts, cesium.WithFS(fs))...))
 		StartRun(db.Run)
 		Expect(db.CreateChannel(
 			ctx,
@@ -47,6 +55,7 @@ var _ = Describe("Refused writes across index groups", func() {
 			dataChannel(data1, idx1),
 			indexChannel(idx2),
 			dataChannel(data2, idx2),
+			dataChannel(data1b, idx1),
 		)).To(Succeed())
 		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
 			TS:           db,
@@ -54,7 +63,8 @@ var _ = Describe("Refused writes across index groups", func() {
 			RelayStopped: make(chan struct{}),
 			Clock:        xtime.Real,
 		}))
-	})
+	}
+	BeforeEach(func(ctx SpecContext) { setup(ctx) })
 	open := func(
 		ctx SpecContext,
 		name string,
@@ -94,6 +104,26 @@ var _ = Describe("Refused writes across index groups", func() {
 		GinkgoHelper()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, uint32(key)))
 		return fr.Get(uint32(key)).Len()
+	}
+	// frameOf returns a frame with the stamp s on the index, the first of keys, and the
+	// value s on each of its data channels.
+	frameOf := func(keys channel.Keys, s telem.TimeStamp) frame.Frame {
+		series := make([]telem.Series, len(keys))
+		series[0] = telem.NewSeriesSecondsTSV(s)
+		for i := range keys[1:] {
+			series[i+1] = telem.NewSeriesV(int64(s))
+		}
+		return frame.NewMulti(keys, series)
+	}
+	// domainFiles returns the names of the files of key.
+	domainFiles := func(fs xfs.FS, key channel.Key) []string {
+		GinkgoHelper()
+		infos := MustSucceed(fs.List(path.Join("db", strconv.Itoa(int(key)))))
+		names := make([]string, 0, len(infos))
+		for _, info := range infos {
+			names = append(names, info.Name())
+		}
+		return names
 	}
 	commit := func(w *writer.Writer) (telem.TimeStamp, bool) {
 		GinkgoHelper()
@@ -255,5 +285,105 @@ var _ = Describe("Refused writes across index groups", func() {
 		Expect(end).To(Equal(at(13) + 1))
 		Expect(authorized).To(BeTrue())
 		Expect(stored(ctx, idx1)).To(BeEquivalentTo(3))
+	})
+	Describe("Held data that another holder stored", func() {
+		// hold leaves a holding data at 10 that a refused write held back, and b in
+		// control of keys.
+		hold := func(
+			ctx SpecContext,
+			aKeys channel.Keys,
+			bKeys channel.Keys,
+		) (a, b *writer.Writer) {
+			GinkgoHelper()
+			a = open(ctx, "a", aKeys, 5)
+			b = open(ctx, "b", bKeys, 4)
+			Expect(a.Write(frameOf(aKeys, 10))).To(BeTrue())
+			Expect(a.SetAuthority(writer.Config{
+				Authorities: []control.Authority{3},
+			})).To(Succeed())
+			Expect(a.Write(frameOf(aKeys, 11))).To(BeFalse())
+			return a, b
+		}
+		// regain gives a control again, commits twice, and expects the commits to
+		// answer
+		// as after a refused write.
+		regain := func(a *writer.Writer) {
+			GinkgoHelper()
+			Expect(a.SetAuthority(writer.Config{
+				Authorities: []control.Authority{5},
+			})).To(Succeed())
+			_, authorized := commit(a)
+			Expect(authorized).To(BeFalse())
+			_, authorized = commit(a)
+			Expect(authorized).To(BeTrue())
+		}
+
+		It("Should leave held data that another holder's commit stored before it "+
+			"rolled the file over, and the samples it wrote after", func(ctx SpecContext) {
+			setup(ctx, cesium.WithFileSizeCap(8*telem.Byte))
+			a, b := hold(ctx, group1, group1)
+			Expect(b.Write(write(12, group1))).To(BeTrue())
+			MustSucceed2(b.Commit())
+			Expect(domainFiles(fs, data1)).To(ContainElement("2.domain"))
+			Expect(b.Write(write(14, group1))).To(BeTrue())
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
+			regain(a)
+			Expect(stored(ctx, idx1)).To(BeEquivalentTo(2))
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
+			Expect(a.Write(write(15, group1))).To(BeTrue())
+			end, authorized := commit(a)
+			Expect(end).To(Equal(at(15) + 1))
+			Expect(authorized).To(BeTrue())
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(4))
+		})
+
+		It("Should commit held data of a data channel that the other holder does "+
+			"not write, and leave the one that it stored", func(ctx SpecContext) {
+			three := channel.Keys{idx1, data1, data1b}
+			a, b := hold(ctx, three, group1)
+			Expect(b.Write(write(12, group1))).To(BeTrue())
+			MustSucceed2(b.Commit())
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
+			Expect(stored(ctx, data1b)).To(BeZero())
+			regain(a)
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
+			Expect(stored(ctx, data1b)).To(BeEquivalentTo(1))
+			Expect(a.Write(frameOf(three, 13))).To(BeTrue())
+			end, authorized := commit(a)
+			Expect(end).To(Equal(at(13) + 1))
+			Expect(authorized).To(BeTrue())
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(3))
+			Expect(stored(ctx, data1b)).To(BeEquivalentTo(2))
+		})
+
+		It("Should leave held data that another holder stored before it ended the "+
+			"domain", func(ctx SpecContext) {
+			a, b := hold(ctx, group1, group1)
+			Expect(b.Write(write(12, group1))).To(BeTrue())
+			Expect(b.EndDomain(channel.Keys{idx1})).To(BeTrue())
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
+			regain(a)
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(2))
+			Expect(a.Write(write(13, group1))).To(BeTrue())
+			end, authorized := commit(a)
+			Expect(end).To(Equal(at(13) + 1))
+			Expect(authorized).To(BeTrue())
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(3))
+		})
+
+		// The end of the domain drops the held sample, as in v0.62.0.
+		It("Should keep a writer usable after another holder ends the domain that "+
+			"holds its held data, with no data of its own", func(ctx SpecContext) {
+			a, b := hold(ctx, group1, group1)
+			Expect(b.EndDomain(channel.Keys{idx1})).To(BeTrue())
+			regain(a)
+			Expect(stored(ctx, data1)).To(BeZero())
+			Expect(a.Write(write(13, group1))).To(BeTrue())
+			end, authorized := commit(a)
+			Expect(end).To(Equal(at(13) + 1))
+			Expect(authorized).To(BeTrue())
+			Expect(stored(ctx, idx1)).To(BeEquivalentTo(1))
+			Expect(stored(ctx, data1)).To(BeEquivalentTo(1))
+		})
 	})
 })
