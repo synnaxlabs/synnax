@@ -97,7 +97,8 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("NewService", func() {
-		DescribeTable("Should reject a config missing a required field",
+		DescribeTable(
+			"Should reject a config missing a required field",
 			func(field string, unset func(*apiport.ServiceConfig)) {
 				cfg := apiport.ServiceConfig{Port: svc.Serial.Ports, Status: svc.Status}
 				unset(&cfg)
@@ -105,7 +106,11 @@ var _ = Describe("Service", func() {
 					To(MatchError(ContainSubstring(field + ": must be non-nil")))
 			},
 			Entry("port", "port", func(c *apiport.ServiceConfig) { c.Port = nil }),
-			Entry("status", "status", func(c *apiport.ServiceConfig) { c.Status = nil }),
+			Entry(
+				"status",
+				"status",
+				func(c *apiport.ServiceConfig) { c.Status = nil },
+			),
 		)
 
 		It("Should let a later config override an earlier one", func() {
@@ -117,6 +122,30 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Create", func() {
+		It("Should stamp the dispatch key onto the create broadcast", func(
+			ctx SpecContext,
+		) {
+			grantWrites(ctx, svc.Rack.EmbeddedKey)
+			next := testutil.StreamDispatchKeys(
+				ctx,
+				db,
+				svc,
+				"sy_serial_port_action_set",
+			)
+			s := newPort()
+			MustSucceed(create(
+				testutil.AuthedCtx(ctx, u),
+				apiport.CreateRequest{
+					Ports:       []port.Port{s},
+					DispatchKey: "dk-create",
+				},
+			))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Serial.Ports.NewWriter(tx).Delete(ctx, s.Key)
+			})).To(Succeed())
+			Expect(next()).To(Equal("dk-create"))
+		})
+
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
 			res := MustSucceed(create(
@@ -335,7 +364,7 @@ var _ = Describe("Service", func() {
 		It("Should apply the actions", func(ctx SpecContext) {
 			p := createPort(ctx)
 			grantWrites(ctx, p.Rack)
-			Expect(update(
+			Expect(dispatch(
 				testutil.AuthedCtx(ctx, u),
 				set(p.Key, "name", "Renamed"),
 			)).Error().ToNot(HaveOccurred())
@@ -344,7 +373,7 @@ var _ = Describe("Service", func() {
 
 		It("Should return not found for a missing port", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
-			Expect(update(
+			Expect(dispatch(
 				testutil.AuthedCtx(ctx, u),
 				set(uuid.New(), "name", "Missing"),
 			)).Error().To(MatchError(query.ErrNotFound))
@@ -354,7 +383,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			p := createPort(ctx)
-			Expect(update(
+			Expect(dispatch(
 				testutil.AuthedCtx(ctx, u),
 				set(p.Key, "name", "Renamed"),
 			)).Error().To(MatchError(access.ErrDenied))

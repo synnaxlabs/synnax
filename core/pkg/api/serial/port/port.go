@@ -70,10 +70,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 }
 
 type (
-	// CreateRequest carries the ports to create or replace.
+	// CreateRequest carries the ports to create.
 	CreateRequest struct {
 		// Ports are the ports to store. A nil key mints a new one.
 		Ports []port.Port `json:"ports" msgpack:"ports"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
 	}
 	// CreateResponse carries the created ports with their keys.
 	CreateResponse struct {
@@ -88,14 +91,14 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.cfg.Port.NewWriter(tx)
+	w := s.cfg.Port.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	for i := range req.Ports {
 		req.Ports[i] = withoutStatus(req.Ports[i])
 		if err := w.Create(ctx, &req.Ports[i]); err != nil {
 			return CreateResponse{}, err
 		}
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Ports: req.Ports}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
