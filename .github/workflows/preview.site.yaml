@@ -88,6 +88,8 @@ jobs:
           # The pull writes a sensitive variable as an empty string. Unset, the docs
           # fall back to GITHUB_TOKEN; empty, they fail to sign a GitHub App token.
           sed -i '/^[A-Za-z0-9_]*=""$/d' "$GITHUB_WORKSPACE/.vercel/.env.preview.local"
+          awk -F= '/^[A-Za-z0-9_]+=/{v=substr($0,length($1)+2); print "DEBUG", $1, length(v), (index(v,"\\n")?"has-escaped-newline":"")}' \
+            "$GITHUB_WORKSPACE/.vercel/.env.preview.local"
 
       # vercel build runs the build Vercel would run, with VERCEL_ENV and the routes in
       # vercel.json, and writes it to the repository's .vercel/output for --prebuilt.
