@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/arc/symbol"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 )
 
@@ -38,11 +39,15 @@ func collectFoldingRanges(scope *symbol.Symbol, ranges *[]protocol.FoldingRange)
 			endLine := stop.GetLine() - 1
 			if endLine > startLine {
 				*ranges = append(*ranges, protocol.FoldingRange{
-					StartLine:      uint32(startLine),
-					StartCharacter: new(uint32(start.GetColumn())),
-					EndLine:        uint32(endLine),
-					EndCharacter:   new(uint32(stop.GetColumn() + len(stop.GetText()))),
-					Kind:           protocol.FoldingRangeKindRegion,
+					StartLine:      xmath.MustNarrow[uint32](startLine),
+					StartCharacter: new(xmath.MustNarrow[uint32](start.GetColumn())),
+					EndLine:        xmath.MustNarrow[uint32](endLine),
+					EndCharacter: new(
+						xmath.MustNarrow[uint32](
+							stop.GetColumn() + len(stop.GetText()),
+						),
+					),
+					Kind: protocol.FoldingRangeKindRegion,
 				})
 			}
 		}

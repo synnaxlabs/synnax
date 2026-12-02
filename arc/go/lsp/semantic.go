@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/lsp"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
@@ -287,8 +288,8 @@ func appendTokenPerLine(
 	return appendTextTokenPerLine(
 		tokens,
 		t.GetText(),
-		uint32(t.GetLine()-1),
-		uint32(t.GetColumn()),
+		xmath.MustNarrow[uint32](t.GetLine()-1),
+		xmath.MustNarrow[uint32](t.GetColumn()),
 		tokenType,
 	)
 }
@@ -307,7 +308,9 @@ func appendTextTokenPerLine(
 			tokens = append(tokens, lsp.Token{
 				Line:      line,
 				StartChar: startChar,
-				Length:    uint32(utf8.RuneCountInString(text[lineStart:i])),
+				Length: xmath.MustNarrow[uint32](
+					utf8.RuneCountInString(text[lineStart:i]),
+				),
 				TokenType: tokenType,
 			})
 		}
@@ -319,7 +322,9 @@ func appendTextTokenPerLine(
 		tokens = append(tokens, lsp.Token{
 			Line:      line,
 			StartChar: startChar,
-			Length:    uint32(utf8.RuneCountInString(text[lineStart:])),
+			Length: xmath.MustNarrow[uint32](
+				utf8.RuneCountInString(text[lineStart:]),
+			),
 			TokenType: tokenType,
 		})
 	}
@@ -544,8 +549,8 @@ func expandStringToken(
 		text:    text,
 		bodyOff: prefixLen + delimLen,
 		at: textPositions(protocol.Position{
-			Line:      uint32(t.GetLine() - 1),
-			Character: uint32(t.GetColumn()),
+			Line:      xmath.MustNarrow[uint32](t.GetLine() - 1),
+			Character: xmath.MustNarrow[uint32](t.GetColumn()),
 		}, text),
 	}
 	e.emit(0, prefixLen, SemanticTokenTypeFunction)
@@ -574,7 +579,11 @@ func expandStringToken(
 func plainStringTokens(t antlr.Token, prefixLen int) []lsp.Token {
 	text := t.GetText()
 	var out []lsp.Token
-	line, col := uint32(t.GetLine()-1), uint32(t.GetColumn())
+	line, col := xmath.MustNarrow[uint32](
+		t.GetLine()-1,
+	), xmath.MustNarrow[uint32](
+		t.GetColumn(),
+	)
 	if prefixLen > 0 {
 		out = appendTextTokenPerLine(
 			out,
@@ -583,7 +592,7 @@ func plainStringTokens(t antlr.Token, prefixLen int) []lsp.Token {
 			col,
 			SemanticTokenTypeFunction,
 		)
-		col += uint32(prefixLen)
+		col += xmath.MustNarrow[uint32](prefixLen)
 	}
 	return appendTextTokenPerLine(
 		out,

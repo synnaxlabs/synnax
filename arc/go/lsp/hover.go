@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"github.com/synnaxlabs/x/lsp/doc"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 	"go.uber.org/zap"
@@ -731,15 +732,15 @@ func (s *Server) symbolToLocation(
 	if start == nil {
 		return nil
 	}
-	line := uint32(start.GetLine() - 1)
-	col := uint32(start.GetColumn())
+	line := xmath.MustNarrow[uint32](start.GetLine() - 1)
+	col := xmath.MustNarrow[uint32](start.GetColumn())
 	return &protocol.Location{
 		URI: docURI,
 		Range: protocol.Range{
 			Start: protocol.Position{Line: line, Character: col},
 			End: protocol.Position{
 				Line:      line,
-				Character: col + uint32(len(sym.Name)),
+				Character: col + xmath.MustNarrow[uint32](len(sym.Name)),
 			},
 		},
 	}

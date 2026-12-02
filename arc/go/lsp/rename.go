@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -134,8 +135,8 @@ func (s *Server) renameTextEdits(
 			continue
 		}
 		start := protocol.Position{
-			Line:      uint32(t.GetLine() - 1),
-			Character: uint32(t.GetColumn()),
+			Line:      xmath.MustNarrow[uint32](t.GetLine() - 1),
+			Character: xmath.MustNarrow[uint32](t.GetColumn()),
 		}
 		scope := doc.findScopeAtPosition(start)
 		sym, err := scope.Resolve(ctx, tokenText, symbol.WithoutUsageTracking)
@@ -151,7 +152,7 @@ func (s *Server) renameTextEdits(
 			continue
 		}
 		end := start
-		end.Character += uint32(len(tokenText))
+		end.Character += xmath.MustNarrow[uint32](len(tokenText))
 		edits = append(edits, protocol.TextEdit{
 			Range:   protocol.Range{Start: start, End: end},
 			NewText: newName,

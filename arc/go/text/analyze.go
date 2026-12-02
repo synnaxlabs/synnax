@@ -32,6 +32,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -1010,7 +1011,7 @@ func lowerExprReadReassign(
 	if !collectBranch(ctx, expr, sym, kg, shell) {
 		return nil, nil, false
 	}
-	return lowerRebind(e.register, uint32(idx), kg)
+	return lowerRebind(e.register, xmath.MustNarrow[uint32](idx), kg)
 }
 
 // lowerAliasRebind lowers `alias = chan`: the step re-points the alias's
@@ -1251,9 +1252,9 @@ func isRootLevelScope(sym *symbol.Symbol) bool {
 // when sym is an alias, otherwise its own key.
 func channelKey(sym *symbol.Symbol) uint32 {
 	if sym.SourceID != nil {
-		return uint32(*sym.SourceID)
+		return xmath.MustNarrow[uint32](*sym.SourceID)
 	}
-	return uint32(sym.ID)
+	return xmath.MustNarrow[uint32](sym.ID)
 }
 
 func buildChannelReadNode(
@@ -2034,7 +2035,7 @@ func calleeChannelReads[T antlr.ParserRuleContext](
 	reads := make(map[uint32]string, len(callee.Channels.Read))
 	for id, name := range callee.Channels.Read {
 		i := slices.IndexFunc(children, func(c *symbol.Symbol) bool {
-			return c.Kind == symbol.KindInput && uint32(c.ID) == id
+			return c.Kind == symbol.KindInput && xmath.MustNarrow[uint32](c.ID) == id
 		})
 		if i < 0 {
 			reads[id] = name

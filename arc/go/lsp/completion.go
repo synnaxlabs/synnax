@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	lsp "github.com/synnaxlabs/x/lsp"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 	"go.uber.org/zap"
@@ -504,7 +505,7 @@ func symbolCompletions(
 	replace := protocol.Range{
 		Start: protocol.Position{
 			Line:      pos.Line,
-			Character: pos.Character - uint32(len(prefix)),
+			Character: pos.Character - xmath.MustNarrow[uint32](len(prefix)),
 		},
 		End: pos,
 	}
@@ -799,7 +800,7 @@ func (s *Server) getImportPathCompletions(
 	// each item replaces the whole typed prefix.
 	start := protocol.Position{
 		Line:      pos.Line,
-		Character: pos.Character - uint32(len(prefix)),
+		Character: pos.Character - xmath.MustNarrow[uint32](len(prefix)),
 	}
 	for _, m := range modules {
 		items = append(items, protocol.CompletionItem{

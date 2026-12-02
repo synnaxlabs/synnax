@@ -17,6 +17,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 	"go.lsp.dev/protocol"
 )
@@ -178,15 +179,15 @@ func ReplaceToken(t antlr.Token, text string) protocol.TextEdit {
 
 func startOf(t antlr.Token) protocol.Position {
 	return protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn()),
+		Line:      xmath.MustNarrow[uint32](t.GetLine() - 1),
+		Character: xmath.MustNarrow[uint32](t.GetColumn()),
 	}
 }
 
 func endOf(t antlr.Token) protocol.Position {
 	return protocol.Position{
-		Line:      uint32(t.GetLine() - 1),
-		Character: uint32(t.GetColumn() + len(t.GetText())),
+		Line:      xmath.MustNarrow[uint32](t.GetLine() - 1),
+		Character: xmath.MustNarrow[uint32](t.GetColumn() + len(t.GetText())),
 	}
 }
 

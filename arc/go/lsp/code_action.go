@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 	"go.uber.org/zap"
@@ -198,15 +199,21 @@ func hoistDeclarationsQuickFix(snap codeActionSnapshot) *protocol.CodeAction {
 // lineRange spans the whole lines in [startLine, endLine).
 func lineRange(startLine, endLine int) protocol.Range {
 	return protocol.Range{
-		Start: protocol.Position{Line: uint32(startLine)},
-		End:   protocol.Position{Line: uint32(endLine)},
+		Start: protocol.Position{Line: xmath.MustNarrow[uint32](startLine)},
+		End:   protocol.Position{Line: xmath.MustNarrow[uint32](endLine)},
 	}
 }
 
 // linesOf returns the text of the whole lines in [startLine, endLine).
 func linesOf(content string, startLine, endLine int) string {
-	start := lsp.PositionToOffset(content, protocol.Position{Line: uint32(startLine)})
-	end := lsp.PositionToOffset(content, protocol.Position{Line: uint32(endLine)})
+	start := lsp.PositionToOffset(
+		content,
+		protocol.Position{Line: xmath.MustNarrow[uint32](startLine)},
+	)
+	end := lsp.PositionToOffset(
+		content,
+		protocol.Position{Line: xmath.MustNarrow[uint32](endLine)},
+	)
 	return content[start:end]
 }
 
@@ -215,8 +222,8 @@ func linesOf(content string, startLine, endLine int) string {
 // own range may extend past the identifier (e.g., onto trailing call
 // parentheses) and we only care that the token begins inside.
 func tokenInRange(t antlr.Token, r protocol.Range) bool {
-	line := uint32(t.GetLine() - 1)
-	char := uint32(t.GetColumn())
+	line := xmath.MustNarrow[uint32](t.GetLine() - 1)
+	char := xmath.MustNarrow[uint32](t.GetColumn())
 	if line < r.Start.Line || line > r.End.Line {
 		return false
 	}
@@ -281,8 +288,8 @@ func missingImportPaths(
 	}
 	name := token.GetText()
 	pos := protocol.Position{
-		Line:      uint32(token.GetLine() - 1),
-		Character: uint32(token.GetColumn()),
+		Line:      xmath.MustNarrow[uint32](token.GetLine() - 1),
+		Character: xmath.MustNarrow[uint32](token.GetColumn()),
 	}
 	scope := findScopeAt(snap.Symbols, snap.IsBlock, pos)
 	if scope == nil {
