@@ -369,6 +369,7 @@ bool is_bad(const x::errors::Error &err) {
          journal::CORRUPT,
          journal::UNKNOWN_MAGIC,
          journal::UNKNOWN_VERSION,
+         journal::OLD_VERSION,
          journal::UNKNOWN_FLAG,
          journal::UNKNOWN_TYPE}
     );
