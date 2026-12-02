@@ -50,6 +50,7 @@ var _ = Describe("TimeSpan", func() {
 			Entry("microseconds", "3 microseconds", 3*telem.Microsecond),
 			Entry("nanoseconds", "4 nanoseconds", 4*telem.Nanosecond),
 			Entry("outer spaces", "  1h 30m  ", 90*telem.Minute),
+			Entry("Unicode spaces", "\u00a01\u2009h\u00a030m\u3000", 90*telem.Minute),
 		)
 
 		DescribeTable("Should parse uncommon units",
@@ -83,16 +84,15 @@ var _ = Describe("TimeSpan", func() {
 			Entry(nil, "1 decade 2 decadays", 3670*telem.Day),
 		)
 
-		It(
+		DescribeTable(
 			"Should read Ms as megaseconds and other cases of it as milliseconds",
-			func() {
-				Expect(MustSucceed(telem.ParseTimeSpan("5Ms"))).
-					To(Equal(5000000 * telem.Second))
-				for _, text := range []string{"5ms", "5MS", "5mS"} {
-					Expect(MustSucceed(telem.ParseTimeSpan(text))).
-						To(Equal(5*telem.Millisecond), text)
-				}
+			func(text string, expected telem.TimeSpan) {
+				Expect(MustSucceed(telem.ParseTimeSpan(text))).To(Equal(expected))
 			},
+			Entry(nil, "5Ms", 5000000*telem.Second),
+			Entry(nil, "5ms", 5*telem.Millisecond),
+			Entry(nil, "5MS", 5*telem.Millisecond),
+			Entry(nil, "5mS", 5*telem.Millisecond),
 		)
 
 		DescribeTable("Should parse clock form as hours, minutes, and seconds",

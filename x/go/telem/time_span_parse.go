@@ -13,6 +13,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
@@ -138,7 +139,7 @@ var spanUnits = [...]spanUnit{
 // error that matches validate.ErrValidation when the text is neither form or
 // overflows.
 func ParseTimeSpan(text string) (TimeSpan, error) {
-	trimmed := strings.TrimSpace(text)
+	trimmed := strings.TrimFunc(text, isSpace)
 	if trimmed != "" {
 		if span, ok := parseClock(trimmed); ok {
 			return span, nil
@@ -156,8 +157,25 @@ func ParseTimeSpan(text string) (TimeSpan, error) {
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
-func isSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'
+// isSpace reports whether r is whitespace as the TypeScript \s reads it.
+func isSpace(r rune) bool {
+	switch r {
+	case ' ', '\t', '\n', '\v', '\f', '\r', '\u00a0', '\u1680', '\u2028', '\u2029',
+		'\u202f', '\u205f', '\u3000', '\ufeff':
+		return true
+	}
+	return r >= '\u2000' && r <= '\u200a'
+}
+
+func skipSpaces(text string, pos int) int {
+	for pos < len(text) {
+		r, size := utf8.DecodeRuneInString(text[pos:])
+		if !isSpace(r) {
+			break
+		}
+		pos += size
+	}
+	return pos
 }
 
 func countDigits(text string, pos int) int {
@@ -306,17 +324,13 @@ func parseUnitRun(text string) (TimeSpan, bool) {
 		if whole == "" && fraction == "" {
 			return 0, false
 		}
-		for pos < len(text) && isSpace(text[pos]) {
-			pos++
-		}
+		pos = skipSpaces(text, pos)
 		unit, ok := matchUnit(text[pos:])
 		if !ok {
 			return 0, false
 		}
 		pos += len(unit.name)
-		for pos < len(text) && isSpace(text[pos]) {
-			pos++
-		}
+		pos = skipSpaces(text, pos)
 		span, ok := scaleSpan(whole, fraction, unit.span)
 		if !ok {
 			return 0, false

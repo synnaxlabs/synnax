@@ -35,6 +35,9 @@ You can also set each flag with its environment variable. A flag on the command 
 takes precedence over its environment variable. In an environment variable, separate
 list values with spaces, not commas.
 
+A `duration` takes amounts with units, such as `1h 30m`, `2d`, or `500ms`, or a clock,
+such as `1:30` for 1 hour and 30 minutes. Go durations such as `1h30m` also work.
+
 <Field.List>
 
 <Field.Item name="--listen" short="-l" type="address" default='"localhost:9090"' env="SYNNAX_LISTEN">
