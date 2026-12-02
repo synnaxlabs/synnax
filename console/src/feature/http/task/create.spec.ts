@@ -11,29 +11,29 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
-import { createTestDevice } from "@/platform/device/testutil";
+import { createHTTPServer } from "@/feature/http/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
 
 describe("HTTP.Task create", () => {
-  it("should create a read task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a read task on the given server", async () => {
+    const httpServer = await createHTTPServer(client);
     const tsk = await createWithHook(HTTP.Task.useCreateRead, HTTP.Task.READ_SCHEMAS, {
-      deviceKey: dev.key,
+      deviceKey: httpServer.key,
     });
-    expect(tsk.config.device).toBe(dev.key);
+    expect(tsk.config.device).toBe(httpServer.key);
   });
 
-  it("should create a write task on the given device", async () => {
-    const dev = await createTestDevice(client);
+  it("should create a write task on the given server", async () => {
+    const httpServer = await createHTTPServer(client);
     const tsk = await createWithHook(
       HTTP.Task.useCreateWrite,
       HTTP.Task.WRITE_SCHEMAS,
       {
-        deviceKey: dev.key,
+        deviceKey: httpServer.key,
       },
     );
-    expect(tsk.config.device).toBe(dev.key);
+    expect(tsk.config.device).toBe(httpServer.key);
   });
 });
