@@ -1007,6 +1007,35 @@ var _ = Describe("Service", func() {
 			Expect(res.Channels[0].Key).To(Equal(ch.Key()))
 		})
 
+		It("Should return the channels of a name list in the order of the list", func(
+			ctx SpecContext,
+		) {
+			grantOn(
+				ctx,
+				author.ResourceID(),
+				[]access.Action{access.ActionRetrieve},
+				resource.ID{Type: resource.TypeChannel},
+			)
+			prefix := "order" + rand.Text()
+			a := createNamedChannel(ctx, prefix+"_a", telem.Float32T)
+			b := createNamedChannel(ctx, prefix+"_b", telem.Float32T)
+			c := createNamedChannel(ctx, prefix+"_c", telem.Float32T)
+			names := []string{b.Name, a.Name, c.Name}
+			for range 30 {
+				res := MustSucceed(retrieveChannels(
+					AuthedCtx(ctx, author),
+					apichannel.RetrieveRequest{
+						Where: &channel.Where{Name: &filter.String{In: names}},
+					},
+				))
+				got := make([]string, len(res.Channels))
+				for i, ch := range res.Channels {
+					got[i] = ch.Name
+				}
+				Expect(got).To(Equal(names))
+			}
+		})
+
 		Describe("Access", func() {
 			var (
 				prefix           string
