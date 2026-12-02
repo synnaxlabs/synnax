@@ -18,12 +18,12 @@ export const STANDARD_LIBRARY_NAV: Nav.PageNavNode = {
       name: "`control`",
     },
     {
-      href: "/reference/control/arc/standard-library/exit",
-      name: "`exit`",
-    },
-    {
       href: "/reference/control/arc/standard-library/math",
       name: "`math`",
+    },
+    {
+      href: "/reference/control/arc/standard-library/program",
+      name: "`program`",
     },
     {
       href: "/reference/control/arc/standard-library/ranges",

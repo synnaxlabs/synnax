@@ -1,8 +1,8 @@
 ---
-title: "`exit`"
+title: "`program`"
 description:
-  "Look up exit, the Arc built-in function that stops the task of an automation from
-  inside its program."
+  "Look up program.exit, which stops the task of an Arc automation from inside its
+  program."
 ---
 
 import { Divider } from "@synnaxlabs/lyra/divider";
@@ -10,7 +10,8 @@ import { Field } from "@/components/field";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-`exit` is a built-in function, so it needs no `import`.
+The `program` module controls the task that runs the automation. Import it with
+`import program`.
 
 <Divider.Divider x />
 
@@ -40,28 +41,32 @@ or `disabled`. Leave it out to show `success`.
 - Runs -> on each trigger value, in a top-level flow, a stage, or a sequence step. A
   function body cannot call it.
 
-The writes of the cycle that calls `exit` reach readers first. Then the task stops,
-releases control of its channels, and shows the status. The description of the status
-says that the program stopped the task. To run the automation again, start the task.
+The writes of the cycle that calls `program.exit` reach readers first. Then the task
+stops, releases control of its channels, and shows the status. The description of the
+status says that the program stopped the task. To run the automation again, start the
+task.
 
 ```arc channels="start_cmd, press_vlv_cmd, tank_pt, burn_done"
+import program
+
 sequence main {
     stage pressurize {
         1 -> press_vlv_cmd
-        tank_pt > 900 => exit(message="Over pressure", variant="error")
+        tank_pt > 900 => program.exit(message="Over pressure", variant="error")
         burn_done => next
     }
     stage vent {
         0 -> press_vlv_cmd
         tank_pt < 15 => next
     }
-    exit(message="Burn complete")
+    program.exit(message="Burn complete")
 }
 
 start_cmd => main
 ```
 
-As the last step of a sequence, `exit` stops the task when the steps before it are done.
+As the last step of a sequence, `program.exit` stops the task when the steps before it
+are done.
 
 <Divider.Divider x />
 
@@ -72,14 +77,8 @@ As the last step of a sequence, `exit` stops the task when the steps before it a
 so `->` stops the task on the first value, true or false:
 
 ```arc channels="tank_pt"
-tank_pt > 900 => exit(message="Over pressure") // stops when tank_pt passes 900
-tank_pt > 900 -> exit(message="Over pressure") // stops on the first tank_pt value
+import program
+
+tank_pt > 900 => program.exit(message="Over pressure") // stops above 900
+tank_pt > 900 -> program.exit(message="Over pressure") // stops on the first value
 ```
-
-<Divider.Divider x />
-
-## Names
-
-`exit` is a root name. A channel named `exit` hides the function in the whole program. A
-stage, sequence, or variable named `exit` hides it in the scope that declares it. Rename
-that item to call `exit`.
