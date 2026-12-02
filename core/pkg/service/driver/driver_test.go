@@ -716,14 +716,19 @@ var _ = Describe("Driver", func() {
 		It(
 			"should not write a status when the started task does not exist",
 			func(ctx SpecContext) {
-				var configured atomic.Bool
+				var (
+					configured atomic.Bool
+					taskKey    atomic.Value
+				)
 				factory := &mockFactory{
 					name: "test",
 					configureFunc: func(
 						_ context.Context,
 						t task.Task,
 					) (driver.Task, error) {
-						configured.Store(true)
+						if t.Key == taskKey.Load() {
+							configured.Store(true)
+						}
 						return &mockTask{key: t.Key}, nil
 					},
 				}
@@ -740,6 +745,7 @@ var _ = Describe("Driver", func() {
 				// Commands process in order: once this start configures, the
 				// ghost start was handled.
 				t := newTask(embeddedRackKey(ctx))
+				taskKey.Store(t.Key)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return taskService.NewWriter(tx).Create(ctx, &t)
 				})).To(Succeed())
@@ -2093,7 +2099,9 @@ var _ = Describe("Driver", func() {
 						_ context.Context,
 						t task.Task,
 					) (driver.Task, error) {
-						configCount.Add(1)
+						if t.Key == taskKey.Load() {
+							configCount.Add(1)
+						}
 						return &mockTask{
 							key: t.Key,
 							stopFunc: func() error {
@@ -2110,7 +2118,6 @@ var _ = Describe("Driver", func() {
 				t := newTask(embeddedRackKey(ctx))
 				t.Config = map[string]any{"routing_key": routingKey1}
 				taskKey.Store(t.Key)
-				countBeforeCreate := configCount.Load()
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return taskService.NewWriter(tx).Create(ctx, &t)
 				})).To(Succeed())
@@ -2119,9 +2126,7 @@ var _ = Describe("Driver", func() {
 					task.Command{Task: t.Key, Type: "start", Key: "cmd-1"},
 				)
 
-				Eventually(
-					func() int32 { return configCount.Load() },
-				).Should(BeNumerically(">", countBeforeCreate))
+				Eventually(configCount.Load).Should(Equal(int32(1)))
 
 				setTask(ctx, t.Key, []string{"config", "routing_key"}, routingKey2)
 				writeCommand(
@@ -3730,9 +3735,9 @@ var _ = Describe("Driver", func() {
 				})).To(Succeed())
 				Expect(d.Close()).To(Succeed())
 				logs := openLogged(ctx, factory)
-				Expect(
-					logs.FilterMessage("failed to configure task").Len(),
-				).To(Equal(1))
+				Eventually(func() int {
+					return logs.FilterMessage("failed to configure task").Len()
+				}).Should(Equal(1))
 			})
 		})
 
