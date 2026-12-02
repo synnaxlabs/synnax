@@ -302,7 +302,7 @@ var _ = Describe("Batch capacity", func() {
 	var sliceEntries []TableEntry
 	for name, body := range map[string]string{"add": addBody, "running sum": sumBody} {
 		for _, capacity := range []uint32{24, 47, 48, 200, 4096} {
-			for _, count := range []int{2, 9, 257} {
+			for _, count := range []int{3, 10, 257} {
 				for _, rhsLen := range []int{1, 3} {
 					sliceEntries = append(sliceEntries, Entry(
 						fmt.Sprintf(
@@ -348,8 +348,10 @@ var _ = Describe("Batch capacity", func() {
 		out := runBatched(
 			ctx, h, n, f64Series(count, 1, 0), f64Series(count, 0, 0.5),
 		)
-		Expect(h.guest.Memory().Size() - before).
-			To(BeNumerically("<=", wasm.DefaultBatchCapacity))
+		Expect(h.guest.Memory().Size() - before).To(SatisfyAll(
+			BeNumerically(">", 0),
+			BeNumerically("<=", wasm.DefaultBatchCapacity),
+		))
 		values := out.Unmarshal[float64]()
 		Expect(values[0]).To(Equal(0.5))
 		Expect(values[count-1]).To(Equal(float64(count-1) + 0.5))
