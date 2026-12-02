@@ -47,7 +47,7 @@ var _ = Describe("Service", func() {
 		s := server.Server{
 			Rack:    svc.Rack.EmbeddedKey,
 			Name:    "PLC",
-			Address: net.Address{Host: "10.0.0.5", Port: new(uint16(502))},
+			Address: net.Endpoint{Host: "10.0.0.5", Port: 502},
 		}
 		for _, override := range overrides {
 			override(&s)
@@ -137,9 +137,9 @@ var _ = Describe("Service", func() {
 			deleteServer(ctx, res.Servers[0].Key)
 		})
 
-		It("Should reject an address with no port", func(ctx SpecContext) {
+		It("Should reject an address with port zero", func(ctx SpecContext) {
 			grantWrites(ctx, svc.Rack.EmbeddedKey)
-			s := newServer(func(s *server.Server) { s.Address.Port = nil })
+			s := newServer(func(s *server.Server) { s.Address.Port = 0 })
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apiserver.CreateRequest{Servers: []server.Server{s}},
