@@ -1,0 +1,83 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Set up uv
+description: Installs uv and restores its cache
+
+inputs:
+  cache-dependency-glob:
+    description: The files whose hash keys the uv cache
+    required: false
+    default: uv.lock
+  enable-cache:
+    description: Whether to restore and save the uv cache, or auto for hosted runners
+    required: false
+    default: auto
+
+runs:
+  using: composite
+  steps:
+    # setup-uv downloads uv with no read timeout, so a stalled connection hangs the
+    # step until the job times out. Its fallback to GitHub runs only on an error. curl
+    # drops a stalled transfer and tries the next host, and setup-uv then finds uv in
+    # the tool cache.
+    - name: Download uv
+      id: download
+      shell: bash
+      env:
+        VERSION: 0.13.9
+      run: |
+        case "$RUNNER_ARCH" in
+          X64) arch=x86_64 ;;
+          ARM64) arch=aarch64 ;;
+          *) echo "::error::No uv build for $RUNNER_ARCH."; exit 1 ;;
+        esac
+        ext=tar.gz
+        case "$RUNNER_OS" in
+          Linux) target=$arch-unknown-linux-gnu ;;
+          macOS) target=$arch-apple-darwin ;;
+          Windows) target=$arch-pc-windows-msvc; ext=zip ;;
+        esac
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        cache=$RUNNER_TOOL_CACHE
+        if [ "$RUNNER_OS" = Windows ]; then cache=$(cygpath -u "$cache"); fi
+        dir=$cache/uv/$VERSION/$arch
+        if [ -f "$dir.complete" ]; then exit 0; fi
+        file=uv-$target.$ext
+        tmp=$(mktemp -d)
+        for host in https://releases.astral.sh/github https://github.com; do
+          url=$host/astral-sh/uv/releases/download/$VERSION/$file
+          # A transfer under 100 kB/s for 20 s counts as stalled.
+          get=(curl -fsSL --retry 2 --connect-timeout 10 --speed-limit 100000
+            --speed-time 20)
+          if "${get[@]}" -o "$tmp/$file" "$url" &&
+            "${get[@]}" -o "$tmp/$file.sha256" "$url.sha256"; then
+            break
+          fi
+          rm -f "$tmp/$file" "$tmp/$file.sha256"
+        done
+        if [ ! -f "$tmp/$file.sha256" ]; then
+          echo "::error::Failed to download $file from every host."
+          exit 1
+        fi
+        (cd "$tmp" && shasum -a 256 -c "$file.sha256")
+        mkdir -p "$dir"
+        if [ "$ext" = zip ]; then
+          unzip -q "$tmp/$file" -d "$dir"
+        else
+          tar -xzf "$tmp/$file" -C "$dir" --strip-components 1
+        fi
+        touch "$dir.complete"
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      with:
+        version: ${{ steps.download.outputs.version }}
+        cache-dependency-glob: ${{ inputs.cache-dependency-glob }}
+        enable-cache: ${{ inputs.enable-cache }}

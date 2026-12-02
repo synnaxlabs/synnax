@@ -49,6 +49,7 @@ go: &go
   - scripts/check_go_generate.sh
 
 py: &py
+  - .github/actions/setup-uv/**
   - .github/workflows/test.py.yaml
   - .python-version
   - pyproject.toml
