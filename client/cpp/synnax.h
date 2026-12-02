@@ -25,6 +25,7 @@
 #include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/ethercat/client.h"
 #include "client/cpp/framer/framer.h"
+#include "client/cpp/http/client.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
 #include "client/cpp/ni/client.h"
@@ -223,6 +224,8 @@ public:
     ::synnax::ethercat::Client ethercat;
     /// @brief Clients for managing OPC UA servers.
     ::synnax::opcua::Client opcua;
+    /// @brief Clients for managing HTTP servers.
+    ::synnax::http::Client http;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -338,6 +341,12 @@ public:
                 std::move(this->t.opcua_server_create),
                 std::move(this->t.opcua_server_retrieve),
                 std::move(this->t.opcua_server_dispatch)
+            ),
+        },
+        http{
+            .servers = ::synnax::http::server::Client(
+                std::move(this->t.http_server_create),
+                std::move(this->t.http_server_retrieve)
             ),
         },
         statuses(
