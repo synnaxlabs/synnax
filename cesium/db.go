@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 )
@@ -59,6 +60,9 @@ type Metrics struct {
 type DB struct {
 	// removals tracks the background removals of deleted channel data.
 	removals sync.WaitGroup
+	// creates tracks the CreateChannel calls that started before Close, which Close
+	// waits for, since they write files with no lock held.
+	creates sync.WaitGroup
 	*options
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
@@ -68,6 +72,9 @@ type DB struct {
 		dbs channelDBs
 		// indexDeletes holds a record for each DeleteTimeRange running on an index.
 		indexDeletes []*indexDelete
+		// creating holds the keys of the channels that a CreateChannel writes with no
+		// lock held, so no other call creates them meanwhile.
+		creating set.Set[ChannelKey]
 		sync.RWMutex
 	}
 }
@@ -170,8 +177,10 @@ func (db *DB) Run(ctx context.Context) error {
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
-// returns an error wrapping resource.ErrOpen and closes nothing. Close is not safe to
-// call with any other DB methods concurrently.
+// returns an error wrapping resource.ErrOpen and closes nothing. Close waits for each
+// CreateChannel in progress. A create that has not yet opened its channels returns
+// ErrDBClosed and creates nothing. Close is not safe to call concurrently with any
+// other DB method.
 //
 // Close marks the database closed, so that it refuses new operations, and closes each
 // channel with no open writer, iterator, or delete. While a channel refuses, Close
@@ -182,7 +191,10 @@ func (db *DB) Close() error {
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())
 	}
+	db.mu.Lock()
 	db.closed.Store(true)
+	db.mu.Unlock()
+	db.creates.Wait()
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	for _, u := range db.mu.dbs.unary {
