@@ -8,9 +8,11 @@ rules. Nobody watches this session, so do not ask questions.
 `AGENT_DEADLINE` holds the Unix time at which this session is stopped, and a stopped
 session loses its report. Check the time (`date +%s`) before each candidate and before
 each long check. Start a candidate only when more than 40 minutes are left, and when 20
-minutes are left, stop work and write the report, even mid-candidate. Push and open each
-PR as soon as its checks pass. One PR is not a stopping point: open as many as the list
-gives. Name any work you could not push in the report.
+minutes are left, stop work and write the report, even mid-candidate. Also write the
+report when the theme's candidate list is empty. For the slop, test-quality, and
+docs-drift themes, the list is empty only when the search below finds nothing more. Push
+and open each PR as soon as its checks pass. One PR is not a stopping point: open as
+many as the list gives. Name any work you could not push in the report.
 
 For each candidate, open the code and read it with its callers and tests. Then decide:
 fix it, or skip it with a reason that names what you read. "Did not read" and "did not
