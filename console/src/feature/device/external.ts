@@ -36,7 +36,7 @@ export const COMMANDS: Command.Command[] = [
   ...Kafka.Device.COMMANDS,
   ...(FLAGS.typedModbusServers ? Modbus.Server.COMMANDS : Modbus.Device.COMMANDS),
   ...MQTT.Device.COMMANDS,
-  ...(FLAGS.typedOPCUAServers ? OPCUA.Server.COMMANDS : OPCUA.Device.COMMANDS),
+  ...OPCUA.Server.COMMANDS,
   ...Sift.Device.COMMANDS,
   ...Serial.Device.COMMANDS,
   ...TCP.Device.COMMANDS,

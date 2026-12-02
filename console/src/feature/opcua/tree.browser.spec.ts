@@ -11,7 +11,7 @@ import { opcua } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
@@ -21,6 +21,7 @@ import {
   createResource,
   findTreeRow,
   HOST_ID,
+  openTreeRowContextMenu,
   renderLiveTree,
 } from "@/platform/tree/testutil";
 
@@ -46,7 +47,7 @@ describe("OPC UA server tree item", async () => {
             Tree.toResource("opcua_server"),
           ),
         ]),
-        ...OPCUA.Server.TREE_ITEMS,
+        ...OPCUA.TREE_ITEMS,
       },
     });
     return name;
@@ -71,10 +72,24 @@ describe("OPC UA server tree item", async () => {
     await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
   });
 
+  it("should offer read and write tasks from the context menu", async () => {
+    const name = await renderServerTree();
+    await openTreeRowContextMenu(name);
+    await screen.findByText("Create read task");
+    expect(screen.getByText("Create write task")).toBeTruthy();
+  });
+
+  it("should open the typed connect form from the context menu", async () => {
+    const name = await renderServerTree();
+    await openTreeRowContextMenu(name);
+    fireEvent.click(await screen.findByText("Edit connection"));
+    expect(await screen.findByDisplayValue(name)).toBeTruthy();
+  });
+
   it("should preview a dragged server with its type name", () => {
     const key = uuid.create();
     render(
-      OPCUA.Server.TREE_ITEMS.opcua_server.haulPreview({
+      OPCUA.TREE_ITEMS.opcua_server.haulPreview({
         resource: createResource(opcua.server.resourceID(key), "Server A"),
         client,
         count: 1,
