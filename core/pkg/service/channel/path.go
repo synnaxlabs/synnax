@@ -23,16 +23,24 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
-// MatchPaths returns a filter for the channels at paths. A path is the names of the
-// folders from the top, then the name of the channel, joined by '.', in any normal
-// form. A path that no channel is at, or that passes a folder that
-// Retrieve.AllowFolders refuses, matches nothing. Each folder and channel of a path
-// matches as storage holds it, also while a commit is in flight: each segment reads the
-// folder that holds its name, and the filter checks the folder and the name of each
-// channel that it decodes.
+// MatchPaths returns a filter for the channels at paths. A path that holds only digits
+// is the key of a channel in any folder. Any other path is the names of the folders
+// from the top, then the name of the channel, joined by '.', in any normal form. A path
+// that no channel is at, or that passes a folder that Retrieve.AllowFolders refuses,
+// matches nothing. Each folder and channel of a path matches as storage holds it, also
+// while a commit is in flight: each segment reads the folder that holds its name, and
+// the filter checks the folder and the name of each channel that it decodes.
 func MatchPaths(paths ...string) Filter {
+	var keys []Key
+	paths = slices.DeleteFunc(slices.Clone(paths), func(p string) bool {
+		key, ok := pathKey(p)
+		if ok {
+			keys = append(keys, key)
+		}
+		return ok
+	})
 	return func(r Retrieve) gorp.Filter[Key, Channel] {
-		return r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
+		byPath := r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
 			[]group.Sibling,
 			error,
 		) {
@@ -52,7 +60,23 @@ func MatchPaths(paths ...string) Filter {
 			}
 			return siblings, nil
 		})
+		if len(keys) == 0 {
+			return byPath
+		}
+		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
+			return keys, nil
+		})
+		if len(paths) == 0 {
+			return byKey
+		}
+		return gorp.Or(byKey, byPath)
 	}
+}
+
+// pathKey returns the key that path names when path holds only digits.
+func pathKey(path string) (Key, bool) {
+	key, err := strconv.ParseUint(path, 10, 32)
+	return Key(key), err == nil
 }
 
 // siblingAt returns the folder of the last segment of path and that segment, as seen by
@@ -186,14 +210,10 @@ func (s *Service) KeysByPaths(
 	}
 	keys := make(Keys, 0, len(paths))
 	for _, path := range paths {
-		match := MatchPaths(path)
-		if key, err := strconv.ParseUint(path, 10, 32); err == nil {
-			match = MatchKeys(Key(key))
-		}
 		var found []Channel
 		if err := s.newRetrieve().
 			AllowFolders(allowed).
-			Where(match).
+			Where(MatchPaths(path)).
 			Entries(&found).
 			Exec(ctx, snap); err != nil {
 			return nil, err
