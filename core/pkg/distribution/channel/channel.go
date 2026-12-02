@@ -136,7 +136,6 @@ func ToStorage(channels []Channel) []cesium.Channel {
 		}
 		stored = append(stored, cesium.Channel{
 			Key:         cesium.ChannelKey(c.Key()),
-			Name:        c.Name,
 			IsIndex:     c.IsIndex,
 			DataType:    c.DataType,
 			Index:       cesium.ChannelKey(c.Index()),

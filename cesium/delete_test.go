@@ -48,13 +48,11 @@ var _ = Describe("Delete", func() {
 					vChannelKey = GenerateChannelKey()
 					uChannel    = cesium.Channel{
 						Key:      uChannelKey,
-						Name:     "Heraclitus",
 						IsIndex:  true,
 						DataType: telem.TimestampT,
 					}
 					vChannel = cesium.Channel{
 						Key:      vChannelKey,
-						Name:     "Parmenides",
 						Virtual:  true,
 						IsIndex:  false,
 						DataType: telem.Int64T,
@@ -73,7 +71,6 @@ var _ = Describe("Delete", func() {
 							key := GenerateChannelKey()
 							Expect(db.CreateChannel(ctx, cesium.Channel{
 								Key:      key,
-								Name:     "Anaximander",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							})).To(Succeed())
@@ -99,7 +96,6 @@ var _ = Describe("Delete", func() {
 								ctx,
 								cesium.Channel{
 									Key:      key,
-									Name:     "IndexChannel",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
@@ -252,13 +248,11 @@ var _ = Describe("Delete", func() {
 										ctx,
 										cesium.Channel{
 											Key:      dependent,
-											Name:     "dependent",
 											IsIndex:  true,
 											DataType: telem.TimestampT,
 										},
 										cesium.Channel{
 											Key:      dependee,
-											Name:     "dependee",
 											Index:    dependent,
 											DataType: telem.Int64T,
 										},
@@ -305,13 +299,11 @@ var _ = Describe("Delete", func() {
 								Expect(db.CreateChannel(
 									ctx,
 									cesium.Channel{
-										Name:     "One",
 										Key:      indexChannelKey,
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
-										Name:     "Orange",
 										Key:      dataChannelKey,
 										Index:    indexChannelKey,
 										DataType: telem.Int64T,
@@ -372,7 +364,6 @@ var _ = Describe("Delete", func() {
 							Expect(db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Braincell",
 									Key:      key,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
@@ -389,7 +380,6 @@ var _ = Describe("Delete", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Wir",
 								Key:      key,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
@@ -427,7 +417,6 @@ var _ = Describe("Delete", func() {
 							db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Martin",
 									Key:      key,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
@@ -442,7 +431,6 @@ var _ = Describe("Delete", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Foy",
 								Key:      key,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
@@ -473,7 +461,6 @@ var _ = Describe("Delete", func() {
 							db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Vance",
 									Key:      key,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
@@ -490,7 +477,6 @@ var _ = Describe("Delete", func() {
 								ctx,
 								cesium.Channel{
 									Key:      key,
-									Name:     "VirtualChannel",
 									Virtual:  true,
 									DataType: telem.Int64T,
 								},
@@ -513,7 +499,6 @@ var _ = Describe("Delete", func() {
 							db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Sky",
 									Key:      key,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
@@ -538,40 +523,35 @@ var _ = Describe("Delete", func() {
 					virtual1 = GenerateChannelKey()
 					channels = []cesium.Channel{
 						{
-							Name:     "Certs",
 							Key:      index1,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 							Index:    index1,
 						},
-						{Name: "2", Key: data1, DataType: telem.Int64T, Index: index1},
+						{Key: data1, DataType: telem.Int64T, Index: index1},
 						{
-							Name:     "Years",
 							Key:      index2,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 							Index:    index2,
 						},
 						{
-							Name:     "Ago",
 							Key:      data2,
 							DataType: telem.Int64T,
 							Index:    index2,
 						},
 						{
-							Name:     "329",
 							Key:      data3,
 							DataType: telem.Int64T,
 							Index:    index2,
 						},
 						{
-							Name:     "TLS",
 							Key:      index3,
 							IsIndex:  true,
 							Index:    index3,
 							DataType: telem.TimestampT,
 						},
-						virtualChannel(virtual1, "Virtual"),
+						virtualChannel(virtual1),
 					}
 				)
 				BeforeEach(func(ctx SpecContext) {
@@ -654,7 +634,6 @@ var _ = Describe("Delete", func() {
 								ctx,
 								cesium.Channel{
 									Key:      key,
-									Name:     "IndexChannel",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
@@ -807,13 +786,11 @@ var _ = Describe("Delete", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Zeno",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Parmenides",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
@@ -856,13 +833,11 @@ var _ = Describe("Delete", func() {
 							ctx,
 							cesium.Channel{
 								Key:      basic1Index,
-								Name:     "Democritus",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      basic1,
-								Name:     "Epicurus",
 								Index:    basic1Index,
 								DataType: telem.Int64T,
 							},
@@ -957,7 +932,6 @@ var _ = Describe("Delete", func() {
 								ctx,
 								cesium.Channel{
 									Key:      basic2Index,
-									Name:     "Zeno",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
@@ -1055,13 +1029,11 @@ var _ = Describe("Delete", func() {
 								Expect(db.CreateChannel(
 									ctx,
 									cesium.Channel{
-										Name:     "Finish",
 										Key:      basic3Index,
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
-										Name:     "My",
 										Key:      basic3,
 										Index:    basic3Index,
 										DataType: telem.Int64T,
@@ -1121,19 +1093,16 @@ var _ = Describe("Delete", func() {
 							Expect(db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Best",
 									Key:      index1,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
 								cesium.Channel{
-									Name:     "Life",
 									Key:      basic1,
 									DataType: telem.Int64T,
 									Index:    index1,
 								},
 								cesium.Channel{
-									Name:     "Bohmer",
 									Key:      basic2,
 									DataType: telem.Int64T,
 									Index:    index1,
@@ -1293,13 +1262,11 @@ var _ = Describe("Delete", func() {
 						index = GenerateChannelKey()
 						channels = []cesium.Channel{
 							{
-								Name:     "Meredi",
 								Key:      index,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							{
-								Name:     "Performed",
 								Key:      data,
 								Index:    index,
 								DataType: telem.Int64T,
@@ -1356,7 +1323,6 @@ var _ = Describe("Delete", func() {
 									ctx,
 									cesium.Channel{
 										Key:      virtualKey,
-										Name:     "VirtualChannel",
 										Virtual:  true,
 										DataType: telem.Int64T,
 									},
@@ -1560,13 +1526,11 @@ var _ = Describe("Delete", func() {
 							data3 := GenerateChannelKey()
 							newChannels := []cesium.Channel{
 								{
-									Name:     "JONAH",
 									Key:      data2,
 									Index:    index,
 									DataType: telem.Int64T,
 								},
 								{
-									Name:     "The Whale",
 									Key:      data3,
 									Index:    index,
 									DataType: telem.Int64T,
@@ -1614,7 +1578,6 @@ var _ = Describe("Delete", func() {
 						func(ctx SpecContext) {
 							data2 := GenerateChannelKey()
 							Expect(db.CreateChannel(ctx, cesium.Channel{
-								Name:     "Queequeg",
 								Key:      data2,
 								Index:    index,
 								DataType: telem.Int64T,
@@ -1652,19 +1615,16 @@ var _ = Describe("Delete", func() {
 							data3 := GenerateChannelKey()
 							newChannels := []cesium.Channel{
 								{
-									Name:     "Ishmael",
 									Key:      index2,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								{
-									Name:     "Ahab",
 									Key:      data2,
 									Index:    index2,
 									DataType: telem.Int64T,
 								},
 								{
-									Name:     "Starbuck",
 									Key:      data3,
 									Index:    index2,
 									DataType: telem.Int64T,
@@ -1732,7 +1692,6 @@ var _ = Describe("Background removal", func() {
 		key = GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      key,
-			Name:     "Anaximander",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
@@ -1790,7 +1749,6 @@ var _ = Describe("Background removal", func() {
 		later := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      later,
-			Name:     "Thales",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
@@ -1810,11 +1768,10 @@ var _ = Describe("Background removal", func() {
 			ctx,
 			cesium.Channel{
 				Key:      data,
-				Name:     "Thales",
 				Index:    key,
 				DataType: telem.Int64T,
 			},
-			virtualChannel(failing, "Anaximenes"),
+			virtualChannel(failing),
 		)).To(Succeed())
 		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{key, data},

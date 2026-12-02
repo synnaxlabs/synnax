@@ -208,13 +208,11 @@ var _ = Describe("Create durability", func() {
 			ctx,
 			cesium.Channel{
 				Key:      index,
-				Name:     "index",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      data,
-				Name:     "data",
 				Index:    index,
 				DataType: telem.Int64T,
 			},

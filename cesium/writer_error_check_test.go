@@ -37,13 +37,11 @@ var _ = Describe("Check: the errors of a writer", func() {
 			ctx,
 			cesium.Channel{
 				Key:      indexKey,
-				Name:     "index",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      dataKey,
-				Name:     "data",
 				Index:    indexKey,
 				DataType: telem.Int64T,
 			},
@@ -121,13 +119,11 @@ var _ = Describe("Check: the errors of a writer", func() {
 			ctx,
 			cesium.Channel{
 				Key:      laterIndex,
-				Name:     "later index",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      other,
-				Name:     "other",
 				Index:    laterIndex,
 				DataType: telem.Int64T,
 			},

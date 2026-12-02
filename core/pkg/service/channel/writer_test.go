@@ -1911,7 +1911,7 @@ var _ = Describe("Writer", func() {
 					expectNotStored(ctx, ch)
 					return nil
 				})).To(Succeed())
-				Expect(stored(ctx, ch).Name).To(Equal(ch.Name))
+				stored(ctx, ch)
 			},
 		)
 		It(
@@ -1997,23 +1997,19 @@ var _ = Describe("Writer", func() {
 					Exists(ctx, db)).To(BeTrue())
 			},
 		)
-		It(
-			"Should rename the record and keep the name in storage",
-			func(ctx SpecContext) {
-				ch := create(ctx)
-				name := UniqueChannelName()
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
-				})).To(Succeed())
-				Expect(stored(ctx, ch).Name).To(Equal(ch.Name))
-				var res channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchKeys(ch.Key())).
-					Entry(&res).
-					Exec(ctx, db)).To(Succeed())
-				Expect(res.Name).To(Equal(name))
-			},
-		)
+		It("Should rename the record", func(ctx SpecContext) {
+			ch := create(ctx)
+			name := UniqueChannelName()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+			})).To(Succeed())
+			var res channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entry(&res).
+				Exec(ctx, db)).To(Succeed())
+			Expect(res.Name).To(Equal(name))
+		})
 	})
 
 	Describe("ChangeDataType", Ordered, func() {

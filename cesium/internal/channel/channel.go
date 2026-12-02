@@ -42,11 +42,6 @@ const (
 // values. A channel can also be used for storing derived data, such as a moving average
 // or signal processing result.
 type Channel struct {
-	// Name is a non-unique, human-readable identifier to the channel within Cesium. It
-	// is never used to index or retrieve a channel.
-	//
-	// [REQUIRED]
-	Name string `json:"name"`
 	// DataType is the type of data stored in the channel.
 	//
 	// [REQUIRED]
@@ -109,7 +104,6 @@ func (c Channel) Validate() error {
 	v := validate.New("meta")
 	v.Positive("key", c.Key)
 	v.NotEmptyString("data_type", c.DataType)
-	v.NotEmptyString("name", c.Name)
 	if c.Virtual {
 		v.Ternaryf("index", c.Index != 0, "virtual channel cannot be indexed")
 		v.Ternaryf("is_index", c.IsIndex, "virtual channel cannot be an index")

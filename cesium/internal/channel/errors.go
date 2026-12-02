@@ -19,9 +19,11 @@ import (
 // ErrNotFound is returned when a particular channel cannot be found in the DB.
 var ErrNotFound = errors.Wrap(query.ErrNotFound, "channel not found")
 
-// Error is an error of one channel. It carries the key of the channel, never its name.
+// Error is an error of one channel. It carries the key of the channel.
 type Error struct {
+	// Err is the error of the channel.
 	Err error
+	// Key is the key of the channel.
 	Key Key
 }
 
