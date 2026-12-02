@@ -258,8 +258,17 @@ const Connect = ({
   );
 };
 
-/** The connect form of a typed HTTP server. */
-export const NETWORK: PlatformDevice.Network = { ...Device.NETWORK, Connect };
+export const NETWORK: PlatformDevice.Network = {
+  key: Device.INTEGRATION_KEY,
+  name: "HTTP",
+  title: "HTTP server",
+  description: "Poll and send messages to an HTTP API.",
+  icon: <Icon.Logo.HTTP />,
+  make: Device.MAKE,
+  scanType: Device.SCAN_TYPE,
+  location: { shape: "address", hiddenSchemes: ["http://", "https://"] },
+  Connect,
+};
 
 export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
