@@ -13,8 +13,6 @@ import { z } from "zod";
 
 export const SCAN_TYPE = "http_scan";
 
-export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
-
 export const SCAN_SCHEMAS = {
   type: z.literal(SCAN_TYPE),
   config: record.nullishToEmpty(),
