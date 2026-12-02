@@ -434,22 +434,11 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	if w.closed {
 		return 0, w.wrapError(ErrWriterClosed)
 	}
-	ts, _, err := w.commitWithEnd(ctx, telem.TimeStamp(0), nil, nil)
+	ts, _, _, err := w.commitWithEnd(ctx, telem.TimeStamp(0), nil, nil, false)
 	if err != nil {
 		return 0, w.wrapError(err)
 	}
 	return ts, nil
-}
-
-// CommitEnd returns the end of the last commit to the domain that the writer shares
-// with the other holders of its claim.
-func (w *Writer) CommitEnd() (telem.TimeStamp, error) {
-	var end telem.TimeStamp
-	err := w.claim.Use(func(dw *sharedWriter) error {
-		end = dw.CommitEnd()
-		return nil
-	})
-	return end, w.wrapError(err)
 }
 
 // CommitWithEndUnless commits the written series with end as the end of the domain,
@@ -469,8 +458,29 @@ func (w *Writer) CommitWithEndUnless(
 	if skip != nil && skip(w.Channel.Key) {
 		return true, nil
 	}
-	_, skipped, err := w.commitWithEnd(ctx, end, g, skip)
+	_, skipped, _, err := w.commitWithEnd(ctx, end, g, skip, false)
 	return skipped, w.wrapError(err)
+}
+
+// CommitHeldUnless commits as CommitWithEndUnless does, but leaves the commit when the
+// domain that the writer shares with the other holders of its claim already holds end:
+// its last commit reaches end, or it starts at or after end. Another holder's commit
+// then stored the series. It returns true for left when it leaves the commit, and true
+// for skipped when it skips the commit for skip.
+func (w *Writer) CommitHeldUnless(
+	ctx context.Context,
+	end telem.TimeStamp,
+	g *domain.Group,
+	skip func(channel.Key) bool,
+) (left, skipped bool, err error) {
+	if w.closed {
+		return false, false, w.wrapError(ErrWriterClosed)
+	}
+	if skip != nil && skip(w.Channel.Key) {
+		return false, true, nil
+	}
+	_, skipped, left, err = w.commitWithEnd(ctx, end, g, skip, true)
+	return left, skipped, w.wrapError(err)
 }
 
 func (w *Writer) commitWithEnd(
@@ -478,11 +488,16 @@ func (w *Writer) commitWithEnd(
 	end telem.TimeStamp,
 	g *domain.Group,
 	skip func(channel.Key) bool,
-) (telem.TimeStamp, bool, error) {
-	skipped := false
+	leaveHeld bool,
+) (telem.TimeStamp, bool, bool, error) {
+	skipped, left := false, false
 	err := w.claim.Use(func(dw *sharedWriter) error {
 		if skip != nil && skip(w.Channel.Key) {
 			skipped = true
+			return nil
+		}
+		if leaveHeld && (dw.CommitEnd() >= end || !dw.Start.Before(end)) {
+			left = true
 			return nil
 		}
 		if end.IsZero() && w.Channel.IsIndex {
@@ -519,9 +534,9 @@ func (w *Writer) commitWithEnd(
 		return nil
 	})
 	if err != nil {
-		return 0, false, err
+		return 0, false, false, err
 	}
-	return end, skipped, nil
+	return end, skipped, left, nil
 }
 
 // Close releases the writer's claim, and closes the shared domain writer when the claim

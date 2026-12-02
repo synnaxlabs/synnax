@@ -1667,6 +1667,33 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							))).To(BeTrue())
 						},
 					)
+					Specify(
+						"Held commit that another writer of the claim already stored",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(11*telem.SecondTS + 1))
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
+								ctx,
+								10*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeTrue())
+							Expect(skipped).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+					)
 				})
 				Describe("Waiting for a file descriptor", func() {
 					var (

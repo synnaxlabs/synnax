@@ -171,6 +171,27 @@ var _ = Describe("Writer Commit after a write with a skip", func() {
 		Expect(mustCommit(ctx, w)).To(Equal(12*telem.SecondTS + 1))
 		Expect(stored(ctx)).To(Equal(int64(2)))
 	})
+	It(
+		"Should leave the held samples that another writer committed with later "+
+			"samples",
+		func(ctx SpecContext) {
+			mustWrite(ctx, w, frameAt(11))
+			_, skipped := MustSucceed2(w.Write(ctx, frameAt(12), skipIndex))
+			Expect(skipped).To(BeTrue())
+			other := MustOpen(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{index, data},
+				Start:    13 * telem.SecondTS,
+			}))
+			mustWrite(ctx, other, frameAt(13))
+			Expect(mustCommit(ctx, other)).To(Equal(13*telem.SecondTS + 1))
+			Expect(stored(ctx)).To(Equal(int64(3)))
+			Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, w)).To(Equal(10*telem.SecondTS + 1))
+			mustWrite(ctx, w, frameAt(14))
+			Expect(mustCommit(ctx, w)).To(Equal(14*telem.SecondTS + 1))
+			Expect(stored(ctx)).To(Equal(int64(4)))
+		},
+	)
 })
 
 var _ = Describe("Writer Write with a skip", func() {
