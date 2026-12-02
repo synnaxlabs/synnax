@@ -32,7 +32,7 @@ const readConfigZ = ethercat.readConfigZ;
 /** Reports each enabled channel on a device that has no entry picked. */
 const validateEntries = ({ value: channels, issues }: z.core.ParsePayload<Channel[]>) =>
   channels.forEach((ch, i) => {
-    if (ch.disabled || ch.device === "" || ch.type !== "entry" || hasEntry(ch)) return;
+    if (ch.disabled || ch.device == null || ch.type !== "entry" || hasEntry(ch)) return;
     issues.push({
       continue: true,
       code: "custom",

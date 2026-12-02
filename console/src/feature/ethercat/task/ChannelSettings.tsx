@@ -52,15 +52,16 @@ export const ChannelSettings = ({
     notes: Device.Settings.Note[];
   }>();
   const input = Device.Settings.findInput(slave?.properties.settings, ch);
-  if (input == null || slave == null) return null;
+  const { device } = ch;
+  if (input == null || slave == null || device == null) return null;
   const reader = Device.Setup.setUpBy(slave.properties.settings);
   const fields = input.settings;
-  const prior = held.find((s) => s.device === ch.device)?.parameters ?? [];
+  const prior = held.find((s) => s.device === device)?.parameters ?? [];
   const filled =
     reader == null ? Device.Settings.fill(fields, prior) : { values: [], notes: [] };
   const { values } = filled;
   const problems = reader == null ? Device.Settings.check(input, values) : [];
-  const notes = [...filled.notes, ...(moved?.device === ch.device ? moved.notes : [])];
+  const notes = [...filled.notes, ...(moved?.device === device ? moved.notes : [])];
   return (
     <PForm.Section title="Settings">
       {reader != null && (
@@ -79,8 +80,8 @@ export const ChannelSettings = ({
           note={notes.find((n) => Device.Settings.sameAddress(n, field))?.message}
           onChange={(value) => {
             const change = Device.Settings.set(fields, prior, field, value);
-            setMoved({ device: ch.device, notes: change.notes });
-            onChange(withParameters(held, ch.device, change.values));
+            setMoved({ device, notes: change.notes });
+            onChange(withParameters(held, device, change.values));
           }}
           disabled={reader != null}
         />

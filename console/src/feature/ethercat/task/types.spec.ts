@@ -23,6 +23,10 @@ import {
   STRAIN_SAMPLE_ENTRY,
 } from "@/feature/ethercat/testutil";
 
+const DEV = "2b3c4d5e-6f70-4182-9a3b-4c5d6e7f8091";
+const FIRST = "3c4d5e6f-7081-4293-8b4c-5d6e7f809102";
+const LAST = "4d5e6f70-8192-43a4-9c5d-6e7f80910213";
+
 describe("usableEntries", () => {
   const props = (
     inputs: EtherCAT.Device.SlaveProperties["pdos"]["inputs"],
@@ -221,14 +225,14 @@ describe("createReadChannel", () => {
 
   it("should copy the slave of the last channel but reset its entry and binding", () => {
     const last = {
-      ...EtherCAT.Task.createEntryReadChannel("dev", STATUS_ENTRY),
+      ...EtherCAT.Task.createEntryReadChannel(DEV, STATUS_ENTRY),
       channel: 42,
       name: "copied",
     };
     const ch = EtherCAT.Task.createReadChannel([last]);
     expect(ch).toMatchObject({
       type: "entry",
-      device: "dev",
+      device: DEV,
       channel: 0,
       name: "",
       index: 0,
@@ -239,19 +243,19 @@ describe("createReadChannel", () => {
   });
 
   it("should copy the slave of the given channel, not the last one", () => {
-    const first = EtherCAT.Task.createEntryReadChannel("first", STATUS_ENTRY);
-    const last = EtherCAT.Task.createEntryReadChannel("last", STATUS_ENTRY);
+    const first = EtherCAT.Task.createEntryReadChannel(FIRST, STATUS_ENTRY);
+    const last = EtherCAT.Task.createEntryReadChannel(LAST, STATUS_ENTRY);
     const ch = EtherCAT.Task.createReadChannel([first, last], first.key);
-    expect(ch.device).toBe("first");
+    expect(ch.device).toBe(FIRST);
     expect(EtherCAT.Task.hasEntry(ch)).toBe(false);
   });
 
   it("should copy the slave of an unresolved channel without its name", () => {
     const ch = EtherCAT.Task.createReadChannel([
-      createUnresolvedReadChannel("dev", "Input"),
+      createUnresolvedReadChannel(DEV, "Input"),
     ]);
     expect(ch.type).toBe("entry");
-    expect(ch.device).toBe("dev");
+    expect(ch.device).toBe(DEV);
     expect("pdo" in ch).toBe(false);
   });
 });
@@ -265,7 +269,7 @@ describe("createWriteChannel", () => {
 
   it("should copy the last channel but reset names, bindings, the entry, and the stop value", () => {
     const last = {
-      ...EtherCAT.Task.createEntryWriteChannel("dev", STATUS_ENTRY),
+      ...EtherCAT.Task.createEntryWriteChannel(DEV, STATUS_ENTRY),
       cmdChannel: 5,
       stateChannel: 6,
       cmdChannelName: "cmd",
@@ -275,7 +279,7 @@ describe("createWriteChannel", () => {
     };
     const ch = EtherCAT.Task.createWriteChannel([last]);
     expect(ch).toMatchObject({
-      device: "dev",
+      device: DEV,
       cmdChannel: 0,
       stateChannel: 0,
       cmdChannelName: "",
@@ -288,25 +292,25 @@ describe("createWriteChannel", () => {
   });
 
   it("should copy the slave of the given channel, not the last one", () => {
-    const first = EtherCAT.Task.createEntryWriteChannel("first", STATUS_ENTRY);
-    const last = EtherCAT.Task.createEntryWriteChannel("last", STATUS_ENTRY);
+    const first = EtherCAT.Task.createEntryWriteChannel(FIRST, STATUS_ENTRY);
+    const last = EtherCAT.Task.createEntryWriteChannel(LAST, STATUS_ENTRY);
     const ch = EtherCAT.Task.createWriteChannel([first, last], first.key);
-    expect(ch.device).toBe("first");
+    expect(ch.device).toBe(FIRST);
     expect(EtherCAT.Task.hasEntry(ch)).toBe(false);
   });
 
   it("should copy the slave of an unresolved channel without its name", () => {
     const ch = EtherCAT.Task.createWriteChannel([
-      createUnresolvedWriteChannel("dev", "Output", { cmdChannel: 5 }),
+      createUnresolvedWriteChannel(DEV, "Output", { cmdChannel: 5 }),
     ]);
-    expect(ch).toMatchObject({ type: "entry", device: "dev", cmdChannel: 0, index: 0 });
+    expect(ch).toMatchObject({ type: "entry", device: DEV, cmdChannel: 0, index: 0 });
     expect("pdo" in ch).toBe(false);
   });
 });
 
 describe("getPortLabel", () => {
   it("should label a channel with the address of its entry", () => {
-    const ch = EtherCAT.Task.createEntryReadChannel("dev", {
+    const ch = EtherCAT.Task.createEntryReadChannel(DEV, {
       ...STATUS_ENTRY,
       index: 0x6010,
     });
@@ -320,9 +324,9 @@ describe("getPortLabel", () => {
   });
 
   it("should label an unresolved channel with its entry name", () => {
-    expect(
-      EtherCAT.Task.getPortLabel(createUnresolvedReadChannel("dev", "Input")),
-    ).toBe("Input");
+    expect(EtherCAT.Task.getPortLabel(createUnresolvedReadChannel(DEV, "Input"))).toBe(
+      "Input",
+    );
   });
 });
 
@@ -392,7 +396,7 @@ describe("legacy shapes", () => {
         {
           key: "1",
           type: "manual",
-          device: "dev",
+          device: DEV,
           index: 0x6000,
           subindex: 5,
           bitLength: 16,
@@ -424,15 +428,15 @@ describe("deploy configs", () => {
       .error?.issues.map(({ path, message }) => ({ path, message }));
 
   it("should ask an enabled channel with no entry for an entry", () => {
-    const empty = { ...EtherCAT.Task.createReadChannel([]), device: "dev" };
+    const empty = { ...EtherCAT.Task.createReadChannel([]), device: DEV };
     expect(issuesOf([empty])).toEqual([
       { path: ["channels", 0], message: "Entry is required" },
     ]);
   });
 
   it("should not ask a disabled channel for an entry", () => {
-    const valid = EtherCAT.Task.createEntryReadChannel("dev", STATUS_ENTRY);
-    const empty = { ...EtherCAT.Task.createReadChannel([]), device: "dev" };
+    const valid = EtherCAT.Task.createEntryReadChannel(DEV, STATUS_ENTRY);
+    const empty = { ...EtherCAT.Task.createReadChannel([]), device: DEV };
     expect(issuesOf([valid, { ...empty, disabled: true }])).toBeUndefined();
   });
 
@@ -443,7 +447,7 @@ describe("deploy configs", () => {
   });
 
   it("should report a missing entry when another channel has no device", () => {
-    const empty = { ...EtherCAT.Task.createReadChannel([]), device: "dev" };
+    const empty = { ...EtherCAT.Task.createReadChannel([]), device: DEV };
     expect(issuesOf([empty, EtherCAT.Task.createReadChannel([])])).toEqual([
       { path: ["channels", 1, "device"], message: "Device is required" },
       { path: ["channels", 0], message: "Entry is required" },
@@ -451,6 +455,6 @@ describe("deploy configs", () => {
   });
 
   it("should leave an unresolved channel to the checks of its slave", () => {
-    expect(issuesOf([createUnresolvedReadChannel("dev", "Input")])).toBeUndefined();
+    expect(issuesOf([createUnresolvedReadChannel(DEV, "Input")])).toBeUndefined();
   });
 });
