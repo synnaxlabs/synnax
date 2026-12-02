@@ -10,6 +10,9 @@
 package domain_test
 
 import (
+	"encoding/binary"
+	"os"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
@@ -215,31 +218,48 @@ var _ = Describe("DB", func() {
 				FileSize:        5 * telem.Gigabyte,
 			})).Error().To(MatchError(ContainSubstring("file_size")))
 		})
-		It(
-			"Should keep the pointers before the tail that a failed write of the index left",
-			func(ctx SpecContext) {
-				mem := fs.NewMem()
-				open := func(fsys fs.FS) *domain.DB {
-					GinkgoHelper()
-					return MustSucceed(domain.Open(domain.Config{
-						FS:              fsys,
-						Instrumentation: PanicLogger(),
-					}))
-				}
-				ranges := []telem.TimeRange{
-					(10 * telem.SecondTS).SpanRange(telem.Second),
-					(20 * telem.SecondTS).SpanRange(telem.Second),
-				}
-				db := open(mem)
+		Describe("Pointers that a write of the index left torn", func() {
+			ranges := []telem.TimeRange{
+				(10 * telem.SecondTS).SpanRange(telem.Second),
+				(20 * telem.SecondTS).SpanRange(telem.Second),
+			}
+			open := func(fsys fs.FS) *domain.DB {
+				GinkgoHelper()
+				return MustSucceed(domain.Open(domain.Config{
+					FS:              fsys,
+					Instrumentation: PanicLogger(),
+				}))
+			}
+			// write writes a domain over each of ranges to a DB on fsys and closes it.
+			write := func(ctx SpecContext, fsys fs.FS) {
+				GinkgoHelper()
+				db := open(fsys)
 				for _, tr := range ranges {
 					Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
 						To(Succeed())
 				}
 				Expect(db.Close()).To(Succeed())
-				// The index write truncates the file to hold three pointers, then fails
-				// to
-				// write them, which leaves a pointer of zeros after the two.
-				db = open(WrapFaultyFS(mem, WithFailWriteAt("index.domain")))
+			}
+			// walk returns the time range of each domain of a DB that opens on fsys. It
+			// stops after one more domain than ranges holds.
+			walk := func(ctx SpecContext, fsys fs.FS) []telem.TimeRange {
+				GinkgoHelper()
+				db := DeferClose(open(fsys))
+				iter := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+				var read []telem.TimeRange
+				for ok := iter.SeekFirst(ctx); ok && len(read) <= len(ranges); {
+					read = append(read, iter.TimeRange())
+					ok = iter.Next()
+				}
+				Expect(iter.Close()).To(Succeed())
+				return read
+			}
+			It("Should keep the pointers before a failed write", func(ctx SpecContext) {
+				mem := fs.NewMem()
+				write(ctx, mem)
+				// The write truncates the file to hold three pointers and then fails,
+				// which leaves a pointer of zeros after the two.
+				db := open(WrapFaultyFS(mem, WithFailWriteAt("index.domain")))
 				Expect(testutil.WriteDomain(
 					ctx,
 					db,
@@ -247,16 +267,40 @@ var _ = Describe("DB", func() {
 					[]byte{1, 2, 3, 4},
 				)).To(MatchError(ErrFault))
 				Expect(db.Close()).To(Succeed())
-				db = DeferClose(open(mem))
-				iter := db.OpenIterator(domain.IterRange(telem.TimeRangeMax))
-				var read []telem.TimeRange
-				for ok := iter.SeekFirst(ctx); ok && len(read) <= len(ranges); ok = iter.Next() {
-					read = append(read, iter.TimeRange())
-				}
-				Expect(iter.Close()).To(Succeed())
-				Expect(read).To(Equal(ranges))
-			},
-		)
+				Expect(walk(ctx, mem)).To(Equal(ranges))
+			})
+			DescribeTable(
+				"Should drop a pointer that no write could leave",
+				func(ctx SpecContext, tr telem.TimeRange, size uint32) {
+					mem := fs.NewMem()
+					write(ctx, mem)
+					b := make([]byte, 26)
+					binary.LittleEndian.PutUint64(b[:8], uint64(tr.Start))
+					binary.LittleEndian.PutUint64(b[8:16], uint64(tr.End))
+					binary.LittleEndian.PutUint16(b[16:18], 1)
+					binary.LittleEndian.PutUint32(b[22:26], size)
+					f := MustSucceed(mem.Open("index.domain", os.O_WRONLY))
+					MustSucceed(f.WriteAt(b, int64(len(b)*len(ranges))))
+					Expect(f.Close()).To(Succeed())
+					Expect(walk(ctx, mem)).To(Equal(ranges))
+				},
+				Entry(
+					"that ends before it starts",
+					(31*telem.SecondTS).Range(30*telem.SecondTS),
+					uint32(4),
+				),
+				Entry(
+					"that starts before the one before it ends",
+					(20*telem.SecondTS+500*telem.MillisecondTS).SpanRange(telem.Second),
+					uint32(4),
+				),
+				Entry(
+					"that holds no bytes",
+					(30*telem.SecondTS).SpanRange(telem.Second),
+					uint32(0),
+				),
+			)
+		})
 	})
 
 	Describe("Attempting Operations on a Closed DB", func() {
