@@ -174,8 +174,9 @@ func (db *DB) Run(ctx context.Context) error {
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
-// returns an error wrapping resource.ErrOpen and closes nothing. Close is not safe to
-// call with any other DB methods concurrently.
+// returns an error wrapping resource.ErrOpen and closes nothing. Close waits for each
+// CreateChannel in progress, which then returns ErrDBClosed and creates nothing. Close
+// is not safe to call concurrently with any other DB method.
 //
 // Close marks the database closed, so that it refuses new operations, and closes each
 // channel with no open writer, iterator, or delete. While a channel refuses, Close
