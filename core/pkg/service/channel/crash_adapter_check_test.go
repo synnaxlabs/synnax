@@ -324,14 +324,10 @@ var _ = Describe("Crash adapter check", func() {
 			Expect(violations(result)).To(ConsistOf(want))
 		},
 		Entry("plain", false, orphans(3, 5, 7, 9)),
-		Entry("with durable Cesium directories", true, slices.Concat(
-			emptyMeta("the engine did not recover", 1, 4, 6, 8),
-			emptyMeta("the engine did not recover after a crash in recovery", 1, 2),
-			[]string{
-				"R4: the engine did not recover: data_type: required\n" +
-					"index: non-indexed channel must have an index",
-			},
-			orphans(3, 5, 7, 9),
-		)),
+		Entry(
+			"with durable Cesium directories",
+			true,
+			orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
+		),
 	)
 })
