@@ -12,6 +12,7 @@ package channel_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -81,6 +82,67 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
 			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
 			Expect(merged.Status).To(BeIdenticalTo(cfg.Status))
+		})
+	})
+})
+
+var _ = Describe("NamerConfig", func() {
+	full := func() apichannel.NamerConfig {
+		return apichannel.NamerConfig{
+			DB:              &gorp.DB{},
+			Channel:         &channel.Service{},
+			RBAC:            &rbac.Service{},
+			Instrumentation: alamos.New("test"),
+		}
+	}
+
+	Describe("Validate", func() {
+		It("Should succeed when every service is set", func() {
+			Expect(full().Validate()).To(Succeed())
+		})
+
+		DescribeTable(
+			"Should fail when a service is missing",
+			func(unset func(*apichannel.NamerConfig), msg string) {
+				cfg := full()
+				unset(&cfg)
+				Expect(cfg.Validate()).To(MatchError(msg))
+			},
+			Entry(
+				"db",
+				func(c *apichannel.NamerConfig) { c.DB = nil },
+				"db: must be non-nil",
+			),
+			Entry(
+				"channel",
+				func(c *apichannel.NamerConfig) { c.Channel = nil },
+				"channel: must be non-nil",
+			),
+			Entry(
+				"rbac",
+				func(c *apichannel.NamerConfig) { c.RBAC = nil },
+				"rbac: must be non-nil",
+			),
+		)
+	})
+
+	Describe("Override", func() {
+		It("Should take the other config's services when set", func() {
+			cfg := full()
+			merged := apichannel.NamerConfig{}.Override(cfg)
+			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
+			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
+			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
+			Expect(merged.Meta).To(Equal(cfg.Meta))
+		})
+
+		It("Should keep the receiver's services when the other's are nil", func() {
+			cfg := full()
+			merged := cfg.Override(apichannel.NamerConfig{})
+			Expect(merged.DB).To(BeIdenticalTo(cfg.DB))
+			Expect(merged.Channel).To(BeIdenticalTo(cfg.Channel))
+			Expect(merged.RBAC).To(BeIdenticalTo(cfg.RBAC))
+			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 	})
 })
