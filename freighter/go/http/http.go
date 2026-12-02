@@ -44,15 +44,6 @@ const (
 	authSubprotocolPrefix = "synnax.token."
 )
 
-// isBrowserSetHeader reports whether a browser sets the header itself. A page chooses
-// its query string but not these headers, so middleware can trust them and a query
-// param never replaces one.
-func isBrowserSetHeader(name string) bool {
-	return strings.EqualFold(name, fiber.HeaderHost) ||
-		strings.EqualFold(name, fiber.HeaderOrigin) ||
-		strings.EqualFold(name, fiber.HeaderCookie)
-}
-
 func parseQueryString(ctx fiber.Ctx) map[string]string {
 	data := make(map[string]string)
 	for key, val := range ctx.RequestCtx().QueryArgs().All() {
@@ -105,9 +96,11 @@ func parseRequestCtx(
 	if cookies := fiberCtx.Get(fiber.HeaderCookie); cookies != "" {
 		freighterCtx.Params[fiber.HeaderCookie] = cookies
 	}
+	// A page picks its query string but not every header, such as Origin, so a query
+	// param never replaces a header the request carries.
 	for k, v := range parseQueryString(fiberCtx) {
 		if name, ok := strings.CutPrefix(k, freighterCtxPrefix); ok &&
-			!isBrowserSetHeader(name) {
+			fiberCtx.Get(name) == "" {
 			freighterCtx.Params[name] = v
 		}
 	}
