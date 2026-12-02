@@ -110,21 +110,20 @@ describe("DigitalWrite", () => {
     const state = await client.channels.retrieve(c1.stateChannel);
     expect(state.name).toBe(`${identifier}_do_0_1_state`);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.digitalOutput.channels["0l0"]).toEqual({
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "digitalOutput",
+    );
+    expect(updated.channels.channels["0l0"]).toEqual({
       command: c0.cmdChannel,
       state: c0.stateChannel,
     });
-    expect(updated.properties.digitalOutput.channels["0l1"]).toEqual({
+    expect(updated.channels.channels["0l1"]).toEqual({
       command: c1.cmdChannel,
       state: c1.stateChannel,
     });
-    const stateIndex = await client.channels.retrieve(
-      updated.properties.digitalOutput.stateIndex,
-    );
+    const stateIndex = await client.channels.retrieve(updated.channels.stateIndex);
     expect(stateIndex.name).toBe(`${identifier}_do_state_time`);
     expect(stateIndex.isIndex).toBe(true);
   });

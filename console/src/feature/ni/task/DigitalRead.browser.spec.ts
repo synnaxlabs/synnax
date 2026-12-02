@@ -116,13 +116,14 @@ describe("DigitalRead", () => {
     const named = await client.channels.retrieve(c1.channel);
     expect(named.name).toBe(namedChannel);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.digitalInput.channels["0l0"]).toBe(c0.channel);
-    expect(updated.properties.digitalInput.channels["0l1"]).toBe(c1.channel);
-    const index = await client.channels.retrieve(updated.properties.digitalInput.index);
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "digitalInput",
+    );
+    expect(updated.channels.channels["0l0"]).toBe(c0.channel);
+    expect(updated.channels.channels["0l1"]).toBe(c1.channel);
+    const index = await client.channels.retrieve(updated.channels.index);
     expect(index.name).toBe(`${identifier}_di_time`);
     expect(index.isIndex).toBe(true);
   });

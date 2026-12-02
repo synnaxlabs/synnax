@@ -93,9 +93,9 @@ export const HARDWARE: Hardware[] = [
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
 /**
- * The hardware that the connect picker finds and configures. With `typedNIDevices` on,
- * NI lists and configures the typed device table.
+ * The hardware that the connect picker finds and configures. NI lists and configures
+ * the typed device table.
  */
-export const FIND_HARDWARE: Hardware[] = FLAGS.typedNIDevices
-  ? HARDWARE.map((h) => (h === NI_HARDWARE ? withNIMenus(NI.Device.TYPED_HARDWARE) : h))
-  : HARDWARE;
+export const FIND_HARDWARE: Hardware[] = HARDWARE.map((h) =>
+  h === NI_HARDWARE ? withNIMenus(NI.Device.TYPED_HARDWARE) : h,
+);

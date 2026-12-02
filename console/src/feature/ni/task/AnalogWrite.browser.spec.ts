@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, type task } from "@synnaxlabs/client";
+import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -181,18 +181,17 @@ describe("AnalogWrite", () => {
     expect(cmdIndex.name).toBe(`${identifier}_ao_0_cmd_time`);
     expect(cmdIndex.isIndex).toBe(true);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.analogOutput.stateIndex).not.toBe(0);
-    expect(updated.properties.analogOutput.channels["0"]).toEqual({
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "analogOutput",
+    );
+    expect(updated.channels.stateIndex).not.toBe(0);
+    expect(updated.channels.channels["0"]).toEqual({
       command: c0.cmdChannel,
       state: c0.stateChannel,
     });
-    const stateIndex = await client.channels.retrieve(
-      updated.properties.analogOutput.stateIndex,
-    );
+    const stateIndex = await client.channels.retrieve(updated.channels.stateIndex);
     expect(stateIndex.name).toBe(`${identifier}_ao_state_time`);
   });
 
@@ -207,12 +206,13 @@ describe("AnalogWrite", () => {
       schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
     });
     expect(created.config.channels[0]).not.toHaveProperty("cmdChannel");
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.analogOutput.stateIndex).toBe(0);
-    expect(updated.properties.analogOutput.channels).toEqual({});
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "analogOutput",
+    );
+    expect(updated.channels.stateIndex).toBe(0);
+    expect(updated.channels.channels).toEqual({});
   });
 
   it("should create channels only for the commanded channels of a mixed task", async () => {
@@ -235,11 +235,12 @@ describe("AnalogWrite", () => {
     expect(generator).not.toHaveProperty("cmdChannel");
     expect(voltage).not.toHaveProperty("cmdChannel", 0);
     expect(voltage).not.toHaveProperty("stateChannel", 0);
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(Object.keys(updated.properties.analogOutput.channels)).toEqual(["1"]);
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "analogOutput",
+    );
+    expect(Object.keys(updated.channels.channels)).toEqual(["1"]);
   });
 
   it("should use custom command and state channel names when provided", async () => {
@@ -358,9 +359,9 @@ describe("AnalogWrite channel names", () => {
     );
     await findChannelListItem(`${dev.properties.identifier}_ao_1_cmd`);
     const identifier = id.create();
-    await client.devices.dispatch(
+    await client.ni.devices.dispatch(
       dev.key,
-      device.set({ path: ["properties", "identifier"], value: identifier }),
+      ni.device.set({ path: ["identifier"], value: identifier }),
     );
     expect(await findChannelListItem(`${identifier}_ao_1_cmd`)).toBeTruthy();
   });

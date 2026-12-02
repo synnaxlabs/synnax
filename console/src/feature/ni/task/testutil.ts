@@ -54,13 +54,16 @@ export const createNIDevice = async (
     },
     Device.SCHEMAS,
   );
-  // Task configs reference the typed NI device, so one with the same key must exist.
+  // Task forms read the typed NI device, so one with the same key must exist.
   await client.ni.devices.create({
     key: dev.key,
     rack: dev.rack,
     name: dev.name,
     resourceName: id.create(),
     model: dev.model,
+    alias: dev.location,
+    identifier: dev.properties.identifier,
+    hardware: dev.properties.hardware,
   });
   // Core metadata is eventually consistent; wait until the device is retrievable so
   // task configuration flows see it.
