@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = Describe("Renames", func() {
+var _ = Describe("Staged renames", func() {
 	var (
 		pressure = resource.ID{Type: resource.TypeChannel, Key: "1048577"}
 		stand    = resource.ID{
