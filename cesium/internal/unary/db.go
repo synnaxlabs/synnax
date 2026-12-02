@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package unary is the database for one channel that stores its samples on disk. It
+// runs the iterators, writers, and deletes of that channel.
 package unary
 
 import (

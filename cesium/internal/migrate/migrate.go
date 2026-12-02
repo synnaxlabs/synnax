@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package migrate moves the metadata of a channel from an older format version to the
+// current one when Cesium opens it.
 package migrate
 
 import (

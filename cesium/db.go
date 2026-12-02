@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package cesium is an embedded time-series database for telemetry. It stores the
+// samples of each channel on disk and lets callers write, read, and delete them by time
+// range.
 package cesium
 
 import (
