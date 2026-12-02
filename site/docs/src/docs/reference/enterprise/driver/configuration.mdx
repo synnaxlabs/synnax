@@ -311,13 +311,14 @@ names.
 </Field.Item>
 
 <Field.Item name="outbox_max_open_ranges" default="10000">
-  The number of Arc ranges that the Driver remembers as open, so a full outbox still
-  takes their end. In the configuration file, it goes in `outage`.
+  The number of the last Arc ranges whose create the Driver took that it remembers as
+  open, so a full outbox still takes the first end of each. In the configuration file,
+  it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_max_ends_when_full" default="10000">
-  The number of range ends that a full outbox still takes. In the configuration file, it
-  goes in `outage`.
+  The number of range ends that a full outbox holds at most. When it holds this many, it
+  refuses the next end. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_max_payload" default="65536">
