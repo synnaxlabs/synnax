@@ -49,6 +49,16 @@ TEST(Client, CreatesServer) {
     ASSERT_EQ(stored.connection.endpoint, "opc.tcp://plc:4840");
 }
 
+/// @brief it should refuse a server whose endpoint has an invalid IPv6 host.
+TEST(Client, RejectsInvalidServer) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "opcua_server_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    Server srv{.rack = r.key, .name = "PLC"};
+    srv.connection.endpoint = "opc.tcp://[plc]:4840";
+    ASSERT_OCCURRED_AS(client.opcua.servers.create(srv), x::errors::VALIDATION);
+}
+
 /// @brief it should apply a dispatch to a created server.
 TEST(Client, DispatchesToCreatedServer) {
     const auto client = new_test_client();

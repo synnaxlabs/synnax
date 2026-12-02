@@ -69,6 +69,19 @@ var _ = Describe("Create", func() {
 			Expect(res.Servers[0].Key).To(Equal(key.String()))
 		},
 	)
+
+	It("Should refuse a server that does not decode", func(ctx SpecContext) {
+		transport.OPCUAServerCreate.BindHandler(func(
+			context.Context,
+			server.CreateRequest,
+		) (server.CreateResponse, error) {
+			return server.CreateResponse{}, nil
+		})
+		client := grpcserver.NewOPCUAServerCreateServiceClient(conn)
+		Expect(client.Exec(ctx, &grpcserver.CreateRequest{
+			Servers: []*serverpb.Server{{Key: "bad"}},
+		})).Error().To(MatchError(ContainSubstring(`"path":["servers"]`)))
+	})
 })
 
 var _ = Describe("Retrieve", func() {
