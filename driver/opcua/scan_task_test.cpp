@@ -649,12 +649,7 @@ TEST_F(TestScanTask, testScanSkipsOtherRacks) {
         .connection = {.endpoint = "opc.tcp://localhost:4840"},
     };
     ASSERT_NIL(client->opcua.servers.create(server));
-    ASSERT_NIL_P(scanner.scan({}));
-    const auto stored = ASSERT_NIL_P(
-        client->opcua.servers.retrieve(server.key, {.include_status = true})
-    );
-    ASSERT_TRUE(stored.status.has_value());
-    EXPECT_EQ(stored.status->message, "Waiting for the Driver");
+    EXPECT_EQ(scan(scanner, server).message, "Waiting for the Driver");
 }
 
 /// @brief it should not open a session of its own when a task received a reply from the
