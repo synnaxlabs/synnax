@@ -33,6 +33,7 @@
 namespace driver::icd {
 std::pair<Sender, x::errors::Error> Sender::create(
     const std::vector<synnax::icd::WriteTarget> &targets,
+    const std::vector<std::size_t> &positions,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const codec::Enumerations &enumerations,
@@ -43,7 +44,7 @@ std::pair<Sender, x::errors::Error> Sender::create(
     s.now = std::move(now);
     for (std::size_t i = 0; i < targets.size(); i++) {
         const auto &target = targets[i];
-        const auto context = "target " + std::to_string(i) + ": ";
+        const auto context = "target " + std::to_string(positions[i]) + ": ";
         const auto refuse = [&context](const x::errors::Error &err) {
             return std::pair{Sender{}, x::errors::Error(err, context + err.data())};
         };

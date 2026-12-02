@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package driver runs the embedded C++ Driver as a subprocess of the Core. It starts
+// the Driver, pipes its logs into the Core, and stops it when the Core shuts down.
 package driver
 
 import (

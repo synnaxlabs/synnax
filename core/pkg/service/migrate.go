@@ -30,7 +30,6 @@ import (
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	resourcev0 "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -235,7 +234,7 @@ func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migra
 	return migrate.New(
 		"v63_report_renames",
 		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
-			renames, err := resourcev0.StagedRenames(tx)
+			renames, err := channelv1.StagedRenames(tx)
 			if err != nil || len(renames) == 0 {
 				return err
 			}
@@ -256,23 +255,23 @@ func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migra
 			if err = reportTextSites(ctx, tx, res, w); err != nil {
 				return err
 			}
-			if err = resourcev0.ClearTextSites(ctx, tx); err != nil {
+			if err = channelv1.ClearTextSites(ctx, tx); err != nil {
 				return err
 			}
-			return resourcev0.ClearRenames(ctx, tx)
+			return channelv1.ClearRenames(ctx, tx)
 		},
 	)
 }
 
 // reportTextSites writes a warning status for each reference in stored text that the
-// text passes left on the old name of a renamed channel (resourcev0.StagedTextSites).
+// text passes left on the old name of a renamed channel (channelv1.StagedTextSites).
 func reportTextSites(
 	ctx context.Context,
 	tx gorp.Tx,
 	res *resource.Service,
 	w status.Writer,
 ) error {
-	sites, err := resourcev0.StagedTextSites(tx)
+	sites, err := channelv1.StagedTextSites(tx)
 	if err != nil || len(sites) == 0 {
 		return err
 	}
@@ -303,7 +302,7 @@ func reportTextSites(
 
 // textSiteStatus returns the warning status that reports site in the text of the
 // resource named holder.
-func textSiteStatus(site resourcev0.TextSite, holder string) status.Status[any] {
+func textSiteStatus(site channelv1.TextSite, holder string) status.Status[any] {
 	noun := "calculated channel"
 	if site.Holder.Type == resource.TypeArc {
 		noun = "Arc"
@@ -346,7 +345,7 @@ func renamedNames(
 	ctx context.Context,
 	tx gorp.Tx,
 	res *resource.Service,
-	renames []resourcev0.Rename,
+	renames []channelv1.StagedRename,
 ) (map[resource.ID]string, error) {
 	ids := make([]resource.ID, len(renames))
 	for i, r := range renames {
@@ -376,7 +375,7 @@ func renamedNames(
 
 // renameStatus returns the warning status that reports the rename r of a resource that
 // now holds name.
-func renameStatus(r resourcev0.Rename, name string) (status.Status[any], error) {
+func renameStatus(r channelv1.StagedRename, name string) (status.Status[any], error) {
 	noun := "channel"
 	if r.ID.Type == resource.TypeGroup {
 		noun = "folder"
@@ -402,25 +401,25 @@ func renameStatus(r resourcev0.Rename, name string) (status.Status[any], error) 
 }
 
 // renameReason returns why the upgrade renamed a noun for reason.
-func renameReason(reason resourcev0.Reason, noun string) (string, error) {
+func renameReason(reason channelv1.Reason, noun string) (string, error) {
 	switch reason {
-	case resourcev0.ReasonInvalidBytes:
+	case channelv1.ReasonInvalidBytes:
 		return "the old name held bytes that are not valid text", nil
-	case resourcev0.ReasonSeparator:
+	case channelv1.ReasonSeparator:
 		return "a '.' now separates the folders of a path, so a name cannot hold one", nil
-	case resourcev0.ReasonEmpty:
+	case channelv1.ReasonEmpty:
 		return "the old name was empty", nil
-	case resourcev0.ReasonRepeat:
+	case channelv1.ReasonRepeat:
 		if noun == "folder" {
 			return "another folder beside it held the same name", nil
 		}
 		return "another channel in the same folder held the same name", nil
-	case resourcev0.ReasonClash:
+	case channelv1.ReasonClash:
 		if noun == "folder" {
 			return "a channel beside it held the same name", nil
 		}
 		return "a folder beside it held the same name", nil
-	case resourcev0.ReasonMetricsFolder:
+	case channelv1.ReasonMetricsFolder:
 		return fmt.Sprintf(
 			"the Core keeps the top-level name %q for its metrics folder",
 			channelv1.MetricsFolder,

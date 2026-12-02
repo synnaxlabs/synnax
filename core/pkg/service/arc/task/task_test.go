@@ -3856,6 +3856,13 @@ var _ = Describe("Task", Ordered, func() {
 						`, c.ch.Name, triggerCh.Name, c.ch.Name),
 						}
 
+						responses, closeStreamer := openTestStreamer(
+							ctx,
+							channel.Keys{c.ch.Key()},
+							50,
+						)
+						defer closeStreamer()
+
 						operator := MustSucceed(framerSvc.OpenWriter(
 							ctx,
 							framer.WriterConfig{
@@ -3870,13 +3877,14 @@ var _ = Describe("Task", Ordered, func() {
 						))
 						defer func() { Expect(operator.Close()).To(Succeed()) }()
 						Expect(operator.Write(sample(c, 0))).To(BeTrue())
-
-						responses, closeStreamer := openTestStreamer(
-							ctx,
-							channel.Keys{c.ch.Key()},
-							50,
-						)
-						defer closeStreamer()
+						// The relay can deliver the operator's frame after Write
+						// returns, so take it before checking that nothing else
+						// arrives.
+						var fr framer.StreamerResponse
+						Eventually(responses).Should(Receive(&fr))
+						Expect(
+							fr.Frame.Get(c.ch.Key()).Series[0].ValueAt[uint8](0),
+						).To(Equal(uint8(0)))
 
 						t := newTask(ctx, newTextFactory(ctx, prog))
 						Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -3906,7 +3914,6 @@ var _ = Describe("Task", Ordered, func() {
 						).To(BeTrue())
 						Expect(trigW.Close()).To(Succeed())
 
-						var fr framer.StreamerResponse
 						Eventually(responses).Should(Receive(&fr))
 						Expect(fr.Frame.Get(c.ch.Key()).Len()).To(BeEquivalentTo(1))
 						Expect(

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package grpc binds the API layer of the Core to gRPC. It returns the transports that
+// the gRPC branch of the server registers.
 package grpc
 
 import (
@@ -196,7 +198,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.ProjectImport = noop.UnaryServer[project.ImportRequest, project.ImportResponse]{}
 
 	// OPC UA SERVER
-	t.OPCUAServerCreate = noop.UnaryServer[server.CreateRequest, server.CreateResponse]{}
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
 	// HTTP SERVER
 	t.HTTPServerCreate = noop.UnaryServer[

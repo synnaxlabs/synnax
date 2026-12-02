@@ -61,6 +61,32 @@ var _ = Describe("Meta", func() {
 							key,
 						)))
 				})
+
+				Specify("Metadata of another channel", func(ctx SpecContext) {
+					key := GenerateChannelKey()
+					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
+					other := channel.Channel{
+						Key:      GenerateChannelKey(),
+						Virtual:  true,
+						DataType: telem.Int64T,
+					}
+					MustSucceed(meta.Open(ctx, subFs, other, json.Codec))
+					Expect(
+						meta.Open(ctx, subFs, channel.Channel{Key: key}, json.Codec),
+					).
+						Error().
+						To(SatisfyAll(
+							Satisfy(func(err error) bool {
+								return errors.Is(err, meta.ErrInvalid)
+							}),
+							MatchError(ContainSubstring(
+								"metadata names channel <%d> in the directory of "+
+									"channel <%d>",
+								other.Key,
+								key,
+							)),
+						))
+				})
 			})
 
 			Describe("Legacy meta names", func() {

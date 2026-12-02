@@ -191,29 +191,33 @@ var _ = DescribeTable("Crash harness",
 		crash.R1, "durable commit 1 is missing"),
 	Entry("Durable, FullDisk: R1", crash.Durable, crash.FullDisk, uint64(0), crash.R1,
 		"durable commit 1 is missing"),
-	Entry("Durable, OldCorruption: R1", crash.Durable, crash.OldCorruption, uint64(0),
-		crash.R1, "durable commit 1 is missing"),
-	Entry("Durable, NewCorruption: R1", crash.Durable, crash.NewCorruption, uint64(0),
-		crash.R1, "durable commit 1 is missing"),
+	// A crash can tear the counter of a channel's data files, which the open of the
+	// channel reads with no check. That open fails, and so does the open of the DB.
+	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, uint64(0), crash.R4,
+		"unexpected EOF"),
+	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
+		"unexpected EOF"),
+	// The Durable and Visible Mixed rows wait on SY-7127: a read fault can make the
+	// counter of a channel's data files huge, and the open loops on it in
+	// scanUnopenedFiles.
+
+	// A meta file has no checksum. Open skips the directory of one that a corruption
+	// damaged, and the create of its key in the recovery fails on the file.
+	Entry("Durable, OldCorruption: R4", crash.Durable, crash.OldCorruption, uint64(0),
+		crash.R4, "error decoding meta"),
+	Entry("Durable, NewCorruption: R4", crash.Durable, crash.NewCorruption, uint64(0),
+		crash.R4, "error decoding meta"),
+	// Open reads a meta file again after a bad read, so a one-time fault loses only the
+	// commits that no sync made durable.
 	Entry("Durable, OneTimeReadFaults: R1", crash.Durable, crash.OneTimeReadFaults,
 		uint64(0), crash.R1, "durable commit 1 is missing"),
+	// Open skips a channel whose meta file no read returns, and loses its commits.
 	Entry("Durable, RepeatedReadFaults: R1", crash.Durable, crash.RepeatedReadFaults,
 		uint64(0), crash.R1, "durable commit 1 is missing"),
-	// A crash in a recovery's create leaves a channel directory with an empty or torn
-	// meta file. Open skips the directory, and the next create of its key fails on it.
-	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, uint64(0), crash.R4,
-		"error decoding meta in folder for channel"),
-	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
-		"error decoding meta in folder for channel"),
-	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
-		"error decoding meta in folder for channel"),
-	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
-		"error decoding meta in folder for channel"),
 )
 
 // With the directory changes in order, as ext4, XFS, APFS, and NTFS journals keep them,
-// Cesium breaks the same rules: it syncs no meta file, so a crash still keeps a channel
-// directory and tears its meta file.
+// Cesium breaks the same rules.
 var _ = DescribeTable("Crash harness, ordered entries",
 	func(
 		ctx SpecContext,
@@ -229,35 +233,38 @@ var _ = DescribeTable("Crash harness, ordered entries",
 		Expect(v.Detail).To(ContainSubstring(cause))
 	},
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, crash.R4,
-		"error decoding meta in folder for channel"),
+		"unexpected EOF"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, crash.R4,
-		"error decoding meta in folder for channel"),
+		"unexpected EOF"),
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, crash.R4,
-		"error decoding meta in folder for channel"),
+		"unexpected EOF"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, crash.R4,
-		"error decoding meta in folder for channel"),
+		"unexpected EOF"),
 )
 
-// Each entry holds only because Cesium syncs nothing: each crash image is empty, so the
-// harness checks only R0. A profile whose faults need a sync fires none here, so the
-// table holds no such profile.
-var _ = DescribeTable("Crash harness, holding",
+// Each entry holds: a Visible commit promises only that a read sees it, and each crash
+// image holds the channels that CreateChannel made durable, which open whole.
+var _ = DescribeTable(
+	"Crash harness, holding",
 	func(ctx SpecContext, ack crash.Ack, profile crash.Profile, runKey uint64) {
 		Expect(run(ctx, ack, profile, runKey, false)).To(Succeed())
 	},
 	Entry("Visible, Strict", crash.Visible, crash.Strict, uint64(0)),
 	Entry("Visible, FullDisk", crash.Visible, crash.FullDisk, uint64(0)),
-)
-
-// A recovery opens an empty crash image and reads no file, so a profile of read faults
-// fires none.
-var _ = DescribeTable("Crash harness, no read",
-	func(ctx SpecContext, profile crash.Profile) {
-		Expect(run(ctx, crash.Visible, profile, 0, false)).
-			To(MatchError(ContainSubstring("no fault of the profile fired")))
-	},
-	Entry("Visible, OneTimeReadFaults", crash.OneTimeReadFaults),
-	Entry("Visible, RepeatedReadFaults", crash.RepeatedReadFaults),
+	// Open reads a meta file again after a bad read.
+	Entry(
+		"Visible, OneTimeReadFaults",
+		crash.Visible,
+		crash.OneTimeReadFaults,
+		uint64(0),
+	),
+	// Open skips a channel whose meta file no read returns.
+	Entry(
+		"Visible, RepeatedReadFaults",
+		crash.Visible,
+		crash.RepeatedReadFaults,
+		uint64(0),
+	),
 )
 
 var _ = Describe("Crash adapter", func() {

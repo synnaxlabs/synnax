@@ -749,6 +749,8 @@ func (w *planWalk) visit(ref registeredReference, dep, target Target) error {
 			detachOp{ref: ref.index(), target: target},
 		)
 		w.record(ref, dep, target)
+	default:
+		return errors.Newf("invalid delete policy %d", ref.onDeletePolicy())
 	}
 	if w.plan.changes() > w.limit {
 		return w.tooLarge()

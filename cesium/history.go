@@ -31,5 +31,6 @@ type HistoryChange struct {
 func (db *DB) OnHistoryChange(
 	handler func(context.Context, HistoryChange),
 ) observe.Disconnect {
+	db.guard.check()
 	return db.historyChanges.OnChange(handler)
 }

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -2077,5 +2078,67 @@ TEST(CheckIncreasing, BindTheComparedField) {
     });
     ASSERT_EQ(parser.errors->size(), 1);
     EXPECT_EQ((*parser.errors)[0]["path"], "steps.1.at");
+}
+
+/// @brief returns "bad" for an item below one.
+const auto below_one = [](const int item) -> const char * {
+    return item < 1 ? "bad" : nullptr;
+};
+
+/// @brief it should bind an error to each invalid item of a list.
+TEST(CheckItems, BindEachInvalidItem) {
+    const Parser parser(json::object());
+    const std::vector<int> items{1, 0, 2, 0};
+    check_items(parser, "ports", items, below_one);
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "ports.1");
+    EXPECT_EQ((*parser.errors)[1]["path"], "ports.3");
+    EXPECT_EQ((*parser.errors)[0]["message"], "bad");
+}
+
+/// @brief it should skip an item that already holds an error.
+TEST(CheckItems, SkipItemWithError) {
+    const Parser parser(json::object());
+    parser.field_err("ports.0", "expected a number");
+    const std::array<int, 2> items{0, 0};
+    check_items(parser, "ports", items, below_one);
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["message"], "expected a number");
+    EXPECT_EQ((*parser.errors)[1]["path"], "ports.1");
+}
+
+/// @brief it should bind an error to each invalid value of a map at its key.
+TEST(CheckItems, BindEachInvalidMapValue) {
+    const Parser parser(json::object());
+    const std::unordered_map<std::string, int> named{{"a", 0}};
+    check_items(parser, "named", named, below_one);
+    const std::unordered_map<int, int> numbered{{7, 0}};
+    check_items(parser, "numbered", numbered, below_one);
+    ASSERT_EQ(parser.errors->size(), 2);
+    EXPECT_EQ((*parser.errors)[0]["path"], "named.a");
+    EXPECT_EQ((*parser.errors)[1]["path"], "numbered.7");
+}
+
+/// @brief it should skip a map when one of its values failed to parse.
+TEST(CheckItems, SkipMapWithParseError) {
+    const Parser parser(json::object());
+    parser.field_err("numbered.07", "expected a number");
+    const std::unordered_map<int, int> numbered{{7, 0}, {8, 0}};
+    check_items(parser, "numbered", numbered, below_one);
+    ASSERT_EQ(parser.errors->size(), 1);
+}
+
+/// @brief it should bind each map value the error of the rule it breaks.
+TEST(CheckItems, BindEachMapValueItsError) {
+    const Parser parser(json::object());
+    const std::unordered_map<std::string, int> named{{"a", 0}, {"b", 200}};
+    check_items(parser, "named", named, [](const int item) -> const char * {
+        if (item < 1) return "low";
+        if (item > 100) return "high";
+        return nullptr;
+    });
+    ASSERT_EQ(parser.errors->size(), 2);
+    for (const auto &err: *parser.errors)
+        EXPECT_EQ(err["message"], err["path"] == "named.a" ? "low" : "high");
 }
 }

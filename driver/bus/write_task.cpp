@@ -110,6 +110,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     const synnax::task::Task &task,
     const synnax::task::StartConfig &cfg,
     const std::vector<synnax::icd::WriteTarget> &targets,
+    const std::vector<std::size_t> &positions,
     Acquire acquire,
     const bool datagram
 ) {
@@ -126,6 +127,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_targets(
     if (retrieve_err) return {common::ConfigureResult{}, retrieve_err};
     auto [sender, sender_err] = icd::Sender::create(
         targets,
+        positions,
         resources.icds,
         resources.channels,
         resources.enumerations,
