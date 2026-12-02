@@ -47,7 +47,6 @@ func BenchmarkCreateChannel(b *testing.B) {
 					for i := range channels {
 						channels[i] = cesium.Channel{
 							Key:      key,
-							Name:     "data",
 							Index:    1,
 							DataType: telem.Float32T,
 						}

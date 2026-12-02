@@ -517,7 +517,7 @@ var _ = DescribeTable("Crash harness on the channel services",
 	Entry("with durable Cesium directories", true, slices.Concat(
 		orphans(1, 2, 3, 4, 5, 6, 7, 8, 9),
 		[]string{
-			"R4: the engine did not recover: data_type: required\nname: required\n" +
+			"R4: the engine did not recover: data_type: required\n" +
 				"index: non-indexed channel must have an index",
 			"R5: the audit failed: s1 kept its record and lost its samples",
 			"R5: the audit failed: s2 kept its record and lost its samples",
@@ -579,7 +579,6 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			e = MustSucceed(openEngine(ctx, disk, true))
 			Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
 				Key:      99,
-				Name:     "stray",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
@@ -601,7 +600,6 @@ var _ = Describe("Crash adapter on the channel services", func() {
 	It("Should report a Cesium channel with no record", func(ctx SpecContext) {
 		Expect(e.cesium.CreateChannel(ctx, cesium.Channel{
 			Key:      99,
-			Name:     "stray",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())

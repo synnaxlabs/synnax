@@ -211,25 +211,21 @@ var _ = Describe("Alignment", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idxKey,
-								Name:     "Amundsen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      i64Key,
-								Name:     "Scott",
 								Index:    idxKey,
 								DataType: telem.Int64T,
 							},
 							cesium.Channel{
 								Key:      i32Key,
-								Name:     "Nansen",
 								Index:    idxKey,
 								DataType: telem.Int32T,
 							},
 							cesium.Channel{
 								Key:      strKey,
-								Name:     "Peary",
 								Index:    idxKey,
 								DataType: telem.StringT,
 							},
