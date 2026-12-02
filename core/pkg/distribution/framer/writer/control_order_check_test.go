@@ -153,8 +153,9 @@ type parkedOpen struct {
 
 // finish releases the park and returns the result of the open.
 func (o *parkedOpen) finish() (*writer.Writer, error) {
+	GinkgoHelper()
 	o.p.release()
-	<-o.done
+	Eventually(o.done).WithTimeout(5 * time.Second).Should(BeClosed())
 	return o.w, o.err
 }
 
@@ -658,14 +659,9 @@ var _ = Describe("Check: control transfers reach observers as core/v0.62.0", fun
 				yOpened <- returned{w: w, lines: delivered()}
 			}()
 			var y returned
-			select {
-			case y = <-yOpened:
-			case <-time.After(200 * time.Millisecond):
-				release()
-				Eventually(yOpened).Should(Receive(&y))
-			}
-			release()
+			Eventually(yOpened).Should(Receive(&y))
 			Expect(y.lines).To(ContainElement("v2 none -> y@1"))
+			release()
 			var x *writer.Writer
 			Eventually(xOpened).Should(Receive(&x))
 			Expect(x.Close()).To(Succeed())
