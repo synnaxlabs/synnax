@@ -326,7 +326,8 @@ struct ServerConfig {
     /// interface, where each address family gets its own port when port is 0.
     std::string host = "127.0.0.1";
     /// @brief the port that the server listens on. 0 binds a free port, which the
-    /// server keeps across restarts.
+    /// server keeps across restarts. A restart fails if another socket took the port
+    /// while the server was down.
     std::uint16_t port = 0;
     std::uint16_t max_sessions = 0; // 0 = unlimited (open62541 default)
     /// @brief the certificate and key that the server presents. Without one, the
@@ -1019,6 +1020,9 @@ private:
         server_config->serverUrls = UA_String_new();
         *server_config->serverUrls = UA_STRING_ALLOC(url.c_str());
         server_config->serverUrlsSize = 1;
+        // A free port binds without reuse flags, so no other server shares it. A
+        // restart needs them to bind its port again past TIME_WAIT.
+        server_config->tcpReuseAddr = cfg.port != 0;
         server_config->maxSessionTimeout = 3600000;
         if (cfg.max_sessions > 0) server_config->maxSessions = cfg.max_sessions;
         server_config->maxNodesPerRead = cfg.max_nodes_per_read;
