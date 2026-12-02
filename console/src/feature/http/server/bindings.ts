@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, http, type Synnax } from "@synnaxlabs/client";
+import { type channel, http, type icd, type Synnax } from "@synnaxlabs/client";
 import type { http as xhttp } from "@synnaxlabs/x";
 
 import { ICD } from "@/platform/icd";
@@ -71,17 +71,35 @@ export interface ReadBinding {
   channel: channel.Key;
 }
 
-/** A command channel whose values a task sends in a request. */
+/** A command channel whose values set a field of the request that a task sends. */
 export interface WriteBinding {
   request: Request;
   channel: channel.Key;
+  field: icd.FieldKey;
 }
+
+/** @returns the key that names the command channel of a field of a request. */
+export const writeKey = (method: string, path: string, field: icd.FieldKey): string =>
+  `${method} ${path}#${field}`;
+
+/**
+ * @returns the command channel that the server stores for each field of a request, by
+ * writeKey.
+ */
+export const storedWrites = ({
+  writes,
+}: Pick<http.server.Server, "writes">): Record<string, channel.Key> =>
+  Object.fromEntries(
+    writes.flatMap(({ request, field, channel }) =>
+      field == null ? [] : [[writeKey(request.method, request.path, field), channel]],
+    ),
+  );
 
 const readValue = ({ request, pointer, index, channel }: http.server.Read): string =>
   JSON.stringify([requestKey(request), pointer, index, channel]);
 
-const writeValue = ({ request, channel }: http.server.Write): string =>
-  JSON.stringify([requestKey(request), channel]);
+const writeValue = ({ request, channel, field }: http.server.Write): string =>
+  JSON.stringify([requestKey(request), channel, field]);
 
 const replacesRead = (stored: http.server.Read, read: http.server.Read): boolean =>
   stored.channel === read.channel ||
@@ -143,8 +161,10 @@ export const bind = async (
       return [];
     return [{ key: String(channel), request, pointer, index, channel }];
   });
-  const wantedWrites = writes.flatMap(({ request, channel }) =>
-    first(["write", channel]) ? [{ key: String(channel), request, channel }] : [],
+  const wantedWrites = writes.flatMap(({ request, channel, field }) =>
+    first(["write", channel])
+      ? [{ key: String(channel), request, channel, field }]
+      : [],
   );
   const diff: Diff = { removes: new Map(), inserts: [] };
   stage(diff, "reads", server.reads, wantedReads, readValue, replacesRead);
