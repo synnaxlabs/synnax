@@ -513,6 +513,30 @@ TEST_F(EtherCATReadTest, InvalidSlaveDevice) {
     );
 }
 
+/// @brief it should report a read channel that names no slave.
+TEST_F(EtherCATReadTest, ChannelWithoutSlaveIsInvalid) {
+    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
+    x::json::json cfg = {
+        {"data_saving_disabled", true},
+        {"sample_rate", 100},
+        {"stream_rate", 10},
+        {"channels",
+         {{{"type", "entry"},
+           {"index", 0x6000},
+           {"sub_index", 1},
+           {"data_type", "int16"},
+           {"channel", data_ch.key},
+           {"disabled", false}}}}
+    };
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+    const auto errors = parser.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "channels.0.device");
+    EXPECT_EQ(errors[0]["message"], "device must be specified");
+}
+
 /// @brief it should reject each channel on a slave that is on another network than the
 /// slaves before it.
 TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
