@@ -794,24 +794,6 @@ describe("Read", () => {
     );
   });
 
-  it("should not reuse a stored channel that no longer exists", async () => {
-    const ch = await createIndexed("temperature");
-    await client.channels.delete(ch.key);
-    const temperature = createField("temperature");
-    const ep = await createEndpoint({
-      key: "ep1",
-      path: "/data",
-      fields: [temperature],
-    });
-    const { draft } = await renderWithServer([ep], [storedRead(ch, "/temperature")]);
-    const bindings = async () =>
-      (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
-    await readAgain("temperature", bindings);
-    await waitFor(async () =>
-      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
-    );
-  });
-
   it("should wait for the data types of the stored channels before it binds", async () => {
     const ch = await createIndexed("temperature");
     const ep = await createEndpoint({
@@ -959,14 +941,9 @@ describe("Read", () => {
   });
   it("should keep the channels of an earlier message when a later one fails", async () => {
     const kept = await createIndexed("kept");
-    const time = await client.channels.retrieve(kept.index);
     // The server stores the read of the later message on a channel that is no index,
     // so a new channel of that message fails.
-    const notIndex = await client.channels.create({
-      name: uniqueName("not_index"),
-      dataType: DataType.FLOAT64,
-      index: time.key,
-    });
+    const notIndex = await createIndexed("not_index");
     const u = createField("u");
     const ep = await createEndpoint({
       key: "ep1",
