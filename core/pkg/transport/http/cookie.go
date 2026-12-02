@@ -121,7 +121,8 @@ func sessionCookieMiddleware() freighter.Middleware {
 
 // sameOrigin reports whether a request came from a page on the Core's own host and
 // port, or from no page at all. Browsers send Origin on every WebSocket upgrade and
-// POST. The scheme is not compared, so a proxy that ends TLS keeps working.
+// POST. The scheme is not compared, so a proxy that ends TLS keeps working. A proxy
+// must forward the Host header the browser sent.
 func sameOrigin(params freighter.Params, host string) bool {
 	origin, _ := params.GetDefault(fiber.HeaderOrigin, "").(string)
 	if origin == "" {

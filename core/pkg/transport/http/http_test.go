@@ -751,6 +751,10 @@ var _ = Describe("HTTP", func() {
 		Describe("Stream", func() {
 			var host string
 			BeforeEach(func() {
+				// fasthttp's idle worker cleaner sleeps this long, so a short value
+				// lets
+				// it exit before the goroutine leak check.
+				app.Server().MaxIdleWorkerDuration = 100 * time.Millisecond
 				lis := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
 				host = lis.Addr().String()
 				go func() {
