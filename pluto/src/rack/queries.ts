@@ -102,9 +102,9 @@ export interface CreateResult {
 }
 
 /**
- * Creates a rack together with the API key its Driver logs in with. Deletes the rack
- * when the key cannot be created. If that delete also fails, the thrown error names
- * the rack and carries the key error as its cause.
+ * Creates a rack together with the API key its Driver logs in with, as long-lived as
+ * the Core allows. Deletes the rack when the key cannot be created. If that delete also
+ * fails, the thrown error names the rack and carries the key error as its cause.
  */
 export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, CreateResult>({
   name: RESOURCE_NAME,

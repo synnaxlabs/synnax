@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type auth, rack, TimeSpan, TimeStamp, user } from "@synnaxlabs/client";
+import {
+  type auth,
+  rack,
+  type Synnax,
+  TimeSpan,
+  TimeStamp,
+  user,
+} from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -45,10 +52,12 @@ const type = async (placeholder: string, value: string): Promise<void> => {
   });
 };
 
-// Fills and submits the create modal over the dialog.
+// Fills and submits the create modal over the dialog. Create waits for the expiry
+// choices, which show once the Core's key lifetime limit loads.
 const createKey = async (name: string): Promise<void> => {
   fireEvent.click(await screen.findByText("Create key"));
   await type("Key name", name);
+  await screen.findByText("Custom");
   fireEvent.click(findButton("Create"));
 };
 
@@ -151,6 +160,104 @@ describe("useModal", () => {
     await screen.findByText("in 90 days");
   });
 
+  describe("with a maximum key lifetime", () => {
+    // Opens the create dialog against a Core that reports maxLifetime.
+    const openCreate = async (maxLifetime: TimeSpan) => {
+      const client = createTestClient();
+      vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime").mockResolvedValue(maxLifetime);
+      const { key: role } = await createEmptyRole(client);
+      const subject = await client.users.create({ name: uniqueName("user"), role });
+      const id = user.resourceID(subject.key);
+      await openModal(Credential.useModal, { client, params: { subject: id } });
+      await screen.findByText("No API keys");
+      fireEvent.click(await screen.findByText("Create key"));
+      await type("Key name", uniqueName("key"));
+      // Every limit allows a custom date, so it shows once the limit loads.
+      await screen.findByText("Custom");
+      return { client, id };
+    };
+
+    // Creates the key and returns the expiry the dialog sent.
+    const create = async (client: Synnax): Promise<auth.apiKey.Expiry | undefined> => {
+      const sent = vi.spyOn(client.auth.apiKeys, "create");
+      fireEvent.click(findButton("Create"));
+      await screen.findByText(/^syk_/);
+      return sent.mock.calls[0][0].expiry;
+    };
+
+    it("should offer the longest key and keep the 90 day default when it fits", async () => {
+      const { client } = await openCreate(TimeSpan.days(400));
+      await screen.findByText("1 year");
+      await screen.findByText("As long as allowed");
+      expect(screen.queryByText("No expiry")).toBeNull();
+      expect(await create(client)).toEqual({
+        type: "lifetime",
+        value: TimeSpan.days(90),
+      });
+    });
+
+    it("should preselect the longest preset that fits", async () => {
+      const { client } = await openCreate(TimeSpan.days(60));
+      await screen.findByText("30 days");
+      expect(screen.queryByText("90 days")).toBeNull();
+      expect(screen.queryByText("1 year")).toBeNull();
+      expect(await create(client)).toEqual({
+        type: "lifetime",
+        value: TimeSpan.days(30),
+      });
+    });
+
+    it("should send a preset at the limit as its lifetime", async () => {
+      const { client } = await openCreate(TimeSpan.days(30));
+      await screen.findByText("30 days");
+      expect(await create(client)).toEqual({
+        type: "lifetime",
+        value: TimeSpan.days(30),
+      });
+    });
+
+    it("should preselect the longest key when no preset fits", async () => {
+      const { client } = await openCreate(TimeSpan.days(7));
+      await screen.findByText(
+        "The key works for 7d, the longest that the Core allows.",
+      );
+      expect(screen.queryByText("30 days")).toBeNull();
+      expect(await create(client)).toEqual({ type: "longest" });
+    });
+
+    it("should send a custom date as a time", async () => {
+      const { client } = await openCreate(TimeSpan.days(7));
+      fireEvent.click(await screen.findByText("Custom"));
+      const at = TimeStamp.now().add(TimeSpan.days(6));
+      await setExpiryDate(localTime(at.date()));
+      const expiry = await create(client);
+      expect(expiry?.type).toBe("at");
+    });
+
+    it("should refuse a custom date past the limit", async () => {
+      await openCreate(TimeSpan.days(7));
+      fireEvent.click(await screen.findByText("Custom"));
+      await setExpiryDate(localTime(TimeStamp.now().add(TimeSpan.days(8)).date()));
+      await screen.findByText("Expiry must be at most 7d from now");
+    });
+  });
+
+  it("should show why it cannot read the key lifetime limit", async () => {
+    const client = createTestClient();
+    vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime").mockRejectedValue(
+      new Error("Core restarted"),
+    );
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: user.resourceID(subject.key) },
+    });
+    fireEvent.click(await screen.findByText("Create key"));
+    await screen.findByText("Failed to retrieve the key lifetime limit");
+    expect(screen.queryByText("Custom")).toBeNull();
+  });
+
   it("should create a key with no expiry", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);
@@ -218,7 +325,7 @@ describe("useModal", () => {
       await client.auth.apiKeys.create({
         subject: id,
         name: uniqueName("key"),
-        expires: TimeStamp.now().add(left),
+        expiry: { type: "lifetime", value: left },
       });
     };
     await soon(TimeSpan.hours(5));
@@ -237,7 +344,7 @@ describe("useModal", () => {
     await client.auth.apiKeys.create({
       subject: id,
       name: uniqueName("key"),
-      expires: clock.now().add(TimeSpan.minutes(5)),
+      expiry: { type: "at", value: clock.now().add(TimeSpan.minutes(5)) },
     });
     await openModal(Credential.useModal, {
       client,
@@ -279,7 +386,7 @@ describe("useModal", () => {
     await client.auth.apiKeys.create({
       subject: id,
       name: uniqueName("key"),
-      expires: clock.now().add(TimeSpan.minutes(1)),
+      expiry: { type: "at", value: clock.now().add(TimeSpan.minutes(1)) },
     });
     await clock.advance(TimeSpan.minutes(2));
     await openModal(Credential.useModal, {

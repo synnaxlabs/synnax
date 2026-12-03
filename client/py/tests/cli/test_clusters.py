@@ -241,6 +241,25 @@ class TestLogin:
         assert ("synnax", "default") not in keyring.values
         delete_new_keys(client, before)
 
+    def test_key_never_expires_without_a_limit(
+        self,
+        clusters: Clusters,
+        login_info: tuple[str, int, str, str],
+        client: sy.Synnax,
+    ) -> None:
+        """Should save a key that never expires when the Core sets no limit."""
+        host, port, username, password = login_info
+        before = {k.key for k in client.auth.api_keys.retrieve()}
+        assert connect.login(
+            Scripted(host, port, username, password, "n").prompt, clusters
+        )
+        saved = clusters.get()
+        assert saved is not None
+        key = sy.auth.api_key_id(saved.options.api_key)
+        [record] = [k for k in client.auth.api_keys.retrieve() if k.key == key]
+        assert record.expires == sy.TimeStamp.MAX
+        delete_new_keys(client, before)
+
     def test_replaces_previous_key(
         self,
         clusters: Clusters,

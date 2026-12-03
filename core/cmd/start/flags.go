@@ -30,6 +30,7 @@ const (
 	FlagSlowConsumerTimeout = "slow-consumer-timeout"
 	FlagStreamPartSize      = "stream-part-size"
 	FlagSessionIdleTimeout  = "session-idle-timeout"
+	FlagKeyMaxLifetime      = "api-key-max-lifetime"
 	FlagAuthMethods         = "auth-methods"
 	// FlagOIDCProviders is read from the config file only. It holds a list of
 	// providers, each with a name, issuer, client-id, optional client-secret, and
@@ -103,6 +104,11 @@ func AddFlags(cmd *cobra.Command) {
 		FlagSessionIdleTimeout,
 		auth.DefaultIdleTimeout,
 		"End a session after this long without a request from its client",
+	)
+	cmd.Flags().Duration(
+		FlagKeyMaxLifetime,
+		0,
+		"Longest lifetime of a new API key. Zero means no limit",
 	)
 	cmd.Flags().StringSlice(
 		FlagAuthMethods,

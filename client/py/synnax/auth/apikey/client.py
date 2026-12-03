@@ -11,14 +11,13 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import resource
-from synnax.auth.apikey.types_gen import APIKey, Key
-from x.telem import CrudeTimeStamp, TimeStamp
+from synnax.auth.apikey.types_gen import APIKey, Expiry, Key, LongestExpiry
 
 
 class _CreateRequest(BaseModel):
     subject: resource.ID | None = None
     name: str
-    expires: TimeStamp
+    expiry: Expiry = LongestExpiry()
 
 
 class _CreateResponse(BaseModel):
@@ -55,24 +54,25 @@ class Client:
         self,
         name: str,
         subject: resource.ID | None = None,
-        expires: CrudeTimeStamp = TimeStamp.MAX,
+        expiry: Expiry | None = None,
     ) -> tuple[str, APIKey]:
         """Creates an API key for the subject, or for the caller when none is given.
 
-        :param expires: when the key stops logging in. Defaults to TimeStamp.MAX,
-            which never expires.
+        :param expiry: when the key stops logging in: a LifetimeExpiry, an AtExpiry, or
+            a LongestExpiry. Defaults to the longest the Core allows: its lifetime
+            limit from now, or never when it sets no limit.
         :returns: the token to log in with, the only copy of its secret, and the key.
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the name is empty or expires is not in the
-            future.
+        :raises ValidationError: if the name is empty, a lifetime is not positive, a
+            time is not in the future, or either is past the Core's lifetime limit.
         """
         res = self._client.send(
             _CREATE_ENDPOINT,
             _CreateRequest(
                 subject=subject,
                 name=name,
-                expires=TimeStamp(expires),
+                expiry=LongestExpiry() if expiry is None else expiry,
             ),
             _CreateResponse,
         )

@@ -442,17 +442,28 @@ class TestAPIKeys:
         _, never = admin.auth.api_keys.create("never")
         assert never.expires == sy.TimeStamp.MAX
         expires = sy.TimeStamp.now() + sy.TimeSpan.SECOND
-        token, key = admin.auth.api_keys.create("short", expires=expires)
+        token, key = admin.auth.api_keys.create(
+            "short", expiry=sy.auth.apikey.AtExpiry(value=expires)
+        )
         assert key.expires == expires
+        before = sy.TimeStamp.now()
+        _, day = admin.auth.api_keys.create(
+            "day", expiry=sy.auth.apikey.LifetimeExpiry(value=sy.TimeSpan.DAY)
+        )
+        assert before + sy.TimeSpan.DAY <= day.expires
+        assert day.expires <= sy.TimeStamp.now() + sy.TimeSpan.DAY
         keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
         with pytest.raises(sy.ValidationError):
             admin.auth.api_keys.create(
-                "past", expires=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+                "past",
+                expiry=sy.auth.apikey.AtExpiry(
+                    value=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+                ),
             )
-        admin.auth.api_keys.delete(never.key, key.key)
+        admin.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
         admin.close()
 
