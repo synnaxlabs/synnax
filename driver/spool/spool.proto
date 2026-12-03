@@ -34,7 +34,7 @@ message Header {
   // task is the 16-byte UUID of the task that wrote the segment.
   bytes task = 6;
   uint32 rack = 7;
-  // created is the time the segment was created, in nanoseconds since the Unix epoch.
+  // created is the time the writer opened, in nanoseconds since the Unix epoch.
   int64 created = 8;
   // version is the version of the Driver that wrote the segment.
   string version = 9;
