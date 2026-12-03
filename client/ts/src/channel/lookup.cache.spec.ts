@@ -48,7 +48,7 @@ const created = new Set<channel.Key>();
 /**
  * @returns the channel retrieves of the spied client that can name a channel of this
  * file. The client fetches a channel that it does not hold when another spec file
- * renames it, so a retrieve of only other keys does not count.
+ * renames or moves it, so a retrieve of only other keys does not count.
  */
 const ownRetrieves = (send: ReturnType<typeof spyOnSend>): unknown[] =>
   requestsTo(send, "/channel/retrieve").filter((req) => {
@@ -56,7 +56,7 @@ const ownRetrieves = (send: ReturnType<typeof spyOnSend>): unknown[] =>
     return named == null || named.some((key) => created.has(key));
   });
 
-/** @returns how many channel retrieves of the spied client can name a file channel. */
+/** @returns how many retrieves of the spied client can name a channel of this file. */
 const retrieves = (send: ReturnType<typeof spyOnSend>): number =>
   ownRetrieves(send).length;
 
