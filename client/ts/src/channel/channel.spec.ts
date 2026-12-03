@@ -22,6 +22,7 @@ import {
   holdRequests,
   requestsTo,
   spyOnSend,
+  waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -1202,7 +1203,7 @@ describe("cached reads", () => {
       const calc = await createCalculatedWithoutStatus();
       const local = createTestClient();
       await local.channels.retrieve([calc.key]);
-      await waitForStreamLive(local.connection);
+      await waitForCacheCurrent(local);
       const send = spyOnSend(local);
       const stop = local.channels.watch(calc.key).onChange(() => {});
       try {
@@ -1265,7 +1266,7 @@ describe("cached reads", () => {
       ).map(({ key }) => key);
       const local = createTestClient();
       await local.channels.retrieve(keys);
-      await waitForStreamLive(local.connection);
+      await waitForCacheCurrent(local);
       const send = spyOnSend(local);
       const stops = keys.map((key) => local.channels.watch(key).onChange(() => {}));
       try {
