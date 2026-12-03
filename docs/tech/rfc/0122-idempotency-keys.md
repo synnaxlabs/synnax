@@ -53,15 +53,19 @@ without `dispatch_key`. In the create's transaction:
 2. A hit with another hash: `idempotency.ErrMismatch`.
 3. A hit with the same hash: the replay retrieves the stored keys from its own table and
    returns them, with no write; the API key replay (1.4) is the one exception. A deleted
-   entity is a not-found error, as with any read. Each converted response implements
-   `bind.Returns`, so `bind.Write` checks retrieve access on them.
+   entity is a not-found error, as with any read.
+
+**Access.** A replay runs the same checks as the first call, against the caller's access
+at replay time: create access on the request, and retrieve access on the response
+through `bind.Returns`, which each converted response implements. A key never grants
+access.
 
 A replay returns current state, not a stored response; AIP-155 allows this when the
 first response cannot be given again. Stripe stores responses, but here the entities are
 already stored, and a stored API key response would hold a token in plain text.
 
-A failed or invalid create rolls back whole and leaves no entry. Other than in 1.4, a
-replay sends no action broadcast, so a client settles a keyed create on its response.
+A failed or invalid create rolls back whole and leaves no entry. A replay sends no
+action broadcast, so a client settles a keyed create on its response.
 
 **In progress.** `bind.Create` keeps an in-memory set of the scope, request type, and
 key of each call in flight, and removes it when the call ends. A second call with a key
@@ -86,9 +90,9 @@ decodes any non-2xx. gRPC carries the typed error as today.
 
 The Core stores only the hash of an API key secret. The replay of an API key create
 rotates the secret of the same key and returns the new token. The first token never
-reached the client, so nothing that holds it breaks. The rotation is a write:
-`bind.Write` checks update access on the key, as for any change, and the Core broadcasts
-it as an update.
+reached the client, so nothing that holds it breaks. The rotation finishes the same
+create, so it runs the create check of the first call, not an update check. API keys
+have no action broadcast, so it sends none.
 
 ### 1.5 Expiry
 
@@ -149,8 +153,3 @@ idempotency keys in Postgres", EC2 `ClientToken`, Google AIP-155, Adyen, and Pay
 | Concurrent call | 409: IETF, Brandur, Adyen                                    | 409                       |
 | Replay returns  | Stored response: Stripe. Current state: PayPal, EC2, AIP-155 | Current state, read again |
 | Retention       | Stripe 24 h, Adyen 7 to 14 days, DynamoDB 10 min             | 14 days                   |
-
-## 4 Open questions
-
-- Whether the API key replay should need only the create access of the first call, in
-  place of update access on the key.
