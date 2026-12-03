@@ -45,12 +45,14 @@ from x.fs import FilePath
 from x.params import deprecate_positional
 
 # A str is a Sequence[str], so a list or tuple of names keeps the overloads disjoint.
+# mypy types a list display against a union of sequences as list[object], so a list of
+# keys and paths takes an overload of its own.
 _FrameParams: TypeAlias = (
     channel.Payload
     | Sequence[channel.Key]
     | Sequence[channel.Payload]
     | list[str]
-    | tuple[str, ...]
+    | tuple[channel.Key | str, ...]
 )
 
 
@@ -289,6 +291,15 @@ class Client:
         reduction: Reduction | None = None,
     ) -> Frame: ...
 
+    @overload
+    def read(
+        self,
+        tr: TimeRange | Sequence[TimeRange],
+        channels: list[channel.Key | str],
+        *,
+        reduction: Reduction | None = None,
+    ) -> Frame: ...
+
     @deprecate_positional("reduction")
     def read(
         self,
@@ -381,6 +392,14 @@ class Client:
     def read_latest(
         self,
         channels: _FrameParams,
+        *,
+        n: int = 1,
+    ) -> Frame: ...
+
+    @overload
+    def read_latest(
+        self,
+        channels: list[channel.Key | str],
         *,
         n: int = 1,
     ) -> Frame: ...
