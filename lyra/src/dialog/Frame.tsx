@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import type { Component } from "@/component";
 import { context } from "@/context";
@@ -323,10 +324,14 @@ export const Frame = ({
         box.height(dialog),
         box.height(windowBox),
       );
-      return setState((prev) => {
-        if (modalPosition === prev.modalPosition) return prev;
-        return { ...prev, modalPosition };
-      });
+      // The new position paints in the frame of the new size, so the top never shows
+      // a frame at the old position.
+      return flushSync(() =>
+        setState((prev) => {
+          if (modalPosition === prev.modalPosition) return prev;
+          return { ...prev, modalPosition };
+        }),
+      );
     }
     let prefer = PREFERENCES;
     if (prevLocationPreference.current != null)
