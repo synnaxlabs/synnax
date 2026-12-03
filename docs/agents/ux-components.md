@@ -529,9 +529,10 @@ bound, a log precision, or the line plot X channel.
 - One symbol that reads a numeric channel has Open line plot first, in edit and view
   mode. The plot shows the numeric channels that the symbol reads, not the channels it
   sends commands to.
-- Arrange › has Align › for two or more items that can move, Space evenly › for three or
-  more, then Rotate right and Rotate left. Rotate turns the selection around its center
-  when two or more items can move. Otherwise it turns each item in place.
+- Arrange › has Align › for two or more items when one can move and a second can move or
+  is locked, Space evenly › for three or more items that can move, then Rotate right and
+  Rotate left. Rotate turns the selection around its center when two or more items can
+  move. Otherwise it turns each item in place.
 - Arrange › then has Flip horizontal and Flip vertical for a symbol that can flip, and
   after a divider Bring to front, Bring forward, Send backward, and Send to back. A line
   shows only the order items. A locked symbol and the members of a locked group do not

@@ -307,11 +307,13 @@ const createOperations = ({
   // Grouped symbols never move alone: boxes align, the dispatch fans out to members.
   const { movable, anchors } = arrangeableOf(keys, selected, parentOf, pinned);
 
-  // The anchor stays still: the item that the person points at, else a locked item.
+  // The anchor stays still: the item that the person points at, else a locked item. A
+  // free item anchors only when another free item can align to it.
   const pointedRoot = pointed == null ? null : rootOf(parentOf, pointed);
   const anchor =
     pointedRoot != null &&
-    (movable.includes(pointedRoot) || anchors.includes(pointedRoot))
+    (anchors.includes(pointedRoot) ||
+      (movable.includes(pointedRoot) && movable.length > 1))
       ? pointedRoot
       : anchors.at(0);
   // Align measures a locked anchor too, so that the others align to it.
