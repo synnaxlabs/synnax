@@ -317,6 +317,8 @@ describe("Channel select", () => {
       where: { not: { dataType: { in: [DataType.STRING, DataType.JSON] } } },
     };
     const isNumeric = (ch: channel.Channel): boolean => !ch.dataType.isVariable;
+    // Like the Sift selects, the select hides calculated channels.
+    const isStored = (ch: channel.Channel): boolean => !ch.isCalculated;
 
     // The client checks a list query from its cache once it holds the keys of the
     // built-in channels, which it reads after it connects.
@@ -378,7 +380,7 @@ describe("Channel select", () => {
       };
       const element = page.getByRole("button", { name: TARGET }).element();
       const drop = () => fireEvent.drop(element, { dataTransfer: new DataTransfer() });
-      return { numeric, text, drag, drop, element };
+      return { client, numeric, text, drag, drop, element };
     };
 
     it("should refuse a channel that a multiple select's query hides", async () => {
@@ -443,6 +445,36 @@ describe("Channel select", () => {
         />,
       );
       await drag([text.key]);
+      expect(element).not.toHaveClass(DROP_REGION_CLASS);
+      drop();
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it("should refuse a calculated channel that a select's filter hides", async () => {
+      const onChange = vi.fn();
+      const { client, drag, drop, element } = await setUp(
+        <Channel.SelectMultiple
+          value={[]}
+          onChange={onChange}
+          filter={isStored}
+          triggerProps={{ "aria-label": TARGET }}
+        />,
+      );
+      const creator = createTestClient();
+      const source = await creator.channels.create({
+        name: `drop_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const calculated = await creator.channels.create({
+        name: `drop_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: `return ${source.name} * 2`,
+      });
+      // A fetch without statuses caches a calculated channel with no status.
+      await client.channels.retrieve([calculated.key]);
+      await drag([calculated.key]);
       expect(element).not.toHaveClass(DROP_REGION_CLASS);
       drop();
       expect(onChange).not.toHaveBeenCalled();

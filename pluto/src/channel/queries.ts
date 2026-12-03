@@ -248,7 +248,7 @@ export interface UseListReturn extends Flux.UseListReturn<
   /**
    * Returns whether the list's query and filter take the channel, read from the cache
    * with no network. Null when the cache holds no channel of key, or only the Core can
-   * match the query.
+   * match the query. The filter gets the cached channel without its status or path.
    */
   matches: (key: channel.Key) => boolean | null;
 }
@@ -274,8 +274,8 @@ export const useList = ({
   const matches = (key: channel.Key): boolean | null => {
     if (listQuery == null) return false;
     if (client == null) return null;
-    const ch = client.channels.watch(key).getCached();
-    if (!query.isLive(ch)) return null;
+    const ch = client.channels.store.get(key);
+    if (ch == null) return null;
     if (filter != null && !filter(ch)) return false;
     return client.channels.watch(listQuery).matches(key);
   };
