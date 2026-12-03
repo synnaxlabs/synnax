@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
 )
 
 const removeTitle = "Remove authority"
@@ -41,7 +40,6 @@ func Analyze(
 		config          ir.Authorities
 		seenDeclaration bool
 		hasDefault      bool
-		seenChannels    = make(set.Set[string])
 	)
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		authBlock := item.AuthorityBlock()
@@ -80,7 +78,7 @@ func Analyze(
 
 		// Grouped form: authority ( ... )
 		for _, entry := range authBlock.AllAuthorityEntry() {
-			analyzeEntry(ctx, entry, &config, &hasDefault, seenChannels)
+			analyzeEntry(ctx, entry, &config, &hasDefault)
 		}
 	}
 	return config
@@ -91,10 +89,9 @@ func analyzeEntry(
 	entry parser.IAuthorityEntryContext,
 	config *ir.Authorities,
 	hasDefault *bool,
-	seenChannels set.Set[string],
 ) {
 	if n := parser.AuthorityEntryName(entry); n.Head != "" {
-		analyzeChannelEntry(ctx, entry, n, config, seenChannels)
+		analyzeChannelEntry(ctx, entry, n, config)
 		return
 	}
 	if *hasDefault {
@@ -121,17 +118,8 @@ func analyzeChannelEntry(
 	entry parser.IAuthorityEntryContext,
 	n parser.Name,
 	config *ir.Authorities,
-	seenChannels set.Set[string],
 ) {
 	name := n.String()
-	if seenChannels.Contains(name) {
-		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(
-			entry,
-			"duplicate authority: '%s'",
-			name,
-		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
-		return
-	}
 	sym, err := ctx.ResolveName(n)
 	_, undefined := errors.AsType[*symbol.UndefinedSymbolError](err)
 	switch {
@@ -148,6 +136,15 @@ func analyzeChannelEntry(
 		))
 		return
 	}
+	// A bare name and a path can name one channel, so entries compare by key.
+	if _, ok := config.Channels[uint32(sym.ID)]; ok {
+		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(
+			entry,
+			"duplicate authority: '%s'",
+			name,
+		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
+		return
+	}
 	v, ok := parseAuthorityValue(
 		ctx.Diagnostics,
 		entry,
@@ -156,7 +153,6 @@ func analyzeChannelEntry(
 	if !ok {
 		return
 	}
-	seenChannels.Add(name)
 	if config.Channels == nil {
 		config.Channels = make(map[uint32]uint8)
 	}
