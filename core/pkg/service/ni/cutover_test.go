@@ -734,10 +734,16 @@ var _ = Describe("Cutover", func() {
 			Properties: msgpack.EncodedJSON{"resource_name": "Dev1"},
 		})
 		channels := []v2.DOChannel{{Key: "do"}}
-		moved := v2.DigitalWriteConfig{Key: uuid.New(), Channels: channels}
-		moved.Device = "01BB4F2A"
-		gone := v2.DigitalWriteConfig{Key: uuid.New(), Channels: channels}
-		gone.Device = "MISSING1"
+		moved := v2.DigitalWriteConfig{
+			Key:      uuid.New(),
+			Device:   "01BB4F2A",
+			Channels: channels,
+		}
+		gone := v2.DigitalWriteConfig{
+			Key:      uuid.New(),
+			Device:   "MISSING1",
+			Channels: channels,
+		}
 		stored := MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[
 			uuid.UUID,
 			v2.DigitalWriteConfig,

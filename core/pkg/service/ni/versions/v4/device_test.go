@@ -80,8 +80,7 @@ var _ = Describe("Device keys", func() {
 	})
 
 	It("Should keep the persist settings of a write task", func(ctx SpecContext) {
-		old := v3.DigitalWriteConfig{Device: legacyKey}
-		old.DataSavingDisabled = true
+		old := v3.DigitalWriteConfig{Device: legacyKey, DataSavingDisabled: true}
 		got := MustSucceed(v4.MigrateDigitalWriteConfig(ctx, old))
 		Expect(got.DataSavingDisabled).To(BeTrue())
 	})
