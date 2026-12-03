@@ -1034,7 +1034,10 @@ type StatusDetails struct {
 	// rack is the key of the rack the device belongs to.
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// device is the key of the device.
-	Device        string `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
+	Device string `protobuf:"bytes,2,opt,name=device,proto3" json:"device,omitempty"`
+	// connected is true while the Driver confirms that it can reach the device. A device
+	// whose state is unknown is not connected.
+	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1081,6 +1084,13 @@ func (x *StatusDetails) GetDevice() string {
 		return x.Device
 	}
 	return ""
+}
+
+func (x *StatusDetails) GetConnected() bool {
+	if x != nil {
+		return x.Connected
+	}
+	return false
 }
 
 // Device is a LabJack T-series device.
@@ -2144,10 +2154,11 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\x10CommandStatePair\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\rR\acommand\x12\x19\n" +
 	"\x05state\x18\x02 \x01(\rH\x00R\x05state\x88\x01\x01B\b\n" +
-	"\x06_state\";\n" +
+	"\x06_state\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06device\x18\x02 \x01(\tR\x06device\"\xee\x03\n" +
+	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xee\x03\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +

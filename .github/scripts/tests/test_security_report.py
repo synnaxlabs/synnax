@@ -62,6 +62,13 @@ class TestReadFindings:
         }
         assert read_findings(sarif) == [Finding("a", "error", "x.go:3", "a at x.go")]
 
+    def test_should_skip_suppressed_results(self) -> None:
+        """Should not count a result that a skip comment suppresses."""
+        suppressed = result("b", "warning", "main.tf", 9)
+        suppressed["suppressions"] = [{"kind": "inSource", "justification": "why"}]
+        sarif = {"runs": [{"results": [result("a", "error", "x.go", 3), suppressed]}]}
+        assert read_findings(sarif) == [Finding("a", "error", "x.go:3", "a at x.go")]
+
 
 class TestMain:
     """Tests for building the report from a scan directory."""
@@ -282,19 +289,26 @@ class TestAgents:
         assert main([str(tmp_path), "--agents"]) == 1
         assert "## agent-authn: failed" in (tmp_path / "report.md").read_text()
 
+    @pytest.mark.parametrize(
+        "report",
+        [
+            "No findings.\n\nI read every file.\n",
+            "I checked each entry point.\n\nNo findings.\n\nI read every file.\n",
+            "No findings. I read a.go.\n",
+        ],
+    )
     def test_should_keep_a_report_with_no_findings(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         key: tuple[list[str], str],
+        report: str,
     ) -> None:
-        """Should accept the documented response and the line that follows it."""
+        """Should accept a line that starts with `No findings.` anywhere."""
         gpg, private = key
         encrypt = [*gpg, "--armor", "--trust-model", "always", "--encrypt", "-r"]
         armor = subprocess.check_output(
-            [*encrypt, "report@example.com"],
-            input="No findings.\n\nI read every file.\n",
-            text=True,
+            [*encrypt, "report@example.com"], input=report, text=True
         )
         jobs = {"authn": {"result": "success", "outputs": {"report": armor}}}
         for area, job in jobs.items():

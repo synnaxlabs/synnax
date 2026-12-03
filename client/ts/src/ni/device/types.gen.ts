@@ -380,10 +380,7 @@ export const identityZ = z.object({
   model: z.string().min(1, "Model is required"),
   /** chassis is the chassis that holds the device. Absent for a standalone device. */
   chassis: niChassis.keyZ.optional(),
-  /**
-   * hardware is what the Driver read from DAQmx about the device. An update without it
-   * keeps the stored value.
-   */
+  /** hardware is what the Driver read from DAQmx about the device. */
   hardware: hardwareZ.optional(),
 });
 export interface Identity extends z.infer<typeof identityZ> {}
@@ -407,39 +404,6 @@ export const retrieveRequestZ = z.strictObject({
   includeStatus: z.boolean().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
-
-/** IdentityUpdate writes the fields that the scanner owns. */
-export const identityUpdateZ = identityZ.extend({
-  group: z.literal("identity"),
-});
-export interface IdentityUpdate extends z.infer<typeof identityUpdateZ> {}
-
-/**
- * ConfigurationUpdate replaces the fields that the user owns. A client sends the whole
- * group, because a field it leaves out is cleared.
- */
-export const configurationUpdateZ = configurationZ.extend({
-  group: z.literal("configuration"),
-});
-export interface ConfigurationUpdate extends z.infer<typeof configurationUpdateZ> {}
-
-export const UPDATE_TYPES = ["identity", "configuration"] as const;
-export const updateTypeZ = z.enum(UPDATE_TYPES);
-export type UpdateType = z.infer<typeof updateTypeZ>;
-
-/** Update is a write to one field group of a device. */
-export const updateZ = z.discriminatedUnion("group", [
-  identityUpdateZ,
-  configurationUpdateZ,
-]);
-export type Update = IdentityUpdate | ConfigurationUpdate;
-
-export const UPDATE_SCHEMAS: {
-  [K in UpdateType]: z.ZodType<Extract<Update, { group: K }>>;
-} = {
-  identity: identityUpdateZ,
-  configuration: configurationUpdateZ,
-};
 
 /** Device is an NI module in a chassis, or a standalone USB or PCIe device. */
 export const deviceZ = z.object({

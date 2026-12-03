@@ -232,7 +232,7 @@ func (g *gates) open(
 	})
 	if err != nil {
 		g.controls.release(key)
-		return transfers, cesium.ChannelError{Key: ch.Key, Err: err}
+		return transfers, channel.Error{Key: key, Err: err}
 	}
 	g.byKey[key] = gt
 	return append(transfers, t), nil
@@ -353,31 +353,40 @@ func (g *gates) release() []transfer {
 	return transfers
 }
 
-// nameHolder names, in a cesium.HeldError refusal of a call on tr, the writer that
-// holds part of tr and that part. It names the holder that controls the channel, or
-// else the only holder, and otherwise "a writer". A refused write or commit stays a
-// validation error, and a refused open or delete wraps control.ErrUnauthorized. It
-// returns any other error unchanged.
-func (cs *controls) nameHolder(err error, tr telem.TimeRange) error {
+// nameHolder names, in a cesium.HeldError refusal, the writer that holds the part of
+// the refused time range that the call reached, and that part. An open reaches the
+// nanosecond at its start when it persists only, and otherwise its start to the end of
+// time. It names the holder that controls the channel, or else the only holder, and
+// otherwise "a writer". A refused write or commit stays a validation error, and a
+// refused open or delete wraps control.ErrUnauthorized. It returns any other error
+// unchanged.
+func (cs *controls) nameHolder(err error) error {
 	held, ok := errors.AsType[cesium.HeldError](err)
-	var chErr cesium.ChannelError
-	if !ok || !errors.As(err, &chErr) {
+	if !ok {
 		return err
 	}
-	tr = tr.Intersection(held.TimeRange)
+	return cs.name(err, held, held.Reached)
+}
+
+// name names the holder of held, the refusal in err, as the holder of tr.
+func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) error {
+	var chErr cesium.ChannelError
+	if !errors.As(err, &chErr) {
+		return err
+	}
 	holder := "a writer"
 	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
 		holder = "writer " + subject.String()
 	}
 	if errors.Is(err, validate.ErrValidation) {
-		return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
+		return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
 			validate.ErrValidation,
 			"cannot write to time range %v because %s holds it",
 			tr,
 			holder,
 		)}
 	}
-	return cesium.ChannelError{Key: chErr.Key, Err: errors.Wrapf(
+	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
 		control.ErrUnauthorized,
 		"cannot access time range %v because %s holds it",
 		tr,

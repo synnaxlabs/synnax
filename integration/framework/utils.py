@@ -23,6 +23,7 @@ import tempfile
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from urllib.parse import parse_qs, urlparse
 
 from pydantic import JsonValue, TypeAdapter
 
@@ -253,30 +254,24 @@ def create_indexed_pair(
     return create_indexed_channel(client, name, data_type=data_type, index_key=idx.key)
 
 
-_LINK_PATTERN = re.compile(r"^synnax://cluster/([^/]+)/([^/]+)/([^/]+)$")
-
-
 def assert_link_format(
     link: str, *, resource_type: str, resource_id: str | None = None
 ) -> None:
-    """Assert that a synnax:// link matches the expected format.
+    """Assert that a web link from the browser Console names the expected resource.
+
+    A web link is the Console's address with the resource's type and key as the query
+    parameters ``type`` and ``key``.
 
     :param link: The link to validate.
     :param resource_type: The resource type (e.g., "lineplot", "log", "channel").
     :param resource_id: Optional specific resource ID to match. If None, validates as
         UUID.
     """
-    match = _LINK_PATTERN.match(link)
-    assert match, f"Link should match synnax://cluster/<uuid>/<type>/<id>, got: {link}"
-
-    cluster_id, actual_type, actual_id = match.groups()
-
-    try:
-        uuid.UUID(cluster_id)
-    except ValueError:
-        raise AssertionError(
-            f"Cluster ID should be a valid UUID, got: {cluster_id}"
-        ) from None
+    url = urlparse(link)
+    assert url.scheme in ("http", "https"), f"Link should be a web address: {link}"
+    params = parse_qs(url.query)
+    actual_type = params.get("type", [""])[0]
+    actual_id = params.get("key", [""])[0]
 
     assert actual_type == resource_type, (
         f"Resource type should be '{resource_type}', got: {actual_type}"

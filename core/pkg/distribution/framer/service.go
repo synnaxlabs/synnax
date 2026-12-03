@@ -200,5 +200,5 @@ func (s *Service) DeleteTimeRange(
 	keys channel.Keys,
 	tr telem.TimeRange,
 ) error {
-	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr), tr)
+	return s.writer.NameHolder(s.deleter.DeleteTimeRange(ctx, keys, tr))
 }

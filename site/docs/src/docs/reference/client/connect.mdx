@@ -571,7 +571,8 @@ them in a public page.
 For a page on the same origin as the Core, such as a page behind a reverse proxy that
 also forwards the routes of the Core, set `sessionCookie` to `true`. The Core then keeps
 the session token in a cookie that page scripts cannot read. The cookie works only for
-pages on the origin of the Core.
+pages on the origin of the Core. The proxy must forward the `Host` header that the
+browser sent, for example with `proxy_set_header Host $http_host;` in nginx.
 
 <Divider.Divider x />
 

@@ -339,6 +339,13 @@ sequence main {
 }
 ```
 
+## Absolute value
+
+`math.abs(x)` returns the absolute value of `x` in the type of `x`. It takes any numeric
+type. An unsigned value does not change. The minimum of a signed integer type wraps and
+stays negative, so `math.abs` of an `i8` -128 is -128. A series argument is a compile
+error. In a flow it takes its value in the parentheses, as in `math.abs(x - y) -> z`.
+
 ## Functions
 
 Arc has two execution contexts with different function syntax:

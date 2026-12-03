@@ -25,6 +25,10 @@ export type NodeProps<Config extends object = object> = {
   config: Config;
   position?: xy.XY;
   draggable?: boolean;
+  /** locked is true when the node stays in place. */
+  locked?: boolean;
+  /** onLockChange locks or unlocks the node. */
+  onLockChange?: (locked: boolean) => void;
 };
 
 export type PreviewProps<P extends object = object> = P & {

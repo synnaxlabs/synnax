@@ -93,9 +93,10 @@ and `createSlice` reducers. Side effects go in middleware.
 **A Core record's key is opaque** — `LOCAL`, `SERVED`, `EMBEDDED`, a UUID for the rest —
 so editing an address never moves an entry. Stored state is partitioned by the **cluster
 key** the record caches on connect, so two records reaching one cluster share its state.
-The record's key is machine-local, so deep links name the cluster instead
+The record's key is machine-local, so desktop deep links name the cluster instead
 (`synnax://cluster/<cluster-key>/<type>/<key>`) and resolve to whatever record this
-machine reaches it through.
+machine reaches it through. A browser link is the served Console's address with `type`
+and `key` query parameters. It names no cluster and opens on the page's Core.
 
 ### Persistence (`session/persist/`)
 

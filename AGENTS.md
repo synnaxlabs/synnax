@@ -441,6 +441,11 @@ The full text of principles 1 to 7 is in `docs/agents/architecture.md`, 8 and 9 
 - When you edit a PR description, you SHOULD start from its current text, so you keep
   the Sedosaur block.
 
+<!-- R-c8e94a inherited patrick -->
+
+- After each push, you SHOULD read the PR title and body against the diff and fix what
+  is stale or too long. A reviewer reads them first.
+
 ### PR shape
 
 <!-- R-2c9ad2 ruled Q2031 Q2149 -->
@@ -456,9 +461,12 @@ replace them in that maintainer's own sessions; they stay as written for everyon
 <!-- R-24e2ee inherited patrick -->
 
 - You SHOULD prefer separate branches off `main` over a stack. When the next piece needs
-  an open PR, you SHOULD stack it on that PR's branch at once and name the parent in the
-  description. When the parent merges, merge `main` into the child and retarget it to
-  `main`.
+  an open PR, you SHOULD stack it at once as a native GitHub stack: branch from the
+  parent, run `gh pr create --base <parent branch>`, then
+  `gh stack link <parent> <child>`. A base branch alone is not a stack. When the parent
+  merges, GitHub rebases the child onto `main`; restack only if it then conflicts.
+  Auto-merge skips every PR in a stack, so queue each `review/bot` PR with
+  `gh stack merge <pr>` once it passes the gate.
 
 <!-- R-4610c7 inherited patrick -->
 

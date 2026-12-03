@@ -86,7 +86,8 @@
   button at its top collapses it to icons and expands it again. The choice is not saved,
   so Settings always opens expanded.
 - The list animates over 0.15 s: the width changes, the names and group headings fade,
-  and a line fades in where each heading was. A pane that turns narrow snaps to icons.
+  and a line fades in between groups, never above the first. A pane that turns narrow
+  snaps to icons.
 - The toggle and each icon keep their place in both modes, so the icon-only list is as
   wide as it takes to center the icons.
 - The page padding steps down below 100rem and 72rem, as on the range overview.

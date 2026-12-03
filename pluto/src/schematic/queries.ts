@@ -86,6 +86,14 @@ export const useParentOf = Scope.bindHook(
   createSelector(({ nodes }) => Group.buildParentOf(nodes), map.equal),
 );
 
+const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+  a.size === b.size && [...a].every((k) => b.has(k));
+
+// Value equality keeps the set's reference stable across edits that lock nothing.
+export const useLocked = Scope.bindHook(
+  createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
+);
+
 export interface ConfigParams extends KeyParams {
   elKey: string;
 }
