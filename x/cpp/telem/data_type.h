@@ -17,7 +17,8 @@
 #include <vector>
 
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/sample_value.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/telem/types.gen.h"
 
 namespace x::telem {
