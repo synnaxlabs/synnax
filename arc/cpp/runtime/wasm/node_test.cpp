@@ -3711,8 +3711,12 @@ func total() {v i64} i64 {
         frames_of(first.deep_copy(), second.deep_copy())
     );
     auto frames = split(first);
-    for (auto &frame: split(second))
-        frames.push_back(std::move(frame));
+    auto rest = split(second);
+    frames.insert(
+        frames.end(),
+        std::make_move_iterator(rest.begin()),
+        std::make_move_iterator(rest.end())
+    );
     const auto single = run_unary(
         "total()",
         body,
@@ -3723,6 +3727,7 @@ func total() {v i64} i64 {
     ASSERT_TRUE(batched.errors.empty());
     ASSERT_TRUE(single.errors.empty());
     std::vector<int64_t> per_sample;
+    per_sample.reserve(single.data.size());
     for (const auto &out: single.data)
         per_sample.push_back(out.at<int64_t>(0));
     EXPECT_EQ(per_sample, (std::vector<int64_t>{1, 3, 6, 10, 15, 21, 28}));
