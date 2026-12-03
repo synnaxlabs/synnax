@@ -136,6 +136,30 @@ describe("HTTP.Server bindings", () => {
       });
     });
 
+    it("should replace the stored write of the same request and field", async () => {
+      const server = await createHTTPServer(client);
+      const [a, b] = await createIndexed();
+      const put: HTTP.Server.Request = { ...GET_DATA, method: "PUT" };
+      await HTTP.Server.bind(
+        client,
+        server,
+        [],
+        [{ request: put, channel: a.key, field: FIELD }],
+      );
+      const first = await client.http.servers.retrieve({ key: server.key });
+      await HTTP.Server.bind(
+        client,
+        first,
+        [],
+        [{ request: { ...put, path: "data" }, channel: b.key, field: FIELD }],
+      );
+      const stored = await client.http.servers.retrieve({ key: server.key });
+      expect(stored.writes.map(({ channel }) => channel)).toEqual([b.key]);
+      expect(HTTP.Server.storedWrites(stored)).toEqual({
+        [HTTP.Server.writeKey("PUT", "data", FIELD)]: b.key,
+      });
+    });
+
     it("should swap the pointers of two stored reads", async () => {
       const [a, b] = await createIndexed();
       const server = await createHTTPServer(client, {

@@ -29,11 +29,15 @@ export const requestOf = ({ method, path, queryParams }: Endpoint): Request => (
   query: queryParams,
 });
 
+// Matches how the Core stores a path: with one leading slash.
+const normalizePath = (path: string): string =>
+  path === "" ? "" : `/${path.replace(/^\/+/, "")}`;
+
 /** @returns a key that two requests share when they send the same request. */
 export const requestKey = ({ method, path, query }: Request): string =>
   JSON.stringify([
     method,
-    path === "" ? "" : `/${path.replace(/^\/+/, "")}`,
+    normalizePath(path),
     query.map(({ parameter, value }) => JSON.stringify([parameter, value])).sort(),
   ]);
 
@@ -80,7 +84,7 @@ export interface WriteBinding {
 
 /** @returns the key that names the command channel of a field of a request. */
 export const writeKey = (method: string, path: string, field: icd.FieldKey): string =>
-  `${method} ${path}#${field}`;
+  `${method} ${normalizePath(path)}#${field}`;
 
 /**
  * @returns the command channel that the server stores for each field of a request, by
@@ -162,7 +166,7 @@ export const bind = async (
     return [{ key: String(channel), request, pointer, index, channel }];
   });
   const wantedWrites = writes.flatMap(({ request, channel, field }) =>
-    first(["write", channel])
+    first(["write", channel], ["write", requestKey(request), field])
       ? [{ key: String(channel), request, channel, field }]
       : [],
   );
@@ -174,7 +178,9 @@ export const bind = async (
     server.writes,
     wantedWrites,
     writeValue,
-    (s, w) => s.channel === w.channel,
+    (s, w) =>
+      s.channel === w.channel ||
+      (s.field === w.field && requestKey(s.request) === requestKey(w.request)),
   );
   const actions = [...diff.removes.values(), ...diff.inserts];
   if (actions.length > 0) await client.http.servers.dispatch(server.key, actions);
