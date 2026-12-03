@@ -174,7 +174,6 @@ func newService(svc *auth.Service) *apioidc.Service {
 			Auth:     svc,
 			Password: passwordSvc,
 			User:     userSvc,
-			Identity: node.Identity,
 		})),
 	}))
 }
