@@ -153,6 +153,23 @@ Cfg struct {
 		Expect(rendered).To(ContainSubstring("timeout telem.TimeSpan = 1m30s"))
 	})
 
+	It("Should keep the spelling of a rate default", func() {
+		table := resolution.NewTable()
+		loader := testutil.NewMockFileLoader()
+		loader.Files["schemas/x/telem"] = "Rate float64"
+		Expect(analyzer.AnalyzeSeeded(`
+import "schemas/x/telem"
+Cfg struct {
+	sample telem.Rate = 1kHz
+	stream telem.Rate = 0.2Hz
+}
+`, "schemas/synnax/versions/test/v0.oracle", "test", loader, table).Ok()).
+			To(BeTrue())
+		rendered := versions.Render(declsOf(table), versions.RenderOptions{})
+		Expect(rendered).To(ContainSubstring("sample telem.Rate = 1kHz"))
+		Expect(rendered).To(ContainSubstring("stream telem.Rate = 0.2Hz"))
+	})
+
 	It("Should keep an integral float default a float", func() {
 		table := analyzeFixture(`
 Scale struct {
