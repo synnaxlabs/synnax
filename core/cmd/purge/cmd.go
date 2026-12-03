@@ -86,13 +86,15 @@ func parseKeys(args []string) ([]channel.Key, error) {
 
 // run lists the data of dir that no channel names, or removes the data of keys, as a
 // Core of version vsn. A failed removal of the data of a key of keys fails a purge, and
-// every other fault that storage survives goes to w. run writes no log.
+// every other fault that storage survives goes to w. run writes no log. When root runs
+// it, it gives the owner of dir each file that it wrote there, so a Core service that
+// runs as that owner can open them.
 func run(
 	ctx context.Context,
 	w io.Writer,
 	dir, vsn string,
 	keys []channel.Key,
-) error {
+) (err error) {
 	// Opening storage creates a missing directory, which a mistyped path must not get.
 	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
 		return errors.Wrapf(
@@ -104,6 +106,9 @@ func run(
 	} else if err != nil {
 		return err
 	}
+	// An open writes files also when it fails, and each path below closes the layer
+	// before it returns.
+	defer func() { err = errors.Join(err, service.MatchOwner(dir)) }()
 	var faults faultLog
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
 		Dirname:        dir,

@@ -9,7 +9,7 @@
 
 //go:build unix
 
-package update
+package service
 
 import (
 	"fmt"
@@ -20,10 +20,10 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// matchOwner gives the owner of dir each file in it that root owns, when root runs the
+// MatchOwner gives the owner of dir each file in it that root owns, when root runs the
 // command. A Core service that runs as another user can then open the files that the
 // command wrote.
-func matchOwner(dir string) error {
+func MatchOwner(dir string) error {
 	if os.Geteuid() != 0 {
 		return nil
 	}
@@ -31,7 +31,7 @@ func matchOwner(dir string) error {
 	if err != nil {
 		return err
 	}
-	owner := status(info)
+	owner := fileStatus(info)
 	if owner.Uid == 0 {
 		return nil
 	}
@@ -70,7 +70,7 @@ func chownRootOwned(root *os.Root, path string, owner *syscall.Stat_t) error {
 	if err != nil {
 		return errors.Combine(err, f.Close())
 	}
-	st := status(info)
+	st := fileStatus(info)
 	sole := info.IsDir() || (info.Mode().IsRegular() && st.Nlink == 1)
 	if st.Uid != 0 || !sole {
 		return f.Close()
@@ -78,7 +78,7 @@ func chownRootOwned(root *os.Root, path string, owner *syscall.Stat_t) error {
 	return errors.Combine(f.Chown(int(owner.Uid), int(owner.Gid)), f.Close())
 }
 
-func status(info fs.FileInfo) *syscall.Stat_t {
+func fileStatus(info fs.FileInfo) *syscall.Stat_t {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		panic(fmt.Sprintf("file info of %s is a %T", info.Name(), info.Sys()))

@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -145,6 +146,38 @@ log-file-max-size: 50
 		Expect(service.Start()).To(Succeed())
 		Expect(service.Stop()).To(Succeed())
 		Expect(systemctl.Calls()).To(Equal([]string{"start synnax", "stop synnax"}))
+	})
+
+	Describe("MatchOwner", func() {
+		It("Should change nothing when a user other than root runs it", func() {
+			if os.Geteuid() == 0 {
+				Skip("root gives its files to the owner of the directory")
+			}
+			dir := GinkgoT().TempDir()
+			file := filepath.Join(dir, "f")
+			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+			Expect(service.MatchOwner(dir)).To(Succeed())
+			Expect(MustSucceed(os.Stat(file)).Sys().(*syscall.Stat_t).Uid).
+				To(BeEquivalentTo(os.Geteuid()))
+		})
+
+		It("Should give the owner of the directory each file that root owns", func() {
+			if os.Geteuid() != 0 {
+				Skip("only root writes files that another user must get back")
+			}
+			const nobody = 65534
+			dir := GinkgoT().TempDir()
+			Expect(os.Chown(dir, nobody, nobody)).To(Succeed())
+			sub := filepath.Join(dir, "sub")
+			Expect(os.Mkdir(sub, 0o700)).To(Succeed())
+			file := filepath.Join(sub, "f")
+			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+			Expect(service.MatchOwner(dir)).To(Succeed())
+			for _, path := range []string{sub, file} {
+				Expect(MustSucceed(os.Stat(path)).Sys().(*syscall.Stat_t).Uid).
+					To(BeEquivalentTo(nobody), path)
+			}
+		})
 	})
 
 	Describe("DataDir", func() {

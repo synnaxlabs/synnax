@@ -12,16 +12,57 @@
 package purge_test
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
+// owners returns the owner of each file and directory in dir.
+func owners(dir string) map[string]uint32 {
+	GinkgoHelper()
+	found := make(map[string]uint32)
+	Expect(filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		found[path] = info.Sys().(*syscall.Stat_t).Uid
+		return nil
+	})).To(Succeed())
+	return found
+}
+
 var _ = Describe("Purge on Linux", func() {
+	It("Should give the owner of the data directory each file that a root purge "+
+		"writes", func(ctx SpecContext) {
+		if os.Geteuid() != 0 {
+			Skip("only root writes files that another user must get back")
+		}
+		const nobody = 65534
+		dir := createKept(ctx)
+		Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return os.Lchown(path, nobody, nobody)
+		})).To(Succeed())
+		MustSucceed(runPurge(dir))
+		MustSucceed(runPurge(dir, "12"))
+		for path, uid := range owners(dir) {
+			Expect(uid).To(BeEquivalentTo(nobody), path)
+		}
+	})
+
 	It("Should return a removal that fails with no success line, and print what else "+
 		"storage reported", func(ctx SpecContext) {
 		if os.Geteuid() == 0 {
