@@ -81,6 +81,7 @@ interface Opened {
   target: Menu.Target;
   keys: string[];
   pointed: Menu.Pointed | null;
+  node: string | null;
 }
 
 const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
@@ -304,6 +305,7 @@ export const Schematic = ({
         target: symbol ? "symbol" : "canvas",
         keys: symbol ? [key] : [],
         pointed: null,
+        node: symbol ? key : null,
       });
     } else {
       const current = selectedRef.current ?? [];
@@ -313,13 +315,14 @@ export const Schematic = ({
       else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
       if (keys !== current && (keys.length > 0 || current.length > 0))
         onSelectionChange?.(keys);
-      setOpened({ target: targetOfSelection(keys), keys, pointed });
+      const node = target?.closest(NODE_SELECTOR)?.getAttribute("data-id") ?? null;
+      setOpened({ target: targetOfSelection(keys), keys, pointed, node });
     }
     if (menu != null) contextMenu.open(e);
   };
 
   const handleOpenMenu = (keys: string[], at: xy.XY) => {
-    setOpened({ target: targetOfSelection(keys), keys, pointed: null });
+    setOpened({ target: targetOfSelection(keys), keys, pointed: null, node: null });
     contextMenu.open(at);
   };
 
@@ -328,6 +331,7 @@ export const Schematic = ({
     target: opened?.target ?? "canvas",
     keys: opened?.keys ?? [],
     pointed: opened?.pointed ?? null,
+    node: opened?.node ?? null,
     select: (keys) => onSelectionChange?.(keys),
     selectAll: handleSelectAll,
     selectKind: handleSelectKind,

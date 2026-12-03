@@ -147,6 +147,14 @@ export class NodeLayout {
     handles.forEach((h) => (h.node = this));
   }
 
+  /** @returns a copy whose box and handles change apart from this layout's. */
+  clone(): NodeLayout {
+    const handles = this.handles.map(
+      (h) => new HandleLayout(h.position, h.orientation),
+    );
+    return new NodeLayout(this.key, this.box, handles);
+  }
+
   static fromFlow(key: string, flow: ReactFlowInstance): NodeLayout {
     const nodeBox = selectNodeBox(flow, key);
     const nodeEl = selectNode(key);

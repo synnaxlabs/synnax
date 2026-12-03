@@ -332,6 +332,7 @@ export const create = ({
     onMouseMove,
     onContextMenu,
     onNodeDragStart,
+    onNodeMouseLeave,
     snap: snapState,
     onSnapChange = NOOP,
     children,
@@ -460,6 +461,15 @@ export const create = ({
       onNodeDragStart?.(e, node, dragged);
     };
 
+    const hoveredNodeRef = useRef<string | null>(null);
+    const handleNodeMouseEnter: ReactFlowProps["onNodeMouseEnter"] = (_, node) => {
+      hoveredNodeRef.current = node.id;
+    };
+    const handleNodeMouseLeave: typeof onNodeMouseLeave = (e, node) => {
+      if (hoveredNodeRef.current === node.id) hoveredNodeRef.current = null;
+      onNodeMouseLeave?.(e, node);
+    };
+
     const handleNodesChange = (changeset: NodeChangeset) => {
       const changes = snapping.apply(changeset);
       const { passthrough, sizes, removed } = partitionNodeChanges(changes);
@@ -561,6 +571,7 @@ export const create = ({
       onViewportModeChange,
       triggers,
       hasFocus: handleHasFocus,
+      hoveredNode: () => hoveredNodeRef.current,
       zoom: applyZoom,
       snap: snapState,
       onSnapChange,
@@ -668,6 +679,8 @@ export const create = ({
                 {...editableProps}
                 nodesDraggable={editable}
                 onNodeDragStart={handleNodeDragStart}
+                onNodeMouseEnter={handleNodeMouseEnter}
+                onNodeMouseLeave={handleNodeMouseLeave}
               >
                 {children}
                 <Guides guides={snapping.guides} />

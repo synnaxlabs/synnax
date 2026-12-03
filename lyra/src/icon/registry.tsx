@@ -288,6 +288,7 @@ import {
   TbRowRemove,
   TbShape,
   TbStack2Filled,
+  TbStrokeStraight,
   TbVariable,
 } from "react-icons/tb";
 import {
@@ -639,6 +640,7 @@ export const RotateAroundCenter = {
   CW: wrapSVGIcon(MdRotate90DegreesCw, "rotate-around-center-cw"),
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),
 };
+export const Straighten = wrapSVGIcon(TbStrokeStraight, "straighten");
 export const Text = wrapSVGIcon(MdTextFields, "text");
 /** The kinds of shape in a drawing, in one outline style. */
 export const Shape = {
