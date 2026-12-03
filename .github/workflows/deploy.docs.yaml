@@ -138,13 +138,13 @@ jobs:
             { echo "::error::$REF predates versioned docs"; exit 1; }
 
       # An older ref holds no vercel-build action, so it comes from this run's commit.
+      # A second checkout with a path makes Knip read later steps' working-directory
+      # under that path.
       - name: Check out the CI actions
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          path: .ci
-          persist-credentials: false
-          sparse-checkout: .github/actions/vercel-build
-          sparse-checkout-cone-mode: false
+        run: |
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          mkdir .ci
+          git archive FETCH_HEAD .github/actions/vercel-build | tar -x -C .ci
 
       # vercel build runs the project's install command.
       - name: Set up pnpm and Node.js
