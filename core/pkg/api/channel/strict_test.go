@@ -147,6 +147,119 @@ var _ = Describe("Strict retrieve", func() {
 		))
 	})
 
+	It("Should return one channel for each branch of the or in the order of the "+
+		"branches, a repeat included", func(ctx SpecContext) {
+		path := shown.Name + "." + solo
+		res := MustSucceed(retrieve(ctx, channel.Where{Or: []channel.Where{
+			{Path: &filter.Set[string]{Eq: &path}},
+			{Key: &filter.Set[channel.Key]{Eq: new(top.Key())}},
+			{Name: &filter.String{Eq: &top.Name}},
+			{Path: &filter.Set[string]{Eq: &path}},
+		}}, true))
+		Expect(keysOf(res)).
+			To(Equal(channel.Keys{alone.Key(), top.Key(), top.Key(), alone.Key()}))
+	})
+
+	It("Should refuse a key of zero as not found", func(ctx SpecContext) {
+		Expect(retrieve(ctx, channel.Where{Or: []channel.Where{
+			{Key: &filter.Set[channel.Key]{Eq: new(top.Key())}},
+			{Key: &filter.Set[channel.Key]{Eq: new(channel.Key(0))}},
+		}}, true)).Error().To(MatchError(query.ErrNotFound))
+	})
+
+	It("Should return the channels of one match in the order of its list", func(
+		ctx SpecContext,
+	) {
+		res := MustSucceed(retrieve(ctx, channel.Where{Path: &filter.Set[string]{
+			In: []string{top.Name, shown.Name + "." + solo, top.Name},
+		}}, true))
+		Expect(keysOf(res)).To(Equal(channel.Keys{top.Key(), alone.Key(), top.Key()}))
+	})
+
+	Describe("A subject that cannot retrieve the channel it names", func() {
+		var v user.User
+		BeforeEach(func(ctx SpecContext) {
+			v = MustSucceed(rbactestutil.CreateUser(
+				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+			))
+			grantOn(
+				ctx,
+				v.ResourceID(),
+				[]access.Action{access.ActionRetrieve},
+				shown.ResourceID(),
+				channel.ResourceID(alone.Key()),
+			)
+		})
+		lookUp := func(ctx SpecContext, where channel.Where) error {
+			_, err := retrieveChannels(AuthedCtx(ctx, v), apichannel.RetrieveRequest{
+				Where:  &where,
+				Strict: true,
+			})
+			return err
+		}
+
+		It(
+			"Should find a channel that the subject can retrieve",
+			func(ctx SpecContext) {
+				path := shown.Name + "." + solo
+				res := MustSucceed(retrieveChannels(
+					AuthedCtx(ctx, v),
+					apichannel.RetrieveRequest{
+						Where:  &channel.Where{Path: &filter.Set[string]{Eq: &path}},
+						Strict: true,
+					},
+				))
+				Expect(keysOf(res)).To(Equal(channel.Keys{alone.Key()}))
+			},
+		)
+
+		DescribeTable("Should refuse it with access denied", func(
+			ctx SpecContext,
+			where func() channel.Where,
+		) {
+			Expect(lookUp(ctx, where())).To(MatchError(access.ErrDenied))
+		},
+			Entry("by a name at the top level", func() channel.Where {
+				return channel.Where{Name: &filter.String{Eq: &top.Name}}
+			}),
+			Entry("by a path", func() channel.Where {
+				path := shown.Name + "." + name
+				return channel.Where{Path: &filter.Set[string]{Eq: &path}}
+			}),
+			Entry("by a key", func() channel.Where {
+				return channel.Where{Key: &filter.Set[channel.Key]{Eq: new(top.Key())}}
+			}),
+		)
+
+		DescribeTable(
+			"Should refuse a name that misses as not found beside a name of a "+
+				"channel that the subject cannot retrieve",
+			func(
+				ctx SpecContext,
+				deniedFirst bool,
+			) {
+				missing := UniqueChannelName()
+				names := []string{missing, top.Name}
+				if deniedFirst {
+					names = []string{top.Name, missing}
+				}
+				Expect(lookUp(ctx, byName(names...))).To(SatisfyAll(
+					MatchError(query.ErrNotFound),
+					MatchError(missing+" does not exist"),
+				))
+			},
+			Entry("before it", true),
+			Entry("after it", false),
+		)
+
+		It("Should refuse a path through a folder that the subject cannot see as not "+
+			"found", func(ctx SpecContext) {
+			path := hidden.Name + "." + name
+			Expect(lookUp(ctx, channel.Where{Path: &filter.Set[string]{Eq: &path}})).
+				To(MatchError(query.ErrNotFound))
+		})
+	})
+
 	It("Should refuse a name in a branch of the or that no channel at the top level "+
 		"holds", func(ctx SpecContext) {
 		Expect(retrieve(ctx, channel.Where{Or: []channel.Where{
@@ -218,6 +331,15 @@ var _ = Describe("Strict retrieve", func() {
 		),
 	)
 })
+
+// keysOf returns the key of each channel of res, in order.
+func keysOf(res apichannel.RetrieveResponse) channel.Keys {
+	keys := make(channel.Keys, len(res.Channels))
+	for i, ch := range res.Channels {
+		keys[i] = ch.Key
+	}
+	return keys
+}
 
 // otherWhereFields returns an entry with a where for each field of a where, and of its
 // key, name, and path filters, that a strict retrieve refuses.
