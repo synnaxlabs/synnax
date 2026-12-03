@@ -447,5 +447,21 @@ describe("Channel select", () => {
       drop();
       expect(onChange).not.toHaveBeenCalled();
     });
+
+    it("should take a channel when only the Core can match the select's query", async () => {
+      const onChange = vi.fn();
+      const { text, drag, drop, element } = await setUp(
+        <Channel.SelectMultiple
+          value={[]}
+          onChange={onChange}
+          query={{ where: { name: { regex: "^no_channel$" } } }}
+          triggerProps={{ "aria-label": TARGET }}
+        />,
+      );
+      await drag([text.key]);
+      expect(element).toHaveClass(DROP_REGION_CLASS);
+      drop();
+      expect(onChange).toHaveBeenCalledExactlyOnceWith([text.key], expect.anything());
+    });
   });
 });
