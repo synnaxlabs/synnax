@@ -13,7 +13,11 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Core } from "@/platform/core";
-import { fillConnectForm, renderCoreUI } from "@/platform/core/testutil";
+import {
+  connectNameInput,
+  fillConnectForm,
+  renderCoreUI,
+} from "@/platform/core/testutil";
 import { Link } from "@/platform/link";
 import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
@@ -69,9 +73,7 @@ describe("Core List", () => {
     // The footer create button carries the same label, so scope to the list body.
     const items = getBySelector<HTMLElement>(container, ".console-core-list__items");
     fireEvent.click(await within(items).findByText("Add Core"));
-    await waitFor(() =>
-      expect(screen.getByPlaceholderText("Synnax Core")).toBeTruthy(),
-    );
+    await waitFor(() => expect(connectNameInput()).toBeTruthy());
   });
 
   it("should open the connect modal in edit mode from the context menu", async () => {
@@ -82,7 +84,7 @@ describe("Core List", () => {
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Edit"));
     await waitFor(() => {
-      const nameInput = screen.getByPlaceholderText<HTMLInputElement>("Synnax Core");
+      const nameInput = connectNameInput();
       expect(nameInput.value).toEqual("Alpha");
     });
   });
@@ -160,13 +162,11 @@ describe("Core List", () => {
       createCoreState([ALPHA], ALPHA.key),
     );
     fireEvent.click(await screen.findByText("Add a Core"));
-    await screen.findByPlaceholderText("Synnax Core");
+    await screen.findByLabelText(/^Name/);
     fillConnectForm("Charlie", "localhost", "9097");
     fireEvent.click(findButton("Connect"));
     expect(await screen.findByText("Charlie")).toBeTruthy();
-    await waitFor(() =>
-      expect(screen.queryByPlaceholderText("Synnax Core")).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByLabelText(/^Name/)).toBeNull());
   });
 
   it("should leave the Core's key alone when refreshing the connection", async () => {
@@ -299,7 +299,7 @@ describe("Core List", () => {
     if (addButton == null) throw new Error("add button not found");
     fireEvent.click(addButton);
     await waitFor(() => {
-      const nameInput = screen.getByPlaceholderText<HTMLInputElement>("Synnax Core");
+      const nameInput = connectNameInput();
       expect(nameInput.value).toEqual("");
     });
   });

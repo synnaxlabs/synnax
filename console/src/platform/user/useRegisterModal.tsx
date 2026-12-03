@@ -29,17 +29,16 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   variant: "text",
   level: "h2",
   autoFocus: true,
-  placeholder: "Richard Feynman",
   full: "x",
 };
 
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "username",
+  placeholder: "None",
   full: "x",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "password",
+  placeholder: "None",
   type: "password",
   full: "x",
 };
