@@ -16,7 +16,7 @@ import { z } from "zod";
 import { group } from "@/group";
 import {
   createTestClient,
-  requestsTo,
+  retrievesOf,
   spyOnSend,
   waitForCacheCurrent,
   waitForStreamLive,
@@ -95,7 +95,7 @@ describe("channel paths shared with the Core", () => {
       const send = spyOnSend(local);
       const [first] = await local.channels.lookUp([path]);
       expect(first.key).toEqual(ch.key);
-      expect(requestsTo(send, "/channel/retrieve")).toHaveLength(1);
+      expect(retrievesOf(send, [ch.key])).toHaveLength(1);
       // The client reads the folders on the path after the Core answers.
       if (parent != null)
         await expect.poll(() => local.groups.getCachedPath(parent.key)).toBeDefined();
@@ -103,7 +103,7 @@ describe("channel paths shared with the Core", () => {
       const [again] = await local.channels.lookUp([path], { includePath: true });
       expect(again.key).toEqual(ch.key);
       expect(again.path).toEqual(path);
-      expect(requestsTo(send, "/channel/retrieve")).toHaveLength(0);
+      expect(retrievesOf(send, [ch.key])).toEqual([]);
     },
   );
 });

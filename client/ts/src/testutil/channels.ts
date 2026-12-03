@@ -9,9 +9,9 @@
 
 import { DataType, id } from "@synnaxlabs/x";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import type Synnax from "@/client";
-import type { spyOnSend } from "@/testutil/client";
+import { requestsTo, type spyOnSend } from "@/testutil/client";
 
 export const newIndexedPair = async (
   client: Synnax,
@@ -86,3 +86,18 @@ export const builtInsFetches = (
       ? [send.mock.results[i].value as Promise<unknown>]
       : [],
   );
+
+/**
+ * @returns the channel retrieves that send saw and that can name one of keys: each one
+ * not by key, and each one by key that names one of them. A client fetches a channel
+ * that it does not hold when another spec file renames or moves it, so a retrieve of
+ * other keys alone does not count.
+ */
+export const retrievesOf = (
+  send: ReturnType<typeof spyOnSend>,
+  keys: channel.Key[],
+): unknown[] =>
+  requestsTo(send, "/channel/retrieve").filter((req) => {
+    const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
+    return named == null || named.some((key) => keys.includes(key));
+  });

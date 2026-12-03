@@ -21,6 +21,7 @@ import {
   FAST_RETRY,
   holdRequests,
   requestsTo,
+  retrievesOf,
   spyOnSend,
   waitForCacheCurrent,
   waitForStreamLive,
@@ -760,17 +761,6 @@ describe("cached reads", () => {
   // writes in these specs are always observed.
   beforeAll(async () => await client.connect());
 
-  /**
-   * @returns the channel retrieves of the spied client that can name one of keys. The
-   * client fetches a channel that another spec file renames, so a retrieve of other
-   * keys alone does not count.
-   */
-  const retrievesOf = (send: ReturnType<typeof spyOnSend>, keys: channel.Key[]) =>
-    requestsTo(send, "/channel/retrieve").filter((req) => {
-      const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
-      return named == null || named.some((key) => keys.includes(key));
-    });
-
   describe("retrieve", () => {
     it("reflects remote changes on an unsubscribed repeat retrieve", async () => {
       const ch = await createVirtual();
@@ -1099,9 +1089,6 @@ describe("cached reads", () => {
   describe("calculated channel cached without a status", () => {
     // Outlasts the query layer's refetch debounce.
     const REFETCH_WINDOW = 150;
-    const countOf = (send: ReturnType<typeof spyOnSend>, target: string) =>
-      send.mock.calls.filter(([t]) => t === target).length;
-
     const createCalculated = async () => {
       const source = await createVirtual();
       const calc = await client.channels.create({
@@ -1210,7 +1197,7 @@ describe("cached reads", () => {
         expect(cached.key).toBe(calc.key);
         expect(cached.status).toBeUndefined();
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-        expect(countOf(send, "/status/retrieve")).toBe(1);
+        expect(requestsTo(send, "/status/retrieve")).toHaveLength(1);
         expect(retrievesOf(send, [calc.key])).toEqual([]);
       } finally {
         stop();
@@ -1232,7 +1219,7 @@ describe("cached reads", () => {
       try {
         await Promise.all(keys.map(async (key) => await local.channels.retrieve(key)));
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-        expect(countOf(send, "/status/retrieve")).toBe(1);
+        expect(requestsTo(send, "/status/retrieve")).toHaveLength(1);
       } finally {
         stops.forEach((stop) => stop());
       }
@@ -1271,7 +1258,7 @@ describe("cached reads", () => {
           await local.channels.retrieve(key);
         }
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
-        expect(countOf(send, "/status/retrieve")).toBe(0);
+        expect(requestsTo(send, "/status/retrieve")).toHaveLength(0);
         expect(retrievesOf(send, keys)).toEqual([]);
       } finally {
         stops.forEach((stop) => stop());
