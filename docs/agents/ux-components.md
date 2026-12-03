@@ -559,8 +559,10 @@ bound, a log precision, or the line plot X channel.
   zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
   only while the canvas has the focus. A fit stops at 100% on every path, and zoom to
   selection stops at 200%, or fits when nothing is selected. Canvas text draws at its
-  scale on the screen. Handles and grid dots keep their size up to 100% and grow with
-  the square root of the zoom above it.
+  scale on the screen. Handles keep their size up to 100% and grow with the square root
+  of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
+  grid dots grow with the square root of the zoom, and the plain grid dots keep their
+  size.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
