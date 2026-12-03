@@ -18,7 +18,7 @@ PASSWORD = "testpassword123"
 class RoleCase(ConsoleCase):
     """Base for role permission tests.
 
-    Subclasses set ``role_name``; ``login_as_role`` registers a fresh user
+    Subclasses set ``role_name``; ``log_in_as_role`` registers a fresh user
     with that role and logs in as them.
     """
 
