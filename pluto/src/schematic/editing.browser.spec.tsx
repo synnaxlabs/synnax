@@ -641,6 +641,36 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should never turn another line at a tee while an end is pulled", async () => {
+      // Both pipes hook back over the tee at (350, 300). p1 turns to the top first, so
+      // p2 turns to the left.
+      await renderSchematic(
+        [
+          valve("c", { x: 500, y: 182 }),
+          valve("d", { x: 100, y: 100 }),
+          junction("j", { x: 350, y: 300 }),
+        ],
+        [
+          pipe("p1", ["j", "3"], ["c", "1"], { bends: [{ x: 350, y: 200 }] }),
+          pipe("p2", ["j", "2"], ["d", "2"], {
+            bends: [
+              { x: 330, y: 180 },
+              { x: 250, y: 180 },
+              { x: 250, y: 118 },
+            ],
+          }),
+        ],
+      );
+      const before = pointsOf("p2");
+      expect(before[1].x).toBeLessThan(before[0].x - 1);
+      const from = port("c", "1");
+      const to = { x: 700, y: 500 };
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      expect(pointsOf("p2")).toEqual(before);
+      await step("pointerup", to, 0);
+    });
+
     it("should take a press within 9 screen pixels of a pipe", async () => {
       await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
       const zone = query(

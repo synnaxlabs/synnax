@@ -232,7 +232,6 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
     for (const edge of full) {
-      if (edge.key === draft?.replaces) continue;
       const { config } = edge;
       const sourceNode = nodeLookup.get(edge.source.node);
       const targetNode = nodeLookup.get(edge.target.node);
@@ -249,6 +248,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         target: { node: edge.target.node, handle: target },
         variant: config.variant,
         bends: lines.dragged(edge.key) ?? carried.get(edge.key) ?? config.bends,
+        replaced: edge.key === draft?.replaces,
         segments: config.segments,
         strokeWidth: config.strokeWidth,
         color: config.strokeColor,
