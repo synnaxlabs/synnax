@@ -36,7 +36,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Plan breaker", Ordered, ContinueOnFailure, func() {
+var _ = Describe("Plan", Ordered, ContinueOnFailure, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB
@@ -47,7 +47,7 @@ var _ = Describe("Plan breaker", Ordered, ContinueOnFailure, func() {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		layer = MustOpenContext(svctestutil.OpenLayer(ctx, node))
-		proj = project.Project{Name: "Impact plan breaker"}
+		proj = project.Project{Name: "Impact plan"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())

@@ -58,6 +58,13 @@ func (c ServiceConfig) Validate() error {
 // Service makes the edits of the channel tree.
 type Service struct{ cfg ServiceConfig }
 
+// deleteChange and ungroupChange name the changes of channel folders in their tokens,
+// as their API arms do.
+const (
+	deleteChange  = "delete_groups"
+	ungroupChange = "ungroup_groups"
+)
+
 // OpenService opens a Service with the provided configurations.
 func OpenService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
@@ -82,7 +89,7 @@ func (s *Service) PlanDelete(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p.Token = impact.Token(folders, p)
+	p.Token = impact.Token(deleteChange, folders, p)
 	return p, nil
 }
 
@@ -103,7 +110,7 @@ func (s *Service) ApplyDelete(
 		return impact.Plan{}, err
 	}
 	if token != "" {
-		if t := impact.Token(folders, p); t != token {
+		if t := impact.Token(deleteChange, folders, p); t != token {
 			p.Token = t
 			return impact.Plan{}, impact.PlanChangedError{Plan: p}
 		}
@@ -136,7 +143,7 @@ func (s *Service) ReplacedEntries(
 	if err != nil {
 		return nil, nil, err
 	}
-	return s.entries(ctx, snap, replaced, visible)
+	return s.entries(ctx, snap, replaced, impact.EffectDelete, visible)
 }
 
 // planDelete returns the plan of the delete of groups with no token, and the IDs of the
@@ -147,29 +154,15 @@ func (s *Service) planDelete(
 	groups []group.Key,
 	visible func(resource.ID) bool,
 ) (impact.Plan, []resource.ID, error) {
-	var folders []group.Group
-	if err := s.cfg.Group.NewRetrieve().
-		Where(group.MatchKeys(groups...)).
-		Entries(&folders).
-		Exec(ctx, snap); err != nil {
+	_, ids, err := s.channelFolders(ctx, snap, groups)
+	if err != nil {
 		return impact.Plan{}, nil, err
-	}
-	ids := make([]resource.ID, len(folders))
-	for i, f := range folders {
-		if f.Scope != resource.TypeChannel {
-			return impact.Plan{}, nil, errors.Wrapf(
-				validate.ErrValidation,
-				"%s is not a channel folder",
-				f.ResourceID(),
-			)
-		}
-		ids[i] = f.ResourceID()
 	}
 	tombstones, err := s.cfg.Channel.Tombstones(ctx, snap, groups...)
 	if err != nil {
 		return impact.Plan{}, nil, err
 	}
-	shown, hidden, err := s.entries(ctx, snap, tombstones, visible)
+	shown, hidden, err := s.entries(ctx, snap, tombstones, impact.EffectDelete, visible)
 	if err != nil {
 		return impact.Plan{}, nil, err
 	}
@@ -178,13 +171,42 @@ func (s *Service) planDelete(
 	return p, ids, nil
 }
 
-// entries returns an entry with the effect delete and its path for each tombstone of
-// tombstones, sorted by record. hidden holds the entries of the tombstones whose paths
-// hold a folder that visible hides, and shown the rest.
+// channelFolders returns the folders groups and their IDs, as snap sees them. A group
+// that is not a channel folder fails with a validation error.
+func (s *Service) channelFolders(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	groups []group.Key,
+) ([]group.Group, []resource.ID, error) {
+	var folders []group.Group
+	if err := s.cfg.Group.NewRetrieve().
+		Where(group.MatchKeys(groups...)).
+		Entries(&folders).
+		Exec(ctx, snap); err != nil {
+		return nil, nil, err
+	}
+	ids := make([]resource.ID, len(folders))
+	for i, f := range folders {
+		if f.Scope != resource.TypeChannel {
+			return nil, nil, errors.Wrapf(
+				validate.ErrValidation,
+				"%s is not a channel folder",
+				f.ResourceID(),
+			)
+		}
+		ids[i] = f.ResourceID()
+	}
+	return folders, ids, nil
+}
+
+// entries returns an entry with effect and its path for each tombstone of tombstones,
+// sorted by record. hidden holds the entries of the tombstones whose paths hold a
+// folder that visible hides, and shown the rest.
 func (s *Service) entries(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	tombstones []channel.Tombstone,
+	effect impact.Effect,
 	visible func(resource.ID) bool,
 ) (shown, hidden []impact.Entry, err error) {
 	if len(tombstones) == 0 {
@@ -198,7 +220,7 @@ func (s *Service) entries(
 	for i, t := range tombstones {
 		e := impact.Entry{
 			Record: channel.ResourceID(t.Key),
-			Effect: impact.EffectDelete,
+			Effect: effect,
 			Path:   &paths[i],
 		}
 		if unseen != nil && unseen[i] {

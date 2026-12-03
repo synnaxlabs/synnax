@@ -304,7 +304,7 @@ export const Grid: FC<GridProps> = ({
     prevEditable.current = editable;
     reflowNode(nodeKey);
   }, [editable, nodeKey]);
-  // Non-draggable symbols are grouped; their rotate and resize affordances hide too.
+  // A lock makes a symbol not draggable, so its rotate and resize controls hide too.
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
   const [resizeCursor, setResizeCursor] = useState<string | null>(null);
   const resizeOverlayStyle: CSSProperties = { cursor: resizeCursor ?? undefined };

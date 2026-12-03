@@ -27,7 +27,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Clash upgrade breaker", func() {
+var _ = Describe("Clash upgrade", func() {
 	It("Should write the new name into text that v0.62 lexed with dashed names off",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)

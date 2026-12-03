@@ -28,7 +28,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = Describe("Folder rewrite breaker", func() {
+var _ = Describe("Rewriter of a folder rename", func() {
 	// rewriter returns a rewriter with cfg over the rename of each channel that held
 	// one of olds before the upgrade, which renamed it to that name with "_2", keyed
 	// from 1 in order.

@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = Describe("Sibling breaker 2", func() {
+var _ = Describe("Siblings under a bad parent", func() {
 	badParent := func() group.Group {
 		return group.Group{
 			Key:    uuid.New(),

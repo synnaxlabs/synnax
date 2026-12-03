@@ -29,7 +29,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Sibling breaker 2", Ordered, ContinueOnFailure, func() {
+var _ = Describe("Sibling moves and renames", Ordered, ContinueOnFailure, func() {
 	var (
 		db       *gorp.DB
 		dist     dtestutil.Node
@@ -281,7 +281,7 @@ var _ = Describe("Sibling breaker 2", Ordered, ContinueOnFailure, func() {
 	)
 })
 
-var _ = Describe("Sibling breaker 2 over stored names", func() {
+var _ = Describe("Sibling names over stored names in another form", func() {
 	It("Should refuse a root folder beside a stored root folder of its name in NFD",
 		func(ctx SpecContext) {
 			fresh := dtestutil.NewNode(ctx)

@@ -89,4 +89,34 @@ TEST(RackFactoriesTest, NITaskNamesThePlatforms) {
     );
     EXPECT_EQ(statuses[0].details.cmd, "start-cmd");
 }
+
+/// @brief it should name the platforms that run NI, not the Core version, when an NI
+/// task starts on a Driver whose Core runs another minor.
+TEST(RackFactoriesTest, IncompatibleCoreNITaskNamesThePlatforms) {
+    x::breaker::Breaker cancel;
+    Config cfg;
+    cfg.incompatible_core_version = "99.1.0";
+    const auto factory = cfg.new_factory(
+        nullptr,
+        std::make_shared<x::thread::rt::Manager>()
+    );
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    cancel.start();
+    const auto [tsk, handled] = factory->configure_task(
+        ctx,
+        synnax::task::Task{.name = "t", .type = ni::ANALOG_READ_TASK_TYPE},
+        "start-cmd",
+        cancel
+    );
+    cancel.stop();
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(tsk, nullptr);
+    const auto statuses = ctx->snapshot();
+    ASSERT_EQ(statuses.size(), 1);
+    EXPECT_EQ(
+        statuses[0].description,
+        "NI tasks do not run on macOS. Connect the device from a Driver on Windows or "
+        "Linux."
+    );
+}
 }
