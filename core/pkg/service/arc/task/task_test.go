@@ -2301,11 +2301,12 @@ var _ = Describe("Task", Ordered, func() {
 		) (task.Key, driver.Task) {
 			GinkgoHelper()
 			trig := createVirtualCh(ctx, "blocked_trig", telem.Uint8T)
-			raw := fmt.Sprintf("%sauthority %d\n%s", imports, a, body)
+			var raw strings.Builder
+			fmt.Fprintf(&raw, "%sauthority %d\n%s", imports, a, body)
 			for _, ch := range chs {
-				raw += fmt.Sprintf("%s -> %s\n", trig.Name, ch.Name)
+				fmt.Fprintf(&raw, "%s -> %s\n", trig.Name, ch.Name)
 			}
-			return startProgram(ctx, raw)
+			return startProgram(ctx, raw.String())
 		}
 
 		matchBlocked := func(
