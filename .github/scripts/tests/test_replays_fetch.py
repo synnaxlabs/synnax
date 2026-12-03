@@ -660,7 +660,7 @@ class TestWorkflow:
         # A write in another form could give the agent a variable this test misses.
         assert None not in writes
         exported = {m.group(1) for m in writes if m is not None}
-        exported |= set(re.findall(r"^\s*export (\w+)=", agent["run"], re.M))
+        exported |= set(re.findall(r"^\s*export (\w+)=", agent["run"], re.MULTILINE))
         unset = set(re.findall(r"env -u (\w+)", agent["run"]))
         envs = [workflow.get("env", {}), job.get("env", {}), agent["env"]]
         given = ({name for env in envs for name in env} | exported) - unset

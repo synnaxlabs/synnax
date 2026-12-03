@@ -178,8 +178,8 @@ jobs:
       # The sandbox needs bubblewrap and socat. Ubuntu 24.04 lets bubblewrap make a user
       # namespace only with an AppArmor profile. Without the seccomp filter of the
       # sandbox runtime, which Claude Code finds only in a global install, sandboxed
-      # commands reach every Unix socket, such as those of the other agents on the
-      # seat. The jobs of a seat share all three.
+      # commands reach every Unix socket, such as those of the other agents on the seat.
+      # The jobs of a seat share all three.
       - name: Install the sandbox
         if: inputs.sandbox || inputs.posthog != ''
         env:
