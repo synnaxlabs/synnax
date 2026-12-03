@@ -421,6 +421,16 @@ describe("Diagram", () => {
       await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
     });
 
+    // macOS sends no key up for = while Cmd is held.
+    it("should step once for each press when the key up is lost", async () => {
+      const onViewportChange = await renderFocused();
+      fireEvent.keyDown(container(), { code: "ControlLeft", ctrlKey: true });
+      fireEvent.keyDown(container(), { code: "Equal", ctrlKey: true });
+      fireEvent.keyDown(container(), { code: "Equal", ctrlKey: true });
+      fireEvent.keyUp(container(), { code: "ControlLeft" });
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
+    });
+
     it("should step from the current zoom once another change stops a step", async () => {
       const onViewportChange = await renderFocused();
       pressControl("Equal");
