@@ -123,7 +123,7 @@ export interface Config<
    * table knows every key.
    */
   keysOf?: (query: Q) => K[] | null;
-  /** Returns the position of a record in the order, or in key order when absent. */
+  /** Returns the position of a record in the order, or in storage order when absent. */
   cursor: (record: V, order?: O) => C;
   /** Orders two positions as the Core walks them. */
   compare: (a: C, b: C, order?: O) => number;

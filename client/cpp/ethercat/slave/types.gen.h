@@ -547,7 +547,8 @@ struct ReadBinding {
 
 /// @brief Order is a sort of slaves.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -622,7 +623,7 @@ struct Configuration {
 struct RetrieveOptions {
     /// @brief search_term keeps the slaves that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the slaves. An absent order sorts them by key.
+    /// @brief order sorts the slaves. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the slaves strictly past this position in their order.
     std::optional<Cursor> after;
@@ -639,7 +640,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the slaves that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the slaves. An absent order sorts them by key.
+    /// @brief order sorts the slaves. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the slaves strictly past this position in their order.
     std::optional<Cursor> after;

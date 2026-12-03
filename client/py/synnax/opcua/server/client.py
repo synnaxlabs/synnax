@@ -199,7 +199,7 @@ class Client:
         :param where: A filter tree that the servers must also match.
         :param keys: Keeps servers with one of these keys.
         :param search_term: Keeps the servers whose names match, closest match first.
-        :param order: Sorts the servers. With no order, they sort by key.
+        :param order: Sorts the servers. With no order, they come in no set order.
         :param limit: The most servers to return.
         :param after: Retrieves the servers strictly past this position in their order.
         :param include_status: Whether to fill the status of each server.

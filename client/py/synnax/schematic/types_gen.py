@@ -250,7 +250,7 @@ class Order(BaseModel):
     """Is a sort of schematics.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -427,7 +427,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the schematics to retrieve. An absent where selects all of them.
         search_term: Keeps the schematics that match the term, closest match first.
-        order: Sorts the schematics. An absent order sorts them by key.
+        order: Sorts the schematics. An absent order returns them in no set order.
         after: Starts the schematics strictly past this position in their order.
         limit: Is the most schematics to return.
     """
