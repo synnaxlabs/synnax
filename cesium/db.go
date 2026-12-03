@@ -41,8 +41,8 @@ type (
 var (
 	ErrDBClosed        = resource.NewClosedError("cesium.db")
 	ErrChannelNotFound = channel.ErrNotFound
-	// ErrOpen is wrapped by the refusal to close or delete a channel that a writer or
-	// iterator holds.
+	// ErrOpen is wrapped by the refusal of Close while Run runs, or while a writer or
+	// iterator holds a channel.
 	ErrOpen = resource.ErrOpen
 	// ErrRemoveFailed marks an error of the error handler: a removal of the files of a
 	// deleted channel failed, and the next Open removes them.
