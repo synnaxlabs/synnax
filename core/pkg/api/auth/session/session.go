@@ -132,7 +132,7 @@ func (s *Service) Create(
 	ctx context.Context,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	session, tk, err := s.auth.Login(ctx, req.Proof)
+	session, tk, err := s.auth.LogIn(ctx, req.Proof)
 	if err != nil {
 		return CreateResponse{}, err
 	}
