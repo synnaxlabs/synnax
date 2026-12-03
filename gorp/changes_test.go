@@ -579,8 +579,8 @@ var _ = Describe("Changes", func() {
 	)
 
 	DescribeTable(
-		"Should read the links of a deleted record from the index or the record that the "+
-			"delete read",
+		"Should read the links of a deleted record from the index or the record "+
+			"that the delete read",
 		func(ctx SpecContext, loaded bool) {
 			kvs := DeferClose(memkv.New())
 			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))

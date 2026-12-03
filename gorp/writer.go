@@ -265,7 +265,9 @@ func (w *Writer[K, E]) find(
 		w.tx,
 		record,
 		encoded,
-		func(stored []byte) ([]Link, bool, error) { return w.storedLinks(k, nil, stored) },
+		func(stored []byte) ([]Link, bool, error) {
+			return w.storedLinks(k, nil, stored)
+		},
 	)
 }
 

@@ -22,7 +22,11 @@ import (
 func openDeletePlanBench(
 	b *testing.B,
 	n int,
-) (*gorp.DB, *gorp.Table[int32, benchEntry], *gorp.Table[int32, dependentsBenchHolder]) {
+) (
+	*gorp.DB,
+	*gorp.Table[int32, benchEntry],
+	*gorp.Table[int32, dependentsBenchHolder],
+) {
 	b.Helper()
 	db := openBenchDB(b)
 	ctx := b.Context()
