@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = Describe("Clash breaker", func() {
+var _ = Describe("NewClashMigration of a v0.62 store", func() {
 	const host node.Key = 1
 	var (
 		db     *gorp.DB

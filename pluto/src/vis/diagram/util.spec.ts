@@ -55,6 +55,30 @@ describe("internalNodeBox", () => {
   });
 });
 
+describe("nodeAt", () => {
+  const at = (id: string, position: xy.XY, z: number): InternalNode =>
+    ({
+      id,
+      measured: { width: 40, height: 40 },
+      internals: { positionAbsolute: position, z },
+    }) as unknown as InternalNode;
+  const nodes = [at("low", { x: 0, y: 0 }, 1), at("high", { x: 20, y: 20 }, 2)];
+  const all = (): boolean => true;
+
+  it("should return the topmost node that holds the point", () => {
+    expect(Diagram.nodeAt(nodes, { x: 30, y: 30 }, all)).toEqual("high");
+    expect(Diagram.nodeAt(nodes, { x: 10, y: 10 }, all)).toEqual("low");
+  });
+
+  it("should skip the nodes that keep rejects", () => {
+    expect(Diagram.nodeAt(nodes, { x: 30, y: 30 }, (k) => k !== "high")).toEqual("low");
+  });
+
+  it("should return null when no node holds the point", () => {
+    expect(Diagram.nodeAt(nodes, { x: 100, y: 100 }, all)).toBeNull();
+  });
+});
+
 describe("resolveEndpoint", () => {
   it.each([
     { side: "right", expected: { x: 148, y: 64 } },

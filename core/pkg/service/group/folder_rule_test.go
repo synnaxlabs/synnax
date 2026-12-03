@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/x/types"
 )
 
-var _ = Describe("Folder rule breaker", func() {
+var _ = Describe("Folder rule", func() {
 	var db *gorp.DB
 	BeforeEach(func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))

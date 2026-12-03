@@ -133,6 +133,24 @@ func (l *changeList) find(
 	return s, nil
 }
 
+// findExisting returns the slot of a write to record, which exists in the transaction.
+// On the first write to record, held returns the links of record and whether the index
+// of every reference gave them. Unlike find, it reads nothing.
+func (l *changeList) findExisting(
+	record Target,
+	held func() ([]Link, bool, error),
+) (slot, error) {
+	if at, ok := l.at[record]; ok {
+		return slot{at: at}, nil
+	}
+	s := slot{at: -1, record: record, existed: true}
+	var err error
+	if s.before, s.indexed, err = held(); err != nil {
+		return slot{}, err
+	}
+	return s, nil
+}
+
 // indexedBefore returns the links of the record of s before the transaction, when s is
 // the first write to the record and the indexes gave them. A write that the indexes
 // report current holds the same links.

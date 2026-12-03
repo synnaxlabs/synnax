@@ -23,7 +23,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Folder text upgrade breaker", func() {
+var _ = Describe("Folder text upgrade", func() {
 	It("Should report a read kept beside a captured read of another channel with "+
 		"its own reason",
 		func(ctx SpecContext) {

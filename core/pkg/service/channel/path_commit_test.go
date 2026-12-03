@@ -28,7 +28,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Path breaker 3", func() {
+var _ = Describe("Paths across a commit", func() {
 	// paused opens a channel service on a store whose next commit stops once its writes
 	// are visible, before Gorp applies its index changes.
 	type paused struct {

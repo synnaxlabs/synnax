@@ -268,9 +268,28 @@ func (t *Table[K, E]) detach(
 }
 
 // delete deletes entries and applies the OnDelete of every reference that points at
-// them, from planned when it is not nil. Before it changes anything, it calls held,
-// when not nil, with each entry that a Weak reference holds and those holders.
+// them, as applyOnDelete does.
 func (t *Table[K, E]) delete(
+	ctx context.Context,
+	tx Tx,
+	entries []E,
+	planned *DeleteEffects,
+	held HeldFunc[K, E],
+) error {
+	if t.registered &&
+		t.db.registry.needsPlan(t.name, len(entries), t.db.MaxDeleteSize) {
+		if err := t.applyOnDelete(ctx, tx, entries, planned, held); err != nil {
+			return err
+		}
+	}
+	w := t.writer(tx, 0)
+	return w.deleteEntries(ctx, entries)
+}
+
+// applyOnDelete applies the OnDelete of every reference that points at entries, from
+// planned when it is not nil. Before it changes anything, it calls held, when not nil,
+// with each entry that a Weak reference holds and those holders.
+func (t *Table[K, E]) applyOnDelete(
 	ctx context.Context,
 	tx Tx,
 	entries []E,
@@ -281,42 +300,36 @@ func (t *Table[K, E]) delete(
 	for i, e := range entries {
 		keys[i] = e.GorpKey()
 	}
-	if t.registered {
-		var (
-			plan *deletePlan
-			err  error
+	var (
+		plan *deletePlan
+		err  error
+	)
+	weak := held != nil
+	if planned != nil && current(*planned, tx, t.db.registry, t.name, keys) {
+		plan, err = t.db.registry.planned(tx, t.name, *planned, weak)
+	} else {
+		formatted := make([]string, len(keys))
+		for i, k := range keys {
+			formatted[i] = FormatKey(k)
+		}
+		plan, err = t.db.registry.plan(
+			ctx,
+			tx,
+			t.name,
+			formatted,
+			t.db.MaxDeleteSize,
+			weak,
 		)
-		weak := held != nil
-		if planned != nil && current(*planned, tx, t.db.registry, t.name, keys) {
-			plan, err = t.db.registry.planned(tx, t.name, *planned, weak)
-		} else {
-			formatted := make([]string, len(keys))
-			for i, k := range keys {
-				formatted[i] = FormatKey(k)
-			}
-			plan, err = t.db.registry.plan(
-				ctx,
-				tx,
-				t.name,
-				formatted,
-				t.db.MaxDeleteSize,
-				weak,
-			)
-		}
-		if err != nil {
-			return err
-		}
-		if len(plan.weak) > 0 {
-			if err = t.callHeld(ctx, tx, entries, plan, held); err != nil {
-				return err
-			}
-		}
-		if err = t.db.registry.apply(ctx, tx, plan); err != nil {
+	}
+	if err != nil {
+		return err
+	}
+	if len(plan.weak) > 0 {
+		if err = t.callHeld(ctx, tx, entries, plan, held); err != nil {
 			return err
 		}
 	}
-	w := t.writer(tx, 0)
-	return w.Delete(ctx, keys...)
+	return t.db.registry.apply(ctx, tx, plan)
 }
 
 // callHeld calls held with each entry of the table that the delete of plan removes and
