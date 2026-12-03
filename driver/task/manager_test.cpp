@@ -694,6 +694,32 @@ protected:
         setup_succeeded = true;
     }
 
+    /// @brief creates a synthetic task at rate 50, starts it, and waits for the first
+    /// run of its one deployed instance.
+    void deploy_tracked_task(
+        TrackingTaskFactory &f,
+        synnax::task::Task &task,
+        std::shared_ptr<TrackingTaskState> &state
+    ) {
+        task = synnax::task::Task{
+            .rack = rack.key,
+            .name = "t",
+            .type = SYNTHETIC_TASK_TYPE,
+            .config = x::json::json{{"rate", 50}},
+        };
+        ASSERT_NIL(rack.tasks.create(task));
+        send_start(client, task, "s1");
+        EVENTUALLY(
+            [&] {
+                std::lock_guard lock(f.mu);
+                return f.task_states.size() == 1;
+            },
+            [] { return "task not deployed"; }
+        );
+        state = f.task_states[0];
+        ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    }
+
     void start_manager(std::unique_ptr<Factory> factory, ManagerConfig cfg = {}) {
         manager = std::make_unique<Manager>(rack, client, std::move(factory), cfg);
         std::promise<void> started;
@@ -2746,23 +2772,9 @@ TEST_F(TaskManagerTest, StartWithUnchangedConfigDoesNotReconfigure) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
-    send_start(client, task, "s1");
-    EVENTUALLY(
-        [&] {
-            std::lock_guard lock(f->mu);
-            return f->task_states.size() == 1;
-        },
-        [] { return "task not deployed"; }
-    );
-    auto state = f->task_states[0];
-    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    synnax::task::Task task;
+    std::shared_ptr<TrackingTaskState> state;
+    deploy_tracked_task(*f, task, state);
 
     // Same stored config: the second start runs the live instance as-is.
     send_start(client, task, "s2");
@@ -2798,23 +2810,9 @@ TEST_F(TaskManagerTest, StartWithStaleCommandHashRedeploys) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
-    send_start(client, task, "s1");
-    EVENTUALLY(
-        [&] {
-            std::lock_guard lock(f->mu);
-            return f->task_states.size() == 1;
-        },
-        [] { return "task not deployed"; }
-    );
-    auto state = f->task_states[0];
-    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    synnax::task::Task task;
+    std::shared_ptr<TrackingTaskState> state;
+    deploy_tracked_task(*f, task, state);
     const auto deployed_hash = task.config_hash;
 
     // A start naming the deployed hash cannot hold the fast path once the
@@ -2844,23 +2842,9 @@ TEST_F(TaskManagerTest, StaleCommandHashOnCurrentDeployRunsLiveInstance) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
-    send_start(client, task, "s1");
-    EVENTUALLY(
-        [&] {
-            std::lock_guard lock(f->mu);
-            return f->task_states.size() == 1;
-        },
-        [] { return "task not deployed"; }
-    );
-    auto state = f->task_states[0];
-    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    synnax::task::Task task;
+    std::shared_ptr<TrackingTaskState> state;
+    deploy_tracked_task(*f, task, state);
 
     // A disagreeing hash forces the retrieve, and the retrieve proves the
     // deployed config is current: the live instance runs, no rebuild.
@@ -2911,23 +2895,9 @@ TEST_F(TaskManagerTest, PinnedStartWithStaleHashIsRefused) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
-    send_start(client, task, "s1");
-    EVENTUALLY(
-        [&] {
-            std::lock_guard lock(f->mu);
-            return f->task_states.size() == 1;
-        },
-        [] { return "task not deployed"; }
-    );
-    auto state = f->task_states[0];
-    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    synnax::task::Task task;
+    std::shared_ptr<TrackingTaskState> state;
+    deploy_tracked_task(*f, task, state);
     const auto seen_hash = task.config_hash;
 
     edit_task(
@@ -3411,23 +3381,9 @@ TEST_F(TaskManagerTest, PinnedStartOnCurrentDeployRunsLiveInstance) {
     auto *f = factory.get();
     start_manager(std::move(factory));
 
-    auto task = synnax::task::Task{
-        .rack = rack.key,
-        .name = "t",
-        .type = SYNTHETIC_TASK_TYPE,
-        .config = x::json::json{{"rate", 50}},
-    };
-    ASSERT_NIL(rack.tasks.create(task));
-    send_start(client, task, "s1");
-    EVENTUALLY(
-        [&] {
-            std::lock_guard lock(f->mu);
-            return f->task_states.size() == 1;
-        },
-        [] { return "task not deployed"; }
-    );
-    auto state = f->task_states[0];
-    ASSERT_EVENTUALLY_EQ(state->exec_count.load(), 1);
+    synnax::task::Task task;
+    std::shared_ptr<TrackingTaskState> state;
+    deploy_tracked_task(*f, task, state);
 
     send_cmd(
         client,
