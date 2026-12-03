@@ -76,10 +76,10 @@ shows each key. Menu items name a command and bind no key of their own.
 Lyra `Shortcut` replaces `Triggers`. It matches each `keydown` alone, with modifiers
 read from the event. A key is the typed character for letters, digits, and punctuation,
 with `e.code` as the fallback when the character names no ASCII key, and the key name
-otherwise (`Enter`, `F3`). It skips `isComposing` events and key repeat, unless a
-binding opts in to repeat. A sequence waits a short time for its next chord and shows
-the pending keys. A held-key tracker remains for gestures only (Shift+drag, Alt+wheel),
-reads modifiers from pointer events, and clears on blur.
+otherwise (`Enter`, `F3`). It skips `isComposing` events and key repeat. A sequence
+waits 1 s for its next chord, as in Zed and tinykeys, and shows the pending keys. A
+held-key tracker remains for gestures only (Shift+drag, Alt+wheel), reads modifiers from
+pointer events, and clears on blur.
 
 ### 4.2 Areas
 
@@ -87,8 +87,10 @@ reads modifiers from pointer events, and clears on blur.
 and its parent is active. A key runs the command in the deepest active area that
 provides it; at equal depth, the one mounted last wins. The modal stack and the tab
 mosaic mount areas as they mount scopes today. In a text field, single keys and Shift or
-Alt chords go to the field, the field keeps Mod+A, Mod+C, Mod+V, Mod+X, Mod+Z, and
-Mod+Shift+Z, and other Mod chords and Escape reach commands.
+Alt chords go to the field, and the field keeps Mod+A, Mod+C, Mod+V, Mod+X, Mod+Y,
+Mod+Z, and Mod+Shift+Z. It also keeps Mod with an arrow, Home, End, Backspace, or
+Delete, with or without Shift, which move the caret and delete words and lines. Other
+Mod chords and Escape reach commands.
 
 ### 4.3 Hints, the sheet, and the menu bar
 
@@ -147,18 +149,18 @@ releasing control is a schematic command.
 
 ## 5 Implementation phases
 
-| Phase | Scope                                                     | Touches                                                                                                                                                                                             | Depends on |
-| ----- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Fix the Shift+Tab block and wrong shortcut hints          | `console/src-tauri`, `pluto/src/vis/diagram`, `site/docs`                                                                                                                                           | -          |
-| 2     | Add the Lyra `Shortcut` engine with areas and commands    | `lyra/src/shortcut`                                                                                                                                                                                 | -          |
-| 3     | Move Console commands and window keys onto `Shortcut`     | `console/src/platform/command`, `console/src/feature/command`, `console/src/app/palette`, `console/src/app/triggers`, `console/src/feature/panel`, `console/src/platform/modals`, `pluto/src/panel` | 2          |
-| 4     | Move toolbar, dialog, menu, and button keys onto commands | `console/src/platform/nav`, `console/src/feature`, `console/src/platform`, `lyra/src/button`, `lyra/src/menu`, `lyra/src/dialog`                                                                    | 3          |
-| 5     | Move schematic, Arc, and code editor keys onto commands   | `pluto/src/vis/diagram`, `pluto/src/schematic`, `pluto/src/arc`, `pluto/src/code`, `console/src/feature/schematic`, `console/src/feature/arc`                                                       | 3          |
-| 6     | Move plot, log, and table keys and remove `Triggers`      | `pluto/src/lineplot`, `pluto/src/log`, `pluto/src/table`, `pluto/src/viewport`, `console/src/feature/lineplot`, `lyra/src/triggers`                                                                 | 4, 5       |
-| 7     | Add the shortcut sheet and the keyboard settings page     | `console/src/app/palette`, `console/src/app/settings`, `console/src/session`                                                                                                                        | 6          |
-| 8     | Build the macOS menu bar from the command list            | `console/src/app`, `console/src-tauri`                                                                                                                                                              | 6          |
-| 9     | Add control keys to schematics and run them in control    | `schemas/synnax`, `core/pkg/service/schematic`, `client/ts`, `client/py`, `pluto/src/schematic`, `pluto/src/vis/button`, `console/src/feature/schematic`                                            | 6          |
-| 10    | Set, show, and list control keys in schematics            | `pluto/src/schematic`, `console/src/feature/schematic`, `console/src/app/palette`                                                                                                                   | 7, 9       |
+| Phase | Scope                                                     | Touches                                                                                                                                                                                                                  | Depends on |
+| ----- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Fix the Shift+Tab block and wrong shortcut hints          | `console/src-tauri`, `pluto/src/vis/diagram`, `site/docs`                                                                                                                                                                | -          |
+| 2     | Add the Lyra `Shortcut` engine with areas and commands    | `lyra/src/shortcut`                                                                                                                                                                                                      | -          |
+| 3     | Move Console commands and window keys onto `Shortcut`     | `lyra/src/shortcut`, `console/src/platform/command`, `console/src/feature/command`, `console/src/app/palette`, `console/src/app/triggers`, `console/src/feature/panel`, `console/src/platform/modals`, `pluto/src/panel` | 2          |
+| 4     | Move toolbar, dialog, menu, and button keys onto commands | `console/src/platform/nav`, `console/src/feature`, `console/src/platform`, `lyra/src/button`, `lyra/src/menu`, `lyra/src/dialog`                                                                                         | 3          |
+| 5     | Move schematic, Arc, and code editor keys onto commands   | `pluto/src/vis/diagram`, `pluto/src/schematic`, `pluto/src/arc`, `pluto/src/code`, `console/src/feature/schematic`, `console/src/feature/arc`                                                                            | 3          |
+| 6     | Move plot, log, and table keys and remove `Triggers`      | `pluto/src/lineplot`, `pluto/src/log`, `pluto/src/table`, `pluto/src/viewport`, `console/src/feature/lineplot`, `lyra/src/triggers`                                                                                      | 4, 5       |
+| 7     | Add the shortcut sheet and the keyboard settings page     | `console/src/app/palette`, `console/src/app/settings`, `console/src/session`                                                                                                                                             | 6          |
+| 8     | Build the macOS menu bar from the command list            | `console/src/app`, `console/src-tauri`                                                                                                                                                                                   | 6          |
+| 9     | Add control keys to schematics and run them in control    | `schemas/synnax`, `core/pkg/service/schematic`, `client/ts`, `client/py`, `pluto/src/schematic`, `pluto/src/vis/button`, `console/src/feature/schematic`                                                                 | 6          |
+| 10    | Set, show, and list control keys in schematics            | `pluto/src/schematic`, `console/src/feature/schematic`, `console/src/app/palette`                                                                                                                                        | 7, 9       |
 
 Phase 2 adds `lyra/src/shortcut` beside `lyra/src/triggers`, so phases 3 to 6 each move
 a set of areas and leave `main` green. Phase 3 fixes the double Ctrl+E, and phase 5
@@ -206,4 +208,3 @@ key, so phase 10 ships the setting and the canvas badge together.
    which each symbol shows a target, as in Ableton. Both get built in the dev Console.
 2. The look of the key badge on a symbol.
 3. The default key for taking and releasing control.
-4. The sequence wait: 1 s (Zed, tinykeys) or 1.5 s (GitHub).
