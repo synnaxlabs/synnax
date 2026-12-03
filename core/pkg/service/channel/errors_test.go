@@ -159,35 +159,15 @@ var _ = Describe("NameErrors", func() {
 		)))
 	})
 
-	DescribeTable(
-		"Should name each channel of a channel error inside one of the other kind",
-		func(ctx SpecContext, nest func(outer, inner channel.Key) error) {
-			Expect(svc.NameErrors(ctx, nest(data.Key(), idx.Key()), nil)).
-				To(MatchError(fmt.Sprintf(
-					"channel %q: channel %q: bad write",
-					data.Name,
-					idx.Name,
-				)))
-		},
-		Entry(
-			"a Cesium channel error inside a distribution one",
-			func(outer, inner channel.Key) error {
-				return distchannel.Error{Key: outer, Err: cesium.ChannelError{
-					Key: uint32(inner),
-					Err: errors.New("bad write"),
-				}}
-			},
-		),
-		Entry(
-			"a distribution channel error inside a Cesium one",
-			func(outer, inner channel.Key) error {
-				return cesium.ChannelError{Key: uint32(outer), Err: distchannel.Error{
-					Key: inner,
-					Err: errors.New("bad write"),
-				}}
-			},
-		),
-	)
+	It("Should name each channel of a Cesium channel error inside a distribution one",
+		func(ctx SpecContext) {
+			err := distchannel.Error{Key: data.Key(), Err: channelErr(idx.Key())}
+			Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
+				"channel %q: channel %q: bad write: validation error",
+				data.Name,
+				idx.Name,
+			)))
+		})
 
 	It("Should name the error inside a path error", func(ctx SpecContext) {
 		err := validate.PathedError(channelErr(data.Key()), "index")
