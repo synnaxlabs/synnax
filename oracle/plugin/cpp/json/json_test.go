@@ -2492,7 +2492,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 			resp := MustGenerate(source, "ni", loader, jsonPlugin)
 			ExpectContent(resp, "json.gen.h").ToContain(
 				`parser.has("scale") ? parse_scale(parser.child("scale")) ` +
-					`: Scale{NoneScale{}}`,
+					`: Scale{std::in_place_type<NoneScale>}`,
 			)
 		},
 	)

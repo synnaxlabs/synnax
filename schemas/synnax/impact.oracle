@@ -48,6 +48,12 @@ Entry struct {
     default Effect?     {
         @doc value "is the pick that applies when the caller makes none."
     }
+    path    string?     {
+        @doc value """
+            is the path of the deleted channel of a tombstone entry, with its segments
+            joined by a dot. Absent on other entries.
+        """
+    }
 
     @doc value "is one record that a change touches."
 }
@@ -82,8 +88,8 @@ Hidden struct {
     }
 
     @doc value """
-        counts the entries whose records the caller cannot see, by effect. Counts name
-        no record.
+        counts, by effect, the entries that the caller cannot see: their records, or a
+        folder on their paths. Counts name no record.
     """
 }
 
@@ -99,8 +105,8 @@ Plan struct {
     }
     hidden  Hidden        {
         @doc value """
-            counts the entries whose records the caller cannot see. One pick covers the
-            ones that stop the change.
+            counts the entries that the caller cannot see: their records, or a folder on
+            their paths. One pick covers the ones that stop the change.
         """
     }
     token   string        {

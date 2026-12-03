@@ -634,6 +634,37 @@ TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
     ASSERT_EQ(cfg.manager.op_timeout, 15 * x::telem::SECOND);
 }
 
+/// @brief it should read manager durations as text or as numbers of seconds.
+TEST_F(RackConfigTest, LoadManagerDurationsAsTextOrSeconds) {
+    const std::string config_path = DIR + "/duration-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"manager": {"op_timeout": "1m 30s", "poll_interval": 0.5}})";
+    config_file.close();
+    x::env::set("SYNNAX_DRIVER_SHUTDOWN_TIMEOUT", "2m");
+    x::defer::defer cleanup([&] {
+        std::remove(config_path.c_str());
+        x::env::unset("SYNNAX_DRIVER_SHUTDOWN_TIMEOUT");
+    });
+    auto config_args = core_args({"--config", config_path});
+    auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.manager.op_timeout, 90 * x::telem::SECOND);
+    ASSERT_EQ(cfg.manager.poll_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.manager.shutdown_timeout, 2 * x::telem::MINUTE);
+    auto override_args = core_args(
+        {"--config", config_path, "--op-timeout", "45", "--poll-interval", "250ms"}
+    );
+    cfg = ASSERT_NIL_P(Config::resolve(override_args, brk));
+    ASSERT_EQ(cfg.manager.op_timeout, 45 * x::telem::SECOND);
+    ASSERT_EQ(cfg.manager.poll_interval, 250 * x::telem::MILLISECOND);
+}
+
+/// @brief it should reject a manager duration that is neither text nor a number.
+TEST_F(RackConfigTest, RejectInvalidManagerDuration) {
+    x::env::set("SYNNAX_DRIVER_OP_TIMEOUT", "soon");
+    x::defer::defer cleanup([] { x::env::unset("SYNNAX_DRIVER_OP_TIMEOUT"); });
+    ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+}
+
 /// @brief it should load the secrets folder from the config file as an absolute path.
 TEST_F(RackConfigTest, LoadSecretsDirFromFile) {
     const std::string config_path = DIR + "/secrets-config.json";
@@ -702,6 +733,16 @@ TEST_F(RackConfigTest, LoadSecureFromEnvironmentVariables) {
 TEST_F(RackConfigTest, SecureUnsetByDefault) {
     const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
     ASSERT_EQ(cfg.connection.secure, std::nullopt);
+}
+
+/// @brief it should run every built integration, the bus integrations included, when
+/// no source names any.
+TEST_F(RackConfigTest, RunEveryBuiltIntegrationByDefault) {
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.integrations, built_integrations());
+    for (const auto &bus:
+         {serial::INTEGRATION_NAME, tcp::INTEGRATION_NAME, udp::INTEGRATION_NAME})
+        EXPECT_NE(std::ranges::find(cfg.integrations, bus), cfg.integrations.end());
 }
 
 /// @brief it should load the CA certificate from environment variables.

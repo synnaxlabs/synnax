@@ -631,7 +631,9 @@ const compareNumbers = (a: number | bigint, b: number | bigint): number =>
 {{- end }}
 {{- if .Orders }}
 
-/** @returns the position of record in order, or in key order when order is absent. */
+/**
+ * @returns the position of record in order, or in storage order when order is absent.
+ */
 export const cursor = (record: {{ .Record }}, order?: Order): Cursor => {
   if (order == null) return { key: record.key };
   switch (order.field) {
@@ -654,8 +656,8 @@ const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
 };
 
 /**
- * Orders two positions as the Core walks them: by the order's field, then by key, or
- * by key alone when order is absent.
+ * Orders two positions as the Core walks them: by the order's field, then in storage
+ * order, or in storage order alone when order is absent.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.
@@ -668,11 +670,11 @@ export const compareCursors = (a: Cursor, b: Cursor, order?: Order): number => {
 };
 {{- else }}
 
-/** @returns the position of record in key order. */
+/** @returns the position of record in storage order. */
 export const cursor = (record: {{ .Record }}): Cursor => ({ key: record.key });
 
 /**
- * Orders two positions by key, as the Core walks them.
+ * Orders two positions in storage order, as the Core walks them.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.
