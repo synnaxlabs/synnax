@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -87,8 +86,7 @@ var _ = Describe("ReadUnary", func() {
 	open := func(ctx SpecContext) *unary.DB {
 		GinkgoHelper()
 		return MustSucceed(unary.Open(ctx, unary.Config{
-			FS:        fs.NewMem(),
-			MetaCodec: json.Codec,
+			FS: fs.NewMem(),
 			Channel: channel.Channel{
 				Key:      1,
 				DataType: telem.TimestampT,

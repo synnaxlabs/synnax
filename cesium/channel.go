@@ -282,7 +282,7 @@ func (db *DB) openNewChannel(ctx context.Context, ch Channel) error {
 	if err != nil {
 		return err
 	}
-	return db.openUnary(ctx, ch, fs, false, true)
+	return db.openUnary(ctx, ch, fs)
 }
 
 func (db *DB) logCreate(ch Channel, err error) {

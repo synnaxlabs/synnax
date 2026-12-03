@@ -18,10 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
-	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/x/config"
-	"github.com/synnaxlabs/x/encoding"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
@@ -29,30 +26,20 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// ErrVirtual is returned when the caller tried to open a unary database on a virtual
-// channel.
-var ErrVirtual = errors.New("cannot open a unary database on a virtual channel")
-
 // Config is the configuration for opening a DB.
 type Config struct {
 	alamos.Instrumentation
-	// MetaCodec is used to encode and decode metadata about the channel.
-	//
-	// [REQUIRED]
-	MetaCodec encoding.Codec
 	// FS is the filesystem that the DB will use to store its data. DB will write to the
 	// root of the filesystem, so this should probably be a subdirectory. DB should have
 	// exclusive access, and it should be empty when the DB is first opened.
 	//
 	// [REQUIRED]
 	FS fs.FS
-	// Channel that the database will store data for. This only needs to be set when
-	// creating a new database. If the database already exists, the Channel information
-	// will be read from the DB's meta file.
+	// Channel is the channel that the database stores data for, as its metadata file
+	// holds it. It must not be virtual, since a virtual channel has no storage.
+	//
+	// [REQUIRED]
 	Channel channel.Channel
-	// MetaSynced reports that the metadata file holds Channel, which the caller wrote
-	// and synced, so Open does not read the file.
-	MetaSynced bool
 	// FileSize is the maximum size, in bytes, for a writer to be created on a file.
 	// Note while that a file's size may still exceed this value, it is not likely to
 	// exceed by much with frequent commits.
@@ -89,7 +76,7 @@ var _ config.Config[Config] = Config{}
 func (cfg Config) Validate() error {
 	v := validate.New("cesium.unary")
 	v.NotNil("fs", cfg.FS)
-	v.NotNil("meta_codec", cfg.MetaCodec)
+	v.Ternary("channel", cfg.Channel.Virtual, "must not be virtual")
 	return v.Error()
 }
 
@@ -99,11 +86,9 @@ func (cfg Config) Override(other Config) Config {
 	if cfg.Channel.Key == 0 {
 		cfg.Channel = other.Channel
 	}
-	cfg.MetaSynced = cfg.MetaSynced || other.MetaSynced
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	cfg.FileSize = override.Numeric(cfg.FileSize, other.FileSize)
 	cfg.GCThreshold = override.Numeric(cfg.GCThreshold, other.GCThreshold)
-	cfg.MetaCodec = override.Nil(cfg.MetaCodec, other.MetaCodec)
 	cfg.OnHistoryChange = override.Nil(cfg.OnHistoryChange, other.OnHistoryChange)
 	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
@@ -118,16 +103,7 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !cfg.MetaSynced {
-		cfg.Channel, err = meta.Open(ctx, cfg.FS, cfg.Channel, cfg.MetaCodec)
-		if err != nil {
-			return nil, err
-		}
-	}
 	wrapError := channel.NewErrorWrapper(cfg.Channel)
-	if cfg.Channel.Virtual {
-		return nil, wrapError(ErrVirtual)
-	}
 	domainDB, err := domain.Open(domain.Config{
 		FS:              cfg.FS,
 		Instrumentation: cfg.Instrumentation,
