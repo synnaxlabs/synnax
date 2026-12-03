@@ -83,6 +83,16 @@ var _ = Describe("Bare paths", func() {
 		Expect(primaryName("avg(x)").Callee).To(BeFalse())
 	})
 
+	DescribeTable("Should report a dotted name with a keyword segment",
+		func(src string, keyword bool) {
+			Expect(primaryName(src).KeywordSegment()).To(Equal(keyword))
+		},
+		Entry("authority first", "authority.x", true),
+		Entry("for last", "x.for", true),
+		Entry("a path", "stand.pt_01", false),
+		Entry("a bare name", "x", false),
+	)
+
 	DescribeTable("Should refuse a keyword segment that its form does not allow",
 		func(src string) {
 			_, diag := parser.Parse(src)
