@@ -101,7 +101,7 @@ var _ = Describe("Service", func() {
 				"sy_tcp_server_action_set",
 			)
 			s := newServer()
-			MustSucceed(create(
+			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
 				apiserver.CreateRequest{
 					Servers:     []server.Server{s},
@@ -109,7 +109,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.TCP.Servers.NewWriter(tx).Delete(ctx, s.Key)
+				return svc.TCP.Servers.NewWriter(tx).Delete(ctx, res.Servers[0].Key)
 			})).To(Succeed())
 			Expect(next()).To(Equal("dk-create"))
 		})
