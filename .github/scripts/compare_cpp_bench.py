@@ -88,14 +88,19 @@ def run(binary: Path, min_time: str) -> dict[str, float]:
 
 
 def measure(
-    base: Path, head: Path, names: list[str], rounds: int, min_time: str
+    base: Path,
+    head: Path,
+    names: list[str],
+    rounds: int,
+    min_time: str,
+    first: int = 0,
 ) -> tuple[dict[Key, Case], dict[Key, str]]:
-    """Runs the named binaries of both builds once per round, interleaved. Returns the
-    times of each case keyed by binary and case name, and the error of each failed
-    binary keyed by build and binary."""
+    """Runs the named binaries of both builds once per round from round first up to
+    rounds, interleaved. Returns the times of each case keyed by binary and case name,
+    and the error of each failed binary keyed by build and binary."""
     cases: dict[Key, Case] = {}
     failures: dict[Key, str] = {}
-    for r in range(rounds):
+    for r in range(first, rounds):
         builds = [("base", base), ("head", head)]
         if r % 2:
             builds.reverse()
@@ -150,16 +155,24 @@ def confirm(
     budget: float,
 ) -> None:
     """Runs each binary with a regressed case for rounds more rounds, and adds the times
-    and errors to cases and failures."""
+    to cases. A binary that fails in these rounds keeps its first verdict: a head
+    failure goes to failures, and a base failure prints a warning."""
     suspects = sorted({binary for binary, _ in regressions(cases, failures, budget)})
     if not suspects:
         return
-    more, more_failures = measure(base, head, suspects, rounds, min_time)
+    more, more_failures = measure(base, head, suspects, 2 * rounds, min_time, rounds)
+    failed = {binary for _, binary in more_failures}
     for key, case in more.items():
+        if key[0] in failed:
+            continue
         entry = cases.setdefault(key, Case([], []))
         entry.base += case.base
         entry.head += case.head
-    failures |= more_failures
+    for (build, binary), error in sorted(more_failures.items()):
+        if build == "head":
+            failures[(build, binary)] = error
+        else:
+            print(f"::warning::base {binary} failed to confirm: {error}")
 
 
 def duration(ns: float) -> str:

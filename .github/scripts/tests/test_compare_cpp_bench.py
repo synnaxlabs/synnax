@@ -138,6 +138,29 @@ class TestMeasure:
         assert cases[("x_bench", "BM_A")] == Case([1.0, 1.0], [2.0, 2.0])
         assert cases[("new_bench", "BM_A")] == Case([], [2.0, 2.0])
 
+    def test_should_continue_the_alternation_from_the_first_round(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        base, head = tmp_path / "base", tmp_path / "head"
+        make_binary(base, "x_bench")
+        make_binary(head, "x_bench")
+        order: list[str] = []
+
+        def fake_run(binary: Path, min_time: str) -> dict[str, float]:
+            order.append(binary.parent.name)
+            return {"BM_A": 1.0}
+
+        monkeypatch.setattr(compare_cpp_bench, "run", fake_run)
+        cases, _ = measure(base, head, ["x_bench"], 4, "0.1s", 1)
+        assert order == ["head", "base", "base", "head", "head", "base"]
+        assert cases[("x_bench", "BM_A")] == Case([1.0] * 3, [1.0] * 3)
+        out = capsys.readouterr().out
+        assert "Round 2/4: head x_bench" in out
+        assert "Round 1/4" not in out
+
     def test_should_stop_running_a_failed_binary(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -201,11 +224,18 @@ class TestConfirm:
         calls: list[list[str]] = []
 
         def fake(
-            base: Path, head: Path, names: list[str], rounds: int, min_time: str
+            base: Path,
+            head: Path,
+            names: list[str],
+            rounds: int,
+            min_time: str,
+            first: int = 0,
         ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
             calls.append(names)
-            return more, {}
+            return more, dict(failures)
 
+        failures: dict[tuple[str, str], str] = {}
+        self.failures = failures
         monkeypatch.setattr(compare_cpp_bench, "measure", fake)
         return calls
 
@@ -245,6 +275,31 @@ class TestConfirm:
         cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
         confirm(Path("base"), Path("head"), cases, {}, 1, "0.1s", 10)
         assert regressions(cases, {}, 10) == [("a_bench", "BM_A")]
+
+    def test_should_keep_the_first_verdict_when_base_fails(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self.fake_measure(monkeypatch, {("a_bench", "BM_A"): Case([], [100])})
+        self.failures[("base", "a_bench")] = "boom"
+        cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
+        failures: dict[tuple[str, str], str] = {}
+        confirm(Path("base"), Path("head"), cases, failures, 1, "0.1s", 10)
+        assert failures == {}
+        assert cases[("a_bench", "BM_A")] == Case([100, 100], [200, 200])
+        assert regressions(cases, failures, 10) == [("a_bench", "BM_A")]
+        assert "::warning::base a_bench failed to confirm: boom" in (
+            capsys.readouterr().out
+        )
+
+    def test_should_record_a_head_failure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.fake_measure(monkeypatch, {})
+        self.failures[("head", "a_bench")] = "boom"
+        cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
+        failures: dict[tuple[str, str], str] = {}
+        confirm(Path("base"), Path("head"), cases, failures, 1, "0.1s", 10)
+        assert failures == {("head", "a_bench"): "boom"}
 
 
 class TestDuration:
