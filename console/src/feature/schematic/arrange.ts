@@ -123,6 +123,11 @@ export const arrangeableOf = (
   return { movable, rotatable };
 };
 
+/** The gap that the items share along each direction, or null where they share none. */
+export type Gaps = Record<direction.Direction, number | null>;
+
+const NO_GAPS: Gaps = { x: null, y: null };
+
 /** The arrange operations on one selection. */
 export interface Operations {
   alignTo: (loc: location.Outer) => void;
@@ -140,10 +145,12 @@ export interface Operations {
    */
   beginSpread: (dir: direction.Direction, from?: number) => (change: number) => number;
   /**
-   * @returns the gap that the items share, or null when the gaps differ by more than
-   * one grid step, when there are fewer than two items, or when one is not drawn.
+   * Measures each item once.
+   * @returns the gap that the items share along each direction, null where the gaps
+   * differ by more than one grid step, and null along both when there are fewer than
+   * two items or when one is not drawn.
    */
-  gapOf: (dir: direction.Direction) => number | null;
+  sharedGaps: () => Gaps;
   /** Moves symbols so that the lines in or leaving the selection run straight. */
   straighten: () => void;
 }
@@ -408,20 +415,20 @@ const createOperations = ({
     };
   };
 
-  const gapOf = (dir: direction.Direction): number | null => {
-    if (measured.length < 2) return null;
+  const sharedGaps = (): Gaps => {
+    if (measured.length < 2) return NO_GAPS;
     const layouts: Diagram.NodeLayout[] = [];
     for (const key of measured) {
       const node = nodesByKey.get(key);
-      if (node == null) return null;
+      if (node == null) return NO_GAPS;
       // A symbol that is not drawn has no size, so the selection has no gap to show.
       try {
         layouts.push(spacingLayoutOf(key, node.position, zoom).layout);
       } catch {
-        return null;
+        return NO_GAPS;
       }
     }
-    return Diagram.sharedGap(layouts, dir);
+    return { x: Diagram.sharedGap(layouts, "x"), y: Diagram.sharedGap(layouts, "y") };
   };
 
   const straighten = (): void => {
@@ -479,7 +486,7 @@ const createOperations = ({
       placeSpaced(Diagram.stackNodes(layouts, dir, gap, anchor), adjustPosition);
     },
     beginSpread,
-    gapOf,
+    sharedGaps,
     straighten,
   };
 };

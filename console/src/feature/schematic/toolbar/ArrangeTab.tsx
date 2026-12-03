@@ -20,6 +20,7 @@ import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import {
   type Arrangeable,
+  type Gaps,
   useArrange,
   useOperations,
 } from "@/feature/schematic/arrange";
@@ -36,7 +37,7 @@ const GAPS: Array<{ dir: direction.Direction; label: string; space: string }> = 
 
 const ALT: Triggers.Trigger[] = [["Alt"]];
 
-type Gaps = Record<direction.Direction, number | null>;
+const NO_GAPS: Gaps = { x: null, y: null };
 
 interface Drag {
   dir: direction.Direction;
@@ -63,13 +64,11 @@ const useGaps = (
 ): Gaps => {
   const nodes = Schematic.useNodes({ keys });
   const configs = Schematic.useConfigs({ keys });
-  const [gaps, setGaps] = useState<Gaps>({ x: null, y: null });
+  const [gaps, setGaps] = useState<Gaps>(NO_GAPS);
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      const op = operations(keys);
-      const x = op?.gapOf("x") ?? null;
-      const y = op?.gapOf("y") ?? null;
-      setGaps((prev) => (prev.x === x && prev.y === y ? prev : { x, y }));
+      const next = operations(keys)?.sharedGaps() ?? NO_GAPS;
+      setGaps((prev) => (prev.x === next.x && prev.y === next.y ? prev : next));
     });
     return () => cancelAnimationFrame(frame);
   }, [operations, keys, nodes, configs]);

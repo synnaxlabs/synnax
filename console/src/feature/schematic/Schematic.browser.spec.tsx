@@ -42,6 +42,7 @@ import {
   readMenuLabels,
   renderSchematic,
   retrieveConfigs,
+  TabToolbar,
   testProjectKey,
 } from "@/feature/schematic/testutil";
 import { Nav } from "@/platform/nav";
@@ -116,6 +117,11 @@ const openMenu = async (grants: Grants): Promise<void> => {
   // Both items resolve a permission query, so the edit item proves the menu settled.
   await screen.findByText("Enable editing");
 };
+
+const positionsOf = async (key: string): Promise<Record<string, xy.XY>> =>
+  Object.fromEntries(
+    (await client.schematics.retrieve(key)).nodes.map((n) => [n.key, n.position]),
+  );
 
 preloadTab();
 
@@ -425,11 +431,6 @@ describe("Schematic tab content", () => {
       fireEvent.click(screen.getByRole("menuitem", { name, hidden: true }));
     };
 
-    const positionsOf = async (key: string): Promise<Record<string, xy.XY>> =>
-      Object.fromEntries(
-        (await client.schematics.retrieve(key)).nodes.map((n) => [n.key, n.position]),
-      );
-
     it("should keep the symbol that the menu opened on still when aligning", async () => {
       const { key } = await renderMenu(["a", "b"], {
         nodes: [tank("a", 0), { ...tank("b", 200), position: { x: 200, y: 300 } }],
@@ -480,12 +481,32 @@ describe("Schematic tab content", () => {
         tank("c", 400),
       ];
 
-      const copyFromA = async (key: string, store: Store): Promise<void> => {
+      const copyFromA = async (
+        key: string,
+        store: Store,
+        onto: string[] = ["b", "c"],
+      ): Promise<void> => {
         await open(getElement("a"));
         clickItem("Copy properties");
         act(() => {
-          store.dispatch(Session.Schematic.setSelected({ key, selected: ["b", "c"] }));
+          store.dispatch(Session.Schematic.setSelected({ key, selected: onto }));
         });
+      };
+
+      const groupBox = (key: string, locked = false): schematic.Node =>
+        schematic.nodeZ.parse({
+          key,
+          position: { x: 0, y: 200 },
+          config: PSchematic.Node.createConfig({ variant: "group_box" }),
+          locked,
+        });
+
+      const pasteStyle = async (on: string): Promise<void> => {
+        await open(getElement(on));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "Style", hidden: true }),
+        );
       };
 
       it("should paste the copied style onto every selected symbol", async () => {
@@ -535,6 +556,47 @@ describe("Schematic tab content", () => {
         await waitFor(async () => {
           const { b, c } = await retrieveConfigs(key);
           expect(["strokeColor" in b, "strokeColor" in c]).toEqual([false, false]);
+        });
+      });
+
+      it("should skip the members of a locked group in a paste", async () => {
+        const { key, store } = await renderMenu(["a"], {
+          nodes: [
+            NODES_WITH_RED[0],
+            { ...NODES_WITH_RED[1], parent: "g" },
+            NODES_WITH_RED[2],
+            groupBox("g", true),
+          ],
+          edges: [],
+        });
+        await copyFromA(key, store, ["g", "b", "c"]);
+        await pasteStyle("c");
+        await waitFor(async () =>
+          expect((await retrieveConfigs(key)).c).toMatchObject({ strokeColor: RED }),
+        );
+        // The paste is one dispatch, so b has its final config once c does.
+        expect("strokeColor" in (await retrieveConfigs(key)).b).toBe(false);
+      });
+
+      // A paste sets no field of a group box, so a copy shows that it is not a target.
+      it("should copy from the one symbol of a selected group", async () => {
+        const { key, store } = await renderMenu(["h", "a"], {
+          nodes: [
+            { ...NODES_WITH_RED[0], parent: "h" },
+            NODES_WITH_RED[1],
+            NODES_WITH_RED[2],
+            groupBox("h"),
+          ],
+          edges: [],
+        });
+        await copyFromA(key, store);
+        await pasteStyle("b");
+        await waitFor(async () => {
+          const configs = await retrieveConfigs(key);
+          expect([configs.b, configs.c]).toMatchObject([
+            { strokeColor: RED },
+            { strokeColor: RED },
+          ]);
         });
       });
 
@@ -943,6 +1005,116 @@ describe("Schematic tab content", () => {
       });
       await waitFor(() => expect(getElement("a").style.transform).toContain("80px"));
       expect(counts.get("keys")).toBeUndefined();
+    });
+  });
+
+  describe("arrange tab", () => {
+    const TANK = PSchematic.Node.createConfig({ variant: "tank" });
+    // The drag handle ignores the first 15 px, then scales the rest by 1.25, so this
+    // drag changes the gap by 10.
+    const DRAG = 15 + 8;
+
+    const Bench = (): ReactElement => (
+      <>
+        <Content />
+        <TabToolbar />
+      </>
+    );
+
+    // Two tanks 200 apart, with the Arrange tab open on both.
+    const renderPair = async () => {
+      const rendered = await renderSchematic(Bench, {
+        schematic: {
+          nodes: [
+            { key: "a", position: { x: 0, y: 0 }, config: TANK },
+            { key: "b", position: { x: 200, y: 0 }, config: TANK },
+          ],
+        },
+        sessionState: {
+          editable: true,
+          toolbar: {
+            selectedTab: "properties",
+            selectedSymbolGroup: "general",
+            changing: false,
+          },
+        },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      // A person selects symbols that the canvas has drawn, and the tab measures them.
+      await waitFor(() => getElement("b"));
+      act(() => {
+        rendered.store.dispatch(
+          Session.Schematic.setSelected({ key: rendered.key, selected: ["a", "b"] }),
+        );
+      });
+      fireEvent.click(await screen.findByRole("tab", { name: "Arrange" }));
+      const gap = await screen.findByLabelText<HTMLInputElement>("Gap across");
+      // The tab measures the tanks on the frame after it opens.
+      await waitFor(() => expect(gap.value).toMatch(/^\d+$/));
+      return { ...rendered, gap, shown: Number(gap.value) };
+    };
+
+    const dragGap = (gap: HTMLElement, dx: number): (() => void) => {
+      const handle = gap
+        .closest(".lyra-input__container")
+        ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
+      if (handle == null) throw new Error("no drag handle on the gap field");
+      const at = (x: number) => ({
+        pointerId: 1,
+        button: 0,
+        isPrimary: true,
+        clientX: x,
+        clientY: 0,
+      });
+      fireEvent.pointerDown(handle, at(0));
+      fireEvent.pointerMove(handle, at(dx));
+      return () => fireEvent.pointerUp(handle, at(dx));
+    };
+
+    it("should show the gap between the tanks", async () => {
+      const { shown } = await renderPair();
+      const a = getElement("a").getBoundingClientRect();
+      const b = getElement("b").getBoundingClientRect();
+      // The canvas starts at a zoom of 1, so the gap on the screen is the gap.
+      expect(shown).toBe(Math.round(b.left - a.right));
+    });
+
+    it("should place the tanks at a typed gap", async () => {
+      const { key, gap, shown } = await renderPair();
+      const width = 200 - shown;
+      fireEvent.change(gap, { target: { value: "30" } });
+      fireEvent.blur(gap);
+      await waitFor(async () =>
+        expect(await positionsOf(key)).toEqual({
+          a: { x: 0, y: 0 },
+          b: { x: width + 30, y: 0 },
+        }),
+      );
+      await waitFor(() => expect(gap.value).toBe("30"));
+    });
+
+    it("should change the gap by grid steps on a drag", async () => {
+      const { key, gap, shown } = await renderPair();
+      const release = dragGap(gap, DRAG);
+      // A change of 10 snaps to two grid steps.
+      await waitFor(() => expect(gap.value).toBe(String(shown + 12)));
+      release();
+      await waitFor(async () =>
+        expect((await positionsOf(key)).b).toEqual({ x: 200 + 12, y: 0 }),
+      );
+    });
+
+    it("should change the gap by pixels on a drag while Alt is held", async () => {
+      const { key, gap, shown } = await renderPair();
+      fireEvent.keyDown(document.body, { code: "AltLeft", altKey: true });
+      const release = dragGap(gap, DRAG);
+      await waitFor(() => expect(gap.value).toBe(String(shown + 10)));
+      release();
+      fireEvent.keyUp(document.body, { code: "AltLeft" });
+      await waitFor(async () =>
+        expect((await positionsOf(key)).b).toEqual({ x: 200 + 10, y: 0 }),
+      );
     });
   });
 });
