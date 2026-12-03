@@ -143,7 +143,7 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Serial.Ports.NewWriter(tx).Delete(ctx, res.Ports[0].Key)
 			})).To(Succeed())
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Ports[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
@@ -315,7 +315,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Ports).To(HaveLen(1))
-			Expect(res.Ports[0].Status.Message).To(Equal("Status unknown"))
+			Expect(res.Ports[0].Status.Message).To(Equal("Waiting for the Driver"))
 		})
 
 		It("Should leave out the ports the subject cannot retrieve", func(
