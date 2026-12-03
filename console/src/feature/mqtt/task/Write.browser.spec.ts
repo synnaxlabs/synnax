@@ -704,9 +704,9 @@ describe("MQTT Write form", () => {
       const { draft } = await renderWrite();
       await screen.findByText("No targets");
       await addTag();
-      expect(screen.getByLabelText<HTMLInputElement>("Device").placeholder).toBe(
-        "None",
-      );
+      expect(
+        screen.getByRole<HTMLInputElement>("textbox", { name: "Device" }).placeholder,
+      ).toBe("None");
       expect(screen.queryByText("JSON type")).toBeNull();
       await selectFromDropdown("Double", "DateTime");
       await waitFor(async () =>
