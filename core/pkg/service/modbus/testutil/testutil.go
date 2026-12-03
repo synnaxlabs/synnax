@@ -11,16 +11,19 @@
 package testutil
 
 import (
+	"uuid"
+
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// NewServer returns a valid Modbus TCP server on rk that is not yet stored. Its key is
-// zero, so the server writer assigns one on create.
+// NewServer returns a valid Modbus TCP server on rk with a new key. The server is not
+// stored.
 func NewServer(rk rack.Key) server.Server {
 	s := server.Server{
+		Key:  uuid.New(),
 		Rack: rk,
 		Name: "plc",
 		Connection: server.Connection{Variant: server.TCPConnection{
