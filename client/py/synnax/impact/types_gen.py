@@ -112,9 +112,18 @@ class DeleteGroupsChange(BaseModel):
     groups: list[group.Key] = Field(default_factory=list)
 
 
+class UngroupGroupsChange(BaseModel):
+    """Moves the channels, folders, and tombstones in channel folders to their parents,
+    then deletes the folders.
+    """
+
+    type: Literal["ungroup_groups"] = "ungroup_groups"
+    groups: list[group.Key] = Field(default_factory=list)
+
+
 # Is a change that a plan covers.
 Change = Annotated[
-    DeleteChange | DeleteGroupsChange,
+    DeleteChange | DeleteGroupsChange | UngroupGroupsChange,
     Field(discriminator="type"),
 ]
 
@@ -185,8 +194,15 @@ class DeleteGroupsResponse(BaseModel):
     plan: Plan
 
 
+class UngroupGroupsResponse(BaseModel):
+    """Answers an ungroup of channel folders."""
+
+    type: Literal["ungroup_groups"] = "ungroup_groups"
+    plan: Plan
+
+
 # Is the plan of a change, under the type of the change.
 Response = Annotated[
-    DeleteResponse | DeleteGroupsResponse,
+    DeleteResponse | DeleteGroupsResponse | UngroupGroupsResponse,
     Field(discriminator="type"),
 ]
