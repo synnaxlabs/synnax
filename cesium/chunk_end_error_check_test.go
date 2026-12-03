@@ -72,24 +72,6 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 		Expect(i.Close()).To(Succeed())
 	})
 
-	It("Should keep the error of a Next with a span for Error and Close", func() {
-		i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
-			Bounds:   telem.TimeRangeMax,
-			Channels: keys,
-		}))
-		Expect(i.SeekFirst()).To(BeTrue())
-		faulty.SetOptions(WithFailReadAt())
-		ok := i.Next(10 * telem.Second)
-		err := i.Error()
-		faulty.SetOptions()
-		// Close before the checks, so a failed check leaves no open iterator.
-		closeErr := i.Close()
-		Expect(ok).To(BeFalse())
-		Expect(err).To(MatchError(ErrFault))
-		Expect(channelOf(err)).To(Equal(keys[0]))
-		Expect(closeErr).To(MatchError(ErrFault))
-	})
-
 	// open opens an iterator on both channels that the spec's cleanup closes.
 	open := func() *cesium.Iterator {
 		GinkgoHelper()
@@ -113,6 +95,13 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 		faulty.SetOptions()
 		Expect(i.Error()).To(MatchError(ErrFault))
 	}
+
+	It("Should keep the error of a Next with a span for Error and Close", func() {
+		i := open()
+		failNext(i)
+		Expect(channelOf(i.Error())).To(Equal(keys[0]))
+		Expect(i.Close()).To(MatchError(ErrFault))
+	})
 
 	It("Should keep the error of a Prev with a span for Error and Close", func() {
 		i := open()
