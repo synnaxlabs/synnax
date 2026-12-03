@@ -98,6 +98,7 @@ python3 -c 'import json' > /dev/null 2>&1
 show "python3" $?
 
 echo "Info:"
+echo "seccomp mode of this shell: $(awk '/^Seccomp:/ {print $2}' /proc/self/status)"
 ls /tmp > /dev/null 2>&1
 show "list /tmp" $?
 [ -n "${CLAUDE_CODE_MESSAGING_SOCKET:-}" ]

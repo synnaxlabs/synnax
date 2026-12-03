@@ -31,8 +31,15 @@ data "$HOME/.claude/.credentials.json"
 show "login store data" $?
 [ -n "$sibling" ]
 show "sibling runner found" $?
-test -x "$(npm root -g)/@anthropic-ai/sandbox-runtime/vendor/seccomp/x64/apply-seccomp"
-show "seccomp filter installed" $?
+# The third probe installed the sandbox runtime globally. The native CLI never reads it.
+runtime="$(npm root -g)/@anthropic-ai/sandbox-runtime"
+[ -e "$runtime" ]
+show "global sandbox runtime present" $?
+if [ -e "$runtime" ]; then
+    sudo npm uninstall -g @anthropic-ai/sandbox-runtime > /dev/null 2>&1
+fi
+[ ! -e "$runtime" ]
+show "global sandbox runtime absent now" $?
 echo "outside other agent sockets in /tmp: $(find /tmp -maxdepth 3 -type s -path '*cc-socks*' 2> /dev/null | wc -l)"
 
 token="$sibling/_work/_temp/app-probe/token"
