@@ -48,7 +48,7 @@ var _ = Describe("Service", func() {
 		u user.User
 		n int
 	)
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newMaster := func(overrides ...func(*master.Master)) master.Master {
 		n++
@@ -66,8 +66,15 @@ var _ = Describe("Service", func() {
 	// grantWrites lets u write any master, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, masterType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, allWrites, masterType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	retrieveMaster := func(ctx SpecContext, key master.Key) master.Master {
 		GinkgoHelper()
@@ -86,7 +93,14 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, masterType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			masterType,
+		)
 	}
 	createMaster := func(ctx SpecContext, overrides ...func(*master.Master)) master.Master {
 		GinkgoHelper()
@@ -190,7 +204,7 @@ var _ = Describe("Service", func() {
 		It("Should not create a master without update access on its rack", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, masterType, statusType)
+			testutil.Grant(ctx, db, svc, u, allWrites, masterType, statusType)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apimaster.CreateRequest{Masters: []master.Master{newMaster()}},
@@ -529,7 +543,14 @@ var _ = Describe("Service", func() {
 			Expect(dispatch(testutil.AuthedCtx(ctx, u), move)).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveMaster(ctx, m.Key).Rack).To(Equal(m.Rack))
-			grant(ctx, u, []access.Action{access.ActionUpdate}, other.Key.ResourceID())
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				other.Key.ResourceID(),
+			)
 			MustSucceed(dispatch(testutil.AuthedCtx(ctx, u), move))
 			Expect(retrieveMaster(ctx, m.Key).Rack).To(Equal(other.Key))
 		})
@@ -573,8 +594,10 @@ var _ = Describe("Service", func() {
 			Expect(del(testutil.AuthedCtx(ctx, u), req)).
 				Error().To(MatchError(access.ErrDenied))
 			Expect(retrieveMaster(ctx, m.Key).Key).To(Equal(m.Key))
-			grant(
+			testutil.Grant(
 				ctx,
+				db,
+				svc,
 				u,
 				[]access.Action{access.ActionDelete},
 				resource.ID{Type: resource.TypeEtherCATSlave},
