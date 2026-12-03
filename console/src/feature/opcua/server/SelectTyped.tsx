@@ -59,6 +59,7 @@ const BASE_QUERY = { includeStatus: true } as const;
 const SelectList = ({
   value,
   onChange,
+  triggerProps,
   resourceName = "OPC UA server",
   ...rest
 }: Device.SelectListProps): ReactElement => {
@@ -85,7 +86,7 @@ const SelectList = ({
       status={status}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus }}
+      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
     >
       {({ key, ...p }) => <ListItem key={key} {...p} />}
     </Select.Single>
