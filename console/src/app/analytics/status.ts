@@ -16,11 +16,9 @@ import { Session } from "@/session";
 
 const exceptionZ = z.object({ details: Status.exceptionDetailsZ });
 
-/** The session, and the fields the notifications fold identical statuses on. */
-const identity = (
-  session: string | undefined,
-  { variant, name, message, description }: Status.Status,
-): string => JSON.stringify([session, variant, name, message, description]);
+/** The fields the notifications fold identical statuses on. */
+const identity = ({ variant, name, message, description }: Status.Status): string =>
+  JSON.stringify([variant, name, message, description]);
 
 /**
  * Returns a function that reports each error status the Console shows. Every error
@@ -31,10 +29,17 @@ const createStatusReporter = (
   sink: Analytics.Sink,
   store: Session.Store,
 ): ((status: Status.Status) => void) => {
+  // Holds only the current session's errors, so it empties when the session changes.
   const reported = new Set<string>();
+  let session: string | undefined;
   return (status) => {
     if (status.variant !== "error") return;
-    const key = identity(Session.Analytics.selectSessionID(store.getState()), status);
+    const current = Session.Analytics.selectSessionID(store.getState());
+    if (current !== session) {
+      session = current;
+      reported.clear();
+    }
+    const key = identity(status);
     if (reported.has(key)) return;
     reported.add(key);
     sink.capture("error_shown", {});
