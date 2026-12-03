@@ -171,7 +171,7 @@ var _ = Describe("Heal", func() {
 			return w.Heal(ctx, nil, k)
 		})).To(Succeed())
 	}
-	createCalculated := func(ctx SpecContext, g *group.Key) channel.Channel {
+	createCalculated := func(ctx SpecContext, name string) channel.Channel {
 		GinkgoHelper()
 		idx := channel.Channel{
 			Name:     UniqueChannelName(),
@@ -179,7 +179,7 @@ var _ = Describe("Heal", func() {
 			IsIndex:  true,
 		}
 		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
-		calc := channel.Channel{Name: UniqueChannelName(), Group: g}
+		calc := channel.Channel{Name: name}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.NewWriter(tx)
 			if err := w.Create(ctx, &idx); err != nil {
@@ -360,10 +360,12 @@ var _ = Describe("Heal", func() {
 				"Should list the heal of the index that a calculated channel takes along",
 				func(ctx SpecContext) {
 					g := createFolder(ctx)
-					calc := createCalculated(ctx, nil)
-					dead := create(ctx, nameOf(ctx, calc.Index()), g)
+					name := UniqueChannelName()
+					dead := create(ctx, name+"_time", g)
 					display := hold(ctx, dead.Key())
 					del(ctx, dead.Key())
+					calc := createCalculated(ctx, name)
+					Expect(nameOf(ctx, calc.Index())).To(Equal(dead.Name))
 					moves := map[channel.Key]*group.Key{calc.Key(): &g.Key}
 					heals := MustSucceed(svc.Heals(ctx, db, moves))
 					Expect(heals).To(HaveLen(1))
