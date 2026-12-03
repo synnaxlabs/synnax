@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type labjack, NotFoundError } from "@synnaxlabs/client";
+import { labjack, NotFoundError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -39,7 +39,9 @@ describe("typed LabJack device queries", async () => {
       wrapper,
     });
     await waitFor(() => expect(result.current.data?.key).toBe(dev.key));
-    expect(result.current.data?.status).toBeDefined();
+    expect(result.current.data?.status?.owner).toEqual(
+      labjack.device.resourceID(dev.key),
+    );
   });
 
   it("should rename the device and keep its other fields", async () => {

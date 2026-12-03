@@ -29,6 +29,7 @@ import {
   getCanvas,
   getElement,
   getPane,
+  isControlPinned,
   preloadTab,
   readMenu,
   readMenuLabels,
@@ -391,6 +392,7 @@ describe("Schematic tab content", () => {
       await open(getPane());
       expect(readMenuLabels()).toEqual([
         ["Paste", "Select all"],
+        ["Zoom to fit", "Zoom to 100%"],
         ["Undo", "Redo"],
         MODES,
       ]);
@@ -429,7 +431,10 @@ describe("Schematic tab content", () => {
         fireEvent.keyUp(getCanvas(), { code: "ShiftLeft" });
       });
       await screen.findByRole("menuitem", { name: /Enable editing/, hidden: true });
-      expect(readMenuLabels()).toEqual([["Enable editing", "Take control"]]);
+      expect(readMenuLabels()).toEqual([
+        ["Zoom to fit"],
+        ["Enable editing", "Take control"],
+      ]);
     });
 
     it("should open the view-mode menu on the Menu key in the canvas", async () => {
@@ -440,7 +445,76 @@ describe("Schematic tab content", () => {
         fireEvent.keyUp(getCanvas(), { code: "ContextMenu" });
       });
       await screen.findByRole("menuitem", { name: /Enable editing/, hidden: true });
-      expect(readMenuLabels()).toEqual([["Enable editing", "Take control"]]);
+      expect(readMenuLabels()).toEqual([
+        ["Zoom to fit"],
+        ["Enable editing", "Take control"],
+      ]);
+    });
+  });
+
+  describe("canvas controls", () => {
+    const TANK = schematic.nodeZ.parse({
+      key: "a",
+      position: { x: 0, y: 0 },
+      config: PSchematic.Node.createConfig({ variant: "tank" }),
+    });
+
+    // Returns a function that reads the stored snap state of the schematic.
+    const renderControls = async (editable: boolean) => {
+      const { key, store } = await renderSchematic(Content, {
+        schematic: { nodes: [TANK] },
+        sessionState: { editable },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      // The zoom control shows in both modes, so it proves the controls rendered.
+      await screen.findByRole("button", { name: "Zoom" });
+      return () =>
+        documentIn(store.getState()[Session.Schematic.SLICE_NAME], key)?.snap;
+    };
+
+    it("should leave the snap controls out of view mode", async () => {
+      await renderControls(false);
+      expect(screen.queryByRole("button", { name: "Snap" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "Snap mode" })).toBeNull();
+    });
+
+    it("should save a snap mode pick and a snap toggle to the schematic", async () => {
+      const snapOf = await renderControls(true);
+      expect(snapOf()).toEqual({ disabled: false, mode: "partner" });
+      fireEvent.click(screen.getByRole("button", { name: "Snap mode" }));
+      fireEvent.click(await screen.findByText("Box"));
+      await waitFor(() => expect(snapOf()).toEqual({ disabled: false, mode: "box" }));
+      fireEvent.click(screen.getByRole("button", { name: "Snap" }));
+      await waitFor(() => expect(snapOf()).toEqual({ disabled: true, mode: "box" }));
+    });
+
+    it.each(["Snap mode", "Zoom"])(
+      "should keep the %s control shown while its menu is open",
+      async (name) => {
+        await renderControls(true);
+        const control = screen.getByRole("button", { name });
+        expect(isControlPinned(control)).toBe(false);
+        fireEvent.click(control);
+        await waitFor(() => expect(isControlPinned(control)).toBe(true));
+        fireEvent.click(control);
+        await waitFor(() => expect(isControlPinned(control)).toBe(false));
+      },
+    );
+
+    it("should stop keeping the snap toggle shown when its key turns snapping off", async () => {
+      const snapOf = await renderControls(true);
+      const toggle = screen.getByRole("button", { name: "Snap" });
+      fireEvent.click(screen.getByRole("button", { name: "Snap mode" }));
+      await waitFor(() => expect(isControlPinned(toggle)).toBe(true));
+      await act(async () => {
+        fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
+        fireEvent.keyDown(document.body, { code: "Quote", ctrlKey: true });
+        fireEvent.keyUp(document.body, { code: "Quote", ctrlKey: true });
+        fireEvent.keyUp(document.body, { code: "ControlLeft" });
+      });
+      await waitFor(() => expect(snapOf()?.disabled).toBe(true));
+      expect(isControlPinned(toggle)).toBe(false);
     });
   });
 

@@ -13,6 +13,8 @@
 - The islands of a pre-workspace surface, such as login or the project splash, are not
   the top bar. Their right end is the Core island, then the island of the theme toggle.
   On the project splash, the Settings gear shares the island of the theme toggle.
+  Settings opened there puts its "Projects" back button at the top of its section list,
+  above the collapse button, never in the islands.
 
 ## Window controls
 

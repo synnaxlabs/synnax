@@ -7,19 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package virtual_test
+import { arc } from "@synnaxlabs/client";
 
-import (
-	"testing"
+import { Arc } from "@/feature/arc";
+import { describeOpenTab } from "@/platform/search/testutil";
 
-	. "github.com/onsi/ginkgo/v2"
-	. "github.com/onsi/gomega"
-	. "github.com/synnaxlabs/x/testutil"
-)
-
-func TestVirtual(t *testing.T) {
-	RegisterFailHandler(Fail)
-	RunSpecs(t, "Virtual Suite", SuiteConfig())
-}
-
-var _ = ShouldNotLeakGoroutinesPerSpec()
+describeOpenTab({
+  type: "arc",
+  noun: "arc",
+  resourceID: arc.resourceID,
+  listItems: Arc.SEARCH_LIST_ITEMS,
+});

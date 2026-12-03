@@ -579,8 +579,8 @@ class Client:
         :raises NotFoundError: If one channel is wanted and none matches. For one path,
             the error names the paths of the channels of its name that the caller can
             see.
-        :raises AccessDenied: If channel is one path to a channel that the caller
-            cannot retrieve.
+        :raises AccessDenied: If channel names, by key or path, a channel that the
+            caller cannot retrieve.
         :raises MultipleFoundError: If one channel is wanted and more than one
             matches.
         :raises ValidationError: If a filter field is None, or if one channel is
