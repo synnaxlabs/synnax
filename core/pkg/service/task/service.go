@@ -88,6 +88,10 @@ type ServiceConfig struct {
 		snap gorp.Snapshot,
 		key uuid.UUID,
 	) ([]resource.ID, error)
+	// Holders names the tables whose records stand for a task.
+	//
+	// [OPTIONAL] - A retrieve that filters by ICD fails without it.
+	Holders *config.Holders
 	// RackOf returns the rack that a record a config uses sits on, and false when it
 	// sits on none. A task whose config uses records on a rack goes on that rack.
 	//
@@ -118,6 +122,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.ImExExcluded = override.Slice(c.ImExExcluded, other.ImExExcluded)
 	c.MatchArcs = override.Nil(c.MatchArcs, other.MatchArcs)
 	c.ICDUses = override.Nil(c.ICDUses, other.ICDUses)
+	c.Holders = override.Nil(c.Holders, other.Holders)
 	c.RackOf = override.Nil(c.RackOf, other.RackOf)
 	return c
 }
@@ -319,6 +324,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		configs:   s.cfg.Configs,
 		matchArcs: s.cfg.MatchArcs,
 		icdUses:   s.cfg.ICDUses,
+		holders:   s.cfg.Holders,
 	}
 }
 
