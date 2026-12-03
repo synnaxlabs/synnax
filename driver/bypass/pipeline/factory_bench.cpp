@@ -155,20 +155,6 @@ static void BM_WriteWithoutControl(benchmark::State &state) {
 
 BENCHMARK(BM_WriteWithoutControl)->ArgsProduct({{10, 100}, {4}});
 
-/// @brief the cost of a write that the pipeline repeats after a failed write. The
-/// caller keeps the frame, so the writer copies it. Args: channels per frame.
-static void BM_Rewrite(benchmark::State &state) {
-    const auto channels = keys(state.range(0));
-    Writers writers(channels, 1);
-    const auto frame = make_frame(channels);
-    auto &holder = *writers.all.back();
-    for (auto _: state)
-        benchmark::DoNotOptimize(holder.rewrite(frame));
-    state.SetItemsProcessed(state.iterations());
-}
-
-BENCHMARK(BM_Rewrite)->Arg(10)->Arg(100);
-
 /// @brief the cost of an authority change and its return while the Core is connected:
 /// the holder lowers its authority below the next writer, then raises it again. Args:
 /// channels per writer.
