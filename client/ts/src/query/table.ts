@@ -990,8 +990,9 @@ export class Table<
 
   /**
    * Re-checks every cached entry against the cluster through the table's fetch:
-   * refreshes entries that still exist and tombstones entries that vanished. A no-op
-   * for empty tables and tables without a fetch.
+   * refreshes entries that still exist, tombstones entries that vanished, and evicts
+   * entries that the caller cannot retrieve. A no-op for empty tables and tables
+   * without a fetch.
    */
   async reconcile(): Promise<void> {
     const { fetchEntries } = this;
@@ -1015,8 +1016,8 @@ export class Table<
       // A missing key deleted here during the fetch gets no delete from the Core.
       missing.forEach((k) => this.pendingDeletes.delete(k));
       const vanished = this.vanished(missing, since);
-      // The Core still holds a denied key, so the table forgets it instead of marking
-      // it deleted, and a fetch after the caller regains access holds it again.
+      // A denied key can still exist, so the table forgets it instead of marking it
+      // deleted, and a fetch after the caller regains access holds it again.
       const forgotten = this.vanished(denied, since);
       this.batch(() => {
         if (vanished.length > 0) this.remove(vanished, "confirmed");
