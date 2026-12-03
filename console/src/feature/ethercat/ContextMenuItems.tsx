@@ -48,15 +48,22 @@ interface CreateTaskItemConfig {
 
 /**
  * Builds the item that creates a task on the slaves. One slave that is not configured
- * opens its configure form first.
+ * opens its configure form first; several get free identifiers first.
  */
 const createTaskItem = ({ itemKey, label, useCreate }: CreateTaskItemConfig) => {
   const Item = ({ slaves, onConfigure }: CreateTaskItemProps) => {
     const createTask = useCreate();
+    const { updateAsync: configureMany } = Device.useConfigureMany();
     const handleClick = () => {
-      if (slaves.length === 1 && !Device.isConfigured(slaves[0]))
-        onConfigure(slaves[0].key);
-      createTask({ deviceKeys: slaves.map(({ key }) => key) });
+      const deviceKeys = slaves.map(({ key }) => key);
+      if (slaves.length > 1) {
+        void (async () => {
+          if (await configureMany({ keys: deviceKeys })) createTask({ deviceKeys });
+        })();
+        return;
+      }
+      if (!Device.isConfigured(slaves[0])) onConfigure(slaves[0].key);
+      createTask({ deviceKeys });
     };
     return (
       <PlatformTask.CreateMenuItem itemKey={itemKey} onClick={handleClick}>
