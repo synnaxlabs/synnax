@@ -105,7 +105,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 			if err != nil {
 				return Named{}, err
 			}
-			if err = check(next); err != nil {
+			if err := check(next); err != nil {
 				return Named{}, err
 			}
 			if lo.FromPtr(next.Group) == lo.FromPtr(n.Group) {
@@ -118,7 +118,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 					n.Name,
 				)
 			}
-			if err = group.CheckMember(
+			if err := group.CheckMember(
 				ctx,
 				w.tx,
 				next.Group,

@@ -192,13 +192,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		return nil, errors.Wrap(err, "failed to read the machine fingerprint")
 	}
 	s.mu.info = Info{State: StateMissing, Fingerprint: s.fingerprint}
-	if err = s.syncClock(ctx); err != nil {
+	if err := s.syncClock(ctx); err != nil {
 		return nil, err
 	}
-	if err = s.removeNumeric(ctx); err != nil {
+	if err := s.removeNumeric(ctx); err != nil {
 		return nil, err
 	}
-	if err = s.load(ctx); err != nil {
+	if err := s.load(ctx); err != nil {
 		return nil, err
 	}
 	if cfg.Key == "" {
@@ -289,17 +289,17 @@ func (s *Service) Activate(ctx context.Context, key string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	if err = s.checkFit(lic); err != nil {
+	if err := s.checkFit(lic); err != nil {
 		return Info{}, err
 	}
 	info := s.evaluate(lic, s.cfg.Version)
 	if info.State != StateOk {
 		return Info{}, info.err()
 	}
-	if err = s.cfg.Set(ctx, entryKey(lic.Jti), []byte(key)); err != nil {
+	if err := s.cfg.Set(ctx, entryKey(lic.Jti), []byte(key)); err != nil {
 		return Info{}, err
 	}
-	if err = s.load(ctx); err != nil {
+	if err := s.load(ctx); err != nil {
 		return Info{}, err
 	}
 	s.logState()
@@ -353,7 +353,7 @@ func (s *Service) syncClock(ctx context.Context) error {
 		)
 	}
 	mark := time.Unix(0, int64(binary.LittleEndian.Uint64(raw)))
-	if err = closer.Close(); err != nil {
+	if err := closer.Close(); err != nil {
 		return err
 	}
 	behind := mark.Sub(now) > s.cfg.Rollback
@@ -390,7 +390,7 @@ func (s *Service) removeNumeric(ctx context.Context) error {
 	var keys [][]byte
 	_, closer, err := s.cfg.Get(legacyKey)
 	if err == nil {
-		if err = closer.Close(); err != nil {
+		if err := closer.Close(); err != nil {
 			return err
 		}
 		keys = append(keys, legacyKey)
@@ -406,11 +406,11 @@ func (s *Service) removeNumeric(ctx context.Context) error {
 			keys = append(keys, bytes.Clone(iter.Key()))
 		}
 	}
-	if err = iter.Close(); err != nil {
+	if err := iter.Close(); err != nil {
 		return err
 	}
 	for _, key := range keys {
-		if err = s.cfg.Delete(ctx, key); err != nil {
+		if err := s.cfg.Delete(ctx, key); err != nil {
 			return err
 		}
 	}
@@ -487,7 +487,7 @@ func (s *Service) pick(version string) (Info, error) {
 			chosen = &info
 		}
 	}
-	if err = iter.Close(); err != nil {
+	if err := iter.Close(); err != nil {
 		return Info{}, err
 	}
 	if chosen == nil {

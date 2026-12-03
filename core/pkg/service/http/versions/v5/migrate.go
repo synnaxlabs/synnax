@@ -190,7 +190,7 @@ func quarantine[E any](
 	if err != nil {
 		return nil, errors.Wrapf(err, "config %s", config)
 	}
-	if err = tx.Set(ctx, kvKey, b); err != nil {
+	if err := tx.Set(ctx, kvKey, b); err != nil {
 		return nil, err
 	}
 	for _, ep := range removed {

@@ -141,7 +141,7 @@ func Open(ctx context.Context, cfgs ...Config) (d *Driver, err error) {
 // each HeartbeatInterval. It returns the error of a failed command stream, else nil. A
 // second Run, or a Run after Close, returns an error.
 func (d *Driver) Run(ctx context.Context) (err error) {
-	if err = d.guard.Begin(); err != nil {
+	if err := d.guard.Begin(); err != nil {
 		return err
 	}
 	defer d.guard.End()

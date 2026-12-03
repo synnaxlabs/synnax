@@ -130,7 +130,7 @@ func (w Writer) update(
 				return Cluster{}, err
 			}
 			updated.Key = key
-			if err = w.prepare(ctx, updated); err != nil {
+			if err := w.prepare(ctx, updated); err != nil {
 				return Cluster{}, err
 			}
 			next = updated

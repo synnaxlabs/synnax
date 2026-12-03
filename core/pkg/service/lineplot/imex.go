@@ -52,7 +52,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err != nil {
 			return resource.ID{}, validate.PathedError(err, "parent")
 		}
-		if err = project.ValidateGroup(
+		if err := project.ValidateGroup(
 			ctx, tx, proj, opts.Group, resource.TypeLineplot,
 		); err != nil {
 			return resource.ID{}, err
@@ -62,7 +62,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 			return resource.ID{}, err
 		}
 		lp.Group, lp.Project = opts.Group, &proj
-		if err = s.NewWriter(tx).Create(ctx, &lp); err != nil {
+		if err := s.NewWriter(tx).Create(ctx, &lp); err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(lp.Key), nil

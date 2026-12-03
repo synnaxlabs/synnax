@@ -248,7 +248,7 @@ func compile(
 		},
 	)
 	addOperations(&g, cfg.Channel.Operations)
-	if err = addReads(ctx, &g, resolver, calcFn.Channels.Read); err != nil {
+	if err := addReads(ctx, &g, resolver, calcFn.Channels.Read); err != nil {
 		return Module{}, err
 	}
 	program, err := arc.CompileGraph(ctx, g, arc.NewRoot(resolver),

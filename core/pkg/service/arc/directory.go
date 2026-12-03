@@ -72,7 +72,7 @@ func (w Writer) ApplyDirectory(
 				validate.ErrRequired, "parent",
 			)
 		}
-		if err = w.validateEntry(
+		if err := w.validateEntry(
 			ctx, *next.Parent, directory.ResourceID(key), next.Name, true,
 		); err != nil {
 			return directory.Directory{}, err

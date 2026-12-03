@@ -504,7 +504,7 @@ func (s *Service) rebuildGroups(ctx context.Context) error {
 // drain. A request made before Run starts runs when Run starts, and a request made
 // after Run returns fails. A second Run, or a Run after Close, returns an error.
 func (s *Service) Run(ctx context.Context) (err error) {
-	if err = s.guard.Begin(); err != nil {
+	if err := s.guard.Begin(); err != nil {
 		return err
 	}
 	defer s.guard.End()

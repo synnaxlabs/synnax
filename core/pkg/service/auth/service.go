@@ -403,7 +403,7 @@ func (s *Service) Login(
 	if err != nil {
 		return Session{}, "", err
 	}
-	if err = s.Accepts(method); err != nil {
+	if err := s.Accepts(method); err != nil {
 		return Session{}, "", err
 	}
 	identity, err := s.cfg.Authenticators[method].Authenticate(ctx, proof)
@@ -414,7 +414,7 @@ func (s *Service) Login(
 		session Session
 		token   string
 	)
-	if err = s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
 		session, token, err = s.NewWriter(tx).open(ctx, identity)
 		return err
 	}); err != nil {
@@ -438,7 +438,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		session Session
 		current bool
 	)
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := s.NewRetrieve().
 			Where(MatchKeys(key)).
 			Entry(&session).
@@ -457,20 +457,20 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		return Session{}, err
 	}
 	if !current {
-		if err = s.Logout(ctx, key); err != nil {
+		if err := s.Logout(ctx, key); err != nil {
 			return Session{}, err
 		}
 		return Session{}, ErrInvalidToken
 	}
 	now := s.now()
 	if !s.see(key, session.LastActive, now) {
-		if err = s.Logout(ctx, key); err != nil {
+		if err := s.Logout(ctx, key); err != nil {
 			return Session{}, err
 		}
 		return Session{}, ErrExpiredToken
 	}
 	if time.Duration(now-session.LastActive) > s.cfg.IdleTimeout/4 {
-		if err = s.touch(ctx, map[SessionKey]telem.TimeStamp{key: now}); err != nil {
+		if err := s.touch(ctx, map[SessionKey]telem.TimeStamp{key: now}); err != nil {
 			return Session{}, err
 		}
 		session.LastActive = now
@@ -646,7 +646,7 @@ func (w Writer) open(ctx context.Context, identity Identity) (Session, string, e
 		return Session{}, "", err
 	}
 	session.Hash = hash
-	if err = w.svc.table.NewCreate().Entry(&session).Exec(ctx, w.tx); err != nil {
+	if err := w.svc.table.NewCreate().Entry(&session).Exec(ctx, w.tx); err != nil {
 		return Session{}, "", err
 	}
 	return session, token, nil

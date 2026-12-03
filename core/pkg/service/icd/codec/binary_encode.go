@@ -124,7 +124,7 @@ func newBinaryEncoder(m BinaryMessage) (*BinaryEncoder, error) {
 	if m.Payload.Length != nil {
 		e.length = int(*m.Payload.Length)
 	}
-	if err = e.checkSelection(); err != nil {
+	if err := e.checkSelection(); err != nil {
 		return nil, err
 	}
 	return e, nil
@@ -247,7 +247,7 @@ func newBinaryEncodeField(
 	if err = icd.CheckScale(b.Scale); err != nil {
 		return binaryEncodeField{}, errors.Wrap(validate.ErrValidation, err.Error())
 	}
-	if err = checkWrite(e.kind(), field.scaled, dt); err != nil {
+	if err := checkWrite(e.kind(), field.scaled, dt); err != nil {
 		return binaryEncodeField{}, err
 	}
 	field.kind, _ = payload.KindOf(dt)

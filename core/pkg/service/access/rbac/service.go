@@ -176,7 +176,7 @@ func NewService(ctx context.Context, configs ...ServiceConfig) (*Service, error)
 		return nil, err
 	}
 	s := &Service{Roles: cfg.Roles, cfg: cfg}
-	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+	if err := gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Instrumentation,
 		DB:              cfg.DB,
 		Namespace:       "RBAC",
@@ -223,7 +223,7 @@ func (s *Service) roleOf(
 			return uuid.Nil(), err
 		}
 		var u user.User
-		if err = s.cfg.User.NewRetrieve().
+		if err := s.cfg.User.NewRetrieve().
 			Where(user.MatchKeys(key)).
 			Entry(&u).
 			Exec(ctx, snap); err != nil {
@@ -236,7 +236,7 @@ func (s *Service) roleOf(
 			return uuid.Nil(), err
 		}
 		var r rack.Rack
-		if err = s.cfg.Rack.NewRetrieve().
+		if err := s.cfg.Rack.NewRetrieve().
 			Where(rack.MatchKeys(key)).
 			Entry(&r).
 			Exec(ctx, snap); err != nil {

@@ -90,7 +90,7 @@ func (g *groupSizer) decimate(
 			sizes[key] = max(sizes[key], s.Multiple())
 		}
 	}
-	if err = iter.Error(); err != nil {
+	if err := iter.Error(); err != nil {
 		return nil, err
 	}
 	return sizes, nil

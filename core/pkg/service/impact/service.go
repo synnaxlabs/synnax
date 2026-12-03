@@ -279,7 +279,7 @@ func (s *Service) Apply(
 		return Plan{}, *r.cancel
 	}
 	for _, b := range r.last.batches {
-		if err = b.deleter.Delete(ctx, tx, b.removed, b.effects); err != nil {
+		if err := b.deleter.Delete(ctx, tx, b.removed, b.effects); err != nil {
 			return Plan{}, err
 		}
 	}

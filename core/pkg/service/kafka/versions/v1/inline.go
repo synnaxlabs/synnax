@@ -101,7 +101,7 @@ func ResolveReadConfig(
 	if err != nil {
 		return icdv1.ICD{}, false, err
 	}
-	if err = icdv1.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
+	if err := icdv1.InternStates(ctx, &ic, old, paths, intern, note); err != nil {
 		return icdv1.ICD{}, false, err
 	}
 	cfg.Inline = nil

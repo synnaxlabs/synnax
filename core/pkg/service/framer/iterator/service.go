@@ -425,7 +425,7 @@ func (s *Service) newCalculationGraph(
 	}
 	for _, ch := range channels {
 		if ch.IsCalculated() {
-			if err = calcGraph.Add(ctx, ch); err != nil {
+			if err := calcGraph.Add(ctx, ch); err != nil {
 				return nil, err
 			}
 		}

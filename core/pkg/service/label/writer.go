@@ -75,7 +75,7 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 			if err != nil {
 				return Label{}, err
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return Label{}, err
 			}
 			return next, nil

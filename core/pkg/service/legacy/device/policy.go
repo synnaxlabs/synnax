@@ -53,7 +53,7 @@ func PolicyMigration(
 				if !changed {
 					continue
 				}
-				if err = w.Apply(ctx, p.Key, policy.NewSetAction(policy.SetPayload(
+				if err := w.Apply(ctx, p.Key, policy.NewSetAction(policy.SetPayload(
 					patch.Set{Path: []string{"objects"}, Value: objects},
 				))); err != nil {
 					return err

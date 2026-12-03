@@ -170,7 +170,7 @@ func (f *factory) buildReadRecords(
 		records = make(map[string]map[string]*readRecord, len(cfg.Topics))
 		groups  []*readGroup
 	)
-	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
 		if err != nil {
 			return err
@@ -311,11 +311,11 @@ func (t *readTask) open(
 		return nil, errors.Wrap(err, "connecting to cluster")
 	}
 	if t.cfg.StartOffset == StartOffsetNone {
-		if err = t.checkCommitted(pingCtx, cl); err != nil {
+		if err := t.checkCommitted(pingCtx, cl); err != nil {
 			return nil, err
 		}
 	}
-	if err = t.resetGroups(ctx); err != nil {
+	if err := t.resetGroups(ctx); err != nil {
 		return nil, err
 	}
 	// The writer outlives the start command, and a stop lets the run finish its write.

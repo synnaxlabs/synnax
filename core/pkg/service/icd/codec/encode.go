@@ -339,7 +339,7 @@ func newEncodeField(
 	if err != nil {
 		return encodeField{}, err
 	}
-	if err = checkWrite(kind, f.scaled, dt); err != nil {
+	if err := checkWrite(kind, f.scaled, dt); err != nil {
 		return encodeField{}, err
 	}
 	st := icd.StatesOf(jf)
@@ -697,7 +697,7 @@ func (f *encodeField) encode(dst, sample []byte) ([]byte, error) {
 		return f.appendInteger(dst, n)
 	}
 	v := n.Float64()
-	if err = icd.CheckRange(f.base, atLimit(f.base, f.narrow, v)); err != nil {
+	if err := icd.CheckRange(f.base, atLimit(f.base, f.narrow, v)); err != nil {
 		return nil, err
 	}
 	switch f.kind {

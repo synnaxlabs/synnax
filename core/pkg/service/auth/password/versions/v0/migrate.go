@@ -52,7 +52,7 @@ func subjectsByUsername(tx gorp.Tx) (_ map[string]resource.ID, err error) {
 	subjects := make(map[string]resource.ID)
 	for iter.First(); iter.Valid(); iter.Next() {
 		u := iter.Value()
-		if err = iter.Error(); err != nil {
+		if err := iter.Error(); err != nil {
 			return nil, err
 		}
 		subjects[u.Username] = u.ResourceID()
@@ -77,7 +77,7 @@ func move(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) (err erro
 	)
 	for iter.First(); iter.Valid(); iter.Next() {
 		old := iter.Value()
-		if err = iter.Error(); err != nil {
+		if err := iter.Error(); err != nil {
 			return err
 		}
 		usernames = append(usernames, old.Username)
@@ -100,7 +100,7 @@ func move(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) (err erro
 	if len(usernames) == 0 {
 		return nil
 	}
-	if err = gorp.WrapWriter[Key, Password](tx).Set(ctx, passwords...); err != nil {
+	if err := gorp.WrapWriter[Key, Password](tx).Set(ctx, passwords...); err != nil {
 		return err
 	}
 	return gorp.WrapWriter[string, authv1.SecureCredentials](tx).

@@ -203,11 +203,11 @@ func (w Writer) update(
 			if err != nil {
 				return Device{}, err
 			}
-			if err = refuseModelChange(d.Model, updated.Model); err != nil {
+			if err := refuseModelChange(d.Model, updated.Model); err != nil {
 				return Device{}, err
 			}
 			updated.Key = key
-			if err = validateDevice(updated); err != nil {
+			if err := validateDevice(updated); err != nil {
 				return Device{}, err
 			}
 			next = updated

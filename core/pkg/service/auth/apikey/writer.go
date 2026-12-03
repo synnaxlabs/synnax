@@ -53,7 +53,7 @@ func (w Writer) Create(
 		return APIKey{}, "", err
 	}
 	k.Hash = hash
-	if err = w.write(ctx, &k); err != nil {
+	if err := w.write(ctx, &k); err != nil {
 		return APIKey{}, "", err
 	}
 	return k, token, nil

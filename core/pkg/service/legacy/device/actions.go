@@ -105,11 +105,11 @@ func editProperties(d Device, path []string, a patch.Action) (Device, error) {
 		return Device{}, err
 	}
 	var doc map[string]any
-	if err = json.Unmarshal(b, &doc); err != nil {
+	if err := json.Unmarshal(b, &doc); err != nil {
 		return Device{}, err
 	}
 	doc[propertiesField] = copyPath(map[string]any(d.Properties), path[1:])
-	if err = a.Apply(doc); err != nil {
+	if err := a.Apply(doc); err != nil {
 		return Device{}, err
 	}
 	props, ok := doc[propertiesField].(map[string]any)

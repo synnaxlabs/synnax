@@ -68,7 +68,7 @@ func (w Writer) Create(ctx context.Context, lp *LinePlot) error {
 	if *lp, err = Reduce(*lp, colored...); err != nil {
 		return err
 	}
-	if err = lp.Validate(); err != nil {
+	if err := lp.Validate(); err != nil {
 		return err
 	}
 	if err := project.CheckMember(lp.Project); err != nil {
@@ -168,7 +168,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			}
 			added = append(added, moved...)
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return LinePlot{}, err
 			}
 			return next, project.CheckMember(next.Project)

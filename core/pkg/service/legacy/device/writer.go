@@ -215,17 +215,17 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 	if err != nil {
 		return err
 	}
-	if err = w.validate(next); err != nil {
+	if err := w.validate(next); err != nil {
 		return err
 	}
-	if err = w.checkGroup(ctx, next.Group, next); err != nil {
+	if err := w.checkGroup(ctx, next.Group, next); err != nil {
 		return err
 	}
-	if err = w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
-		if err = w.writeStatus(ctx, &next); err != nil {
+		if err := w.writeStatus(ctx, &next); err != nil {
 			return err
 		}
 	}

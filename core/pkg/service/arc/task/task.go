@@ -186,7 +186,7 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		return nil, err
 	}
 	scopes := newPendingScopes()
-	if err = t.newScheduler(f, &drt, scopes); err != nil {
+	if err := t.newScheduler(f, &drt, scopes); err != nil {
 		return nil, err
 	}
 	drt.startReading = timer.Now()
@@ -215,10 +215,10 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		confluence.RecoverWithErrOnPanic(),
 		confluence.CancelOnFail(),
 	}
-	if err = in.flow(ctx, sCtx, opts...); err != nil {
+	if err := in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
-	if err = t.connectWriter(ctx, pipeline, deps.Writes); err != nil {
+	if err := t.connectWriter(ctx, pipeline, deps.Writes); err != nil {
 		return nil, err
 	}
 	t.sCtx = sCtx

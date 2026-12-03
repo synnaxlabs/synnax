@@ -135,7 +135,7 @@ func newTextEncoder(m TextMessage) (*TextEncoder, error) {
 		case icd.TaggedTextField:
 			e.tagged = append(e.tagged, i)
 		case icd.DelimitedTextField:
-			if err = e.place(i, v.Position, fixed); err != nil {
+			if err := e.place(i, v.Position, fixed); err != nil {
 				return nil, err
 			}
 		default:

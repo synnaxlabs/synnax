@@ -82,7 +82,7 @@ func (w Writer) Import(
 		return ICD{}, err
 	}
 	var ic ICD
-	if err = w.table.
+	if err := w.table.
 		NewUpdate().
 		Where(gorp.MatchKeys[Key, ICD](key)).
 		ChangeErr(func(_ gorp.Context, existing ICD) (ICD, error) {
@@ -116,7 +116,7 @@ func (w Writer) ImportNew(
 		return ICD{}, err
 	}
 	ic := ICD{Key: key, Name: name, Messages: messages}
-	if err = w.Create(ctx, &ic); err != nil {
+	if err := w.Create(ctx, &ic); err != nil {
 		return ICD{}, err
 	}
 	return ic, nil
@@ -144,7 +144,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return ICD{}, err
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return ICD{}, err
 			}
 			return next, requireKeys(next)

@@ -53,7 +53,7 @@ func Quarantine(
 	if err != nil {
 		return err
 	}
-	if err = tx.Set(ctx, []byte(quarantineKVPrefix+d.Key), b); err != nil {
+	if err := tx.Set(ctx, []byte(quarantineKVPrefix+d.Key), b); err != nil {
 		return err
 	}
 	ins.L.Warn(

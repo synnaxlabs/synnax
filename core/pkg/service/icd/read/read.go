@@ -150,7 +150,7 @@ func (r Resolver) Hash(
 	}
 	for _, rd := range reads {
 		if rd.Framed {
-			if err = icd.HashFraming(h, icds[rd.ICD]); err != nil {
+			if err := icd.HashFraming(h, icds[rd.ICD]); err != nil {
 				return err
 			}
 		}
@@ -182,12 +182,12 @@ func (r Resolver) Check(
 		return err
 	}
 	for _, rd := range reads {
-		if err = c.Read(rd); err != nil {
+		if err := c.Read(rd); err != nil {
 			return err
 		}
 	}
 	for _, rd := range reads {
-		if err = c.claimIndexes(rd); err != nil {
+		if err := c.claimIndexes(rd); err != nil {
 			return err
 		}
 	}

@@ -51,7 +51,7 @@ func splitGroups(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) er
 		return err
 	}
 	var groups []groupv1.Group
-	if err = gorp.NewRetrieve[groupv1.Key, groupv1.Group]().
+	if err := gorp.NewRetrieve[groupv1.Key, groupv1.Group]().
 		Entries(&groups).
 		Exec(ctx, tx); err != nil {
 		return err
@@ -78,18 +78,18 @@ func splitGroups(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) er
 		return nil
 	}
 	deleted := s.deleteEmptied(groups, held)
-	if err = gorp.WrapWriter[groupv1.Key, groupv1.Group](tx).
+	if err := gorp.WrapWriter[groupv1.Key, groupv1.Group](tx).
 		Set(ctx, s.created...); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[groupv1.Key, groupv1.Group](tx).
+	if err := gorp.WrapWriter[groupv1.Key, groupv1.Group](tx).
 		Delete(ctx, deleted...); err != nil {
 		return err
 	}
-	if err = ontology.DeleteRelationships(ctx, tx, s.removed...); err != nil {
+	if err := ontology.DeleteRelationships(ctx, tx, s.removed...); err != nil {
 		return err
 	}
-	if err = groupv1.StageRemovals(ctx, tx, s.rackless...); err != nil {
+	if err := groupv1.StageRemovals(ctx, tx, s.rackless...); err != nil {
 		return err
 	}
 	return gorp.WrapWriter[string, ontology.Relationship](tx).Set(ctx, s.replaced...)

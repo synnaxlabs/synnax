@@ -181,7 +181,7 @@ func (m *move) run(ctx context.Context) error {
 	if m.d.Group != nil {
 		m.warn("an HTTP device left its group because typed devices have no groups")
 	}
-	if err = device.CarryStatus[server.StatusDetails](
+	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),
 	); err != nil {
 		return err
