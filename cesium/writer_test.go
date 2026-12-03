@@ -3363,6 +3363,19 @@ var _ = Describe("Writer Behavior", func() {
 						To(MatchSeriesDataV[int64](10, 11))
 				})
 				It(
+					"Should commit the samples that a skipped index held back",
+					func(ctx SpecContext) {
+						live := openManual(ctx)
+						mustWrite(ctx, live, frame(10, 11))
+						skipIdx := func(k cesium.ChannelKey) bool { return k == idx }
+						_, skipped := MustSucceed2(live.Write(ctx, frame(12), skipIdx))
+						Expect(skipped).To(BeTrue())
+						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.Close()).To(Succeed())
+						Expect(read(ctx, data).Len()).To(Equal(int64(2)))
+					},
+				)
+				It(
 					"Should keep the last commit end until the next write",
 					func(ctx SpecContext) {
 						live := openManual(ctx)

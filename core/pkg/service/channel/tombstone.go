@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/types"
 )
@@ -43,12 +44,15 @@ type path struct {
 	name  string
 }
 
-func tombstonePath(t *Tombstone) (path, bool) {
-	p := path{name: t.Name}
-	if t.Group != nil {
-		p.group = *t.Group
+func tombstonePath(t *Tombstone) (path, bool) { return pathOf(t.Name, t.Group), true }
+
+// pathOf returns the path of the channel named name in the folder g.
+func pathOf(name string, g *group.Key) path {
+	p := path{name: name}
+	if g != nil {
+		p.group = *g
 	}
-	return p, true
+	return p
 }
 
 type tombstones struct {
@@ -119,10 +123,8 @@ func (w Writer) hasTombstone(
 	name string,
 	g *group.Key,
 ) (bool, error) {
-	p, _ := tombstonePath(&Tombstone{Name: name, Group: g})
-	return w.svc.tombstones.table.NewRetrieve().
-		Where(w.svc.tombstones.paths.Filter(p)).
-		Exists(ctx, w.tx)
+	_, found, err := w.svc.tombstones.paths.Key(ctx, w.tx, pathOf(name, g))
+	return found, err
 }
 
 // DeleteTombstones deletes the tombstones of the channels deleted from groups.
@@ -211,4 +213,167 @@ func after(prev, next []Rewire) []Rewire {
 		n--
 	}
 	return append(slices.Clone(prev[:n]), next...)
+}
+
+// Tombstones returns the tombstones of the channels deleted from groups, as seen by
+// snap.
+func (s *Service) Tombstones(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	groups ...group.Key,
+) ([]Tombstone, error) {
+	var out []Tombstone
+	if err := s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.groups.Filter(groups...)).
+		Entries(&out).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Replaced returns the tombstones that the delete of keys replaces, as seen by snap:
+// each waits at the path of a deleted channel that the delete keeps a tombstone of.
+// weak holds the weak effects of the delete's plan.
+func (s *Service) Replaced(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []Key,
+	weak []gorp.DeleteEffect,
+) ([]Tombstone, error) {
+	var (
+		kept     Keys
+		deleting = set.New(keys...)
+		seen     = make(set.Set[Key], len(keys))
+	)
+	for _, e := range weak {
+		if e.Target.Table != tableName || isRewire(e.Dependent) {
+			continue
+		}
+		k, err := ParseKey(e.Target.Key)
+		if err != nil {
+			return nil, err
+		}
+		if deleting.Contains(k) && !seen.Contains(k) {
+			seen.Add(k)
+			kept = append(kept, k)
+		}
+	}
+	if len(kept) == 0 {
+		return nil, nil
+	}
+	var deleted []Channel
+	if err := s.newRetrieve().
+		Where(MatchKeys(kept...)).
+		Entries(&deleted).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	paths := make([]path, len(deleted))
+	for i, c := range deleted {
+		paths[i] = pathOf(c.Name, c.Group)
+	}
+	var out []Tombstone
+	if err := s.tombstones.table.NewRetrieve().
+		Where(s.tombstones.paths.Filter(paths...)).
+		Entries(&out).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// heal moves the links that cfg.Retargets accepts from the deleted channel of each
+// tombstone at the path of one of channels onto that channel, and deletes those
+// tombstones. A tombstone's list drops, since before a rewire it holds only gaps. Until
+// Heal runs, heal does nothing.
+func (w Writer) heal(ctx context.Context, channels []Channel) error {
+	if !w.svc.healing.Load() {
+		return nil
+	}
+	moves, err := w.takenTombstones(ctx, channels)
+	if err != nil || len(moves) == 0 {
+		return err
+	}
+	only := w.svc.cfg.Retargets
+	if only == nil {
+		only = func(gorp.ReferenceID) bool { return false }
+	}
+	if err = w.svc.table.Retarget(
+		ctx,
+		w.tx,
+		moves,
+		gorp.RetargetOnly(only),
+		gorp.RetargetFromMissing(),
+	); err != nil {
+		return err
+	}
+	dead := make([]Key, 0, len(moves))
+	for k := range moves {
+		dead = append(dead, k)
+	}
+	return w.svc.tombstones.table.NewDelete().
+		Where(gorp.MatchKeys[Key, Tombstone](dead...)).
+		Exec(ctx, w.tx)
+}
+
+// takenTombstones maps the deleted channel of each tombstone at the path of one of
+// channels to the channel that holds the path. A channel at a path that no tombstone
+// holds allocates nothing.
+func (w Writer) takenTombstones(
+	ctx context.Context,
+	channels []Channel,
+) (map[Key]Key, error) {
+	var moves map[Key]Key
+	for _, c := range channels {
+		dead, found, err := w.svc.tombstones.paths.Key(
+			ctx,
+			w.tx,
+			pathOf(c.Name, c.Group),
+		)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			continue
+		}
+		if moves == nil {
+			moves = make(map[Key]Key, 1)
+		}
+		moves[dead] = c.Key()
+	}
+	return moves, nil
+}
+
+// created returns the channels of channels whose keys written holds.
+func created(channels []Channel, written Keys) []Channel {
+	if len(written) == len(channels) {
+		return channels
+	}
+	keys := set.New(written...)
+	out := make([]Channel, 0, len(written))
+	for _, c := range channels {
+		if keys.Contains(c.Key()) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// Heal makes each later create heal at once, then heals each built-in channel at a
+// tombstone path. Call it once every table that holds links to channels has opened.
+// Until Heal runs, only Writer.Declare may create channels: a channel that another
+// create makes before then does not heal.
+func (s *Service) Heal(ctx context.Context) error {
+	s.healing.Store(true)
+	return s.db.WithTx(ctx, func(tx gorp.Tx) error {
+		var builtIns []Channel
+		if err := s.table.NewRetrieve().
+			Where(gorp.MatchKeys[Key, Channel](s.builtIns.Load().keys()...)).
+			Entries(&builtIns).
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		return s.NewWriter(tx).heal(ctx, builtIns)
+	})
 }

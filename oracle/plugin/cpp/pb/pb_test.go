@@ -34,7 +34,7 @@ var _ = Describe("C++ PB Plugin", func() {
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
 		pbPlugin = pb.New(pb.Options{
-			FileNamePattern: "proto.gen.h",
+			FilenamePattern: "proto.gen.h",
 		})
 	})
 
@@ -55,7 +55,7 @@ var _ = Describe("C++ PB Plugin", func() {
 	Describe("DefaultOptions", func() {
 		It("Should return options with default file pattern", func() {
 			opts := pb.DefaultOptions()
-			Expect(opts.FileNamePattern).To(Equal("proto.gen.h"))
+			Expect(opts.FilenamePattern).To(Equal("proto.gen.h"))
 		})
 	})
 
@@ -628,6 +628,31 @@ var _ = Describe("C++ PB Plugin", func() {
 						ToContain("variant_to_pb", "variant_from_pb")
 				},
 			)
+
+			It("Should pair escaped C++ and protobuf enum value names", func() {
+				source := `
+					@cpp output "client/cpp/serial"
+					@pb output "core/pkg/service/serial/pb"
+
+					Parity enum {
+						none = "none"
+					}
+
+					BaudRate enum {
+						b9600 = 9600
+					}
+
+					Port struct {
+						parity Parity
+						baud_rate BaudRate
+					}
+				`
+				resp := MustGenerate(source, "serial", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"{PARITY_NONE_, pb::PARITY_NONE_VALUE}",
+					"case BaudRate::B9600_: return {pb::BAUD_RATE_B_9600",
+				)
+			})
 
 			It(
 				"Should return error for unrecognized string enum values",
@@ -1897,9 +1922,9 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			It(
-				"Should qualify translators from a schema with the same file name",
+				"Should qualify translators from a schema with the same filename",
 				func() {
 					loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"

@@ -25,7 +25,6 @@ import { Framing } from "@/feature/icd/editor/Framing";
 import { Message } from "@/feature/icd/editor/Message";
 import { Messages } from "@/feature/icd/editor/Messages";
 import { useImport } from "@/feature/icd/useImport";
-import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Task } from "@/platform/task";
@@ -181,7 +180,7 @@ export const Editor = (): ReactElement => {
             </Button.Button>
           )}
         </Flex.Box>
-        {FLAGS.bus && <Framing />}
+        <Framing />
         <Flex.Box x bordered grow empty className={CSS.BE("icd-editor", "body")}>
           <Body
             selected={selected}

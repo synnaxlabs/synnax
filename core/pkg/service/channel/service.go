@@ -83,6 +83,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to true.
 	ValidateNames *bool
+	// Retargets reports whether a heal moves the links of a reference to a channel
+	// from the deleted channel of a tombstone onto the channel that takes its path.
+	//
+	// [OPTIONAL] - Defaults to moving no link.
+	Retargets func(gorp.ReferenceID) bool
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -112,6 +117,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Limit = override.Nil(c.Limit, other.Limit)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
+	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	return c
 }
 
@@ -138,7 +144,9 @@ type Service struct {
 	builtInFilters builtInFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones
-	mu         struct {
+	// healing is true once Heal runs, so each create heals at once.
+	healing atomic.Bool
+	mu      struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit.

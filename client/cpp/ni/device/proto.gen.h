@@ -15,6 +15,8 @@
 #include <unordered_map>
 #include <utility>
 
+#include "client/cpp/channel/json.gen.h"
+#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/ni/device/json.gen.h"
 #include "client/cpp/ni/device/types.gen.h"
 #include "client/cpp/status/json.gen.h"
@@ -627,22 +629,6 @@ Where::from_proto(const ::service::ni_device::pb::Where &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::ni_device::pb::CommandStatePair, x::errors::Error>
-CommandStatePair::to_proto() const {
-    ::service::ni_device::pb::CommandStatePair pb;
-    if (this->command.has_value()) pb.set_command(*this->command);
-    if (this->state.has_value()) pb.set_state(*this->state);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<CommandStatePair, x::errors::Error>
-CommandStatePair::from_proto(const ::service::ni_device::pb::CommandStatePair &pb) {
-    CommandStatePair cpp;
-    if (pb.has_command()) cpp.command = pb.command();
-    if (pb.has_state()) cpp.state = pb.state();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::ni_device::pb::AnalogInputPorts, x::errors::Error>
 AnalogInputPorts::to_proto() const {
     ::service::ni_device::pb::AnalogInputPorts pb;
@@ -748,7 +734,7 @@ DigitalOutputChannels::from_proto(
     for (const auto &[k, v]: pb.lines()) {
         auto [key, key_err] = x::pb::narrow<std::uint8_t>(k);
         if (key_err) return {{}, key_err};
-        auto [cpp_v, err] = CommandStatePair::from_proto(v);
+        auto [cpp_v, err] = ::synnax::channel::CommandStatePair::from_proto(v);
         if (err) return {{}, err};
         cpp.lines[key] = cpp_v;
     }
