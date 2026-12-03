@@ -64,9 +64,9 @@ func NewClaims(reserved ...string) *Claims {
 	return c
 }
 
-// Claim records the member filename name and returns the name to export under. A name
-// that folds to a taken name gains a numeric suffix before extension, so extension must
-// be the one name carries; a directory passes "".
+// Claim records a member's filename and returns the name to export under. A name that
+// folds to a taken name gains a numeric suffix before extension, so extension must be
+// the one name carries; a directory passes "".
 func (c *Claims) Claim(name, extension string) string {
 	claimed := name
 	for n := 1; c.taken.Contains(filename.Fold(claimed)); n++ {
