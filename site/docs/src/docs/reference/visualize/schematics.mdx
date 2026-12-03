@@ -152,8 +152,8 @@ only `string`, `json`, and `bytes` channels. To send a value, see
 ## Select and arrange symbols
 
 While editing is on, the controls have two modes: **Select** and **Pan**. In **Select**
-mode, drag a box to select every symbol inside it. Hold **Ctrl** (**Cmd** on macOS) or
-**Shift** and click to add a symbol to the selection or remove it.
+mode, drag a box to select every symbol inside it. Hold **Shift** and click to add a
+symbol to the selection or remove it.
 
 With two or more symbols selected, the **Properties** tab shows:
 
@@ -165,6 +165,24 @@ With two or more symbols selected, the **Properties** tab shows:
 
 To group symbols, select them and press **Ctrl+G**. Double-click a symbol in a group to
 select it alone.
+
+### Snap to the grid
+
+While editing is on, a symbol snaps to a 6 px grid when you drag it. Click <Icon.Snap />
+(**Snap**) or press **Ctrl+'** (**Cmd+'** on macOS) to turn snapping on or off for the
+schematic. Hold **Ctrl** (**Cmd** on macOS) during a drag to move a symbol without
+snapping, or to snap while snapping is off.
+
+The button left of <Icon.Snap /> picks the part of a symbol that snaps:
+
+- **Box** -> the top left corner of the symbol.
+- **Handles** -> the handles of the symbol, so lines between symbols stay straight.
+- **Partner** -> the handles, but a handle near the line through the handle at the other
+  end of its line snaps to that line first. A dashed guide shows the match. This is the
+  default.
+
+The arrow keys move the selection to the next grid line. Hold **Shift** to move it 1 px.
+While snapping is off, the arrow keys move 1 px, and **Shift** moves one grid step.
 
 <Video
   id="console/schematics/align-items"
@@ -226,8 +244,19 @@ Only users with permission to edit the schematic see the tabs **Symbols**,
 | Alt+drag    | Nothing     | Select a region | Select a region |
 | Scroll      | Zoom        | Zoom            | Zoom            |
 
-Click <Icon.Expand /> (**Fit view to contents**) to show every symbol. Hold **Ctrl**
-(**Cmd** on macOS) and click an empty part of the schematic to do the same.
+Zoom goes from 25% to 400%. Click <Icon.Expand /> (**Fit view to contents**) to show
+every symbol. Hold **Ctrl** (**Cmd** on macOS) and click an empty part of the schematic
+to do the same. A fit never zooms in past 100%. Click the zoom level beside it for
+**Zoom in**, **Zoom out**, **Zoom to fit**, **Zoom to selection**, and **Zoom to 100%**.
+
+| Shortcut       | Action                                               |
+| -------------- | ---------------------------------------------------- |
+| Ctrl+=, Ctrl+- | Zoom in and out.                                     |
+| Shift+1        | Zoom to fit.                                         |
+| Shift+2        | Zoom to the selection, up to 200%, or fit with none. |
+| Shift+0        | Zoom to 100%.                                        |
+
+These work while the schematic has the focus, with editing on or off.
 
 ### Properties tabs
 
@@ -389,6 +418,7 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl** and **Option*
 | Alt+Shift+H, Alt+Shift+V | Space evenly across and down.                 |
 | Shift+F10, Menu          | Open the menu of the selection.               |
 | Delete, Backspace        | Delete the selection.                         |
+| Ctrl+'                   | Turn snapping on or off.                      |
 
 R, the Alt keys, and the menu keys work only while the schematic has the focus.
 Elsewhere, R opens the Ranges toolbar. The menu keys also work while editing is off.

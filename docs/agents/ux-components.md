@@ -539,6 +539,29 @@ bound, a log precision, or the line plot X channel.
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing
   is selected. They also open the menu in view mode.
+- Shift-click adds an item to the selection or removes it. Cmd-click does not.
+- Snap is on by default, on a 6 px grid, and ⌘' turns it on or off for the schematic.
+  Hold ⌘ during a drag to invert snapping for that drag. The modes are Box (the top left
+  corner), Handles, and Partner, the default. A side handle snaps on y and a top or
+  bottom handle on x. The box corner sets an axis with no handle. A handle with a line
+  comes first, then the handle nearest the grab point.
+- In Partner mode, a handle within one grid step of the line through the handle at the
+  other end of its line snaps to that line, off the grid if necessary. A dashed guide
+  shows the match during the drag.
+- With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
+  arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
+  key moves one grid step.
+- Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops. ⇧1 fits, ⇧2
+  zooms to the selection, and ⇧0 goes to 100%. A fit stops at 100% on every path, and
+  zoom to selection stops at 200%. Canvas text draws at its scale on the screen. Handles
+  and grid dots keep their size up to 100% and grow with the square root of the zoom
+  above it.
+- The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
+  the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
+  selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
+  button sits left of the magnet. It shows the icon of the current mode and hides while
+  snap is off. A control stays shown while its menu is open.
+- The canvas menu of the empty canvas has Zoom to fit, and Zoom to 100% in edit mode.
 
 ### Menus and selects
 
