@@ -436,4 +436,15 @@ TEST(TestArc, testCalculations) {
         ASSERT_NE(std::ranges::find(calcs.channels, key), calcs.channels.end());
     ASSERT_TRUE(calcs.omitted.empty());
 }
+
+/// @brief it should return CANCELLED from a retrieve whose canceler already cancelled.
+TEST(TestArc, testRetrieveCancelled) {
+    const auto client = new_test_client();
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(
+        client.arcs.retrieve(x::uuid::UUID{}, RetrieveOptions{}, canceler),
+        x::errors::CANCELLED
+    );
+}
 }
