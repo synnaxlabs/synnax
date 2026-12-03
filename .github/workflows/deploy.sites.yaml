@@ -8,8 +8,9 @@
 # included in the file licenses/APL.txt.
 
 # Deploys the production landing and foundation sites. A push to main deploys each site
-# its commits affect. A person can deploy both at any time. Portal deploys from Vercel:
-# its build migrates the production database, whose URL Vercel does not reveal.
+# its commits affect. A person can deploy both from main at any time. Portal deploys
+# from Vercel: its build migrates the production database, whose URL Vercel does not
+# reveal.
 
 name: Deploy - Sites
 
@@ -25,6 +26,8 @@ permissions:
 jobs:
   deploy:
     name: Deploy ${{ matrix.site }}
+    # Only main deploys to production.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -36,7 +39,7 @@ jobs:
           - site: foundation
             package: "@synnaxlabs/foundation"
             project: prj_plE67kbtkjRiCik08iGvDTcValXJ
-    # A waiting deploy gives way to a newer one, so the newest commit deploys last.
+    # A waiting deploy gives way to a newer one, which deploys its changes too.
     concurrency:
       group: deploy-site-${{ matrix.site }}
       cancel-in-progress: false
@@ -53,23 +56,40 @@ jobs:
         with:
           install: "false"
 
-      # turbo exits 1 when the commits since the push's base affect the package, 0
-      # when they do not, and 2 on an error.
-      - name: Check if the push affects the site
+      # The base is the commit of the site's newest ready production deployment, so a
+      # cancelled or failed deploy is caught up by the next run. turbo exits 1 when
+      # the commits since the base affect the package, 0 when they do not, and 2 on
+      # an error.
+      - name: Check if the commits since the last deploy affect the site
         id: affected
         env:
-          BASE: ${{ github.event.before }}
           EVENT: ${{ github.event_name }}
           PACKAGE: ${{ matrix.package }}
+          VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
+          VERCEL_PROJECT_ID: ${{ matrix.project }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
-          if [ "$EVENT" != push ]; then
+          [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
+          set -o pipefail
+          query="teamId=$VERCEL_ORG_ID&projectId=$VERCEL_PROJECT_ID"
+          query="$query&target=production&state=READY&limit=1"
+          base=$(curl --fail-with-body --silent --show-error \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v6/deployments?$query" |
+            jq -r '.deployments[0].meta.githubCommitSha // empty')
+          echo "Production runs ${base:-no known commit}"
+          if [ "$EVENT" != push ] || [ -z "$base" ]; then
             echo "affected=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          git cat-file -e "$BASE^{commit}" 2>/dev/null ||
+          git cat-file -e "$base^{commit}" 2>/dev/null ||
             git fetch --quiet --no-tags --depth=500 origin main
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            echo "affected=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           status=0
-          pnpm dlx turbo@2.11.13 query affected --packages "$PACKAGE" --base "$BASE" \
+          pnpm dlx turbo@2.11.13 query affected --packages "$PACKAGE" --base "$base" \
             --exit-code || status=$?
           case "$status" in
             0) echo "affected=false" >> "$GITHUB_OUTPUT" ;;
