@@ -187,27 +187,32 @@ export interface TableParams<
 }
 
 /**
- * Retrieves by key are strict: a batch containing any vanished key rejects with
- * NotFound instead of returning the survivors. Splits a rejected batch in halves until
- * each vanished key stands alone, so a few vanished keys cost a few requests, not one
- * per cached key.
+ * Retrieves by key are strict: a batch that holds a vanished key rejects with NotFound,
+ * and one that holds a key the caller cannot retrieve rejects with AccessDenied,
+ * instead of returning the survivors. Splits a rejected batch in halves until each such
+ * key stands alone, so a few such keys cost a few requests, not one per cached key.
+ * @returns the survivors, and the keys that the caller cannot retrieve.
  */
 export const fetchSurvivors = async <Key extends record.Key, Value extends state.State>(
   fetch: NonNullable<TableParams<Key, Value>["fetch"]>,
   keys: Key[],
-): Promise<Array<Keyed<Key, Value>>> => {
+): Promise<{ found: Array<Keyed<Key, Value>>; denied: Key[] }> => {
   try {
-    return await fetch(keys);
+    return { found: await fetch(keys), denied: [] };
   } catch (exc) {
-    if (!NotFoundError.matches(exc)) throw errors.fromUnknown(exc);
+    const denied = AccessDeniedError.matches(exc);
+    if (!denied && !NotFoundError.matches(exc)) throw errors.fromUnknown(exc);
+    if (keys.length === 1) return { found: [], denied: denied ? keys : [] };
   }
-  if (keys.length === 1) return [];
   const mid = Math.ceil(keys.length / 2);
   const halves = await Promise.all([
     fetchSurvivors(fetch, keys.slice(0, mid)),
     fetchSurvivors(fetch, keys.slice(mid)),
   ]);
-  return halves.flat();
+  return {
+    found: halves.flatMap(({ found }) => found),
+    denied: halves.flatMap(({ denied }) => denied),
+  };
 };
 
 const DEFAULT_FETCH_DEBOUNCE = TimeSpan.milliseconds(10);
@@ -296,8 +301,9 @@ export class Table<
   // The touch sequence when the last trim ran. A trim keeps every entry touched since,
   // since a fetch in flight may not yet hold the records it just wrote.
   private trimmedAt = 0;
-  // Counts reconciles. A fetch in flight across one refetches its keys once it lands,
-  // since the reconcile could not see them.
+  // Counts reconciles. A fetch in flight across one refetches its keys once it lands.
+  // The reconcile cannot see a key that the table did not hold, and the older answer
+  // for a held key can land after the answer of the reconcile.
   private reconciles = 0;
 
   constructor({
@@ -969,24 +975,33 @@ export class Table<
   }
 
   /**
-   * Fetches the keys again in the background and overwrites their entries. Reports a
-   * failure other than a lost connection or a vanished record to the table's error
-   * sink.
+   * Fetches the keys again in the background, as {@link reconcile} does for every key.
+   * Reports a failure other than a lost connection to the table's error sink.
    */
   refetch(keys: Key[]): void {
-    if (this.fetchBatcher == null || keys.length === 0) return;
-    this.retrieve(keys, { refresh: true }).catch((exc: unknown) => {
-      // The reconcile after the next reconnect fetches them, and a delete tombstones a
-      // vanished one.
-      if (isOffline(exc) || NotFoundError.matches(exc)) return;
-      this.onError(new Error("failed to refetch entries", { cause: exc }));
-    });
+    const { fetchBatcher } = this;
+    if (fetchBatcher == null || keys.length === 0) return;
+    const fetch = async (keys: Key[]) => {
+      if (this.closed) throw closedError();
+      return await fetchBatcher.enqueue(keys);
+    };
+    const reconciles = this.reconciles;
+    this.refresh(keys, fetch, true)
+      .then(() => {
+        if (this.reconciles !== reconciles) this.refetch(keys);
+      })
+      .catch((exc: unknown) => {
+        // The reconcile after the next reconnect fetches them.
+        if (isOffline(exc)) return;
+        this.onError(new Error("failed to refetch entries", { cause: exc }));
+      });
   }
 
   /**
    * Re-checks every cached entry against the cluster through the table's fetch:
-   * refreshes entries that still exist and tombstones entries that vanished. A no-op
-   * for empty tables and tables without a fetch.
+   * refreshes entries that still exist, tombstones entries that vanished, and evicts
+   * entries that the caller cannot retrieve. A no-op for empty tables and tables
+   * without a fetch.
    */
   async reconcile(): Promise<void> {
     const { fetchEntries } = this;
@@ -994,25 +1009,44 @@ export class Table<
     this.reconciles++;
     const keys = this.keys();
     if (keys.length === 0) return;
-    await this.track(async (since) => {
-      const values = await fetchSurvivors(async (keys: Key[]) => {
+    const fetch = async (keys: Key[]) => {
+      if (this.closed) throw closedError();
+      try {
+        const fetched = await fetchEntries(keys);
         if (this.closed) throw closedError();
-        try {
-          const fetched = await fetchEntries(keys);
-          if (this.closed) throw closedError();
-          return fetched;
-        } catch (exc) {
-          throw this.closed ? closedError(exc) : errors.fromUnknown(exc);
-        }
-      }, keys);
-      const present = new Set<Key>(values.map(({ key }) => key));
+        return fetched;
+      } catch (exc) {
+        throw this.closed ? closedError(exc) : errors.fromUnknown(exc);
+      }
+    };
+    await this.refresh(keys, fetch, false);
+  }
+
+  /**
+   * Fetches the keys with fetch, then refreshes the entries it finds, tombstones the
+   * entries that vanished, and evicts the entries that the caller cannot retrieve.
+   * @param changed - Whether the records changed on the Core, as in
+   * {@link IngestOptions}.
+   */
+  private async refresh(
+    keys: Key[],
+    fetch: NonNullable<TableParams<Key, Value>["fetch"]>,
+    changed: boolean,
+  ): Promise<void> {
+    await this.track(async (since) => {
+      const { found: values, denied } = await fetchSurvivors(fetch, keys);
+      const present = new Set<Key>([...values.map(({ key }) => key), ...denied]);
       const missing = keys.filter((k) => !present.has(k));
       // A missing key deleted here during the fetch gets no delete from the Core.
       missing.forEach((k) => this.pendingDeletes.delete(k));
       const vanished = this.vanished(missing, since);
+      // A denied key can still exist, so the table forgets it instead of marking it
+      // deleted, and a fetch after the caller regains access holds it again.
+      const forgotten = this.vanished(denied, since);
       this.batch(() => {
         if (vanished.length > 0) this.remove(vanished, "confirmed");
-        if (values.length > 0) this.ingest(values, { mode: "set", since });
+        if (forgotten.length > 0) this.remove(forgotten, "evict");
+        if (values.length > 0) this.ingest(values, { mode: "set", since, changed });
       });
     });
   }

@@ -114,7 +114,9 @@ struct EntryReadChannel : public BaseReadChannel {
     bool calibrated = false;
     /// @brief scale is the scale applied to raw samples after acquisition. A scaled
     /// channel writes to a float Synnax channel.
-    ::synnax::task::Scale scale = ::synnax::task::NoneScale{};
+    ::synnax::task::Scale scale = ::synnax::task::Scale{
+        std::in_place_type<::synnax::task::NoneScale>
+    };
 
     static EntryReadChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

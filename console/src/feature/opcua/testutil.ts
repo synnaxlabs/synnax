@@ -39,17 +39,24 @@ export interface CreateOPCDeviceOptions {
   properties?: Partial<Device.Properties>;
   /** The rack of the device. A new rack when absent. */
   rack?: rack.Key;
+  /** The key of the device. A new key when absent. */
+  key?: string;
 }
 
 /** Creates a configured OPC UA server device on the live Core. */
 export const createOPCDevice = async (
   client: Synnax,
-  { configured = true, properties, rack }: CreateOPCDeviceOptions = {},
+  {
+    configured = true,
+    properties,
+    rack,
+    key = id.create(),
+  }: CreateOPCDeviceOptions = {},
 ): Promise<Device.Device> => {
   const rackKey = rack ?? (await client.racks.create({ name: uniqueName("rack") })).key;
   return await client.devices.create(
     {
-      key: id.create(),
+      key,
       name: uniqueName("opc_server"),
       rack: rackKey,
       location: "opc.tcp://localhost:4840",

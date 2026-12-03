@@ -135,7 +135,7 @@ var _ = Describe("Middleware", func() {
 	BeforeEach(func(ctx SpecContext) {
 		mw = apiauth.Middleware(authSvc)
 		_, token = MustSucceed2(
-			authSvc.Login(ctx, passwordProof(creds.Username, creds.Password)),
+			authSvc.LogIn(ctx, passwordProof(creds.Username, creds.Password)),
 		)
 	})
 	withToken := func(ctx context.Context, variant freighter.Variant) freighter.Context {

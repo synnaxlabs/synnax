@@ -26,6 +26,7 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import hold
+from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
 from x.telem import to_float
 
@@ -66,6 +67,8 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
     def update_device_properties(
         self, device_client: sy.device.Client
     ) -> sy.Device | None: ...
+
+    def write_bindings(self, client: UnaryClient) -> None: ...
 
 
 Task: TypeAlias = DriverTask[sy.task.StartConfig]
