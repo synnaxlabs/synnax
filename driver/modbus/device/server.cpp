@@ -47,4 +47,30 @@ ConnectionConfig from_server(const srv::Connection &conn) {
     cfg.retries = base.retries;
     return cfg;
 }
+
+RequestConfig from_server(const srv::RequestPolicy &policy) {
+    RequestConfig cfg;
+    cfg.max_registers = policy.max_read_registers;
+    cfg.max_gap = policy.max_gap;
+    cfg.write_codes = policy.write_function == srv::WRITE_FUNCTION_SINGLE
+                        ? WriteCodes::Single
+                        : WriteCodes::Multiple;
+    cfg.mask_write_supported = policy.mask_write_supported;
+    cfg.delay = policy.delay;
+    return cfg;
+}
+
+Properties from_server(const srv::Server &server) {
+    Properties props;
+    props.connection = from_server(server.connection);
+    props.requests = from_server(server.request_policy);
+    return props;
+}
+
+std::pair<srv::Server, x::errors::Error>
+retrieve_server(const ::synnax::Synnax &client, const std::string &key) {
+    auto [server_key, key_err] = x::uuid::UUID::parse(key);
+    if (key_err) return {{}, key_err};
+    return client.modbus.servers.retrieve(server_key);
+}
 }
