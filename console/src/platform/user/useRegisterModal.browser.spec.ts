@@ -55,7 +55,9 @@ describe("User.useRegisterModal", () => {
     expect(screen.getByLabelText<HTMLInputElement>(/^Password/).placeholder).toEqual(
       "None",
     );
-    expect(screen.getByLabelText<HTMLInputElement>(/^Name/).placeholder).toEqual("");
+    expect(screen.getByLabelText<HTMLInputElement>(/^Name/).placeholder).toEqual(
+      "Full name",
+    );
   });
 
   it("should reject a username with no password", async () => {
