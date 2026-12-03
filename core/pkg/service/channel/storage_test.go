@@ -217,8 +217,7 @@ var _ = Describe("Storage", func() {
 				ContainSubstring(ErrFault.Error()),
 			)),
 		)))
-		_, err := keptData(ctx)
-		Expect(err).To(MatchError(query.ErrNotFound))
+		Expect(keptData(ctx)).Error().To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should remove the status of a failed drop once its storage delete succeeds",
