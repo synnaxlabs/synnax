@@ -12,6 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel, Field
 
 from freighter import Empty, UnaryClient
+from synnax.ethercat.slave.actions_gen import Action
 from synnax.ethercat.slave.types_gen import (
     Cursor,
     Key,
@@ -34,6 +35,12 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     slaves: list[Slave] = Field(default_factory=list)
+
+
+class _DispatchRequest(BaseModel):
+    key: Key
+    dispatch_key: str = ""
+    actions: list[Action]
 
 
 class _DeleteRequest(BaseModel):
@@ -151,6 +158,20 @@ class Client:
         )
         res = self._client.send("/ethercat/slave/retrieve", req, RetrieveResponse)
         return sole("EtherCAT slave", req, res.slaves) if single else res.slaves
+
+    def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
+        """Applies actions to an EtherCAT slave, in order, in one transaction. Each
+        action edits only its path, so fields that no action names keep their stored
+        values.
+
+        :param key: The key of the slave.
+        :param actions: The actions to apply, such as ``ethercat.slave.set``. Paths
+            take the snake_case form that the Core stores.
+        :raises NotFoundError: If no slave has the key.
+        :raises ValidationError: If an action fails, or the result is invalid.
+        """
+        req = _DispatchRequest(key=key, actions=normalize(actions))
+        self._client.send("/ethercat/slave/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes EtherCAT slaves. Each master keeps the deleted keys in its bus
