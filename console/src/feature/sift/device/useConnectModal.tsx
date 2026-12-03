@@ -161,7 +161,6 @@ export const Connect = ({
                 label="URI"
                 padHelpText={false}
                 required
-                inputProps={URI_INPUT_PROPS}
               />
               <APIKeyField />
               <PlatformDevice.RackField integration={INTEGRATION} />
@@ -192,5 +191,3 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
   autoFocus: true,
 } as const;
-
-const URI_INPUT_PROPS = { placeholder: "grpc-api.siftstack.com:443" } as const;

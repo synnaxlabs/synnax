@@ -62,7 +62,7 @@ describe("Device.useFindModal", () => {
     });
     await screen.findByText(dev.name);
     fireEvent.click(findButton("Configure"));
-    fireEvent.change(await screen.findByPlaceholderText("dev1"), {
+    fireEvent.change(await screen.findByLabelText(/^Identifier/), {
       target: { value: "dev" },
     });
     fireEvent.click(findButton("Save"));
