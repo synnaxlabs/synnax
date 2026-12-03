@@ -635,7 +635,7 @@ describe("logout", () => {
     ["an OpenID Connect code", { oidc: { ...CODE, code: "secret" } }],
   ])("should keep no copy of %s on the client", async (_, given) => {
     const client = new Synnax({ host: "localhost", port: 9090, ...given });
-    await client.auth.logout();
+    await client.auth.logOut();
     const text = JSON.stringify(client.params, (_, v: unknown) =>
       typeof v === "bigint" ? v.toString() : v,
     );

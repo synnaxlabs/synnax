@@ -267,17 +267,25 @@ describe("auth", () => {
       await client.renew();
       const before = await client.sessions.retrieve();
       expect(before.map((s) => s.key)).toContain(key);
-      await client.logout();
+      await client.logOut();
       expect(client.authenticated).toBe(false);
       const observer = makeClient();
       const after = await observer.sessions.retrieve();
       expect(after.map((s) => s.key)).not.toContain(key);
     });
 
+    it("should end its session through the deprecated logout alias", async () => {
+      const client = makeClient();
+      await logIn(client);
+      const legacy: { logout: () => Promise<void> } = client;
+      await legacy.logout();
+      expect(client.authenticated).toBe(false);
+    });
+
     it("should stay logged out until new credentials are set", async () => {
       const client = makeClient();
       await logIn(client);
-      await client.logout();
+      await client.logOut();
       await expect(client.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
@@ -285,12 +293,12 @@ describe("auth", () => {
       client.setCredentials(TEST_CREDENTIALS);
       await logIn(client);
       expect(client.authenticated).toBe(true);
-      await client.logout();
+      await client.logOut();
     });
 
     it("should forget the credentials when logging out before a login", async () => {
       const client = makeClient();
-      await client.logout();
+      await client.logOut();
       await expect(client.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
@@ -302,11 +310,11 @@ describe("auth", () => {
       const token = owner.token;
       if (token == null) throw new Error("expected a token");
       const resumed = makeResumed(token);
-      await resumed.logout();
+      await resumed.logOut();
       await expect(resumed.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
-      await owner.logout();
+      await owner.logOut();
     });
 
     it("should not open a new session when logging out of an ended session", async () => {
@@ -324,7 +332,7 @@ describe("auth", () => {
       const key = ending.session?.key;
       if (key == null) throw new Error("expected a session");
       await other.sessions.delete(key);
-      await ending.logout();
+      await ending.logOut();
       expect(ending.authenticated).toBe(false);
       const sessions = await other.sessions.retrieve();
       expect(sessions.map((s) => s.key)).toEqual([other.session?.key]);
@@ -338,30 +346,30 @@ describe("auth", () => {
       if (token == null) throw new Error("expected a token");
       const resumed = makeResumed(token);
       const resuming = logIn(resumed);
-      await resumed.logout();
+      await resumed.logOut();
       await resuming;
       expect(resumed.authenticated).toBe(false);
       const observer = makeClient();
       const keys = (await observer.sessions.retrieve()).map((s) => s.key);
       expect(keys).not.toContain(owner.session?.key);
-      await observer.logout();
+      await observer.logOut();
     });
 
     it("should end each session when two logouts overlap", async () => {
       const client = makeClient();
       await logIn(client);
       const first = client.session?.key;
-      const firstLogout = client.logout();
+      const firstLogout = client.logOut();
       client.setCredentials(TEST_CREDENTIALS);
       await logIn(client);
       const second = client.session?.key;
-      await Promise.all([firstLogout, client.logout()]);
+      await Promise.all([firstLogout, client.logOut()]);
       expect(second).not.toEqual(first);
       const observer = makeClient();
       const keys = (await observer.sessions.retrieve()).map((s) => s.key);
       expect(keys).not.toContain(first);
       expect(keys).not.toContain(second);
-      await observer.logout();
+      await observer.logOut();
     });
 
     it("should not log in again for a request that fails during the logout", async () => {
@@ -375,7 +383,7 @@ describe("auth", () => {
         "transport",
         "unaryNoRetry",
       );
-      const logout = client.auth.logout();
+      const logout = client.auth.logOut();
       // The Core ended the session, so this request fails on its token and retries.
       await deleting.responded;
       await expect(client.channels.retrieve(["no-such-channel"])).rejects.toThrow(
@@ -615,7 +623,7 @@ describe("auth", () => {
       const resumed = makeResumed(token);
       await logIn(resumed);
       expect(resumed.authenticated).toBe(true);
-      await resumed.logout();
+      await resumed.logOut();
     });
 
     it("should leave a resumed session open when released", async () => {
@@ -651,7 +659,7 @@ describe("auth", () => {
       });
       expect(newer).toBeDefined();
       expect(client.token).toEqual(newer);
-      await client.logout();
+      await client.logOut();
     });
 
     it("should decode a session ended error", () => {
@@ -780,7 +788,7 @@ describe("auth", () => {
       await expect.poll(() => answerCode).toBeDefined();
       client.setCredentials(TEST_CREDENTIALS);
       await client.middleware()(DUMMY_CTX, async (ctx) => ctx);
-      await client.logout();
+      await client.logOut();
       answerCode?.();
       await expect(stale).rejects.toThrow("no credentials, API key, token, or cookie");
       await expect(client.middleware()(DUMMY_CTX, async (ctx) => ctx)).rejects.toThrow(
@@ -792,7 +800,7 @@ describe("auth", () => {
     it("should forget the code when logging out before a login", async () => {
       const { unary, sent } = createRecordingUnary();
       const client = new auth.Client(unary, { oidc: CODE });
-      await client.logout();
+      await client.logOut();
       await expect(client.middleware()(DUMMY_CTX, async (ctx) => ctx)).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
@@ -844,7 +852,7 @@ describe("auth", () => {
 
     it("should forget an API key when logging out before a login", async () => {
       const keyed = makeClient({ apiKey: `syk_${id.create()}secret` });
-      await keyed.logout();
+      await keyed.logOut();
       await expect(keyed.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
@@ -855,7 +863,7 @@ describe("auth", () => {
       const { token, key } = await owner.apiKeys.create({ name: "logout" });
       const keyed = makeClient({ apiKey: token });
       await keyed.sessions.retrieve();
-      await keyed.logout();
+      await keyed.logOut();
       await expect(keyed.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
