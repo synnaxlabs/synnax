@@ -296,17 +296,17 @@ describe("channel lookup cache", () => {
       const first = await createChannel(remote, undefined, folder);
       const top = await createChannel(remote);
       const last = await createChannel(remote, undefined, folder);
-      // The Core reads text of digits as a key, and returns no order for a list that
-      // holds keys and paths.
+      // The Core reads text of digits as a key, and does not keep the order of the
+      // lookups.
       const lookups = [
         `Cafe\u0301_${suffix}.${first.name}`,
-        top.name,
         String(last.key),
+        top.name,
         `${folder.name}.${first.name}`,
         `${folder.name}.${last.name}`,
         top.name,
       ];
-      const want = [first.key, top.key, last.key];
+      const want = [first.key, last.key, top.key];
       const keysOf = async (c: Synnax) =>
         (await c.channels.retrieve(lookups)).map(({ key }) => key);
       expect(await keysOf(createTestClient({ cache: false }))).toEqual(want);

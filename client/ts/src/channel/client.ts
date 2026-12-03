@@ -321,8 +321,8 @@ const listWhere = (lookups: Lookup[]): Where => {
 };
 
 /**
- * @returns the channel of payloads that each of lookups finds, each channel once, at
- * the first lookup that finds it. Text of digits finds a key, and other text finds a
+ * @returns the payload that each of lookups finds, each payload once, at the first
+ * lookup that finds it. A lookup finds a key as {@link lookupOf} reads it, or else a
  * path in NFC.
  */
 const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
@@ -776,8 +776,8 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Sends req to the Core with the path of each channel, and stores the channels. The
-   * client reads the folders on each path in the background, so the next lookup of each
+   * Fetches the channels of req with their paths, and stores the channels. The client
+   * reads the folders on each path in the background, so the next lookup of each
    * channel is a cache hit.
    */
   private async fetchWithPaths(req: RetrieveRequest): Promise<Payload[]> {
