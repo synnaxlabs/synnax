@@ -45,6 +45,26 @@ func owners(dir string) map[string]uint32 {
 }
 
 var _ = Describe("Purge on Linux", func() {
+	It("Should finish a purge whose removal failed when the operator runs it again",
+		func(ctx SpecContext) {
+			if os.Geteuid() == 0 {
+				Skip(
+					"root removes the files of a directory that gives it no write access",
+				)
+			}
+			dir := createKept(ctx)
+			channelDir := filepath.Join(dir, "cesium", "12")
+			Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
+			Expect(runPurge(dir, "12")).Error().To(Satisfy(func(err error) bool {
+				return errors.Is(err, cesium.ErrRemoveFailed)
+			}))
+			Expect(os.Chmod(channelDir, 0o700)).To(Succeed())
+			Expect(MustSucceed(runPurge(dir, "12"))).
+				To(HavePrefix("Removed the data of channel 12.\n"))
+			Expect(channelDir).ToNot(BeAnExistingFile())
+		},
+	)
+
 	It("Should give the owner of the data directory each file that a root purge "+
 		"writes", func(ctx SpecContext) {
 		if os.Geteuid() != 0 {
@@ -63,6 +83,29 @@ var _ = Describe("Purge on Linux", func() {
 		for path, uid := range owners(dir) {
 			Expect(uid).To(BeEquivalentTo(nobody), path)
 		}
+	})
+
+	It("Should leave root the owner of a file in the data directory that a root purge "+
+		"did not write", func(ctx SpecContext) {
+		if os.Geteuid() != 0 {
+			Skip("only root gives files to the owner of the data directory")
+		}
+		const nobody = 65534
+		dir := createKept(ctx)
+		Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			return os.Lchown(path, nobody, nobody)
+		})).To(Succeed())
+		// mkfs makes this directory at the root of a file system, such as a data
+		// directory at /mnt/ssd1, and fsck puts the files it recovers in it.
+		lostFound := filepath.Join(dir, "lost+found")
+		Expect(os.Mkdir(lostFound, 0o700)).To(Succeed())
+		Expect(os.WriteFile(filepath.Join(lostFound, "#1234"), nil, 0o600)).
+			To(Succeed())
+		MustSucceed(runPurge(dir))
+		Expect(owners(lostFound)).To(HaveEach(BeEquivalentTo(0)))
 	})
 
 	It("Should return a removal that fails with no success line, and print what else "+

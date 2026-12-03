@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -59,6 +60,20 @@ func runPurge(dir string, args ...string) (string, error) {
 	cmd.SetArgs(append(args, "--data", dir))
 	err := cmd.Execute()
 	return out.String(), err
+}
+
+// entries returns the path of each file and directory in dir, relative to dir.
+func entries(dir string) []string {
+	GinkgoHelper()
+	var found []string
+	Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		found = append(found, MustSucceed(filepath.Rel(dir, path)))
+		return nil
+	})).To(Succeed())
+	return found
 }
 
 var _ = Describe("Purge", func() {
@@ -185,6 +200,22 @@ var _ = Describe("Purge", func() {
 			))
 			Expect(missing).ToNot(BeAnExistingFile())
 		},
+	)
+
+	DescribeTable(
+		"Should refuse an existing directory that holds no data of a Core, and "+
+			"change nothing in it",
+		func(pathOf func() string) {
+			path := pathOf()
+			before := entries(path)
+			Expect(runPurge(path)).Error().To(MatchError(validate.ErrValidation))
+			Expect(entries(path)).To(Equal(before))
+		},
+		Entry("an empty directory", func() string { return GinkgoT().TempDir() }),
+		Entry(
+			"the Cesium directory of a data directory",
+			func() string { return filepath.Join(dir, "cesium") },
+		),
 	)
 
 	It("Should refuse an argument that is not a channel key", func() {
