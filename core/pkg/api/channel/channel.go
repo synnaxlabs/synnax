@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -62,6 +63,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Impact *impact.Service
+	// Tree applies dispatched actions and heals the tombstones at the new paths that
+	// they give.
+	//
+	// [REQUIRED]
+	Tree *tree.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -73,6 +79,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Impact = override.Nil(c.Impact, other.Impact)
+	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
 }
 
@@ -84,6 +91,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("channel", c.Channel)
 	v.NotNil("status", c.Status)
 	v.NotNil("impact", c.Impact)
+	v.NotNil("tree", c.Tree)
 	return v.Error()
 }
 
@@ -94,6 +102,7 @@ type Service struct {
 	internal *channel.Service
 	status   *status.Service
 	impact   *impact.Service
+	tree     *tree.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -107,6 +116,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		internal: cfg.Channel,
 		status:   cfg.Status,
 		impact:   cfg.Impact,
+		tree:     cfg.Tree,
 	}, nil
 }
 
@@ -763,16 +773,16 @@ type DispatchRequest = actions.DispatchRequest[channel.Key, channel.Action]
 // of the data type that an expression edit infers.
 type DispatchResponse = actions.DispatchResponse[channel.Action]
 
-// Dispatch applies the action sequence to the target channel atomically. Subscribers to
-// the channel action channel receive the sequence after the transaction commits.
+// Dispatch applies the action sequence to the target channel atomically, and heals the
+// tombstone at each new path that it gives with the defaults. Subscribers to the
+// channel
+// action channel receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	computed, err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+	computed, err := s.tree.Dispatch(ctx, tx, req.DispatchKey, req.Key, req.Actions...)
 	if err != nil {
 		return DispatchResponse{}, err
 	}

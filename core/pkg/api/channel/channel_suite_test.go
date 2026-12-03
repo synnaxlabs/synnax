@@ -90,6 +90,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel: channelSvc,
 		Status:  statusSvc,
 		Impact:  layer.Impact,
+		Tree:    layer.Tree,
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
