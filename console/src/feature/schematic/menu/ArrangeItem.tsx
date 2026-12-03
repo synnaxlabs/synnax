@@ -53,9 +53,9 @@ export const ArrangeItem = (): ReactElement | null => {
   const selected = editable && nodeTarget ? keys : [];
   const configs = Schematic.useConfigs({ keys: selected });
   const parentOf = Schematic.useParentOf();
-  const locked = Schematic.useLocked();
+  const pinned = Schematic.usePinned();
   const arrange = useArrange();
-  const { movable, rotatable } = arrangeableOf(selected, configs, parentOf, locked);
+  const { movable, rotatable } = arrangeableOf(selected, configs, parentOf, pinned);
   const align = movable.length >= 2;
   const space = movable.length >= 3;
   if (!align && !rotatable) return null;

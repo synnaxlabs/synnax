@@ -15,13 +15,13 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import type { Triggers } from "@synnaxlabs/lyra/triggers";
-import { box, TimeSpan, xy } from "@synnaxlabs/x";
+import { box, TimeSpan, unique, xy } from "@synnaxlabs/x";
 import type { IsValidConnection } from "@xyflow/react";
 import { type MouseEvent, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/css";
 import { useClipboard } from "@/schematic/clipboard";
-import { Diagram } from "@/schematic/Diagram";
+import { Diagram, FocusContext } from "@/schematic/Diagram";
 import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
@@ -39,12 +39,14 @@ import {
   useAllNodes,
   useGroup,
   useParentOf,
+  usePinned,
   useRedo,
   useSingleDispatch,
   useUndo,
   useUngroup,
 } from "@/schematic/queries";
 import { Select } from "@/schematic/select";
+import { type Hits, SelectionClicks } from "@/schematic/SelectionClicks";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
 import { useConvert } from "@/schematic/useConvert";
@@ -83,6 +85,19 @@ interface Opened {
   keys: string[];
   pointed: Menu.Pointed | null;
 }
+
+// The symbols and groups among the keys that act alone. Only nodes take a lock.
+const lockUnitsOf = (
+  keys: readonly string[],
+  parentOf: Map<string, string>,
+  lines: readonly Group.Line[],
+): string[] => {
+  const lineKeys = new Set(lines.map((l) => l.key));
+  return Group.unitsOf(keys, parentOf, lines).filter((k) => !lineKeys.has(k));
+};
+
+const isLocked = (units: readonly string[], pinned: ReadonlySet<string>): boolean =>
+  units.length > 0 && units.every((k) => pinned.has(k));
 
 /** Convert puts tees at the shared connection points of a schematic a person edits. */
 const Convert = (): null => {
@@ -123,10 +138,37 @@ export const Schematic = ({
   const selectedRef = useSyncedRef(selected);
   const parentOf = useParentOf();
   const parentOfRef = useSyncedRef(parentOf);
-  const lockedNodes = Group.lockMembers(nodes, parentOf);
+  const pinned = usePinned();
+  const pinnedRef = useSyncedRef(pinned);
+  // The group a person is inside after a double-click on one of its members. It holds
+  // only while the selection stays inside the group.
+  const [focus, setFocus] = useState<string | null>(null);
+  const focused = Group.focusOf(focus, selected ?? [], parentOf);
+  const focusRef = useSyncedRef(focused);
   const dispatch = useSingleDispatch();
+
+  // Every selection the schematic makes takes the lines its groups hold, and keeps the
+  // focus only while the selection stays inside it.
+  const select = (keys: string[], nextFocus?: string | null) => {
+    const next = Group.withLines(keys, parentOfRef.current, edgesRef.current);
+    const f = nextFocus === undefined ? focusRef.current : nextFocus;
+    setFocus(Group.focusOf(f, next, parentOfRef.current));
+    onSelectionChange?.(next);
+  };
+
+  // A drag on a member moves what it belongs to, and a group box refits to its members.
   const handleNodesChange = (changes: BaseDiagram.NodeChange[]) =>
-    dispatch(Gesture.nodeChangesToActions(changes));
+    dispatch(
+      Gesture.nodeChangesToActions(
+        Group.retargetMoves({
+          changes,
+          nodes: nodesRef.current,
+          parentOf: parentOfRef.current,
+          selected: new Set(selectedRef.current),
+          focus: focusRef.current,
+        }),
+      ),
+    );
 
   const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
     dispatch(Gesture.edgeChangesToActions(changes));
@@ -141,11 +183,15 @@ export const Schematic = ({
       param: c.sourceHandle ?? "",
     });
 
-  const handleDelete = ({ nodes, edges }: BaseDiagram.SelectionKeys) =>
-    dispatch([
-      ...nodes.map((key) => schematic.removeNode({ key })),
-      ...edges.map((key) => schematic.removeEdge({ key })),
-    ]);
+  // A lock keeps its items through a delete.
+  const handleDelete = ({ nodes, edges }: BaseDiagram.SelectionKeys) => {
+    const free = (key: string) => !pinnedRef.current.has(key);
+    const actions = [
+      ...nodes.filter(free).map((key) => schematic.removeNode({ key })),
+      ...edges.filter(free).map((key) => schematic.removeEdge({ key })),
+    ];
+    if (actions.length > 0) dispatch(actions);
+  };
 
   const handleAddNode = useAddNode();
   const ref = useRef<HTMLDivElement>(null);
@@ -174,39 +220,103 @@ export const Schematic = ({
     onDrop: handleDrop,
   });
 
-  const handleClearSelection = () => onSelectionChange?.([]);
+  // Inside a group, Escape selects the whole group and leaves it.
+  const handleClearSelection = () => {
+    const f = focusRef.current;
+    if (f == null) return select([]);
+    select(
+      Group.withMembers([f], parentOfRef.current),
+      parentOfRef.current.get(f) ?? null,
+    );
+  };
   const handleSelectAll = () => {
-    onSelectionChange?.([
-      ...nodesRef.current.map((n) => n.key),
-      ...edgesRef.current.map((e) => e.key),
+    const free = ({ key }: { key: string }) => !pinnedRef.current.has(key);
+    select([
+      ...nodesRef.current.filter(free).map((n) => n.key),
+      ...edgesRef.current.filter(free).map((e) => e.key),
     ]);
   };
   const { undo } = useUndo();
   const { redo } = useRedo();
 
+  const handleClipboardSelect = (keys: string[]) => select(keys, null);
   const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
     selected,
-    onCut: onSelectionChange,
-    onPaste: onSelectionChange,
+    onCut: handleClipboardSelect,
+    onPaste: handleClipboardSelect,
     container: ref,
   });
 
   const group = useGroup();
   const ungroup = useUngroup();
+  // The new group holds every line between its members, though parentOf does not list
+  // it yet. A locked selection does not group, as its menu offers no Group.
   const handleGroup = () => {
-    const selection = group(selectedRef.current ?? []);
-    if (selection != null) onSelectionChange?.(selection);
+    const current = selectedRef.current ?? [];
+    const units = lockUnitsOf(current, parentOfRef.current, edgesRef.current);
+    if (isLocked(units, pinnedRef.current)) return;
+    const selection = group(current);
+    if (selection == null) return;
+    const held = new Set(selection);
+    const lines = edgesRef.current
+      .filter((e) => held.has(e.source.node) && held.has(e.target.node))
+      .map((e) => e.key);
+    select([...selection, ...lines], null);
   };
   const handleUngroup = () => {
-    const freed = ungroup(selectedRef.current ?? []);
-    if (freed != null) onSelectionChange?.(freed);
+    const free = (selectedRef.current ?? []).filter((k) => !pinnedRef.current.has(k));
+    const freed = ungroup(free);
+    if (freed != null) select(freed, null);
   };
 
-  // Clicking a member selects its whole group; delete, copy, and cut then cover it.
-  const handleSelectionChange = (keys: string[]) =>
-    onSelectionChange?.(Group.closure(keys, parentOfRef.current));
+  // A press on a member takes its whole group, or inside a group the item of the group
+  // that holds it. A junction is a grip of its lines, so a press takes it alone.
+  const closureOf = (keys: string[]): string[] => {
+    const isJunction = (key: string): boolean => {
+      const config = configsRef.current[key];
+      return config != null && Node.isConfig(config) && Node.isJunction(config);
+    };
+    const junctions = keys.filter(isJunction);
+    const rest = keys.filter((k) => !isJunction(k));
+    return unique.unique([
+      ...Group.closure(rest, parentOfRef.current, focusRef.current),
+      ...junctions,
+    ]);
+  };
 
-  // Double-clicking a grouped member drills in, selecting only that member.
+  // Delete, copy, and cut then cover the whole group.
+  const handleSelectionChange = (keys: string[]) => select(closureOf(keys));
+
+  // In a selection of several items, a click on one keeps only it (its whole group for
+  // a member), and a Shift-click takes it out or adds it. A click on empty space inside
+  // the selection box clears the selection, as anywhere on the canvas.
+  const handleSelectionClick = (
+    item: string | null,
+    shift: boolean,
+    inBox: boolean,
+  ): boolean => {
+    const current = selectedRef.current ?? [];
+    const units = Group.unitsOf(current, parentOfRef.current, edgesRef.current);
+    const multi = units.length > 1;
+    if (!inBox && (!multi || item == null || !current.includes(item))) return false;
+    if (item == null) {
+      if (!shift) select([]);
+      return true;
+    }
+    const unit = Group.withLines(
+      closureOf([item]),
+      parentOfRef.current,
+      edgesRef.current,
+    );
+    if (!shift) select(unit);
+    else if (unit.every((k) => current.includes(k)))
+      select(current.filter((k) => !unit.includes(k)));
+    else select([...current, ...unit]);
+    return true;
+  };
+
+  // A double-click on a grouped member puts the person inside its group, with only
+  // that member selected.
   const handleNodeDoubleClick: NonNullable<
     BaseDiagram.DiagramProps["onNodeDoubleClick"]
   > = (e, node) => {
@@ -216,7 +326,7 @@ export const Schematic = ({
         parentOfRef.current,
         Group.lockedOf(nodesRef.current),
       );
-      if (drilled != null) onSelectionChange?.(drilled);
+      if (drilled != null) select(drilled, parentOfRef.current.get(node.id) ?? null);
     }
     onNodeDoubleClick?.(e, node);
   };
@@ -249,11 +359,12 @@ export const Schematic = ({
   const hoveredConfig = hovered == null ? undefined : configs[hovered.nodeKey];
 
   const handleSelectKind = () =>
-    onSelectionChange?.(
+    select(
       Select.sameKind({
         nodes: nodesRef.current,
         edges: edgesRef.current,
         selected: selectedRef.current ?? [],
+        pinned: pinnedRef.current,
       }),
     );
 
@@ -264,7 +375,28 @@ export const Schematic = ({
       nodes: nodesRef.current.filter((n) => keys.has(n.key)).map((n) => n.key),
       edges: edgesRef.current.filter((e) => keys.has(e.key)).map((e) => e.key),
     });
-    onSelectionChange?.([]);
+    select([]);
+  };
+
+  // Locks the keys, or unlocks them when a lock holds all of them.
+  const toggleLock = (keys: readonly string[]) => {
+    const units = lockUnitsOf(keys, parentOfRef.current, edgesRef.current);
+    const value = !isLocked(units, pinnedRef.current);
+    const nodeByKey = new Map(nodesRef.current.map((n) => [n.key, n]));
+    const actions = units.flatMap((key) => {
+      const node = nodeByKey.get(key);
+      if (node == null || node.locked === value) return [];
+      return [schematic.set({ path: ["nodes", key, "locked"], value })];
+    });
+    if (actions.length > 0) dispatch(actions);
+  };
+  const handleToggleLock = () => toggleLock(selectedRef.current ?? []);
+
+  const handleUnlockAll = () => {
+    const actions = nodesRef.current
+      .filter((n) => n.locked)
+      .map((n) => schematic.set({ path: ["nodes", n.key, "locked"], value: false }));
+    if (actions.length > 0) dispatch(actions);
   };
 
   const contextMenu = LyraMenu.useContextMenu();
@@ -274,16 +406,32 @@ export const Schematic = ({
       selected: keys,
       configs: configsRef.current,
       parentOf: parentOfRef.current,
+      lines: edgesRef.current,
     });
+
+  const hitsRef = useRef<Hits>(null);
+  // A lock lets presses through its items, so a right-click on one finds it by
+  // position. It counts when the press reached the canvas, or the box of a group that
+  // holds it.
+  const pinnedAt = (client: xy.XY, hit: string | null): string | null => {
+    if (!editable) return null;
+    const key = hitsRef.current?.pinnedAt(client) ?? null;
+    if (key == null || key === hit) return null;
+    if (hit != null && !Group.isInside(key, hit, parentOfRef.current)) return null;
+    return key;
+  };
 
   // The menu acts on what the person clicked: a node or line outside the selection
   // replaces it, and the empty canvas clears it. In view mode, it acts on the symbol
   // under the pointer.
   const handleContextMenu = (e: MouseEvent): void => {
     const target = e.target instanceof Element ? e.target : null;
-    const key = target
-      ?.closest(`${EDGE_SELECTOR}, ${NODE_SELECTOR}`)
-      ?.getAttribute("data-id");
+    const hit =
+      target?.closest(`${EDGE_SELECTOR}, ${NODE_SELECTOR}`)?.getAttribute("data-id") ??
+      null;
+    const onCanvas = hit != null || target?.closest(PANE_SELECTOR) != null;
+    const key =
+      (onCanvas ? pinnedAt({ x: e.clientX, y: e.clientY }, hit) : null) ?? hit;
     const edge = target?.closest(EDGE_SELECTOR)?.getAttribute("data-id");
     const corner = target
       ?.closest(`[${Edge.Segmented.CORNER_ATTRIBUTE}]`)
@@ -315,11 +463,23 @@ export const Schematic = ({
     } else {
       const current = selectedRef.current ?? [];
       let keys = current;
-      if (key != null && !current.includes(key))
-        keys = Group.closure([key], parentOfRef.current);
-      else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
-      if (keys !== current && (keys.length > 0 || current.length > 0))
-        onSelectionChange?.(keys);
+      if (key != null && !current.includes(key)) {
+        // A locked item is what its lock holds, even inside a group that is not locked.
+        const unit = pinnedRef.current.has(key)
+          ? Group.withMembers(
+              [
+                Group.lockHolderOf(
+                  key,
+                  parentOfRef.current,
+                  Group.lockedOf(nodesRef.current),
+                ),
+              ],
+              parentOfRef.current,
+            )
+          : closureOf([key]);
+        keys = Group.withLines(unit, parentOfRef.current, edgesRef.current);
+      } else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
+      if (keys !== current && (keys.length > 0 || current.length > 0)) select(keys);
       setOpened({ target: targetOfSelection(keys), keys, pointed });
     }
     if (menu != null) contextMenu.open(e);
@@ -335,7 +495,7 @@ export const Schematic = ({
     target: opened?.target ?? "canvas",
     keys: opened?.keys ?? [],
     pointed: opened?.pointed ?? null,
-    select: (keys) => onSelectionChange?.(keys),
+    select: (keys) => select(keys),
     selectAll: handleSelectAll,
     selectKind: handleSelectKind,
     cut,
@@ -344,6 +504,11 @@ export const Schematic = ({
     group: handleGroup,
     ungroup: handleUngroup,
     remove: handleDeleteSelected,
+    locked:
+      editable === true &&
+      isLocked(lockUnitsOf(opened?.keys ?? [], parentOf, edges), pinned),
+    toggleLock: () => toggleLock(opened?.keys ?? []),
+    unlockAll: handleUnlockAll,
   };
 
   const renderMenu = (): ReactElement => (
@@ -352,71 +517,87 @@ export const Schematic = ({
     </LyraMenu.Menu>
   );
 
+  const multi =
+    editable === true && Group.unitsOf(selected ?? [], parentOf, edges).length > 1;
+
   return (
     <Tooltip.HideProvider value={hideTooltip}>
-      <Diagram
-        ref={ref}
-        className={CSS.cls(CSS.B("schematic"), className)}
-        dragHandleSelector={DRAG_HANDLE_SELECTOR}
-        autoRenderInterval={AUTO_RENDER_INTERVAL}
-        onNodesChange={handleNodesChange}
-        onEdgesChange={handleEdgesChange}
-        viewport={viewport}
-        onSelectionChange={handleSelectionChange}
-        edgesReconnectable={false}
-        isValidConnection={isValidConnection}
-        onDelete={handleDelete}
-        editable={editable}
-        onDoubleClick={onDoubleClick}
-        onNodeDoubleClick={handleNodeDoubleClick}
-        onNodeMouseMove={handleNodeMouseMove}
-        onNodeMouseLeave={clearHovered}
-        onNodeDragStart={clearHovered}
-        onContextMenu={handleContextMenu}
-        onCopy={onCopy}
-        onCut={onCut}
-        onPaste={onPaste}
-        nodes={lockedNodes}
-        edges={edges}
-        selected={selected}
-        {...dropProps}
-        {...props}
-      >
-        <Keys
-          onSelectAll={handleSelectAll}
-          onSelectKind={handleSelectKind}
-          onClearSelection={handleClearSelection}
-          onUndo={undo}
-          onRedo={redo}
-          onGroup={handleGroup}
-          onUngroup={handleUngroup}
-          enabled={enableTriggers}
-          editable={editable}
-          menuKeys={editable ? (selected ?? []) : []}
-          onOpenMenu={menu == null ? undefined : handleOpenMenu}
-        />
-        {children}
-        {editable && <Convert />}
-        {!editable &&
-          !tooltipsDisabled &&
-          hiders === 0 &&
-          hovered != null &&
-          !contextMenu.visible &&
-          hoveredConfig != null &&
-          Node.isConfig(hoveredConfig) && (
-            <Tooltip.Panel
-              key={hovered.nodeKey}
-              anchor={hovered.anchor}
-              config={hoveredConfig}
-            />
+      <FocusContext value={focused}>
+        <Diagram
+          ref={ref}
+          className={CSS.cls(
+            CSS.B("schematic"),
+            multi && CSS.BM("schematic", "multi"),
+            className,
           )}
-        {nodes.length === 0 && emptyContent != null && (
-          <Flex.Box center className={CSS.BE("schematic", "empty")}>
-            {emptyContent}
-          </Flex.Box>
-        )}
-        <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
-      </Diagram>
+          dragHandleSelector={DRAG_HANDLE_SELECTOR}
+          autoRenderInterval={AUTO_RENDER_INTERVAL}
+          onNodesChange={handleNodesChange}
+          onEdgesChange={handleEdgesChange}
+          viewport={viewport}
+          onSelectionChange={handleSelectionChange}
+          edgesReconnectable={false}
+          isValidConnection={isValidConnection}
+          onDelete={handleDelete}
+          editable={editable}
+          onDoubleClick={onDoubleClick}
+          onNodeDoubleClick={handleNodeDoubleClick}
+          onNodeMouseMove={handleNodeMouseMove}
+          onNodeMouseLeave={clearHovered}
+          onNodeDragStart={clearHovered}
+          onContextMenu={handleContextMenu}
+          onCopy={onCopy}
+          onCut={onCut}
+          onPaste={onPaste}
+          nodes={editable === true ? Group.pinNodes(nodes, pinned) : nodes}
+          edges={editable === true ? Group.pinLines(edges, pinned) : edges}
+          selected={selected}
+          {...dropProps}
+          {...props}
+        >
+          <Keys
+            onSelectAll={handleSelectAll}
+            onSelectKind={handleSelectKind}
+            onClearSelection={handleClearSelection}
+            onUndo={undo}
+            onRedo={redo}
+            onGroup={handleGroup}
+            onUngroup={handleUngroup}
+            onToggleLock={handleToggleLock}
+            enabled={enableTriggers}
+            editable={editable}
+            menuKeys={editable ? (selected ?? []) : []}
+            onOpenMenu={menu == null ? undefined : handleOpenMenu}
+          />
+          <SelectionClicks
+            ref={hitsRef}
+            editable={editable === true}
+            pinned={pinned}
+            onClick={handleSelectionClick}
+          />
+          {children}
+          {editable && <Convert />}
+          {!editable &&
+            !tooltipsDisabled &&
+            hiders === 0 &&
+            hovered != null &&
+            !contextMenu.visible &&
+            hoveredConfig != null &&
+            Node.isConfig(hoveredConfig) && (
+              <Tooltip.Panel
+                key={hovered.nodeKey}
+                anchor={hovered.anchor}
+                config={hoveredConfig}
+              />
+            )}
+          {nodes.length === 0 && emptyContent != null && (
+            <Flex.Box center className={CSS.BE("schematic", "empty")}>
+              {emptyContent}
+            </Flex.Box>
+          )}
+          <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
+        </Diagram>
+      </FocusContext>
     </Tooltip.HideProvider>
   );
 };
