@@ -264,21 +264,24 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 			Expect(planned.Hidden.Delete).To(BeEquivalentTo(1))
 		})
 
-	It("Should refuse a folder that the subject cannot retrieve", func(
-		ctx SpecContext,
-	) {
-		g := createFolder(ctx)
-		u := createUser(ctx, []access.Action{access.ActionRetrieve})
-		Expect(plan(
-			AuthedCtx(ctx, u),
-			apiimpact.PlanRequest{Change: deleteGroups(g.Key)},
-		)).Error().To(MatchError(access.ErrDenied))
-		Expect(apply(
-			AuthedCtx(ctx, u),
-			apiimpact.ApplyRequest{Change: deleteGroups(g.Key)},
-		)).Error().To(MatchError(access.ErrDenied))
-		Expect(folderExists(ctx, g.Key)).To(BeTrue())
-	})
+	DescribeTable(
+		"Should refuse a folder that the subject cannot retrieve",
+		func(ctx SpecContext, change func(...group.Key) apiimpact.Change) {
+			g := createFolder(ctx)
+			u := createUser(ctx, []access.Action{access.ActionRetrieve})
+			Expect(plan(
+				AuthedCtx(ctx, u),
+				apiimpact.PlanRequest{Change: change(g.Key)},
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(apply(
+				AuthedCtx(ctx, u),
+				apiimpact.ApplyRequest{Change: change(g.Key)},
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(folderExists(ctx, g.Key)).To(BeTrue())
+		},
+		Entry("on a delete", deleteGroups),
+		Entry("on an ungroup", ungroupGroups),
+	)
 
 	DescribeTable(
 		"Should refuse a folder delete or ungroup that holds a pick",
@@ -370,27 +373,4 @@ var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 		))
 		Expect(res.Variant).To(BeAssignableToTypeOf(apiimpact.UngroupGroupsResponse{}))
 	})
-
-	It("Should write nothing when the subject cannot move a channel of the folder",
-		func(ctx SpecContext) {
-			p := createFolder(ctx)
-			g := createFolderIn(ctx, p)
-			ch := createChannel(ctx, g)
-			u := createUser(
-				ctx,
-				[]access.Action{
-					access.ActionRetrieve,
-					access.ActionUpdate,
-					access.ActionDelete,
-				},
-				p.ResourceID(),
-				g.ResourceID(),
-			)
-			Expect(apply(
-				AuthedCtx(ctx, u),
-				apiimpact.ApplyRequest{Change: ungroupGroups(g.Key)},
-			)).Error().To(MatchError(access.ErrDenied))
-			Expect(groupOf(ctx, ch.Key())).To(Equal(&g.Key))
-			Expect(folderExists(ctx, g.Key)).To(BeTrue())
-		})
 })

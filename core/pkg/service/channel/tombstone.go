@@ -283,7 +283,7 @@ func (s *Service) Replaced(
 }
 
 // MoveTombstones moves the tombstones in each folder that moves names to the folder it
-// maps to, or out of any folder for nil, and returns the tombstones that drop instead.
+// maps to, or out of any folder for nil, and deletes the tombstones that drop instead.
 // A tombstone drops when its new path holds a channel, a tombstone, or a tombstone that
 // moved before it, in order of folder key, then name. A channel in a folder that moves
 // names counts at the folder it maps to. No folder that moves maps to may be a key of
@@ -291,10 +291,10 @@ func (s *Service) Replaced(
 func (w Writer) MoveTombstones(
 	ctx context.Context,
 	moves map[group.Key]*group.Key,
-) ([]Tombstone, error) {
+) error {
 	moved, dropped, err := w.svc.tombstoneMoves(ctx, w.tx, moves)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(dropped) > 0 {
 		keys := make([]Key, len(dropped))
@@ -304,13 +304,13 @@ func (w Writer) MoveTombstones(
 		if err = w.svc.tombstones.table.NewDelete().
 			Where(gorp.MatchKeys[Key, Tombstone](keys...)).
 			Exec(ctx, w.tx); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if len(moved) == 0 {
-		return dropped, nil
+		return nil
 	}
-	return dropped, w.svc.tombstones.table.NewCreate().Entries(&moved).Exec(ctx, w.tx)
+	return w.svc.tombstones.table.NewCreate().Entries(&moved).Exec(ctx, w.tx)
 }
 
 // DroppedTombstones returns the tombstones that MoveTombstones with moves drops, as

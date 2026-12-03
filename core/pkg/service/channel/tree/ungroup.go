@@ -87,7 +87,7 @@ func (s *Service) ApplyUngroup(
 		return impact.Plan{}, err
 	}
 	w := s.cfg.Channel.NewWriter(tx)
-	if _, err = w.MoveTombstones(ctx, u.moves); err != nil {
+	if err = w.MoveTombstones(ctx, u.moves); err != nil {
 		return impact.Plan{}, err
 	}
 	if err = w.Heal(ctx, moved...); err != nil {
