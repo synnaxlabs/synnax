@@ -74,6 +74,14 @@ describe("links", () => {
     });
   });
 
+  describe("malformed anchors", () => {
+    it("should report a percent sign that is not an escape", async () => {
+      const href = `${TARGET}#100%`;
+      const { failures } = await run(href);
+      expect(failures).toEqual([`${SOURCE} - malformed anchor ${href}`]);
+    });
+  });
+
   describe("broken internal links", () => {
     it("should fail a dead link when not strict", async () => {
       const href = "/spec/links/missing";
