@@ -10,6 +10,9 @@
 package cesium_test
 
 import (
+	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"strconv"
 
@@ -17,13 +20,13 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Close", func() {
@@ -31,8 +34,53 @@ var _ = Describe("Close", func() {
 		// The cleanup closes db after Run returns, and asserts that it succeeds.
 		db := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()))))
 		StartRun(db.Run)
-		Expect(db.Close()).To(MatchError(resource.ErrOpen))
+		Expect(db.Close()).To(MatchError(cesium.ErrOpen))
 	})
+
+	It(
+		"Should close the channels that a refused Close left open on the next Close",
+		func(ctx SpecContext) {
+			faulty := WrapFaultyFS(fs.NewMem())
+			db := openDBOnFS(ctx, faulty)
+			var (
+				idx  = GenerateChannelKey()
+				data = GenerateChannelKey()
+			)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesium.Channel{
+					Key:      data,
+					Index:    idx,
+					DataType: telem.Int64T,
+				},
+			)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start:    10 * telem.SecondTS,
+				Channels: []cesium.ChannelKey{idx, data},
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))
+			mustCommit(ctx, w)
+			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
+			Expect(w.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(faulty.OpenFiles()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+			db = mustOpenDBOnFS(ctx, faulty)
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(fr.Get(data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
+		},
+	)
 })
 
 var _ = Describe("Run", func() {
@@ -64,11 +112,6 @@ var _ = Describe("Options", func() {
 			Expect(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()), opt)).Error().
 				To(MatchError(ContainSubstring(message)))
 		},
-		Entry(
-			"a non-positive slow consumer timeout",
-			cesium.WithSlowConsumerTimeout(0),
-			"slow_consumer_timeout: must be positive",
-		),
 		Entry(
 			"a non-positive chunk size",
 			cesium.WithChunkSize(0),
@@ -115,6 +158,61 @@ var _ = Describe("Open", func() {
 				)
 
 				It(
+					"Should fail to open a db whose channel metadata names a data "+
+						"channel as its index",
+					func(ctx SpecContext) {
+						s := MustSucceed(fs.Sub("data_index"))
+						db := openDBOnFS(ctx, s)
+						var (
+							idx  = GenerateChannelKey()
+							data = GenerateChannelKey()
+							next = GenerateChannelKey()
+						)
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{
+								Key:      data,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+							cesium.Channel{
+								Key:      next,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						)).To(Succeed())
+						Expect(db.Close()).To(Succeed())
+						dir := MustSucceed(s.Sub(strconv.Itoa(int(next))))
+						r := MustSucceed(dir.Open("meta.json", os.O_RDONLY))
+						var meta map[string]any
+						encoded := MustSucceed(io.ReadAll(r))
+						Expect(json.Unmarshal(encoded, &meta)).To(Succeed())
+						Expect(r.Close()).To(Succeed())
+						meta["index"] = data
+						Expect(dir.Remove("meta.json")).To(Succeed())
+						w := MustSucceed(dir.Open("meta.json", os.O_CREATE|os.O_RDWR))
+						MustSucceed(w.Write(MustSucceed(json.Marshal(meta))))
+						Expect(w.Close()).To(Succeed())
+						Expect(cesium.Open(
+							ctx,
+							"",
+							cesium.WithFS(s),
+							cesium.WithInstrumentation(PanicLogger()),
+						)).Error().To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring(
+								fmt.Sprintf("channel <%d>: not an index", data),
+							)),
+						))
+					},
+				)
+
+				It(
 					"Should not error when db gets created with proper numeric folders",
 					func(ctx SpecContext) {
 						s := MustSucceed(fs.Sub("sub0"))
@@ -123,7 +221,6 @@ var _ = Describe("Open", func() {
 
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Edison",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
@@ -159,13 +256,11 @@ var _ = Describe("Open", func() {
 						By("Opening two channels")
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      indexKey,
-							Name:     "Tesla",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Faraday",
 							Index:    indexKey,
 							DataType: telem.Int64T,
 						})).To(Succeed())
@@ -254,13 +349,11 @@ var _ = Describe("Open after a crash", func() {
 					ctx,
 					cesium.Channel{
 						Key:      idx,
-						Name:     "time",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					},
 					cesium.Channel{
 						Key:      data,
-						Name:     "data",
 						DataType: newSeries().DataType,
 						Index:    idx,
 					},
@@ -273,32 +366,32 @@ var _ = Describe("Open after a crash", func() {
 					},
 				))).To(Succeed())
 				w := DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels:                 keys,
-					Start:                    10 * telem.SecondTS,
-					Mode:                     cesium.WriterModePersistStream,
-					Sync:                     new(true),
-					AutoIndexPersistInterval: telem.Hour,
+					Channels: keys,
+					Start:    10 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistStream,
 				})))
-				MustSucceed(w.Write(telem.MultiFrame(
+				mustWrite(ctx, w, telem.MultiFrame(
 					keys,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 						newSeries(10, 11, 12),
 					},
-				)))
+				))
+				mustCommit(ctx, w)
 				By("Saving the domain of both channels")
 				Expect(db.DeleteTimeRange(
 					ctx,
 					keys,
 					(1 * telem.SecondTS).Range(2*telem.SecondTS),
 				)).To(Succeed())
-				MustSucceed(w.Write(telem.MultiFrame(
+				mustWrite(ctx, w, telem.MultiFrame(
 					keys,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(13, 14, 15),
 						newSeries(13, 14, 15),
 					},
-				)))
+				))
+				mustCommit(ctx, w)
 				By("Saving the domain of only the data channel")
 				Expect(db.DeleteTimeRange(
 					ctx,

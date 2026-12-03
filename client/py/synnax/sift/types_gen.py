@@ -110,7 +110,7 @@ class UploadDetails(BaseModel):
     )
     asset: str
     positions: list[Position] = Field(default_factory=list)
-    samples: int = Field(default=0, ge=-9223372036854775808, le=9223372036854775807)
+    samples: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class StreamDetails(BaseModel):

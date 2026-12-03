@@ -18,6 +18,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -26,19 +29,16 @@ import (
 var (
 	metaIndexCh = cesium.Channel{
 		Key:      1,
-		Name:     "time",
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	}
 	metaDataCh = cesium.Channel{
 		Key:      2,
-		Name:     "data",
 		Index:    1,
 		DataType: telem.Float64T,
 	}
 	metaAddedCh = cesium.Channel{
 		Key:      3,
-		Name:     "added",
 		Index:    1,
 		DataType: telem.Float64T,
 	}
@@ -129,10 +129,6 @@ var _ = Describe("Meta backup", func() {
 				backUpMeta(fs, backup)
 
 				db = openDBOnFS(ctx, fs)
-				Expect(db.RenameChannels(
-					ctx,
-					map[cesium.ChannelKey]string{metaDataCh.Key: "renamed"},
-				)).To(Succeed())
 				Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
 				writeSamples(
 					ctx,
@@ -143,6 +139,13 @@ var _ = Describe("Meta backup", func() {
 					metaAddedCh.Key,
 				)
 				Expect(db.Close()).To(Succeed())
+				changed := metaDataCh
+				changed.Concurrency = cesium.Concurrency(control.ConcurrencyShared)
+				Expect(xfs.WriteFile(
+					MustSucceed(fs.Sub(channelKeyToPath(metaDataCh.Key))),
+					meta.File,
+					MustSucceed(json.Codec.Encode(changed)),
+				)).To(Succeed())
 
 				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
 				Expect(entryNames(fs, "")).To(ConsistOf("1", "2", "orphans"))
@@ -151,8 +154,9 @@ var _ = Describe("Meta backup", func() {
 				Expect(fs.Remove("orphans")).To(Succeed())
 
 				db = mustOpenDBOnFS(ctx, fs)
-				Expect(MustSucceed(db.RetrieveChannel(ctx, metaDataCh.Key)).Name).
-					To(Equal("data"))
+				restored := MustSucceed(db.RetrieveChannel(ctx, metaDataCh.Key))
+				Expect(restored.Concurrency).
+					To(Equal(cesium.Concurrency(control.ConcurrencyExclusive)))
 				Expect(db.RetrieveChannel(ctx, metaAddedCh.Key)).Error().
 					To(MatchError(cesium.ErrChannelNotFound))
 				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))

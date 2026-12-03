@@ -43,7 +43,6 @@ var _ = Describe("TruncateToIndex", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					},
@@ -59,7 +58,6 @@ var _ = Describe("TruncateToIndex", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: data.DataType,
 						Index:    indexDB.Channel().Key,
 					},
@@ -348,7 +346,6 @@ var _ = Describe("TruncateToIndex", func() {
 						MetaCodec: json.Codec,
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),
-							Name:     "data",
 							DataType: telem.Int64T,
 							Index:    indexDB.Channel().Key,
 						},
@@ -387,7 +384,8 @@ var _ = Describe("TruncateToIndex", func() {
 					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3))
 					Expect(deleteRange(ctx, indexDB, tr)).To(Succeed())
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
-					Expect(dataDB.HasDataFor(ctx, telem.TimeRangeMax)).To(BeFalse())
+					Expect(hasDataFor(ctx,
+						dataDB, telem.TimeRangeMax)).To(BeFalse())
 				},
 			)
 

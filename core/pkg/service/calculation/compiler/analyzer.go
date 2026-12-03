@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -97,7 +98,10 @@ func (r *cachingResolver) Resolve(
 	} else if resolveErr != nil && r.readErr == nil {
 		r.readErr = resolveErr
 	}
-	return sym, resolveErr
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
+	return sym, nil
 }
 
 // AnalysisResult holds the output of a calculation analysis. On error,
@@ -150,6 +154,13 @@ func (a *Analyzer) AnalyzeExpression(
 			Unresolved: a.resolver.unresolved.Slice(),
 		}, aCtx.Diagnostics
 	}
+	inferredDataType, ok := dataType.ToTelem()
+	if !ok {
+		aCtx.Diagnostics.Add(diagnostics.Errorf(
+			t, "the expression of calculated channel %q returns no value", output.Name,
+		))
+		return AnalysisResult{}, aCtx.Diagnostics
+	}
 	s := &symbol.Symbol{
 		Name: output.Name,
 		Kind: symbol.KindChannel,
@@ -163,7 +174,6 @@ func (a *Analyzer) AnalyzeExpression(
 		a.resolver.temp.names[s.Name] = s
 	}
 	readNames := readsOf(aCtx, t)
-	inferredDataType := dataType.ToTelem()
 	if derivative {
 		inferredDataType = telem.Float64T
 	}

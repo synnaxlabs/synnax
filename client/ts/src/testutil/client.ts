@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import type { Middleware } from "@synnaxlabs/freighter";
-import { TimeSpan } from "@synnaxlabs/x";
-import { afterAll, onTestFinished, TestRunner, vi } from "vitest";
+import { sleep, TimeSpan } from "@synnaxlabs/x";
+import { afterAll, expect, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
 import { testCoreAddress } from "@/testutil/address";
@@ -25,6 +25,8 @@ export const TEST_CREDENTIALS = { username: "synnax", password: "seldon" };
 export const testClientParams = (): SynnaxParams => ({
   ...testCoreAddress(),
   ...TEST_CREDENTIALS,
+  // The test Core runs with --insecure.
+  secure: false,
   retry: {
     maxRetries: 4,
     baseInterval: TimeSpan.seconds(1),
@@ -104,6 +106,15 @@ export const createProxiedTestClient = async (
 export const spyOnSend = (client: Synnax, field: "transport" = "transport") =>
   vi.spyOn(client[field].unary, "send");
 
+/**
+ * @returns the request bodies that send carried to target. The client sends requests
+ * of its own in the background, so specs check one target, not every call.
+ */
+export const requestsTo = (
+  send: ReturnType<typeof spyOnSend>,
+  target: string,
+): unknown[] => send.mock.calls.filter(([t]) => t === target).map(([, req]) => req);
+
 /** Records each response to target from now on, as the promise the caller awaits. */
 export const recordResponses = (
   client: Synnax,
@@ -122,26 +133,65 @@ export const recordResponses = (
 };
 
 /**
- * Holds each request to target until release is called, so the Core does not get it.
- * Call it inside a test: the hold ends when that test finishes.
+ * Holds back for the span each response to a request that matches, until the calling
+ * test finishes. Returns the spy on send, which records each request.
  */
-export const holdRequests = (
+export const delayResponses = (
   client: Synnax,
-  target: string,
+  matches: (target: string, req: unknown) => boolean,
+  span: TimeSpan,
   field: "transport" = "transport",
 ) => {
   const { unary } = client[field];
   const send = unary.send.bind(unary);
-  const released = Promise.withResolvers<void>();
   const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
-    if (args[0] === target) await released.promise;
+    const res = await send(...args);
+    if (matches(args[0], args[1])) await sleep.sleep(span);
+    return res;
+  });
+  onTestFinished(() => spy.mockRestore());
+  return spy;
+};
+
+/**
+ * Holds each request to target, or each that target matches, until release is called,
+ * so the Core does not get it. sent counts the held requests. Call it inside a test:
+ * the hold ends when that test finishes.
+ */
+export const holdRequests = (
+  client: Synnax,
+  target: string | ((target: string, req: unknown) => boolean),
+  field: "transport" = "transport",
+) => {
+  const matches = typeof target === "string" ? (t: string) => t === target : target;
+  const { unary } = client[field];
+  const send = unary.send.bind(unary);
+  const released = Promise.withResolvers<void>();
+  let sent = 0;
+  const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+    if (matches(args[0], args[1])) {
+      sent++;
+      await released.promise;
+    }
     return await send(...args);
   });
   onTestFinished(() => {
     released.resolve();
     spy.mockRestore();
   });
-  return { release: () => released.resolve() };
+  return { release: () => released.resolve(), sent: () => sent };
+};
+
+/**
+ * Waits until the client's cache is current: its change stream is live and a reconcile
+ * succeeded after the stream last went live or missed changes, so a lookup that the
+ * cache can answer sends no request.
+ */
+export const waitForCacheCurrent = async (
+  client: Synnax,
+  field: "cache" = "cache",
+): Promise<void> => {
+  await expect.poll(() => client[field].current).toBe(true);
 };
 
 export interface RequestHold {
@@ -191,19 +241,21 @@ export const rejectRequests = (
 };
 
 /**
- * Fails each request to target with the error, so the Core does not get it. Call it
- * inside a test: the failures end when that test finishes.
+ * Fails each request to target, or each request that target matches, with the error, so
+ * the Core does not get it. Call it inside a test: the failures end when that test
+ * finishes.
  */
 export const failRequests = (
   client: Synnax,
-  target: string,
+  target: string | ((target: string, req: unknown) => boolean),
   error: Error,
   field: "transport" = "transport",
 ) => {
+  const matches = typeof target === "string" ? (t: string) => t === target : target;
   const { unary } = client[field];
   const send = unary.send.bind(unary);
   const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
-    if (args[0] === target) throw error;
+    if (matches(args[0], args[1])) throw error;
     return await send(...args);
   });
   onTestFinished(() => spy.mockRestore());

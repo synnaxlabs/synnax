@@ -50,6 +50,12 @@ export const TYPES = [
   "color",
   "icd",
   "enumeration",
+  "mqtt_broker",
+  "kafka_cluster",
+  "sift_environment",
+  "tcp_server",
+  "udp_socket",
+  "serial_port",
   "calculation",
 ] as const;
 export const typeZ = z.enum(TYPES);

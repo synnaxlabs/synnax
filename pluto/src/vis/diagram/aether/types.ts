@@ -41,9 +41,14 @@ export const nodeZ = z.object({
 });
 export type Node = z.infer<typeof nodeZ>;
 
+/** The least zoom a person can reach. */
+export const MIN_ZOOM = 0.25;
+/** The most zoom a person can reach. A fit stops at 100%. */
+export const MAX_ZOOM = 4;
+
 export const FIT_VIEW_OPTIONS: FitViewOptions = {
   maxZoom: 1,
-  minZoom: 0.5,
+  minZoom: MIN_ZOOM,
   padding: "2.4%",
 };
 
@@ -84,6 +89,32 @@ export const translateEdgesForward = (
     selected: selected.has(edge.key),
     markerEnd: MARKER_END,
   }));
+
+/** sameNode returns true when two React Flow nodes draw the same. It reads each field
+ * that translateNodesForward sets, and the measured size. */
+export const sameNode = (a: rf.Node, b: rf.Node): boolean =>
+  a.id === b.id &&
+  a.type === b.type &&
+  a.zIndex === b.zIndex &&
+  a.position.x === b.position.x &&
+  a.position.y === b.position.y &&
+  a.selected === b.selected &&
+  a.draggable === b.draggable &&
+  a.data === b.data &&
+  a.dragHandle === b.dragHandle &&
+  a.measured?.width === b.measured?.width &&
+  a.measured?.height === b.measured?.height;
+
+/** sameEdge returns true when two React Flow edges draw the same. It reads each field
+ * that translateEdgesForward sets. */
+export const sameEdge = (a: rf.Edge, b: rf.Edge): boolean =>
+  a.id === b.id &&
+  a.source === b.source &&
+  a.target === b.target &&
+  a.sourceHandle === b.sourceHandle &&
+  a.targetHandle === b.targetHandle &&
+  a.selected === b.selected &&
+  a.markerEnd === b.markerEnd;
 
 export const translateNodesBackward = (nodes: rf.Node[]): Node[] =>
   nodes.map(({ id: key, measured, ...rest }) => ({ ...rest, key }));

@@ -11,7 +11,7 @@ import { device, type Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Device as PDevice } from "@synnaxlabs/pluto";
-import { strings } from "@synnaxlabs/x";
+import { record, strings } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -123,6 +123,7 @@ describe("TaskContextMenuItems", () => {
           useCreate: () => multiCreate,
           configureMany: {
             zeroProperties: { rate: 10 },
+            schemas: { properties: record.unknownZ() },
             suggestIdentifiers: ({ name }) =>
               ideas ?? strings.createShortIdentifiers(name),
           },

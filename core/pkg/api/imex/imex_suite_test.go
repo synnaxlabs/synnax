@@ -35,12 +35,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIImEx(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API ImEx Suite", SuiteConfig())
 }
 
@@ -95,7 +96,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	importer = &recordingImporter{}
 	Expect(imexSvc.RegisterImporter(string(importer.Type()), importer)).To(Succeed())
 	Expect(imexSvc.RegisterExporter(namingExporter{})).To(Succeed())
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+	groupSvc = MustOpen(
+		group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		),
+	)
 	MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
 		DB:    db,
 		Group: groupSvc,
@@ -103,12 +109,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Enumeration: MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{
 			DB: db,
 		})),
-		Actuators:     noActuators,
 		RemoveOrphans: noOrphans,
 	}))
 	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
@@ -143,10 +149,6 @@ func subjectCtx(ctx SpecContext, u user.User) freighter.Context {
 	fctx := freighter.Context{Context: ctx, Params: freighter.Params{}}
 	fctx.Set("Subject", u.ResourceID())
 	return fctx
-}
-
-func noActuators(context.Context, gorp.Tx) (set.Set[symbol.Key], error) {
-	return nil, nil
 }
 
 func noOrphans(context.Context, gorp.Tx, symbol.Symbol) error { return nil }

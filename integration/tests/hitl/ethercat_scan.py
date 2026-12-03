@@ -30,7 +30,7 @@ class EtherCATFirstScanStatus(TestCase):
     also sends its status."""
 
     def setup(self) -> None:
-        self.key = prepare_bus(self.client)[RESCANNED].key
+        self.key = prepare_bus(self)[RESCANNED].key
 
     def run(self) -> None:
         owner = sy.device.resource_id(self.key)

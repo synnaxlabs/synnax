@@ -83,8 +83,8 @@ Channel struct {
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}
 		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
 			RequireVersioned:    true,
 		}).Generate(req))
 		var frozen string
@@ -145,8 +145,8 @@ Thing struct {
 			Resolutions: table, RepoRoot: root, Versions: resolver,
 		}
 		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
 			RequireVersioned:    true,
 		}).Generate(req))
 		var frozen string
@@ -229,6 +229,7 @@ Log struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req := &plugin.Request{
@@ -237,8 +238,8 @@ Log struct {
 			Versions:    versions.NewResolver(chains, loader),
 		}
 		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
 			GenerateTests:       true,
 			RequireVersioned:    true,
 		}).Generate(req))
@@ -317,6 +318,7 @@ Log struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		req := &plugin.Request{
@@ -325,8 +327,8 @@ Log struct {
 			Versions:    versions.NewResolver(chains, loader),
 		}
 		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
 			GenerateTests:       true,
 			RequireVersioned:    true,
 		}).Generate(req))
@@ -438,11 +440,12 @@ Log struct {
 		table, diag := analyzer.Analyze(
 			[]string{"schemas/x/color", "schemas/synnax/log"},
 			loader,
+			nil,
 		)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		resp := MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
 			GenerateTests:       true,
 			RequireVersioned:    true,
 		}).Generate(&plugin.Request{
@@ -551,11 +554,12 @@ Log struct {
 					"schemas/synnax/log",
 				},
 				loader,
+				nil,
 			)
 			Expect(diag.Ok()).To(BeTrue(), diag.String())
 			resp := MustSucceed(marshal.New(marshal.Options{
-				FileNamePattern:     "codec.gen.go",
-				TestFileNamePattern: "codec_gen_test.go",
+				FilenamePattern:     "codec.gen.go",
+				TestFilenamePattern: "codec_gen_test.go",
 				GenerateTests:       true,
 				RequireVersioned:    true,
 			}).Generate(&plugin.Request{
@@ -697,6 +701,7 @@ func pinRequest(frozen bool) *plugin.Request {
 	table, diag := analyzer.Analyze(
 		[]string{"schemas/x/color", "schemas/synnax/log"},
 		loader,
+		nil,
 	)
 	Expect(diag.Ok()).To(BeTrue(), diag.String())
 	return &plugin.Request{
@@ -722,8 +727,8 @@ var _ = Describe("Stored references through the importing version file", func() 
 	generate := func(frozen bool) *plugin.Response {
 		GinkgoHelper()
 		return MustSucceed(marshal.New(marshal.Options{
-			FileNamePattern:     "codec.gen.go",
-			TestFileNamePattern: "codec_gen_test.go",
+			FilenamePattern:     "codec.gen.go",
+			TestFilenamePattern: "codec_gen_test.go",
 			GenerateTests:       true,
 			RequireVersioned:    true,
 		}).Generate(pinRequest(frozen)))

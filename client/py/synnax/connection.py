@@ -20,7 +20,6 @@ from pydantic import BaseModel
 from freighter import UnaryClient
 from freighter.transport import Empty
 from synnax import license as license_
-from synnax.util.send_required import send_required
 from x.telem import CrudeTimeSpan, TimeSpan, TimeStamp
 from x.telem.clock_skew import ClockSkewCalculator
 
@@ -159,9 +158,7 @@ class Checker:
 
         self._skew_calc.start()
         try:
-            res = send_required(
-                self._client, "/connectivity/check", Empty(), _CheckResponse
-            )
+            res = self._client.send("/connectivity/check", Empty(), _CheckResponse)
         except Exception as e:
             with self._lock:
                 self._state.status = "failed"

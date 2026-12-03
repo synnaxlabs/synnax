@@ -44,12 +44,6 @@ export const REPLACE: Verbs = {
   participle: "replacing",
 };
 
-export const COPY: Verbs = {
-  present: "copy",
-  past: "copied",
-  participle: "copying",
-};
-
 export const SET: Verbs = {
   present: "set",
   past: "set",
@@ -60,4 +54,16 @@ export const SAVE: Verbs = {
   present: "save",
   past: "saved",
   participle: "saving",
+};
+
+export const LINK: Verbs = {
+  present: "link",
+  past: "linked",
+  participle: "linking",
+};
+
+export const UNLINK: Verbs = {
+  present: "unlink",
+  past: "unlinked",
+  participle: "unlinking",
 };

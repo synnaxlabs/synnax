@@ -9,6 +9,7 @@
 
 import { type rack, task, TimeSpan } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -98,21 +99,21 @@ const ENDPOINTS: OPCUA.Device.Endpoint[] = [
 const GET_ENDPOINTS = { type: OPCUA.Device.GET_ENDPOINTS_COMMAND_TYPE };
 
 const createPassword = async () =>
-  await client.secrets.set({
+  await client.secrets.create({
     name: uniqueName("opc_password"),
     source: "stored",
     value: "hunter2",
   });
 
 const createServerCertificate = async () =>
-  await client.certificates.set({
+  await client.certificates.create({
     name: uniqueName("opc_server_certificate"),
     source: "stored",
     pem: SERVER_CERTIFICATE.pem,
   });
 
 const createClientCertificate = async (privateKeyPem?: string) =>
-  await client.certificates.set({
+  await client.certificates.create({
     name: uniqueName("opc_client_certificate"),
     source: "stored",
     pem: CERTIFICATE.pem,
@@ -203,6 +204,7 @@ describe("OPCUA.Device.useConnectModal", () => {
           clientTimeoutMs: 2000,
           secureChannelLifetimeMs: 60_000,
           sessionTimeoutMs: 120_000,
+          readNodeTimeout: 45_000_000_000,
         },
       },
     });
@@ -211,6 +213,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     });
     await screen.findByDisplayValue(dev.name);
     expect(screen.getByDisplayValue("2s")).toBeTruthy();
+    expect(screen.getByDisplayValue("45s")).toBeTruthy();
     expect(screen.getByDisplayValue("1min")).toBeTruthy();
     expect(screen.getByDisplayValue("2min")).toBeTruthy();
     expect(screen.getByDisplayValue("opc.tcp://existing-server:4840")).toBeTruthy();
@@ -250,6 +253,30 @@ describe("OPCUA.Device.useConnectModal", () => {
       securityMode: "Sign",
       securityPolicy: "Basic256Sha256",
     });
+  });
+
+  it("should save a node read timeout typed in seconds as nanoseconds", async () => {
+    const rack = await createRunningRack(client, "opc");
+    const scan = await createScanTask(rack);
+    const { result } = await renderModalOpener(
+      OPCUA.Device.useConnectModal,
+      [{ rack: rack.key }],
+      { client },
+    );
+    const field = await screen.findByDisplayValue("20s");
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "30" } });
+    fireEvent.blur(field);
+    await screen.findByDisplayValue("30s");
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSaveTrigger();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a device");
+    const dev = await client.devices.retrieve({ key, schemas: OPCUA.Device.SCHEMAS });
+    expect(dev.properties.connection.readNodeTimeout).toEqual(
+      Number(TimeSpan.seconds(30).valueOf()),
+    );
   });
 
   it("should save policy None when the security mode returns to None", async () => {
@@ -346,7 +373,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     await renderModalOpener(OPCUA.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    await screen.findByText(`${rack.name} is not running`);
+    await screen.findByText("Driver not running");
     expect(findLastButton("Connect").getAttribute("aria-disabled")).toBe("true");
   });
 
@@ -369,16 +396,6 @@ describe("OPCUA.Device.useConnectModal", () => {
     expect(await screen.findByText("Connection refused")).toBeTruthy();
   });
 
-  // A running rack keeps Connect enabled while none is chosen, so the save fails
-  // validation. That error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
-    await createRunningRack(client, "opc");
-    await renderModalOpener(OPCUA.Device.useConnectModal, [{}], { client });
-    await screen.findByRole("dialog");
-    pressSaveTrigger();
-    expect(await screen.findByText(/rack is required/i)).toBeTruthy();
-  });
-
   it("should caution against a deprecated security policy", async () => {
     const dev = await createOPCDevice(client, {
       properties: {
@@ -399,7 +416,7 @@ describe("OPCUA.Device.useConnectModal", () => {
 
   it("should show the thumbprint of the Driver certificate of the selected rack", async () => {
     await openWithDriverCertificate();
-    expect(screen.getByText(DRIVER_THUMBPRINT)).toBeTruthy();
+    expect(treatment(screen.getByText(DRIVER_THUMBPRINT))).toBe("prose");
     expect(screen.queryByText("2029-01-15")).toBeNull();
   });
 
@@ -709,13 +726,13 @@ describe("OPCUA.Device.useConnectModal", () => {
 
   it("should offer only certificates with a private key as the client certificate", async () => {
     const prefix = uniqueName("opc_keyed");
-    const keyed = await client.certificates.set({
+    const keyed = await client.certificates.create({
       name: `${prefix} keyed`,
       source: "stored",
       pem: CERTIFICATE.pem,
       privateKeyPem: CERTIFICATE.privateKeyPem,
     });
-    const bare = await client.certificates.set({
+    const bare = await client.certificates.create({
       name: `${prefix} bare`,
       source: "stored",
       pem: CERTIFICATE.pem,
@@ -785,7 +802,7 @@ describe("OPCUA.Device.useConnectModal", () => {
   it("should test a file client certificate through a grant", async () => {
     const rack = await createRunningRack(client, "opc");
     const scan = await createScanTask(rack);
-    const own = await client.certificates.set({
+    const own = await client.certificates.create({
       name: uniqueName("opc_client_file"),
       source: "file",
       certificatePath: "/etc/opcua/client.der",

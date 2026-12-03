@@ -76,7 +76,7 @@ describe("FS.InputFile", () => {
     vi.restoreAllMocks();
   });
 
-  it("should show the caller's file name without reading anything", async () => {
+  it("should show the caller's filename without reading anything", async () => {
     const onChange = vi.fn();
     await renderWithConsole(
       <FS.InputFile

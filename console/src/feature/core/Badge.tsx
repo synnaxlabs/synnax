@@ -59,7 +59,7 @@ const Content = (): ReactElement => {
   const core = Session.Core.useSelectSelected();
   const copy = Clipboard.useCopy();
   const openConnect = Core.useConnectModal();
-  const handleLogout = Core.useLogout();
+  const handleLogout = Core.useLogOut();
   const { close } = Dialog.useContext();
   const degraded =
     variant === "loading" || variant === "warning" || variant === "error";
@@ -69,8 +69,11 @@ const Content = (): ReactElement => {
   const copyAddress = (): void => {
     if (core != null) copy(`${core.host}:${core.port}`, "Core address", core.name);
   };
-  // A browser Console only talks to the Core that served it.
-  const editable = activeKey != null && Session.Runtime.ENGINE === "tauri";
+  // a pinned dev Console logs in to its pinned Core, which would undo an edit
+  const editable =
+    activeKey != null &&
+    Session.Runtime.CORE_SELECTABLE &&
+    Core.detectConnection() == null;
   const editConnection = (): void => {
     if (activeKey == null) return;
     close();
@@ -169,6 +172,16 @@ const Content = (): ReactElement => {
   );
 };
 
+/**
+ * The Core menu: the connected Core, the logged-in user, and Log out. Render it inside
+ * a Dialog.Frame, whose trigger opens it.
+ */
+export const Menu = (): ReactElement => (
+  <Dialog.Dialog bordered borderColor={7} className={CSS.BE("core-badge", "dialog")}>
+    <Content />
+  </Dialog.Dialog>
+);
+
 export const Badge = (): ReactElement => {
   const status = Synnax.useConnectionStatus();
   const { variant } = status;
@@ -197,13 +210,7 @@ export const Badge = (): ReactElement => {
           <Connection.Indicator />
         </Dialog.Trigger>
       </Tooltip.Dialog>
-      <Dialog.Dialog
-        bordered
-        borderColor={7}
-        className={CSS.BE("core-badge", "dialog")}
-      >
-        <Content />
-      </Dialog.Dialog>
+      <Menu />
     </Dialog.Frame>
   );
 };

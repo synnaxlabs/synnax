@@ -55,7 +55,7 @@ describe("Diagram.Menu.GroupItems", () => {
     expect(caps(groupHint)).toBe(Triggers.GROUP.length);
     expect(caps(ungroupHint)).toBe(Triggers.UNGROUP.length);
     expect(groupHint.textContent).toContain("G");
-    expect(ungroupHint.textContent).toContain("U");
+    expect(ungroupHint.textContent).toContain("G");
   });
 
   it("should hide each entry when it does not apply", () => {

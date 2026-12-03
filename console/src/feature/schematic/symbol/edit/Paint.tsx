@@ -13,16 +13,15 @@ import type { schematic } from "@synnaxlabs/client";
 import { Color as Base } from "@synnaxlabs/lyra/color";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
-import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Select } from "@synnaxlabs/lyra/select";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import type { position } from "@synnaxlabs/lyra/position";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Color, Schematic } from "@synnaxlabs/pluto";
+import { Color } from "@synnaxlabs/pluto";
 import { color } from "@synnaxlabs/x";
 import type { CSSProperties, ReactElement } from "react";
 
-import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 
 type Value = schematic.symbol.Paint;
@@ -37,10 +36,11 @@ export interface PaintProps {
   drawingColor?: color.Crude;
   /** entryColor is the color of the entry that the editor shows. */
   entryColor?: color.Crude;
-  /** inherited is the paint that a look of the whole drawing gives a part. */
-  inherited?: Value;
-  /** own is the paint of the part itself, which Drawing clears. */
-  own?: Value;
+  /**
+   * lock says why Drawing cannot clear the paint, if it cannot: another look gives the
+   * paint and the part sets none of its own.
+   */
+  lock?: string;
   "aria-label": string;
 }
 
@@ -54,20 +54,38 @@ const NAMES: Record<Kind, string> = {
 
 const KINDS: Kind[] = ["drawing", "color", "entry", "contrast", "node"];
 
-const NOTES: Record<Exclude<Kind, "color">, string> = {
+const NOTES: Record<Kind, string> = {
   drawing: "The shapes keep the colors of the drawing.",
+  color: "One color in every state.",
   entry: "Each state draws the color of its enumeration entry.",
-  contrast: "Each state draws black or white, whichever reads on its entry color.",
+  contrast: "Black or white, whichever reads on the entry color.",
   node: "Each node on a schematic sets this color.",
 };
 
-// FILLS are the button inputs for its fill at rest, on hover, and on press.
-const FILLS = ["--pluto-bg", "--pluto-hover-bg", "--pluto-active-bg"];
+const NO_ENUMERATION =
+  "The state has no enumeration. Select it under States to add one.";
 
-const ICONS: Partial<Record<Kind, ReactElement>> = {
+const ICONS: Record<Kind, ReactElement> = {
+  drawing: <Icon.Schematic />,
+  color: <Icon.Swatches />,
   entry: <Icon.Enumeration />,
   contrast: <Icon.Contrast />,
   node: <Icon.Node />,
+};
+
+// The dialog is wider than the field, so it lines up with the right edge of the field
+// and grows left, over the labels, to stay inside the editor.
+const RIGHT_EDGE: position.LocationPreference = {
+  targetCorner: "right",
+  dialogCorner: "right",
+};
+
+// The trigger shows the color that the paint draws, so only a paint with no single
+// color here shows its icon.
+const TRIGGER_ICONS: Partial<Record<Kind, ReactElement>> = {
+  entry: ICONS.entry,
+  contrast: ICONS.contrast,
+  node: ICONS.node,
 };
 
 /**
@@ -81,19 +99,11 @@ export const Paint = ({
   entryState,
   drawingColor,
   entryColor,
-  inherited,
-  own,
+  lock,
   "aria-label": ariaLabel,
 }: PaintProps): ReactElement => {
   const { gray } = Theming.use().colors;
   const kind: Kind = value?.type ?? "drawing";
-  const variant = Form.useFieldValue(Schematic.Symbol.formPath.data.variant);
-  // Until symbol nodes ship, only an actuator node gives a node color.
-  const nodes = FLAGS.symbolNodes || variant === "actuator";
-  // Drawing clears the paint of the part, which then takes the paint of the whole
-  // drawing when there is one.
-  const locked = inherited != null && own == null;
-  const whole = inherited != null && own != null;
   const binding = Color.useBinding(
     value?.type === "color" ? value.value : undefined,
     (ref) => onChange(ref == null ? undefined : { type: "color", value: ref }),
@@ -116,64 +126,71 @@ export const Paint = ({
       value: { type: "fixed", value: color.construct(start) },
     });
   };
-  const opacity = shown == null ? 0 : color.opacity(shown);
-  // A clear paint keeps the fill and text of the button. Any other paint sets the rest,
-  // hover, and press fills, and the icon takes the gray that reads over it.
-  let chip: CSSProperties | undefined;
-  let text: color.Crude | 9 = 9;
-  if (shown != null && opacity > 0) {
-    const fill = color.cssString(shown);
-    chip = Object.fromEntries(FILLS.map((v) => [v, fill]));
-    text = color.pickByContrast(color.over(shown, gray.l0, opacity), gray.l0, gray.l11);
-  }
+  const text =
+    kind === "color" && shown != null ? color.hex(shown).toUpperCase() : NAMES[kind];
   return (
-    <Dialog.Frame variant="floating">
+    <Dialog.Frame
+      variant="floating"
+      location={RIGHT_EDGE}
+      className={CSS.BE("symbol-editor", "paint-frame")}
+    >
       <Dialog.Trigger
         hideCaret
-        square
-        size="small"
         variant="outlined"
+        justify="start"
         aria-label={ariaLabel}
-        tooltip={`${ariaLabel}: ${NAMES[kind]}`}
-        style={chip}
-        textColor={text}
+        className={CSS.BE("symbol-editor", "paint")}
       >
-        {ICONS[kind] ?? (shown == null && <Icon.Auto />)}
+        {(shown == null ? TRIGGER_ICONS[kind] : undefined) ?? (
+          <span
+            className={CSS.BE("symbol-editor", "swatch")}
+            style={
+              shown == null
+                ? undefined
+                : ({
+                    "--console-symbol-editor-swatch": color.cssString(shown),
+                  } as CSSProperties)
+            }
+          />
+        )}
+        {text}
       </Dialog.Trigger>
-      <Dialog.Dialog>
-        <Flex.Box y gap="small" className={CSS.B("schematic-paint-dialog")}>
-          <Select.Buttons<Kind> value={kind} onChange={handleKindChange} size="small">
-            {KINDS.filter((k) => k !== "node" || nodes || kind === "node").map((k) => (
-              <Select.Item
-                key={k}
-                itemKey={k}
-                size="small"
-                disabled={
-                  (k === "drawing" && locked) ||
-                  ((k === "entry" || k === "contrast") && entryState == null)
-                }
-                tooltip={
-                  k === "drawing" && locked
-                    ? "The whole drawing gives this paint. Change it there."
-                    : undefined
-                }
-              >
-                {k === "drawing" && whole ? "Whole drawing" : NAMES[k]}
-              </Select.Item>
-            ))}
-          </Select.Buttons>
-          {kind === "color" ? (
-            <Base.Picker
-              value={binding.value}
-              onChange={binding.onChange}
-              library={binding.library}
-            />
-          ) : (
-            <Text.Text level="small" color={9}>
-              {NOTES[kind]}
-            </Text.Text>
-          )}
+      <Dialog.Dialog className={CSS.BE("symbol-editor", "paint-dialog")}>
+        <Flex.Box y gap={0} className={CSS.BE("symbol-editor", "paint-kinds")}>
+          <Menu.Menu value={kind} onChange={(k: string) => handleKindChange(k as Kind)}>
+            {KINDS.map((k) => {
+              const noEntry = (k === "entry" || k === "contrast") && entryState == null;
+              const drawingLocked = k === "drawing" && lock != null;
+              return (
+                <Menu.Item
+                  key={k}
+                  itemKey={k}
+                  disabled={noEntry || drawingLocked}
+                  tooltip={drawingLocked ? lock : noEntry ? NO_ENUMERATION : undefined}
+                >
+                  {ICONS[k]}
+                  {NAMES[k]}
+                </Menu.Item>
+              );
+            })}
+          </Menu.Menu>
         </Flex.Box>
+        {kind === "color" ? (
+          <Base.Picker
+            value={binding.value}
+            onChange={binding.onChange}
+            library={binding.library}
+            className={CSS.BE("symbol-editor", "paint-picker")}
+          />
+        ) : (
+          <Text.Text
+            level="small"
+            color={9}
+            className={CSS.BE("symbol-editor", "paint-note")}
+          >
+            {NOTES[kind]}
+          </Text.Text>
+        )}
       </Dialog.Dialog>
     </Dialog.Frame>
   );

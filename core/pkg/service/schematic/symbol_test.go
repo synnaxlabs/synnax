@@ -35,8 +35,7 @@ func heater() symbol.Symbol {
 	return defaults.Fill(symbol.Symbol{
 		Name: "Heater",
 		Data: symbol.Spec{
-			Drawing: symbol.Drawing{Variant: symbol.SvgDrawing{Markup: "<svg/>"}},
-			Variant: "static",
+			Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
 			States: []symbol.State{
 				{Variant: symbol.EnumerationState{
 					BaseState: symbol.BaseState{Key: "active", Name: "Active"},
@@ -144,19 +143,14 @@ var _ = Describe("Symbol nodes", func() {
 			},
 		}
 		createSchematic(ctx, &s)
-		legacy := schematic.Schematic{
+		other := schematic.Schematic{
 			Project: &proj.Key,
-			Name:    "custom statics",
-			Nodes: []schematic.Node{configured(
-				node("n", 0, 0),
-				defaults.Fill(schematic.NodeConfig{
-					Variant: schematic.CustomStaticNodeConfig{
-						SpecKey: sym.Key.String(),
-					},
-				}),
-			)},
+			Name:    "built-ins",
+			Nodes: []schematic.Node{
+				symbolNode("n", schematic.SymbolNodeConfig{Spec: builtinRef("valve")}),
+			},
 		}
-		createSchematic(ctx, &legacy)
+		createSchematic(ctx, &other)
 		Expect(svc.Symbol.Uses(ctx, db, sym.Key)).
 			To(Equal([]resource.ID{schematic.ResourceID(s.Key)}))
 	})
@@ -330,10 +324,12 @@ var _ = Describe("Symbol node channel bindings", func() {
 
 	It("Should list a node as a reader of its state's channel and a writer of its "+
 		"command channels", func(ctx SpecContext) {
-		s := bound(ctx, ch1, ch2, ch3)
+		// Other specs bind the shared channels, so this one binds its own.
+		keys := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 3))
+		s := bound(ctx, keys[0], keys[1], keys[2])
 		createSchematic(ctx, &s)
 		holder := gorp.NewTarget("schematic", s.Key)
-		Expect(channelSvc.Uses(ctx, db, []channel.Key{ch1, ch2, ch3})).To(Equal(
+		Expect(channelSvc.Uses(ctx, db, keys)).To(Equal(
 			[][]channel.Use{
 				{{Holder: holder, Direction: channel.DirectionRead}},
 				{{Holder: holder, Direction: channel.DirectionWrite}},
@@ -349,7 +345,7 @@ var _ = Describe("Symbol node channel bindings", func() {
 		s := bound(ctx, keys[0], keys[1], keys[2])
 		createSchematic(ctx, &s)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).DeleteMany(ctx, keys, false)
+			return channeltestutil.Delete(ctx, channelSvc, tx, keys...)
 		})).To(Succeed())
 		var stored schematic.Schematic
 		Expect(svc.NewRetrieve().

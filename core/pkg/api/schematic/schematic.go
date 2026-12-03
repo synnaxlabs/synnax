@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package schematic exposes schematics to clients of the Core API. Clients create,
+// change, retrieve, and delete schematics through it.
 package schematic
 
 import (
@@ -59,13 +61,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Schematics []schematic.Schematic `json:"schematics" msgpack:"schematics"`
+		Schematics []schematic.Schematic `json:"schematics"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Schematics []schematic.Schematic `json:"schematics" msgpack:"schematics"`
+		Schematics []schematic.Schematic `json:"schematics"`
 	}
 )
 
@@ -139,7 +141,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []schematic.Key `json:"keys" msgpack:"keys"`
+	Keys []schematic.Key `json:"keys"`
 }
 
 // Delete deletes the schematics with the given keys. A key that matches no schematic
@@ -150,35 +152,4 @@ func (s *Service) Delete(
 	req DeleteRequest,
 ) (struct{}, error) {
 	return struct{}{}, s.internal.NewWriter(tx).Delete(ctx, req.Keys...)
-}
-
-type (
-	CopyRequest struct {
-		Name string        `json:"name" msgpack:"name"`
-		Key  schematic.Key `json:"key"  msgpack:"key"`
-	}
-	CopyResponse struct {
-		Schematic schematic.Schematic `json:"schematic" msgpack:"schematic"`
-	}
-)
-
-var _ bind.Copy = CopyRequest{}
-
-// Sources implements bind.Copy.
-func (r CopyRequest) Sources() []resource.ID {
-	return []resource.ID{schematic.ResourceID(r.Key)}
-}
-
-// Copy copies the schematic with the given key. The copy sits in no group.
-func (s *Service) Copy(
-	ctx context.Context,
-	tx gorp.Tx,
-	req CopyRequest,
-) (CopyResponse, error) {
-	var res CopyResponse
-	if err := s.internal.NewWriter(tx).
-		Copy(ctx, req.Key, req.Name, &res.Schematic); err != nil {
-		return CopyResponse{}, err
-	}
-	return res, nil
 }

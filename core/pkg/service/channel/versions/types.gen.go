@@ -27,7 +27,17 @@ type LocalKey = v2.LocalKey
 // unique across channels.
 type Name = v2.Name
 
+// Rewire is one past holder of a channel's path.
+type Rewire = v2.Rewire
+
+// Tombstone keeps the path of a deleted channel that a display still holds, so a
+// channel made at the path later can take its place.
+type Tombstone = v2.Tombstone
+
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 type Channel = v2.Channel
+
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = v2.CommandStatePair

@@ -9,7 +9,12 @@
 
 package search
 
-import "slices"
+import (
+	"math"
+	"slices"
+
+	xmath "github.com/synnaxlabs/x/math"
+)
 
 // Result is the outcome of a search.
 type Result[K comparable] struct {
@@ -25,7 +30,8 @@ type Result[K comparable] struct {
 // first, then fewer tokens.
 func newRank(score int32, tokens int) uint32 {
 	const maxScore = 1<<24 - 1
-	return uint32(maxScore-min(score, maxScore))<<8 | uint32(min(tokens, 255))
+	inverse := xmath.MustNarrow[uint32](maxScore - min(score, maxScore))
+	return inverse<<8 | xmath.MustNarrow[uint32](min(tokens, 255))
 }
 
 // Merge combines the results of one term searched in several indexes, closest match
@@ -67,7 +73,7 @@ func Merge[K comparable](limit int, results ...Result[K]) Result[K] {
 		complete: complete,
 	}
 	for i, p := range packed {
-		merged.Keys[i] = keys[uint32(p)]
+		merged.Keys[i] = keys[uint32(p&math.MaxUint32)]
 		merged.ranks[i] = uint32(p >> 32)
 	}
 	return merged

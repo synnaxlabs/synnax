@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v2"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -82,7 +83,7 @@ var (
 		StateChannel:   channel.Key(17),
 		CommandChannel: channel.Key(18),
 		Control: v13.ControlStateConfig{
-			Authority:       new(uint8(20)),
+			Authority:       new(control.Authority(20)),
 			Hidden:          false,
 			ChipHidden:      true,
 			IndicatorHidden: false,
@@ -203,7 +204,7 @@ var (
 		StateChannel:   channel.Key(17),
 		CommandChannel: channel.Key(18),
 		Control: v13.ControlStateConfig{
-			Authority:       new(uint8(20)),
+			Authority:       new(control.Authority(20)),
 			Hidden:          false,
 			ChipHidden:      true,
 			IndicatorHidden: false,
@@ -408,8 +409,8 @@ var _ = Describe("Codec", func() {
 			Entry("heater_element variant", v13.NodeConfig{Variant: v13.HeaterElementNodeConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
-			Entry("iso_cap variant", v13.NodeConfig{Variant: v13.IsoCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("iso_filter variant", v13.NodeConfig{Variant: v13.IsoFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
+			Entry("iso_cap variant", v13.NodeConfig{Variant: v13.ISOCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
+			Entry("iso_filter variant", v13.NodeConfig{Variant: v13.ISOFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("nozzle variant", v13.NodeConfig{Variant: v13.NozzleNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("orifice variant", v13.NodeConfig{Variant: v13.OrificeNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("orifice_plate variant", v13.NodeConfig{Variant: v13.OrificePlateNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
@@ -484,7 +485,7 @@ var _ = Describe("Codec", func() {
 					A: 10,
 				}),
 				Control: v13.ControlStateConfig{
-					Authority:       new(uint8(12)),
+					Authority:       new(control.Authority(12)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -545,7 +546,7 @@ var _ = Describe("Codec", func() {
 				InlineSize:   14,
 				OnClickDelay: telem.TimeSpan(15),
 				Control: v13.ControlStateConfig{
-					Authority:       new(uint8(17)),
+					Authority:       new(control.Authority(17)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -642,7 +643,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     true,
 				OnClickDelay: telem.TimeSpan(21),
 				Control: v13.ControlStateConfig{
-					Authority:       new(uint8(23)),
+					Authority:       new(control.Authority(23)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -673,7 +674,7 @@ var _ = Describe("Codec", func() {
 				InlineSize:   15,
 				OnClickDelay: telem.TimeSpan(16),
 				Control: v13.ControlStateConfig{
-					Authority:       new(uint8(18)),
+					Authority:       new(control.Authority(18)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -852,7 +853,7 @@ var _ = Describe("Codec", func() {
 			Entry("flame_arrestor_fire_res_detonation variant", v13.NodeConfig{Variant: v13.FlameArrestorFireResDetonationNodeConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
-			Entry("iso_burst_disc variant", v13.NodeConfig{Variant: v13.IsoBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
+			Entry("iso_burst_disc variant", v13.NodeConfig{Variant: v13.ISOBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
 			Entry("angled_valve variant", v13.NodeConfig{Variant: v13.AngledValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
 			Entry("angled_relief_valve variant", v13.NodeConfig{Variant: v13.AngledReliefValveNodeConfig{
 				DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
@@ -882,7 +883,7 @@ var _ = Describe("Codec", func() {
 			}}),
 			Entry("four_way_valve variant", v13.NodeConfig{Variant: v13.FourWayValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
 			Entry("gate_valve variant", v13.NodeConfig{Variant: v13.GateValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("iso_check_valve variant", v13.NodeConfig{Variant: v13.IsoCheckValveNodeConfig{
+			Entry("iso_check_valve variant", v13.NodeConfig{Variant: v13.ISOCheckValveNodeConfig{
 				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 			}}),
 			Entry("manual_valve variant", v13.NodeConfig{Variant: v13.ManualValveNodeConfig{
@@ -2040,7 +2041,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v13.NodeConfig{Variant: v13.IsoCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
+		seed := v13.NodeConfig{Variant: v13.ISOCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2048,7 +2049,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v13.NodeConfig{Variant: v13.IsoFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
+		seed := v13.NodeConfig{Variant: v13.ISOFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2270,7 +2271,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				A: 10,
 			}),
 			Control: v13.ControlStateConfig{
-				Authority:       new(uint8(12)),
+				Authority:       new(control.Authority(12)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -2352,7 +2353,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:   14,
 			OnClickDelay: telem.TimeSpan(15),
 			Control: v13.ControlStateConfig{
-				Authority:       new(uint8(17)),
+				Authority:       new(control.Authority(17)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -2484,7 +2485,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Disabled:     true,
 			OnClickDelay: telem.TimeSpan(21),
 			Control: v13.ControlStateConfig{
-				Authority:       new(uint8(23)),
+				Authority:       new(control.Authority(23)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -2529,7 +2530,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:   15,
 			OnClickDelay: telem.TimeSpan(16),
 			Control: v13.ControlStateConfig{
-				Authority:       new(uint8(18)),
+				Authority:       new(control.Authority(18)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -2960,7 +2961,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v13.NodeConfig{Variant: v13.IsoBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
+		seed := v13.NodeConfig{Variant: v13.ISOBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -3088,7 +3089,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v13.NodeConfig{Variant: v13.IsoCheckValveNodeConfig{
+		seed := v13.NodeConfig{Variant: v13.ISOCheckValveNodeConfig{
 			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
 		}}
 		w := orc.NewWriter(0)

@@ -24,12 +24,19 @@ export const selectNode = (key: string): HTMLDivElement => {
 };
 
 const NODE_CONTENT_SELECTOR = ".react-flow__node, .react-flow__node *";
+const SELECTED_CONTENT_SELECTOR =
+  ".react-flow__node.selected, .react-flow__node.selected *, .react-flow__edge.selected path";
 
 /// @returns the screen bounds of every node under root and everything rendered inside
 /// it, or null when no node is rendered. React Flow only measures a node's own box,
-/// which misses content positioned outside it (a label).
-export const selectNodesScreenBounds = (root: HTMLElement): box.Box | null => {
-  const rects = Array.from(root.querySelectorAll(NODE_CONTENT_SELECTOR), (el) =>
+/// which misses content positioned outside it (a label). With selected, the bounds
+/// span only the selected nodes and edges.
+export const selectNodesScreenBounds = (
+  root: HTMLElement,
+  selected: boolean = false,
+): box.Box | null => {
+  const selector = selected ? SELECTED_CONTENT_SELECTOR : NODE_CONTENT_SELECTOR;
+  const rects = Array.from(root.querySelectorAll(selector), (el) =>
     el.getBoundingClientRect(),
   ).filter((r) => r.width !== 0 && r.height !== 0);
   return rects.length === 0 ? null : box.bound(rects);

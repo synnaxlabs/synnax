@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package status stores status messages that report the state of resources across
+// Synnax. Each status has a severity variant and can name the resource that owns it.
 package status
 
 import (
@@ -97,7 +99,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			// holds members.
 			OnRewrite: func(_ context.Context, tx gorp.Tx, st Status[any]) error {
 				s.state.Dispatcher().
-					Attach(tx, st.Key, NewSetAction(SetPayload{Status: st}))
+					Attach(tx, st.Key, NewCreateAction(CreatePayload{Status: st}))
 				return nil
 			},
 		},

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package sequence analyzes the sequences and stages of an Arc program. It declares
+// them in the symbol table and checks their bodies.
 package sequence
 
 import (
@@ -28,19 +30,21 @@ import (
 
 // RejectReactiveAssignment reports that '=' cannot write to name in a reactive scope.
 // A flow must be used instead.
-func RejectReactiveAssignment(
-	d *diagnostics.Diagnostics,
-	assign parser.IAssignmentContext,
-) {
-	name := assign.IDENTIFIER().GetText()
-	d.Add(
-		codes.AssignmentTarget.Atf(
-			assign,
-			"use '<value> -> %s' to write to '%s'",
-			name,
-			name,
-		),
+func RejectReactiveAssignment(ctx context.Context[parser.IAssignmentContext]) {
+	assign := ctx.AST
+	name := parser.AssignmentName(assign).String()
+	diag := codes.AssignmentTarget.Atf(
+		assign,
+		"use '<value> -> %s' to write to '%s'",
+		name,
+		name,
 	)
+	// A module cannot have a top-level flow, so it gets no fix.
+	if !ctx.Module && assign.CompoundOp() == nil && assign.IndexOrSlice() == nil {
+		write := parser.GetExpressionText(assign.Expression()) + " -> " + name
+		diag = diag.WithEdits("Change to `"+write+"`", formatter.Replace(assign, write))
+	}
+	ctx.Diagnostics.Add(diag)
 }
 
 // analyzeReactiveAssignment type-checks an '=' reassignment by the target's kind.
@@ -48,8 +52,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	assign parser.IAssignmentContext,
 ) {
-	name := assign.IDENTIFIER().GetText()
-	sym, err := ctx.Resolve(name)
+	sym, err := ctx.ResolveName(parser.AssignmentName(assign))
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, assign))
 		return
@@ -63,7 +66,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 	case sym.IsChannelReadWrite():
 		target, ok := channelRebindTarget(ctx, assign.Expression())
 		if !ok {
-			RejectReactiveAssignment(ctx.Diagnostics, assign)
+			RejectReactiveAssignment(ctx.Child(assign))
 			return
 		}
 		analyzeRebind(ctx.Child(assign), sym, target)
@@ -75,7 +78,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 			flow.BindOutput(ctx, expr, sym.Type.UnwrapChan())
 		}
 	default:
-		RejectReactiveAssignment(ctx.Diagnostics, assign)
+		RejectReactiveAssignment(ctx.Child(assign))
 	}
 }
 
@@ -115,11 +118,11 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 	if expr == nil {
 		return nil, false
 	}
-	head, tail := parser.ExpressionNameParts(expr)
-	if head == "" {
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
 		return nil, false
 	}
-	sym, err := ctx.ResolveQualified(head, tail)
+	sym, err := ctx.ResolveName(n)
 	if err != nil {
 		return nil, false
 	}

@@ -218,13 +218,13 @@ var singleRefExpressions = set.New("on_delete", "kind", "direction")
 // flagRefExpressions are the @ref expressions that hold no value.
 var flagRefExpressions = set.New("unique", "acyclic")
 
-// extractRef returns the reference that field of typ holds. inArray is true when a
+// extractRef returns the reference that field of typ holds. inElem is true when a
 // detach can drop the array element or map entry that holds field.
 func extractRef(
 	typ resolution.Type,
 	field resolution.Field,
 	ownTable string,
-	inArray bool,
+	inElem bool,
 	rt resourceTypes,
 	table *resolution.Table,
 	r *resolver.Resolver,
@@ -259,7 +259,7 @@ func extractRef(
 		})
 	}
 	if onDelete == "Detach" && !info.IsOptional && !isSlice && info.Zero == "" &&
-		!inArray {
+		!inElem {
 		return fail("needs to be optional, an array, or zero by default to detach")
 	}
 	types := refTypes(field)
@@ -433,6 +433,8 @@ func isZeroDefault(v *resolution.ExpressionValue) bool {
 		resolution.ValueKindIdent,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	return false
 }

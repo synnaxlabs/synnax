@@ -19,20 +19,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// Tags that generated references to a channel carry. Oracle writes them for
-// `@ref direction read` and `@ref direction write`.
-const (
-	// ReadTag is the Tag of a reference whose holder reads the channel.
-	ReadTag uint8 = 1
-	// WriteTag is the Tag of a reference whose holder writes the channel.
-	WriteTag uint8 = 2
-)
-
-var tagDirections = map[uint8]Direction{
-	ReadTag:  DirectionRead,
-	WriteTag: DirectionWrite,
-}
-
 func compareUses(a, b Use) int {
 	return cmp.Or(
 		strings.Compare(a.Holder.Table, b.Holder.Table),
@@ -76,7 +62,7 @@ func (s *Service) Uses(
 			if d.Tag == 0 {
 				continue
 			}
-			dir, ok := tagDirections[d.Tag]
+			dir, ok := DirectionOfTag(d.Tag)
 			if !ok {
 				return nil, errors.Newf(
 					"reference %s of %s has unknown tag %d",
@@ -92,4 +78,25 @@ func (s *Service) Uses(
 		out[i] = slices.Compact(uses)
 	}
 	return out, nil
+}
+
+// PlanDelete returns the keys that a delete of the channels with keys removes, the
+// index of each deleted calculated channel that no other channel uses included, and
+// what that delete would do to the records that hold them, as gorp.Table.PlanDelete
+// does. It reads snap, writes nothing, and fails with a validation error when keys
+// holds a built-in channel.
+func (s *Service) PlanDelete(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys Keys,
+) (Keys, gorp.DeleteEffects, error) {
+	keys, err := s.deletion(ctx, snap, keys, false)
+	if err != nil {
+		return nil, gorp.DeleteEffects{}, err
+	}
+	effects, err := s.table.PlanDelete(ctx, snap, keys)
+	if err != nil {
+		return nil, gorp.DeleteEffects{}, err
+	}
+	return keys, effects, nil
 }

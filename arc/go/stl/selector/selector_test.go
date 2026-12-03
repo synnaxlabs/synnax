@@ -80,7 +80,7 @@ var _ = Describe("Select", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should create node for select type", func() {
 			cfg := node.Config{
@@ -139,7 +139,7 @@ var _ = Describe("Select", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 		})
 		It("Should handle empty input", func(ctx SpecContext) {
 			cfg := node.Config{
@@ -440,7 +440,7 @@ var _ = Describe("Select", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(analyzed)
+				s := MustSucceed(node.New(analyzed))
 				compound := node.CompoundFactory{selector.NewHost()}
 				cfg := node.Config{
 					Node:  ir.Node{Key: "select", Type: "select"},
@@ -497,7 +497,7 @@ var _ = Describe("Select", func() {
 				}
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(analyzed)
+				s := MustSucceed(node.New(analyzed))
 				factory := selector.NewHost()
 				cfg := node.Config{
 					Node:  ir.Node{Type: "select"},
@@ -555,7 +555,7 @@ var _ = Describe("Construction validation", func() {
 				Type:    "select",
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			cfg := node.Config{Node: prog.Nodes[0], State: s.Node("select")}
 			Expect(selector.NewHost().Create(cfg)).Error().
 				To(MatchError(node.ErrInputNotFound))

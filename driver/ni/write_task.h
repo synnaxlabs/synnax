@@ -12,6 +12,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "client/cpp/synnax.h"
 #include "x/cpp/json/json.h"
@@ -75,7 +76,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         }
         auto [dev, err] = client->devices.retrieve(this->device);
         if (err) {
-            cfg.field_err("device", "failed to retrieve device " + err.data);
+            cfg.field_err("device", "failed to retrieve device " + err.data());
             return;
         }
         for (const auto &generator: this->generators)
@@ -95,7 +96,7 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         if (ch_err) {
             cfg.field_err(
                 "channels",
-                "failed to retrieve state channels: " + ch_err.data
+                "failed to retrieve state channels: " + ch_err.data()
             );
             return;
         }
@@ -128,14 +129,37 @@ struct WriteTaskConfig : ::synnax::ni::WriteConfig {
         return {WriteTaskConfig(client, parser, task.type), parser.error()};
     }
 
-    /// @brief applies the configuration to the given DAQmx task. Commanded outputs
-    /// come first, so buf_indexes follow the channel order of the DAQmx task.
-    x::errors::Error
-    apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle task_handle) const {
-        for (const auto &[_, ch]: channels)
-            if (const auto err = ch->apply(dmx, task_handle)) return err;
+    /// @brief returns the commanded outputs, then the generators. Positions in this
+    /// order match buf_indexes.
+    [[nodiscard]] std::vector<const channel::Output *> outputs() const {
+        std::vector<const channel::Output *> outs;
+        outs.reserve(this->channels.size() + this->generators.size());
+        for (const auto &[_, ch]: this->channels)
+            outs.push_back(ch.get());
         for (const auto &generator: this->generators)
-            if (const auto err = generator->apply(dmx, task_handle)) return err;
+            outs.push_back(generator.get());
+        return outs;
+    }
+
+    /// @brief returns the positions of the outputs of each DAQmx task the task runs
+    /// as, one DAQmx task per device. Writes share no clock, so the split changes no
+    /// timing.
+    [[nodiscard]] std::vector<std::vector<std::size_t>> daqmx_tasks() const {
+        std::vector<std::string> locations;
+        for (const auto *out: this->outputs())
+            locations.push_back(out->dev_loc);
+        return group_by_key(locations);
+    }
+
+    /// @brief applies the outputs at positions to the DAQmx task.
+    [[nodiscard]] x::errors::Error apply(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle task_handle,
+        const std::vector<std::size_t> &positions
+    ) const {
+        const auto outs = this->outputs();
+        for (const auto i: positions)
+            if (const auto err = outs[i]->apply(dmx, task_handle)) return err;
         return x::errors::NIL;
     }
 };
@@ -149,6 +173,8 @@ class WriteTaskSink final : public common::Sink {
 public:
     /// @brief the hardware interface this sink writes to.
     using Hardware = hardware::Writer<T>;
+    /// @brief the hardware of a task that runs as several DAQmx tasks.
+    using Split = hardware::SplitWriter<T>;
     /// @brief builds the hardware for a run. Called on every start so each run
     /// claims a fresh DAQmx task instead of reusing a handle from a prior run.
     using MakeHardware = std::function<

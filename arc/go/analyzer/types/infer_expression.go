@@ -320,7 +320,8 @@ func InferPostfix(
 			if len(t.Outputs) == 0 {
 				return types.Type{}
 			}
-			t = t.Outputs[0].Type
+			// Analysis freshens the call with the same key, so the types agree.
+			t = types.Freshen(t, ctx.ScopedKey("call", op)).Outputs[0].Type
 		case parser.IIndexOrSliceContext:
 			if op.COLON() == nil && t.Kind == types.KindSeries && t.Elem != nil {
 				t = *t.Elem
@@ -333,31 +334,8 @@ func InferPostfix(
 func inferPrimaryType(
 	ctx context.Context[parser.IPrimaryExpressionContext],
 ) types.Type {
-	if qid := ctx.AST.QualifiedIdentifier(); qid != nil {
-		head, tail := parser.QualifiedNameParts(qid)
-		headSym, err := ctx.Scope.Resolve(ctx, head)
-		if err != nil {
-			return types.Type{}
-		}
-		resolved, err := headSym.Resolve(ctx, tail)
-		if err != nil {
-			return types.Type{}
-		}
-		if resolved.Kind == symbol.KindConstant {
-			return inferConstantType(ctx, resolved)
-		}
-		return resolved.Type
-	}
-	if id := ctx.AST.IDENTIFIER(); id != nil {
-		text := id.GetText()
-		if varScope, err := ctx.Scope.Resolve(ctx, text); err == nil {
-			if varScope.Type.Kind != types.KindInvalid {
-				// A read gives an untyped variable one type, so `x := 10; x + 3.2`
-				// fails while `2 + 3.2` (both fresh literals) promotes to float.
-				return bindOnRead(ctx.Constraints, varScope.Type, ctx.AST)
-			}
-		}
-		return types.Type{}
+	if name := parser.PrimaryName(ctx.AST); name.Head != "" {
+		return inferNameType(ctx, name)
 	}
 	if literal := ctx.AST.Literal(); literal != nil {
 		return inferLiteralType(ctx.Child(literal))
@@ -371,11 +349,27 @@ func inferPrimaryType(
 	return types.Type{}
 }
 
-func inferCastType(typeCtx parser.ITypeContext) types.Type {
-	// bool conversions are rejected, so the cast has no type.
-	if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
+func inferNameType(
+	ctx context.Context[parser.IPrimaryExpressionContext],
+	n parser.Name,
+) types.Type {
+	sym, err := ctx.Scope.ResolveName(ctx, n)
+	switch {
+	case err != nil:
+		return types.Type{}
+	case n.Tail != "" && sym.Kind == symbol.KindConstant:
+		return inferConstantType(ctx, sym)
+	case n.Tail != "":
+		return sym.Type
+	case sym.Type.Kind == types.KindInvalid:
 		return types.Type{}
 	}
+	// A read gives an untyped variable one type, so `x := 10; x + 3.2` fails while
+	// `2 + 3.2` (both fresh literals) promotes to float.
+	return bindOnRead(ctx.Constraints, sym.Type, ctx.AST)
+}
+
+func inferCastType(typeCtx parser.ITypeContext) types.Type {
 	// Analysis reports a type that does not infer.
 	t, err := InferFromTypeContext(typeCtx)
 	if err != nil {
@@ -604,6 +598,8 @@ func constraintAccepts(constraint *types.Type, concreteType types.Type) bool {
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + constraint.Kind.String())
 	}
 	return types.Equal(*constraint, concreteType)
 }
@@ -704,6 +700,8 @@ func resolveLiteralConstraint(t types.Type) types.Type {
 		types.KindF64, types.KindString, types.KindChan, types.KindSeries,
 		types.KindVariable, types.KindFunction, types.KindSequence, types.KindStage,
 		types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Constraint.Kind.String())
 	}
 	return t
 }

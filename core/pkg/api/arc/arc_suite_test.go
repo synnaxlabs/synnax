@@ -39,11 +39,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIArc(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Arc Suite", SuiteConfig())
 }
 
@@ -65,7 +67,7 @@ var (
 	// The routes, bound as the API layer binds them.
 	create     freighter.UnaryHandler[apiarc.CreateRequest, apiarc.CreateResponse]
 	del        freighter.UnaryHandler[apiarc.DeleteRequest, struct{}]
-	dispatch   freighter.UnaryHandler[apiarc.DispatchRequest, struct{}]
+	dispatch   freighter.UnaryHandler[apiarc.DispatchRequest, apiarc.DispatchResponse]
 	updateTask freighter.UnaryHandler[
 		apiarc.UpdateTaskRequest,
 		apiarc.UpdateTaskResponse,
@@ -76,7 +78,7 @@ var (
 	]
 	dispatchDirectory freighter.UnaryHandler[
 		apiarc.DispatchDirectoryRequest,
-		struct{},
+		apiarc.DispatchDirectoryResponse,
 	]
 	deleteDirectory freighter.UnaryHandler[apiarc.DeleteDirectoryRequest, struct{}]
 	retrieve        freighter.UnaryHandler[
@@ -86,6 +88,10 @@ var (
 	retrieveDirectories freighter.UnaryHandler[
 		apiarcdirectory.RetrieveRequest,
 		apiarcdirectory.RetrieveResponse,
+	]
+	calculations freighter.UnaryHandler[
+		apiarc.CalculationsRequest,
+		apiarc.CalculationsResponse,
 	]
 	author   user.User
 	rackSvc  *rack.Service
@@ -98,7 +104,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
 	rackSvc = svc.Rack
@@ -117,6 +123,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:     channelSvc,
 		Status:      svc.Status,
 		Calculation: svc.Calculation,
+		Impact:      svc.Impact,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
 		DB:   db,
@@ -142,6 +149,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deleteDirectory = bind.Write(binder, apiSvc.DeleteDirectory)
 	retrieve = apiSvc.Compiled(bind.Read(binder, apiSvc.Retrieve))
 	retrieveDirectories = bind.Read(binder, apiSvc.RetrieveDirectories)
+	calculations = apiSvc.Calculations(bind.Read(binder, apiSvc.CheckCalculations))
 	var r directory.Directory
 	Expect(arcSvc.NewDirectoryRetrieve().
 		Where(directory.MatchNested(false)).

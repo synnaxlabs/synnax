@@ -15,7 +15,9 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/x/config"
@@ -36,6 +38,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ImEx *imex.Service
+	// Enumeration holds the enumerations that ICD fields link. An enumeration cannot be
+	// deleted while an ICD links it.
+	//
+	// [REQUIRED]
+	Enumeration *enumeration.Service
 	// Signals publishes the actions that edit ICDs on sy_icd_action_set and ICD deletes
 	// on sy_icd_delete.
 	//
@@ -51,6 +58,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.ImEx = override.Nil(c.ImEx, other.ImEx)
+	c.Enumeration = override.Nil(c.Enumeration, other.Enumeration)
 	c.Signals = override.Nil(c.Signals, other.Signals)
 	return c
 }
@@ -60,16 +68,18 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("icd")
 	v.NotNil("db", c.DB)
 	v.NotNil("imex", c.ImEx)
+	v.NotNil("enumeration", c.Enumeration)
 	return v.Error()
 }
 
 // Service creates, edits, retrieves, and deletes ICDs.
 type Service struct {
-	cfg     ServiceConfig
-	table   *gorp.Table[Key, ICD]
-	indexes indexes
-	state   *actions.State[Key, Action]
-	closer  xio.MultiCloser
+	table        *gorp.Table[Key, ICD]
+	indexes      indexes
+	state        *actions.State[Key, Action]
+	enumerations *enumeration.Service
+	ins          alamos.Instrumentation
+	closer       xio.MultiCloser
 }
 
 // OpenService opens a Service with the provided configuration. The service must be
@@ -80,28 +90,46 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s = &Service{
-		cfg:     cfg,
-		indexes: newIndexes(),
-		state:   actions.NewState[Key, Action](cfg.DB),
+		indexes:      newIndexes(),
+		state:        actions.NewState[Key, Action](cfg.DB),
+		enumerations: cfg.Enumeration,
+		ins:          cfg.Instrumentation,
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, ICD]{
-		DB:              s.cfg.DB,
-		Name:            tableName,
-		Indexes:         s.indexes.all(),
-		Migrations:      versions.Migrations,
-		Instrumentation: s.cfg.Instrumentation,
+		DB:      cfg.DB,
+		Name:    tableName,
+		Indexes: s.indexes.all(),
+		References: []gorp.Reference[Key, ICD]{
+			newEnumerationReference(cfg.Enumeration),
+		},
+		OnTargetSet: map[string]func(context.Context, gorp.Tx, ICD) error{
+			"enumeration": s.dropRemovedWords(cfg.Enumeration),
+		},
+		// An enumeration replace rewrites the ICD outside any ICD write, so the service
+		// sends it as a create.
+		OnRewrite: func(_ context.Context, tx gorp.Tx, ic ICD) error {
+			s.state.Dispatcher().
+				Attach(tx, ic.Key, NewCreateAction(CreatePayload{ICD: ic}))
+			return nil
+		},
+		Migrations: versions.NewMigrations(versions.MigrationsConfig{
+			Intern: func(tx gorp.Tx) v1.Intern {
+				return cfg.Enumeration.NewWriter(tx).NewInterner().Intern
+			},
+		}),
+		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if err = s.cfg.ImEx.RegisterImportExporter(s); !ok(err, nil) {
+	if err = cfg.ImEx.RegisterImportExporter(s); !ok(err, nil) {
 		return nil, err
 	}
-	if s.cfg.Signals == nil {
+	if cfg.Signals == nil {
 		return s, nil
 	}
-	if err = s.cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
+	if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
 		Name:     "sy_icd_action_set",
 		Actions:  s.state,
 		Resource: ResourceID,
@@ -109,7 +137,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if err = s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, ICD]{
+	if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, ICD]{
 		Changes:     s.table.Changes,
 		Resource:    ResourceID,
 		SetDisabled: new(true),

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -63,7 +64,13 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 		SecretsKey:      secret.NewEncryptionKey(),
 	}))
 	b.Cleanup(func() {
-		if err := layer.Close(); err != nil {
+		if err := layer.Close(b.Context()); err != nil {
+			b.Error(err)
+		}
+	})
+	stop := xtestutil.GoRun(b.Context(), layer.Framer.Run)
+	b.Cleanup(func() {
+		if err := stop(); err != nil {
 			b.Error(err)
 		}
 	})
@@ -141,13 +148,23 @@ func subjectContext(
 // read the first of them.
 func BenchmarkStreamKeyChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
+	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
+		DB:      db,
+		Channel: layer.Channel,
+		RBAC:    layer.RBAC,
+	}))
 	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+		Namer:       namer,
 		DB:          db,
 		Framer:      layer.Framer,
 		Channel:     layer.Channel,
 		Calculation: layer.Calculation,
 		RBAC:        layer.RBAC,
 		Errors:      errors.NewCodec(),
+		User:        layer.User,
+		APIKey:      layer.APIKey,
+		Password:    layer.Password,
+		Rack:        layer.Rack,
 	}))
 	cases := []struct {
 		name            string

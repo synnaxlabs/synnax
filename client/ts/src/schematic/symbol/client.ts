@@ -47,7 +47,7 @@ import {
 export const ACTION_CHANNEL_NAME = "sy_schematic_symbol_action_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_symbol_delete";
 
-const createReqZ = z.object({ symbols: symbolZ.array() });
+const createReqZ = z.object({ symbols: symbolZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const retrieveMultiParamsZ = z.union([
@@ -172,12 +172,17 @@ export class Client extends query.Retriever<
     options: CreateParams | CreateMultipleParams,
   ): Promise<Symbol | Symbol[]> {
     const isMany = "symbols" in options;
-    const symbols = isMany ? options.symbols : [options];
-    const res = await this.cfg.unary.send(
-      "/schematic/symbol/create",
-      { symbols },
-      createReqZ,
-      createResZ,
+    // Parsed once so the create holds the keys it generated.
+    const symbols = symbolZ.array().parse(isMany ? options.symbols : [options]);
+    const res = await this.dispatcher.create(
+      symbols.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/schematic/symbol/create",
+          { symbols, dispatchKey },
+          createReqZ,
+          createResZ,
+        ),
     );
     this.store.set(res.symbols);
     return isMany ? res.symbols : res.symbols[0];
@@ -219,7 +224,7 @@ export class Client extends query.Retriever<
   /**
    * Exports every symbol in the group as a bundle: a zip archive holding one JSON file
    * per symbol beside a manifest.json naming the group. Two symbols that take the same
-   * file name keep distinct names through a numeric suffix, and children that are not
+   * filename keep distinct names through a numeric suffix, and children that are not
    * symbols are skipped. The caller pipes the stream wherever it likes without the
    * client buffering the whole archive.
    * @param options - the export options, including the serialization member files are

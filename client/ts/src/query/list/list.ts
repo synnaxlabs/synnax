@@ -70,6 +70,11 @@ export interface List<D extends Data, C> {
    */
   getCached: () => Window<D, C> | undefined;
   /**
+   * Returns whether the query matches the cached record of key, with no network. Null
+   * when the cache holds no record of key, or only the Core can match the query.
+   */
+  matches: (key: record.Key) => boolean | null;
+  /**
    * Subscribes to changes in the window. The window is maintained while a subscriber
    * exists, and for a grace window after the last one leaves. A window that stops short
    * of the list's limit does not reach the handler. Returns a destructor that
@@ -123,7 +128,7 @@ export interface Config<
    * table knows every key.
    */
   keysOf?: (query: Q) => K[] | null;
-  /** Returns the position of a record in the order, or in key order when absent. */
+  /** Returns the position of a record in the order, or in storage order when absent. */
   cursor: (record: V, order?: O) => C;
   /** Orders two positions as the Core walks them. */
   compare: (a: C, b: C, order?: O) => number;
@@ -255,6 +260,11 @@ export class Lists<
         return window != null && this.triggersCover(entry) && this.covers(entry, limit)
           ? window
           : undefined;
+      },
+      matches: (key) => {
+        const record = this.config.table.get(key as K);
+        if (record == null || entry.ranked) return null;
+        return this.config.matches?.(record, entry.query) ?? null;
       },
       onChange: (handler) => this.subscribe(entry, limit, handler),
     }));
@@ -769,7 +779,17 @@ export class Lists<
     entry.refetchTimer = setTimeout(() => {
       entry.refetchTimer = undefined;
       // A failed refetch leaves the window in place, and the next read fetches it.
-      this.enqueue(entry, async () => await this.replace(entry)).catch(() => undefined);
+      this.enqueue(entry, async () => await this.replace(entry)).catch(
+        (exc: unknown) => {
+          if (
+            space.reportsFailedRefetch(this.hooks, {
+              subscribed: entry.handlers.size > 0,
+              covered: this.triggersCover(entry),
+            })
+          )
+            this.report(exc);
+        },
+      );
     }, space.DEFAULT_DEBOUNCE.milliseconds);
   }
 

@@ -39,8 +39,11 @@ var statusICD = svcicd.ICD{
 					Scale:   1,
 					Pointer: "/pressure",
 				},
-				EnumValues: []payload.FloatEntry{{Label: "HIGH", Value: 100}},
-				Default:    new(payload.Float(0)),
+				States: &svcicd.States{
+					Enumeration: uuid.New(),
+					Words:       []svcicd.Word{{Text: "HIGH", Entry: "high"}},
+				},
+				Default: new(payload.Float(0)),
 			}}},
 		}},
 	}},

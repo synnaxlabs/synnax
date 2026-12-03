@@ -1,5 +1,23 @@
 {
-  "description": "Numbers convert to their channels, with scaling and enum labels.",
+  "description": "Numbers convert to their channels, with scaling and words.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "Level",
+      "entries": [
+        {
+          "key": "low",
+          "value": 1,
+          "name": "Low"
+        },
+        {
+          "key": "high",
+          "value": 2,
+          "name": "High"
+        }
+      ]
+    }
+  ],
   "messages": [
     {
       "name": "reading",
@@ -50,16 +68,19 @@
             "units": "",
             "pointer": "/level",
             "type": "float",
-            "enum_values": [
-              {
-                "label": "LOW",
-                "value": 1
-              },
-              {
-                "label": "HIGH",
-                "value": 2
-              }
-            ]
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "LOW",
+                  "entry": "low"
+                },
+                {
+                  "text": "HIGH",
+                  "entry": "high"
+                }
+              ]
+            }
           },
           {
             "key": "00000000-0000-4000-8000-000000000006",
@@ -122,7 +143,15 @@
         "level": 1,
         "raw": 1
       },
-      "error": "field temp: unknown enum label \"x\": validation error"
+      "message": "reading",
+      "samples": [null, 1, 1, 0, 1, 1],
+      "failures": [
+        {
+          "binding": 0,
+          "missing": false,
+          "error": "field temp: invalid number \"x\": validation error"
+        }
+      ]
     },
     {
       "document": {
@@ -133,7 +162,15 @@
         "level": 1,
         "raw": 1
       },
-      "error": "field count: 1.5 is not an integer: validation error"
+      "message": "reading",
+      "samples": [-10, null, 1, 0, 1, 1],
+      "failures": [
+        {
+          "binding": 1,
+          "missing": false,
+          "error": "field count: 1.5 is not an integer: validation error"
+        }
+      ]
     },
     {
       "document": {
@@ -144,7 +181,15 @@
         "level": 1,
         "raw": 1
       },
-      "error": "field total: -1 is out of range for uint64: validation error"
+      "message": "reading",
+      "samples": [-10, 1, null, 0, 1, 1],
+      "failures": [
+        {
+          "binding": 2,
+          "missing": false,
+          "error": "field total: -1 is out of range for uint64: validation error"
+        }
+      ]
     },
     {
       "document": {
@@ -155,7 +200,15 @@
         "level": 1,
         "raw": 1
       },
-      "error": "field armed: expected a boolean, got number 1: validation error"
+      "message": "reading",
+      "samples": [-10, 1, 1, null, 1, 1],
+      "failures": [
+        {
+          "binding": 3,
+          "missing": false,
+          "error": "field armed: expected a boolean, got number 1: validation error"
+        }
+      ]
     },
     {
       "document": {
@@ -166,7 +219,15 @@
         "level": "MID",
         "raw": 1
       },
-      "error": "field level: unknown enum label \"MID\": validation error"
+      "message": "reading",
+      "samples": [-10, 1, 1, 0, null, 1],
+      "failures": [
+        {
+          "binding": 4,
+          "missing": false,
+          "error": "field level: unknown enum label \"MID\": validation error"
+        }
+      ]
     },
     {
       "document": {
@@ -177,11 +238,23 @@
         "level": 1,
         "raw": 2.5
       },
-      "error": "field raw: 2.5 is not an integer: validation error"
+      "message": "reading",
+      "samples": [-10, 1, 1, 0, 1, null],
+      "failures": [
+        {
+          "binding": 5,
+          "missing": false,
+          "error": "field raw: 2.5 is not an integer: validation error"
+        }
+      ]
     },
     {
       "text": "not json",
       "error": "jsontext: invalid character 'o' in literal null (expecting 'u') after offset 1: validation error"
+    },
+    {
+      "text": "{\"temp\": 0, \"count\": 1, \"total\": 1, \"armed\": false, \"level\": 1, \"raw\": 1} {}",
+      "error": "unexpected data after the top-level value: validation error"
     }
   ]
 }

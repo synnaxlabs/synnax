@@ -25,7 +25,7 @@ import (
 
 // Writer is used to create, update, and delete racks within a Synnax cluster.
 type Writer struct {
-	// tx is the underlying gorp transaction that rack operations will be executed
+	// tx is the underlying Gorp transaction that rack operations will be executed
 	// against.
 	tx gorp.Tx
 	// newKey returns a new key for a rack.
@@ -34,7 +34,7 @@ type Writer struct {
 	status status.Writer
 	// statuses retrieves the status that a rack holds.
 	statuses *status.Service
-	// table is the gorp table for rack entries.
+	// table is the Gorp table for rack entries.
 	table *gorp.Table[Key, Rack]
 	// driverRole is the role each new rack receives.
 	driverRole role.Key
@@ -55,9 +55,12 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // storedDetails returns the details of a stored rack status. A stored status can hold
 // any details, and details without a running flag read as not running.
 func storedDetails(details any) StatusDetails {
-	fields, _ := details.(map[string]any)
-	running, _ := fields["running"].(bool)
-	return StatusDetails{Running: running}
+	fields, ok := details.(map[string]any)
+	if !ok {
+		return StatusDetails{}
+	}
+	running, ok := fields["running"].(bool)
+	return StatusDetails{Running: ok && running}
 }
 
 // resolveStatus returns the status to persist for r. The owner selects the status, so a

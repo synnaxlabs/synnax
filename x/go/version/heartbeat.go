@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package version tracks how new a state is with counters and heartbeats, so that two
+// copies of a state can be compared and merged.
 package version
 
 // Heartbeat tracks information about the age of a process such as a node or thread.

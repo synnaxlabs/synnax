@@ -11,7 +11,9 @@ package fs_test
 
 import (
 	"io"
+	"maps"
 	"os"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -19,14 +21,72 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	invariants "github.com/synnaxlabs/x/io/fs/internal/invariants"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = Describe("Default", func() {
+	It("Should sync the working directory for an empty name", func() {
+		Expect(xfs.Default.SyncDir("")).To(Succeed())
+	})
+})
+
+var _ = Describe("CopyFile", func() {
+	It("Should sync the copy, so its bytes stay after a power loss", func() {
+		src, dst := xfs.NewMem(), MustSucceed(fault.New(fault.Config{}))
+		Expect(xfs.WriteFile(src, "f.txt", []byte("tacocat"))).To(Succeed())
+		Expect(xfs.CopyFile(src, dst, "f.txt")).To(Succeed())
+		Expect(dst.SyncDir("")).To(Succeed())
+		image := MustSucceed(dst.Crash(fault.CrashConfig{}))
+		Expect(xfs.ReadFile(image, "f.txt")).To(Equal([]byte("tacocat")))
+	})
+})
+
+var _ = Describe("WriteFileSynced", func() {
+	DescribeTable(
+		"Should keep the whole file after a power loss",
+		func(crash fault.CrashConfig) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			MustSucceed(disk.Sub("dir"))
+			Expect(disk.SyncDir("")).To(Succeed())
+			Expect(xfs.WriteFileSynced(disk, "dir/f.txt", []byte("tacocat"))).
+				To(Succeed())
+			image := MustSucceed(disk.Crash(crash))
+			Expect(xfs.ReadFile(image, "dir/f.txt")).To(Equal([]byte("tacocat")))
+		},
+		Entry("that keeps no change that is not durable", fault.CrashConfig{}),
+		Entry(
+			"that keeps each directory entry but no data that is not durable",
+			fault.CrashConfig{EntrySurvivalRate: 1},
+		),
+	)
+	It(
+		"Should keep the old file and leave no temporary file when the sync fails",
+		func() {
+			disk := MustSucceed(fault.New(fault.Config{SyncErrorAt: 1}))
+			Expect(xfs.WriteFile(disk, "f.txt", []byte("old"))).To(Succeed())
+			Expect(xfs.WriteFileSynced(disk, "f.txt", []byte("new"))).
+				To(MatchError(syscall.EIO))
+			Expect(xfs.ReadFile(disk, "f.txt")).To(Equal([]byte("old")))
+			Expect(disk.Exists("f.txt.tmp")).To(BeFalse())
+		},
+	)
+})
+
 var _ = Describe("FS", func() {
-	for fsName, openFS := range FileSystems {
+	for fsName, openFS := range fileSystemsWithFault() {
 		var fs xfs.FS
 		Context("FS: "+fsName, Ordered, func() {
 			BeforeEach(func() { fs = openFS() })
+			Describe("Sub", func() {
+				It("Should fail with ENOTDIR on a file", func() {
+					file := MustSucceed(fs.Open("sub_file.txt", os.O_CREATE))
+					Expect(file.Close()).To(Succeed())
+					Expect(fs.Sub("sub_file.txt")).Error().
+						To(MatchError(syscall.ENOTDIR))
+					Expect(fs.Remove("sub_file.txt")).To(Succeed())
+				})
+			})
 			Describe("Stat", func() {
 				It("Should return the correct file info", func() {
 					file := MustSucceed(fs.Open("test_file.txt", os.O_CREATE|os.O_RDWR))
@@ -68,6 +128,12 @@ var _ = Describe("FS", func() {
 							fs.Open("test_file.txt", os.O_CREATE|os.O_EXCL),
 						)
 						Expect(f.Close()).To(Succeed())
+					})
+					It("Should fail with ErrExist when the file exists", func() {
+						f := MustSucceed(fs.Open("test_file.txt", os.O_CREATE))
+						Expect(f.Close()).To(Succeed())
+						Expect(fs.Open("test_file.txt", os.O_CREATE|os.O_EXCL)).Error().
+							To(MatchError(os.ErrExist))
 					})
 				})
 				Describe("Read file test", func() {
@@ -194,6 +260,21 @@ var _ = Describe("FS", func() {
 						buf = make([]byte, 15)
 						Expect(f.Read(buf)).To(Equal(15))
 						Expect(buf).To(Equal([]byte("oldoldoldnewnew")))
+						Expect(f.Close()).To(Succeed())
+					})
+					It("Should append at the end after another handle writes", func() {
+						flag := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+						a := MustSucceed(fs.Open("test_file.txt", flag))
+						b := MustSucceed(fs.Open("test_file.txt", flag))
+						Expect(a.Write([]byte("aa"))).To(Equal(2))
+						Expect(b.Write([]byte("bb"))).To(Equal(2))
+						Expect(a.Write([]byte("cc"))).To(Equal(2))
+						Expect(a.Close()).To(Succeed())
+						Expect(b.Close()).To(Succeed())
+						f := MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
+						buf := make([]byte, 6)
+						Expect(f.Read(buf)).To(Equal(6))
+						Expect(buf).To(Equal([]byte("aabbcc")))
 						Expect(f.Close()).To(Succeed())
 					})
 					It("Should overwrite when there is no Append flag", func() {
@@ -388,6 +469,26 @@ var _ = Describe("FS", func() {
 					l := MustSucceed(fs.List(""))
 					Expect(l).To(HaveLen(1))
 					Expect(l[0].Name()).To(Equal("sub1"))
+				})
+			})
+			Describe("SyncDir", func() {
+				It("Should sync a directory", func() {
+					MustSucceed(fs.Sub("dir"))
+					Expect(fs.SyncDir("dir")).To(Succeed())
+				})
+				It("Should sync the root of the FS for an empty name", func() {
+					sub := MustSucceed(fs.Sub("dir"))
+					Expect(sub.SyncDir("")).To(Succeed())
+					Expect(fs.Remove("dir")).To(Succeed())
+					Expect(sub.SyncDir("")).To(MatchError(os.ErrNotExist))
+				})
+				It("Should return os.ErrNotExist for a missing directory", func() {
+					Expect(fs.SyncDir("missing")).To(MatchError(os.ErrNotExist))
+				})
+				It("Should return ENOTDIR for a file", func() {
+					f := MustSucceed(fs.Open("f.txt", os.O_CREATE))
+					Expect(f.Close()).To(Succeed())
+					Expect(fs.SyncDir("f.txt")).To(MatchError(syscall.ENOTDIR))
 				})
 			})
 			Describe("CopyFile", func() {
@@ -643,3 +744,12 @@ var _ = Describe("FS", func() {
 		})
 	}
 })
+
+func fileSystemsWithFault() map[string]Factory {
+	fileSystems := maps.Clone(FileSystems)
+	fileSystems["faultFS"] = func() xfs.FS {
+		GinkgoHelper()
+		return MustSucceed(MustSucceed(fault.New(fault.Config{})).Sub("testdata"))
+	}
+	return fileSystems
+}

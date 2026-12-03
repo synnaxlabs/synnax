@@ -15,42 +15,26 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import {
   Color,
-  Diagram,
   Direction,
   type Properties as PProperties,
   Schematic,
 } from "@synnaxlabs/pluto";
-import {
-  box,
-  deep,
-  type dimensions,
-  type direction,
-  location,
-  type text,
-  xy,
-} from "@synnaxlabs/x";
-import type { FC, ReactElement, ReactNode } from "react";
-import { z } from "zod";
+import { deep, type direction, type text } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
-import { Symbol } from "@/feature/schematic/symbol";
-import {
-  COLOR_FIELDS,
-  VALUE_COLOR_FIELDS,
-} from "@/feature/schematic/toolbar/colorFields";
+import { arrangeableOf, removeShielded, useArrange } from "@/feature/schematic/arrange";
+import { COLOR_FIELDS } from "@/feature/schematic/toolbar/colorFields";
+import { LineSections } from "@/feature/schematic/toolbar/LineSections";
 import { CSS } from "@/platform/css";
 import { Enumeration } from "@/platform/enumeration";
 import { MultiEdit } from "@/platform/multiedit";
 import { Session } from "@/session";
 
-const path = deep.path<{
-  variant: Schematic.ElementConfig["variant"];
-  specKey?: schematic.symbol.Key;
-}>();
+const path = deep.path<{ variant: Schematic.ElementConfig["variant"] }>();
 
 export const Properties = (): ReactElement => {
   const selected = Session.Schematic.useSelectSelected();
@@ -85,25 +69,8 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
     sessionDispatch(Session.Schematic.setPropertiesTab({ key: schematicKey, tab }));
   const { form } = Schematic.useConfigForm({ elKey });
   const variant = Form.useFieldValue(path.variant, { ctx: form });
-  const specKey = Form.useFieldValue(path.specKey, { ctx: form, optional: true });
-  const isCustom = z.validate(schematic.symbol.keyZ, specKey) && specKey != null;
-  const openEditModal = Symbol.Edit.useModal();
-  let actions: ReactNode = null;
-  if (isCustom)
-    actions = (
-      <Button.Button
-        variant="filled"
-        size="tiny"
-        className={CSS.BE("schematic", "properties", "edit")}
-        onClick={() => openEditModal({ symbolKey: specKey })}
-      >
-        <Icon.Edit />
-      </Button.Button>
-    );
-
   const C = Schematic.ELEMENT_REGISTRY[variant];
   const formProps: Schematic.Node.FormProps = {
-    actions,
     schematicKey,
     tab,
     onTabChange: handleTabChange,
@@ -112,64 +79,14 @@ const IndividualConfig = ({ elKey }: IndividualConfigProps): ReactElement => {
     <Flex.Box className={CSS.BE("schematic", "properties")} y>
       <Form.Form<typeof Schematic.elementConfigZ> {...form}>
         <Enumeration.CreatePromptProvider>
-          {isCustom ? (
-            <CustomVariantForm
-              specKey={specKey}
-              elKey={elKey}
-              formProps={formProps}
-              VariantForm={C.Form}
-            />
-          ) : (
-            <C.Form key={elKey} {...formProps} />
-          )}
+          <C.Form key={elKey} {...formProps} />
         </Enumeration.CreatePromptProvider>
       </Form.Form>
     </Flex.Box>
   );
 };
 
-interface CustomVariantFormProps {
-  specKey: string;
-  elKey: string;
-  formProps: Schematic.Node.FormProps;
-  VariantForm: FC<Schematic.Node.FormProps>;
-}
-
-const CustomVariantForm = ({
-  specKey,
-  elKey,
-  formProps,
-  VariantForm,
-}: CustomVariantFormProps): ReactElement => {
-  const { missing } = Schematic.Symbol.useResolved(specKey);
-  if (missing) return <Symbol.MissingForm />;
-  return <VariantForm key={elKey} {...formProps} />;
-};
-
 const FIELDS = MultiEdit.fieldsByVariant(schematic.ELEMENT_CONFIG_SCHEMAS);
-
-const selectionColorRefs = (
-  key: string,
-  cfg: Schematic.ElementConfig,
-): MultiEdit.ColorRef[] => {
-  const refs = MultiEdit.colorRefs(
-    key,
-    cfg,
-    COLOR_FIELDS,
-    VALUE_COLOR_FIELDS[cfg.variant],
-  );
-  if (cfg.variant === "state_indicator" && cfg.enumeration == null)
-    cfg.options.forEach((o, i) => {
-      if (o.color != null)
-        refs.push({
-          key,
-          path: `options.${i}.color`,
-          value: MultiEdit.fixedRef(o.color),
-          valueOnly: true,
-        });
-    });
-  return refs;
-};
 
 const SCALE_BOUNDS = { lower: 5, upper: 1000 };
 
@@ -177,220 +94,49 @@ interface MultiElementPropertiesProps {
   configByKey: Map<string, Schematic.ElementConfig>;
 }
 
-const removeShielded = (
-  configs: Map<string, Schematic.ElementConfig>,
-  parentOf: Map<string, string>,
-): Map<string, Schematic.ElementConfig> => {
-  const shielded = Schematic.Group.shielded(
-    [...configs.keys()],
-    parentOf,
-    Object.fromEntries(configs),
-  );
-  if (shielded.size === 0) return configs;
-  const m = new Map(configs);
-  shielded.forEach((k) => m.delete(k));
-  return m;
-};
-
 const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement => {
-  const schematicKey = Schematic.useKey();
-  const handleError = Status.useErrorHandler();
   const selected = Session.Schematic.useSelectSelected();
-  const selectedNodes = Schematic.useNodes({ keys: selected });
   const dispatch = Schematic.useSingleDispatch();
-  const getViewport = Session.Schematic.useGetViewport();
   const parentOf = Schematic.useParentOf();
   const theme = Theming.use();
   const seriesColors = Color.useSeriesValues();
-  // Grouped symbols never move alone: boxes align, the dispatch fans out to members.
-  const movable = selected.filter((k) => !parentOf.has(k));
-  // The selection closure includes group configs, so shielding sees locked flags.
-  const editableByKey = removeShielded(configByKey, parentOf);
-  const nodesByKey = new Map(selectedNodes.map((n) => [n.key, n]));
+  const locked = Schematic.useLocked();
+  const arrange = useArrange();
+  const { movable, rotatable } = arrangeableOf(selected, configByKey, parentOf, locked);
+  const editableByKey = removeShielded(configByKey, parentOf, locked);
+  const symbolsByKey = new Map<string, Schematic.Node.Config>();
+  const linesByKey = new Map<string, Schematic.Edge.Config>();
+  editableByKey.forEach((cfg, key) => {
+    if (Schematic.Node.isConfig(cfg)) symbolsByKey.set(key, cfg);
+    else if (Schematic.Edge.isConfig(cfg)) linesByKey.set(key, cfg);
+  });
 
   let firstNodeLabel: Schematic.Node.Label.Config | undefined;
-  for (const cfg of editableByKey.values()) {
+  for (const cfg of symbolsByKey.values()) {
     if (!("label" in cfg)) continue;
     firstNodeLabel = cfg.label;
     if (firstNodeLabel != null) break;
   }
 
+  const handleChange = (updates: schematic.SetChangedArgs[]): void =>
+    dispatch(updates.flatMap(schematic.setChanged));
+
   const selection = MultiEdit.selection({
     configs: editableByKey,
     fields: FIELDS,
-    valueColorFields: VALUE_COLOR_FIELDS,
-    onChange: (updates) => dispatch(updates.flatMap(schematic.setChanged)),
+    onChange: handleChange,
   });
 
   const selectionRefs = Array.from(editableByKey).flatMap(([key, cfg]) =>
-    selectionColorRefs(key, cfg),
+    MultiEdit.colorRefs(key, cfg, COLOR_FIELDS),
   );
-
-  const handleLayouts = (
-    nodeEl: Element,
-    nodeElBox: box.Box,
-    zoom: number,
-  ): Diagram.HandleLayout[] => {
-    const handleEls = nodeEl.getElementsByClassName("react-flow__handle");
-    return Array.from(handleEls).map((el) => {
-      const pos = box.center(box.construct(el));
-      const dist = xy.scale(xy.sub(pos, box.topLeft(nodeElBox)), 1 / zoom);
-      const match = el.className.match(/react-flow__handle-(\w+)/);
-      if (match == null) throw new Error("Cannot find the handle orientation.");
-      const orientation = location.outerZ.parse(match[1]);
-      return new Diagram.HandleLayout(dist, orientation);
-    });
-  };
-
-  const getZoom = () => getViewport({ key: schematicKey }).zoom;
-
-  const getLayoutsForAlignment = () => {
-    const zoom = getZoom();
-    return movable
-      .map((nodeKey) => {
-        const node = nodesByKey.get(nodeKey);
-        if (node == null) return null;
-        try {
-          const nodeEl = Diagram.selectNode(nodeKey);
-          const nodeElBox = box.construct(nodeEl);
-          const rect = nodeEl.getBoundingClientRect();
-          const actualDims: dimensions.Dimensions = {
-            width: rect.width / zoom,
-            height: rect.height / zoom,
-          };
-          const nodeBox = box.construct(node.position, actualDims);
-          return new Diagram.NodeLayout(
-            nodeKey,
-            nodeBox,
-            handleLayouts(nodeEl, nodeElBox, zoom),
-          );
-        } catch (e) {
-          handleError(e, "Failed to align symbols");
-        }
-        return null;
-      })
-      .filter((el) => el !== null);
-  };
-
-  const getLayoutsForDistribution = (): {
-    layouts: Diagram.NodeLayout[];
-    adjustPosition: (key: string, pos: xy.XY) => xy.XY;
-  } => {
-    const zoom = getViewport({ key: schematicKey }).zoom;
-    const topOffsets = new Map<string, number>();
-    const layouts = movable
-      .map((nodeKey) => {
-        const node = nodesByKey.get(nodeKey);
-        if (node == null) return null;
-        try {
-          const nodeEl = Diagram.selectNode(nodeKey);
-          const nodeElBox = box.construct(nodeEl);
-          const rect = nodeEl.getBoundingClientRect();
-
-          const gridItems = nodeEl.querySelectorAll(".pluto-grid__item");
-          let minTop = rect.top;
-          let maxBottom = rect.bottom;
-          gridItems.forEach((item) => {
-            const itemRect = item.getBoundingClientRect();
-            minTop = Math.min(minTop, itemRect.top);
-            maxBottom = Math.max(maxBottom, itemRect.bottom);
-          });
-
-          const actualDims = {
-            width: rect.width / zoom,
-            height: (maxBottom - minTop) / zoom,
-          };
-
-          const topExtension = (rect.top - minTop) / zoom;
-          topOffsets.set(nodeKey, topExtension);
-          const adjustedPosition = xy.translate(node.position, {
-            x: 0,
-            y: -topExtension,
-          });
-
-          const nodeBox = box.construct(adjustedPosition, actualDims);
-          return new Diagram.NodeLayout(
-            nodeKey,
-            nodeBox,
-            handleLayouts(nodeEl, nodeElBox, zoom),
-          );
-        } catch (e) {
-          handleError(e, "Failed to distribute symbols");
-        }
-        return null;
-      })
-      .filter((el) => el !== null);
-
-    const adjustPosition = (key: string, pos: xy.XY): xy.XY => {
-      const topOffset = topOffsets.get(key) ?? 0;
-      return xy.translate(pos, { x: 0, y: topOffset });
-    };
-    return { layouts, adjustPosition };
-  };
-
-  const nodePositionActions = (layouts: Diagram.NodeLayout[]): schematic.Action[] =>
-    layouts.map((n) =>
-      schematic.setNodePosition({ key: n.key, position: box.topLeft(n.box) }),
-    );
-
-  const applyNodePositions = (layouts: Diagram.NodeLayout[]): void => {
-    const actions = nodePositionActions(layouts);
-    if (actions.length > 0) dispatch(actions);
-  };
-
-  const handleAlignToLocation = (loc: location.Outer): void => {
-    applyNodePositions(Diagram.alignNodesToLocation(getLayoutsForAlignment(), loc));
-  };
-
-  const handleAlignAlongDirection = (dir: direction.Direction): void => {
-    applyNodePositions(Diagram.alignNodesAlongDirection(getLayoutsForAlignment(), dir));
-  };
-
-  const handleDistribute = (dir: direction.Direction): void => {
-    const { layouts, adjustPosition } = getLayoutsForDistribution();
-    const distributed = Diagram.distributeNodes(layouts, dir);
-    const adjusted = distributed.map((n) => {
-      const pos = adjustPosition(n.key, box.topLeft(n.box));
-      return new Diagram.NodeLayout(
-        n.key,
-        box.construct(pos, box.dims(n.box)),
-        n.handles,
-      );
-    });
-    applyNodePositions(adjusted);
-  };
-
-  const rotateOrientationActions = (dir: direction.Angular): schematic.Action[] => {
-    const updates: schematic.SetChangedArgs[] = [];
-    editableByKey.forEach((base, key) => {
-      if (!("orientation" in base) || base.orientation == null) return;
-      const orientation = location.rotate(base.orientation, dir);
-      updates.push({ key, base, next: { ...base, orientation } });
-    });
-    return updates.flatMap(schematic.setChanged);
-  };
-
-  const handleRotateIndividual = (dir: direction.Angular): void => {
-    const actions = rotateOrientationActions(dir);
-    if (actions.length > 0) dispatch(actions);
-  };
-
-  const handleRotateGroup = (dir: direction.Angular): void => {
-    const actions = [
-      ...nodePositionActions(
-        Diagram.rotateNodesAroundCenter(getLayoutsForAlignment(), dir),
-      ),
-      ...rotateOrientationActions(dir),
-    ];
-    if (actions.length > 0) dispatch(actions);
-  };
 
   const handleLabelProp = <K extends keyof Schematic.Node.Label.Config>(
     key: K,
     value: Schematic.Node.Label.Config[K],
   ): void => {
     const updates: schematic.SetChangedArgs[] = [];
-    editableByKey.forEach((base, elKey) => {
+    symbolsByKey.forEach((base, elKey) => {
       if (!("label" in base) || base.label == null) return;
       const label = { ...base.label, [key]: value };
       updates.push({ key: elKey, base, next: { ...base, label } });
@@ -402,103 +148,125 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   const hasStroke = selection.has("strokeColor");
   const hasFill = selection.has("fillColor");
   const hasText = selection.has("textColor");
-  const hasColors = hasStroke || hasFill || hasText || selectionRefs.length > 0;
+  const hasColor = selection.has("color");
+  const hasColors =
+    hasStroke || hasFill || hasText || hasColor || selectionRefs.length > 0;
+
+  // Group boxes have no properties, so a locked group with its members has nothing to
+  // edit until it unlocks.
+  const groupsOnly = [...editableByKey.values()].every(
+    (cfg) => cfg.variant === Schematic.Node.GroupBox.VARIANT,
+  );
+  if (groupsOnly && movable.length < 2)
+    return (
+      <Text.Text status="disabled" center>
+        Unlock the group to edit its members.
+      </Text.Text>
+    );
 
   return (
     <Form.Sections x>
-      <Form.Section title="Arrange">
-        <Input.Item label="Align">
-          <Flex.Box x>
-            <Button.Button
-              tooltip="Align symbols vertically"
-              onClick={() => handleAlignAlongDirection("x")}
-            >
-              <Icon.Align.YCenter />
-            </Button.Button>
-            <Button.Button
-              tooltip="Align symbols horizontally"
-              onClick={() => handleAlignAlongDirection("y")}
-            >
-              <Icon.Align.XCenter />
-            </Button.Button>
-            <Divider.Divider direction="y" />
-            <Button.Button
-              tooltip="Align symbols left"
-              onClick={() => handleAlignToLocation("left")}
-            >
-              <Icon.Align.Left />
-            </Button.Button>
-            <Button.Button
-              tooltip="Align symbols top"
-              onClick={() => handleAlignToLocation("top")}
-            >
-              <Icon.Align.Top />
-            </Button.Button>
-            <Button.Button
-              tooltip="Align symbols bottom"
-              onClick={() => handleAlignToLocation("bottom")}
-            >
-              <Icon.Align.Bottom />
-            </Button.Button>
-            <Button.Button
-              tooltip="Align symbols right"
-              onClick={() => handleAlignToLocation("right")}
-            >
-              <Icon.Align.Right />
-            </Button.Button>
-          </Flex.Box>
-        </Input.Item>
-        {selected.length >= 3 && (
-          <Input.Item label="Spacing">
-            <Flex.Box x>
-              <Button.Button
-                tooltip="Distribute symbol spacing horizontally"
-                onClick={() => handleDistribute("x")}
-              >
-                <Icon.Distribute.X />
-              </Button.Button>
-              <Button.Button
-                tooltip="Distribute symbol spacing vertically"
-                onClick={() => handleDistribute("y")}
-              >
-                <Icon.Distribute.Y />
-              </Button.Button>
-            </Flex.Box>
-          </Input.Item>
-        )}
-        <Input.Item label="Rotate">
-          <Flex.Box x>
-            <Button.Button
-              tooltip="Rotate symbols clockwise"
-              onClick={() => handleRotateIndividual("clockwise")}
-            >
-              <Icon.RotateGroup.CW />
-            </Button.Button>
-            <Button.Button
-              tooltip="Rotate symbols counterclockwise"
-              onClick={() => handleRotateIndividual("counterclockwise")}
-            >
-              <Icon.RotateGroup.CCW />
-            </Button.Button>
-          </Flex.Box>
-        </Input.Item>
-        <Input.Item label="Rotate selection">
-          <Flex.Box x>
-            <Button.Button
-              tooltip="Rotate selection clockwise"
-              onClick={() => handleRotateGroup("clockwise")}
-            >
-              <Icon.RotateAroundCenter.CW />
-            </Button.Button>
-            <Button.Button
-              tooltip="Rotate selection counterclockwise"
-              onClick={() => handleRotateGroup("counterclockwise")}
-            >
-              <Icon.RotateAroundCenter.CCW />
-            </Button.Button>
-          </Flex.Box>
-        </Input.Item>
-      </Form.Section>
+      {(movable.length >= 2 || rotatable) && (
+        <Form.Section title="Arrange">
+          {movable.length >= 2 && (
+            <Input.Item label="Align">
+              <Flex.Box x>
+                <Button.Button
+                  tooltip="Align symbols vertically"
+                  onClick={() => arrange("alignMiddle", selected)}
+                >
+                  <Icon.Align.YCenter />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Align symbols horizontally"
+                  onClick={() => arrange("alignCenter", selected)}
+                >
+                  <Icon.Align.XCenter />
+                </Button.Button>
+                <Divider.Divider direction="y" />
+                <Button.Button
+                  tooltip="Align symbols left"
+                  onClick={() => arrange("alignLeft", selected)}
+                >
+                  <Icon.Align.Left />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Align symbols top"
+                  onClick={() => arrange("alignTop", selected)}
+                >
+                  <Icon.Align.Top />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Align symbols bottom"
+                  onClick={() => arrange("alignBottom", selected)}
+                >
+                  <Icon.Align.Bottom />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Align symbols right"
+                  onClick={() => arrange("alignRight", selected)}
+                >
+                  <Icon.Align.Right />
+                </Button.Button>
+              </Flex.Box>
+            </Input.Item>
+          )}
+          {movable.length >= 3 && (
+            <Input.Item label="Spacing">
+              <Flex.Box x>
+                <Button.Button
+                  tooltip="Distribute symbol spacing horizontally"
+                  onClick={() => arrange("spaceAcross", selected)}
+                >
+                  <Icon.Distribute.X />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Distribute symbol spacing vertically"
+                  onClick={() => arrange("spaceDown", selected)}
+                >
+                  <Icon.Distribute.Y />
+                </Button.Button>
+              </Flex.Box>
+            </Input.Item>
+          )}
+          {rotatable && (
+            <Input.Item label="Rotate">
+              <Flex.Box x>
+                <Button.Button
+                  tooltip="Rotate symbols clockwise"
+                  onClick={() => arrange("rotateEachRight", selected)}
+                >
+                  <Icon.RotateGroup.CW />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Rotate symbols counterclockwise"
+                  onClick={() => arrange("rotateEachLeft", selected)}
+                >
+                  <Icon.RotateGroup.CCW />
+                </Button.Button>
+              </Flex.Box>
+            </Input.Item>
+          )}
+          {movable.length >= 2 && (
+            <Input.Item label="Rotate selection">
+              <Flex.Box x>
+                <Button.Button
+                  tooltip="Rotate selection clockwise"
+                  onClick={() => arrange("rotateTogetherRight", selected)}
+                >
+                  <Icon.RotateAroundCenter.CW />
+                </Button.Button>
+                <Button.Button
+                  tooltip="Rotate selection counterclockwise"
+                  onClick={() => arrange("rotateTogetherLeft", selected)}
+                >
+                  <Icon.RotateAroundCenter.CCW />
+                </Button.Button>
+              </Flex.Box>
+            </Input.Item>
+          )}
+        </Form.Section>
+      )}
       {hasColors && (
         <MultiEdit.ColorsSection>
           {hasStroke && (
@@ -508,7 +276,6 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
                 Schematic.colorFallback("strokeColor", c.variant, theme, seriesColors),
               )}
               onChange={(c) => selection.setColor("strokeColor", c)}
-              palettesHidden={selection.valueOnly("strokeColor")}
             />
           )}
           {hasFill && (
@@ -518,7 +285,6 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
                 Schematic.colorFallback("fillColor", c.variant, theme, seriesColors),
               )}
               onChange={(c) => selection.setColor("fillColor", c)}
-              palettesHidden={selection.valueOnly("fillColor")}
             />
           )}
           {hasText && (
@@ -528,7 +294,15 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
                 Schematic.colorFallback("textColor", c.variant, theme, seriesColors),
               )}
               onChange={(c) => selection.setColor("textColor", c)}
-              palettesHidden={selection.valueOnly("textColor")}
+            />
+          )}
+          {hasColor && (
+            <MultiEdit.ColorField
+              label="Color"
+              values={selection.colors("color", () =>
+                Schematic.Node.Form.defaultFallback(theme),
+              )}
+              onChange={(c) => selection.setColor("color", c)}
             />
           )}
           <MultiEdit.SelectionColors
@@ -568,7 +342,7 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
               yDirection="down"
             />
           </Input.Item>
-          <Input.Item label="Location">
+          <Input.Item label="Position">
             <Schematic.Node.Orientation.Select
               value={{ inner: "top", outer: firstNodeLabel.orientation }}
               onChange={(v) =>
@@ -618,6 +392,9 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
             />
           </Input.Item>
         </Form.Section>
+      )}
+      {linesByKey.size > 0 && (
+        <LineSections configs={linesByKey} onChange={handleChange} />
       )}
     </Form.Sections>
   );

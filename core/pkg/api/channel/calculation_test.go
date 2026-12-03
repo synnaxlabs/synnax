@@ -130,6 +130,19 @@ var _ = Describe("Calculation records", func() {
 		Expect(pathOf(calculated(input), badName)).To(Equal([]string{"1", "name"}))
 	})
 
+	It("Should derive the data type of a calculated channel created without one", func(
+		ctx SpecContext,
+	) {
+		output := create(ctx, apichannel.CreateRequest{
+			Channels: []apichannel.Channel{{
+				Name:       UniqueChannelName(),
+				Virtual:    true,
+				Expression: "return 1.5 * 2.0",
+			}},
+		})
+		Expect(output.DataType).To(Equal(telem.Float64T))
+	})
+
 	It("Should write the record of a calculated channel", func(ctx SpecContext) {
 		input := createChannel(ctx, telem.Float32T)
 		reset := createChannel(ctx, telem.BooleanT)

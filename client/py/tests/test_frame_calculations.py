@@ -19,6 +19,23 @@ from x.testutil import assert_eventually
 READ_TIMEOUT = 5
 
 
+def _create_indexed_float32(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
+    """Creates an index channel and a float32 channel that uses it."""
+    index = client.channels.create(
+        name=random_name(),
+        is_index=True,
+        data_type=sy.DataType.TIMESTAMP,
+    )
+    data = client.channels.create(
+        sy.Channel(
+            name=random_name(),
+            index=index.key,
+            data_type=sy.DataType.FLOAT32,
+        ),
+    )
+    return index, data
+
+
 @pytest.mark.framer
 @pytest.mark.calculations
 class TestCalculatedChannelStreaming:
@@ -158,18 +175,7 @@ class TestCalculatedChannelIteration:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channel = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, src_channel = _create_indexed_float32(client)
         calc_channel = client.channels.create(
             name=random_name(),
             expression=f"return {src_channel.name}",
@@ -195,9 +201,9 @@ class TestCalculatedChannelIteration:
         data_ser = res[calc_channel.key]
         assert len(ts_ser) == 3
         assert ts_ser.alignment == data_ser.alignment
-        assert np.array_equal(ts_ser, np.array(idx_data_1, dtype=ts_ser.data_type.np))
+        assert np.array_equal(ts_ser, np.array(idx_data_1, dtype=np.int64))
         assert np.array_equal(
-            data_ser, np.array(src_data_1, dtype=data_ser.data_type.np)
+            data_ser, np.array(src_data_1, dtype=calc_channel.data_type.np)
         )
 
         idx_data_2 = seconds_linspace(9, count=3)
@@ -220,7 +226,7 @@ class TestCalculatedChannelIteration:
         assert ts_ser.alignment == data_ser.alignment
         assert np.array_equal(
             ts_ser,
-            np.array(idx_data_1 + idx_data_2, dtype=ts_ser.data_type.np),
+            np.array(idx_data_1 + idx_data_2, dtype=np.int64),
         )
 
         idx_data_0 = seconds_linspace(1, count=2)
@@ -243,29 +249,20 @@ class TestCalculatedChannelIteration:
         assert ts_ser.alignment == data_ser.alignment
         assert np.array_equal(
             ts_ser,
-            np.array(idx_data_0 + idx_data_1 + idx_data_2, dtype=ts_ser.data_type.np),
+            np.array(idx_data_0 + idx_data_1 + idx_data_2, dtype=np.int64),
         )
         assert np.array_equal(
             data_ser,
-            np.array(src_data_0 + src_data_1 + src_data_2, dtype=data_ser.data_type.np),
+            np.array(
+                src_data_0 + src_data_1 + src_data_2, dtype=calc_channel.data_type.np
+            ),
         )
 
     def test_conditional_calculated_channel(self, client: sy.Synnax) -> None:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channel = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, src_channel = _create_indexed_float32(client)
         calc_channel = client.channels.create(
             name=random_name(),
             expression=f"""
@@ -297,27 +294,16 @@ class TestCalculatedChannelIteration:
         data_ser = res[calc_channel.key]
         assert len(ts_ser) == 3
         assert ts_ser.alignment == data_ser.alignment
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=ts_ser.data_type.np))
+        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
         assert np.array_equal(
-            data_ser, np.array([5, 4, 4], dtype=data_ser.data_type.np)
+            data_ser, np.array([5, 4, 4], dtype=calc_channel.data_type.np)
         )
 
     def test_calculation_deleted_channel(self, client: sy.Synnax) -> None:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channel = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, src_channel = _create_indexed_float32(client)
         calc_channel = client.channels.create(
             name=random_name(),
             expression=f"""
@@ -348,9 +334,9 @@ class TestCalculatedChannelIteration:
         data_ser = res[calc_channel.key]
         assert len(ts_ser) == 3
         assert ts_ser.alignment == data_ser.alignment
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=ts_ser.data_type.np))
+        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
         assert np.array_equal(
-            data_ser, np.array([5, 4, 4], dtype=data_ser.data_type.np)
+            data_ser, np.array([5, 4, 4], dtype=calc_channel.data_type.np)
         )
         client.channels.delete(src_channel.key)
         with pytest.raises(Exception, match="undefined symbol"):
@@ -365,18 +351,7 @@ class TestCalculatedChannelIteration:
     def test_nested_calculated_channels_2_level(self, client: sy.Synnax) -> None:
         """Should correctly handle 2-level nested calculated channels (C → B → A)"""
         # Create index and base concrete channel
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create B: calculated channel that depends on concrete channel A (sensor_1)
         calc_b = client.channels.create(
@@ -422,23 +397,12 @@ class TestCalculatedChannelIteration:
         assert np.array_equal(
             data_ser, np.array([12.0, 14.0, 16.0, 18.0, 20.0], dtype=np.float32)
         )
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=ts_ser.data_type.np))
+        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
 
     def test_nested_calculated_channels_3_level(self, client: sy.Synnax) -> None:
         """Should correctly handle 3-level nested calculated channels (D → C → B → A)"""
         # Create index and base concrete channel
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create B: depends on sensor_1 (concrete)
         calc_b = client.channels.create(
@@ -489,23 +453,12 @@ class TestCalculatedChannelIteration:
         assert np.array_equal(
             data_ser, np.array([21.0, 27.0, 33.0, 39.0, 45.0], dtype=np.float32)
         )
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=ts_ser.data_type.np))
+        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
 
     def test_nested_calculated_channels_diamond(self, client: sy.Synnax) -> None:
         """Should correctly handle diamond dependency pattern (E → C & D → A)"""
         # Create index and base concrete channel
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create C: depends on sensor_1 (concrete)
         calc_c = client.channels.create(
@@ -556,7 +509,7 @@ class TestCalculatedChannelIteration:
         assert np.array_equal(
             data_ser, np.array([16.0, 22.0, 28.0, 34.0, 40.0], dtype=np.float32)
         )
-        assert np.array_equal(ts_ser, np.array(idx_data, dtype=ts_ser.data_type.np))
+        assert np.array_equal(ts_ser, np.array(idx_data, dtype=np.int64))
 
     def test_circular_dependency_detection(self, client: sy.Synnax) -> None:
         """Should detect circular dependencies at channel creation time"""
@@ -576,18 +529,7 @@ class TestCalculatedChannelIteration:
         together
         """
         # Create index and base concrete channels
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
         sensor_2 = client.channels.create(
             sy.Channel(
                 name=random_name(),

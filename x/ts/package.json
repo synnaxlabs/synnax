@@ -27,9 +27,7 @@
     "fix": "eslint --fix"
   },
   "dependencies": {
-    "async-mutex": "catalog:",
     "fflate": "catalog:",
-    "nanoid": "catalog:",
     "uuid": "catalog:",
     "zod": "catalog:"
   },

@@ -17,7 +17,11 @@ import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
+import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
+import { TCP } from "@/feature/tcp";
+import { UDP } from "@/feature/udp";
+import { FLAGS } from "@/flags";
 import type { Device as PlatformDevice } from "@/platform/device";
 import type { Task } from "@/platform/task";
 
@@ -44,7 +48,7 @@ export type Integration = Network | Hardware;
 
 export const NETWORK: Network[] = [
   {
-    ...OPCUA.Device.NETWORK,
+    ...(FLAGS.typedOPCUAServers ? OPCUA.Server.NETWORK : OPCUA.Device.NETWORK),
     ContextMenuItems: OPCUA.ContextMenuItems,
     RackMenuItems: OPCUA.Device.RackMenuItems,
   },
@@ -53,20 +57,31 @@ export const NETWORK: Network[] = [
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
   { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
+  { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
+  { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
+  { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
 ];
 
+const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
+  ...hardware,
+  ContextMenuItems: NI.ContextMenuItems,
+  RackMenuItems: NI.RackMenuItems,
+  useCreateRead: NI.Task.useCreateAnalogRead,
+});
+
+const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
+
+const withLabJackMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
+  ...hardware,
+  ContextMenuItems: LabJack.ContextMenuItems,
+  useCreateRead: LabJack.Task.useCreateRead,
+});
+
+const LABJACK_HARDWARE = withLabJackMenus(LabJack.Device.HARDWARE);
+
 export const HARDWARE: Hardware[] = [
-  {
-    ...NI.Device.HARDWARE,
-    ContextMenuItems: NI.ContextMenuItems,
-    RackMenuItems: NI.RackMenuItems,
-    useCreateRead: NI.Task.useCreateAnalogRead,
-  },
-  {
-    ...LabJack.Device.HARDWARE,
-    ContextMenuItems: LabJack.ContextMenuItems,
-    useCreateRead: LabJack.Task.useCreateRead,
-  },
+  NI_HARDWARE,
+  LABJACK_HARDWARE,
   {
     ...EtherCAT.Device.HARDWARE,
     ContextMenuItems: EtherCAT.ContextMenuItems,
@@ -76,3 +91,29 @@ export const HARDWARE: Hardware[] = [
 ];
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
+
+const typed = (h: Hardware): Hardware => {
+  if (FLAGS.typedNIDevices && h === NI_HARDWARE)
+    return withNIMenus(NI.Device.TYPED_HARDWARE);
+  if (FLAGS.typedLabJackDevices && h === LABJACK_HARDWARE)
+    return withLabJackMenus(LabJack.Device.TYPED_HARDWARE);
+  return h;
+};
+
+/**
+ * The hardware that the connect picker finds and configures. With `typedNIDevices` or
+ * `typedLabJackDevices` on, that make lists and configures its typed device table.
+ */
+export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
+
+/**
+ * The integrations that the connect picker connects by address. With
+ * `typedModbusServers` on, a new Modbus server goes to the typed server table.
+ */
+export const CONNECT_NETWORK: Network[] = FLAGS.typedModbusServers
+  ? NETWORK.map((n) =>
+      n.key === Modbus.Device.INTEGRATION_KEY
+        ? { ...n, Connect: Modbus.Server.Connect }
+        : n,
+    )
+  : NETWORK;

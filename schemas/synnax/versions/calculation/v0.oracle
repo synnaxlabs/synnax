@@ -93,4 +93,5 @@ Calculation struct {
     """
     @go marshal
     @go migrate
+    @resource type "calculation"
 }

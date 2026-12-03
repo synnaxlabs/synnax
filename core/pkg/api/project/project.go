@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package project exposes Console projects to clients of the Core API. Clients also
+// import and export projects through it.
 package project
 
 import (
@@ -75,9 +77,14 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Projects []project.Project `json:"projects" msgpack:"projects"`
+		Projects []project.Project `json:"projects"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
-	CreateResponse = CreateRequest
+	CreateResponse struct {
+		Projects []project.Project `json:"projects"`
+	}
 )
 
 // Create creates the projects. It returns an error wrapping validate.ErrValidation when
@@ -87,10 +94,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &req.Projects); err != nil {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Projects); err != nil {
 		return CreateResponse{}, err
 	}
-	return req, nil
+	return CreateResponse{Projects: req.Projects}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single project. DispatchKey
@@ -98,16 +107,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[project.Key, project.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[project.Action]
+
 // Dispatch applies the action sequence to the target project atomically. Subscribers to
 // the project action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[project.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -142,10 +157,10 @@ type (
 	// ExportRequest names the project to export.
 	ExportRequest struct {
 		// Key identifies the project to export.
-		Key project.Key `json:"key" msgpack:"key"`
+		Key project.Key `json:"key"`
 		// Encoding names the serialization member files are written in. "JSON" is the
 		// only supported value.
-		Encoding string `json:"encoding" msgpack:"encoding"`
+		Encoding string `json:"encoding"`
 	}
 	// ExportResponse holds the bundle's contents keyed by path from the bundle root.
 	// The HTTP transport encodes it as a zip archive.
@@ -187,7 +202,7 @@ type (
 	// ImportResponse carries the project the import created.
 	ImportResponse struct {
 		// Project is the created project holding the imported resources.
-		Project project.Project `json:"project" msgpack:"project"`
+		Project project.Project `json:"project"`
 	}
 )
 
@@ -248,7 +263,7 @@ func parseImportParams(ctx context.Context) (string, error) {
 }
 
 type DeleteRequest struct {
-	Keys []project.Key `json:"keys" msgpack:"keys"`
+	Keys []project.Key `json:"keys"`
 }
 
 // Delete deletes the projects with the given keys, and the records each one holds.

@@ -12,6 +12,8 @@
 package ni
 
 import (
+	"context"
+	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -207,14 +209,14 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 							}
 							targets = append(targets, v2.Channel)
 						}
-					case AIThermistorIexChannel:
+					case AIThermistorIExChannel:
 						if v2.Channel != 0 {
 							if targets == nil {
 								targets = make([]channel.Key, 0, len(e.Channels))
 							}
 							targets = append(targets, v2.Channel)
 						}
-					case AIThermistorVexChannel:
+					case AIThermistorVExChannel:
 						if v2.Channel != 0 {
 							if targets == nil {
 								targets = make([]channel.Key, 0, len(e.Channels))
@@ -245,6 +247,133 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 					}
 				}
 				return targets
+			},
+			Locate: func(e *AnalogReadConfig, t channel.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case AIVoltageChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIAccelChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIBridgeChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AICurrentChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIForceBridgeTableChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIForceBridgeTwoPointLinChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIForceIEPEChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIMicrophoneChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIPressureBridgeTableChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIPressureBridgeTwoPointLinChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIResistanceChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIRTDChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIStrainGaugeChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AITempBuiltinChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIThermocoupleChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AITorqueBridgeTableChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AITorqueBridgeTwoPointLinChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIVelocityIEPEChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIAccel4WireDCVoltageChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIAccelChargeChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIChargeChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AICurrentRMSChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIForceBridgePolynomialChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIFreqVoltageChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIPressureBridgePolynomialChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIThermistorIExChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIThermistorVExChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AITorqueBridgePolynomialChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIVoltageRMSChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case AIVoltageWithExcitChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
 			},
 			Detach: func(e *AnalogReadConfig, t channel.Key) {
 				for i3 := range e.Channels {
@@ -374,12 +503,12 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 							v4.Channel = 0
 						}
 						e.Channels[i3].Variant = v4
-					case AIThermistorIexChannel:
+					case AIThermistorIExChannel:
 						if v4.Channel == t {
 							v4.Channel = 0
 						}
 						e.Channels[i3].Variant = v4
-					case AIThermistorVexChannel:
+					case AIThermistorVExChannel:
 						if v4.Channel == t {
 							v4.Channel = 0
 						}
@@ -402,161 +531,167 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 					}
 				}
 			},
-			Retarget: func(e *AnalogReadConfig, from, to channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AIVoltageChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIAccelChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIBridgeChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AICurrentChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIForceBridgeTableChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIForceBridgeTwoPointLinChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIForceIEPEChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIMicrophoneChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIPressureBridgeTableChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIPressureBridgeTwoPointLinChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIResistanceChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIRTDChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIStrainGaugeChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AITempBuiltinChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIThermocoupleChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AITorqueBridgeTableChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AITorqueBridgeTwoPointLinChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIVelocityIEPEChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIAccel4WireDCVoltageChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIAccelChargeChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIChargeChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AICurrentRMSChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIForceBridgePolynomialChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIFreqVoltageChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIPressureBridgePolynomialChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
-					case AIThermistorIexChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+					case AIThermistorIExChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
-					case AIThermistorVexChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+					case AIThermistorVExChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AITorqueBridgePolynomialChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIVoltageRMSChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIVoltageWithExcitChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogReadConfig, device.Key]{
@@ -743,14 +878,14 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 							}
 							targets = append(targets, v2.Device)
 						}
-					case AIThermistorIexChannel:
+					case AIThermistorIExChannel:
 						if v2.Device != "" {
 							if targets == nil {
 								targets = make([]device.Key, 0, len(e.Channels))
 							}
 							targets = append(targets, v2.Device)
 						}
-					case AIThermistorVexChannel:
+					case AIThermistorVExChannel:
 						if v2.Device != "" {
 							if targets == nil {
 								targets = make([]device.Key, 0, len(e.Channels))
@@ -781,6 +916,133 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 					}
 				}
 				return targets
+			},
+			Locate: func(e *AnalogReadConfig, t device.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case AIVoltageChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIAccelChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIBridgeChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AICurrentChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIForceBridgeTableChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIForceBridgeTwoPointLinChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIForceIEPEChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIMicrophoneChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIPressureBridgeTableChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIPressureBridgeTwoPointLinChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIResistanceChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIRTDChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIStrainGaugeChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AITempBuiltinChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIThermocoupleChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AITorqueBridgeTableChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AITorqueBridgeTwoPointLinChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIVelocityIEPEChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIAccel4WireDCVoltageChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIAccelChargeChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIChargeChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AICurrentRMSChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIForceBridgePolynomialChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIFreqVoltageChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIPressureBridgePolynomialChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIThermistorIExChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIThermistorVExChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AITorqueBridgePolynomialChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIVoltageRMSChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case AIVoltageWithExcitChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					}
+				}
+				return nil
 			},
 			Detach: func(e *AnalogReadConfig, t device.Key) {
 				for i3 := range e.Channels {
@@ -910,12 +1172,12 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 							v4.Device = ""
 						}
 						e.Channels[i3].Variant = v4
-					case AIThermistorIexChannel:
+					case AIThermistorIExChannel:
 						if v4.Device == t {
 							v4.Device = ""
 						}
 						e.Channels[i3].Variant = v4
-					case AIThermistorVexChannel:
+					case AIThermistorVExChannel:
 						if v4.Device == t {
 							v4.Device = ""
 						}
@@ -938,161 +1200,167 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 					}
 				}
 			},
-			Retarget: func(e *AnalogReadConfig, from, to device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogReadConfig,
+				to map[device.Key]device.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AIVoltageChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIAccelChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIBridgeChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AICurrentChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIForceBridgeTableChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIForceBridgeTwoPointLinChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIForceIEPEChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIMicrophoneChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIPressureBridgeTableChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIPressureBridgeTwoPointLinChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIResistanceChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIRTDChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIStrainGaugeChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AITempBuiltinChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIThermocoupleChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AITorqueBridgeTableChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AITorqueBridgeTwoPointLinChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIVelocityIEPEChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIAccel4WireDCVoltageChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIAccelChargeChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIChargeChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AICurrentRMSChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIForceBridgePolynomialChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIFreqVoltageChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIPressureBridgePolynomialChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
-					case AIThermistorIexChannel:
-						if v6.Device == from {
-							v6.Device = to
+					case AIThermistorIExChannel:
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
-					case AIThermistorVexChannel:
-						if v6.Device == from {
-							v6.Device = to
+					case AIThermistorVExChannel:
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AITorqueBridgePolynomialChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIVoltageRMSChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case AIVoltageWithExcitChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -1192,6 +1460,57 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 				}
 				return targets
 			},
+			Locate: func(e *CounterReadConfig, t channel.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case CIFrequencyChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CIEdgeCountChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CIPeriodChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CIPulseWidthChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CISemiPeriodChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CITwoEdgeSepChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CIVelocityLinearChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CIVelocityAngularChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CIPositionLinearChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CIPositionAngularChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case CIDutyCycleChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *CounterReadConfig, t channel.Key) {
 				for i3 := range e.Channels {
 					switch v4 := e.Channels[i3].Variant.(type) {
@@ -1253,66 +1572,72 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 					}
 				}
 			},
-			Retarget: func(e *CounterReadConfig, from, to channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *CounterReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case CIFrequencyChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIEdgeCountChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIPeriodChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIPulseWidthChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CISemiPeriodChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CITwoEdgeSepChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIVelocityLinearChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIVelocityAngularChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIPositionLinearChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIPositionAngularChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIDutyCycleChannel:
-						if v6.Channel == from {
-							v6.Channel = to
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
 						}
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, CounterReadConfig, device.Key]{
@@ -1405,6 +1730,57 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 				}
 				return targets
 			},
+			Locate: func(e *CounterReadConfig, t device.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case CIFrequencyChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CIEdgeCountChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CIPeriodChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CIPulseWidthChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CISemiPeriodChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CITwoEdgeSepChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CIVelocityLinearChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CIVelocityAngularChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CIPositionLinearChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CIPositionAngularChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					case CIDutyCycleChannel:
+						if v9.Device == t {
+							return []string{"channels", strconv.Itoa(i7), "device"}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *CounterReadConfig, t device.Key) {
 				for i3 := range e.Channels {
 					switch v4 := e.Channels[i3].Variant.(type) {
@@ -1466,66 +1842,72 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 					}
 				}
 			},
-			Retarget: func(e *CounterReadConfig, from, to device.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *CounterReadConfig,
+				to map[device.Key]device.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case CIFrequencyChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIEdgeCountChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIPeriodChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIPulseWidthChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CISemiPeriodChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CITwoEdgeSepChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIVelocityLinearChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIVelocityAngularChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIPositionLinearChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIPositionAngularChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					case CIDutyCycleChannel:
-						if v6.Device == from {
-							v6.Device = to
+						if t, ok := to[v6.Device]; ok {
+							v6.Device = t
 						}
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -1551,10 +1933,16 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *AnalogWriteConfig, from, to device.Key) {
-				if e.Device == from {
-					e.Device = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogWriteConfig,
+				to map[device.Key]device.Key,
+			) error {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogWriteConfig, channel.Key]{
@@ -1585,6 +1973,21 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 				}
 				return targets
 			},
+			Locate: func(e *AnalogWriteConfig, t channel.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case AOCurrentChannel:
+						if v9.CmdChannel == t {
+							return []string{"channels", strconv.Itoa(i7), "cmd_channel"}
+						}
+					case AOVoltageChannel:
+						if v9.CmdChannel == t {
+							return []string{"channels", strconv.Itoa(i7), "cmd_channel"}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *AnalogWriteConfig, t channel.Key) {
 				for i3 := range e.Channels {
 					switch v4 := e.Channels[i3].Variant.(type) {
@@ -1601,21 +2004,27 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 					}
 				}
 			},
-			Retarget: func(e *AnalogWriteConfig, from, to channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogWriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AOCurrentChannel:
-						if v6.CmdChannel == from {
-							v6.CmdChannel = to
+						if t, ok := to[v6.CmdChannel]; ok {
+							v6.CmdChannel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AOVoltageChannel:
-						if v6.CmdChannel == from {
-							v6.CmdChannel = to
+						if t, ok := to[v6.CmdChannel]; ok {
+							v6.CmdChannel = t
 						}
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, AnalogWriteConfig, channel.Key]{
@@ -1646,6 +2055,21 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 				}
 				return targets
 			},
+			Locate: func(e *AnalogWriteConfig, t channel.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case AOCurrentChannel:
+						if v9.StateChannel == t {
+							return []string{"channels", strconv.Itoa(i7), "state_channel"}
+						}
+					case AOVoltageChannel:
+						if v9.StateChannel == t {
+							return []string{"channels", strconv.Itoa(i7), "state_channel"}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *AnalogWriteConfig, t channel.Key) {
 				for i3 := range e.Channels {
 					switch v4 := e.Channels[i3].Variant.(type) {
@@ -1662,21 +2086,27 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 					}
 				}
 			},
-			Retarget: func(e *AnalogWriteConfig, from, to channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *AnalogWriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case AOCurrentChannel:
-						if v6.StateChannel == from {
-							v6.StateChannel = to
+						if t, ok := to[v6.StateChannel]; ok {
+							v6.StateChannel = t
 						}
 						e.Channels[i5].Variant = v6
 					case AOVoltageChannel:
-						if v6.StateChannel == from {
-							v6.StateChannel = to
+						if t, ok := to[v6.StateChannel]; ok {
+							v6.StateChannel = t
 						}
 						e.Channels[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -1702,10 +2132,16 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *DigitalReadConfig, from, to device.Key) {
-				if e.Device == from {
-					e.Device = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalReadConfig,
+				to map[device.Key]device.Key,
+			) error {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalReadConfig, channel.Key]{
@@ -1726,6 +2162,14 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 				}
 				return targets
 			},
+			Locate: func(e *DigitalReadConfig, t channel.Key) []string {
+				for i4, v5 := range e.Channels {
+					if v5.Channel == t {
+						return []string{"channels", strconv.Itoa(i4), "channel"}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *DigitalReadConfig, t channel.Key) {
 				for i2 := range e.Channels {
 					if e.Channels[i2].Channel == t {
@@ -1733,12 +2177,18 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 					}
 				}
 			},
-			Retarget: func(e *DigitalReadConfig, from, to channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Channels {
-					if e.Channels[i3].Channel == from {
-						e.Channels[i3].Channel = to
+					if t, ok := to[e.Channels[i3].Channel]; ok {
+						e.Channels[i3].Channel = t
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -1764,10 +2214,16 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 					e.Device = ""
 				}
 			},
-			Retarget: func(e *DigitalWriteConfig, from, to device.Key) {
-				if e.Device == from {
-					e.Device = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalWriteConfig,
+				to map[device.Key]device.Key,
+			) error {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, channel.Key]{
@@ -1788,6 +2244,14 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 				}
 				return targets
 			},
+			Locate: func(e *DigitalWriteConfig, t channel.Key) []string {
+				for i4, v5 := range e.Channels {
+					if v5.CmdChannel == t {
+						return []string{"channels", strconv.Itoa(i4), "cmd_channel"}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *DigitalWriteConfig, t channel.Key) {
 				for i2 := range e.Channels {
 					if e.Channels[i2].CmdChannel == t {
@@ -1795,12 +2259,18 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 					}
 				}
 			},
-			Retarget: func(e *DigitalWriteConfig, from, to channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalWriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Channels {
-					if e.Channels[i3].CmdChannel == from {
-						e.Channels[i3].CmdChannel = to
+					if t, ok := to[e.Channels[i3].CmdChannel]; ok {
+						e.Channels[i3].CmdChannel = t
 					}
 				}
+				return nil
 			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, DigitalWriteConfig, channel.Key]{
@@ -1821,6 +2291,14 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 				}
 				return targets
 			},
+			Locate: func(e *DigitalWriteConfig, t channel.Key) []string {
+				for i4, v5 := range e.Channels {
+					if v5.StateChannel == t {
+						return []string{"channels", strconv.Itoa(i4), "state_channel"}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *DigitalWriteConfig, t channel.Key) {
 				for i2 := range e.Channels {
 					if e.Channels[i2].StateChannel == t {
@@ -1828,12 +2306,18 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 					}
 				}
 			},
-			Retarget: func(e *DigitalWriteConfig, from, to channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *DigitalWriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i3 := range e.Channels {
-					if e.Channels[i3].StateChannel == from {
-						e.Channels[i3].StateChannel = to
+					if t, ok := to[e.Channels[i3].StateChannel]; ok {
+						e.Channels[i3].StateChannel = t
 					}
 				}
+				return nil
 			},
 		}),
 	}

@@ -172,7 +172,10 @@ var _ = Describe("Modules", func() {
 				}
 				Expect(dispatch(ctx, m.Base().Key, "dk", acts)).To(Succeed())
 			}
-			return mod, err
+			if err != nil {
+				return nil, err
+			}
+			return mod, nil
 		}))
 		Expect(compiles).To(Equal(2))
 		Expect(mod.FindChild("f")).ToNot(BeNil())

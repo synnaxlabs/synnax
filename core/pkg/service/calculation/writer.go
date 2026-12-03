@@ -142,13 +142,23 @@ func (w Writer) CreateOutput(
 	created := []channel.Channel{output}
 	if err = w.channelWriter().
 		CreateMany(ctx, &created, channel.FreeIndex()); err != nil {
-		if b, ok := errors.AsType[channel.BatchError](err); ok {
-			err = b.Err
-		}
-		return nil, err
+		return nil, withoutPosition(err)
 	}
 	c.Output = created[0].Key()
 	return created, w.create(ctx, c)
+}
+
+// withoutPosition returns err, an error of a channel create of one output, without the
+// position 0 that starts its path.
+func withoutPosition(err error) error {
+	pe, ok := errors.AsType[validate.PathError](err)
+	if !ok || len(pe.Path) == 0 || pe.Path[0] != "0" {
+		return err
+	}
+	if len(pe.Path) == 1 {
+		return pe.Err
+	}
+	return validate.PathedError(pe.Err, pe.Path[1:]...)
 }
 
 // checkOutput returns the channel with key. It fails when the channel does not exist,
@@ -307,6 +317,28 @@ func (w Writer) compile(
 		return err
 	}
 	c.Reads = result.Deps
+	return nil
+}
+
+// rewrite compiles c, which a heal of a channel path rewrote in the transaction of w,
+// as a save does, stores it with the reads that the compile finds, and sends it as a
+// create. It fails as compile does, and the failure refuses the heal.
+func (w Writer) rewrite(ctx context.Context, c Calculation) error {
+	var output channel.Channel
+	if err := w.channels.NewRetrieve().
+		Where(channel.MatchKeys(c.Output)).
+		Entry(&output).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if err := w.compile(ctx, output, &c); err != nil {
+		return err
+	}
+	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
+	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
 	return nil
 }
 

@@ -42,7 +42,7 @@ describe("Device.useConnectModal", () => {
         integrations: ["opc"],
       });
       await open({ rack: rack.key });
-      const reasons = await screen.findAllByText(`${rack.name} is not running`);
+      const reasons = await screen.findAllByText("Driver not running");
       expect(reasons).toHaveLength(Device.INTEGRATIONS.length);
     });
 
@@ -53,6 +53,15 @@ describe("Device.useConnectModal", () => {
       expect(
         screen.queryByText(`${rack.name} does not have OPC UA enabled`),
       ).toBeNull();
+    });
+
+    it("should draw the logo of each integration in its brand color", async () => {
+      await open();
+      const logo = async (title: string): Promise<string | undefined> =>
+        (await screen.findByText(title)).closest("button")?.querySelector("svg")?.style
+          .color;
+      expect(await logo("NI hardware")).toEqual("rgb(3, 181, 133)");
+      expect(await logo("LabJack hardware")).toEqual("rgb(141, 2, 0)");
     });
 
     it("should open a connect form at the scoped rack, then go back", async () => {

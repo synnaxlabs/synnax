@@ -169,9 +169,13 @@ CASES = {
         "        self.client.tasks.configure(self.tsk)\n\n\n"
         "class ReadTaskCase(TestCase, Generic[T]):\n    pass\n"
     ),
-    "tests/hitl/crio_case.py": (
+    "tests/hitl/remote_driver.py": (
         "from framework.test_case import TestCase\n\n\n"
-        "class CRIOCase(TestCase):\n    pass\n"
+        "class RemoteDriverCase(TestCase):\n    pass\n"
+    ),
+    "tests/hitl/crio_case.py": (
+        "from tests.hitl.remote_driver import RemoteDriverCase\n\n\n"
+        "class CRIOCase(RemoteDriverCase):\n    pass\n"
     ),
     "tests/hitl/crio_driver.py": (
         "from tests.hitl.crio_case import CRIOCase\n\n\n"

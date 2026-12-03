@@ -36,7 +36,7 @@ const listNames = async (session: Session): Promise<State> => {
   };
 };
 
-// A file name never holds a slash, so this key names no file.
+// A filename never holds a slash, so this key names no file.
 const NONE = "/";
 
 export interface SelectSecretFileProps extends Input.Control<string> {

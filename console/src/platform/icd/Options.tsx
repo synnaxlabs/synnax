@@ -9,52 +9,41 @@
 
 import "@/platform/icd/Options.css";
 
-import type { icd } from "@synnaxlabs/client";
+import type { enumeration, icd } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
+import { Enumeration } from "@synnaxlabs/pluto";
 import { deep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
-import { EnumValues } from "@/platform/icd/EnumValues";
+import { CONSTANT_ZERO_DEFAULTS, ZERO_DEFAULTS } from "@/platform/icd/default";
+import { Mapping, useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
-
-/** A JSON field of a kind with a default and an enum mapping. */
-type Mappable =
-  | icd.FloatJSONField
-  | icd.IntegerJSONField
-  | icd.UnsignedJSONField
-  | icd.StringJSONField
-  | icd.BooleanJSONField;
+import {
+  hasWords,
+  isLinkable,
+  RAW_VALUES,
+  type Worded,
+  wordOf,
+} from "@/platform/icd/words";
 
 type Type = icd.JSONField["type"];
 
-const MAPPABLE: Record<Mappable["type"], true> = {
+/** A JSON field of a kind with a min and a max. */
+type Limited = icd.FloatJSONField | icd.IntegerJSONField | icd.UnsignedJSONField;
+
+const LIMITED: Record<Limited["type"], true> = {
   float: true,
   integer: true,
   unsigned: true,
-  string: true,
-  boolean: true,
 };
 
-const isMappable = (field: icd.JSONField): field is Mappable => field.type in MAPPABLE;
-
-const ZERO_DEFAULTS: {
-  [T in Type]: NonNullable<Extract<icd.JSONField, { type: T }>["default"]>;
-} = {
-  float: 0,
-  integer: "0",
-  unsigned: "0",
-  string: "",
-  boolean: false,
-  timestamp: { type: "now" },
-  uuid: { type: "random" },
-  json: "null",
-  bytes: "",
-};
+const isLimited = (field: icd.JSONField): field is Limited => field.type in LIMITED;
 
 const TIMESTAMP_DEFAULTS: Record<icd.TimestampDefaultType, () => icd.TimestampDefault> =
   {
@@ -70,9 +59,20 @@ const UUID_DEFAULTS: Record<icd.UUIDDefaultType, () => icd.UUIDDefault> = {
   constant: () => ({ type: "constant", value: uuid.create() }),
 };
 
-/** @returns the default of the field as text, or null when it has none. */
-export const formatDefault = (field: icd.JSONField): string | null => {
+/**
+ * @returns the default of the field as text, or null when it has none. Given the
+ * entries of its enumeration, a field with words shows the word of its default.
+ */
+const formatDefault = (
+  field: icd.JSONField,
+  entries?: enumeration.Entry[],
+): string | null => {
   if (field.default == null) return null;
+  const word =
+    entries != null && hasWords(field)
+      ? wordOf(field.states.words, entries, Number(field.default))
+      : undefined;
+  if (word != null) return word;
   switch (field.type) {
     case "string":
     case "bytes":
@@ -90,12 +90,37 @@ export const formatDefault = (field: icd.JSONField): string | null => {
   }
 };
 
-/** @returns what the field's options set, or null when they set nothing. */
-const summarize = (field: icd.JSONField): string | null => {
+interface WordDefaultProps {
+  field: Worded;
+}
+
+const WordDefault = ({ field }: WordDefaultProps): ReactNode => {
+  const { data } = Enumeration.useResult({ key: field.states.enumeration });
+  return formatDefault(field, data?.entries);
+};
+
+export interface DefaultTextProps {
+  field: icd.JSONField;
+}
+
+/** Shows the default of the field as text. A field with words shows the word. */
+export const DefaultText = ({ field }: DefaultTextProps): ReactNode =>
+  hasWords(field) ? <WordDefault field={field} /> : formatDefault(field);
+
+/**
+ * @returns what the field's options set, apart from a linked enumeration, or null when
+ * they set nothing.
+ */
+const summarize = (
+  field: icd.JSONField,
+  entries?: enumeration.Entry[],
+): string | null => {
   const parts: string[] = [];
-  const shown = formatDefault(field);
+  const shown = formatDefault(field, entries);
   if (shown != null) parts.push(`Default ${shown}`);
-  const count = isMappable(field) ? field.enumValues.length : 0;
+  if (field.min != null) parts.push(`Min ${field.min}`);
+  if (field.max != null) parts.push(`Max ${field.max}`);
+  const count = field.type === "string" ? field.enumValues.length : 0;
   if (count > 0) parts.push(`${count} ${count === 1 ? "mapping" : "mappings"}`);
   return parts.length > 0 ? parts.join(", ") : null;
 };
@@ -107,15 +132,28 @@ const OPTIONAL_INPUT_PROPS = {
 interface DefaultProps {
   path: deep.Path<icd.JSONField>;
   type: Type;
+  /** Whether the default must be constant, as for a field that a read fills. */
+  constant: boolean;
 }
 
-interface TimestampDefaultProps {
+interface TimestampDefaultProps extends Pick<DefaultProps, "constant"> {
   path: deep.Path<icd.TimestampDefault>;
 }
 
-/** Edits whether a timestamp default is now, and its time when it is constant. */
-const TimestampDefault = ({ path }: TimestampDefaultProps): ReactElement => {
+/**
+ * Edits whether a timestamp default is now, and its time when it is constant. A default
+ * that must be constant shows only its time, unless it is now.
+ */
+const TimestampDefault = ({ path, constant }: TimestampDefaultProps): ReactElement => {
   const { type } = Form.useFieldValue(path);
+  if (constant && type === "constant")
+    return (
+      <ValueField
+        type="timestamp"
+        path={deep.variant(path, "type", type).value}
+        label="Default"
+      />
+    );
   return (
     <>
       <Form.Field<icd.TimestampDefault> path={path} label="Default" padHelpText={false}>
@@ -141,13 +179,24 @@ const TimestampDefault = ({ path }: TimestampDefaultProps): ReactElement => {
   );
 };
 
-interface UUIDDefaultProps {
+interface UUIDDefaultProps extends Pick<DefaultProps, "constant"> {
   path: deep.Path<icd.UUIDDefault>;
 }
 
-/** Edits whether a UUID default is random, and its UUID when it is constant. */
-const UUIDDefault = ({ path }: UUIDDefaultProps): ReactElement => {
+/**
+ * Edits whether a UUID default is random, and its UUID when it is constant. A default
+ * that must be constant shows only its UUID, unless it is random.
+ */
+const UUIDDefault = ({ path, constant }: UUIDDefaultProps): ReactElement => {
   const { type } = Form.useFieldValue(path);
+  if (constant && type === "constant")
+    return (
+      <ValueField
+        type="uuid"
+        path={deep.variant(path, "type", type).value}
+        label="Default"
+      />
+    );
   return (
     <>
       <Form.Field<icd.UUIDDefault> path={path} label="Default" padHelpText={false}>
@@ -170,14 +219,20 @@ const UUIDDefault = ({ path }: UUIDDefaultProps): ReactElement => {
 };
 
 /** Edits the default of the field's kind. */
-const Default = ({ path, type }: DefaultProps): ReactElement => {
+const Default = ({ path, type, constant }: DefaultProps): ReactElement => {
   if (type === "timestamp")
     return (
-      <TimestampDefault path={deep.present(deep.variant(path, "type", type).default)} />
+      <TimestampDefault
+        path={deep.present(deep.variant(path, "type", type).default)}
+        constant={constant}
+      />
     );
   if (type === "uuid")
     return (
-      <UUIDDefault path={deep.present(deep.variant(path, "type", type).default)} />
+      <UUIDDefault
+        path={deep.present(deep.variant(path, "type", type).default)}
+        constant={constant}
+      />
     );
   return (
     <ValueField
@@ -191,15 +246,31 @@ const Default = ({ path, type }: DefaultProps): ReactElement => {
 export interface OptionalProps {
   path: deep.Path<icd.JSONField>;
   field: icd.JSONField;
+  /**
+   * The kind of task that uses the field. A read fills only from a constant default.
+   * Absent when tasks of both kinds can use it.
+   */
+  direction?: "read" | "write";
 }
 
-/** Edits whether a field is optional, and its default when it is. */
-export const Optional = ({ path, field }: OptionalProps): ReactElement => {
+/**
+ * Edits whether a field is optional, and its default when it is. An optional field
+ * starts with the zero of its type, which is constant unless only a write uses it. A
+ * field with words starts at the value of its first entry that has a word.
+ */
+export const Optional = ({ path, field, direction }: OptionalProps): ReactElement => {
   const { set, remove, mode } = Form.useContext();
   const defaultPath = deep.variant(path, "type", field.type).default;
+  const zeros = direction === "write" ? ZERO_DEFAULTS : CONSTANT_ZERO_DEFAULTS;
+  const start = useStartValue(field);
   const handleOptional = (optional: boolean) => {
-    if (optional) set(defaultPath, ZERO_DEFAULTS[field.type]);
-    else remove(defaultPath);
+    if (!optional) return remove(defaultPath);
+    set(
+      defaultPath,
+      hasWords(field) && start != null
+        ? RAW_VALUES[field.type](start)
+        : zeros[field.type],
+    );
   };
   return (
     <>
@@ -211,19 +282,106 @@ export const Optional = ({ path, field }: OptionalProps): ReactElement => {
           {...OPTIONAL_INPUT_PROPS}
         />
       </Input.Item>
-      {field.default != null && <Default path={path} type={field.type} />}
+      {field.default != null &&
+        (hasWords(field) ? (
+          <WordValue
+            path={deep.variant(path, "type", field.type).default}
+            field={field}
+            label="Default"
+          />
+        ) : (
+          <Default path={path} type={field.type} constant={direction === "read"} />
+        ))}
     </>
   );
 };
+
+interface LimitProps {
+  path: deep.Target<number | undefined>;
+  label: string;
+}
+
+/** Edits a min or a max. Clearing it removes the limit. */
+const Limit = ({ path, label }: LimitProps): ReactElement => {
+  const { set, remove, mode } = Form.useContext();
+  const state = Form.useFieldState(path, { optional: true });
+  return (
+    <Input.Item
+      label={label}
+      padHelpText={false}
+      helpText={state?.status.message}
+      status={state?.status.variant}
+    >
+      <Input.Numeric
+        value={state?.value}
+        onChange={(v) => set(path, v)}
+        onClear={() => remove(path)}
+        placeholder="None"
+        aria-label={label}
+        preview={mode === "preview"}
+      />
+    </Input.Item>
+  );
+};
+
+/** Edits the min and max of a number field: the values that a write task accepts. */
+const Limits = ({ path, field }: OptionalProps): ReactElement | null =>
+  isLimited(field) ? (
+    <>
+      <Limit path={path.min} label="Min" />
+      <Limit path={path.max} label="Max" />
+    </>
+  ) : null;
 
 const OptionsForm = ({ path, field }: OptionalProps): ReactElement => (
   <Form.Sections>
     <Form.Section>
       <Optional path={path} field={field} />
-      {isMappable(field) && <EnumValues path={path} label="Enum mapping" />}
+      <Limits path={path} field={field} />
+      <Mapping path={path} />
     </Form.Section>
   </Form.Sections>
 );
+
+interface SummaryProps {
+  text: string | null;
+  icon?: ReactElement;
+}
+
+const Summary = ({ text, icon }: SummaryProps): ReactElement => (
+  <Text.Text
+    el="span"
+    overflow="fade"
+    className={CSS.cls(
+      CSS.BE("icd-options", "summary"),
+      text == null && CSS.BEM("icd-options", "summary", "empty"),
+    )}
+  >
+    {icon}
+    {text ?? "None"}
+  </Text.Text>
+);
+
+interface LinkedSummaryProps {
+  field: icd.JSONField;
+  enumeration: enumeration.Key;
+}
+
+/**
+ * Leads the summary with the name of the linked enumeration, or "Enumeration" before
+ * the name loads.
+ */
+const LinkedSummary = ({ field, enumeration }: LinkedSummaryProps): ReactElement => {
+  const { data } = Enumeration.useResult({ key: enumeration });
+  const name = data?.name ?? "Enumeration";
+  const summary = summarize(field, data?.entries);
+  return (
+    <Summary
+      icon={<Icon.Enumeration />}
+      text={summary == null ? name : `${name}, ${summary}`}
+    />
+  );
+};
 
 export interface OptionsProps extends Pick<
   Input.TableCellProps,
@@ -235,9 +393,9 @@ export interface OptionsProps extends Pick<
 }
 
 /**
- * A grid cell that sums up the default and the enum mapping of a JSON field, and opens
- * a dialog that edits them. A read-only field that sets neither shows "None" and opens
- * nothing.
+ * A grid cell that sums up the default, the min and max, and the enum mapping or the
+ * enumeration of a JSON field, and opens a dialog that edits them. A read-only field
+ * that sets none of them shows "None" and opens nothing.
  */
 export const Options = ({
   path,
@@ -247,7 +405,8 @@ export const Options = ({
   "aria-label": ariaLabel,
 }: OptionsProps): ReactElement => {
   const summary = summarize(field);
-  const opens = preview !== true || summary != null;
+  const linked = isLinkable(field) ? field.states?.enumeration : undefined;
+  const opens = preview !== true || summary != null || linked != null;
   return (
     <Dialog.Frame variant="floating">
       <Dialog.Trigger
@@ -256,16 +415,11 @@ export const Options = ({
         aria-label={ariaLabel}
         className={CSS.BE("icd-options", "trigger")}
       >
-        <Text.Text
-          el="span"
-          overflow="fade"
-          className={CSS.cls(
-            CSS.BE("icd-options", "summary"),
-            summary == null && CSS.BEM("icd-options", "summary", "empty"),
-          )}
-        >
-          {summary ?? "None"}
-        </Text.Text>
+        {linked == null ? (
+          <Summary text={summary} />
+        ) : (
+          <LinkedSummary field={field} enumeration={linked} />
+        )}
       </Dialog.Trigger>
       <Dialog.Dialog className={CSS.BE("icd-options", "dialog")}>
         <OptionsForm path={path} field={field} />

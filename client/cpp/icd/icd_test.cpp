@@ -40,7 +40,6 @@ ICD status_icd(const std::string &name) {
                     {"units", "psi"},
                     {"pointer", "/pressure"},
                     {"type", "float"},
-                    {"enum_values", {{{"label", "HIGH"}, {"value", 100}}}},
                     {"default", 0}}}}}}}}},
         }
     );
@@ -68,7 +67,7 @@ TEST(ICDClient, RejectsDuplicateKeyOnCreate) {
     auto duplicate = ic;
     const auto err = client.icds.create(duplicate);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    ASSERT_EQ(err.data, "icd " + ic.key.to_string() + " already exists");
+    ASSERT_EQ(err.data(), "icd " + ic.key.to_string() + " already exists");
 }
 
 /// @brief it should retrieve several ICDs by key.
@@ -98,6 +97,21 @@ TEST(ICDClient, RetrieveMissingKeyNotFound) {
     const auto key = x::uuid::create();
     const auto [_, err] = client.icds.retrieve(key);
     ASSERT_OCCURRED_AS(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data, "Found no ICD where key = \"" + key.to_string() + "\"");
+    ASSERT_EQ(err.data(), "Found no ICD where key = \"" + key.to_string() + "\"");
+}
+
+/// @brief it should reject two words with the same text.
+TEST(States, RejectsDuplicateWordText) {
+    x::json::Parser parser(
+        x::json::json{
+            {"enumeration", x::uuid::create().to_string()},
+            {"words",
+             {{{"text", "OPEN"}, {"entry", "a"}}, {{"text", "OPEN"}, {"entry", "b"}}}},
+        }
+    );
+    States::parse(parser);
+    ASSERT_EQ(parser.errors->size(), 1);
+    ASSERT_EQ(parser.errors->at(0)["path"], "words.1.text");
+    ASSERT_EQ(parser.errors->at(0)["message"], "must be unique");
 }
 }

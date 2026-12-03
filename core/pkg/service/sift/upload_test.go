@@ -55,6 +55,7 @@ var _ = Describe("Upload", func() {
 	configure := func(ctx context.Context) {
 		GinkgoHelper()
 		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		StartRun(dt.Run)
 	}
 
 	BeforeEach(func(ctx SpecContext) {
@@ -62,7 +63,7 @@ var _ = Describe("Upload", func() {
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
 		configure(ctx)
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
 		dev = createDevice(ctx, sift.Properties{
 			URI:    server.Address(),
 			APIKey: createAPIKey(ctx, fakeKey),
@@ -144,7 +145,7 @@ var _ = Describe("Upload", func() {
 			if err := labelSvc.NewWriter(tx).Create(ctx, &l); err != nil {
 				return err
 			}
-			return rangerSvc.NewWriter(tx).AddLabels(ctx, rng.Key, []label.Key{l.Key})
+			return rangerSvc.NewWriter(tx).Apply(ctx, rng.Key, insertRangeLabel(l.Key))
 		})).To(Succeed())
 		key := upload(ctx)
 		statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
@@ -154,7 +155,7 @@ var _ = Describe("Upload", func() {
 	})
 
 	It("Should upload while scanning is off", func(ctx SpecContext) {
-		Expect(dt.Stop(false)).To(Succeed())
+		Expect(dt.Stop()).To(Succeed())
 		t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"disabled": true})
 		configure(ctx)
 		key := upload(ctx)
@@ -416,7 +417,7 @@ var _ = Describe("Upload", func() {
 		server.PauseRuns()
 		key := upload(ctx)
 		statusOf(ctx, key).Should(HaveField("Details.Samples", BeEquivalentTo(4)))
-		Expect(dt.Stop(false)).To(Succeed())
+		Expect(dt.Stop()).To(Succeed())
 		Expect(uploadStatus(ctx, key)).To(HaveField("Variant", status.VariantLoading))
 		server.ResumeRuns()
 		configure(ctx)
@@ -433,7 +434,7 @@ var _ = Describe("Upload", func() {
 			)
 			key := upload(ctx)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantWarning))
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			Expect(uploadStatus(ctx, key)).To(SatisfyAll(
 				HaveField("Variant", status.VariantWarning),
 				HaveField("Details.Samples", BeEquivalentTo(4)),
@@ -478,7 +479,7 @@ var _ = Describe("Upload", func() {
 			Eventually(server.Streams).Should(Equal(1))
 			last := dt
 			stopped := make(chan error, 1)
-			go func() { stopped <- last.Stop(false) }()
+			go func() { stopped <- last.Stop() }()
 			// Lets the stop start before the next scan task configures.
 			Consistently(stopped, 50*time.Millisecond).ShouldNot(Receive())
 			scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
@@ -494,9 +495,36 @@ var _ = Describe("Upload", func() {
 			Eventually(stopped).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
 			Eventually(configured).Should(Receive(Succeed()))
 			dt = next
+			StartRun(dt.Run)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
 			Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
 		})
+
+	It("Should end a claim at its deadline while the last scan task stops", func(
+		ctx SpecContext,
+	) {
+		server.Pause()
+		DeferCleanup(server.Resume)
+		upload(ctx)
+		Eventually(server.Streams).Should(Equal(1))
+		last := dt
+		stopped := make(chan error, 1)
+		go func() { stopped <- last.Stop() }()
+		Consistently(stopped, 50*time.Millisecond).ShouldNot(Receive())
+		scan := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 1})
+		claimCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+		configured := make(chan error, 1)
+		go func() {
+			_, err := f.ConfigureTask(claimCtx, scan, driver.NoCommand)
+			configured <- err
+		}()
+		Eventually(configured).Should(Receive(MatchError(context.DeadlineExceeded)))
+		server.Resume()
+		Eventually(stopped).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
+		dt = MustSucceed(f.ConfigureTask(ctx, scan, driver.NoCommand))
+		StartRun(dt.Run)
+	})
 
 	It("Should fail an upload that Sift rejects", func(ctx SpecContext) {
 		dev = createDevice(ctx, sift.Properties{

@@ -9,7 +9,9 @@
 
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -170,11 +172,13 @@ func double() {val f32} f32 {
     fake_node.key = "fake_node";
     fake_node.type = "nonexistent";
 
-    state::State state(
-        state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
+            arc::runtime::errors::noop_handler
+        )
     );
-    auto node_state = ASSERT_NIL_P(state.node(mod.nodes[0].key));
+    auto node_state = ASSERT_NIL_P(state->node(mod.nodes[0].key));
 
     const arc::ir::IR &prog = mod;
     node::Config cfg(prog, fake_node, std::move(node_state));
@@ -203,11 +207,13 @@ func double() {val f32} f32 {
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
+            arc::runtime::errors::noop_handler
+        )
     );
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
 
     const arc::ir::IR &prog = mod;
     node::Config cfg(prog, *func_node, std::move(node_state));
@@ -237,11 +243,13 @@ func double() {val f32} f32 {
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
+            arc::runtime::errors::noop_handler
+        )
     );
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
 
     const arc::ir::IR &prog = mod;
     auto mismatched = *func_node;
@@ -270,11 +278,13 @@ func double() {val f32} f32 {
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
+            arc::runtime::errors::noop_handler
+        )
     );
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("double"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -324,20 +334,22 @@ func double() {val f32} f32 {
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::FLOAT32_T, input_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{input_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::FLOAT32_T, input_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     // Feed the upstream 'on' node so 'double' has an unconsumed input.
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(std::vector{5.0f, 10.0f, 15.0f});
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -356,7 +368,7 @@ func double() {val f32} f32 {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("double"));
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
 
@@ -437,16 +449,18 @@ func double() {val f32} f32 {
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::FLOAT32_T, input_idx.key},
-                 {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::FLOAT32_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{input_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::FLOAT32_T, input_idx.key},
+                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::FLOAT32_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     // Find the 'on' node that reads from the input channel
@@ -455,7 +469,7 @@ func double() {val f32} f32 {
 
     // Get the 'on' node's state and set its outputs directly
     // This simulates what on.next() would do after reading from channels
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
 
     auto on_data = x::telem::Series(std::vector{5.0f, 10.0f, 15.0f});
     on_data.alignment = x::telem::Alignment(1, 0);
@@ -477,7 +491,7 @@ func double() {val f32} f32 {
     on_node_state.mark_fresh(0);
 
     // Now set up the double node
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("double"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -496,7 +510,7 @@ func double() {val f32} f32 {
     EXPECT_TRUE(done);
 
     // Verify the double node's output
-    auto double_node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto double_node_state = ASSERT_NIL_P(state->node(func_node->key));
     const auto &output = double_node_state.output(0);
     ASSERT_EQ(output->size(), 3);
     EXPECT_FLOAT_EQ(output->at<float>(0), 10.0f);
@@ -511,7 +525,7 @@ struct AddProgram {
     program::Program mod;
     ir::IR ir;
     std::shared_ptr<wasm::Module> wasm_mod;
-    std::unique_ptr<state::State> state;
+    std::shared_ptr<state::State> state;
     std::optional<wasm::Node> node;
     std::vector<std::string> changed_outputs;
 
@@ -542,10 +556,12 @@ struct AddProgram {
         add.inputs = fn.inputs;
         add.outputs = fn.outputs;
         ir.nodes.push_back(add);
-        state = std::make_unique<state::State>(
+        auto [opened_state, open_err] = state::State::open(
             state::Config{.ir = ir, .channels = {}},
             arc::runtime::errors::noop_handler
         );
+        if (open_err) throw std::runtime_error(open_err.message());
+        state = std::move(opened_state);
         auto [node_state, state_err] = state->node("add");
         if (state_err) throw std::runtime_error(state_err.message());
         auto [func, func_err] = wasm_mod->func("add");
@@ -709,22 +725,24 @@ func divide_by_zero() {val i32} i32 {
     const auto *func_node = find_node_by_type(mod, "divide_by_zero");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::INT32_T, index_ch.key},
-                 {output_ch.key, x::telem::INT32_T, index_ch.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT32_T, index_ch.key},
+                     {output_ch.key, x::telem::INT32_T, index_ch.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     // Find the 'on' node and set its outputs
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
 
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(static_cast<int32_t>(42));
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -737,7 +755,7 @@ func divide_by_zero() {val i32} i32 {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("divide_by_zero"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -791,21 +809,23 @@ func reciprocal() {val i32} i32 {
     const auto *func_node = find_node_by_type(mod, "reciprocal");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::INT32_T, index_ch.key},
-                 {output_ch.key, x::telem::INT32_T, index_ch.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT32_T, index_ch.key},
+                     {output_ch.key, x::telem::INT32_T, index_ch.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
 
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(std::vector<int32_t>{5, 0, 2});
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -824,7 +844,7 @@ func reciprocal() {val i32} i32 {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("reciprocal"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -843,14 +863,14 @@ func reciprocal() {val i32} i32 {
     ASSERT_EQ(reported_errors.size(), 1);
     EXPECT_TRUE(reported_errors[0].matches(arc::runtime::errors::WASM_TRAP));
     EXPECT_EQ(
-        reported_errors[0].data,
+        reported_errors[0].data(),
         "WASM execution failed in node " + func_node->key +
-            " at sample 1/3: integer divide by zero"
+            " over 3 samples: integer divide by zero"
     );
     EXPECT_EQ(changes, 0);
     EXPECT_FALSE(done);
 
-    auto result_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(result_state.output(0)->size(), 0);
 }
 
@@ -874,11 +894,13 @@ func double() {val f32} f32 {
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = {}},
+            arc::runtime::errors::noop_handler
+        )
     );
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("double"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -925,22 +947,24 @@ func passthrough() {val f32} f32 {
     const auto *func_node = find_node_by_type(mod, "passthrough");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::FLOAT32_T, index_ch.key},
-                 {output_ch.key, x::telem::FLOAT32_T, index_ch.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::FLOAT32_T, index_ch.key},
+                     {output_ch.key, x::telem::FLOAT32_T, index_ch.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     // Find the 'on' node and set its outputs
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
 
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(42.0f);
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -953,7 +977,7 @@ func passthrough() {val f32} f32 {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("passthrough"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -994,16 +1018,18 @@ constant() -> )" + output_name;
     auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
     const auto *func_node = find_node_by_type(mod, "constant");
     ASSERT_NE(func_node, nullptr);
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("constant"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -1017,7 +1043,7 @@ constant() -> )" + output_name;
     ASSERT_NIL(node.next(ctx));
     EXPECT_EQ(changed_outputs.size(), 1);
 
-    auto output_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto output_state = ASSERT_NIL_P(state->node(func_node->key));
     const auto &output = output_state.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<int64_t>(0), 42);
@@ -1075,18 +1101,20 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     ASSERT_NE(disp_node, nullptr);
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{count_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {count_ch.key, x::telem::INT64_T, count_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{count_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {count_ch.key, x::telem::INT64_T, count_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     const auto sec = x::telem::SECOND.nanoseconds();
-    auto bind_state = ASSERT_NIL_P(state.node("bind_r_0"));
+    auto bind_state = ASSERT_NIL_P(state->node("bind_r_0"));
     bind_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::vector<uint32_t>{0}
     );
@@ -1094,7 +1122,7 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
         std::vector<int64_t>{sec}
     );
     bind_state.mark_fresh(0);
-    auto on_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_state = ASSERT_NIL_P(state->node(on_node->key));
     on_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
         std::vector<int64_t>{10, 20, 30}
     );
@@ -1103,7 +1131,7 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     );
     on_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(disp_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(disp_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func(disp_node->type, disp_node->inputs));
     wasm::Node node(mod, *disp_node, std::move(node_state), func, wasm_mod->strings());
 
@@ -1113,7 +1141,7 @@ TEST(NodeTest, DispatcherStampsEachSampleOfABatch) {
     ctx.reserve_stamps = testutil::reserve_stamps(now);
     ASSERT_NIL(node.next(ctx));
 
-    auto checker = ASSERT_NIL_P(state.node(disp_node->key));
+    auto checker = ASSERT_NIL_P(state->node(disp_node->key));
     ASSERT_EQ(checker.output(0)->size(), 3);
     const auto &times = checker.output_time(0);
     ASSERT_EQ(times->size(), 3);
@@ -1169,22 +1197,24 @@ func double() {val i64} i64 {
     const auto *func_node = find_node_by_type(mod, "double");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::INT64_T, input_idx.key},
-                 {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{input_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, input_idx.key},
+                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
 
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(static_cast<int64_t>(5));
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -1197,7 +1227,7 @@ func double() {val i64} i64 {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("double"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -1211,7 +1241,7 @@ func double() {val i64} i64 {
     ASSERT_NIL(node.next(ctx));
     EXPECT_EQ(changed_outputs.size(), 1);
 
-    auto on_node_state2 = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state2 = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data2 = x::telem::Series(static_cast<int64_t>(10));
     on_data2.alignment = x::telem::Alignment(2, 0);
     on_node_state2.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -1260,17 +1290,19 @@ counter() -> )" + output_name;
     const auto *func_node = find_node_by_type(mod, "counter");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("counter"));
 
     arc::ir::Node expr_node = *func_node;
@@ -1281,15 +1313,15 @@ counter() -> )" + output_name;
     auto ctx = make_context();
 
     ASSERT_NIL(node.next(ctx));
-    auto s1 = ASSERT_NIL_P(state.node(func_node->key));
+    auto s1 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s1.output(0)->at<int64_t>(0), 42);
 
     ASSERT_NIL(node.next(ctx));
-    auto s2 = ASSERT_NIL_P(state.node(func_node->key));
+    auto s2 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s2.output(0)->at<int64_t>(0), 42);
 
     ASSERT_NIL(node.next(ctx));
-    auto s3 = ASSERT_NIL_P(state.node(func_node->key));
+    auto s3 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s3.output(0)->at<int64_t>(0), 42);
 }
 
@@ -1324,17 +1356,19 @@ counter() -> )" + output_name;
     const auto *func_node = find_node_by_type(mod, "counter");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("counter"));
 
     arc::ir::Node expr_node = *func_node;
@@ -1345,17 +1379,17 @@ counter() -> )" + output_name;
     auto ctx = make_context();
 
     ASSERT_NIL(node.next(ctx));
-    auto s1 = ASSERT_NIL_P(state.node(func_node->key));
+    auto s1 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s1.output(0)->at<int64_t>(0), 42);
 
     node.reset(ctx);
 
     ASSERT_NIL(node.next(ctx));
-    auto s2 = ASSERT_NIL_P(state.node(func_node->key));
+    auto s2 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s2.output(0)->at<int64_t>(0), 42);
 
     ASSERT_NIL(node.next(ctx));
-    auto s3 = ASSERT_NIL_P(state.node(func_node->key));
+    auto s3 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s3.output(0)->at<int64_t>(0), 42);
 }
 
@@ -1390,17 +1424,19 @@ counter() -> )" + output_name;
     const auto *func_node = find_node_by_type(mod, "counter");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("counter"));
 
     arc::ir::Node non_expr_node = *func_node;
@@ -1412,11 +1448,11 @@ counter() -> )" + output_name;
     auto ctx = make_context();
 
     ASSERT_NIL(node.next(ctx));
-    auto s1 = ASSERT_NIL_P(state.node(func_node->key));
+    auto s1 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s1.output(0)->at<int64_t>(0), 42);
 
     ASSERT_NIL(node.next(ctx));
-    auto s2 = ASSERT_NIL_P(state.node(func_node->key));
+    auto s2 = ASSERT_NIL_P(state->node(func_node->key));
     EXPECT_EQ(s2.output(0)->at<int64_t>(0), 42);
 }
 
@@ -1469,23 +1505,25 @@ func add_config(x i32){y i32} i32 {
     const auto *func_node = find_node_by_type(mod, "add_config");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::INT32_T, input_idx.key},
-                 {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT32_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{input_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT32_T, input_idx.key},
+                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT32_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     // Find and set up the 'on' node that reads from the input channel
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
 
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(std::vector<int32_t>{5});
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -1500,7 +1538,7 @@ func add_config(x i32){y i32} i32 {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("add_config", func_node->inputs));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -1509,7 +1547,7 @@ func add_config(x i32){y i32} i32 {
     ASSERT_NIL(node.next(ctx));
 
     // Verify the output: config x=10 + input y=5 = 15
-    auto result_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
     const auto &output = result_state.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<int32_t>(0), 15);
@@ -1563,22 +1601,24 @@ func multi_config(a i32, b i32){c i32} i32 {
     const auto *func_node = find_node_by_type(mod, "multi_config");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{input_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::INT32_T, input_idx.key},
-                 {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT32_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{input_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT32_T, input_idx.key},
+                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT32_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
 
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(std::vector<int32_t>{3});
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -1593,7 +1633,7 @@ func multi_config(a i32, b i32){c i32} i32 {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("multi_config", func_node->inputs));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -1602,7 +1642,7 @@ func multi_config(a i32, b i32){c i32} i32 {
     ASSERT_NIL(node.next(ctx));
 
     // Verify the output: a=5 + b=10 + c=3 = 18
-    auto result_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
     const auto &output = result_state.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<int32_t>(0), 18);
@@ -1669,20 +1709,22 @@ func counter() {trigger i64} i64 {
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
     auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto state = std::make_shared<state::State>(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {trigger_ch.key, x::telem::INT64_T, index_ch.key},
-                 {output_a_ch.key, x::telem::INT64_T, index_ch.key},
-                 {output_b_ch.key, x::telem::INT64_T, index_ch.key}}
-        },
-        channel_st,
-        str_st,
-        series_st,
-        var_st,
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {trigger_ch.key, x::telem::INT64_T, index_ch.key},
+                     {output_a_ch.key, x::telem::INT64_T, index_ch.key},
+                     {output_b_ch.key, x::telem::INT64_T, index_ch.key}}
+            },
+            channel_st,
+            str_st,
+            series_st,
+            var_st,
+            arc::runtime::errors::noop_handler
+        )
     );
 
     auto wasm_mod = ASSERT_NIL_P(
@@ -1797,18 +1839,20 @@ counter() -> )" + output_name;
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
     auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto state = std::make_shared<state::State>(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        channel_st,
-        str_st,
-        series_st,
-        var_st,
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            channel_st,
+            str_st,
+            series_st,
+            var_st,
+            arc::runtime::errors::noop_handler
+        )
     );
 
     auto wasm_mod = ASSERT_NIL_P(
@@ -1890,13 +1934,18 @@ counter() -> )" + output_a_name +
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
     auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto state = std::make_shared<state::State>(
-        state::Config{.ir = static_cast<const arc::ir::IR &>(mod), .channels = digests},
-        channel_st,
-        str_st,
-        series_st,
-        var_st,
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels = digests
+            },
+            channel_st,
+            str_st,
+            series_st,
+            var_st,
+            arc::runtime::errors::noop_handler
+        )
     );
 
     auto wasm_mod = ASSERT_NIL_P(
@@ -2032,22 +2081,24 @@ func read_chan(ch chan f32){trigger u8} f32 {
     auto str_st = std::make_shared<stl::strings::State>();
     auto series_st = std::make_shared<stl::series::State>();
     auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto state = std::make_shared<state::State>(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{trigger_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {trigger_ch.key, x::telem::UINT8_T, trigger_idx.key},
-                 {data_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {data_ch.key, x::telem::FLOAT32_T, data_idx.key},
-                 {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::FLOAT32_T, output_idx.key}}
-        },
-        channel_st,
-        str_st,
-        series_st,
-        var_st,
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{trigger_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {trigger_ch.key, x::telem::UINT8_T, trigger_idx.key},
+                     {data_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {data_ch.key, x::telem::FLOAT32_T, data_idx.key},
+                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::FLOAT32_T, output_idx.key}}
+            },
+            channel_st,
+            str_st,
+            series_st,
+            var_st,
+            arc::runtime::errors::noop_handler
+        )
     );
 
     auto wasm_mod = ASSERT_NIL_P(
@@ -2164,23 +2215,25 @@ func str_len() {s str} i64 {
     const auto *func_node = find_node_by_type(mod, "str_len");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::STRING_T, index_ch.key},
-                 {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::STRING_T, index_ch.key},
+                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     // Set up the 'on' node with string input data
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
 
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(std::vector<std::string>{"hello", "world!", ""});
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -2199,7 +2252,7 @@ func str_len() {s str} i64 {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("str_len"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -2213,7 +2266,7 @@ func str_len() {s str} i64 {
     ASSERT_NIL(node.next(ctx));
     ASSERT_EQ(changed_outputs.size(), 1);
 
-    auto result_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
     const auto &output = result_state.output(0);
     ASSERT_EQ(output->size(), 3);
     EXPECT_EQ(output->at<int64_t>(0), 5); // "hello"
@@ -2293,23 +2346,25 @@ func labeler() {x i64} (label str, value i64) {
     const auto *func_node = find_node_by_type(mod, "labeler");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::INT64_T, index_ch.key},
-                 {out_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {label_ch.key, x::telem::STRING_T, out_idx.key},
-                 {value_ch.key, x::telem::INT64_T, out_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::INT64_T, index_ch.key},
+                     {out_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {label_ch.key, x::telem::STRING_T, out_idx.key},
+                     {value_ch.key, x::telem::INT64_T, out_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
 
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(static_cast<int64_t>(5));
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -2322,7 +2377,7 @@ func labeler() {x i64} (label str, value i64) {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("labeler"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -2340,7 +2395,7 @@ func labeler() {x i64} (label str, value i64) {
     EXPECT_GE(changed_outputs.size(), 1);
 
     // Verify the numeric output is correct (5 * 2 = 10)
-    auto result_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
     for (size_t i = 0; i < func_node->outputs.size(); i++) {
         if (func_node->outputs[i].name == "value") {
             const auto &output = result_state.output(i);
@@ -2411,22 +2466,24 @@ func qstr_len() {s str} i64 {
     const auto *func_node = find_node_by_type(mod, "qstr_len");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {input_ch.key, x::telem::STRING_T, index_ch.key},
-                 {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_ch.key, x::telem::STRING_T, index_ch.key},
+                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     const auto *on_node = find_node_by_type(mod, "on");
     ASSERT_NE(on_node, nullptr);
 
-    auto on_node_state = ASSERT_NIL_P(state.node(on_node->key));
+    auto on_node_state = ASSERT_NIL_P(state->node(on_node->key));
     auto on_data = x::telem::Series(std::vector<std::string>{"hello", "world!", ""});
     on_data.alignment = x::telem::Alignment(1, 0);
     on_node_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -2445,7 +2502,7 @@ func qstr_len() {s str} i64 {
     );
     on_node_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("qstr_len"));
 
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
@@ -2459,7 +2516,7 @@ func qstr_len() {s str} i64 {
     ASSERT_NIL(node.next(ctx));
     ASSERT_EQ(changed_outputs.size(), 1);
 
-    auto result_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
     const auto &output = result_state.output(0);
     ASSERT_EQ(output->size(), 3);
     EXPECT_EQ(output->at<int64_t>(0), 5); // "hello"
@@ -2504,15 +2561,17 @@ produce_str() -> )" + output_name;
     const auto *func_node = find_node_by_type(mod, "produce_str");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels = {{output_ch.key, x::telem::STRING_T, 0}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels = {{output_ch.key, x::telem::STRING_T, 0}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("produce_str"));
 
     arc::ir::Node expr_node = *func_node;
@@ -2529,7 +2588,7 @@ produce_str() -> )" + output_name;
     ASSERT_NIL(node.next(ctx));
     ASSERT_EQ(changed_outputs.size(), 1);
 
-    auto result_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
     const auto &output = result_state.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<std::string>(0), "42");
@@ -2573,15 +2632,17 @@ produce_str() -> )" + output_name;
     const auto *func_node = find_node_by_type(mod, "produce_str");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels = {{output_ch.key, x::telem::STRING_T, 0}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels = {{output_ch.key, x::telem::STRING_T, 0}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("produce_str"));
 
     arc::ir::Node expr_node = *func_node;
@@ -2598,7 +2659,7 @@ produce_str() -> )" + output_name;
     ASSERT_NIL(node.next(ctx));
     ASSERT_EQ(changed_outputs.size(), 1);
 
-    auto result_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
     const auto &output = result_state.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<std::string>(0), "value=42 items");
@@ -2669,17 +2730,19 @@ func concat_len() {a str, b str} i64 {
     const auto *func_node = find_node_by_type(mod, "concat_len");
     ASSERT_NE(func_node, nullptr);
 
-    state::State state(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {input_a_ch.key, x::telem::STRING_T, index_ch.key},
-                 {input_b_ch.key, x::telem::STRING_T, index_ch.key},
-                 {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {input_a_ch.key, x::telem::STRING_T, index_ch.key},
+                     {input_b_ch.key, x::telem::STRING_T, index_ch.key},
+                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            arc::runtime::errors::noop_handler
+        )
     );
 
     std::vector<std::string> on_keys;
@@ -2687,7 +2750,7 @@ func concat_len() {a str, b str} i64 {
         if (n.type == "on") on_keys.push_back(n.key);
     ASSERT_GE(on_keys.size(), 2);
 
-    auto on_a_state = ASSERT_NIL_P(state.node(on_keys[0]));
+    auto on_a_state = ASSERT_NIL_P(state->node(on_keys[0]));
     auto on_a_data = x::telem::Series(std::vector<std::string>{"hello"});
     on_a_data.alignment = x::telem::Alignment(1, 0);
     on_a_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -2700,7 +2763,7 @@ func concat_len() {a str, b str} i64 {
     );
     on_a_state.mark_fresh(0);
 
-    auto on_b_state = ASSERT_NIL_P(state.node(on_keys[1]));
+    auto on_b_state = ASSERT_NIL_P(state->node(on_keys[1]));
     auto on_b_data = x::telem::Series(std::vector<std::string>{" world"});
     on_b_data.alignment = x::telem::Alignment(1, 0);
     on_b_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
@@ -2713,7 +2776,7 @@ func concat_len() {a str, b str} i64 {
     );
     on_b_state.mark_fresh(0);
 
-    auto node_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto node_state = ASSERT_NIL_P(state->node(func_node->key));
     auto func = ASSERT_NIL_P(wasm_mod->func("concat_len"));
     wasm::Node node(mod, *func_node, std::move(node_state), func, wasm_mod->strings());
 
@@ -2726,7 +2789,7 @@ func concat_len() {a str, b str} i64 {
     ASSERT_NIL(node.next(ctx));
     ASSERT_EQ(changed_outputs.size(), 1);
 
-    auto result_state = ASSERT_NIL_P(state.node(func_node->key));
+    auto result_state = ASSERT_NIL_P(state->node(func_node->key));
     const auto &output = result_state.output(0);
     ASSERT_EQ(output->size(), 1);
     EXPECT_EQ(output->at<int64_t>(0), 11);
@@ -3284,20 +3347,22 @@ func loop_state() {trigger i64} i64 {
     auto stl_modules = build_stl_modules(channel_st, str_st, series_st, var_st);
 
     auto mod = testutil::compile_text(client, source);
-    auto state = std::make_shared<state::State>(
-        state::Config{
-            .ir = static_cast<const arc::ir::IR &>(mod),
-            .channels =
-                {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                 {trigger_ch.key, x::telem::INT64_T, index_ch.key},
-                 {output_idx.key, x::telem::TIMESTAMP_T, 0},
-                 {output_ch.key, x::telem::INT64_T, output_idx.key}}
-        },
-        channel_st,
-        str_st,
-        series_st,
-        var_st,
-        arc::runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels =
+                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
+                     {trigger_ch.key, x::telem::INT64_T, index_ch.key},
+                     {output_idx.key, x::telem::TIMESTAMP_T, 0},
+                     {output_ch.key, x::telem::INT64_T, output_idx.key}}
+            },
+            channel_st,
+            str_st,
+            series_st,
+            var_st,
+            arc::runtime::errors::noop_handler
+        )
     );
 
     auto wasm_mod = ASSERT_NIL_P(
@@ -3441,4 +3506,347 @@ func sum2() {x i32, y i32} i32 {
     EXPECT_EQ(std::get<int32_t>(results[0].value), 15);
 }
 
+/// @brief returns the given series as a list of frames.
+template<typename... Series>
+std::vector<x::telem::Series> frames_of(Series &&...series) {
+    std::vector<x::telem::Series> frames;
+    (frames.push_back(std::forward<Series>(series)), ...);
+    return frames;
+}
+
+/// @brief the outputs and errors of a single-input node over a run of frames.
+struct UnaryRun {
+    std::vector<x::telem::Series> data;
+    std::vector<x::telem::Series> time;
+    std::vector<x::errors::Error> errors;
+};
+
+/// @brief compiles source, which routes a channel of in_type through the function fn
+/// to a channel of out_type, then runs fn's node once per frame in frames. Each frame
+/// is stamped from start in microseconds.
+UnaryRun run_unary(
+    const std::string &fn,
+    const std::string &body,
+    const x::telem::DataType &in_type,
+    const x::telem::DataType &out_type,
+    const std::vector<x::telem::Series> &frames
+) {
+    const auto client = new_test_client();
+    auto index_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("time"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    EXPECT_NIL(client.channels.create(index_ch));
+    auto input_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("input"),
+        .data_type = in_type,
+        .index = index_ch.key,
+    };
+    EXPECT_NIL(client.channels.create(input_ch));
+    auto output_ch = synnax::channel::Channel{
+        .name = make_unique_channel_name("output"),
+        .data_type = out_type,
+        .index = index_ch.key,
+    };
+    EXPECT_NIL(client.channels.create(output_ch));
+    const auto mod = testutil::compile_text(
+        client,
+        body + "\n" + input_ch.name + " -> " + fn + " -> " + output_ch.name
+    );
+    const std::vector<state::ChannelDigest> digests{
+        {index_ch.key, x::telem::TIMESTAMP_T, 0},
+        {input_ch.key, in_type, index_ch.key},
+        {output_ch.key, out_type, index_ch.key}
+    };
+    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto str_st = std::make_shared<stl::strings::State>();
+    auto series_st = std::make_shared<stl::series::State>();
+    auto var_st = std::make_shared<stl::stateful::Variables>();
+    const auto wasm_mod = ASSERT_NIL_P(
+        wasm::Module::open(
+            {.program = mod,
+             .modules = build_stl_modules(channel_st, str_st, series_st, var_st)}
+        )
+    );
+    const auto state = ASSERT_NIL_P(
+        state::State::open(
+            state::Config{
+                .ir = static_cast<const arc::ir::IR &>(mod),
+                .channels = digests,
+            },
+            channel_st,
+            str_st,
+            series_st,
+            var_st,
+            arc::runtime::errors::noop_handler
+        )
+    );
+    const auto *on_node = find_node_by_type(mod, "on");
+    const auto *fn_node = find_node_by_type(mod, fn.substr(0, fn.find('(')));
+    auto on_state = ASSERT_NIL_P(state->node(on_node->key));
+    const auto func = ASSERT_NIL_P(wasm_mod->func(fn_node->type, fn_node->inputs));
+    wasm::Node node(
+        mod,
+        *fn_node,
+        ASSERT_NIL_P(state->node(fn_node->key)),
+        func,
+        wasm_mod->strings()
+    );
+    UnaryRun run;
+    auto ctx = make_context();
+    ctx.report_error = [&](const x::errors::Error &err) { run.errors.push_back(err); };
+    int64_t stamp = 1;
+    for (const auto &frame: frames) {
+        std::vector<x::telem::TimeStamp> stamps;
+        stamps.reserve(frame.size());
+        for (size_t i = 0; i < frame.size(); i++)
+            stamps.emplace_back(stamp++ * x::telem::MICROSECOND);
+        on_state.output(0) = x::mem::make_local_shared<x::telem::Series>(
+            frame.deep_copy()
+        );
+        on_state.output_time(0) = x::mem::make_local_shared<x::telem::Series>(stamps);
+        on_state.mark_fresh(0);
+        EXPECT_NIL(node.next(ctx));
+        auto out = state->node(fn_node->key).first;
+        run.data.push_back(out.output(0)->deep_copy());
+        run.time.push_back(out.output_time(0)->deep_copy());
+    }
+    return run;
+}
+
+/// @brief returns each sample of series as a frame of its own.
+std::vector<x::telem::Series> split(const x::telem::Series &series) {
+    std::vector<x::telem::Series> frames;
+    for (size_t i = 0; i < series.size(); i++) {
+        auto one = x::telem::Series(series.data_type(), 1);
+        one.write(series.at(static_cast<int>(i)));
+        frames.push_back(std::move(one));
+    }
+    return frames;
+}
+
+/// @brief expects a batched run of one frame to give the samples and stamps of a run
+/// that takes one sample at a time.
+void expect_batch_matches_samples(
+    const std::string &fn,
+    const std::string &body,
+    const x::telem::DataType &out_type,
+    const x::telem::Series &data
+) {
+    const auto batched = run_unary(
+        fn,
+        body,
+        data.data_type(),
+        out_type,
+        frames_of(data.deep_copy())
+    );
+    const auto single = run_unary(fn, body, data.data_type(), out_type, split(data));
+    ASSERT_TRUE(batched.errors.empty());
+    ASSERT_TRUE(single.errors.empty());
+    ASSERT_EQ(batched.data[0].size(), data.size());
+    for (size_t i = 0; i < data.size(); i++) {
+        EXPECT_EQ(batched.data[0].at(static_cast<int>(i)), single.data[i].at(0));
+        EXPECT_EQ(batched.time[0].at(static_cast<int>(i)), single.time[i].at(0));
+    }
+}
+
+/// @brief it should give the samples of a node that runs sample by sample.
+TEST(BatchTest, MatchesSampleBySampleForF64) {
+    expect_batch_matches_samples(
+        "scale()",
+        "func scale() {v f64} f64 { return v * 2.5 - 1.0 }",
+        x::telem::FLOAT64_T,
+        x::telem::Series(std::vector<double>{1.5, -2.0, 0.0, 1e9, -7.25})
+    );
+}
+
+/// @brief it should widen a narrow signed input with its sign.
+TEST(BatchTest, MatchesSampleBySampleForI8) {
+    expect_batch_matches_samples(
+        "neg()",
+        "func neg() {v i8} i8 { return 0 - v }",
+        x::telem::INT8_T,
+        x::telem::Series(std::vector<int8_t>{-128, -5, 0, 7, 127})
+    );
+}
+
+/// @brief it should repeat a literal input across every sample.
+TEST(BatchTest, MatchesSampleBySampleWithALiteralInput) {
+    expect_batch_matches_samples(
+        "offset(k=3)",
+        "func offset(k i32) {v i32} i32 { return v + k }",
+        x::telem::INT32_T,
+        x::telem::Series(std::vector<int32_t>{1, 2, 3, -4})
+    );
+}
+
+/// @brief it should write 1 for any true bool, as it does sample by sample.
+TEST(BatchTest, MatchesSampleBySampleForABoolOutput) {
+    expect_batch_matches_samples(
+        "pass()",
+        "func pass() {v bool} bool { return v }",
+        x::telem::BOOLEAN_T,
+        x::telem::Series(std::vector<uint8_t>{0, 1, 2, 255}, x::telem::BOOLEAN_T)
+    );
+}
+
+/// @brief it should carry a stateful variable across the samples of a batch and across
+/// cycles, as it does sample by sample.
+TEST(BatchTest, MatchesSampleBySampleWithAStatefulVariable) {
+    const std::string body = R"(
+func total() {v i64} i64 {
+    sum i64 $= 0
+    sum = sum + v
+    return sum
+}
+)";
+    const auto first = x::telem::Series(std::vector<int64_t>{1, 2, 3, 4});
+    const auto second = x::telem::Series(std::vector<int64_t>{5, 6, 7});
+    const auto batched = run_unary(
+        "total()",
+        body,
+        x::telem::INT64_T,
+        x::telem::INT64_T,
+        frames_of(first.deep_copy(), second.deep_copy())
+    );
+    auto frames = split(first);
+    auto rest = split(second);
+    frames.insert(
+        frames.end(),
+        std::make_move_iterator(rest.begin()),
+        std::make_move_iterator(rest.end())
+    );
+    const auto single = run_unary(
+        "total()",
+        body,
+        x::telem::INT64_T,
+        x::telem::INT64_T,
+        frames
+    );
+    ASSERT_TRUE(batched.errors.empty());
+    ASSERT_TRUE(single.errors.empty());
+    std::vector<int64_t> per_sample;
+    per_sample.reserve(single.data.size());
+    for (const auto &out: single.data)
+        per_sample.push_back(out.at<int64_t>(0));
+    EXPECT_EQ(per_sample, (std::vector<int64_t>{1, 3, 6, 10, 15, 21, 28}));
+    EXPECT_EQ(batched.data[0].values<int64_t>(), (std::vector<int64_t>{1, 3, 6, 10}));
+    EXPECT_EQ(batched.data[1].values<int64_t>(), (std::vector<int64_t>{15, 21, 28}));
+}
+
+/// @brief it should drop the cycle's output when the batch traps.
+TEST(BatchTest, TrapDropsTheCycle) {
+    const auto run = run_unary(
+        "reciprocal()",
+        "func reciprocal() {v i32} i32 { return 10 / v }",
+        x::telem::INT32_T,
+        x::telem::INT32_T,
+        frames_of(x::telem::Series(std::vector<int32_t>{5, 0, 2}))
+    );
+    ASSERT_EQ(run.errors.size(), 1);
+    EXPECT_TRUE(run.errors[0].matches(errors::WASM_TRAP));
+    EXPECT_EQ(run.data[0].size(), 0);
+}
+
+/// @brief it should mix frames of one sample with batched frames.
+TEST(BatchTest, SingleSampleFramesMixWithBatches) {
+    const auto run = run_unary(
+        "twice()",
+        "func twice() {v i64} i64 { return v * 2 }",
+        x::telem::INT64_T,
+        x::telem::INT64_T,
+        frames_of(
+            x::telem::Series(static_cast<int64_t>(4)),
+            x::telem::Series(std::vector<int64_t>{5, 6}),
+            x::telem::Series(static_cast<int64_t>(7))
+        )
+    );
+    ASSERT_TRUE(run.errors.empty());
+    EXPECT_EQ(run.data[0].values<int64_t>(), std::vector<int64_t>{8});
+    EXPECT_EQ(run.data[1].values<int64_t>(), (std::vector<int64_t>{10, 12}));
+    EXPECT_EQ(run.data[2].values<int64_t>(), std::vector<int64_t>{14});
+}
+
+/// @brief every fixed-width data type that a typed reader or writer handles.
+const std::vector<x::telem::DataType> FIXED_TYPES = {
+    x::telem::FLOAT64_T,
+    x::telem::FLOAT32_T,
+    x::telem::INT64_T,
+    x::telem::INT32_T,
+    x::telem::INT16_T,
+    x::telem::INT8_T,
+    x::telem::UINT64_T,
+    x::telem::UINT32_T,
+    x::telem::UINT16_T,
+    x::telem::UINT8_T,
+    x::telem::BOOLEAN_T,
+    x::telem::TIMESTAMP_T,
+};
+
+/// @brief one value of each sample type a guest call can return.
+const std::vector<x::telem::SampleValue> SAMPLE_VALUES = {
+    -2.5,
+    3.5F,
+    int64_t{-7},
+    int32_t{5},
+    int16_t{-3},
+    int8_t{-1},
+    uint64_t{9},
+    uint32_t{200},
+    uint16_t{300},
+    uint8_t{255},
+    x::telem::TimeStamp(42),
+};
+
+/// @brief it should read each sample of every fixed-width type as Series::at does.
+TEST(SampleReaderTest, MatchesSeriesAtForEveryType) {
+    for (const auto &data_type: FIXED_TYPES) {
+        auto series = x::telem::Series(data_type, 4);
+        series.resize(4);
+        const std::vector<double> values{-2, 0, 3, 200};
+        for (size_t i = 0; i < values.size(); i++)
+            series.set(static_cast<int>(i), x::telem::SampleValue(values[i]));
+        const auto read = wasm::reader_for(data_type);
+        ASSERT_NE(read, nullptr) << data_type.name();
+        for (size_t i = 0; i < values.size(); i++)
+            EXPECT_TRUE(read(series, i) == series.at(static_cast<int>(i)))
+                << data_type.name();
+    }
+}
+
+/// @brief it should write every sample type to every fixed-width type as Series::set
+/// does.
+TEST(SampleWriterTest, MatchesSeriesSetForEveryType) {
+    for (const auto &data_type: FIXED_TYPES) {
+        const auto write = wasm::writer_for(data_type);
+        ASSERT_NE(write, nullptr) << data_type.name();
+        for (const auto &value: SAMPLE_VALUES) {
+            auto typed = x::telem::Series(data_type, 1);
+            typed.resize(1);
+            auto generic = x::telem::Series(data_type, 1);
+            generic.resize(1);
+            write(typed, 0, value);
+            generic.set(0, value);
+            EXPECT_TRUE(typed.at(0) == generic.at(0)) << data_type.name();
+        }
+    }
+}
+
+/// @brief it should refuse a string, as Series::set does.
+TEST(SampleWriterTest, RefusesAString) {
+    auto series = x::telem::Series(x::telem::INT32_T, 1);
+    series.resize(1);
+    const auto write = wasm::writer_for(x::telem::INT32_T);
+    EXPECT_THROW(
+        write(series, 0, x::telem::SampleValue(std::string("a"))),
+        std::runtime_error
+    );
+}
+
+/// @brief it should have no typed reader or writer for a variable-width type.
+TEST(SampleReaderTest, HasNoneForAVariableType) {
+    EXPECT_EQ(wasm::reader_for(x::telem::STRING_T), nullptr);
+    EXPECT_EQ(wasm::writer_for(x::telem::STRING_T), nullptr);
+}
 }

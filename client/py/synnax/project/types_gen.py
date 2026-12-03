@@ -33,7 +33,7 @@ class Order(BaseModel):
     """Is a sort of projects.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -131,7 +131,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the projects to retrieve. An absent where selects all of them.
         search_term: Keeps the projects that match the term, closest match first.
-        order: Sorts the projects. An absent order sorts them by key.
+        order: Sorts the projects. An absent order returns them in no set order.
         after: Starts the projects strictly past this position in their order.
         limit: Is the most projects to return.
     """

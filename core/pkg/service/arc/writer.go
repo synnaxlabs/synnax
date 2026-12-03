@@ -203,6 +203,8 @@ type TaskUpdate struct {
 	Rack *rack.Key
 	// Performance sets how closely the task's runtime holds timer deadlines.
 	Performance *taskversions.Performance
+	// AutoStart sets whether the task starts when its Driver starts.
+	AutoStart *bool
 	// Build is the arc's compile from Service.Build. UpdateTask compiles the arc in its
 	// transaction instead when Build is zero. When a write changed what Build read,
 	// UpdateTask still uses Build and schedules a resync that compiles it again.
@@ -211,8 +213,8 @@ type TaskUpdate struct {
 
 // UpdateTask changes the task of the arc with the given key. It returns the task, or
 // nil after an unbind. It returns an error wrapping validate.ErrValidation when
-// unbinding a running task, when unbinding and setting the performance in one update,
-// or when setting the performance of an arc with no task.
+// unbinding a running task, when unbinding and setting a task setting in one update, or
+// when setting a task setting of an arc with no task.
 func (w Writer) UpdateTask(
 	ctx context.Context,
 	key Key,
@@ -223,10 +225,10 @@ func (w Writer) UpdateTask(
 		return nil, err
 	}
 	if update.Rack != nil && *update.Rack == 0 {
-		if update.Performance != nil {
+		if update.Performance != nil || update.AutoStart != nil {
 			return nil, errors.Wrap(
 				validate.ErrValidation,
-				"cannot set the performance of an arc while unbinding it",
+				"cannot set the task settings of an arc while unbinding it",
 			)
 		}
 		return nil, w.clearRack(ctx, existing)
@@ -294,7 +296,7 @@ func (w Writer) updatedTask(
 	case update.Rack == nil:
 		return task.Task{}, taskversions.Config{}, errors.Wrap(
 			validate.ErrValidation,
-			"cannot set the performance of an arc with no rack",
+			"cannot set the task settings of an arc with no rack",
 		)
 	default:
 		cfg.SetDefaults()
@@ -304,6 +306,9 @@ func (w Writer) updatedTask(
 	}
 	if update.Performance != nil {
 		cfg.Performance = *update.Performance
+	}
+	if update.AutoStart != nil {
+		cfg.AutoStart = *update.AutoStart
 	}
 	return tsk, cfg, nil
 }

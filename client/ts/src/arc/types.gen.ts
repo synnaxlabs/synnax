@@ -61,7 +61,7 @@ export interface Calculation extends z.infer<typeof calculationZ> {}
 
 /** Order is a sort of arcs. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -145,7 +145,7 @@ export const baseZ = z.object({
   /** key is the unique identifier for this module. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the module. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /** source is the Arc's source code, written as text or drawn as a graph. */
   source: sourceZ.prefault({ mode: "text" }),
   /** directory is the key of the directory that holds the Arc. */
@@ -159,7 +159,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the arcs that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the arcs. An absent order sorts them by key. */
+  /** order sorts the arcs. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the arcs strictly past this position in their order. */
   after: cursorZ.optional(),

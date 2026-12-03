@@ -26,7 +26,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/certificate/pb/certificate.pb.h"
@@ -167,7 +167,8 @@ struct Cursor {
 
 /// @brief Order is a sort of certificates.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -249,7 +250,8 @@ struct RetrieveOptions {
     /// @brief search_term keeps the certificates that match the term, closest match
     /// first.
     std::string search_term = "";
-    /// @brief order sorts the certificates. An absent order sorts them by key.
+    /// @brief order sorts the certificates. An absent order returns them in no set
+    /// order.
     std::optional<Order> order;
     /// @brief after starts the certificates strictly past this position in their order.
     std::optional<Cursor> after;
@@ -267,7 +269,8 @@ struct RetrieveRequest {
     /// @brief search_term keeps the certificates that match the term, closest match
     /// first.
     std::string search_term = "";
-    /// @brief order sorts the certificates. An absent order sorts them by key.
+    /// @brief order sorts the certificates. An absent order returns them in no set
+    /// order.
     std::optional<Order> order;
     /// @brief after starts the certificates strictly past this position in their order.
     std::optional<Cursor> after;

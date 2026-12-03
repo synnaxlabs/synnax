@@ -68,7 +68,10 @@ var _ = Describe("Key", func() {
 	})
 
 	Describe("Codec", func() {
-		prefix := []byte("gorp.widget")
+		var prefix []byte
+		BeforeEach(func() {
+			prefix = []byte("gorp.widget")
+		})
 
 		It("Should return the table prefix", func() {
 			c := key.NewCodec[uint32](prefix)

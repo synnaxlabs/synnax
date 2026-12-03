@@ -36,7 +36,6 @@ import (
 type (
 	Frame                   = framer.Frame
 	Iterator                = iterator.Iterator
-	IteratorCommand         = iterator.Command
 	IteratorResponseVariant = iterator.ResponseVariant
 	IteratorRequest         = iterator.Request
 	IteratorResponse        = iterator.Response
@@ -58,26 +57,27 @@ type (
 const StreamerResponseBufferSize = streamer.ResponseBufferSize
 
 const (
-	IteratorResponseVariantAck  = iterator.ResponseVariantAck
-	IteratorResponseVariantData = iterator.ResponseVariantData
-	IteratorCommandNext         = iterator.CommandNext
-	IteratorCommandPrev         = iterator.CommandPrev
-	IteratorCommandSeekFirst    = iterator.CommandSeekFirst
-	IteratorCommandSeekLast     = iterator.CommandSeekLast
-	IteratorCommandSeekLE       = iterator.CommandSeekLE
-	IteratorCommandSeekGE       = iterator.CommandSeekGE
-	IteratorCommandValid        = iterator.CommandValid
-	IteratorCommandError        = iterator.CommandError
-	IteratorCommandSetBounds    = iterator.CommandSetBounds
-	IteratorAutoSpan            = iterator.AutoSpan
-	WriterCommandOpen           = writer.CommandOpen
-	WriterCommandWrite          = writer.CommandWrite
-	WriterCommandCommit         = writer.CommandCommit
-	WriterCommandSetAuthority   = writer.CommandSetAuthority
-	WriterCommandEndDomain      = writer.CommandEndDomain
-	WriterModePersistStream     = writer.ModePersistStream
-	WriterModePersistOnly       = writer.ModePersistOnly
-	WriterModeStreamOnly        = writer.ModeStreamOnly
+	IteratorResponseVariantAck     = iterator.ResponseVariantAck
+	IteratorResponseVariantData    = iterator.ResponseVariantData
+	IteratorCommandNext            = iterator.CommandNext
+	IteratorCommandPrev            = iterator.CommandPrev
+	IteratorCommandSeekFirst       = iterator.CommandSeekFirst
+	IteratorCommandSeekLast        = iterator.CommandSeekLast
+	IteratorCommandSeekLE          = iterator.CommandSeekLE
+	IteratorCommandSeekGE          = iterator.CommandSeekGE
+	IteratorCommandValid           = iterator.CommandValid
+	IteratorCommandError           = iterator.CommandError
+	IteratorCommandSetBounds       = iterator.CommandSetBounds
+	IteratorAutoSpan               = iterator.AutoSpan
+	WriterCommandOpen              = writer.CommandOpen
+	WriterCommandWrite             = writer.CommandWrite
+	WriterCommandCommit            = writer.CommandCommit
+	WriterCommandSetAuthority      = writer.CommandSetAuthority
+	WriterCommandEndDomain         = writer.CommandEndDomain
+	WriterModePersistStream        = writer.ModePersistStream
+	WriterModePersistOnly          = writer.ModePersistOnly
+	WriterModeStreamOnly           = writer.ModeStreamOnly
+	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 )
 
 // ServiceConfig is the configuration for opening a framer Service. All fields are
@@ -144,11 +144,12 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 // deleting telemetry. It composes the writer, iterator, streamer, and calculation
 // services behind a single handle.
 type Service struct {
-	closer   io.MultiCloser
-	streamer *streamer.Service
-	iterator *iterator.Service
-	writer   *writer.Service
-	cfg      ServiceConfig
+	closer      io.MultiCloser
+	calculation *calcruntime.Service
+	streamer    *streamer.Service
+	iterator    *iterator.Service
+	writer      *writer.Service
+	cfg         ServiceConfig
 }
 
 // OpenService opens a framer Service from the provided configuration. All fields are
@@ -170,8 +171,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	var calcSvc *calcruntime.Service
-	if calcSvc, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
+	if s.calculation, err = calcruntime.OpenService(ctx, calcruntime.ServiceConfig{
 		Instrumentation: cfg.Child("calculation"),
 		DB:              cfg.DB,
 		Channel:         cfg.Channel,
@@ -179,14 +179,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		Framer:          cfg.Framer,
 		Writer:          s.writer,
 		ChannelGraph:    cfg.ChannelGraph,
-	}); !ok(err, calcSvc) {
+	}); !ok(err, s.calculation) {
 		return nil, err
 	}
 	if s.streamer, err = streamer.NewService(streamer.ServiceConfig{
 		Instrumentation: cfg.Child("streamer"),
 		Framer:          cfg.Framer,
 		Channel:         cfg.Channel,
-		Calculation:     calcSvc,
+		Calculation:     s.calculation,
 	}); !ok(err, nil) {
 		return nil, err
 	}
@@ -259,6 +259,12 @@ func (s *Service) DeleteTimeRange(
 	return s.cfg.Framer.DeleteTimeRange(ctx, keys, tr)
 }
 
+// Run runs the calculations that streamers request until ctx ends. A calculation
+// requested before Run starts runs when Run starts. A second Run, or a Run after Close,
+// returns an error.
+func (s *Service) Run(ctx context.Context) error { return s.calculation.Run(ctx) }
+
 // Close releases the resources held by the Service and its underlying streaming,
-// iteration, and calculation sub-services.
+// iteration, and calculation sub-services. Call it after Run returns: while Run runs,
+// Close returns an error.
 func (s *Service) Close() error { return s.closer.Close() }

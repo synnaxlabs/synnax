@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package graph tracks the calculated channels that run and their dependencies. It puts
+// calculations that read the same channels into one group.
 package graph
 
 import (
@@ -100,6 +102,9 @@ type Graph struct {
 	cfg      Config
 	channels map[channel.Key]*channelInfo
 	groups   map[int]*groupInfo
+	// examined holds every channel the graph has read, including ones that a failed
+	// Add or Update left out.
+	examined set.Set[channel.Key]
 	alamos.Instrumentation
 	nextGroupID int
 }
@@ -115,6 +120,7 @@ func New(cfgs ...Config) (*Graph, error) {
 		cfg:             cfg,
 		channels:        make(map[channel.Key]*channelInfo),
 		groups:          make(map[int]*groupInfo),
+		examined:        make(set.Set[channel.Key]),
 		nextGroupID:     0,
 	}, nil
 }
@@ -621,6 +627,7 @@ func (g *Graph) addInternal(
 		return nil
 	}
 
+	g.examined.Add(ch.Key())
 	info := &channelInfo{processing: true}
 	g.channels[ch.Key()] = info
 	defer func() { info.processing = false }()
@@ -707,6 +714,7 @@ func (g *Graph) fetchChannels(
 	ctx context.Context,
 	keys []channel.Key,
 ) ([]channel.Channel, map[channel.Key]calculation.Calculation, error) {
+	g.examined.Add(keys...)
 	var (
 		channels []channel.Channel
 		calcs    map[channel.Key]calculation.Calculation
@@ -1023,6 +1031,10 @@ func (g *Graph) CalculateFlat() []compiler.Module {
 
 	return sortedModules
 }
+
+// Examined returns the keys of every channel that the graph has read since it was
+// created, including ones that a failed Add or Update left out.
+func (g *Graph) Examined() set.Set[channel.Key] { return g.examined.Copy() }
 
 // CalculatedKeys returns the set of all calculated channel keys managed by this
 // allocator.

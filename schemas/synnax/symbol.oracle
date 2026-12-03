@@ -11,7 +11,6 @@ import "schemas/synnax/color"
 import "schemas/synnax/enumeration"
 import "schemas/synnax/group"
 import "schemas/synnax/resource"
-import "schemas/x/color"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/spatial"
@@ -23,47 +22,6 @@ import "schemas/x/telem"
 
 Key = uuid {
     @doc value "is a unique identifier for a schematic symbol."
-}
-
-Region struct {
-    key          string       {
-        @doc value "is the region identifier."
-    }
-    name         string       {
-        @doc value "is a human-readable name for the region."
-    }
-    selectors    string[]     {
-        @doc value "contains CSS selectors targeting SVG elements within the symbol."
-    }
-    stroke_color color.Color? {
-        @doc value "is an optional stroke color override for the region."
-    }
-    fill_color   color.Color? {
-        @doc value "is an optional fill color override for the region."
-    }
-
-    @doc value  """
-        is a visual styling area within a symbol state, targeting specific SVG elements
-        for dynamic coloring.
-    """
-    @go marshal
-}
-
-StateOverride struct {
-    key     string   {
-        @doc value "is the key of the value that the override colors."
-    }
-    name    string   {
-        @doc value "is a human-readable name for the value."
-    }
-    regions Region[] {
-        @doc value "contains the regions that the override colors."
-    }
-
-    @doc value  """
-        is a node's replacement for the region colors of one value that it draws.
-    """
-    @go marshal
 }
 
 Handle struct {
@@ -86,8 +44,7 @@ Handle struct {
 Drawing union on type {
     svg {
         markup string {
-            @doc value           "is the SVG markup of the drawing."
-            @validate min_length 1
+            @doc value "is the SVG markup of the drawing."
         }
 
         @doc value "is a drawing stored as SVG markup."
@@ -308,11 +265,10 @@ Paint union on type {
 Motion union on type {
     spin {
         rate  float64 = 0.5 {
-            @doc value       """
+            @doc value """
                 is the turns each second at the upper bound of the state. A negative
                 rate turns the part the other way.
             """
-            @validate finite
         }
         state string? {
             @doc value "is the key of the number state that sets the speed."
@@ -322,11 +278,10 @@ Motion union on type {
     }
     flow {
         rate  float64 = 0.5 {
-            @doc value       """
+            @doc value """
                 is the cycles each second at the upper bound of the state. A negative
                 rate moves the dashes the other way.
             """
-            @validate finite
         }
         state string? {
             @doc value "is the key of the number state that sets the speed."
@@ -434,12 +389,6 @@ Spec struct {
     interactions     Interaction[] = [] {
         @doc value "are what pointer gestures on the parts do."
     }
-    variant          string            {
-        @doc value           """
-            is the node variant that a placement makes: 'static' or 'actuator'.
-        """
-        @validate min_length 1
-    }
     scale            float64 = 1 {
         @doc value "is the symbol scale factor."
     }
@@ -463,10 +412,9 @@ Symbol struct {
         @key
     }
     name  string         {
-        @doc value           "is a human-readable name for the symbol."
+        @doc value    "is a human-readable name for the symbol."
         @index sorted
         @search
-        @validate min_length 1
     }
     data  Spec           {
         @doc value "is the complete symbol specification."
@@ -509,6 +457,7 @@ Symbol struct {
         is a persisted schematic symbol defining reusable visual components for
         diagrams.
     """
+    @go entry
     @go imex
     @go marshal
     @resource type "schematic_symbol"

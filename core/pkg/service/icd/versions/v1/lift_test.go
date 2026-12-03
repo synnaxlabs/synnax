@@ -10,11 +10,16 @@
 package v1_test
 
 import (
+	"context"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	enumerationv0 "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -52,11 +57,15 @@ func valueChannel() icd.InlineChannelField {
 type note struct{ path, change string }
 
 var _ = Describe("LiftWrite", func() {
-	var found map[channel.Key]v0.Channel
+	var (
+		found map[channel.Key]v0.Channel
+		in    *enumeration.Interner
+	)
 	BeforeEach(func() {
 		found = map[channel.Key]v0.Channel{
 			7: {Name: "valve_cmd", DataType: telem.Float64T},
 		}
+		in = enumeration.NewPendingInterner()
 	})
 
 	// lift lifts the write of ch and fields on topic plant/valve/set, and returns the
@@ -76,6 +85,8 @@ var _ = Describe("LiftWrite", func() {
 				Fields:  fields,
 			},
 			found,
+			"Valves",
+			in.Intern,
 			func(path, change string) { notes = append(notes, note{path, change}) },
 		))
 		Expect(write.Message).To(Equal(msg.Key))
@@ -197,7 +208,7 @@ var _ = Describe("LiftWrite", func() {
 		},
 	)
 
-	It("Should keep the enum values of a number channel sent as a string",
+	It("Should give a number channel sent as a string the states of its enum values",
 		func(ctx SpecContext) {
 			found[7] = v0.Channel{Name: "valve_cmd", DataType: telem.Int32T}
 			ch := valueChannel()
@@ -205,11 +216,73 @@ var _ = Describe("LiftWrite", func() {
 			ch.EnumValues = []payload.EnumEntry{
 				{Label: "OPEN", Value: 1},
 				{Label: "HALF", Value: 0.5},
+				{Label: "ON", Value: 1},
+			}
+			f, _, notes := lift(ctx, ch)
+			pending := in.Pending()
+			Expect(pending).To(HaveLen(1))
+			Expect(pending[0].Name).To(Equal("Valves: value"))
+			Expect(pending[0].Entries).To(HaveExactElements(
+				SatisfyAll(HaveField("Value", 1.0), HaveField("Name", "OPEN")),
+			))
+			open := pending[0].Entries[0].Key
+			lifted := variantOf[icd.IntegerJSONField](f[0])
+			Expect(lifted.States).To(Equal(&icd.States{
+				Enumeration: pending[0].Key,
+				Words: []icd.Word{
+					{Text: "OPEN", Entry: open},
+					{Text: "ON", Entry: open},
+				},
+			}))
+			Expect(notes).To(ContainElement(note{
+				"targets.0.channel",
+				`enum label "HALF" was dropped: 0.5 is not integer`,
+			}))
+		},
+	)
+
+	It("Should give a boolean channel the states of its enum values",
+		func(ctx SpecContext) {
+			found[7] = v0.Channel{Name: "valve_cmd", DataType: telem.Uint8T}
+			ch := valueChannel()
+			ch.JSONType = payload.JSONTypeBoolean
+			ch.EnumValues = []payload.EnumEntry{
+				{Label: "OPEN", Value: 1},
+				{Label: "SHUT", Value: 0},
 			}
 			f, _, _ := lift(ctx, ch)
-			Expect(variantOf[icd.IntegerJSONField](f[0]).EnumValues).To(Equal(
-				[]payload.IntegerEntry{{Label: "OPEN", Value: 1}},
+			pending := in.Pending()
+			Expect(pending).To(HaveLen(1))
+			Expect(pending[0].Entries).To(HaveExactElements(
+				SatisfyAll(HaveField("Value", 1.0), HaveField("Name", "OPEN")),
+				SatisfyAll(HaveField("Value", 0.0), HaveField("Name", "SHUT")),
 			))
+			lifted := variantOf[icd.BooleanJSONField](f[0])
+			Expect(lifted.States.Words).To(Equal([]icd.Word{
+				{Text: "OPEN", Entry: pending[0].Entries[0].Key},
+				{Text: "SHUT", Entry: pending[0].Entries[1].Key},
+			}))
+		},
+	)
+
+	It("Should fail with the path of the channel field when the intern fails",
+		func(ctx SpecContext) {
+			ch := valueChannel()
+			ch.EnumValues = []payload.EnumEntry{{Label: "OPEN", Value: 1}}
+			Expect(icd.LiftWrite(
+				ctx,
+				icd.InlineWrite{Channel: ch},
+				found,
+				"Valves",
+				func(
+					context.Context,
+					string,
+					[]enumerationv0.Entry,
+				) (enumerationv0.Enumeration, error) {
+					return enumerationv0.Enumeration{}, errors.New("no room")
+				},
+				func(string, string) {},
+			)).Error().To(MatchError("targets.0.channel: no room"))
 		},
 	)
 
@@ -278,6 +351,32 @@ var _ = Describe("LiftWrite", func() {
 		Expect(write.Bindings).To(HaveLen(1))
 	})
 
+	It("Should bind each value field to its value and give it no default",
+		func(ctx SpecContext) {
+			f, write, notes := lift(
+				ctx,
+				valueChannel(),
+				icd.ValueInlineField{Pointer: "/channel", Value: "valve_cmd"},
+			)
+			Expect(f).To(HaveLen(2))
+			Expect(f[1].Variant).To(Equal(icd.StringJSONField{
+				JSONBaseField: f[1].Base(),
+			}))
+			Expect(f[1].Base().Name).To(Equal("channel"))
+			Expect(f[1].Base().Pointer).To(Equal("/channel"))
+			Expect(write.Bindings).To(Equal([]icd.WriteBinding{
+				{Variant: icd.ChannelWriteBinding{Field: f[0].Base().Key, Channel: 7}},
+				{Variant: icd.ValueWriteBinding{
+					Field: f[1].Base().Key,
+					Value: icd.WriteValue{
+						Variant: icd.StringWriteValue{Value: "valve_cmd"},
+					},
+				}},
+			}))
+			Expect(notes).To(BeEmpty())
+		},
+	)
+
 	It("Should give each generated field a generator default", func(ctx SpecContext) {
 		format := payload.TimeFormatUnixNs
 		f, write, _ := lift(
@@ -297,7 +396,7 @@ var _ = Describe("LiftWrite", func() {
 				Generator: payload.GeneratorTypeTimestamp,
 			},
 		)
-		Expect(f[1].Variant).To(Equal(icd.UuidJSONField{
+		Expect(f[1].Variant).To(Equal(icd.UUIDJSONField{
 			JSONBaseField: f[1].Base(),
 			Default:       &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
 		}))
@@ -331,18 +430,20 @@ var _ = Describe("LiftWrite", func() {
 		},
 	)
 
-	It("Should name the field of an empty pointer value and keep names unique",
+	It("Should name each field by its pointer as a read lift names it",
 		func(ctx SpecContext) {
 			ch := valueChannel()
-			ch.Pointer = ""
+			ch.Pointer = "/motor/speed"
 			f, _, _ := lift(
 				ctx,
 				ch,
-				icd.StaticInlineField{Pointer: "/value", Value: 1.0},
+				icd.StaticInlineField{Pointer: "/motor_speed", Value: 1.0},
+				icd.StaticInlineField{Pointer: "", Value: 2.0},
 			)
-			Expect(f[0].Base().Name).To(Equal("value"))
-			Expect(f[0].Base().Pointer).To(Equal(""))
-			Expect(f[1].Base().Name).To(Equal("value (2)"))
+			Expect(f[0].Base().Name).To(Equal("motor_speed"))
+			Expect(f[1].Base().Name).To(Equal("motor_speed_2"))
+			Expect(f[2].Base().Name).To(Equal("value"))
+			Expect(f[2].Base().Pointer).To(Equal(""))
 		},
 	)
 
@@ -362,6 +463,8 @@ var _ = Describe("LiftWrite", func() {
 					},
 				},
 				found,
+				"Valves",
+				in.Intern,
 				func(string, string) {},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),

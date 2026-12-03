@@ -45,11 +45,24 @@ func (t *texts[K]) set(key K, text []string) {
 
 func (t *texts[K]) isEmpty() bool { return len(t.keys) == 0 }
 
+func newTexts[K comparable]() *texts[K] { return &texts[K]{text: make(map[K][]string)} }
+
+// reset empties t for the next scope. It drops the storage of t when it grew past
+// retained, so that one large transaction does not hold it.
+func (t *texts[K]) reset() {
+	if len(t.keys) > retained {
+		t.keys, t.text = nil, make(map[K][]string)
+		return
+	}
+	clear(t.keys)
+	t.keys = t.keys[:0]
+	clear(t.text)
+}
+
 // NewSearch returns an empty Search that waits for its bulk load.
 func NewSearch[S Scope, K comparable]() *Search[S, K] {
 	s := &Search[S, K]{population: newPopulation(), committed: search.New[K]()}
-	s.overlay.create = func() *texts[K] { return &texts[K]{text: make(map[K][]string)} }
-	s.overlay.flush = s.flush
+	s.overlay.create, s.overlay.flush = newTexts[K], s.flush
 	return s
 }
 
@@ -71,15 +84,15 @@ func (s *Search[S, K]) Wait(ctx context.Context) error {
 	return s.population.wait(ctx)
 }
 
-// Set replaces the committed text of key.
-func (s *Search[S, K]) Set(key K, text []string) {
+// setCommitted replaces the committed text of key.
+func (s *Search[S, K]) setCommitted(key K, text []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.committed.Set(key, text...)
 }
 
-// Delete removes key from committed state.
-func (s *Search[S, K]) Delete(key K) {
+// deleteCommitted removes key from committed state.
+func (s *Search[S, K]) deleteCommitted(key K) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.committed.Delete(key)
@@ -89,7 +102,7 @@ func (s *Search[S, K]) Delete(key K) {
 // committed state when scope commits.
 func (s *Search[S, K]) Stage(scope S, key K, text []string) {
 	if isNone(scope) {
-		s.Set(key, text)
+		s.setCommitted(key, text)
 		return
 	}
 	if text == nil {
@@ -102,7 +115,7 @@ func (s *Search[S, K]) Stage(scope S, key K, text []string) {
 // state when scope commits.
 func (s *Search[S, K]) StageDelete(scope S, key K) {
 	if isNone(scope) {
-		s.Delete(key)
+		s.deleteCommitted(key)
 		return
 	}
 	s.overlay.load(scope).set(key, nil)

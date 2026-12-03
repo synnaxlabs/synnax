@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package task stores the tasks that racks run, such as hardware reads, writes, and
+// scans. Clients send commands to tasks and read their statuses through it.
 package task
 
 import (
@@ -21,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -37,7 +40,7 @@ import (
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
-	// DB is the gorp database that tasks will be stored in.
+	// DB is the Gorp database that tasks will be stored in.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
@@ -77,6 +80,23 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - A retrieve that filters by Arc fails without it.
 	MatchArcs func(arcs ...uuid.UUID) Filter
+	// ICDUses returns the ID of every record in snap that uses the ICD with key.
+	//
+	// [OPTIONAL] - A retrieve that filters by ICD fails without it.
+	ICDUses func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+	) ([]resource.ID, error)
+	// RackOf returns the rack that a record a config uses sits on, and false when it
+	// sits on none. A task whose config uses records on a rack goes on that rack.
+	//
+	// [OPTIONAL] - nil leaves every task on the rack that its writer gives it.
+	RackOf func(
+		ctx context.Context,
+		tx gorp.Tx,
+		target gorp.Target,
+	) (rack.Key, bool, error)
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -97,6 +117,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Configs = override.Zero(c.Configs, other.Configs)
 	c.ImExExcluded = override.Slice(c.ImExExcluded, other.ImExExcluded)
 	c.MatchArcs = override.Nil(c.MatchArcs, other.MatchArcs)
+	c.ICDUses = override.Nil(c.ICDUses, other.ICDUses)
+	c.RackOf = override.Nil(c.RackOf, other.RackOf)
 	return c
 }
 
@@ -165,14 +187,15 @@ func OpenService(
 	ok(nil, xio.NoFailCloserFunc(disconnect))
 	// A detach or retarget changes a config, and a write to a record that a config
 	// hashes can change its hash, so the task stores the new hash in the same
-	// transaction.
+	// transaction. The write never fails because the config no longer fits the record:
+	// the task status reports it.
 	for _, t := range cfg.Configs.Types() {
 		store, _ := cfg.Configs.Store(t)
 		store.OnRewrite(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
 			return s.NewWriter(tx).syncConfig(ctx, key)
 		})
 		store.OnTargetSet(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			return s.NewWriter(tx).syncHash(ctx, key)
+			return s.NewWriter(tx).targetSet(ctx, key)
 		})
 	}
 	if cfg.Signals != nil {
@@ -285,6 +308,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 		racks:      s.cfg.Rack.NewWriter(tx),
 		guardRack:  s.guardRack,
+		rackOf:     s.cfg.RackOf,
 	}
 }
 
@@ -294,6 +318,7 @@ func (s *Service) NewRetrieve() Retrieve {
 		gorp:      s.table.NewRetrieve(),
 		configs:   s.cfg.Configs,
 		matchArcs: s.cfg.MatchArcs,
+		icdUses:   s.cfg.ICDUses,
 	}
 }
 

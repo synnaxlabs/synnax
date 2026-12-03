@@ -72,6 +72,18 @@ class Operation(BaseModel):
     )
 
 
+class CommandStatePair(BaseModel):
+    """Is the pair of channels that writes to one port.
+
+    Attributes:
+        command: Is the channel that commands the port.
+        state: Is the channel that holds the state of the port.
+    """
+
+    command: Key = Field(gt=0, le=4294967295)
+    state: Key | None = Field(default=None, ge=0, le=4294967295)
+
+
 class Use(BaseModel):
     """Is a record that reads or writes a channel.
 
@@ -86,7 +98,7 @@ class Use(BaseModel):
 
 class CountLimitedResponse(BaseModel):
     """Holds the count of the channels that count against the license channel limit (not
-    internal, not virtual).
+    built-in, not virtual).
 
     Attributes:
         count: Is how many channels count against the license channel limit.
@@ -107,9 +119,11 @@ class Where(BaseModel):
         leaseholder: Selects by leaseholder.
         data_type: Selects by data_type.
         is_index: Selects by is_index.
-        internal: Matches the built-in channels, or every other channel when false.
+        built_in: Matches the built-in channels, or every other channel when false.
         virtual: Matches virtual channels, or every other channel when false. The
             channel API counts the output of a calculation as not virtual.
+        path: Matches the channels at full paths: the names of the folders from the top,
+            then the channel's name, joined by '.'.
         groups: Matches the channels in any of the given groups.
         grouped: Matches the channels in a group, or in no group when false.
     """
@@ -124,8 +138,9 @@ class Where(BaseModel):
     leaseholder: filter.Set[node.Key] | None = None
     data_type: filter.Set[telem.DataType] | None = None
     is_index: filter.Bool | None = None
-    internal: filter.Bool | None = None
+    built_in: filter.Bool | None = None
     virtual: bool | None = None
+    path: filter.Set[str] | None = None
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
 
@@ -148,8 +163,9 @@ WhereInput = TypedDict(
         "leaseholder": filter.SetInput[node.Key],
         "data_type": filter.SetInput[telem.DataType],
         "is_index": filter.BoolInput,
-        "internal": filter.BoolInput,
+        "built_in": filter.BoolInput,
         "virtual": bool,
+        "path": filter.SetInput[str],
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
     },
@@ -161,7 +177,7 @@ class Order(BaseModel):
     """Is a sort of channels.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -201,7 +217,7 @@ class Payload(BaseModel):
             value with a timestamp.
         virtual: Is true if this channel does not store data in the database but can
             still be used for streaming purposes.
-        internal: Is true if this is a system channel hidden from normal user queries.
+        built_in: Is true for a channel that a Core service makes for its own work.
         expression: Is an Arc expression for calculated channels. If set, the channel is
             automatically configured as virtual.
         operations: Contains optional aggregation operations (min, max, avg, derivative)
@@ -215,6 +231,9 @@ class Payload(BaseModel):
             shows as its task.
         calculated: Is true if a calculation writes the channel, whether or not the
             caller can retrieve the calculation.
+        path: Is the names of the channel's folders from the top, then its name, joined
+            by '.'. It is filled only when a retrieve request asks for it, and only when
+            the caller can retrieve every folder on it.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -224,7 +243,7 @@ class Payload(BaseModel):
     is_index: bool = False
     index: Key = Field(default=Key(0), ge=0, le=4294967295)
     virtual: bool = False
-    internal: bool = False
+    built_in: bool = False
     expression: str = ""
     operations: list[Operation] = Field(default_factory=list)
     concurrency: control.Concurrency = control.Concurrency.exclusive
@@ -232,6 +251,7 @@ class Payload(BaseModel):
     group: group_.Key | None = None
     uses: list[Use] | None = None
     calculated: bool = False
+    path: str | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -244,11 +264,17 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the channels to retrieve. An absent where selects all of them.
         search_term: Keeps the channels that match the term, closest match first.
-        order: Sorts the channels. An absent order sorts them by key.
+        order: Sorts the channels. An absent order returns them in no set order.
         after: Starts the channels strictly past this position in their order.
         limit: Is the most channels to return.
         include_status: Includes the status of each record.
         include_uses: Includes the uses of each record.
+        include_path: Includes the path of each record.
+        strict: Looks up each key, name, and path of the where as the Core does: a name
+            is the channel of that name at the top level, and a missing one fails as not
+            found. A strict where holds only key, name, and path matches, at the top
+            level or as the branches of one or. A strict retrieve takes no search term,
+            order, cursor, or limit.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -260,6 +286,67 @@ class RetrieveRequest(BaseModel):
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
     include_uses: bool = False
+    include_path: bool = False
+    strict: bool = False
+
+
+class New(BaseModel):
+    """Contains parameters for creating a new channel.
+
+    Attributes:
+        key: Is the unique identifier for this channel, automatically assigned by
+            Synnax.
+        name: Is the human-readable channel name.
+        leaseholder: Is the node that holds the lease for this channel. Mostly for
+            internal use.
+        data_type: Is the data type of samples stored in this channel. A calculated
+            channel leaves it out, and the Core derives it from the expression.
+        is_index: Is true if this is an index channel. Index channels must have int64
+            values (TIMESTAMP data type) written in ascending order, and are most
+            commonly Unix nanosecond timestamps.
+        index: Is the channel used to index this channel's values, associating each
+            value with a timestamp.
+        virtual: Is true if this channel does not store data in the database but can
+            still be used for streaming purposes.
+        built_in: Is true for a channel that a Core service makes for its own work.
+        expression: Is an Arc expression for calculated channels. If set, the channel is
+            automatically configured as virtual.
+        operations: Contains optional aggregation operations (min, max, avg, derivative)
+            applied to channel data over time or triggered by a reset channel.
+        concurrency: Sets the policy for concurrent writes to the channel's data. Only
+            virtual channels can have a policy of shared concurrency.
+        status: Is the current operational status of the channel.
+        group: Is the group the channel sits in, if any.
+        uses: Are the records that read or write the channel and that the caller can
+            retrieve, filled only when a retrieve request asks for them. A task config
+            shows as its task.
+        calculated: Is true if a calculation writes the channel, whether or not the
+            caller can retrieve the calculation.
+        path: Is the names of the channel's folders from the top, then its name, joined
+            by '.'. It is filled only when a retrieve request asks for it, and only when
+            the caller can retrieve every folder on it.
+    """
+
+    key: Key = Field(default=Key(0), ge=0, le=4294967295)
+    name: Name = Field(min_length=1)
+    leaseholder: node.Key = Field(default=node.Key(0), ge=0, le=4095)
+    data_type: telem.DataType | None = None
+    is_index: bool = False
+    index: Key = Field(default=Key(0), ge=0, le=4294967295)
+    virtual: bool = False
+    built_in: bool = Field(default=False, exclude=True)
+    expression: str = ""
+    operations: list[Operation] = Field(default_factory=list)
+    concurrency: control.Concurrency = control.Concurrency.exclusive
+    status: Status | None = Field(default=None, exclude=True)
+    group: group_.Key | None = None
+    uses: list[Use] | None = Field(default=None, exclude=True)
+    calculated: bool = False
+    path: str | None = Field(default=None, exclude=True)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
 
 
 class RetrieveResponse(BaseModel):

@@ -14,6 +14,7 @@ package calculation
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -56,10 +57,16 @@ func newIndexes() indexes {
 			Targets: func(e *Calculation) []channel.Key {
 				return []channel.Key{e.Output}
 			},
-			Retarget: func(e *Calculation, from, to channel.Key) {
-				if e.Output == from {
-					e.Output = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Calculation,
+				to map[channel.Key]channel.Key,
+			) error {
+				if t, ok := to[e.Output]; ok {
+					e.Output = t
 				}
+				return nil
 			},
 		}),
 		primary: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Calculation, channel.Key]{
@@ -75,10 +82,18 @@ func newIndexes() indexes {
 				return []channel.Key{*e.Primary}
 			},
 			Detach: func(e *Calculation, _ channel.Key) { e.Primary = nil },
-			Retarget: func(e *Calculation, from, to channel.Key) {
-				if e.Primary != nil && *e.Primary == from {
-					*e.Primary = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Calculation,
+				to map[channel.Key]channel.Key,
+			) error {
+				if e.Primary != nil {
+					if t, ok := to[*e.Primary]; ok {
+						*e.Primary = t
+					}
 				}
+				return nil
 			},
 		}),
 		reads: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Calculation, channel.Key]{
@@ -90,25 +105,36 @@ func newIndexes() indexes {
 			Targets: func(e *Calculation) []channel.Key {
 				return e.Reads
 			},
+			Locate: func(e *Calculation, t channel.Key) []string {
+				for i, v := range e.Reads {
+					if v == t {
+						return []string{"reads", strconv.Itoa(i)}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *Calculation, t channel.Key) {
 				e.Reads = slices.DeleteFunc(e.Reads, func(v channel.Key) bool {
 					return v == t
 				})
 			},
-			Retarget: func(e *Calculation, from, to channel.Key) {
-				if slices.ContainsFunc(e.Reads, func(k1 channel.Key) bool {
-					return k1 == to
-				}) {
-					e.Reads = slices.DeleteFunc(e.Reads, func(k1 channel.Key) bool {
-						return k1 == from
-					})
-				} else {
-					for i2 := range e.Reads {
-						if e.Reads[i2] == from {
-							e.Reads[i2] = to
-						}
-					}
-				}
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Calculation,
+				to map[channel.Key]channel.Key,
+			) error {
+				e.Reads = gorp.RetargetEach(
+					e.Reads,
+					to,
+					func(k1 channel.Key) channel.Key {
+						return k1
+					},
+					func(k1 *channel.Key, t channel.Key) {
+						*k1 = t
+					},
+				)
+				return nil
 			},
 		}),
 		operationsReset: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Calculation, channel.Key]{
@@ -146,6 +172,25 @@ func newIndexes() indexes {
 				}
 				return targets
 			},
+			Locate: func(e *Calculation, t channel.Key) []string {
+				for i7, v8 := range e.Operations {
+					switch v9 := v8.Variant.(type) {
+					case MinOperation:
+						if v9.Reset != nil && *v9.Reset == t {
+							return []string{"operations", strconv.Itoa(i7), "reset"}
+						}
+					case MaxOperation:
+						if v9.Reset != nil && *v9.Reset == t {
+							return []string{"operations", strconv.Itoa(i7), "reset"}
+						}
+					case AvgOperation:
+						if v9.Reset != nil && *v9.Reset == t {
+							return []string{"operations", strconv.Itoa(i7), "reset"}
+						}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *Calculation, t channel.Key) {
 				for i3 := range e.Operations {
 					switch v4 := e.Operations[i3].Variant.(type) {
@@ -167,26 +212,38 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Calculation, from, to channel.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Calculation,
+				to map[channel.Key]channel.Key,
+			) error {
 				for i5 := range e.Operations {
 					switch v6 := e.Operations[i5].Variant.(type) {
 					case MinOperation:
-						if v6.Reset != nil && *v6.Reset == from {
-							*v6.Reset = to
+						if v6.Reset != nil {
+							if t, ok := to[*v6.Reset]; ok {
+								*v6.Reset = t
+							}
 						}
 						e.Operations[i5].Variant = v6
 					case MaxOperation:
-						if v6.Reset != nil && *v6.Reset == from {
-							*v6.Reset = to
+						if v6.Reset != nil {
+							if t, ok := to[*v6.Reset]; ok {
+								*v6.Reset = t
+							}
 						}
 						e.Operations[i5].Variant = v6
 					case AvgOperation:
-						if v6.Reset != nil && *v6.Reset == from {
-							*v6.Reset = to
+						if v6.Reset != nil {
+							if t, ok := to[*v6.Reset]; ok {
+								*v6.Reset = t
+							}
 						}
 						e.Operations[i5].Variant = v6
 					}
 				}
+				return nil
 			},
 		}),
 	}
@@ -322,8 +379,8 @@ func (r Retrieve) Entries(es *[]Calculation) Retrieve {
 // Limit sets the maximum number of calculations to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

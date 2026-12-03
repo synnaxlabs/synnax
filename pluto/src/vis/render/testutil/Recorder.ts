@@ -271,6 +271,6 @@ export class Recorder {
   }
 
   scaleRegion(_b: box.Box): scale.XY {
-    return new scale.XY(scale.Scale.IDENTITY, scale.Scale.IDENTITY);
+    return new scale.XY(scale.Transform.IDENTITY, scale.Transform.IDENTITY);
   }
 }

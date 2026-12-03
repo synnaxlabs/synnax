@@ -59,7 +59,7 @@ var _ = Describe("Control", func() {
 			}
 			inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			_ = node.New(inter)
+			_ = MustSucceed(node.New(inter))
 			factory := control.NewHost(&control.ProgramState{})
 			Expect(factory).ToNot(BeNil())
 		})
@@ -81,7 +81,7 @@ var _ = Describe("Control", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue())
-			s = node.New(analyzed)
+			s = MustSucceed(node.New(analyzed))
 			authorityState = &control.ProgramState{}
 			factory = control.NewHost(authorityState)
 		})
@@ -97,6 +97,14 @@ var _ = Describe("Control", func() {
 				compound := node.CompoundFactory{factory}
 				cfg := constConfig(ctx, 200, 42)
 				cfg.Node.Type = "control.set_authority"
+				Expect(MustSucceed(compound.Create(cfg))).ToNot(BeNil())
+			},
+		)
+		It(
+			"Should create node for the deprecated bare set_authority via CompoundFactory",
+			func(ctx SpecContext) {
+				compound := node.CompoundFactory{factory}
+				cfg := constConfig(ctx, 200, 42)
 				Expect(MustSucceed(compound.Create(cfg))).ToNot(BeNil())
 			},
 		)

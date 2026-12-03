@@ -18,10 +18,10 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/security"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
@@ -32,8 +32,11 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -43,6 +46,7 @@ import (
 
 func TestAPIFramer(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Framer Suite", SuiteConfig())
 }
 
@@ -52,6 +56,7 @@ const rootUsername = "api-framer-suite-root"
 
 var (
 	apiSvc     *apiframer.Service
+	namer      *apichannel.Namer
 	framerSvc  *svcframer.Service
 	channelSvc *channel.Service
 	creator    calctestutil.Creator
@@ -60,6 +65,7 @@ var (
 	svc        *service.Layer
 	db         *gorp.DB
 	root       user.User
+	dist       *distribution.Layer
 	// faultyFS holds the Core's time-series data and fails the operations a spec sets.
 	faultyFS *FaultyFS
 	// relayBuffer is how many frames the relay holds for each streamer.
@@ -77,21 +83,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}
 	StartRun(store.Run)
 	node := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
-	sec := MustSucceed(security.NewProvider(security.ProviderConfig{
-		Insecure: new(true),
-	}))
+	dist = node.Layer
 	db = node.DB
 	relayBuffer = node.Framer.StreamerBufferSize()
-	svc = MustOpen(service.OpenLayer(ctx, service.LayerConfig{
-		Distribution: node.Layer,
-		Security:     sec,
-		Storage:      store,
+	svc = svctestutil.StartLayer(ctx, node, service.LayerConfig{
+		Storage: store,
 		RootCredentials: auth.Credentials{
 			Username: rootUsername,
 			Password: "p",
 		},
 		SecretsKey: secret.NewEncryptionKey(),
-	}))
+	})
 	framerSvc = svc.Framer
 	channelSvc = svc.Channel
 	creator = calctestutil.Creator{
@@ -101,7 +103,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
+	namer = MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
+		DB:      db,
+		Channel: svc.Channel,
+		RBAC:    svc.RBAC,
+	}))
 	apiSvc = MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+		Namer:       namer,
 		DB:          db,
 		Framer:      svc.Framer,
 		Channel:     svc.Channel,
@@ -109,6 +117,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:        svc.RBAC,
 		Records:     svc.Signals.Records(),
 		Errors:      errors.NewCodec(),
+		User:        svc.User,
+		APIKey:      svc.APIKey,
+		Password:    svc.Password,
+		Rack:        svc.Rack,
 	}))
 	Expect(svc.User.NewRetrieve().
 		Where(user.MatchRootUser(true)).
@@ -125,8 +137,14 @@ func rootCtx(ctx SpecContext) freighter.Context {
 // subjectCtx returns a context with the given subject installed, so auth.GetSubject
 // resolves it.
 func subjectCtx(ctx SpecContext, subject resource.ID) freighter.Context {
+	return sessionCtx(ctx, auth.Session{Subject: subject, Credential: uuid.New()})
+}
+
+// sessionCtx returns a context with the given session and its subject installed.
+func sessionCtx(ctx SpecContext, session auth.Session) freighter.Context {
 	fCtx := freighter.Context{Context: ctx, Params: freighter.Params{}}
-	fCtx.Set("Subject", subject)
+	fCtx.Set("Subject", session.Subject)
+	fCtx.Set("Session", session)
 	return fCtx
 }
 
@@ -142,3 +160,5 @@ func createUserGranted(ctx SpecContext, objects ...resource.ID) user.User {
 	)
 	return u
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

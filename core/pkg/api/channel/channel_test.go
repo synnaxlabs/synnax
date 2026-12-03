@@ -10,9 +10,9 @@
 package channel_test
 
 import (
+	"crypto/rand"
 	"encoding/json/v2"
 	"fmt"
-	"math/rand/v2"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -261,6 +261,46 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
 				To(Equal(control.ConcurrencyShared))
 		})
+		It(
+			"Should name a stored calculation that a create gives an index in a denial",
+			func(ctx SpecContext) {
+				creator := calctestutil.Creator{DB: db, Channel: channelSvc}
+				stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float32T,
+					Expression: fmt.Sprintf("return %s * 2", public.Name),
+				}))
+				// The create adopts the old index and returns it unchanged, which needs
+				// retrieve, so the update of stored is the one that the subject lacks.
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionRetrieve},
+					channel.ResourceID(stored.Index()),
+				)
+				stored.LocalIndex = 0
+				Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
+					Set(ctx, stored)).To(Succeed())
+				Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
+					Channels: []apichannel.Channel{{
+						Name:       stored.Name,
+						DataType:   telem.Float32T,
+						Virtual:    true,
+						Expression: stored.Expression,
+					}},
+					RetrieveIfNameExists: true,
+				})).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(
+						"%s cannot %s %s",
+						u.ResourceID(),
+						access.ActionUpdate,
+						stored.ResourceID(),
+					)),
+				))
+				Expect(retrieveChannel(ctx, stored.Key()).LocalIndex).To(BeZero())
+			},
+		)
 	})
 
 	Describe("Group", func() {
@@ -378,6 +418,84 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Delete", func() {
+		It(
+			"Should return the key of each channel that it deletes, the unused index of "+
+				"a calculated channel included",
+			func(ctx SpecContext) {
+				calc := channel.Channel{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: "return 1 + 1",
+					Virtual:    true,
+				}
+				named := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				created := []channel.Channel{calc, named}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).CreateMany(ctx, &created)
+				})).To(Succeed())
+				calc, named = retrieveChannel(ctx, created[0].Key()), created[1]
+				Expect(calc.Index()).ToNot(BeZero())
+				deleter := MustSucceed(rbactestutil.CreateUser(
+					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+				))
+				grantOn(
+					ctx,
+					deleter.ResourceID(),
+					[]access.Action{access.ActionRetrieve, access.ActionDelete},
+					resource.ID{Type: resource.TypeChannel},
+				)
+				res := MustSucceed(deleteChannels(
+					AuthedCtx(ctx, deleter),
+					apichannel.DeleteRequest{
+						Keys:  channel.Keys{calc.Key()},
+						Names: []string{named.Name},
+					},
+				))
+				Expect(res.Keys).To(ConsistOf(calc.Key(), calc.Index(), named.Key()))
+			},
+		)
+
+		It(
+			"Should refuse to delete an index that a data channel uses as it did before",
+			func(
+				ctx SpecContext,
+			) {
+				index := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &index)
+				})).To(Succeed())
+				data := channel.Channel{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float32T,
+					LocalIndex: index.LocalKey,
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &data)
+				})).To(Succeed())
+				Expect(deleteChannels(
+					AuthedCtx(ctx, author),
+					apichannel.DeleteRequest{Keys: channel.Keys{index.Key()}},
+				)).Error().To(MatchError(gorp.RestrictError{
+					Target:    gorp.NewTarget("channel", index.Key()),
+					Holder:    gorp.NewTarget("channel", data.Key()),
+					Reference: "index",
+				}))
+				Expect(channelSvc.NewRetrieve().
+					Where(channel.MatchKeys(index.Key(), data.Key())).
+					Count(ctx, db)).To(Equal(2))
+			},
+		)
+	})
+
 	Describe("Storage", func() {
 		var (
 			ch       channel.Channel
@@ -403,13 +521,6 @@ var _ = Describe("Service", func() {
 				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
 			))
 		})
-		stored := func(ctx SpecContext) cesium.Channel {
-			GinkgoHelper()
-			return MustSucceed(
-				dist.Storage.TS.RetrieveChannel(ctx, uint32(ch.Key())),
-			)
-		}
-
 		It(
 			"Should keep the channel and its data when the subject cannot delete it",
 			func(ctx SpecContext) {
@@ -464,9 +575,8 @@ var _ = Describe("Service", func() {
 					Error().
 					To(MatchError(access.ErrDenied))
 				Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(ch.Name))
-				Expect(stored(ctx).Name).To(Equal(ch.Name))
 			})
-			It("Should rename the channel in both stores with update on it", func(
+			It("Should rename the channel record with update on it", func(
 				ctx SpecContext,
 			) {
 				grantOn(
@@ -479,10 +589,250 @@ var _ = Describe("Service", func() {
 				Expect(dispatch(AuthedCtx(ctx, outsider), renameTo(name))).
 					To(Equal(apichannel.DispatchResponse{}))
 				Expect(retrieveChannel(ctx, ch.Key()).Name).To(Equal(name))
-				Expect(stored(ctx).Name).To(Equal(name))
 			})
 		})
 	})
+	Describe("Delete by path", func() {
+		var (
+			folder   group.Group
+			inFolder channel.Channel
+			kept     channel.Channel
+			subject  user.User
+			path     string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			folder = group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+			name := UniqueChannelName()
+			inFolder = channel.Channel{
+				Name:     name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			kept = channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := groupSvc.NewWriter(tx).Create(ctx, &folder); err != nil {
+					return err
+				}
+				inFolder.Group = &folder.Key
+				w := channelSvc.NewWriter(tx)
+				if err := w.Create(ctx, &inFolder); err != nil {
+					return err
+				}
+				return w.Create(ctx, &kept)
+			})).To(Succeed())
+			// A v0.62 store can hold one name in two folders.
+			kept.Name = name
+			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, kept)).
+				To(Succeed())
+			subject = MustSucceed(rbactestutil.CreateUser(
+				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+			))
+			path = folder.Name + "." + name
+			// Deleting a channel in a folder updates the folder.
+			grantOn(
+				ctx,
+				subject.ResourceID(),
+				[]access.Action{access.ActionUpdate},
+				folder.ResourceID(),
+			)
+		})
+		exists := func(ctx SpecContext, ch channel.Channel) bool {
+			GinkgoHelper()
+			return MustSucceed(channelSvc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Exists(ctx, db))
+		}
+
+		It("Should refuse a name that holds no channel and delete nothing", func(
+			ctx SpecContext,
+		) {
+			missing := UniqueChannelName()
+			Expect(deleteChannels(
+				AuthedCtx(ctx, subject),
+				apichannel.DeleteRequest{Names: []string{missing}},
+			)).Error().To(And(
+				MatchError(query.ErrNotFound),
+				MatchError(missing+" does not exist"),
+			))
+			Expect(exists(ctx, inFolder)).To(BeTrue())
+			Expect(exists(ctx, kept)).To(BeTrue())
+		})
+
+		It("Should delete only the channel at the path, not another of its name", func(
+			ctx SpecContext,
+		) {
+			grantOn(
+				ctx,
+				subject.ResourceID(),
+				[]access.Action{access.ActionDelete},
+				channel.ResourceID(inFolder.Key()),
+				channel.ResourceID(kept.Key()),
+				folder.ResourceID(),
+			)
+			MustSucceed(deleteChannels(
+				AuthedCtx(ctx, subject),
+				apichannel.DeleteRequest{Names: []string{path}},
+			))
+			Expect(exists(ctx, inFolder)).To(BeFalse())
+			Expect(exists(ctx, kept)).To(BeTrue())
+		})
+
+		It("Should delete through a folder the subject can delete but not retrieve",
+			func(ctx SpecContext) {
+				grantOn(
+					ctx,
+					subject.ResourceID(),
+					[]access.Action{access.ActionDelete},
+					channel.ResourceID(inFolder.Key()),
+					folder.ResourceID(),
+				)
+				MustSucceed(deleteChannels(
+					AuthedCtx(ctx, subject),
+					apichannel.DeleteRequest{Names: []string{path}},
+				))
+				Expect(exists(ctx, inFolder)).To(BeFalse())
+			})
+
+		It("Should not find a channel behind a folder that the subject cannot act on",
+			func(ctx SpecContext) {
+				grantOn(
+					ctx,
+					subject.ResourceID(),
+					[]access.Action{access.ActionDelete},
+					channel.ResourceID(inFolder.Key()),
+				)
+				Expect(deleteChannels(
+					AuthedCtx(ctx, subject),
+					apichannel.DeleteRequest{Names: []string{path}},
+				)).Error().To(MatchError(query.ErrNotFound))
+				Expect(exists(ctx, inFolder)).To(BeTrue())
+			})
+	})
+
+	Describe("LookUpToAct", func() {
+		var (
+			folder  group.Group
+			ch      channel.Channel
+			subject user.User
+			path    string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			folder = group.Group{Name: UniqueChannelName(), Scope: resource.TypeChannel}
+			ch = channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := groupSvc.NewWriter(tx).Create(ctx, &folder); err != nil {
+					return err
+				}
+				ch.Group = &folder.Key
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			subject = MustSucceed(rbactestutil.CreateUser(
+				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+			))
+			path = folder.Name + "." + ch.Name
+		})
+		// lookUp returns the keys of the channels at paths whose data the subject can
+		// delete.
+		lookUp := func(ctx SpecContext, paths ...string) (channel.Keys, error) {
+			var keys channel.Keys
+			err := db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				keys, err = apichannel.LookUpToAct(
+					AuthedCtx(ctx, subject),
+					tx,
+					rbacSvc,
+					channelSvc,
+					access.ActionDelete,
+					resource.TypeFramer,
+					paths,
+				)
+				return err
+			})
+			return keys, err
+		}
+		// grant grants onChannel on the resource of type typ that has the key of the
+		// channel, and onFolder on the folder.
+		grant := func(
+			ctx SpecContext,
+			onChannel access.Action,
+			typ resource.Type,
+			onFolder []access.Action,
+		) {
+			GinkgoHelper()
+			grantOn(
+				ctx,
+				subject.ResourceID(),
+				[]access.Action{onChannel},
+				resource.ID{Type: typ, Key: ch.Key().String()},
+			)
+			if len(onFolder) > 0 {
+				grantOn(ctx, subject.ResourceID(), onFolder, folder.ResourceID())
+			}
+		}
+
+		It("Should return no keys for no paths", func(ctx SpecContext) {
+			Expect(lookUp(ctx)).To(BeEmpty())
+		})
+
+		DescribeTable("Should find a channel that the subject can retrieve or act on",
+			func(
+				ctx SpecContext,
+				onChannel access.Action,
+				typ resource.Type,
+				onFolder []access.Action,
+			) {
+				grant(ctx, onChannel, typ, onFolder)
+				Expect(lookUp(ctx, path)).To(Equal(channel.Keys{ch.Key()}))
+			},
+			Entry(
+				"retrieve on the channel and the folder",
+				access.ActionRetrieve,
+				resource.TypeChannel,
+				[]access.Action{access.ActionRetrieve},
+			),
+			Entry(
+				"the action on the object of the channel and on the folder",
+				access.ActionDelete,
+				resource.TypeFramer,
+				[]access.Action{access.ActionDelete},
+			),
+		)
+
+		DescribeTable("Should not find a channel that the subject cannot reach",
+			func(
+				ctx SpecContext,
+				onChannel access.Action,
+				typ resource.Type,
+				onFolder []access.Action,
+			) {
+				grant(ctx, onChannel, typ, onFolder)
+				Expect(lookUp(ctx, path)).Error().To(And(
+					MatchError(query.ErrNotFound),
+					MatchError(path+" does not exist"),
+				))
+			},
+			Entry(
+				"the action on the channel and not on its object",
+				access.ActionDelete,
+				resource.TypeChannel,
+				[]access.Action{access.ActionRetrieve},
+			),
+			Entry(
+				"no access to the folder",
+				access.ActionRetrieve,
+				resource.TypeChannel,
+				nil,
+			),
+		)
+	})
+
 	Describe("Dispatch group move", func() {
 		// denied matches an error that denies the subject the action on object.
 		denied := func(
@@ -789,6 +1139,35 @@ var _ = Describe("Service", func() {
 			Expect(res.Channels[0].Key).To(Equal(ch.Key()))
 		})
 
+		It("Should return the channels of a name list in the order of the list", func(
+			ctx SpecContext,
+		) {
+			grantOn(
+				ctx,
+				author.ResourceID(),
+				[]access.Action{access.ActionRetrieve},
+				resource.ID{Type: resource.TypeChannel},
+			)
+			prefix := "order" + rand.Text()
+			a := createNamedChannel(ctx, prefix+"_a", telem.Float32T)
+			b := createNamedChannel(ctx, prefix+"_b", telem.Float32T)
+			c := createNamedChannel(ctx, prefix+"_c", telem.Float32T)
+			names := []string{b.Name, a.Name, c.Name}
+			for range 30 {
+				res := MustSucceed(retrieveChannels(
+					AuthedCtx(ctx, author),
+					apichannel.RetrieveRequest{
+						Where: &channel.Where{Name: &filter.String{In: names}},
+					},
+				))
+				got := make([]string, len(res.Channels))
+				for i, ch := range res.Channels {
+					got[i] = ch.Name
+				}
+				Expect(got).To(Equal(names))
+			}
+		})
+
 		Describe("Access", func() {
 			var (
 				prefix           string
@@ -796,7 +1175,7 @@ var _ = Describe("Service", func() {
 				allowed, blocked channel.Channel
 			)
 			BeforeEach(func(ctx SpecContext) {
-				prefix = fmt.Sprintf("access%09d", rand.IntN(999999999))
+				prefix = "access" + rand.Text()
 				allowed = createNamedChannel(ctx, prefix+"_allowed", telem.Float32T)
 				blocked = createNamedChannel(ctx, prefix+"_blocked", telem.Float32T)
 				reader = MustSucceed(rbactestutil.CreateUser(
@@ -860,6 +1239,59 @@ var _ = Describe("Service", func() {
 						blocked.ResourceID(),
 					).Error()))
 				},
+			)
+
+			lookups := func(key channel.Key, path string) *channel.Where {
+				return &channel.Where{Or: []channel.Where{
+					{Key: &filter.Set[channel.Key]{In: []channel.Key{key}}},
+					{Path: &filter.Set[string]{In: []string{path}}},
+				}}
+			}
+
+			DescribeTable(
+				"Should deny a channel that an or of key and path lookups names and "+
+					"the subject cannot retrieve",
+				func(ctx SpecContext, where func() *channel.Where) {
+					Expect(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{Where: where()},
+					)).Error().To(MatchError(access.Denied(
+						reader.ResourceID(),
+						access.ActionRetrieve,
+						blocked.ResourceID(),
+					).Error()))
+				},
+				Entry("by a path", func() *channel.Where {
+					return lookups(allowed.Key(), blocked.Name)
+				}),
+				Entry("by a key", func() *channel.Where {
+					return lookups(blocked.Key(), allowed.Name)
+				}),
+			)
+
+			DescribeTable(
+				"Should leave out the matches that the subject cannot retrieve of an or "+
+					"with a branch that is not a lookup",
+				func(ctx SpecContext, branch func() channel.Where) {
+					where := channel.Where{Or: []channel.Where{
+						{Key: &filter.Set[channel.Key]{Eq: new(allowed.Key())}},
+						branch(),
+					}}
+					res := MustSucceed(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{Where: &where},
+					))
+					Expect(res.Channels).To(SatisfyAll(
+						ContainElement(HaveField("Key", allowed.Key())),
+						Not(ContainElement(HaveField("Key", blocked.Key()))),
+					))
+				},
+				Entry("a name prefix", func() channel.Where {
+					return channel.Where{Name: &filter.String{StartsWith: new(prefix)}}
+				}),
+				Entry("a branch that matches every channel", func() channel.Where {
+					return channel.Where{}
+				}),
 			)
 
 			It(

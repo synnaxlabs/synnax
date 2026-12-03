@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -29,6 +30,10 @@ import (
 // benchEnv holds a channel service whose table has a fixed number of calculated
 // channels.
 type benchEnv struct {
+	// db is the DB that svc writes through.
+	db *gorp.DB
+	// groups is the group service that svc's channels sit in.
+	groups *group.Service
 	// svc is the channel service under test.
 	svc *channel.Service
 	// closer tears down the service and everything it was opened over.
@@ -43,7 +48,8 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	gomega.RegisterTestingT(b)
 	node := testutil.OpenNode(b.Context())
 	groupSvc, err := group.OpenService(b.Context(), group.ServiceConfig{
-		DB: node.DB,
+		NameRules: channeltestutil.NameRules(),
+		DB:        node.DB,
 	})
 	if err != nil {
 		b.Fatalf("failed to open group service: %v", err)
@@ -63,6 +69,7 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	svc, err := channel.OpenService(b.Context(), channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
@@ -72,6 +79,8 @@ func newBenchEnv(b *testing.B, count int) *benchEnv {
 	}
 	indexes := createBenchChannels(b, node.DB, svc, count)
 	return &benchEnv{
+		db:      node.DB,
+		groups:  groupSvc,
 		svc:     svc,
 		indexes: indexes,
 		closer: io.MultiCloser{

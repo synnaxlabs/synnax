@@ -24,7 +24,6 @@ import { KeyInput } from "@/feature/license/KeyInput";
 import { CSS } from "@/platform/css";
 import { License } from "@/platform/license";
 import { Portal } from "@/platform/portal";
-import { Settings } from "@/platform/settings";
 import { Session } from "@/session";
 
 interface Standing {
@@ -52,31 +51,28 @@ interface StatProps {
   captionStatus?: status.Variant;
 }
 
-const Stat = ({ label, value, caption, captionStatus }: StatProps): ReactElement => {
-  const background = Settings.useCardBackground();
-  return (
-    <Flex.Box
-      y
-      gap="tiny"
-      bordered
-      rounded
-      background={background}
-      className={CSS.BE("license-info", "stat")}
-    >
-      <Text.Text level="small" color={9}>
-        {label}
+const Stat = ({ label, value, caption, captionStatus }: StatProps): ReactElement => (
+  <Flex.Box
+    y
+    gap="tiny"
+    bordered
+    rounded
+    background={1}
+    className={CSS.BE("license-info", "stat")}
+  >
+    <Text.Text level="small" color={9}>
+      {label}
+    </Text.Text>
+    <Text.Text level="h3" weight={500} overflow="nowrap">
+      {value}
+    </Text.Text>
+    {caption != null && (
+      <Text.Text level="small" color={9} status={captionStatus}>
+        {caption}
       </Text.Text>
-      <Text.Text level="h3" weight={500} overflow="nowrap">
-        {value}
-      </Text.Text>
-      {caption != null && (
-        <Text.Text level="small" color={9} status={captionStatus}>
-          {caption}
-        </Text.Text>
-      )}
-    </Flex.Box>
-  );
-};
+    )}
+  </Flex.Box>
+);
 
 interface StatsProps {
   license: license.License;
@@ -202,7 +198,6 @@ export const Info = (): ReactElement => {
             <>
               <Text.Text
                 level="small"
-                variant="code"
                 color={9}
                 className={CSS.BE("license-info", "detail")}
               >
@@ -210,7 +205,6 @@ export const Info = (): ReactElement => {
               </Text.Text>
               <Text.Text
                 level="small"
-                variant="code"
                 color={9}
                 className={CSS.BE("license-info", "detail")}
               >
@@ -220,7 +214,6 @@ export const Info = (): ReactElement => {
           )}
           <Text.Text
             level="small"
-            variant="code"
             color={9}
             className={CSS.BE("license-info", "detail")}
           >

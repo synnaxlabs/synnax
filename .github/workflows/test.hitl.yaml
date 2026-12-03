@@ -73,7 +73,7 @@ jobs:
     uses: ./.github/workflows/build.synnax.yaml
     with:
       windows: true
-      # The NI Linux RT Driver builds on the Ubuntu bots.
+      # The Linux and NI Linux Real-Time Drivers build on the Ubuntu bots.
       ubuntu: true
       driver: true
       nilinuxrt: true
@@ -95,8 +95,8 @@ jobs:
       actions: read
       contents: read
     env:
-      # The station's address on the instrument subnet, where the cRIO reaches the Core.
-      CORE_HOST: 192.168.50.10
+      # The station's office network address, where the cRIO and the CX reach the Core.
+      CORE_HOST: 10.1.10.200
       CORE_PORT: 9190
     steps:
       - name: Checkout repository
@@ -176,23 +176,25 @@ jobs:
           REF_RUN_ID: ${{ github.run_id }}
         run: integration/scripts/DownloadArtifacts.ps1
 
-      - name: Download NI Linux RT Driver
+      # The cRIO runs the NI Linux Real-Time Driver, and the CX runs the Linux Driver.
+      - name: Download Linux Drivers
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          & "$env:ProgramFiles\Git\bin\bash.exe" .github/scripts/download_run_artifacts.sh `
-            $env:GITHUB_RUN_ID synnax-driver-nilinuxrt nilinuxrt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Move-Item -Force `
-            (Get-Item nilinuxrt\synnax-driver-nilinuxrt\synnax-driver-v*-nilinuxrt) `
-            "$env:USERPROFILE\synnax-binaries\synnax-driver-nilinuxrt"
+          foreach ($os in "nilinuxrt", "linux") {
+            & "$env:ProgramFiles\Git\bin\bash.exe" `
+              .github/scripts/download_run_artifacts.sh `
+              $env:GITHUB_RUN_ID synnax-driver-$os $os
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Move-Item -Force `
+              (Get-Item $os\synnax-driver-$os\synnax-driver-v*-$os) `
+              "$env:USERPROFILE\synnax-binaries\synnax-driver-$os"
+          }
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Start Core
         id: core
@@ -216,7 +218,7 @@ jobs:
 
       - name: Performance tests
         if: ${{ !cancelled() && steps.core.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 25
         shell: powershell
         working-directory: integration
         env:

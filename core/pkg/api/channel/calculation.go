@@ -101,15 +101,28 @@ func (s *Service) createPlain(
 		plain[j] = channels[i]
 	}
 	if err := s.internal.NewWriter(tx).CreateMany(ctx, &plain, opts...); err != nil {
-		if b, ok := errors.AsType[channel.BatchError](err); ok {
-			return validate.PathedError(b.Err, strconv.Itoa(plainAt[b.At]))
-		}
-		return err
+		return atRequest(err, plainAt)
 	}
 	for j, i := range plainAt {
 		channels[i] = plain[j]
 	}
 	return nil
+}
+
+// atRequest returns err, an error of a create of plain channels whose path starts with
+// the position of a channel among them, with the position of that channel in the
+// request, which plainAt holds.
+func atRequest(err error, plainAt []int) error {
+	pe, ok := errors.AsType[validate.PathError](err)
+	if !ok || len(pe.Path) == 0 {
+		return err
+	}
+	j, convErr := strconv.Atoi(pe.Path[0])
+	if convErr != nil {
+		return err
+	}
+	path := append([]string{strconv.Itoa(plainAt[j])}, pe.Path[1:]...)
+	return validate.PathedError(pe.Err, path...)
 }
 
 // storedChannels returns the stored channels that have the name or key of a channel in

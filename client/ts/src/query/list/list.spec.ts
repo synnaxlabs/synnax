@@ -233,6 +233,29 @@ describe("Lists", () => {
     });
   });
 
+  describe("matches", () => {
+    it("should match a cached record against the query with no fetch", () => {
+      const { lists, table, fetch } = setup([]);
+      table.set("1", rec("1", "a", 2));
+      table.set("2", rec("2", "b", 0));
+      const list = lists.list({ min: 1 });
+      expect(list.matches("1")).toBe(true);
+      expect(list.matches("2")).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("should return null for a key that the cache does not hold", () => {
+      const { lists } = setup([rec("1", "a")]);
+      expect(lists.list({ min: 1 }).matches("1")).toBeNull();
+    });
+
+    it("should return null for a search, which only the Core can match", () => {
+      const { lists, table } = setup([]);
+      table.set("1", rec("1", "a"));
+      expect(lists.list({ searchTerm: "a" }).matches("1")).toBeNull();
+    });
+  });
+
   describe("more", () => {
     it("should fetch past the end and add the page", async () => {
       const { lists, fetch } = setup([rec("1", "a"), rec("2", "b"), rec("3", "c")]);
