@@ -34,7 +34,7 @@ TimeSpan int64 {
         telemetry system.
     """
     @py hand
-    @py include  "x/py/x/telem/quantity"
+    @py include  "x/py/x/telem/time_span"
     @ts hand
 }
 
@@ -55,7 +55,7 @@ TimeRange struct {
     """
     @go marshal
     @py hand
-    @py include  "x/py/x/telem/quantity"
+    @py include  "x/py/x/telem/time_range"
     @ts hand
 }
 

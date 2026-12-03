@@ -41,8 +41,13 @@ from pydantic_core import core_schema
 
 from x.interop import ArrayOperators
 from x.params import deprecate_positional
-from x.telem.quantity import Size, TimeRange, TimeSpan, TimeStamp
-from x.telem.telem import Alignment, Bounds, CrudeAlignment, CrudeDataType, DataType
+from x.telem.alignment import Alignment, CrudeAlignment
+from x.telem.bounds import Bounds
+from x.telem.data_type import CrudeDataType, DataType
+from x.telem.size import Size
+from x.telem.time_range import TimeRange
+from x.telem.time_span import TimeSpan
+from x.telem.timestamp import TimeStamp
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
 
