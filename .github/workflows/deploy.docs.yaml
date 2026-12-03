@@ -81,11 +81,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # vercel build runs the project's install command.
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
-        with:
-          install: "false"
 
       - name: Build X
         run: pnpm build:x
