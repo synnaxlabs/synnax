@@ -325,6 +325,15 @@ var _ = Describe("Service", func() {
 			),
 		)
 
+		It("Should accept writes of two fields of one request", func(ctx SpecContext) {
+			s := newServer()
+			a, b := write("/valve", key(3)), write("/valve", key(4))
+			b.Key = "b"
+			a.Field, b.Field = new(uuid.New()), new(uuid.New())
+			s.Writes = []server.Write{a, b}
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+		})
+
 		It("Should refuse a read that duplicates another read", func(ctx SpecContext) {
 			s := newServer()
 			second := read("now", "/t", http.QueryParam{Parameter: "a", Value: "1"})
