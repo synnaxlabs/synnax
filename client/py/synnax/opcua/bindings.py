@@ -112,7 +112,7 @@ def write(
         (stored_reads if u.kind == "read" else stored_writes).append(u)
     reads = [r for r in reads if r.node_id and r.channel != 0]
     retriever = channel.Retriever(client=client)
-    payloads = channel.retrieve_required(retriever, [r.channel for r in reads])
+    payloads = retriever.look_up([r.channel for r in reads])
     indexes = {ch.key: ch.key if ch.is_index else ch.index for ch in payloads}
     actions: list[server.Action] = []
     for r in reads:
