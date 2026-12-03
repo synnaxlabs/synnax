@@ -27,6 +27,8 @@ export const WRITE_CHANNEL_SCHEMAS = ethercat.WRITE_CHANNEL_SCHEMAS;
 
 export type Channel = ReadChannel | WriteChannel;
 
+type Slave = ethercat.slave.Slave;
+
 const readConfigZ = ethercat.readConfigZ;
 
 /** Reports each enabled channel on a device that has no entry picked. */
@@ -166,7 +168,7 @@ const isScaled = (ch: EntryReadChannel): boolean => ch.scale.type !== "none";
  * physical values: the slave sends integers there, and its catalog calibrates them.
  */
 export const isCalibrated = (
-  { pdos, settings }: Device.SlaveProperties,
+  { pdos, settings }: Pick<Slave, "pdos" | "settings">,
   address: Device.Settings.Address,
 ): boolean => {
   const entry = entryAt(pdos.inputs, address);
@@ -195,19 +197,28 @@ export const readDataType = (ch: EntryReadChannel): string =>
  */
 export type DataTypes = Map<number, string>;
 
+/** @returns the samples of the entry that the read channel holds. */
+const samplesOf = (ch: EntryReadChannel): ethercat.slave.Samples => {
+  if (isScaled(ch)) return ch.calibrated ? "calibrated_scaled" : "scaled";
+  return ch.calibrated ? "calibrated" : "raw";
+};
+
+const SCALED_SAMPLES: ethercat.slave.Samples[] = ["scaled", "calibrated_scaled"];
+
+const CALIBRATED_SAMPLES: ethercat.slave.Samples[] = [
+  "calibrated",
+  "calibrated_scaled",
+];
+
 /** @returns whether the binding holds the samples of the read channel. */
 const isReadBinding = (
   ch: EntryReadChannel,
   dataTypes: DataTypes,
-): ((b: Device.ReadBinding) => boolean) => {
+): ((b: ethercat.slave.ReadBinding) => boolean) => {
   const at = isAt(ch);
-  const scaled = isScaled(ch);
+  const samples = samplesOf(ch);
   const dataType = readDataType(ch);
-  return (b) =>
-    at(b) &&
-    b.scaled === scaled &&
-    b.calibrated === ch.calibrated &&
-    dataTypes.get(b.channel) === dataType;
+  return (b) => at(b) && b.samples === samples && dataTypes.get(b.channel) === dataType;
 };
 
 /**
@@ -216,11 +227,10 @@ const isReadBinding = (
  * channel.
  */
 export const readChannelOf = (
-  slave: Device.SlaveDevice,
+  slave: Slave,
   ch: EntryReadChannel,
   dataTypes: DataTypes,
-): number =>
-  slave.properties.read.channels.find(isReadBinding(ch, dataTypes))?.channel ?? 0;
+): number => slave.readBindings.find(isReadBinding(ch, dataTypes))?.channel ?? 0;
 
 /**
  * Maps the read channel to the Synnax channel with the key on the slave, in place of
@@ -228,23 +238,19 @@ export const readChannelOf = (
  * or a deleted one. Adds the data type of the channel to dataTypes.
  */
 export const bindReadChannel = (
-  slave: Device.SlaveDevice,
+  slave: Slave,
   ch: EntryReadChannel,
   key: number,
   dataTypes: DataTypes,
 ): void => {
   const at = isAt(ch);
-  const scaled = isScaled(ch);
-  const { read } = slave.properties;
-  read.channels = read.channels.filter(
-    (b) =>
-      !at(b) ||
-      b.scaled !== scaled ||
-      b.calibrated !== ch.calibrated ||
-      (!scaled && dataTypes.has(b.channel)),
+  const samples = samplesOf(ch);
+  const scaled = SCALED_SAMPLES.includes(samples);
+  slave.readBindings = slave.readBindings.filter(
+    (b) => !at(b) || b.samples !== samples || (!scaled && dataTypes.has(b.channel)),
   );
-  const { index, subIndex, calibrated } = ch;
-  read.channels.push({ index, subIndex, scaled, calibrated, channel: key });
+  const { index, subIndex } = ch;
+  slave.readBindings.push({ index, subIndex, samples, channel: key });
   dataTypes.set(key, readDataType(ch));
 };
 
@@ -255,19 +261,20 @@ export const bindReadChannel = (
  * else nothing.
  */
 export const readNameSuffix = (
-  slave: Device.SlaveDevice,
+  slave: Slave,
   ch: EntryReadChannel,
   dataTypes: DataTypes,
 ): string => {
   const at = isAt(ch);
-  const bound = slave.properties.read.channels.filter(
-    (b) => at(b) && dataTypes.has(b.channel),
-  );
+  const bound = slave.readBindings.filter((b) => at(b) && dataTypes.has(b.channel));
+  const scaled = (b: ethercat.slave.ReadBinding) => SCALED_SAMPLES.includes(b.samples);
   if (isScaled(ch)) {
-    if (!bound.some((b) => b.scaled && b.calibrated !== ch.calibrated)) return "";
+    const calibrated = (b: ethercat.slave.ReadBinding) =>
+      CALIBRATED_SAMPLES.includes(b.samples);
+    if (!bound.some((b) => scaled(b) && calibrated(b) !== ch.calibrated)) return "";
     return ch.calibrated ? "_calibrated" : "_raw";
   }
-  const first = bound.find((b) => !b.scaled);
+  const first = bound.find((b) => !scaled(b));
   const dataType = readDataType(ch);
   return first != null && dataTypes.get(first.channel) !== dataType
     ? `_${dataType}`
@@ -275,43 +282,38 @@ export const readNameSuffix = (
 };
 
 /** The Synnax channel of an output entry: its command or its state. */
-type WriteRole = keyof Pick<Device.WriteBinding, "command" | "state">;
+type WriteRole = keyof Pick<ethercat.slave.WriteBinding, "command" | "state">;
 
 /** @returns the channel that the slave maps for the role at the address, or 0. */
 export const writeChannelOf = (
-  slave: Device.SlaveDevice,
+  slave: Slave,
   address: Device.Settings.Address,
   role: WriteRole,
-): number => slave.properties.write.channels.find(isAt(address))?.[role] ?? 0;
+): number => slave.writeBindings.find(isAt(address))?.[role] ?? 0;
 
-/** Maps the role at the address to the Synnax channel with the key on the slave. */
+/**
+ * Maps the role at the address to the Synnax channel with the key on the slave. A new
+ * binding holds no command until its command is mapped.
+ */
 export const bindWriteChannel = (
-  slave: Device.SlaveDevice,
+  slave: Slave,
   address: Device.Settings.Address,
   role: WriteRole,
   key: number,
 ): void => {
-  const { channels } = slave.properties.write;
-  let binding = channels.find(isAt(address));
+  let binding = slave.writeBindings.find(isAt(address));
   if (binding == null) {
-    binding = {
-      index: address.index,
-      subIndex: address.subIndex,
-      command: 0,
-      state: 0,
-    };
-    channels.push(binding);
+    binding = { index: address.index, subIndex: address.subIndex, command: 0 };
+    slave.writeBindings.push(binding);
   }
   binding[role] = key;
 };
 
 /** @returns every Synnax channel that the slave maps. */
-export const mappedChannels = ({
-  properties: { read, write },
-}: Device.SlaveDevice): number[] =>
+export const mappedChannels = ({ readBindings, writeBindings }: Slave): number[] =>
   [
-    ...read.channels.map(({ channel }) => channel),
-    ...write.channels.flatMap(({ command, state }) => [command, state]),
+    ...readBindings.map(({ channel }) => channel),
+    ...writeBindings.flatMap(({ command, state }) => [command, state ?? 0]),
   ].filter((key) => key !== 0);
 
 /** @returns the entries of a slave with each address listed once. */
@@ -330,7 +332,7 @@ const uniqueEntries = (entries: ethercat.PDOEntry[]): ethercat.PDOEntry[] => {
  * the inputs that only another program reads.
  */
 export const usableEntries = (
-  props: Device.SlaveProperties,
+  props: Pick<Slave, "pdos" | "settings">,
   pdoType: PDOType,
 ): ethercat.PDOEntry[] =>
   uniqueEntries(props.pdos[pdoType]).filter(
@@ -353,11 +355,11 @@ export const getEntryLabel = ({ name, pdoName }: ethercat.PDOEntry): string =>
  */
 export const getUnresolvedMessage = (
   pdo: string,
-  { name, properties }: Pick<Device.SlaveDevice, "name" | "properties">,
+  { name, pdos }: Pick<Slave, "name" | "pdos">,
   pdoType: PDOType,
 ): string => {
   const direction = DIRECTIONS[pdoType];
-  const matches = uniqueEntries(properties.pdos[pdoType])
+  const matches = uniqueEntries(pdos[pdoType])
     .filter((e) => e.name === pdo)
     .map(ethercat.formatEntry);
   const slave = `on module ${name}`;
@@ -471,17 +473,13 @@ export const getEntryChannelName = (
  * readNameSuffix returns, unless it already ends in it.
  */
 export const readChannelName = (
-  slave: Device.SlaveDevice,
+  slave: Slave,
   ch: EntryReadChannel,
   dataTypes: DataTypes,
 ): string => {
   let name = ch.name;
   if (primitive.isZero(name)) {
-    name = getEntryChannelName(
-      slave.properties.identifier,
-      slave.properties.pdos.inputs,
-      ch,
-    );
+    name = getEntryChannelName(slave.identifier, slave.pdos.inputs, ch);
     if (isScaled(ch)) name = `${name}_scaled`;
   }
   return Task.withSuffix(name, readNameSuffix(slave, ch, dataTypes));
@@ -489,14 +487,10 @@ export const readChannelName = (
 
 /** The names deploying the task gives a write channel's command and state channels. */
 export const writeChannelNames = (
-  slave: Device.SlaveDevice,
+  slave: Slave,
   ch: EntryWriteChannel,
 ): { cmd: string; state: string } => {
-  const base = getEntryChannelName(
-    slave.properties.identifier,
-    slave.properties.pdos.outputs,
-    ch,
-  );
+  const base = getEntryChannelName(slave.identifier, slave.pdos.outputs, ch);
   return {
     cmd: primitive.isNonZero(ch.cmdChannelName) ? ch.cmdChannelName : `${base}_cmd`,
     state: primitive.isNonZero(ch.stateChannelName)

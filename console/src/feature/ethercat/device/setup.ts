@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { ethercat } from "@synnaxlabs/client";
+
 import { type Address, sameAddress } from "@/feature/ethercat/device/settings";
-import type { SlaveProperties } from "@/feature/ethercat/device/types";
+
+/** The fields of a slave that its setup depends on. */
+type Scanned = Pick<ethercat.slave.Slave, "settings" | "pdos">;
 
 /**
  * How the scan found a slave set up:
@@ -32,7 +36,9 @@ interface Marked {
 }
 
 /** @returns each entry of the catalog that only one program reads. */
-const markedEntries = (settings: SlaveProperties["settings"] | null): Marked[] =>
+const markedEntries = (
+  settings: ethercat.slave.Settings | null | undefined,
+): Marked[] =>
   (settings?.channels ?? []).flatMap(({ entries }) =>
     entries.flatMap((address) =>
       address.onlyReadBy == null ? [] : [{ address, reader: address.onlyReadBy }],
@@ -43,18 +49,18 @@ const markedEntries = (settings: SlaveProperties["settings"] | null): Marked[] =
  * @returns the one program that reads the input entry at the address, or null when
  * Synnax can read it.
  */
-export const onlyReaderOf = (props: SlaveProperties, address: Address): string | null =>
+export const onlyReaderOf = (props: Scanned, address: Address): string | null =>
   markedEntries(props.settings).find((m) => sameAddress(m.address, address))?.reader ??
   props.settings?.mode?.onlyReadBy ??
   null;
 
 /** @returns whether other software sets up the slave, so Synnax writes no settings. */
-export const isShared = (props: SlaveProperties): boolean =>
+export const isShared = (props: Scanned): boolean =>
   props.settings?.mode?.shared === true;
 
 /** @returns the software that sets up the slave, or null when Synnax does. */
 export const setUpBy = (
-  settings: SlaveProperties["settings"] | null,
+  settings: ethercat.slave.Settings | null | undefined,
 ): string | null => {
   const mode = settings?.mode;
   if (mode?.shared !== true) return null;
@@ -68,11 +74,11 @@ export const setUpBy = (
 };
 
 /** @returns whether the Driver can switch the slave to Synnax only. */
-export const canSwitch = (props: SlaveProperties): boolean =>
+export const canSwitch = (props: Scanned): boolean =>
   (props.settings?.mode?.switch.length ?? 0) > 0;
 
 /** @returns how the scan found the slave set up. */
-export const of = (props: SlaveProperties): Setup => {
+export const of = (props: Scanned): Setup => {
   const mode = props.settings?.mode;
   const sent = markedEntries(props.settings).find((m) =>
     props.pdos.inputs.some((e) => sameAddress(e, m.address)),

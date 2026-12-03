@@ -14,7 +14,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/pluto";
-import { DataType, deep, strings, type xy } from "@synnaxlabs/x";
+import { DataType, strings, type xy } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import { z } from "zod";
 
@@ -23,8 +23,8 @@ import {
   parseStartupCommands,
   type StartupCommands,
 } from "@/feature/ethercat/device/esi";
+import { path } from "@/feature/ethercat/device/form";
 import { sameAddress, visibleFields } from "@/feature/ethercat/device/settings";
-import type { SlaveDevice } from "@/feature/ethercat/device/types";
 import { Runtime } from "@/platform/runtime";
 
 const DATA_TYPES = [
@@ -150,8 +150,7 @@ const HexCell = ({ value, onChange, digits, ...rest }: HexCellProps): ReactEleme
 
 const createRow = (): Input.TableCell[] => [0, 0, DataType.UINT8.toString(), 0, ""];
 
-const PROPERTIES = deep.path<SlaveDevice>().properties;
-const PATH = PROPERTIES.startupParameters;
+const PATH = path.startupParameters;
 
 const IMPORT_TITLE = "Import from ESI file";
 
@@ -185,15 +184,21 @@ export const StartupParameters = (): ReactElement => {
   const { value: parameters, onChange } = Form.useField(PATH);
   const { get } = Form.useContext();
   const statuses = Form.useStatuses(PATH);
-  const fields = Form.useFieldValue(PROPERTIES.settings, { optional: true })?.device;
+  const fields = Form.useFieldValue(path.settings, { optional: true })?.device;
   const shown = fields == null ? [] : visibleFields(fields, parameters);
   const [result, setResult] = useState<status.Status | null>(null);
   const handleImport = async () => {
+    const settings = get(path.settings, { optional: true })?.value;
     try {
       const file = await Runtime.pickFiles({ title: IMPORT_TITLE, extension: "xml" });
       if (file == null) return;
       const bytes = await Runtime.toBytes(await file.read());
-      const commands = parseStartupCommands(bytes, get(PROPERTIES).value);
+      const commands = parseStartupCommands(bytes, {
+        vendorId: get(path.vendorId).value,
+        productCode: get(path.productCode).value,
+        revision: get(path.revision).value,
+        settings,
+      });
       onChange(mergeStartupParameters(get(PATH).value, commands.parameters));
       setResult(describeImport(commands));
     } catch (e) {

@@ -9,14 +9,13 @@
 
 import "@/feature/ethercat/task/ChannelUsage.css";
 
-import { channel, query } from "@synnaxlabs/client";
+import { channel, type ethercat, query } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Channel, License } from "@synnaxlabs/pluto";
 import { type deep, math, primitive, strings, unique } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import type { Device } from "@/feature/ethercat/device";
 import type { IndexOptions } from "@/feature/ethercat/task/configure";
 import {
   type Channel as TaskChannel,
@@ -33,14 +32,10 @@ import {
 import { CSS } from "@/platform/css";
 
 /** @returns the keys of the channels that the slaves map, indexes among them. */
-const mappedKeys = (slaves: Device.SlaveDevice[]): number[] =>
+const mappedKeys = (slaves: ethercat.slave.Slave[]): number[] =>
   unique.unique(
     slaves
-      .flatMap((s) => [
-        s.properties.readIndex,
-        s.properties.writeStateIndex,
-        ...mappedChannels(s),
-      ])
+      .flatMap((s) => [s.readIndex ?? 0, s.writeStateIndex ?? 0, ...mappedChannels(s)])
       .filter(primitive.isNonZero),
   );
 
@@ -62,14 +57,14 @@ interface Creation {
 const creationsOf = (
   { indexProperty, nameSuffix }: IndexOptions,
   pdoType: PDOType,
-  slaves: Device.SlaveDevice[],
+  slaves: ethercat.slave.Slave[],
   channels: TaskChannel[],
   existing: DataTypes,
 ): Creation[] =>
   slaves.flatMap((slave) => {
-    const { identifier, pdos } = slave.properties;
+    const { identifier, pdos } = slave;
     // A new index clears the channels that the slave maps.
-    const indexGone = !existing.has(slave.properties[indexProperty]);
+    const indexGone = !existing.has(slave[indexProperty] ?? 0);
     const gone = (key: number) => indexGone || !existing.has(key);
     const creations: Creation[] = [];
     if (indexGone)
@@ -113,7 +108,7 @@ export interface ChannelUsageProps {
   /** The path of the channels of the task in the form. */
   path: deep.Target<TaskChannel[]>;
   /** The slaves that the channels use, or undefined while they load. */
-  slaves: Device.SlaveDevice[] | undefined;
+  slaves: ethercat.slave.Slave[] | undefined;
   /** Whether the query for the slaves failed. */
   slavesFailed: boolean;
 }
