@@ -12,7 +12,7 @@
 Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|codex]
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
-    [--image PATH]... [--draft] [--dry-run] [--recipient KEY]
+    [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
     [--app CLIENT_ID --app-key-fd FD]
 
 Outputs:
@@ -27,6 +27,12 @@ Outputs:
 only the report encrypted to the GPG public key file KEY, as the `report` step output.
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
 discarded. It uses the agent's login in place.
+
+--sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
+and socat. They get no network and no privilege change, and write only to the working
+directory, a temporary directory, and the agent's output directory. The tools that write
+files or reach the network outside the sandbox are off: Edit, Write, NotebookEdit,
+WebFetch, and WebSearch.
 
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
@@ -96,7 +102,11 @@ PERMISSIONS = {
 REFRESH_SECONDS = 45 * 60
 RETRY_SECONDS = 60
 # Claude Code otherwise appends a co-author trailer, which the repository rules forbid.
-CLAUDE_SETTINGS = '{"attribution":{"commit":"","pr":""}}'
+ATTRIBUTION = {"commit": "", "pr": ""}
+# The sandbox confines shell commands only, so the tools that write or reach the network
+# on their own are off.
+UNSANDBOXED_TOOLS = "Edit,Write,NotebookEdit,WebFetch,WebSearch"
+DOCKER_SOCKET = "/run/docker.sock"
 
 
 @dataclass(kw_only=True)
@@ -115,6 +125,7 @@ class Options:
     dry_run: bool = False
     bin: str | None = None
     recipient: Path | None = None
+    sandbox: bool = False
     app: str | None = None
     app_key_fd: int | None = None
 
@@ -137,6 +148,7 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--bin", help="path to the agent CLI, if not on PATH")
     p.add_argument("--recipient", type=Path, help="GPG public key file")
+    p.add_argument("--sandbox", action="store_true")
     p.add_argument("--app", help="client ID of the GitHub App")
     p.add_argument("--app-key-fd", type=int, help="descriptor of the App private key")
     a = p.parse_args(argv)
@@ -148,6 +160,8 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("--output comment needs --pr")
     if a.agent == "codex" and a.max_turns is not None:
         p.error("codex has no turn limit: use --timeout-minutes")
+    if a.agent == "codex" and a.sandbox:
+        p.error("--sandbox runs only Claude Code")
     if a.recipient is not None and a.output != "report":
         p.error("--recipient needs --output report")
     if (a.app is None) != (a.app_key_fd is None):
@@ -172,6 +186,7 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         dry_run=a.dry_run,
         bin=str(Path(a.bin).resolve()) if a.bin and os.sep in a.bin else a.bin,
         recipient=a.recipient.resolve() if a.recipient else None,
+        sandbox=a.sandbox,
         app=a.app,
         app_key_fd=a.app_key_fd,
     )
@@ -209,6 +224,11 @@ def skill_prompt(prompt: str, *, root: Path) -> str:
 
 def instructions(opts: Options, *, out: Path) -> str:
     lines = ["You run headless in CI. Nobody answers questions: decide and proceed."]
+    if opts.sandbox:
+        lines.append(
+            "Your shell commands have no network. Edit, Write, WebFetch, and WebSearch"
+            f" are off: write files with shell commands, under `{out}`."
+        )
     if opts.dry_run:
         lines.append("This is a dry run: never push, open a PR, or comment on GitHub.")
     elif opts.output != "report":
@@ -240,11 +260,27 @@ def instructions(opts: Options, *, out: Path) -> str:
     return "\n".join(f"- {line}" for line in lines)
 
 
+def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
+    if not opts.sandbox:
+        return {"attribution": ATTRIBUTION}
+    sandbox = {
+        "enabled": True,
+        "failIfUnavailable": True,
+        "allowUnsandboxedCommands": False,
+        # Without strictAllowlist, a skipped permission check allows any host.
+        "network": {"strictAllowlist": True, "allowedDomains": []},
+        "filesystem": {"allowWrite": [str(out)], "denyRead": [DOCKER_SOCKET]},
+    }
+    return {"attribution": ATTRIBUTION, "sandbox": sandbox}
+
+
 def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
     if opts.agent == "claude":
         cmd = [opts.bin or "claude", "-p", "--output-format", "stream-json"]
-        cmd += ["--verbose"]
-        cmd += ["--dangerously-skip-permissions", "--settings", CLAUDE_SETTINGS]
+        cmd += ["--verbose", "--dangerously-skip-permissions"]
+        if opts.sandbox:
+            cmd += ["--disallowedTools", UNSANDBOXED_TOOLS]
+        cmd += ["--settings", json.dumps(claude_settings(opts, out=out))]
         if opts.max_turns is not None:
             cmd += ["--max-turns", str(opts.max_turns)]
     else:

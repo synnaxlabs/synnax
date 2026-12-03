@@ -125,10 +125,10 @@ func newService(svc *auth.Service) *apiapikey.Service {
 	}))
 }
 
-// login opens a session with proof and returns its token.
-func login(ctx context.Context, proof auth.Proof) string {
+// logIn opens a session with proof and returns its token.
+func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
-	_, token := MustSucceed2(authSvc.Login(ctx, proof))
+	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
 	return token
 }
 

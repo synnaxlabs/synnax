@@ -1586,7 +1586,7 @@ CounterReadConfig struct extends task.ReadConfig {
 }
 
 WriteConfig struct extends task.WriteConfig {
-    state_rate telem.Rate = 10 {
+    state_rate telem.Rate = 10Hz {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
         @ts type   "number"
     }

@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
@@ -134,7 +135,7 @@ func (d db) Report() alamos.Report {
 }
 
 // Size implements kv.DB.
-func (d db) Size() telem.Size { return telem.Size(d.DB.Metrics().DiskSpaceUsage()) }
+func (d db) Size() telem.Size { return xmath.MustNarrow[telem.Size](d.DB.Metrics().DiskSpaceUsage()) }
 
 // Close implement io.Closer.
 func (d db) Close() error { return d.DB.Close() }

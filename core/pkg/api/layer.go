@@ -156,7 +156,7 @@ type Transport struct {
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
 	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
 	// KVDispatch applies path actions to a range key-value pair.
-	KVDispatch freighter.UnaryServer[kv.DispatchRequest, struct{}]
+	KVDispatch freighter.UnaryServer[kv.DispatchRequest, kv.DispatchResponse]
 	// RESOURCE
 	ResourceSearch   freighter.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]
 	ResourceRetrieve freighter.UnaryServer[apiresource.RetrieveRequest, apiresource.RetrieveResponse]
@@ -312,14 +312,12 @@ type Transport struct {
 	// ETHERCAT MASTER
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
 	EtherCATMasterRetrieve freighter.UnaryServer[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse]
-	EtherCATMasterUpdate   freighter.UnaryServer[ethercatmaster.UpdateRequest, struct{}]
 	EtherCATMasterDispatch freighter.UnaryServer[ethercatmaster.DispatchRequest, ethercatmaster.DispatchResponse]
 	EtherCATMasterDelete   freighter.UnaryServer[ethercatmaster.DeleteRequest, struct{}]
 
 	// ETHERCAT SLAVE
 	EtherCATSlaveCreate   freighter.UnaryServer[ethercatslave.CreateRequest, ethercatslave.CreateResponse]
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
-	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
 	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
 
@@ -389,6 +387,7 @@ type Transport struct {
 	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
 	ArcDelete            freighter.UnaryServer[arc.DeleteRequest, struct{}]
 	ArcRetrieve          freighter.UnaryServer[arc.RetrieveRequest, arc.RetrieveResponse]
+	ArcCalculations      freighter.UnaryServer[arc.CalculationsRequest, arc.CalculationsResponse]
 	ArcDispatch          freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
 	ArcUpdateTask        freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
 	ArcRetrieveDirectory freighter.UnaryServer[arcdirectory.RetrieveRequest, arcdirectory.RetrieveResponse]
@@ -746,13 +745,11 @@ func (l *Layer) BindTo(t Transport) {
 		// ETHERCAT MASTER
 		t.EtherCATMasterCreate,
 		t.EtherCATMasterRetrieve,
-		t.EtherCATMasterUpdate,
 		t.EtherCATMasterDispatch,
 		t.EtherCATMasterDelete,
 		// ETHERCAT SLAVE
 		t.EtherCATSlaveCreate,
 		t.EtherCATSlaveRetrieve,
-		t.EtherCATSlaveUpdate,
 		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
 
@@ -802,6 +799,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ArcCreate,
 		t.ArcDelete,
 		t.ArcRetrieve,
+		t.ArcCalculations,
 		t.ArcDispatch,
 		t.ArcUpdateTask,
 		t.ArcRetrieveDirectory,
@@ -887,7 +885,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.UserDispatch.BindHandler(bind.Write(l.binder, l.User.Dispatch))
 
 	// CHANNEL
-	t.ChannelCreate.BindHandler(bind.Write(l.binder, l.Channel.Create))
+	t.ChannelCreate.BindHandler(l.Channel.CreateHandler(l.binder))
 	t.ChannelRetrieve.BindHandler(bind.Read(l.binder, l.Channel.Retrieve))
 	t.ConnectivityCheck.BindHandler(l.Connectivity.Check)
 	t.ChannelDelete.BindHandler(bind.Write(l.binder, l.Channel.Delete))
@@ -1088,7 +1086,6 @@ func (l *Layer) BindTo(t Transport) {
 	// ETHERCAT MASTER
 	t.EtherCATMasterCreate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Create))
 	t.EtherCATMasterRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATMaster.Retrieve))
-	t.EtherCATMasterUpdate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Update))
 	t.EtherCATMasterDispatch.BindHandler(
 		bind.Write(l.binder, l.EtherCATMaster.Dispatch),
 	)
@@ -1096,7 +1093,6 @@ func (l *Layer) BindTo(t Transport) {
 	// ETHERCAT SLAVE
 	t.EtherCATSlaveCreate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Create))
 	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
-	t.EtherCATSlaveUpdate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Update))
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
@@ -1160,6 +1156,9 @@ func (l *Layer) BindTo(t Transport) {
 		bind.WritePrepared(l.binder, l.Arc.PrepareDelete, l.Arc.Delete),
 	)
 	t.ArcRetrieve.BindHandler(l.Arc.Compiled(bind.Read(l.binder, l.Arc.Retrieve)))
+	t.ArcCalculations.BindHandler(
+		l.Arc.Calculations(bind.Read(l.binder, l.Arc.CheckCalculations)),
+	)
 	t.ArcDispatch.BindHandler(bind.Write(l.binder, l.Arc.Dispatch))
 	t.ArcUpdateTask.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareUpdateTask, l.Arc.UpdateTask),
@@ -1282,6 +1281,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.Impact, err = apiimpact.NewService(apiimpact.ServiceConfig{
 		RBAC:   cfg.Service.RBAC,
 		Impact: cfg.Service.Impact,
+		Tree:   cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}

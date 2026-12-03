@@ -179,7 +179,7 @@ var _ = Describe("CollectReferenced", func() {
 		Expect(result[0].Name).To(Equal("TaskState"))
 	})
 
-	It("should exclude an enum from another schema with the same file name", func() {
+	It("should exclude an enum from another schema with the same filename", func() {
 		table := resolution.NewTable()
 		Expect(table.Add(resolution.Type{
 			Name:          "Kind",
@@ -879,5 +879,16 @@ var _ = Describe("CollectOutputEnums", func() {
 				HaveField("QualifiedName", "thing_api.Mode"),
 			),
 		)
+	})
+})
+
+var _ = Describe("PBValueName", func() {
+	It("Should prefix the value with the enum name in screaming snake case", func() {
+		Expect(enum.PBValueName("WriteFunction", "multiple")).
+			To(Equal("WRITE_FUNCTION_MULTIPLE"))
+	})
+
+	It("Should escape a name that a Windows SDK macro holds", func() {
+		Expect(enum.PBValueName("Parity", "none")).To(Equal("PARITY_NONE_VALUE"))
 	})
 })

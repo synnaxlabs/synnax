@@ -19,29 +19,48 @@ import (
 	"github.com/tetratelabs/wazero/api"
 )
 
-// DefaultBatchCapacity is the guest memory in bytes that each node's batch call can
-// take by default.
+// DefaultBatchCapacity is the guest memory in bytes that the batch calls of a module
+// share by default.
 const DefaultBatchCapacity uint32 = 1 << 20
 
 const pageSize = 65536
 
-// arena carves scratch regions out of guest linear memory by growing it past everything
-// the compiler reserved. A region is never returned; a node that outgrows one takes a
-// larger one.
-type arena struct{ api.Memory }
-
-func (a *arena) alloc(size uint64) (base uint32, capacity uint64, ok bool) {
-	pages := (size + pageSize - 1) / pageSize
-	prev, ok := a.Grow(uint32(pages))
-	if !ok {
-		return 0, 0, false
-	}
-	// A 32-bit guest memory holds at most 65536 pages, so the base fits 32 bits.
-	return uint32(uint64(prev) * pageSize), pages * pageSize, true
+// arena is the one scratch region of guest linear memory that the batched nodes of a
+// module share. Nodes run one at a time and no host function runs another node, so at
+// most one batch call holds the region.
+type arena struct {
+	mem      api.Memory
+	limit    uint64
+	base     uint32
+	capacity uint64
 }
 
-// batchCall drives a node's batch wrapper and owns the scratch region of guest linear
-// memory the wrapper reads its inputs from and writes its output to.
+// reserve grows the region to hold at least size bytes, reporting false when guest
+// memory cannot grow. The region doubles up to the limit. It extends in place while
+// it ends guest memory; otherwise it moves past the end.
+func (a *arena) reserve(size uint64) bool {
+	if size <= a.capacity {
+		return true
+	}
+	pages := (min(max(size, 2*a.capacity), a.limit) + pageSize - 1) / pageSize
+	if a.capacity > 0 && uint64(a.base)+a.capacity == uint64(a.mem.Size()) {
+		if _, ok := a.mem.Grow(uint32(pages - a.capacity/pageSize)); !ok {
+			return false
+		}
+		a.capacity = pages * pageSize
+		return true
+	}
+	prev, ok := a.mem.Grow(uint32(pages))
+	if !ok {
+		return false
+	}
+	// A 32-bit guest memory holds at most 65536 pages, so the base fits 32 bits.
+	a.base, a.capacity = uint32(uint64(prev)*pageSize), pages*pageSize
+	return true
+}
+
+// batchCall drives a node's batch wrapper, which reads its inputs from the module's
+// arena and writes its output there.
 type batchCall struct {
 	fn         api.Function
 	arena      *arena
@@ -49,10 +68,7 @@ type batchCall struct {
 	densities  []int
 	outDensity int
 	// varies marks the inputs that hold a sample per output sample in this pass.
-	varies   []bool
-	limit    uint64
-	ptr      uint32
-	capacity uint64
+	varies []bool
 }
 
 // newBatchCall returns nil when the guest exports no wrapper for the node's function,
@@ -83,7 +99,7 @@ func (w *Module) newBatchCall(
 		densities[i] = inp.Type.Density()
 	}
 	if w.arena == nil {
-		w.arena = &arena{w.Memory}
+		w.arena = &arena{mem: w.Memory, limit: uint64(w.BatchCapacity)}
 	}
 	b := &batchCall{
 		fn:         fn,
@@ -92,13 +108,12 @@ func (w *Module) newBatchCall(
 		densities:  densities,
 		outDensity: irFn.Outputs[0].Type.Density(),
 		varies:     make([]bool, len(irFn.Inputs)),
-		limit:      uint64(w.BatchCapacity),
 	}
-	if minimum := b.regionSize(1); minimum > b.limit {
+	if minimum := b.regionSize(1); minimum > b.arena.limit {
 		return nil, errors.Wrapf(
 			validate.ErrValidation,
 			"node %s needs a batch capacity of at least %d bytes, but it is %d",
-			cfg.Node.Key, minimum, b.limit,
+			cfg.Node.Key, minimum, b.arena.limit,
 		)
 	}
 	return b, nil
@@ -126,7 +141,7 @@ func (b *batchCall) sliceLen() uint64 {
 	fixed := b.regionSize(0)
 	// Each varying block of n samples is at most n aligned samples, so a slice of this
 	// length fits.
-	return (b.limit - fixed) / (b.regionSize(1) - fixed)
+	return (b.arena.limit - fixed) / (b.regionSize(1) - fixed)
 }
 
 func putValue(dst []byte, density int, v uint64) {
@@ -153,14 +168,8 @@ func (n *nodeImpl) runBatch(ctx node.Context, count int64, stamps sampleStamps) 
 	}
 	total := uint64(count)
 	slice := min(total, b.sliceLen())
-	if size := b.regionSize(slice); size > b.capacity {
-		// Doubling bounds what a node abandons as its series grow: ever-longer batches
-		// cost a logarithmic number of grows, not one each.
-		base, capacity, ok := b.arena.alloc(min(max(size, 2*b.capacity), b.limit))
-		if !ok {
-			return false
-		}
-		b.ptr, b.capacity = base, capacity
+	if !b.arena.reserve(b.regionSize(slice)) {
+		return false
 	}
 	for start := uint64(0); start < total; start += slice {
 		if err := n.callSlice(ctx, start, min(slice, total-start)); err != nil {
@@ -204,11 +213,11 @@ func (n *nodeImpl) markVarying() bool {
 	return true
 }
 
-// region returns the node's scratch region sized for count samples. The guest can
+// region returns the arena's scratch region sized for count samples. The guest can
 // grow its memory, which can move it, so callers must not keep the slice across a
 // guest call.
 func (n *nodeImpl) region(count uint64) []byte {
-	buf, ok := n.mem.Read(n.batch.ptr, uint32(n.batch.regionSize(count)))
+	buf, ok := n.mem.Read(n.batch.arena.base, uint32(n.batch.regionSize(count)))
 	if !ok {
 		panic("batch region lies outside guest memory")
 	}
@@ -242,12 +251,12 @@ func (n *nodeImpl) callSlice(ctx node.Context, start, count uint64) error {
 				copy(dst[s*density:], in.Data[src:src+density])
 			}
 		}
-		b.stack[compiler.BatchInputParam+2*i] = uint64(b.ptr) + off
+		b.stack[compiler.BatchInputParam+2*i] = uint64(b.arena.base) + off
 		b.stack[compiler.BatchInputParam+2*i+1] = stride
 		off += align8(samples * density)
 	}
 	b.stack[compiler.BatchCountParam] = count
-	b.stack[compiler.BatchOutParam] = uint64(b.ptr)
+	b.stack[compiler.BatchOutParam] = uint64(b.arena.base)
 	if err := b.fn.CallWithStack(ctx.Context, b.stack); err != nil {
 		return trapCause(err)
 	}
