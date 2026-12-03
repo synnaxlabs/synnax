@@ -8,13 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Menu } from "@synnaxlabs/lyra/menu";
+import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import { location } from "@synnaxlabs/x";
 import { useViewportStore } from "@xyflow/react";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { ZoomItem } from "@/vis/diagram/menu/ZoomItem";
+import { Menu } from "@/vis/diagram/menu";
 import { selectZoom } from "@/vis/diagram/util";
 
 export interface ZoomProps extends Pick<
@@ -41,16 +41,16 @@ export const Zoom = (props: ZoomProps): ReactElement => {
           <span>{Math.round(zoom * 100)}%</span>
         </span>
       </Dialog.Trigger>
-      <Menu.Dialog aria-label="Zoom">
-        <Menu.Menu level="small" gap="small">
-          <ZoomItem command="in" />
-          <ZoomItem command="out" />
-          <Menu.Divider />
-          <ZoomItem command="fit" />
-          <ZoomItem command="selection" />
-          <ZoomItem command="actual" />
-        </Menu.Menu>
-      </Menu.Dialog>
+      <LyraMenu.Dialog aria-label="Zoom">
+        <LyraMenu.Menu level="small" gap="small">
+          <Menu.ZoomItem command="in" />
+          <Menu.ZoomItem command="out" />
+          <LyraMenu.Divider />
+          <Menu.ZoomItem command="fit" />
+          <Menu.ZoomItem command="selection" />
+          <Menu.ZoomItem command="actual" />
+        </LyraMenu.Menu>
+      </LyraMenu.Dialog>
     </Dialog.Frame>
   );
 };
