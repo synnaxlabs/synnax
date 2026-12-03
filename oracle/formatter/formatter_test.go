@@ -780,6 +780,18 @@ var _ = Describe("Format", func() {
 			Expect(format(result)).To(Equal(result))
 		})
 
+		It("should format a triple-quoted doc with blank lines in CRLF source", func() {
+			source := "Thing struct {\r\n" +
+				"    @doc value \"\"\"\r\n" +
+				"        is an example:\r\n" +
+				"\r\n" +
+				"        more text.\r\n" +
+				"    \"\"\"\r\n" +
+				"}\r\n"
+			lf := strings.ReplaceAll(source, "\r\n", "\n")
+			Expect(format(source)).To(Equal(format(lf)))
+		})
+
 		It("should re-fill short prose lines to the line limit", func() {
 			source := "Symbol struct {\n" +
 				"    key string {\n" +
