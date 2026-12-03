@@ -32,7 +32,7 @@ type APIKey struct {
 	Hash []byte `json:"hash" msgpack:"hash"`
 	// Name is a label that tells the subject's keys apart.
 	Name string `json:"name" msgpack:"name"`
-	// Created is when the key was created.
+	// Created is when the key's current secret was created.
 	Created telem.TimeStamp `json:"created" msgpack:"created"`
 }
 

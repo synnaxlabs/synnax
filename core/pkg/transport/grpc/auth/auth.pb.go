@@ -888,7 +888,9 @@ const file_core_pkg_transport_grpc_auth_auth_proto_rawDesc = "" +
 	"\x19AuthAPIKeyRetrieveService\x12K\n" +
 	"\x04Exec\x12 .grpc.auth.APIKeyRetrieveRequest\x1a!.grpc.auth.APIKeyRetrieveResponse2Y\n" +
 	"\x17AuthAPIKeyDeleteService\x12>\n" +
-	"\x04Exec\x12\x1e.grpc.auth.APIKeyDeleteRequest\x1a\x16.google.protobuf.EmptyB\x95\x01\n" +
+	"\x04Exec\x12\x1e.grpc.auth.APIKeyDeleteRequest\x1a\x16.google.protobuf.Empty2Z\n" +
+	"\x17AuthAPIKeyRotateService\x12?\n" +
+	"\x04Exec\x12\x16.google.protobuf.Empty\x1a\x1f.grpc.auth.APIKeyCreateResponseB\x95\x01\n" +
 	"\rcom.grpc.authB\tAuthProtoP\x01Z4github.com/synnaxlabs/synnax/pkg/transport/grpc/auth\xa2\x02\x03GAX\xaa\x02\tGrpc.Auth\xca\x02\tGrpc\\Auth\xe2\x02\x15Grpc\\Auth\\GPBMetadata\xea\x02\n" +
 	"Grpc::Authb\x06proto3"
 
@@ -937,13 +939,15 @@ var file_core_pkg_transport_grpc_auth_auth_proto_depIdxs = []int32{
 	8,  // 12: grpc.auth.AuthAPIKeyCreateService.Exec:input_type -> grpc.auth.APIKeyCreateRequest
 	10, // 13: grpc.auth.AuthAPIKeyRetrieveService.Exec:input_type -> grpc.auth.APIKeyRetrieveRequest
 	12, // 14: grpc.auth.AuthAPIKeyDeleteService.Exec:input_type -> grpc.auth.APIKeyDeleteRequest
-	5,  // 15: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
-	13, // 16: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
-	9,  // 17: grpc.auth.AuthAPIKeyCreateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
-	11, // 18: grpc.auth.AuthAPIKeyRetrieveService.Exec:output_type -> grpc.auth.APIKeyRetrieveResponse
-	13, // 19: grpc.auth.AuthAPIKeyDeleteService.Exec:output_type -> google.protobuf.Empty
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
+	13, // 15: grpc.auth.AuthAPIKeyRotateService.Exec:input_type -> google.protobuf.Empty
+	5,  // 16: grpc.auth.AuthSessionCreateService.Exec:output_type -> grpc.auth.SessionCreateResponse
+	13, // 17: grpc.auth.AuthSessionDeleteService.Exec:output_type -> google.protobuf.Empty
+	9,  // 18: grpc.auth.AuthAPIKeyCreateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
+	11, // 19: grpc.auth.AuthAPIKeyRetrieveService.Exec:output_type -> grpc.auth.APIKeyRetrieveResponse
+	13, // 20: grpc.auth.AuthAPIKeyDeleteService.Exec:output_type -> google.protobuf.Empty
+	9,  // 21: grpc.auth.AuthAPIKeyRotateService.Exec:output_type -> grpc.auth.APIKeyCreateResponse
+	16, // [16:22] is the sub-list for method output_type
+	10, // [10:16] is the sub-list for method input_type
 	10, // [10:10] is the sub-list for extension type_name
 	10, // [10:10] is the sub-list for extension extendee
 	0,  // [0:10] is the sub-list for field type_name
@@ -968,7 +972,7 @@ func file_core_pkg_transport_grpc_auth_auth_proto_init() {
 			NumEnums:      0,
 			NumMessages:   13,
 			NumExtensions: 0,
-			NumServices:   5,
+			NumServices:   6,
 		},
 		GoTypes:           file_core_pkg_transport_grpc_auth_auth_proto_goTypes,
 		DependencyIndexes: file_core_pkg_transport_grpc_auth_auth_proto_depIdxs,

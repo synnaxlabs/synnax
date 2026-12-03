@@ -70,7 +70,7 @@ export const apiKeyZ = z.object({
   subject: resource.idZ,
   /** name is a label that tells the subject's keys apart. */
   name: z.string().min(1, "Name is required"),
-  /** created is when the key was created. */
+  /** created is when the key's current secret was created. */
   created: telem.timeStampZ,
   /** expires is when the key stops logging in. TimeStamp max means never. */
   expires: telem.timeStampZ,

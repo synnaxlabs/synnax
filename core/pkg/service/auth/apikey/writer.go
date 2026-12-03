@@ -16,13 +16,14 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Writer creates and deletes API keys in one transaction. It makes no identity check
-// and ends no sessions: the caller authorizes the change and revokes the sessions of
-// deleted keys.
+// Writer creates, rotates, and deletes API keys in one transaction. It makes no
+// identity check and ends no sessions: the caller authorizes the change and revokes the
+// sessions of deleted keys.
 type Writer struct {
 	svc *Service
 	tx  gorp.Tx
@@ -71,6 +72,37 @@ func (w Writer) write(ctx context.Context, k *APIKey) error {
 		return err
 	}
 	return w.svc.table.NewCreate().Entry(k).Exec(ctx, w.tx)
+}
+
+// Rotate gives the API key a new secret and expiry, sets Created to now, and returns
+// the key with its new token. The old token stops working, but the key keeps its key,
+// subject, and name, so a delete of the key still ends it. The key lasts the maximum
+// lifetime when the service has one, and otherwise as long as before, so a key that
+// never expires still never expires. Rotate returns
+// [auth.ErrInvalidCredentials] when the key has expired, and an error wrapping
+// [query.ErrNotFound] when it does not exist.
+func (w Writer) Rotate(ctx context.Context, key Key) (APIKey, string, error) {
+	var k APIKey
+	if err := w.svc.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&k).
+		Exec(ctx, w.tx); err != nil {
+		return APIKey{}, "", err
+	}
+	if w.svc.expired(k) {
+		return APIKey{}, "", errors.Wrap(auth.ErrInvalidCredentials, "API key expired")
+	}
+	token, hash, err := auth.NewToken(prefix, k.Key)
+	if err != nil {
+		return APIKey{}, "", err
+	}
+	now := w.svc.now()
+	k.Expires = w.svc.renewedExpiry(k, now)
+	k.Hash, k.Created = hash, now
+	if err = w.write(ctx, &k); err != nil {
+		return APIKey{}, "", err
+	}
+	return k, token, nil
 }
 
 // Delete removes the API keys with the given keys. Unknown keys are ignored.
