@@ -52,8 +52,8 @@ CellConfig union on variant extends v6.CellConfig {
         }
         staleness_timeout telem.TimeSpan = 5s {
             @doc value    "is the span after which the value is considered stale."
-            @validate max 9007199254740991
-            @validate min 1000000000
+            @validate max 9007199254740991ns
+            @validate min 1s
         }
         staleness_color   color.Ref?     {
             @doc value """

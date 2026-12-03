@@ -383,36 +383,6 @@ class PDOs(BaseModel):
     outputs: list[OutputEntry] = Field(default_factory=list)
 
 
-class Configuration(BaseModel):
-    """Holds the slave fields that the user owns.
-
-    Attributes:
-        name: Is a human-readable name for the slave.
-        identifier: Is the prefix of the slave's channel names. The slave is
-            unconfigured while it is empty.
-        disabled: Is whether the Driver leaves the slave out of the tasks it runs.
-        op_mode: Is the synchronization mode the Driver sets up. Absent lets the Driver
-            pick it.
-        startup_parameters: Are the CoE objects the Driver writes to the slave in
-            PRE-OP.
-        read_index: Is the index channel of the channels that the slave reads into.
-        write_state_index: Is the index channel of the state channels of the slave's
-            outputs.
-        read_bindings: Are the channels of the input entries.
-        write_bindings: Are the channels of the output entries.
-    """
-
-    name: str = Field(min_length=1)
-    identifier: str = ""
-    disabled: bool = False
-    op_mode: OpModeChoice | None = None
-    startup_parameters: list[StartupParameter] = Field(default_factory=list)
-    read_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    write_state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    read_bindings: list[ReadBinding] = Field(default_factory=list)
-    write_bindings: list[WriteBinding] = Field(default_factory=list)
-
-
 class Slave(BaseModel):
     """Is an EtherCAT slave: one module on the bus of a master.
 
@@ -509,27 +479,6 @@ class RetrieveResponse(BaseModel):
     """
 
     slaves: list[Slave] = Field(default_factory=list)
-
-
-class IdentityUpdate(Identity):
-    """Writes the fields that the scanner owns."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the fields that the user owns. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a slave.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
 
 
 Where.model_rebuild()

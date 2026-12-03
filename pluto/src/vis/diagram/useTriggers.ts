@@ -10,21 +10,30 @@
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { xy } from "@synnaxlabs/x";
 
+import { useContext } from "@/vis/diagram/Context";
+
 type Mode =
   | "copy"
   | "paste"
   | "clear"
   | "all"
+  | "kind"
   | "undo"
   | "redo"
   | "group"
   | "ungroup"
   | "default";
 
+/** The shortcut that selects every node and edge. */
+export const SELECT_ALL_TRIGGER: Triggers.Trigger = ["Control", "A"];
+/** The shortcut that adds every node and edge of a kind in the selection. */
+export const SELECT_KIND_TRIGGER: Triggers.Trigger = ["Control", "Alt", "A"];
+
 const CONFIG: Triggers.ModeConfig<Mode> = {
   defaultMode: "default",
   modes: {
-    all: [["Control", "A"]],
+    all: [SELECT_ALL_TRIGGER],
+    kind: [SELECT_KIND_TRIGGER],
     copy: [["Control", "C"]],
     paste: [["Control", "V"]],
     clear: [Triggers.ESCAPE],
@@ -47,6 +56,8 @@ export interface UseTriggersProps {
   onPaste?: (cursor: xy.XY) => void;
   onClearSelection?: () => void;
   onSelectAll?: () => void;
+  /** Called only while the diagram has the focus, so call the hook inside it. */
+  onSelectKind?: () => void;
   onGroup?: () => void;
   onUngroup?: () => void;
   enabled?: Triggers.Condition;
@@ -61,6 +72,7 @@ export const useTriggers = ({
   onPaste,
   onClearSelection: onClear,
   onSelectAll,
+  onSelectKind,
   onUndo,
   onRedo,
   onGroup,
@@ -68,6 +80,7 @@ export const useTriggers = ({
   enabled,
   editable = true,
 }: UseTriggersProps) => {
+  const { hasFocus } = useContext();
   Triggers.use({
     triggers: FLATTENED_CONFIG,
     loose: true,
@@ -82,6 +95,7 @@ export const useTriggers = ({
       if (mode == "paste") return onPaste?.(cursor);
       if (mode == "clear") return onClear?.();
       if (mode == "all") return onSelectAll?.();
+      if (mode == "kind") return hasFocus() ? onSelectKind?.() : undefined;
       if (mode == "group") return onGroup?.();
       if (mode == "ungroup") return onUngroup?.();
     },

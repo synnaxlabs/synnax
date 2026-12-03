@@ -77,13 +77,13 @@ OpModeChoice struct {
     }
     sync0_cycle     telem.TimeSpan? {
         @doc value    "replaces the SYNC0 cycle of the mode when present."
-        @validate max 4294967295
-        @validate min 1
+        @validate max 4294967295ns
+        @validate min 1ns
     }
     sync1_cycle     telem.TimeSpan? {
         @doc value    "replaces the SYNC1 cycle of the mode when present."
-        @validate max 4294967295
-        @validate min 1
+        @validate max 4294967295ns
+        @validate min 1ns
     }
 
     @doc value  "is the synchronization mode that the user chose for a slave."

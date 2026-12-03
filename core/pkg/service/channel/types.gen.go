@@ -67,6 +67,9 @@ type Tombstone = versions.Tombstone
 // use APIChannel instead.
 type Channel = versions.Channel
 
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = versions.CommandStatePair
+
 // Direction is how a record uses a channel.
 type Direction string
 

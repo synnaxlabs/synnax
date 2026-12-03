@@ -229,37 +229,4 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(applied.Key).To(Equal(m.Key))
 		Expect(applied.DispatchKey).To(Equal("dk-1"))
 	})
-
-	It("Should publish a group update as set actions", func(ctx SpecContext) {
-		m := newMaster()
-		acts := openStreamer(ctx, "sy_ethercat_master_action_set")
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &m)
-		})).To(Succeed())
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Delete(ctx, m.Key)
-			})).To(Succeed())
-		})
-		Expect(receive(acts).Actions[0].Type).To(Equal("create"))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).ApplyUpdate(ctx, m.Key, master.Update{
-				Variant: master.IdentityUpdate{Identity: master.Identity{
-					Rack:      m.Rack,
-					Interface: m.Interface,
-				}},
-			})
-		})).To(Succeed())
-		applied := receive(acts)
-		Expect(applied.Key).To(Equal(m.Key))
-		paths := make([]string, len(applied.Actions))
-		for i, a := range applied.Actions {
-			Expect(a.Type).To(Equal("set"))
-			paths[i] = a.Set.Path[0]
-			if paths[i] == "slaves" {
-				Expect(a.Set.Value).To(Equal([]any{}))
-			}
-		}
-		Expect(paths).To(ConsistOf("rack", "interface", "network_name", "slaves"))
-	})
 })

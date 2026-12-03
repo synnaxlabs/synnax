@@ -10,13 +10,14 @@
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from typing import Any, assert_type
+from typing import Any, assert_type, override
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, Field
 
 import synnax as sy
+from freighter import UnaryClient
 from synnax import task
 from x import filter
 from x.strings import random_name
@@ -962,6 +963,27 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
+
+    def test_configure_writes_bindings_before_save(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should run the binding hook of the task before it saves the config, on create
+        and on update."""
+        routing_keys = [str(create_routing_key()), str(create_routing_key())]
+
+        class _Bound(sy.Task):
+            @override
+            def write_bindings(self, client: UnaryClient) -> None:
+                self.config = {"routing_key": routing_keys.pop(0)}
+
+        tsk = _Bound(name="test", type="pagerduty_alert")
+        client.tasks.configure(tsk)
+        res = client.tasks.retrieve(key=tsk.key)
+        assert res.config["routing_key"] == tsk.config["routing_key"]
+        client.tasks.configure(tsk)
+        assert not routing_keys
+        res = client.tasks.retrieve(key=tsk.key)
+        assert res.config["routing_key"] == tsk.config["routing_key"]
 
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""

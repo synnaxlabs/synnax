@@ -49,6 +49,35 @@ describe("Aggregator", () => {
       expect(result.current.statuses.statuses).toHaveLength(1);
       expect(result.current.statuses.statuses[0].message).toEqual("Test");
     });
+    it("should call onAdd with each status from any adder", () => {
+      const onAdd = vi.fn<(status: Status.Status) => void>();
+      const { result } = renderHook(
+        () => ({ add: Status.useAdder(), handleError: Status.useErrorHandler() }),
+        {
+          wrapper: ({ children }) => (
+            <Status.Aggregator log={quiet} onAdd={onAdd}>
+              {children}
+            </Status.Aggregator>
+          ),
+        },
+      );
+      const error = new Error("disk full");
+      act(() => {
+        result.current.add({ variant: "info", message: "Saved" });
+        result.current.handleError(error, "Failed to save range");
+      });
+      expect(onAdd).toHaveBeenCalledTimes(2);
+      expect(onAdd.mock.calls[0][0]).toMatchObject({
+        variant: "info",
+        message: "Saved",
+      });
+      expect(onAdd.mock.calls[1][0]).toMatchObject({
+        variant: "error",
+        message: "Failed to save range",
+        details: { error },
+      });
+    });
+
     it("should allow the caller to silence a notification", () => {
       const { result } = renderHook(
         () => ({
