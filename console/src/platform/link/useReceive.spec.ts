@@ -144,5 +144,24 @@ describe("Link.useReceive", () => {
       const { handle } = await mountWeb("https://core.example.com/console/");
       expect(handle).not.toHaveBeenCalled();
     });
+
+    it("should pass on a link that a provider login dropped from the address", async () => {
+      await mountWeb(WEB, STALLED);
+      const { handle } = await mountWeb("https://core.example.com/");
+      expect(handle.mock.calls).toEqual([[[WEB]]]);
+    });
+
+    it("should pass on a new link in the address over a saved one", async () => {
+      await mountWeb(WEB, STALLED);
+      const next = "https://core.example.com/console/?type=schematic&key=s1";
+      const { handle } = await mountWeb(next);
+      expect(handle.mock.calls).toEqual([[[next]]]);
+    });
+
+    it("should not pass on a handled link again after its address changes", async () => {
+      await mountWeb(WEB);
+      const { handle } = await mountWeb("https://core.example.com/");
+      expect(handle).not.toHaveBeenCalled();
+    });
   });
 });
