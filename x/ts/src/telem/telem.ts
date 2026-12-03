@@ -1036,7 +1036,9 @@ export class TimeSpan
     z.number().transform((n) => new TimeSpan(n)),
     z.bigint().transform((n) => new TimeSpan(n)),
     z.instanceof(TimeSpan),
-    z.instanceof(TimeStamp).transform((t) => new TimeSpan(t)),
+    z
+      .custom<TimeStamp>((t) => t instanceof TimeStamp)
+      .transform((t) => new TimeSpan(t)),
     z.custom<Rate>((r) => r instanceof Rate).transform((r) => new TimeSpan(r)),
   ]);
 }
@@ -1367,16 +1369,23 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
     return next;
   }
 
-  /** The maximum possible time range. */
-  static readonly MAX = new TimeRange(TimeStamp.MIN, TimeStamp.MAX);
+  /** @returns a new copy of the maximum possible time range. */
+  static get MAX(): TimeRange {
+    return new TimeRange(TimeStamp.MIN, TimeStamp.MAX);
+  }
 
-  /** A time range whose start and end are both zero. */
-  static readonly ZERO = new TimeRange(TimeStamp.ZERO, TimeStamp.ZERO);
+  /** @returns a new time range whose start and end are both zero. */
+  static get ZERO(): TimeRange {
+    return new TimeRange(TimeStamp.ZERO, TimeStamp.ZERO);
+  }
 
   /** A zod schema for validating and transforming time ranges */
   static readonly z = z.union([
     z
-      .object({ start: TimeStamp.z, end: TimeStamp.z })
+      .object({
+        start: z.lazy(() => TimeStamp.z),
+        end: z.lazy(() => TimeStamp.z),
+      })
       .transform((v) => new TimeRange(v.start, v.end)),
     z.instanceof(TimeRange),
   ]);

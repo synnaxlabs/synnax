@@ -1798,6 +1798,12 @@ describe("TimeSpan", () => {
       expect(ts.valueOf()).toBe(777777777n);
     });
 
+    it("should convert a TimeStamp to a TimeSpan", () => {
+      const ts = TimeSpan.z.parse(new TimeStamp(888888888n));
+      expect(ts).toBeInstanceOf(TimeSpan);
+      expect(ts.valueOf()).toBe(888888888n);
+    });
+
     it("should parse TimeStamp", () => {
       const timestamp = new TimeStamp(999999999n);
       const ts = TimeSpan.z.parse(timestamp);
@@ -2237,6 +2243,23 @@ describe("TimeRange", () => {
       expect(merged).toEqual(expected);
     });
   });
+  describe("constants", () => {
+    it("should span from TimeStamp.MIN to TimeStamp.MAX", () => {
+      expect(TimeRange.MAX.start).toEqual(TimeStamp.MIN);
+      expect(TimeRange.MAX.end).toEqual(TimeStamp.MAX);
+    });
+
+    it("should start and end at zero", () => {
+      expect(TimeRange.ZERO.start).toEqual(TimeStamp.ZERO);
+      expect(TimeRange.ZERO.end).toEqual(TimeStamp.ZERO);
+    });
+
+    it("should not keep a change to a returned range", () => {
+      TimeRange.ZERO.end = TimeStamp.MAX;
+      expect(TimeRange.ZERO.end).toEqual(TimeStamp.ZERO);
+    });
+  });
+
   describe("numericBounds", () => {
     it("should return correct numeric bounds for a valid time range", () => {
       const tr = new TimeRange(TimeSpan.seconds(1), TimeSpan.seconds(4));
