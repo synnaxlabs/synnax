@@ -105,6 +105,7 @@ void BM_SetStatusBurst(benchmark::State &state) {
     Bench b;
     const auto count = static_cast<std::size_t>(state.range(0));
     std::vector<SetRequest> reqs;
+    reqs.reserve(count);
     for (std::size_t i = 0; i < count; i++)
         reqs.push_back(set_of("status " + std::to_string(i)));
     for (auto _: state)
