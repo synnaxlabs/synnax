@@ -105,10 +105,10 @@ class Client:
         :returns: The created secret, or a list when ``secrets`` is a list. Values are
             never returned.
         :raises ValidationError: If ``secrets`` is omitted and the keyword arguments do
-            not give a name and exactly one of a value or a file name and rack, or if a
+            not give a name and exactly one of a value or a filename and rack, or if a
             secret with one of the keys exists.
         :raises PathError: If a secret is not valid, such as a stored secret without a
-            value, a file name that is a path, or a rack that does not exist.
+            value, a filename that is a path, or a rack that does not exist.
         :raises AccessDenied: If the caller cannot create secrets.
         """
         is_single = not isinstance(secrets, list)
@@ -129,8 +129,8 @@ class Client:
                 secrets = NewFile(name=name, file_name=file_name, rack=rack)
             else:
                 raise ValidationError(
-                    "A secret needs a name and exactly one of a value or a file "
-                    "name and rack."
+                    "A secret needs a name and exactly one of a value or a filename "
+                    "and rack."
                 )
         req = _CreateRequest(secrets=normalize(secrets))
         res = self._client.send("/secret/create", req, _CreateResponse)
