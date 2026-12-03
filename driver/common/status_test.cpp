@@ -739,7 +739,8 @@ TEST(TestTaskStateHandler, ClearWarningDropsDescription) {
     EXPECT_EQ(ctx->snapshot()[1].description, "");
 }
 
-/// @brief it should answer a command on one thread while another thread sends warnings.
+/// @brief it should answer every command on one thread while another thread sends
+/// warnings. An answer that meets a write in progress reaches ctx through the flusher.
 TEST(TestTaskStateHandler, AckWhileWarningOnAnotherThread) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
@@ -754,10 +755,13 @@ TEST(TestTaskStateHandler, AckWhileWarningOnAnotherThread) {
     for (int i = 0; i < 100; i++)
         handler.ack("ack_" + std::to_string(i), true);
     warner.join();
-    std::size_t acks = 0;
-    for (const auto &s: ctx->snapshot())
-        if (s.details.cmd.starts_with("ack_")) acks++;
-    EXPECT_EQ(acks, 100);
+    const auto acks = [&] {
+        std::size_t count = 0;
+        for (const auto &s: ctx->snapshot())
+            if (s.details.cmd.starts_with("ack_")) count++;
+        return count;
+    };
+    ASSERT_EVENTUALLY_EQ(acks(), 100);
 }
 
 /// @brief it should send repeated identical errors inside the window only once.
