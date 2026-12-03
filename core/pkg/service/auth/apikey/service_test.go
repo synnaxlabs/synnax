@@ -281,8 +281,13 @@ var _ = Describe("Service", func() {
 					Expect(svc.Expires(expiry)).Error().
 						To(MatchError(ContainSubstring(msg)))
 				},
-				Entry("a zero lifetime",
-					apikey.Expiry{Variant: apikey.LifetimeExpiry{}}, "must be positive"),
+				Entry(
+					"a zero lifetime",
+					apikey.Expiry{
+						Variant: apikey.LifetimeExpiry{},
+					},
+					"must be positive",
+				),
 				Entry("a negative lifetime",
 					apikey.Expiry{Variant: apikey.LifetimeExpiry{Value: -telem.Second}},
 					"must be positive",
@@ -291,8 +296,11 @@ var _ = Describe("Service", func() {
 					apikey.Expiry{Variant: apikey.AtExpiry{}}, "must be in the future"),
 			)
 			It("Should reject a time of now", func() {
-				Expect(svc.Expires(apikey.Expiry{Variant: apikey.AtExpiry{Value: now}})).
-					Error().To(MatchError(ContainSubstring("must be in the future")))
+				Expect(
+					svc.Expires(apikey.Expiry{Variant: apikey.AtExpiry{Value: now}}),
+				).
+					Error().
+					To(MatchError(ContainSubstring("must be in the future")))
 			})
 		})
 		Describe("With a maximum lifetime", func() {
@@ -313,9 +321,14 @@ var _ = Describe("Service", func() {
 				Expect(capped.Expires(apikey.Expiry{Variant: apikey.LongestExpiry{}})).
 					To(Equal(now.Add(telem.Day)))
 			})
-			It("Should end a key with a missing expiry at the maximum lifetime", func() {
-				Expect(capped.Expires(apikey.Expiry{})).To(Equal(now.Add(telem.Day)))
-			})
+			It(
+				"Should end a key with a missing expiry at the maximum lifetime",
+				func() {
+					Expect(
+						capped.Expires(apikey.Expiry{}),
+					).To(Equal(now.Add(telem.Day)))
+				},
+			)
 			It("Should accept a lifetime equal to the maximum", func() {
 				Expect(capped.Expires(apikey.Expiry{
 					Variant: apikey.LifetimeExpiry{Value: telem.Day},
