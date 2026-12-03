@@ -31,17 +31,14 @@ type LosingNode =
     }
   | { key: string; config: Schematic.Node.Config; lost: null };
 
-/** The states and commands that a symbol takes bindings for. */
-type Bindable = Pick<schematic.symbol.Spec, "states" | "commands">;
-
 interface ConfirmChangeParams {
   /** The nodes that lose bindings or settings in the change. */
   nodes: LosingNode[];
   /** The spec of the new symbol. */
-  spec: Bindable;
+  spec: Schematic.Node.Bindable;
 }
 
-const NO_SPEC: Bindable = { states: [], commands: [] };
+const NO_SPEC: Schematic.Node.Bindable = { states: [], commands: [] };
 
 const nodeLabel = (config: Schematic.Node.Config): string =>
   "label" in config && config.label.label !== ""
@@ -58,7 +55,7 @@ interface LossProps {
   config: schematic.SymbolNodeConfig;
   lost: schematic.Orphans;
   settingsLost: boolean;
-  spec: Bindable;
+  spec: Schematic.Node.Bindable;
 }
 
 /** What a symbol node loses in the change, with the names that its old symbol gives. */
@@ -133,7 +130,7 @@ const moves = (
 const losing = <V extends Schematic.Node.Variant>(
   configs: Map<string, Schematic.Node.Config>,
   input: Schematic.Node.Input<V>,
-  spec: Bindable,
+  spec: Schematic.Node.Bindable,
 ): LosingNode[] =>
   [...configs].flatMap(([key, config]): LosingNode[] => {
     const settingsLost = config.variant !== input.variant;
@@ -177,7 +174,7 @@ export const useConfirmChange = () => {
   return async <V extends Schematic.Node.Variant>(
     read: () => Map<string, Schematic.Node.Config>,
     input: Schematic.Node.Input<V>,
-    spec: Bindable = NO_SPEC,
+    spec: Schematic.Node.Bindable = NO_SPEC,
   ): Promise<boolean> => {
     let nodes = losing(read(), input, spec);
     while (nodes.length > 0) {
