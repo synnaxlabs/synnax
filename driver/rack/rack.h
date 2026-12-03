@@ -322,7 +322,7 @@ struct Config {
     /// the key was saved with, and with TLS when the key was saved with TLS. Returns
     /// the errors of enroll.
     static std::pair<Config, x::errors::Error>
-    login(x::args::Parser &args, const synnax::Config &conn);
+    log_in(x::args::Parser &args, const synnax::Config &conn);
 
     /// @brief logs in with the API key and loads the rack it logs in as. Without a key,
     /// it logs in with the password and loads the saved rack. Writes the rack with this
