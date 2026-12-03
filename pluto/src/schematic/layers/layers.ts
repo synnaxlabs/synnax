@@ -104,7 +104,11 @@ export const build = ({ nodes, edges }: BuildParams): Layers => {
     .forEach(({ e }) => {
       const owner = Group.ownerOf(e, parentOf);
       if (owner == null) loose.push(e.key);
-      else held.set(owner, [...(held.get(owner) ?? []), e.key]);
+      else {
+        const lines = held.get(owner);
+        if (lines == null) held.set(owner, [e.key]);
+        else lines.push(e.key);
+      }
     });
   for (const key of Order.stackOf(nodes).reverse())
     if (key != null) placeIn(key).push({ key });
