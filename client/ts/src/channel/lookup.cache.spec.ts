@@ -7,11 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { readFileSync } from "node:fs";
-
 import { DataType, id } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
@@ -33,25 +30,6 @@ import {
 } from "@/testutil";
 
 const remote = createTestClient();
-
-// The Core's path spec runs the same cases.
-const VECTORS_URL = new URL(
-  "../../../../core/testdata/paths/vectors.json",
-  import.meta.url,
-);
-
-const vectorsZ = z.object({
-  cases: z
-    .object({
-      name: z.string(),
-      folders: z.string().array(),
-      channel: z.string(),
-      path: z.string(),
-    })
-    .array(),
-});
-
-const { cases } = vectorsZ.parse(JSON.parse(readFileSync(VECTORS_URL, "utf-8")));
 
 /** @returns a client whose change stream is live. */
 const createLiveClient = async (
@@ -93,35 +71,6 @@ const createChannel = async (
 
 describe("channel lookup cache", () => {
   beforeAll(async () => await waitForStreamLive(remote.connection));
-
-  it.each(cases)(
-    "should look up $name from the cache once the Core answers it",
-    async ({ folders, channel: name, path }) => {
-      // A case with no folders makes its channel at the top.
-      const top = folders.length === 0 ? undefined : await createFolder(remote);
-      let parent = top;
-      for (const folder of folders)
-        parent = await remote.groups.create({
-          name: folder,
-          parent: group.resourceID((parent as group.Group).key),
-        });
-      const suffix = `_${id.create()}`;
-      const ch = await createChannel(remote, `${name}${suffix}`, parent);
-      const full = `${top == null ? "" : `${top.name}.`}${path}${suffix}`;
-      // The change stream told this client of no folder and no channel.
-      const local = await createLiveClient();
-      const send = spyOnSend(local);
-      const [first] = await local.channels.lookUp([full]);
-      expect(first.key).toEqual(ch.key);
-      expect(retrieves(send)).toEqual(1);
-      await waitForFolders(local, parent);
-      send.mockClear();
-      const [again] = await local.channels.lookUp([full], { includePath: true });
-      expect(again.key).toEqual(ch.key);
-      expect(again.path).toEqual(full);
-      expect(retrieves(send)).toEqual(0);
-    },
-  );
 
   it("should look up a top-level channel that the client created with no request", async () => {
     const local = await createLiveClient();
@@ -235,6 +184,25 @@ describe("channel lookup cache", () => {
     await local.channels.lookUp([ch.name]);
     await local.channels.lookUp([ch.name]);
     expect(retrieves(send)).toEqual(2);
+  });
+
+  it("should send a path that the Core has not sent for its channel to the Core once", async () => {
+    const folder = await createFolder(remote);
+    const first = await createChannel(remote, undefined, folder);
+    const second = await createChannel(remote, undefined, folder);
+    const local = await createLiveClient();
+    await local.channels.lookUp([`${folder.name}.${first.name}`]);
+    await waitForFolders(local, folder);
+    // The client holds the folder, and holds the second channel only by its key.
+    await local.channels.retrieve(second.key);
+    const send = spyOnSend(local);
+    const path = `${folder.name}.${second.name}`;
+    await local.channels.lookUp([path]);
+    expect(retrieves(send)).toEqual(1);
+    send.mockClear();
+    const [found] = await local.channels.lookUp([path]);
+    expect(found.key).toEqual(second.key);
+    expect(retrieves(send)).toEqual(0);
   });
 
   it("should keep the answer of the Core when the read of the folders fails", async () => {

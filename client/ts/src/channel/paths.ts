@@ -238,15 +238,15 @@ export class Paths {
   }
 
   /**
-   * @returns the one cached channel whose path is the text in NFC, or undefined when no
-   * cached channel or more than one has that path, or when the path holds an edit that
-   * the Core has not applied.
+   * @returns the one cached channel whose known path is the text in NFC, or undefined
+   * when no cached channel or more than one has that path, or when the path holds an
+   * edit that the Core has not applied.
    */
   at(text: string): Channel | undefined {
     const path = text.normalize("NFC");
     let found: Channel | undefined;
     for (const ch of this.byName.get(path.slice(path.lastIndexOf(SEPARATOR) + 1))) {
-      if (this.get(ch) !== path) continue;
+      if (!this.known(ch) || this.get(ch) !== path) continue;
       if (found != null) return undefined;
       found = ch;
     }
