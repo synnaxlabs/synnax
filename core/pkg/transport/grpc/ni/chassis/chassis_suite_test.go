@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	grpcchassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"google.golang.org/grpc"
 )
@@ -29,6 +30,7 @@ var (
 
 func TestChassis(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Transport gRPC NI Chassis Suite", SuiteConfig())
 }
 

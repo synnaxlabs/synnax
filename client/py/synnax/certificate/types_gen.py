@@ -53,7 +53,7 @@ class Order(BaseModel):
     """Is a sort of certificates.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -91,6 +91,7 @@ class Where(BaseModel):
         name: Selects by name.
         source: Selects by source.
         racks: Matches the file certificates on any of the given racks.
+        keyed: Matches the certificates with a private key, or without one when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -102,6 +103,7 @@ class Where(BaseModel):
     name: filter.String | None = None
     source: filter.Set[secret.Source] | None = None
     racks: list[Annotated[rack_.Key, Field(ge=0, le=4294967295)]] | None = None
+    keyed: bool | None = None
 
     @field_validator("racks", mode="before")
     @classmethod
@@ -121,6 +123,7 @@ WhereInput = TypedDict(
         "name": filter.StringInput,
         "source": filter.SetInput[secret.Source],
         "racks": rack_.Key | list[rack_.Key],
+        "keyed": bool,
     },
     total=False,
 )
@@ -174,7 +177,7 @@ class RetrieveRequest(BaseModel):
         where: Selects the certificates to retrieve. An absent where selects all of
             them.
         search_term: Keeps the certificates that match the term, closest match first.
-        order: Sorts the certificates. An absent order sorts them by key.
+        order: Sorts the certificates. An absent order returns them in no set order.
         after: Starts the certificates strictly past this position in their order.
         limit: Is the most certificates to return.
         include_uses: Includes the uses of each record.

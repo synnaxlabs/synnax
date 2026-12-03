@@ -16,7 +16,7 @@ import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 
-const TIMESTAMP_PRECISION_BOUNDS: bounds.Bounds = { lower: 0, upper: 3 };
+const TIMESTAMP_PRECISION_BOUNDS: bounds.Bounds = { lower: 0, upper: 9 };
 
 export const Properties = (): ReactElement => {
   const key = Log.useKey();
@@ -55,6 +55,7 @@ export const Properties = (): ReactElement => {
             onChange={handlePrecisionChange}
             resetValue={0}
             bounds={TIMESTAMP_PRECISION_BOUNDS}
+            integer
             disabled={!hasEditPermission || timestampsHidden}
           />
         </Flex.Box>

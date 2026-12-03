@@ -12,12 +12,15 @@ import "@/table/cells/Cells.css";
 import { table } from "@synnaxlabs/client";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text as BaseText } from "@synnaxlabs/lyra/text";
-import { type border, box, color, TimeSpan } from "@synnaxlabs/x";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { type border, box, color } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Cell as Base } from "@/table/cells/Cell";
+import { Staleness } from "@/vis/staleness";
 import { Value as BaseValue } from "@/vis/value";
 
 export const textConfigZ = table.textCellConfigZ;
@@ -108,25 +111,28 @@ export const Value = ({
   selected,
   box: b,
   onSelect,
-  stalenessTimeout = 5,
+  stalenessTimeout,
   stalenessColor,
 }: CellProps<ValueConfig>) => {
   const resolve = Color.useResolve();
+  const theme = Theming.use();
   const t = BaseValue.stringSource({ channel, rollingAverage, precision, notation });
   const backgroundTelem = BaseValue.backgroundTelem(t, redline, resolve(fillColor));
-  BaseValue.use({
+  const staleColor = Staleness.resolveColor(resolve(stalenessColor), theme);
+  const { stale } = BaseValue.use({
     aetherKey: cellKey,
     box: b,
     telem: t,
     level,
     color: resolve(textColor),
-    stalenessTimeout: TimeSpan.seconds(stalenessTimeout).nanoseconds,
-    stalenessColor: resolve(stalenessColor),
+    stalenessTimeout,
+    stalenessColor: staleColor,
     backgroundTelem,
     location: { x: "center", y: "center" },
     clip: true,
     borderRadius,
   });
+  const deleted = Channel.useDeleted(channel);
   const handleSelect = (e: React.MouseEvent) => onSelect(cellKey, e);
   // Use the column-driven box width, not BaseValue's natural text width: when
   // row indicators are hidden, the first data row determines column widths via
@@ -147,6 +153,8 @@ export const Value = ({
         selected && Menu.CONTEXT_SELECTED,
         CSS.BEM("table", "cell", "value"),
       )}
-    />
+    >
+      {deleted && <Channel.Deleted color={stale ? staleColor : undefined} />}
+    </Base>
   );
 };

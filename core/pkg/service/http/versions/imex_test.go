@@ -14,6 +14,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
+	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
@@ -47,14 +49,68 @@ var _ = Describe("WriteConfigLadder", func() {
 			},
 		))
 		Expect(cfg.Endpoints).To(HaveLen(1))
-		ch := cfg.Endpoints[0].Channel
+		Expect(cfg.Inline).ToNot(BeNil())
+		Expect(cfg.Inline.Endpoints).To(HaveLen(1))
+		staged := cfg.Inline.Endpoints[0]
+		Expect(staged.Key).To(Equal("ep"))
+		ch := staged.Channel
 		Expect(ch.JSONType).To(Equal(payload.JSONTypeString))
 		Expect(*ch.TimeFormat).To(Equal(payload.TimeFormatUnixMs))
 		Expect(ch.EnumValues).To(Equal([]payload.EnumEntry{{Label: "ON", Value: 1}}))
-		Expect(cfg.Endpoints[0].Fields).To(HaveLen(1))
-		g, ok := cfg.Endpoints[0].Fields[0].Variant.(versions.GeneratedWriteField)
+		Expect(staged.Fields).To(HaveLen(1))
+		g, ok := staged.Fields[0].Variant.(versions.GeneratedWriteField)
 		Expect(ok).To(BeTrue())
 		Expect(g.Generator).To(Equal(payload.GeneratorTypeTimestamp))
 		Expect(*g.TimeFormat).To(Equal(payload.TimeFormatUnixNs))
+	})
+})
+
+var _ = Describe("ReadConfigLadder", func() {
+	It("Should stage the fields of a v4 body and leave NaN fill off",
+		func(ctx SpecContext) {
+			cfg := MustSucceed(versions.ReadConfigLadder.Decode(
+				ctx,
+				v4.Version,
+				msgpack.EncodedJSON{
+					"device": "dev",
+					"rate":   2,
+					"endpoints": []any{map[string]any{
+						"key":   "ep",
+						"path":  "/values",
+						"index": "t",
+						"fields": []any{
+							map[string]any{"key": "t", "channel": 6, "pointer": "/t"},
+							map[string]any{
+								"key":      "p",
+								"channel":  7,
+								"pointer":  "/p",
+								"optional": true,
+							},
+						},
+					}},
+				},
+			))
+			Expect(cfg.NaNFillEnabled).To(BeFalse())
+			Expect(cfg.Endpoints).To(HaveLen(1))
+			Expect(cfg.Endpoints[0].Path).To(Equal("/values"))
+			Expect(cfg.Endpoints[0].ICD).To(BeNil())
+			Expect(cfg.Inline).ToNot(BeNil())
+			Expect(cfg.Inline.Endpoints).To(HaveLen(1))
+			staged := cfg.Inline.Endpoints[0]
+			Expect(staged.Key).To(Equal("ep"))
+			Expect(staged.Index).To(Equal("t"))
+			Expect(staged.Fields).To(HaveLen(2))
+			Expect(staged.Fields[1].Optional).To(BeTrue())
+		},
+	)
+
+	It("Should decode a v5 body with no inline fields", func(ctx SpecContext) {
+		cfg := MustSucceed(versions.ReadConfigLadder.Decode(
+			ctx,
+			v5.Version,
+			msgpack.EncodedJSON{"device": "dev", "rate": 2, "endpoints": []any{}},
+		))
+		Expect(cfg.Device).To(BeEquivalentTo("dev"))
+		Expect(cfg.Inline).To(BeNil())
 	})
 })

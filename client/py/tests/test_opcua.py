@@ -7,8 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Any
-from uuid import uuid4
+from typing import Any, ClassVar
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -216,6 +216,11 @@ class TestOPCReadTask:
             sampling=sy.opcua.ArraySampling(size=5),
         )
         assert task.config.model_dump()["sampling"] == {"type": "array", "size": 5}
+
+    def test_read_config_rejects_zero_sample_rate(self) -> None:
+        """Should reject a sample rate of 0, which the task read config forbids."""
+        with pytest.raises(ValidationError, match="sample_rate"):
+            sy.opcua.ReadConfig(device="some-device-key", sample_rate=sy.Rate(0))
 
     def test_array_sampling_rejects_zero_size(self) -> None:
         """Should reject an array size of 0."""
@@ -462,3 +467,116 @@ class TestOPCWriteTask:
             assert retr_ch.node_id == orig_ch.node_id
             assert retr_ch.cmd_channel == orig_ch.cmd_channel
             assert retr_ch.disabled == orig_ch.disabled
+
+
+@pytest.mark.opcua
+class TestOPCServerResource:
+    """Tests for the typed OPC UA server resource."""
+
+    KEY = UUID("11111111-1111-4111-8111-111111111111")
+    SERVER: ClassVar[dict[str, Any]] = {
+        "rack": 1,
+        "name": "PLC",
+        "connection": {"endpoint": "opc.tcp://plc:4840"},
+    }
+    SIGNED: ClassVar[dict[str, Any]] = {"mode": "sign", "policy": "Basic256Sha256"}
+
+    def test_applies_the_defaults(self) -> None:
+        """Should parse a server and fill in its connection defaults."""
+        server = sy.opcua.server.Server.model_validate(self.SERVER)
+        assert isinstance(server.connection.auth, sy.opcua.server.AnonymousAuth)
+        assert isinstance(server.connection.security, sy.opcua.server.NoneSecurity)
+        assert server.connection.client_timeout == 5 * sy.TimeSpan.SECOND
+        assert server.reads == []
+        assert server.writes == []
+
+    def test_defaults_a_secured_connection_to_first_use(self) -> None:
+        """Should trust the first server certificate by default."""
+        server = sy.opcua.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "connection": {**self.SERVER["connection"], "security": self.SIGNED},
+            }
+        )
+        security = server.connection.security
+        assert isinstance(security, sy.opcua.server.SignSecurity)
+        assert isinstance(security.server_trust, sy.opcua.server.FirstUseServerTrust)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"security": {"mode": "sign", "policy": "None"}},
+            {"auth": {"type": "username", "username": ""}},
+            {"client_timeout": 99 * sy.TimeSpan.MILLISECOND},
+            {"session_timeout": 999 * sy.TimeSpan.MILLISECOND},
+            {"read_node_timeout": 0},
+            {"read_node_timeout": -1},
+        ],
+    )
+    def test_rejects_an_invalid_connection(self, change: dict[str, Any]) -> None:
+        """Should reject a bad policy, an empty user name, and bad timeouts."""
+        with pytest.raises(ValidationError):
+            sy.opcua.server.Server.model_validate(
+                {**self.SERVER, "connection": {**self.SERVER["connection"], **change}}
+            )
+
+    def test_accepts_a_channel_lifetime_in_milliseconds(self) -> None:
+        """Should accept a secure channel lifetime that is a whole number of ms."""
+        lifetime = 90 * sy.TimeSpan.SECOND
+        server = sy.opcua.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "connection": {
+                    **self.SERVER["connection"],
+                    "secure_channel_lifetime": lifetime,
+                },
+            }
+        )
+        assert server.connection.secure_channel_lifetime == lifetime
+
+    def test_rejects_a_channel_lifetime_below_a_millisecond(self) -> None:
+        """Should refuse a secure channel lifetime that is not a whole number of ms."""
+        with pytest.raises(ValidationError, match="must be a multiple of 1000000"):
+            sy.opcua.server.Server.model_validate(
+                {
+                    **self.SERVER,
+                    "connection": {
+                        **self.SERVER["connection"],
+                        "secure_channel_lifetime": sy.TimeSpan.SECOND
+                        + sy.TimeSpan.MICROSECOND,
+                    },
+                }
+            )
+
+    def test_rejects_a_read_without_an_index(self) -> None:
+        """Should require the index channel of a read."""
+        with pytest.raises(ValidationError):
+            sy.opcua.server.Server.model_validate(
+                {**self.SERVER, "reads": [{"node": "i=85", "channel": 2}]}
+            )
+
+    def test_rejects_a_server_without_a_rack(self) -> None:
+        """Should require the rack of a server."""
+        with pytest.raises(ValidationError):
+            sy.opcua.server.Server.model_validate({**self.SERVER, "rack": 0})
+
+    def test_rejects_a_certificate_login_with_a_nil_certificate(self) -> None:
+        """Should require the certificate of a certificate login."""
+        with pytest.raises(ValidationError):
+            sy.opcua.server.Server.model_validate(
+                {
+                    **self.SERVER,
+                    "connection": {
+                        **self.SERVER["connection"],
+                        "auth": {
+                            "type": "certificate",
+                            "certificate": "00000000-0000-0000-0000-000000000000",
+                        },
+                    },
+                }
+            )
+
+    def test_resource_id(self) -> None:
+        """Should name the server by its key under the opcua_server type."""
+        assert sy.opcua.server.resource_id(self.KEY).type == "opcua_server"
+        assert sy.opcua.server.resource_id(self.KEY).key == str(self.KEY)

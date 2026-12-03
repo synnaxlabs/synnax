@@ -62,7 +62,7 @@ func createCertificate(ctx SpecContext, name string) certificate.Certificate {
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 	})).To(Succeed())
 	return c
 }
@@ -75,7 +75,39 @@ func createCertificateWithKey(ctx SpecContext, name string) certificate.Certific
 		Pem:  certPEM,
 	}}
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Certificate.NewWriter(tx).Set(ctx, &c, []byte(keyPEM))
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, []byte(keyPEM))
+	})).To(Succeed())
+	return c
+}
+
+// createRack creates a rack, which holds the Driver role.
+func createRack(ctx SpecContext) rack.Rack {
+	GinkgoHelper()
+	r := rack.Rack{Name: "rack-" + uuid.New().String()}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Rack.NewWriter(tx).Create(ctx, &r)
+	})).To(Succeed())
+	return r
+}
+
+// createFileCertificate creates a file certificate with details, and so an expiry
+// status, on the rack with key rk.
+func createFileCertificate(ctx SpecContext, rk rack.Key) certificate.Certificate {
+	GinkgoHelper()
+	c := certificate.Certificate{Variant: certificate.FileCertificate{
+		Base:            certificate.Base{Name: "Driver"},
+		CertificatePath: "/var/lib/synnax/driver.der",
+		Details: &certificate.Details{
+			Subject:  "CN=driver",
+			Issuer:   "CN=driver",
+			NotAfter: telem.Now().Add(telem.Hour),
+			Sha1:     "aa",
+			Sha256:   "bb",
+		},
+		Rack: rk,
+	}}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 	})).To(Succeed())
 	return c
 }
@@ -121,7 +153,23 @@ var _ = Describe("ServiceConfig", func() {
 })
 
 var _ = Describe("Service", func() {
-	Describe("Set", func() {
+	Describe("Create", func() {
+		It("Should refuse a certificate whose key exists", func(ctx SpecContext) {
+			u := createUser(ctx)
+			grant(ctx, u.ResourceID(), creates, certificateType, statusType)
+			c := createCertificate(ctx, "Before")
+			certPEM, _ := certtestutil.NewPair()
+			Expect(create(AuthedCtx(ctx, u),
+				apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
+					Key:    c.Base().Key,
+					Source: secret.SourceStored,
+					Name:   "After",
+					Pem:    certPEM,
+				}}},
+			)).Error().To(MatchError(validate.ErrValidation))
+			Expect(retrieveCertificate(ctx, c.Base().Key).Base().Name).
+				To(Equal("Before"))
+		})
 		It(
 			"Should create a stored certificate with its private key",
 			func(ctx SpecContext) {
@@ -135,8 +183,8 @@ var _ = Describe("Service", func() {
 					statusType,
 				)
 				certPEM, keyPEM := certtestutil.NewPair()
-				res := MustSucceed(set(AuthedCtx(ctx, u),
-					apicertificate.SetRequest{Certificates: []apicertificate.Input{{
+				res := MustSucceed(create(AuthedCtx(ctx, u),
+					apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
 						Source:        secret.SourceStored,
 						Name:          "Plant",
 						Pem:           certPEM,
@@ -154,8 +202,8 @@ var _ = Describe("Service", func() {
 				grant(ctx, u.ResourceID(), creates, certificateType, statusType)
 				grant(ctx, u.ResourceID(), retrieves, rackType)
 				keyFile := "key.pem"
-				res := MustSucceed(set(AuthedCtx(ctx, u),
-					apicertificate.SetRequest{Certificates: []apicertificate.Input{{
+				res := MustSucceed(create(AuthedCtx(ctx, u),
+					apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
 						Source:          secret.SourceFile,
 						Name:            "Plant",
 						CertificatePath: "/etc/plant/cert.pem",
@@ -173,8 +221,8 @@ var _ = Describe("Service", func() {
 		)
 		It("Should deny a user without create access", func(ctx SpecContext) {
 			u := createUser(ctx)
-			Expect(set(AuthedCtx(ctx, u),
-				apicertificate.SetRequest{Certificates: []apicertificate.Input{{
+			Expect(create(AuthedCtx(ctx, u),
+				apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
 					Source:          secret.SourceFile,
 					Name:            "Plant",
 					CertificatePath: "/etc/plant/cert.pem",
@@ -187,8 +235,8 @@ var _ = Describe("Service", func() {
 				u := createUser(ctx)
 				grant(ctx, u.ResourceID(), creates, certificateType, statusType)
 				certPEM, keyPEM := certtestutil.NewPair()
-				Expect(set(AuthedCtx(ctx, u),
-					apicertificate.SetRequest{Certificates: []apicertificate.Input{{
+				Expect(create(AuthedCtx(ctx, u),
+					apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
 						Source:        secret.SourceStored,
 						Name:          "Plant",
 						Pem:           certPEM,
@@ -203,8 +251,8 @@ var _ = Describe("Service", func() {
 				grant(ctx, u.ResourceID(), creates, certificateType)
 				grant(ctx, u.ResourceID(), retrieves, rackType)
 				key := uuid.New()
-				res := MustSucceed(set(AuthedCtx(ctx, u),
-					apicertificate.SetRequest{Certificates: []apicertificate.Input{{
+				res := MustSucceed(create(AuthedCtx(ctx, u),
+					apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
 						Key:             key,
 						Source:          secret.SourceFile,
 						Name:            "Plant",
@@ -216,110 +264,12 @@ var _ = Describe("Service", func() {
 				Expect(retrieveCertificate(ctx, key).Base().Name).To(Equal("Plant"))
 			},
 		)
-		It("Should deny replacing a certificate without update access",
-			func(ctx SpecContext) {
-				u := createUser(ctx)
-				grant(ctx, u.ResourceID(), creates, certificateType)
-				c := createCertificate(ctx, "Plant")
-				Expect(set(AuthedCtx(ctx, u),
-					apicertificate.SetRequest{Certificates: []apicertificate.Input{{
-						Key:    c.Base().Key,
-						Source: secret.SourceStored,
-						Name:   "Replaced",
-						Pem:    storedOf(c).Pem,
-					}}},
-				)).Error().To(SatisfyAll(
-					MatchError(access.ErrDenied),
-					MatchError(u.ResourceID().String()+" cannot update "+
-						c.ResourceID().String()+": access denied: auth error"),
-				))
-				Expect(retrieveCertificate(ctx, c.Base().Key)).To(Equal(c))
-			},
-		)
-		It("Should deny a request that also replaces a certificate",
-			func(ctx SpecContext) {
-				u := createUser(ctx)
-				grant(ctx, u.ResourceID(), creates, certificateType)
-				grant(ctx, u.ResourceID(), retrieves, rackType)
-				c := createCertificate(ctx, "Plant")
-				Expect(set(AuthedCtx(ctx, u),
-					apicertificate.SetRequest{Certificates: []apicertificate.Input{
-						{
-							Key:             uuid.New(),
-							Source:          secret.SourceFile,
-							Name:            "New",
-							CertificatePath: "/etc/plant/new.pem",
-							Rack:            svc.Rack.EmbeddedKey,
-						},
-						{
-							Key:    c.Base().Key,
-							Source: secret.SourceStored,
-							Name:   "Replaced",
-							Pem:    storedOf(c).Pem,
-						},
-					}},
-				)).Error().To(SatisfyAll(
-					MatchError(access.ErrDenied),
-					MatchError(u.ResourceID().String()+" cannot update "+
-						c.ResourceID().String()+": access denied: auth error"),
-				))
-				Expect(retrieveCertificate(ctx, c.Base().Key)).To(Equal(c))
-			},
-		)
-		It("Should let an Owner replace a certificate", func(ctx SpecContext) {
-			u := createUser(ctx)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.User.NewWriter(tx).
-					SetRole(ctx, svc.RBAC.Builtin.OwnerKey, u.Key)
-			})).To(Succeed())
-			c := createCertificate(ctx, "Plant")
-			MustSucceed(set(AuthedCtx(ctx, u),
-				apicertificate.SetRequest{Certificates: []apicertificate.Input{{
-					Key:    c.Base().Key,
-					Source: secret.SourceStored,
-					Name:   "Replaced",
-					Pem:    storedOf(c).Pem,
-				}}},
-			))
-			Expect(
-				retrieveCertificate(ctx, c.Base().Key).Base().Name,
-			).To(Equal("Replaced"))
-		})
-		It("Should deny a replace that renames the key secret without update on it",
-			func(ctx SpecContext) {
-				u := createUser(ctx)
-				c := createCertificateWithKey(ctx, "Plant")
-				stored := storedOf(c)
-				grant(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionUpdate},
-					c.ResourceID(),
-					statusType,
-				)
-				Expect(set(AuthedCtx(ctx, u),
-					apicertificate.SetRequest{Certificates: []apicertificate.Input{{
-						Key:    c.Base().Key,
-						Source: secret.SourceStored,
-						Name:   "Replaced",
-						Pem:    stored.Pem,
-					}}},
-				)).Error().To(SatisfyAll(
-					MatchError(access.ErrDenied),
-					MatchError(ContainSubstring(
-						u.ResourceID().String()+" cannot update "+
-							secret.ResourceID(*stored.PrivateKey).String(),
-					)),
-				))
-				Expect(retrieveCertificate(ctx, c.Base().Key)).To(Equal(c))
-			},
-		)
 		It("Should deny a file certificate on a rack the user cannot retrieve",
 			func(ctx SpecContext) {
 				u := createUser(ctx)
 				grant(ctx, u.ResourceID(), creates, certificateType)
-				Expect(set(AuthedCtx(ctx, u),
-					apicertificate.SetRequest{Certificates: []apicertificate.Input{{
+				Expect(create(AuthedCtx(ctx, u),
+					apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
 						Source:          secret.SourceFile,
 						Name:            "Plant",
 						CertificatePath: "/etc/plant/cert.pem",
@@ -336,9 +286,9 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, in apicertificate.Input, msg string) {
 				u := createUser(ctx)
 				grant(ctx, u.ResourceID(), creates, certificateType)
-				Expect(set(
+				Expect(create(
 					AuthedCtx(ctx, u),
-					apicertificate.SetRequest{
+					apicertificate.CreateRequest{
 						Certificates: []apicertificate.Input{in},
 					},
 				)).Error().To(MatchError(ContainSubstring(msg)))
@@ -522,6 +472,48 @@ var _ = Describe("Service", func() {
 			Expect(retrieveCertificate(ctx, c.Base().Key).Base().Name).
 				To(Equal("After"))
 		})
+		It("Should return the PEM change of a replace", func(ctx SpecContext) {
+			u := createUser(ctx)
+			c := createCertificate(ctx, "Replaced")
+			grant(
+				ctx,
+				u.ResourceID(),
+				[]access.Action{access.ActionUpdate},
+				c.ResourceID(),
+				statusType,
+			)
+			pem, _ := certtestutil.NewPair()
+			req := apicertificate.DispatchRequest{
+				Key: c.Base().Key,
+				Actions: []certificate.Action{certificate.NewReplacePemAction(
+					certificate.ReplacePemPayload{Pem: pem},
+				)},
+			}
+			res := MustSucceed(dispatch(AuthedCtx(ctx, u), req))
+			got, ok := retrieveCertificate(ctx, c.Base().Key).
+				Variant.(certificate.StoredCertificate)
+			Expect(ok).To(BeTrue())
+			Expect(res.Actions).To(Equal([]certificate.Action{
+				certificate.NewPemChangedAction(certificate.PemChangedPayload{
+					Pem:     got.Pem,
+					Details: got.Details,
+				}),
+			}))
+		})
+		It("Should let a rack apply the actions to a file certificate on it",
+			func(ctx SpecContext) {
+				r := createRack(ctx)
+				c := createFileCertificate(ctx, r.Key)
+				MustSucceed(
+					dispatch(
+						SubjectCtx(ctx, r.Key.ResourceID()),
+						setName(c.Base().Key),
+					),
+				)
+				Expect(retrieveCertificate(ctx, c.Base().Key).Base().Name).
+					To(Equal("After"))
+			},
+		)
 		It("Should deny a user without update access", func(ctx SpecContext) {
 			u := createUser(ctx)
 			c := createCertificate(ctx, "Before")
@@ -617,8 +609,8 @@ var _ = Describe("Service", func() {
 					statusType,
 				)
 				certPEM, keyPEM := certtestutil.NewPair()
-				res := MustSucceed(set(AuthedCtx(ctx, owner),
-					apicertificate.SetRequest{Certificates: []apicertificate.Input{{
+				res := MustSucceed(create(AuthedCtx(ctx, owner),
+					apicertificate.CreateRequest{Certificates: []apicertificate.Input{{
 						Source:        secret.SourceStored,
 						Name:          "Plant",
 						Pem:           certPEM,
@@ -654,6 +646,46 @@ var _ = Describe("Service", func() {
 				apicertificate.DeleteRequest{Keys: []certificate.Key{c.Base().Key}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
+		It("Should let a rack delete a file certificate on it", func(ctx SpecContext) {
+			r := createRack(ctx)
+			c := createFileCertificate(ctx, r.Key)
+			MustSucceed(del(SubjectCtx(ctx, r.Key.ResourceID()),
+				apicertificate.DeleteRequest{Keys: []certificate.Key{c.Base().Key}},
+			))
+			Expect(svc.Certificate.NewRetrieve().
+				Where(certificate.MatchKeys(c.Base().Key)).
+				Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+		})
+		It("Should deny a rack a file certificate on another rack",
+			func(ctx SpecContext) {
+				c := createFileCertificate(ctx, createRack(ctx).Key)
+				other := createRack(ctx)
+				Expect(del(SubjectCtx(ctx, other.Key.ResourceID()),
+					apicertificate.DeleteRequest{Keys: []certificate.Key{c.Base().Key}},
+				)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(
+						other.Key.ResourceID().String()+" cannot delete "+
+							c.ResourceID().String(),
+					)),
+				))
+				Expect(retrieveCertificate(ctx, c.Base().Key)).To(Equal(c))
+			},
+		)
+		It("Should deny a rack a stored certificate", func(ctx SpecContext) {
+			r := createRack(ctx)
+			c := createCertificate(ctx, "Plant")
+			Expect(del(SubjectCtx(ctx, r.Key.ResourceID()),
+				apicertificate.DeleteRequest{Keys: []certificate.Key{c.Base().Key}},
+			)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring(
+					r.Key.ResourceID().String()+" cannot delete "+
+						c.ResourceID().String(),
+				)),
+			))
+			Expect(retrieveCertificate(ctx, c.Base().Key)).To(Equal(c))
+		})
 	})
 
 	Describe("Refresh", func() {
@@ -669,7 +701,7 @@ var _ = Describe("Service", func() {
 				Rack:            rk,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Certificate.NewWriter(tx).Set(ctx, &file, nil)
+				return svc.Certificate.NewWriter(tx).Create(ctx, &file, nil)
 			})).To(Succeed())
 		})
 		details := certificate.Details{
@@ -750,5 +782,33 @@ var _ = Describe("Service", func() {
 				apicertificate.RefreshRequest{Key: uuid.New(), Details: details},
 			)).Error().To(MatchError(query.ErrNotFound))
 		})
+	})
+})
+
+var _ = Describe("OwnedTables", func() {
+	It("Should name the table of a file certificate that uses a rack", func(
+		ctx SpecContext,
+	) {
+		r := createRack(ctx)
+		tx := DeferClose(db.OpenTx())
+		c := certificate.Certificate{Variant: certificate.FileCertificate{
+			Base:            certificate.Base{Name: "Driver"},
+			CertificatePath: "/var/lib/synnax/driver.der",
+			Rack:            r.Key,
+		}}
+		Expect(svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)).To(Succeed())
+		changes := gorp.ChangesOf(tx)
+		tables := make([]string, 0, len(changes))
+		var uses []string
+		for _, ch := range changes {
+			tables = append(tables, ch.Record.Table)
+			for _, l := range ch.Added {
+				if l.Kind == gorp.Use {
+					uses = append(uses, l.Target.Table)
+				}
+			}
+		}
+		Expect(tables).To(ConsistOf(apicertificate.OwnedTables()))
+		Expect(uses).To(ConsistOf(string(resource.TypeRack)))
 	})
 })

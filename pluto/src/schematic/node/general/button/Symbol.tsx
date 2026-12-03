@@ -10,11 +10,13 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
+import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { Control } from "@/schematic/node/common/control";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Telem } from "@/schematic/node/common/telem";
-import { Button } from "@/schematic/node/general/button/Primitive";
+import { Primitive } from "@/schematic/node/general/button/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Button as BaseButton } from "@/vis/button";
 
@@ -39,6 +41,7 @@ export const Symbol = ({
     sink,
     mode,
   });
+  const deleted = Channel.useDeleted(commandChannel);
   return (
     <Grid.Grid
       orientation={orientation}
@@ -49,10 +52,12 @@ export const Symbol = ({
     >
       <Control.State
         config={control}
-        channel={commandChannel}
+        channels={[commandChannel]}
         onChange={onConfigChange}
+        deleted={deleted}
       />
-      <Button
+      {deleted && <Deleted.Item />}
+      <Primitive.Button
         label={label}
         mode={mode}
         onClick={onClick}
@@ -61,6 +66,7 @@ export const Symbol = ({
         orientation={orientation}
         fillColor={resolve(fillColor)}
         {...rest}
+        disabled={deleted}
       />
     </Grid.Grid>
   );
@@ -72,5 +78,5 @@ export const Preview = ({
   ...rest
 }: schematic.ButtonNodeConfig): ReactElement => {
   const resolve = Color.useResolve();
-  return <Button {...rest} fillColor={resolve(fillColor)} />;
+  return <Primitive.Button {...rest} fillColor={resolve(fillColor)} />;
 };

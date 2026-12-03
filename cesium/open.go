@@ -18,10 +18,10 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/cesium/internal/virtual"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -30,7 +30,7 @@ import (
 // Open opens a Cesium database on the specified directory. If the directory is not
 // empty, Open attempts to parse its subdirectories into Cesium channels. If any of the
 // subdirectories are not in the Cesium format, an error is logged and Open continues
-// execution. ctx covers only the open. Writes and streamers need DB.Run to run.
+// execution. ctx covers only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
 	o, err := newOptions(dirname, opts...)
 	if err != nil {
@@ -52,7 +52,8 @@ func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
 		historyChanges: observe.New[HistoryChange](),
 	}
 	db.mu.dbs.unary = make(map[channel.Key]unary.DB, len(info))
-	db.mu.dbs.virtual = make(map[channel.Key]virtual.DB, len(info))
+	db.mu.virtualDirs = set.New[channel.Key]()
+	db.mu.creating = make(set.Set[channel.Key])
 	var detached []string
 	for _, i := range info {
 		if !i.IsDir() {
@@ -77,31 +78,13 @@ func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
 			continue
 		}
 
-		if err = db.openVirtualOrUnary(ctx, Channel{Key: key}); err != nil {
+		if err = db.openChannel(ctx, Channel{Key: key}); err != nil {
 			return nil, err
 		}
 	}
 
-	db.relay = newRelay(o)
 	db.removeDirs(detached...)
 	return db, nil
-}
-
-func (db *DB) openVirtual(ctx context.Context, ch Channel, fs fs.FS) error {
-	if _, isOpen := db.mu.dbs.virtual[ch.Key]; isOpen {
-		return nil
-	}
-	v, err := virtual.Open(ctx, virtual.Config{
-		MetaCodec:       db.metaCodec,
-		FS:              fs,
-		Channel:         ch,
-		Instrumentation: db.Instrumentation,
-	})
-	if err != nil {
-		return err
-	}
-	db.mu.dbs.virtual[ch.Key] = *v
-	return nil
 }
 
 func (db *DB) openUnary(ctx context.Context, ch Channel, fs fs.FS) (err error) {
@@ -115,7 +98,6 @@ func (db *DB) openUnary(ctx context.Context, ch Channel, fs fs.FS) (err error) {
 		Instrumentation: db.Instrumentation,
 		FileSize:        db.fileSize,
 		GCThreshold:     db.gcCfg.Threshold,
-		Clock:           db.clock,
 		OnHistoryChange: func(ctx context.Context, tr telem.TimeRange) {
 			db.historyChanges.Notify(ctx, HistoryChange{Key: ch.Key, TimeRange: tr})
 		},
@@ -152,27 +134,38 @@ func (db *DB) openUnary(ctx context.Context, ch Channel, fs fs.FS) (err error) {
 
 // openIndex returns the DB of the index channel key, opening it when it is not open.
 func (db *DB) openIndex(ctx context.Context, key ChannelKey) (unary.DB, error) {
-	if idxDB, ok := db.mu.dbs.unary[key]; ok {
-		return idxDB, nil
-	}
-	if err := db.openVirtualOrUnary(ctx, Channel{Key: key}); err != nil {
-		return unary.DB{}, err
-	}
 	idxDB, ok := db.mu.dbs.unary[key]
 	if !ok {
-		return unary.DB{}, validate.PathedError(indexChannelNotFoundError(key), "index")
+		if err := db.openChannel(ctx, Channel{Key: key}); err != nil {
+			return unary.DB{}, err
+		}
+		if idxDB, ok = db.mu.dbs.unary[key]; !ok {
+			return unary.DB{}, validate.PathedError(
+				indexChannelNotFoundError(key),
+				"index",
+			)
+		}
+	}
+	// The metadata of a channel names its index, and a damaged one can name a data
+	// channel.
+	if !idxDB.Channel().IsIndex {
+		return unary.DB{}, notAnIndexError(key)
 	}
 	return idxDB, nil
 }
 
-func (db *DB) openVirtualOrUnary(ctx context.Context, ch Channel) error {
+// openChannel opens the channel in the directory of ch.Key. A directory whose metadata
+// names a virtual channel holds no storage: openChannel records its key and leaves the
+// directory in place.
+func (db *DB) openChannel(ctx context.Context, ch Channel) error {
 	fs, err := db.fs.Sub(keyToDirName(ch.Key))
 	if err != nil {
 		return err
 	}
-	err = db.openVirtual(ctx, ch, fs)
-	if errors.Is(err, virtual.ErrNotVirtual) {
-		err = db.openUnary(ctx, ch, fs)
+	err = db.openUnary(ctx, ch, fs)
+	if errors.Is(err, unary.ErrVirtual) {
+		db.mu.virtualDirs.Add(ch.Key)
+		return nil
 	}
 	return errors.Skip(err, meta.ErrIgnoreChannel)
 }

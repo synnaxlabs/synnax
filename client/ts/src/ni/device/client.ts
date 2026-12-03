@@ -8,9 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter } from "@synnaxlabs/x";
+import { array, type destructor, filter, id } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { actions } from "@/actions";
+import { createOf, reduceAll } from "@/ni/device/actions";
+import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  scopedActionZ,
+  set,
+} from "@/ni/device/actions.gen";
 import {
   type Device,
   deviceZ,
@@ -22,30 +31,28 @@ import {
   retrieveRequestZ,
   retrieveResponseZ,
   statusZ,
-  type Update,
-  updateZ,
 } from "@/ni/device/types.gen";
 import {
   compareCursors,
   cursor,
+  LIST_FIELDS,
   matches,
   retrieveInputZ,
   serverComputed,
 } from "@/ni/device/where.gen";
 import { query } from "@/query";
 import type { status } from "@/status";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_ni_device_set";
+export const ACTION_CHANNEL_NAME = "sy_ni_device_action_set";
 export const DELETE_CHANNEL_NAME = "sy_ni_device_delete";
 
 type Stored = Omit<Device, "status">;
 
-const createReqZ = z.object({ devices: deviceZ.array() });
+const createReqZ = z.object({ devices: deviceZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ devices: deviceZ.array() });
-const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const updateResZ = z.object({ device: deviceZ });
 const emptyResZ = z.object({});
 
 const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
@@ -105,6 +112,8 @@ export class Client extends query.Retriever<
 > {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Stored>;
+  private readonly send: actions.SendDispatch<Key, Action>;
+  private readonly dispatcher: actions.Controller<Key, Stored, Action>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -118,11 +127,29 @@ export class Client extends query.Retriever<
         (
           await this.fetchThrough({ ...query.keysRequest(keys), includeStatus: true })
         ).map(stripStatus),
-      listen: [
-        query.createSetListener(SET_CHANNEL_NAME, deviceZ, { value: stripStatus }),
-        query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ),
-      ],
+      listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
     });
+    const send = actions.sender(
+      cfg.unary,
+      "/ni/device/dispatch",
+      dispatchReqZ,
+      dispatchResZ,
+    );
+    // Every write to a device reaches the client as actions.
+    const dispatcher = new actions.Controller<Key, Stored, Action>({
+      store,
+      listed: (action) => actions.changesField(action, LIST_FIELDS),
+      onError: cache.onError,
+      onEpoch: (callback) => cache.onEpoch(callback),
+      onStreamDown: (callback) => cache.onStreamDown(callback),
+      send,
+      reduce: reduceAll,
+      createOf: (action) => {
+        const created = createOf(action);
+        return created == null ? undefined : stripStatus(created);
+      },
+    });
+    cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Stored, Device>({
       name: "ni.device.composed",
       source: store,
@@ -166,12 +193,14 @@ export class Client extends query.Retriever<
     });
     this.cfg = cfg;
     this.store = store;
+    this.send = send;
+    this.dispatcher = dispatcher;
   }
 
   /**
-   * Creates the devices, or replaces the devices whose keys exist. The Core gives each
-   * new device an unknown status.
-   * @throws {ValidationError} if a device is invalid or its rack does not exist.
+   * Creates the devices. The Core gives each one a pending status.
+   * @throws {ValidationError} if a device is invalid, its key exists, or its rack does
+   * not exist.
    */
   async create(device: New, opts?: query.WriteOptions): Promise<Device>;
   async create(devices: New[], opts?: query.WriteOptions): Promise<Device[]>;
@@ -181,49 +210,49 @@ export class Client extends query.Retriever<
   ): Promise<Device | Device[]> {
     const isSingle = !Array.isArray(devices);
     const normalized = array.toArray(devices).map((d) => deviceZ.parse(d));
-    const apply = () => [this.store.set(normalized.map(stripStatus))];
-    const { store: statuses } = this.cfg.statuses;
-    // A status streamed during the request is newer than the reply.
-    const res = await statuses.track(async (since) => {
-      const res = await query.optimistic({
-        rollbacks: apply(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () =>
-          await this.cfg.unary.send(
-            "/ni/device/create",
-            { devices: normalized },
-            createReqZ,
-            createResZ,
-          ),
-      });
-      res.devices.forEach(({ status: st }) => {
-        if (st != null) statuses.ingest(st, { since });
-      });
-      return res;
-    });
+    const rollbacks = [this.store.set(normalized.map(stripStatus))];
+    const res = await this.dispatcher.create(
+      normalized.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: opts.onOptimistic,
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/ni/device/create",
+              { devices: normalized, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.devices.map(stripStatus));
     return isSingle ? res.devices[0] : res.devices;
   }
 
   /**
-   * Writes one field group to the device and keeps the other as stored. The update
-   * replaces the whole group, so a field it leaves out is cleared, such as the chassis
-   * of an identity update.
-   * @returns the device as the Core stored it, without its status.
+   * Renames the device.
    * @throws {NotFoundError} if the device does not exist.
-   * @throws {ValidationError} if the update is invalid.
+   * @throws {PathError} if the name is empty.
    */
-  async update(key: Key, update: Update): Promise<Device> {
-    const { device } = await this.cfg.unary.send(
-      "/ni/device/update",
-      { key, update },
-      updateReqZ,
-      updateResZ,
-    );
-    // The reply replaces the cached device, even when an older stream set arrived
-    // during the request.
-    this.store.set([stripStatus(device)]);
-    return device;
+  async rename(key: Key, name: string): Promise<void> {
+    await this.dispatch(key, set({ path: ["name"], value: name }));
+  }
+
+  /**
+   * Applies the actions to the cached device until the Core echoes them, and sends them
+   * to the Core to apply in one transaction. Each action edits only its path, so
+   * concurrent edits to different fields both survive. Paths and values take the
+   * snake_case form that the Core stores.
+   * @throws {Error} if the cached device cannot hold an action, before any send.
+   * @throws {NotFoundError} if the device does not exist, even for no actions.
+   * @throws {ValidationError} if an action fails or the result is invalid.
+   */
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    const acts = array.toArray(actions);
+    // The Controller skips an empty batch, but the Core checks that the key exists.
+    if (acts.length === 0) await this.send(key, acts, id.create());
+    else await this.dispatcher.send(key, acts);
   }
 
   /** Deletes the devices with their statuses. */
@@ -244,10 +273,16 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  /** Subscribes to every device set delivered to the cache. Statuses excluded. */
-  onSet(handler: (device: Stored) => void): destructor.Destructor {
+  /**
+   * Subscribes to every device set delivered to the cache, with where the set came
+   * from and whether the device is new to the cache. Statuses excluded.
+   */
+  onSet(
+    handler: (device: Stored, origin: query.SetOrigin, added: boolean) => void,
+  ): destructor.Destructor {
     return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
+      if (event.variant === "set")
+        handler(event.value, event.origin, event.added === true);
     });
   }
 
@@ -291,7 +326,7 @@ export class Client extends query.Retriever<
     const devices = await this.store.retrieve([q.key], {
       refresh: q.includeStatus === true,
     });
-    checkForMultipleOrNoResults(
+    util.checkForMultipleOrNoResults(
       "NI device",
       { where: { key: { eq: q.key } } },
       devices,

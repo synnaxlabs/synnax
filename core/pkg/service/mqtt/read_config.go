@@ -11,69 +11,94 @@ package mqtt
 
 import (
 	"context"
-	"slices"
 	"strconv"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
 	"github.com/synnaxlabs/x/content"
 )
 
-// createICD returns the v2.CreateICD that lifts an ICD to the current shape and creates
-// it with svc.
-func createICD(svc *icd.Service) v2.CreateICD {
-	return func(ctx context.Context, tx gorp.Tx, old icdv0.ICD) error {
-		ic, err := icdv1.MigrateICD(ctx, old)
-		if err != nil {
-			return err
+// createICD returns the function that opens the v2.CreateICD of a transaction. It lifts
+// an ICD to the current shape, gives each field with enum values an enumeration from
+// enumerations, and creates the ICD with icds.
+func createICD(
+	icds *icd.Service,
+	enumerations *enumeration.Service,
+) func(gorp.Tx) v2.CreateICD {
+	return func(tx gorp.Tx) v2.CreateICD {
+		intern := enumerations.NewWriter(tx).NewInterner().Intern
+		return func(
+			ctx context.Context,
+			old icdv0.ICD,
+			paths []string,
+			note func(path, change string),
+		) error {
+			ic, err := icdv1.MigrateICD(ctx, old)
+			if err != nil {
+				return err
+			}
+			if err = icdv1.InternStates(
+				ctx,
+				&ic,
+				old,
+				paths,
+				intern,
+				note,
+			); err != nil {
+				return err
+			}
+			return icds.NewWriter(tx).Create(ctx, &ic)
 		}
-		return svc.NewWriter(tx).Create(ctx, &ic)
 	}
 }
 
 // readResolver resolves read configs against the ICDs and channels they read.
 type readResolver struct {
-	icds     *icd.Service
-	channels icdv0.Channels
-	ins      alamos.Instrumentation
+	icds         *icd.Service
+	enumerations *enumeration.Service
+	channels     icdv0.Channels
+	reads        read.Resolver
+	ins          alamos.Instrumentation
 }
 
 // resolve moves the inline entries of cfg into a new ICD named name, then checks each
 // enabled entry of cfg against its ICD and its channels, read through snap. It returns
-// the write that creates the ICD, or nil when cfg holds no inline entries.
+// the write that creates the ICD and the enumerations of its fields, or nil when cfg
+// holds no inline entries.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
 	cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
-	staged, ok, err := v2.ResolveReadConfig(
-		ctx, snap, r.channels, name, cfg, v2.NoteLift(r.ins, cfg.Key),
+	in := enumeration.NewPendingInterner()
+	ic, ok, err := v3.ResolveReadConfig(
+		ctx, snap, r.channels, name, cfg, in.Intern, v2.NoteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
 		return nil, err
 	}
-	var (
-		icds = make(map[icd.Key]icd.ICD)
-		ic   icd.ICD
-	)
+	icds := make(map[icd.Key]icd.ICD)
 	if ok {
-		if ic, err = icdv1.MigrateICD(ctx, staged); err != nil {
-			return nil, err
-		}
 		icds[ic.Key] = ic
 	}
-	if err = r.check(ctx, snap, cfg, icds); err != nil || !ok {
+	_, err = check(ctx, snap, r.reads, cfg, icds, in.Pending())
+	if err != nil || !ok {
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
+		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		if err != nil {
+			return err
+		}
 		return r.icds.NewWriter(tx).Create(ctx, &ic)
 	}, nil
 }
@@ -86,128 +111,116 @@ func (r readResolver) hash(
 	cfg *ReadConfig,
 	h *content.Hash,
 ) error {
-	icdKeys, _ := referencedKeys(cfg, nil)
-	if len(icdKeys) == 0 {
-		return nil
-	}
-	var found []icd.ICD
-	if err := r.icds.NewRetrieve().
-		Where(icd.MatchKeys(lo.Uniq(icdKeys)...)).
-		Entries(&found).
-		Exec(ctx, snap); err != nil {
-		return err
-	}
-	icds := lo.KeyBy(found, func(ic icd.ICD) icd.Key { return ic.Key })
-	for _, e := range cfg.Entries {
-		entry, ok := e.Variant.(PlainReadEntry)
-		if !ok || entry.Disabled {
-			continue
-		}
-		if err := read.Hash(h, icds[entry.ICD], entry.Messages); err != nil {
-			return err
-		}
-	}
-	return nil
+	return r.reads.Hash(ctx, snap, h, readsOf(cfg))
 }
 
-// check checks each enabled entry of cfg against its ICD, from icds or else read
-// through snap, and its channels. It skips an ICD or a channel that does not exist,
-// which the reference check of the write reports.
-func (r readResolver) check(
+// checkReferences checks each enabled entry of cfg against its ICD and its channels,
+// read through snap, as resolve does for a config that lifts nothing. It also checks
+// that each message of the entry with fields binds one.
+func (r readResolver) checkReferences(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
-	icds map[icd.Key]icd.ICD,
 ) error {
-	icdKeys, channelKeys := referencedKeys(cfg, icds)
-	if len(icdKeys) > 0 {
-		var found []icd.ICD
-		if err := r.icds.NewRetrieve().
-			Where(icd.MatchKeys(lo.Uniq(icdKeys)...)).
-			SkipMissingKeys().
-			Entries(&found).
-			Exec(ctx, snap); err != nil {
-			return err
-		}
-		for _, ic := range found {
-			icds[ic.Key] = ic
-		}
+	if _, err := check(ctx, snap, r.reads, cfg, nil, nil); err != nil {
+		return err
 	}
-	var channels map[channel.Key]icdv0.Channel
-	if len(channelKeys) > 0 {
-		var err error
-		if channels, err = r.channels(ctx, snap, lo.Uniq(channelKeys)); err != nil {
-			return err
-		}
-	}
-	c := read.NewChecker(lo.MapValues(
-		channels,
-		func(ch icdv0.Channel, _ channel.Key) read.Channel { return read.Channel(ch) },
-	))
-	for i, e := range cfg.Entries {
-		path := []string{"entries", strconv.Itoa(i)}
-		if err := checkEntry(c, icds, e, path); err != nil {
-			return err
-		}
-	}
-	return nil
+	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
 }
 
-// referencedKeys returns the ICDs that the enabled entries of cfg name and icds lacks,
-// and the channels that the enabled entries name.
-func referencedKeys(
+// detachReferences removes from the plain entries of cfg each binding of a field that
+// its ICD, read through snap, no longer holds.
+func (r readResolver) detachReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) (bool, error) {
+	return read.DetachEach(
+		ctx,
+		snap,
+		r.reads,
+		cfg.Entries,
+		func(e ReadEntry) (icd.Key, []icd.ReadMessage, bool) {
+			plain, ok := e.Variant.(PlainReadEntry)
+			return plain.ICD, plain.Messages, ok
+		},
+		func(e ReadEntry, msgs []icd.ReadMessage) ReadEntry {
+			plain, ok := e.Variant.(PlainReadEntry)
+			if !ok {
+				panic("mqtt: detached a read entry that is not plain")
+			}
+			plain.Messages = msgs
+			e.Variant = plain
+			return e
+		},
+	)
+}
+
+// check checks each enabled entry of cfg, in order, against its ICD, from icds or else
+// read through snap, and its channels. enumerations holds the enumerations that a write
+// has yet to create. It returns the Checker that holds the claims of cfg. A task save
+// and a task configure both run it.
+func check(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	resolver read.Resolver,
 	cfg *ReadConfig,
 	icds map[icd.Key]icd.ICD,
-) (icdKeys []icd.Key, channelKeys []channel.Key) {
-	for _, e := range cfg.Entries {
+	enumerations []enumeration.Enumeration,
+) (read.Checker, error) {
+	c, err := resolver.NewChecker(
+		ctx, snap, readsOf(cfg), tagsOf(cfg), icds, enumerations,
+	)
+	if err != nil {
+		return read.Checker{}, err
+	}
+	for i, e := range cfg.Entries {
 		switch entry := e.Variant.(type) {
 		case PlainReadEntry:
-			if entry.Disabled {
-				continue
-			}
-			if _, ok := icds[entry.ICD]; !ok {
-				icdKeys = append(icdKeys, entry.ICD)
-			}
-			for _, m := range entry.Messages {
-				for _, b := range m.Bindings {
-					if b.Channel != 0 {
-						channelKeys = append(channelKeys, b.Channel)
-					}
-				}
+			if !entry.Disabled {
+				err = c.Read(readOf(i, entry))
 			}
 		case SparkplugReadEntry:
 			if !entry.Disabled && entry.Channel != 0 {
-				channelKeys = append(channelKeys, entry.Channel)
+				path := []string{"entries", strconv.Itoa(i), "channel"}
+				err = c.Tag(entry.Channel, path, takesTags)
 			}
 		}
+		if err != nil {
+			return read.Checker{}, err
+		}
 	}
-	return icdKeys, channelKeys
+	return c, nil
 }
 
-// checkEntry checks e, at path, with c when it is enabled. It skips a plain entry whose
-// ICD icds lacks.
-func checkEntry(
-	c read.Checker,
-	icds map[icd.Key]icd.ICD,
-	e ReadEntry,
-	path []string,
-) error {
-	switch entry := e.Variant.(type) {
-	case PlainReadEntry:
-		ic, ok := icds[entry.ICD]
-		if entry.Disabled || !ok {
-			return nil
-		}
-		for j, rm := range entry.Messages {
-			messagePath := slices.Concat(path, []string{"messages", strconv.Itoa(j)})
-			if err := c.Message(rm, ic, messagePath); err != nil {
-				return err
-			}
-		}
-	case SparkplugReadEntry:
-		if !entry.Disabled && entry.Channel != 0 {
-			return c.Claim(entry.Channel, slices.Concat(path, []string{"channel"}))
+// readsOf returns the read of each enabled plain entry of cfg.
+func readsOf(cfg *ReadConfig) []read.Read {
+	var reads []read.Read
+	for i, e := range cfg.Entries {
+		if entry, ok := e.Variant.(PlainReadEntry); ok && !entry.Disabled {
+			reads = append(reads, readOf(i, entry))
 		}
 	}
-	return nil
+	return reads
+}
+
+// tagsOf returns the channel of each enabled Sparkplug B entry of cfg.
+func tagsOf(cfg *ReadConfig) []channel.Key {
+	var tags []channel.Key
+	for _, e := range cfg.Entries {
+		if entry, ok := e.Variant.(SparkplugReadEntry); ok && !entry.Disabled &&
+			entry.Channel != 0 {
+			tags = append(tags, entry.Channel)
+		}
+	}
+	return tags
+}
+
+// readOf returns the read of e, the plain entry at i of a config.
+func readOf(i int, e PlainReadEntry) read.Read {
+	return read.Read{
+		Path:     []string{"entries", strconv.Itoa(i)},
+		ICD:      e.ICD,
+		Messages: e.Messages,
+	}
 }

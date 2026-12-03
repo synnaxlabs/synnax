@@ -7,6 +7,7 @@ description:
 
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Note } from "@/components/note";
+import { Releases } from "@/components/releases";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
@@ -65,9 +66,12 @@ its directory must be writable. Put the directory on a volume:
   mode `0600`. It does not change the mode or owner of a directory or file that exists,
   such as a volume mount. Create the directory with the owner and mode you want before
   the Driver starts, and make sure the user of the Driver can write to it. Without
-  `--state-file`, a Driver that runs as root and finds a `synnax` user gives a directory
-  that it creates to root and the `synnax` group with mode `0751`, and a file that it
-  creates to the `synnax` user with mode `0600`.
+  `--state-file`, a Driver that runs as root and finds a `synnax` user gives
+  `/var/lib/synnax-driver` to root and the `synnax` group with mode `0751`, and the
+  `state` directory and state file that it creates to the `synnax` user with modes
+  `0700` and `0600`.
+- Mount the directory, not the state file alone. The Driver replaces the file with a
+  rename, and a rename over a file mount fails, so the Driver does not start.
 - If the state file exists, the user of the Driver must own it, and other users must not
   be able to read it, or the Driver does not start. Set the file to mode `0600`.
 - With `fsGroup` and the default `fsGroupChangePolicy` of `Always`, the kubelet makes
@@ -92,8 +96,10 @@ you trust it on the server again.
 
 ## Kubernetes example
 
-```yaml
-apiVersion: v1
+<Releases.Code
+  lang="yaml"
+  product="driver"
+  code={({ current }) => `apiVersion: v1
 kind: Secret
 metadata:
   name: synnax-driver
@@ -117,7 +123,7 @@ spec:
     spec:
       containers:
         - name: driver
-          image: registry.example.com/synnax-driver:0.61.5
+          image: registry.example.com/synnax-driver:${current.version}
           command:
             - synnax-driver
             - start
@@ -145,7 +151,7 @@ spec:
         accessModes: ["ReadWriteOnce"]
         resources:
           requests:
-            storage: 1Gi
-```
+            storage: 1Gi`}
+/>
 
 Run one replica for each API key.

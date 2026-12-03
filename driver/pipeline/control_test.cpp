@@ -14,6 +14,7 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/errors/errors.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -52,8 +53,38 @@ TEST(ControlPipeline, testHappyPath) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
-    control.stop();
+}
+
+/// @brief it should report missed commands to the sink and keep running.
+TEST(ControlPipeline, ReportsMissedCommands) {
+    const auto streamer_factory = std::make_shared<testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<testutil::StreamerConfig>>(
+            std::vector{testutil::StreamerConfig{
+                std::make_shared<std::vector<x::telem::Frame>>(),
+                nullptr,
+                x::errors::NIL
+            }}
+        )
+    );
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        streamer_factory,
+        synnax::framer::StreamerConfig{.channels = {1}},
+        sink,
+        x::breaker::Config{}
+    );
+    control.start();
+    x::defer::defer stop([&] { control.stop(); });
+    ASSERT_EVENTUALLY_GE(
+        streamer_factory->streamer_opens.load(std::memory_order_acquire),
+        1
+    );
+    streamer_factory->config.on_missed();
+    ASSERT_EQ(sink->misses, 1);
+    ASSERT_NIL(sink->stop_err);
 }
 
 /// @brief it should stop and report error when streamer open fails with unknown error.
@@ -70,6 +101,7 @@ TEST(ControlPipeline, testUnknownErrOnOpen) {
         x::breaker::Config{}
     );
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 0);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -121,12 +153,12 @@ void assert_open_retries(const x::errors::Error &open_err) {
     );
 
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(
         streamer_factory->streamer_opens.load(std::memory_order_acquire),
         3
     );
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
-    control.stop();
 }
 }
 
@@ -138,6 +170,12 @@ TEST(ControlPipeline, testOpenRetrySuccessful) {
 /// @brief it should wait out an unlicensed Core and succeed once it is licensed.
 TEST(ControlPipeline, testOpenRetryUnlicensed) {
     assert_open_retries(synnax::errors::LICENSE_MISSING);
+}
+
+/// @brief it should open the streamer again after an interrupted open, since a
+/// streamer only reads.
+TEST(ControlPipeline, RetriesOpenAfterInterruptedError) {
+    assert_open_retries(synnax::errors::INTERRUPTED);
 }
 /// @brief it should tell the sink once the streamer is open.
 TEST(ControlPipeline, OpenedFollowsStreamerOpen) {
@@ -155,11 +193,11 @@ TEST(ControlPipeline, OpenedFollowsStreamerOpen) {
         x::breaker::Config{}
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     EXPECT_EQ(sink->opens.load(), 0);
     release.set_value();
     ASSERT_EVENTUALLY_EQ(sink->opens.load(), 1);
-    control.stop();
 }
 
 /// @brief it should not tell the sink the streamer is open when it fails to open.
@@ -176,6 +214,7 @@ TEST(ControlPipeline, OpenedSkippedOnOpenFailure) {
         x::breaker::Config{}
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->streamer_opens.load(), 1);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -220,6 +259,7 @@ TEST(ControlPipeline, RetriesOpenWhileCoreUnreachable) {
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->opens.load(), 4);
     control.stop();
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
@@ -257,14 +297,15 @@ TEST(ControlPipeline, RetriesHardwareErrorAfterCoreOutage) {
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->writes->size(), 2);
     control.stop();
     ASSERT_NIL(sink->stop_err);
 }
 
-/// @brief it should stop with the license error when the Core stays unlicensed past
-/// the retry limit of the breaker.
-TEST(ControlPipeline, StopsOnLicenseErrorPastLimit) {
+/// @brief it should wait for an unlicensed Core past the retry limit of the breaker,
+/// and stop on the first error that is not transient.
+TEST(ControlPipeline, WaitsForLicensePastLimit) {
     const auto factory = std::make_shared<ScriptedStreamerFactory>(std::vector{
         synnax::errors::LICENSE_MISSING,
         synnax::errors::LICENSE_MISSING,
@@ -281,9 +322,10 @@ TEST(ControlPipeline, StopsOnLicenseErrorPastLimit) {
         }
     );
     ASSERT_TRUE(control.start());
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_FALSE(control.running());
     control.stop();
-    ASSERT_EQ(factory->opens.load(), 2);
-    ASSERT_MATCHES(sink->stop_err, synnax::errors::LICENSE_MISSING);
+    ASSERT_EQ(factory->opens.load(), 3);
+    ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
 }
 }

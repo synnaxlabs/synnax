@@ -295,12 +295,10 @@ ClientXY struct {
 }
 
 Decimal = float64 {
-    @doc value    """
+    @doc value """
         is a normalized value in [0, 1] expressed as a decimal fraction of a whole, such
         as a container's extent.
     """
-    @validate max 1
-    @validate min 0
 }
 
 Bounds struct<T extends numeric = float64> {
@@ -318,4 +316,41 @@ Bounds struct<T extends numeric = float64> {
         type.
     """
     @go marshal
+}
+
+Endpoints struct {
+    lower float64 {
+        @doc value "is the value at the start of the scale."
+    }
+    upper float64 {
+        @doc value "is the value at the end of the scale."
+    }
+
+    @doc value  """
+        is the pair of values at the two ends of a display scale. Either may be the
+        greater, so a lower above upper draws the scale inverted.
+    """
+    @go marshal
+}
+
+ClosedBounds struct<T extends numeric = float64> {
+    lower T {
+        @cpp validate lt upper
+        @doc value    "is the inclusive lower bound."
+        @go validate  lt upper
+        @py validate  lt upper
+        @ts validate  lt upper
+    }
+    upper T {
+        @doc value "is the inclusive upper bound."
+    }
+
+    @doc value  """
+        is a nonempty closed interval [lower, upper] over an ordered numeric value
+        space, such as the range of a hardware input. Validation refuses a lower that is
+        not below upper. The TypeScript binding is generic over T; other languages emit
+        a concrete float64-based type.
+    """
+    @go marshal
+    @pb
 }

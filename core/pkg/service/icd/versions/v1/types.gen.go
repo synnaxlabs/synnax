@@ -14,15 +14,18 @@ package v1
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"reflect"
 	"strconv"
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
+	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
 
 // Key is a unique identifier for an ICD.
@@ -42,27 +45,275 @@ const (
 	ByteOrderBigEndian    ByteOrder = v0.ByteOrderBigEndian
 )
 
-// Identifier selects which frames on a bus belong to a binary message.
-type Identifier = v0.Identifier
-
-// IdentifierVariant is implemented by every Identifier variant.
-type IdentifierVariant = v0.IdentifierVariant
-
-// IdentifierType is the "type" value that selects a variant of Identifier.
-type IdentifierType = v0.IdentifierType
+// RawValueType is the "type" value that selects a variant of RawValue.
+type RawValueType string
 
 const (
-	// CanIdentifierType matches a CAN frame by arbitration identifier.
-	CanIdentifierType IdentifierType = v0.CanIdentifierType
-	// FieldIdentifierType matches a binary frame by the raw value of one of its fields.
-	FieldIdentifierType IdentifierType = v0.FieldIdentifierType
+	// IntegerRawValueType is a signed integer.
+	IntegerRawValueType RawValueType = "integer"
+	// UnsignedRawValueType is an unsigned integer.
+	UnsignedRawValueType RawValueType = "unsigned"
 )
 
-// CanIdentifier matches a CAN frame by arbitration identifier.
-type CanIdentifier = v0.CanIdentifier
+// RawValueVariant is implemented by every RawValue variant.
+type RawValueVariant interface {
+	isRawValueVariant()
+}
+
+// IntegerRawValue is a signed integer.
+type IntegerRawValue struct {
+	// Value is the signed value.
+	Value payload.Integer `json:"value" msgpack:"value"`
+}
+
+func (IntegerRawValue) isRawValueVariant() {}
+
+// UnsignedRawValue is an unsigned integer.
+type UnsignedRawValue struct {
+	// Value is the unsigned value.
+	Value payload.Unsigned `json:"value" msgpack:"value"`
+}
+
+func (UnsignedRawValue) isRawValueVariant() {}
+
+// RawValue is a raw value of an integer binary field. It matches a decoded value that
+// is the same number, whatever its variant.
+type RawValue struct {
+	Variant RawValueVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u RawValue) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case IntegerRawValue:
+		return json.MarshalEncode(enc, struct {
+			Type RawValueType `json:"type"`
+			IntegerRawValue
+		}{Type: IntegerRawValueType, IntegerRawValue: v})
+	case UnsignedRawValue:
+		return json.MarshalEncode(enc, struct {
+			Type RawValueType `json:"type"`
+			UnsignedRawValue
+		}{Type: UnsignedRawValueType, UnsignedRawValue: v})
+	default:
+		return errors.Newf("RawValue: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *RawValue) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type RawValueType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case IntegerRawValueType:
+		var v struct {
+			Type RawValueType `json:"type"`
+			IntegerRawValue
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.IntegerRawValue
+	case UnsignedRawValueType:
+		var v struct {
+			Type RawValueType `json:"type"`
+			UnsignedRawValue
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.UnsignedRawValue
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"RawValue: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u RawValue) Type() RawValueType {
+	switch u.Variant.(type) {
+	case IntegerRawValue:
+		return IntegerRawValueType
+	case UnsignedRawValue:
+		return UnsignedRawValueType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u RawValue) Validate() error {
+	v := validate.New("RawValue")
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}
+
+// IdentifierType is the "type" value that selects a variant of Identifier.
+type IdentifierType string
+
+const (
+	// CANIdentifierType matches a CAN frame by arbitration identifier.
+	CANIdentifierType IdentifierType = "can"
+	// FieldIdentifierType matches a binary frame by the raw value of one of its fields.
+	FieldIdentifierType IdentifierType = "field"
+)
+
+// IdentifierVariant is implemented by every Identifier variant.
+type IdentifierVariant interface {
+	isIdentifierVariant()
+}
+
+// CANIdentifier matches a CAN frame by arbitration identifier.
+type CANIdentifier struct {
+	// ID is the CAN arbitration identifier.
+	ID uint32 `json:"id" msgpack:"id"`
+	// Extended is true when the identifier is a 29-bit extended identifier.
+	Extended bool `json:"extended" msgpack:"extended"`
+	// Fd is true when the message is sent as a CAN FD frame.
+	Fd bool `json:"fd" msgpack:"fd"`
+	// BitrateSwitched is true when a CAN FD frame switches to the data bitrate.
+	BitrateSwitched bool `json:"bitrate_switched" msgpack:"bitrate_switched"`
+	// Mask is the bit mask applied to both identifiers before matching. When absent the
+	// identifiers must match exactly.
+	Mask *uint32 `json:"mask,omitzero" msgpack:"mask,omitempty"`
+}
+
+func (CANIdentifier) isIdentifierVariant() {}
 
 // FieldIdentifier matches a binary frame by the raw value of one of its fields.
-type FieldIdentifier = v0.FieldIdentifier
+type FieldIdentifier struct {
+	// Field is the key of the message field that holds the identifier.
+	Field FieldKey `json:"field" msgpack:"field"`
+	// Value is the raw value the field must hold.
+	Value RawValue `json:"value" msgpack:"value"`
+}
+
+func (FieldIdentifier) isIdentifierVariant() {}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (f FieldIdentifier) Validate() error {
+	v := validate.New("FieldIdentifier")
+	v.Exec(func() error { return validate.PathedError(f.Value.Validate(), "value") })
+	return v.Error()
+}
+
+// Identifier selects which frames on a bus belong to a binary message.
+type Identifier struct {
+	Variant IdentifierVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Identifier) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case CANIdentifier:
+		return json.MarshalEncode(enc, struct {
+			Type IdentifierType `json:"type"`
+			CANIdentifier
+		}{Type: CANIdentifierType, CANIdentifier: v})
+	case FieldIdentifier:
+		return json.MarshalEncode(enc, struct {
+			Type IdentifierType `json:"type"`
+			FieldIdentifier
+		}{Type: FieldIdentifierType, FieldIdentifier: v})
+	default:
+		return errors.Newf("Identifier: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Identifier) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type IdentifierType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case CANIdentifierType:
+		var v struct {
+			Type IdentifierType `json:"type"`
+			CANIdentifier
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.CANIdentifier
+	case FieldIdentifierType:
+		var v struct {
+			Type IdentifierType `json:"type"`
+			FieldIdentifier
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FieldIdentifier
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Identifier: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Identifier) Type() IdentifierType {
+	switch u.Variant.(type) {
+	case CANIdentifier:
+		return CANIdentifierType
+	case FieldIdentifier:
+		return FieldIdentifierType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Identifier) Validate() error {
+	v := validate.New("Identifier")
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case FieldIdentifier:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
 
 // BaseField carries the parts every message field shares.
 type BaseField = v0.BaseField
@@ -553,7 +804,7 @@ type TimestampDefaultType string
 const (
 	// ConstantTimestampDefaultType is one fixed timestamp.
 	ConstantTimestampDefaultType TimestampDefaultType = "constant"
-	// NowTimestampDefaultType is the time of each read or write.
+	// NowTimestampDefaultType is the time of each write. A read ignores it.
 	NowTimestampDefaultType TimestampDefaultType = "now"
 )
 
@@ -570,7 +821,7 @@ type ConstantTimestampDefault struct {
 
 func (ConstantTimestampDefault) isTimestampDefaultVariant() {}
 
-// NowTimestampDefault is the time of each read or write.
+// NowTimestampDefault is the time of each write. A read ignores it.
 type NowTimestampDefault struct {
 }
 
@@ -674,7 +925,7 @@ type UUIDDefaultType string
 const (
 	// ConstantUUIDDefaultType is one fixed UUID.
 	ConstantUUIDDefaultType UUIDDefaultType = "constant"
-	// RandomUUIDDefaultType is a new random UUID for each read or write.
+	// RandomUUIDDefaultType is a new random UUID for each write. A read ignores it.
 	RandomUUIDDefaultType UUIDDefaultType = "random"
 )
 
@@ -691,7 +942,7 @@ type ConstantUUIDDefault struct {
 
 func (ConstantUUIDDefault) isUUIDDefaultVariant() {}
 
-// RandomUUIDDefault is a new random UUID for each read or write.
+// RandomUUIDDefault is a new random UUID for each write. A read ignores it.
 type RandomUUIDDefault struct {
 }
 
@@ -792,6 +1043,31 @@ func (u UUIDDefault) Validate() error {
 // JSONBaseField carries the parts every JSON field shares.
 type JSONBaseField = v0.JSONBaseField
 
+// Word maps one device word to one entry of an enumeration.
+type Word struct {
+	// Text is the word that the device sends or receives.
+	Text string `json:"text" msgpack:"text"`
+	// Entry is the key of the entry of the enumeration that the word stands for.
+	Entry string `json:"entry" msgpack:"entry"`
+}
+
+// States links a field to an enumeration and spells its entries for a device.
+type States struct {
+	// Enumeration is the enumeration whose entries the field holds.
+	Enumeration enumeration.Key `json:"enumeration" msgpack:"enumeration"`
+	// Words are the words of the device. A read takes each word as the value of its
+	// entry. A write sends the first word of the entry whose value it writes.
+	Words []Word `json:"words" msgpack:"words"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s States) Validate() error {
+	v := validate.New("States")
+	v.Unique("words", "text", len(s.Words), func(i int) any { return s.Words[i].Text })
+	return v.Error()
+}
+
 // JSONFieldVariant is implemented by every JSONField variant.
 type JSONFieldVariant interface {
 	isJSONFieldVariant()
@@ -800,10 +1076,11 @@ type JSONFieldVariant interface {
 // FloatJSONField is a JSON number read as a float.
 type FloatJSONField struct {
 	JSONBaseField
-	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.FloatEntry `json:"enum_values" msgpack:"enum_values"`
+	// States links the field to an enumeration.
+	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no
+	// scale or offset.
 	Default *payload.Float `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
@@ -819,16 +1096,20 @@ func (f *FloatJSONField) SetDefaults() {
 func (f FloatJSONField) Validate() error {
 	v := validate.New("FloatJSONField")
 	v.Exec(f.JSONBaseField.Validate)
+	if f.States != nil {
+		v.Exec(func() error { return validate.PathedError(f.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
 // IntegerJSONField is a JSON number read as a signed integer.
 type IntegerJSONField struct {
 	JSONBaseField
-	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.IntegerEntry `json:"enum_values" msgpack:"enum_values"`
+	// States links the field to an enumeration.
+	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no
+	// scale or offset.
 	Default *payload.Integer `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
@@ -844,16 +1125,20 @@ func (i *IntegerJSONField) SetDefaults() {
 func (i IntegerJSONField) Validate() error {
 	v := validate.New("IntegerJSONField")
 	v.Exec(i.JSONBaseField.Validate)
+	if i.States != nil {
+		v.Exec(func() error { return validate.PathedError(i.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
 // UnsignedJSONField is a JSON number read as an unsigned integer.
 type UnsignedJSONField struct {
 	JSONBaseField
-	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.UnsignedEntry `json:"enum_values" msgpack:"enum_values"`
+	// States links the field to an enumeration.
+	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the raw value, before scale and offset, when a read finds none or no
-	// channel is bound.
+	// channel is bound. On a field with words, it is an entry value, which takes no
+	// scale or offset.
 	Default *payload.Unsigned `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
@@ -869,6 +1154,9 @@ func (u *UnsignedJSONField) SetDefaults() {
 func (u UnsignedJSONField) Validate() error {
 	v := validate.New("UnsignedJSONField")
 	v.Exec(u.JSONBaseField.Validate)
+	if u.States != nil {
+		v.Exec(func() error { return validate.PathedError(u.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
@@ -899,8 +1187,8 @@ func (s StringJSONField) Validate() error {
 // BooleanJSONField is a JSON boolean.
 type BooleanJSONField struct {
 	JSONBaseField
-	// EnumValues maps text labels in the document to values.
-	EnumValues []payload.BooleanEntry `json:"enum_values" msgpack:"enum_values"`
+	// States links the field to an enumeration.
+	States *States `json:"states,omitzero" msgpack:"states,omitempty"`
 	// Default is the value when a read finds none or no channel is bound.
 	Default *bool `json:"default,omitzero" msgpack:"default,omitempty"`
 }
@@ -917,6 +1205,9 @@ func (b *BooleanJSONField) SetDefaults() {
 func (b BooleanJSONField) Validate() error {
 	v := validate.New("BooleanJSONField")
 	v.Exec(b.JSONBaseField.Validate)
+	if b.States != nil {
+		v.Exec(func() error { return validate.PathedError(b.States.Validate(), "states") })
+	}
 	return v.Error()
 }
 
@@ -971,24 +1262,24 @@ func (j JSONJSONField) Validate() error {
 	return v.Error()
 }
 
-// UuidJSONField is a UUID held in a JSON string.
-type UuidJSONField struct {
+// UUIDJSONField is a UUID held in a JSON string.
+type UUIDJSONField struct {
 	JSONBaseField
 	// Default is the value when a read finds none or no channel is bound.
 	Default *UUIDDefault `json:"default,omitzero" msgpack:"default,omitempty"`
 }
 
-func (UuidJSONField) isJSONFieldVariant() {}
+func (UUIDJSONField) isJSONFieldVariant() {}
 
 // SetDefaults sets every field that has a schema default to that default.
-func (u *UuidJSONField) SetDefaults() {
+func (u *UUIDJSONField) SetDefaults() {
 	u.JSONBaseField.SetDefaults()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (u UuidJSONField) Validate() error {
-	v := validate.New("UuidJSONField")
+func (u UUIDJSONField) Validate() error {
+	v := validate.New("UUIDJSONField")
 	v.Exec(u.JSONBaseField.Validate)
 	if u.Default != nil {
 		v.Exec(func() error { return validate.PathedError(u.Default.Validate(), "default") })
@@ -1019,8 +1310,8 @@ func (b BytesJSONField) Validate() error {
 	return v.Error()
 }
 
-// JSONField is a field read from a JSON document. With no default, a read needs its
-// value and a write needs a channel.
+// JSONField is a field read from a JSON document. With no default, or a now or random
+// default, a read needs its value. With no default, a write needs a channel.
 type JSONField struct {
 	Variant JSONFieldVariant
 }
@@ -1065,11 +1356,11 @@ func (u JSONField) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type payload.Kind `json:"type"`
 			JSONJSONField
 		}{Type: payload.KindJSON, JSONJSONField: v})
-	case UuidJSONField:
+	case UUIDJSONField:
 		return json.MarshalEncode(enc, struct {
 			Type payload.Kind `json:"type"`
-			UuidJSONField
-		}{Type: payload.KindUUID, UuidJSONField: v})
+			UUIDJSONField
+		}{Type: payload.KindUUID, UUIDJSONField: v})
 	case BytesJSONField:
 		return json.MarshalEncode(enc, struct {
 			Type payload.Kind `json:"type"`
@@ -1173,13 +1464,13 @@ func (u *JSONField) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	case payload.KindUUID:
 		var v struct {
 			Type payload.Kind `json:"type"`
-			UuidJSONField
+			UUIDJSONField
 		}
-		v.UuidJSONField.SetDefaults()
+		v.UUIDJSONField.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.UuidJSONField
+		u.Variant = v.UUIDJSONField
 	case payload.KindBytes:
 		var v struct {
 			Type payload.Kind `json:"type"`
@@ -1217,7 +1508,7 @@ func (u JSONField) Type() payload.Kind {
 		return payload.KindTimestamp
 	case JSONJSONField:
 		return payload.KindJSON
-	case UuidJSONField:
+	case UUIDJSONField:
 		return payload.KindUUID
 	case BytesJSONField:
 		return payload.KindBytes
@@ -1245,7 +1536,7 @@ func (u JSONField) Validate() error {
 		v.Exec(variant.Validate)
 	case JSONJSONField:
 		v.Exec(variant.Validate)
-	case UuidJSONField:
+	case UUIDJSONField:
 		v.Exec(variant.Validate)
 	case BytesJSONField:
 		v.Exec(variant.Validate)
@@ -1270,7 +1561,7 @@ func (u JSONField) Base() JSONBaseField {
 		return variant.JSONBaseField
 	case JSONJSONField:
 		return variant.JSONBaseField
-	case UuidJSONField:
+	case UUIDJSONField:
 		return variant.JSONBaseField
 	case BytesJSONField:
 		return variant.JSONBaseField
@@ -1302,7 +1593,7 @@ func (u *JSONField) SetBase(base JSONBaseField) {
 	case JSONJSONField:
 		variant.JSONBaseField = base
 		u.Variant = variant
-	case UuidJSONField:
+	case UUIDJSONField:
 		variant.JSONBaseField = base
 		u.Variant = variant
 	case BytesJSONField:
@@ -1818,6 +2109,374 @@ func (m Message) Validate() error {
 	return v.Error()
 }
 
+// ChecksumAlgorithm is a CRC that ends a sync frame.
+type ChecksumAlgorithm string
+
+const (
+	// ChecksumAlgorithmCrc16CcittFalse has polynomial 0x1021 and initial value 0xFFFF,
+	// with no reflection.
+	ChecksumAlgorithmCrc16CcittFalse ChecksumAlgorithm = "crc16_ccitt_false"
+	// ChecksumAlgorithmCrc16Modbus has polynomial 0x8005 and initial value 0xFFFF,
+	// reflected.
+	ChecksumAlgorithmCrc16Modbus ChecksumAlgorithm = "crc16_modbus"
+	// ChecksumAlgorithmCrc32 is the CRC of Ethernet and zlib.
+	ChecksumAlgorithmCrc32 ChecksumAlgorithm = "crc32"
+)
+
+// IsValid reports whether c is one of the defined ChecksumAlgorithm
+// values.
+func (c ChecksumAlgorithm) IsValid() bool {
+	switch c {
+	case ChecksumAlgorithmCrc16CcittFalse, ChecksumAlgorithmCrc16Modbus, ChecksumAlgorithmCrc32:
+		return true
+	default:
+		return false
+	}
+}
+
+// Checksum is the CRC that ends a sync frame and covers every byte before it.
+type Checksum struct {
+	// Algorithm is the CRC that the checksum holds.
+	Algorithm ChecksumAlgorithm `json:"algorithm" msgpack:"algorithm"`
+	// ByteOrder is the byte order of the checksum.
+	ByteOrder ByteOrder `json:"byte_order" msgpack:"byte_order"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (c *Checksum) SetDefaults() {
+	c.ByteOrder = ByteOrderLittleEndian
+}
+
+// UnmarshalJSONFrom decodes the input over the value. A zero value first takes the
+// schema defaults, so an omitted member takes its default and a zero stays.
+func (c *Checksum) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	type plain Checksum
+	if reflect.ValueOf(*c).IsZero() {
+		c.SetDefaults()
+	}
+	return json.UnmarshalDecode(dec, (*plain)(c))
+}
+
+// DecodeMsgpack decodes the input over the value, as UnmarshalJSONFrom does.
+func (c *Checksum) DecodeMsgpack(dec *vmsgpack.Decoder) error {
+	type plain Checksum
+	if reflect.ValueOf(*c).IsZero() {
+		c.SetDefaults()
+	}
+	return dec.Decode((*plain)(c))
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c Checksum) Validate() error {
+	v := validate.New("Checksum")
+	v.Ternaryf("algorithm", !c.Algorithm.IsValid(), "invalid algorithm: %v", c.Algorithm)
+	v.Ternaryf("byte_order", !c.ByteOrder.IsValid(), "invalid byte_order: %v", c.ByteOrder)
+	return v.Error()
+}
+
+// LengthSize is the number of bytes in the length field of a sync frame.
+type LengthSize string
+
+const (
+	// LengthSizeOne is a 1-byte length field.
+	LengthSizeOne LengthSize = "one"
+	// LengthSizeTwo is a 2-byte length field.
+	LengthSizeTwo LengthSize = "two"
+	// LengthSizeFour is a 4-byte length field.
+	LengthSizeFour LengthSize = "four"
+)
+
+// IsValid reports whether l is one of the defined LengthSize
+// values.
+func (l LengthSize) IsValid() bool {
+	switch l {
+	case LengthSizeOne, LengthSizeTwo, LengthSizeFour:
+		return true
+	default:
+		return false
+	}
+}
+
+// FramingType is the "type" value that selects a variant of Framing.
+type FramingType string
+
+const (
+	// DelimitedFramingType ends each frame with a delimiter.
+	DelimitedFramingType FramingType = "delimited"
+	// FixedFramingType splits the stream into frames of one length.
+	FixedFramingType FramingType = "fixed"
+	// SyncFramingType starts each frame with a sync sequence and a length field. A
+	// frame that the task reads starts at the sync sequence and has no checksum, so the
+	// message layout of an ICD can hold the header fields.
+	SyncFramingType FramingType = "sync"
+	// CobsFramingType stuffs each frame with consistent overhead byte stuffing (COBS)
+	// and ends it with a zero byte.
+	CobsFramingType FramingType = "cobs"
+	// SlipFramingType escapes each frame with the serial line internet protocol (SLIP,
+	// RFC 1055) and ends it with an END byte.
+	SlipFramingType FramingType = "slip"
+)
+
+// FramingVariant is implemented by every Framing variant.
+type FramingVariant interface {
+	isFramingVariant()
+}
+
+// DelimitedFraming ends each frame with a delimiter.
+type DelimitedFraming struct {
+	// Delimiter is the text whose UTF-8 bytes end each frame.
+	Delimiter string `json:"delimiter" msgpack:"delimiter"`
+}
+
+func (DelimitedFraming) isFramingVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (d *DelimitedFraming) SetDefaults() {
+	d.Delimiter = "\n"
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (d DelimitedFraming) Validate() error {
+	v := validate.New("DelimitedFraming")
+	v.NotEmptyString("delimiter", d.Delimiter)
+	return v.Error()
+}
+
+// FixedFraming splits the stream into frames of one length.
+type FixedFraming struct {
+	// Length is the number of bytes in each frame, from 1 to 65536.
+	Length uint32 `json:"length" msgpack:"length"`
+}
+
+func (FixedFraming) isFramingVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (f *FixedFraming) SetDefaults() {
+	f.Length = 1
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (f FixedFraming) Validate() error {
+	v := validate.New("FixedFraming")
+	v.GreaterThanEq("length", f.Length, 1)
+	v.LessThanEq("length", f.Length, 65536)
+	return v.Error()
+}
+
+// SyncFraming starts each frame with a sync sequence and a length field. A frame that
+// the task reads starts at the sync sequence and has no checksum, so the message layout
+// of an ICD can hold the header fields.
+type SyncFraming struct {
+	// Sync is the byte sequence that starts each frame.
+	Sync []byte `json:"sync" msgpack:"sync"`
+	// LengthOffset is the offset of the length field from the start of the frame.
+	LengthOffset uint32 `json:"length_offset" msgpack:"length_offset"`
+	// LengthSize is the number of bytes in the length field.
+	LengthSize LengthSize `json:"length_size" msgpack:"length_size"`
+	// ByteOrder is the byte order of the length field.
+	ByteOrder ByteOrder `json:"byte_order" msgpack:"byte_order"`
+	// LengthAdjustment is added to the length field to give the number of bytes after
+	// the length field, checksum included.
+	LengthAdjustment int32 `json:"length_adjustment" msgpack:"length_adjustment"`
+	// Checksum is the CRC that ends each frame. Absent when frames have none.
+	Checksum *Checksum `json:"checksum,omitzero" msgpack:"checksum,omitempty"`
+	// MaxLength is the most bytes in a frame, sync included and checksum excluded, from
+	// 1 to 65536. A length field that gives a longer frame marks a corrupt frame.
+	MaxLength uint32 `json:"max_length" msgpack:"max_length"`
+}
+
+func (SyncFraming) isFramingVariant() {}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (s *SyncFraming) SetDefaults() {
+	s.LengthSize = LengthSizeOne
+	s.ByteOrder = ByteOrderLittleEndian
+	s.MaxLength = 65536
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s SyncFraming) Validate() error {
+	v := validate.New("SyncFraming")
+	v.Ternaryf("length_size", !s.LengthSize.IsValid(), "invalid length_size: %v", s.LengthSize)
+	v.Ternaryf("byte_order", !s.ByteOrder.IsValid(), "invalid byte_order: %v", s.ByteOrder)
+	v.MinBytes("sync", s.Sync, 1)
+	v.GreaterThanEq("max_length", s.MaxLength, 1)
+	v.LessThanEq("max_length", s.MaxLength, 65536)
+	if s.Checksum != nil {
+		v.Exec(func() error { return validate.PathedError(s.Checksum.Validate(), "checksum") })
+	}
+	return v.Error()
+}
+
+// CobsFraming stuffs each frame with consistent overhead byte stuffing (COBS) and ends
+// it with a zero byte.
+type CobsFraming struct {
+}
+
+func (CobsFraming) isFramingVariant() {}
+
+// SlipFraming escapes each frame with the serial line internet protocol (SLIP, RFC
+// 1055) and ends it with an END byte.
+type SlipFraming struct {
+}
+
+func (SlipFraming) isFramingVariant() {}
+
+// Framing splits a byte stream into frames. The type field selects how.
+type Framing struct {
+	Variant FramingVariant
+}
+
+// MarshalJSONTo encodes the active variant with its "type" tag injected.
+func (u Framing) MarshalJSONTo(enc *jsontext.Encoder) error {
+	switch v := u.Variant.(type) {
+	case nil:
+		return enc.WriteToken(jsontext.Null)
+	case DelimitedFraming:
+		return json.MarshalEncode(enc, struct {
+			Type FramingType `json:"type"`
+			DelimitedFraming
+		}{Type: DelimitedFramingType, DelimitedFraming: v})
+	case FixedFraming:
+		return json.MarshalEncode(enc, struct {
+			Type FramingType `json:"type"`
+			FixedFraming
+		}{Type: FixedFramingType, FixedFraming: v})
+	case SyncFraming:
+		return json.MarshalEncode(enc, struct {
+			Type FramingType `json:"type"`
+			SyncFraming
+		}{Type: SyncFramingType, SyncFraming: v})
+	case CobsFraming:
+		return json.MarshalEncode(enc, struct {
+			Type FramingType `json:"type"`
+			CobsFraming
+		}{Type: CobsFramingType, CobsFraming: v})
+	case SlipFraming:
+		return json.MarshalEncode(enc, struct {
+			Type FramingType `json:"type"`
+			SlipFraming
+		}{Type: SlipFramingType, SlipFraming: v})
+	default:
+		return errors.Newf("Framing: unknown variant %T", v)
+	}
+}
+
+// UnmarshalJSONFrom decodes the variant selected by the "type" field.
+func (u *Framing) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	data, err := dec.ReadValue()
+	if err != nil {
+		return err
+	}
+	if data.Kind() == 'n' {
+		u.Variant = nil
+		return nil
+	}
+	opts := dec.Options()
+	var disc struct {
+		Type FramingType `json:"type"`
+	}
+	if err := json.Unmarshal(
+		data, &disc, opts, json.RejectUnknownMembers(false),
+	); err != nil {
+		return err
+	}
+	switch disc.Type {
+	case DelimitedFramingType:
+		var v struct {
+			Type FramingType `json:"type"`
+			DelimitedFraming
+		}
+		v.DelimitedFraming.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.DelimitedFraming
+	case FixedFramingType:
+		var v struct {
+			Type FramingType `json:"type"`
+			FixedFraming
+		}
+		v.FixedFraming.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.FixedFraming
+	case SyncFramingType:
+		var v struct {
+			Type FramingType `json:"type"`
+			SyncFraming
+		}
+		v.SyncFraming.SetDefaults()
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.SyncFraming
+	case CobsFramingType:
+		var v struct {
+			Type FramingType `json:"type"`
+			CobsFraming
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.CobsFraming
+	case SlipFramingType:
+		var v struct {
+			Type FramingType `json:"type"`
+			SlipFraming
+		}
+		if err := json.Unmarshal(data, &v, opts); err != nil {
+			return err
+		}
+		u.Variant = v.SlipFraming
+	default:
+		return errors.Wrapf(
+			validate.ErrValidation,
+			"Framing: unknown type %q",
+			disc.Type,
+		)
+	}
+	return nil
+}
+
+// Type returns the type of the active variant, or an empty type when there is none.
+func (u Framing) Type() FramingType {
+	switch u.Variant.(type) {
+	case DelimitedFraming:
+		return DelimitedFramingType
+	case FixedFraming:
+		return FixedFramingType
+	case SyncFraming:
+		return SyncFramingType
+	case CobsFraming:
+		return CobsFramingType
+	case SlipFraming:
+		return SlipFramingType
+	}
+	return ""
+}
+
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Framing) Validate() error {
+	v := validate.New("Framing")
+	v.Ternary("type", u.Variant == nil, "required")
+	switch variant := u.Variant.(type) {
+	case DelimitedFraming:
+		v.Exec(variant.Validate)
+	case FixedFraming:
+		v.Exec(variant.Validate)
+	case SyncFraming:
+		v.Exec(variant.Validate)
+	}
+	return v.Error()
+}
+
 // ICD is an interface control document: the messages a system sends and receives, and
 // how to parse each one.
 type ICD struct {
@@ -1827,6 +2486,9 @@ type ICD struct {
 	Name string `json:"name" msgpack:"name"`
 	// Messages are the messages the ICD holds.
 	Messages []Message `json:"messages" msgpack:"messages"`
+	// Framing is how a byte stream splits into the ICD's messages, or absent when each
+	// message arrives whole.
+	Framing *Framing `json:"framing,omitzero" msgpack:"framing,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1837,14 +2499,34 @@ func (ic ICD) Validate() error {
 	for i := range ic.Messages {
 		v.Exec(func() error { return validate.PathedError(ic.Messages[i].Validate(), "messages", strconv.Itoa(i)) })
 	}
+	if ic.Framing != nil {
+		v.Exec(func() error { return validate.PathedError(ic.Framing.Validate(), "framing") })
+	}
 	return v.Error()
 }
 
 // ReadBinding writes the value of one message field to a channel.
-type ReadBinding = v0.ReadBinding
+type ReadBinding struct {
+	// Field is the key of the message field to read.
+	Field FieldKey `json:"field" msgpack:"field"`
+	// Channel is the channel the value of the field is written to.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+	// DataType is the data type of the channel that a client creates for the field.
+	// Absent takes the default of the field's kind. The Core ignores it once the
+	// channel exists.
+	DataType *telem.DataType `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
+}
 
 // ReadMessage reads one message of an ICD.
-type ReadMessage = v0.ReadMessage
+type ReadMessage struct {
+	// Message is the key of the ICD message to read.
+	Message MessageKey `json:"message" msgpack:"message"`
+	// Index is the key of the field whose channel indexes the others. Absent when the
+	// task stamps samples on arrival, or with the timestamp of the Kafka record.
+	Index *FieldKey `json:"index,omitzero" msgpack:"index,omitempty"`
+	// Bindings are the fields the task reads. A field with no binding is not read.
+	Bindings []ReadBinding `json:"bindings" msgpack:"bindings"`
+}
 
 // WriteValueVariant is implemented by every WriteValue variant.
 type WriteValueVariant interface {
@@ -1907,13 +2589,13 @@ type JSONWriteValue struct {
 
 func (JSONWriteValue) isWriteValueVariant() {}
 
-// UuidWriteValue is a fixed UUID.
-type UuidWriteValue struct {
+// UUIDWriteValue is a fixed UUID.
+type UUIDWriteValue struct {
 	// Value is the UUID.
 	Value uuid.UUID `json:"value" msgpack:"value"`
 }
 
-func (UuidWriteValue) isWriteValueVariant() {}
+func (UUIDWriteValue) isWriteValueVariant() {}
 
 // BytesWriteValue is fixed bytes.
 type BytesWriteValue struct {
@@ -1969,11 +2651,11 @@ func (u WriteValue) MarshalJSONTo(enc *jsontext.Encoder) error {
 			Type payload.Kind `json:"type"`
 			JSONWriteValue
 		}{Type: payload.KindJSON, JSONWriteValue: v})
-	case UuidWriteValue:
+	case UUIDWriteValue:
 		return json.MarshalEncode(enc, struct {
 			Type payload.Kind `json:"type"`
-			UuidWriteValue
-		}{Type: payload.KindUUID, UuidWriteValue: v})
+			UUIDWriteValue
+		}{Type: payload.KindUUID, UUIDWriteValue: v})
 	case BytesWriteValue:
 		return json.MarshalEncode(enc, struct {
 			Type payload.Kind `json:"type"`
@@ -2070,12 +2752,12 @@ func (u *WriteValue) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	case payload.KindUUID:
 		var v struct {
 			Type payload.Kind `json:"type"`
-			UuidWriteValue
+			UUIDWriteValue
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.UuidWriteValue
+		u.Variant = v.UUIDWriteValue
 	case payload.KindBytes:
 		var v struct {
 			Type payload.Kind `json:"type"`
@@ -2112,7 +2794,7 @@ func (u WriteValue) Type() payload.Kind {
 		return payload.KindTimestamp
 	case JSONWriteValue:
 		return payload.KindJSON
-	case UuidWriteValue:
+	case UUIDWriteValue:
 		return payload.KindUUID
 	case BytesWriteValue:
 		return payload.KindBytes

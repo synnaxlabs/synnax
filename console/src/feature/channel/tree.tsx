@@ -24,8 +24,9 @@ import {
   Schematic as PSchematic,
 } from "@synnaxlabs/pluto";
 import { id } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
-import { useOpen } from "@/feature/channel/useOpen";
+import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { ContextMenu } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
@@ -36,7 +37,7 @@ import { Tree } from "@/platform/tree";
 
 const haulItems: Tree.HaulItems = ({ name, id: { key } }, client) => {
   const ch = client.channels.watch(Number(key)).getCached();
-  if (!query.isLive(ch) || !ch.internal) return [PChannel.createHaulItem(Number(key))];
+  if (!query.isLive(ch) || !ch.builtIn) return [PChannel.createHaulItem(Number(key))];
   return [
     PSchematic.createHaulItem({
       key: id.create(),
@@ -112,7 +113,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const firstChannel = channels.find(({ key }) => key === channelKeys[0]);
   const isCalc =
     singleResource && firstChannel != null && isCalculated(firstChannel.payload);
-  const renamable = firstChannel?.internal !== true;
+  const renamable = firstChannel?.builtIn !== true;
 
   return (
     <ContextMenu.Menu>
@@ -170,7 +171,7 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
         overflow="fade"
         className={CSS.BE("channel-tree-item", "name")}
         grow
-        disabled={kind?.internal === true}
+        disabled={kind?.builtIn === true}
         onChange
         highlight={highlight}
       />
@@ -191,11 +192,24 @@ const Content = ({ resource, icon: _, ...rest }: Tree.ContentProps) => {
 const toResource = (ch: channel.Channel): Tree.Resource =>
   Tree.toResource("channel")(ch.payload);
 
-/** Lists the channels that sit in a group. */
+const CreateItem = ({ group }: Group.CreateItemProps): ReactElement | null => {
+  const granted = Access.useCreateGranted(channel.TYPE_RESOURCE_ID);
+  const create = Channel.useCreateModal();
+  if (!granted) return null;
+  return (
+    <Menu.Item itemKey="createChannel" onClick={() => create({ group })}>
+      <PChannel.CreateIcon />
+      Create channel
+    </Menu.Item>
+  );
+};
+
+/** Lists the channels that sit in a group, and creates one in it. */
 export const GROUP_MEMBER: Group.Member = {
   type: "channel",
   children: (client, key) =>
     Tree.createSource(client.channels, { where: { groups: [key] } }, toResource),
+  CreateItem,
 };
 
 /** Lists the top level of the channel tree: its groups and the channels in no group. */
@@ -207,7 +221,7 @@ export const listTreeRoot = (client: Synnax): Tree.Source[] => [
   ),
   Tree.createSource(
     client.channels,
-    { where: { grouped: false, internal: { eq: false } } },
+    { where: { grouped: false, builtIn: { eq: false } } },
     toResource,
   ),
 ];
@@ -215,7 +229,8 @@ export const listTreeRoot = (client: Synnax): Tree.Source[] => [
 const TreeItem = Tree.createItem({
   linkable: true,
   icon: <Icon.Channel />,
-  useOnSelect: useOpen,
+  typeName: "Channel",
+  useOnSelect: Open.use,
   haulItems,
   haulPreview,
   Content,

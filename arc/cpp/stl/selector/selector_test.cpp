@@ -35,21 +35,23 @@ runtime::node::Context make_context() {
 /// "false" at index 1).
 struct TestSetup {
     ir::IR ir;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
     TestSetup():
         ir(build_ir()),
-        state(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = ir, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {}
 
     runtime::state::Node make_select_node() {
-        return ASSERT_NIL_P(this->state.node("select"));
+        return ASSERT_NIL_P(this->state->node("select"));
     }
 
     runtime::state::Node make_source_node() {
-        return ASSERT_NIL_P(this->state.node("source"));
+        return ASSERT_NIL_P(this->state->node("source"));
     }
 
 private:
@@ -447,14 +449,16 @@ TEST(SelectConstructionTest, ErrorsWhenInputMissing) {
     n.outputs.push_back(out);
     ir::IR ir;
     ir.nodes.push_back(n);
-    runtime::state::State state(
-        runtime::state::Config{.ir = ir, .channels = {}},
-        runtime::errors::noop_handler
+    const auto state = ASSERT_NIL_P(
+        runtime::state::State::open(
+            runtime::state::Config{.ir = ir, .channels = {}},
+            runtime::errors::noop_handler
+        )
     );
     Module module;
     ASSERT_OCCURRED_AS_P(
         module.create(
-            runtime::node::Config(ir, ir.nodes[0], ASSERT_NIL_P(state.node("select")))
+            runtime::node::Config(ir, ir.nodes[0], ASSERT_NIL_P(state->node("select")))
         ),
         x::errors::NOT_FOUND
     );

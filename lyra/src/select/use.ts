@@ -17,7 +17,7 @@ import {
 import { type KeyboardEvent, useEffect, useRef } from "react";
 
 import { Dialog } from "@/dialog";
-import { useSyncedRef } from "@/hooks/ref";
+import { useSyncedRef } from "@/hooks";
 import { List } from "@/list";
 import { openContextMenu } from "@/menu/keyboard";
 import { useRegistryContext, useSearching } from "@/select/registry";
@@ -72,7 +72,10 @@ export type UseSingleProps<K extends record.Key> = optional.Optional<
   UseSingleInternalProps<K>,
   "allowNone"
 > &
-  CursorProps<K>;
+  CursorProps<K> & {
+    /** Called when the user picks the entry that is selected. */
+    onReselect?: (key: K) => void;
+  };
 
 /** Props for {@link useMultiple}. */
 export interface UseMultipleProps<K extends record.Key> extends CursorProps<K> {
@@ -191,6 +194,7 @@ export const useSingle = <K extends record.Key>({
   enableTriggers,
   moveX,
   autoSelectOnNone = false,
+  onReselect,
 }: UseSingleProps<K>): UseReturn<K> => {
   const valueRef = useSyncedRef(value);
   const { close } = Dialog.useContext();
@@ -223,6 +227,7 @@ export const useSingle = <K extends record.Key>({
   const handleSelect = (key: K): void => {
     setCursor(key);
     if (valueRef.current === key) {
+      onReselect?.(key);
       if (closeDialogOnSelect) close();
       else clear();
       return;
@@ -327,7 +332,9 @@ export const useMultiple = <K extends record.Key>({
     onChange(v, { clicked: key });
     if (closeDialogOnSelect) close();
   };
-  const clear = (): void => onChange([], { clicked: null });
+  const clear = (): void => {
+    if (allowNone) onChange([], { clicked: null });
+  };
   const setSelected = (keys: K[]): void => onChange(keys, { clicked: null });
   List.usePin(target);
   return { onSelect, setSelected, clear, ...rest };

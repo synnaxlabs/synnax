@@ -47,13 +47,12 @@ const TelemForm = (): ReactElement => {
             allowNone
             value={value.channel}
             onChange={handleSourceChange}
-            // Only variable density channels (STRING, JSON, UUID) read as text.
-            filter={(ch) => ch.dataType.isVariable}
+            query={Form.VARIABLE_CHANNELS}
           />
         </Input.Item>
       </Base.Section>
       <Base.Section title="Staleness">
-        <Staleness.Fields />
+        <Staleness.TimeoutField />
       </Base.Section>
     </Base.Sections>
   );
@@ -63,6 +62,7 @@ const StyleForm = (): ReactElement => (
   <Base.Sections x>
     <Base.Section title="Label">
       <Label.Form path={path.label} />
+      <Orientation.Field path={path} hideInner label="Position" />
     </Base.Section>
     <Base.Section title="Appearance">
       <Form.ColorField path={path.strokeColor} label="Stroke" />
@@ -75,7 +75,6 @@ const StyleForm = (): ReactElement => (
         inputProps={Form.VALUE_WIDTH_INPUT_PROPS}
       />
     </Base.Section>
-    <Orientation.Section path={path} hideInner />
   </Base.Sections>
 );
 

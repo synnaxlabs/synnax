@@ -14,32 +14,99 @@ package v3
 import (
 	"context"
 
+	"github.com/samber/lo"
+	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
+	"github.com/synnaxlabs/x/errors"
 )
 
-func autoMigrateEdgeConfig(_ context.Context, old v2.EdgeConfig) (EdgeConfig, error) {
-	return EdgeConfig{
-		StartConfig: old.StartConfig,
-		Device:      old.Device,
-		Group:       old.Group,
-		EdgeNode:    old.EdgeNode,
-		Authority:   old.Authority,
-		Tags:        old.Tags,
-	}, nil
-}
-
-func autoMigrateReadConfig(_ context.Context, old v2.ReadConfig) (ReadConfig, error) {
+func autoMigrateReadConfig(ctx context.Context, old v2.ReadConfig) (ReadConfig, error) {
+	entries, err := lo.MapErr(old.Entries, func(v v2.ReadEntry, _ int) (ReadEntry, error) {
+		return autoMigrateReadEntry(ctx, v)
+	})
+	if err != nil {
+		return ReadConfig{}, err
+	}
 	return ReadConfig{
 		PersistConfig: old.PersistConfig,
 		Device:        old.Device,
-		Entries:       old.Entries,
+		Entries:       entries,
 	}, nil
 }
 
-func autoMigrateWriteConfig(_ context.Context, old v2.WriteConfig) (WriteConfig, error) {
+func autoMigrateWriteConfig(ctx context.Context, old v2.WriteConfig) (WriteConfig, error) {
+	targets, err := lo.MapErr(old.Targets, func(v v2.WriteTarget, _ int) (WriteTarget, error) {
+		return MigrateWriteTarget(ctx, v)
+	})
+	if err != nil {
+		return WriteConfig{}, err
+	}
 	return WriteConfig{
 		StartConfig: old.StartConfig,
 		Device:      old.Device,
-		Targets:     old.Targets,
+		Targets:     targets,
 	}, nil
+}
+
+func autoMigrateReadEntry(ctx context.Context, old v2.ReadEntry) (ReadEntry, error) {
+	switch variant := old.Variant.(type) {
+	case nil:
+		return ReadEntry{}, nil
+	case v2.PlainReadEntry:
+		messages, err := lo.MapErr(variant.Messages, func(v icdv0.ReadMessage, _ int) (icd.ReadMessage, error) {
+			return icd.MigrateReadMessage(ctx, v)
+		})
+		if err != nil {
+			return ReadEntry{}, err
+		}
+		return ReadEntry{Variant: PlainReadEntry{
+			BaseReadEntry:   variant.BaseReadEntry,
+			Topic:           variant.Topic,
+			Qos:             variant.Qos,
+			RetainedIgnored: variant.RetainedIgnored,
+			ICD:             variant.ICD,
+			Messages:        messages,
+		}}, nil
+	case v2.SparkplugReadEntry:
+		return ReadEntry{Variant: SparkplugReadEntry{
+			BaseReadEntry: variant.BaseReadEntry,
+			Group:         variant.Group,
+			EdgeNode:      variant.EdgeNode,
+			Device:        variant.Device,
+			Tag:           variant.Tag,
+			Channel:       variant.Channel,
+			Name:          variant.Name,
+			DataType:      variant.DataType,
+		}}, nil
+	default:
+		return ReadEntry{}, errors.Newf("unknown ReadEntry variant %T", variant)
+	}
+}
+
+func autoMigrateWriteTarget(_ context.Context, old v2.WriteTarget) (WriteTarget, error) {
+	switch variant := old.Variant.(type) {
+	case nil:
+		return WriteTarget{}, nil
+	case v2.PlainWriteTarget:
+		return WriteTarget{Variant: PlainWriteTarget{
+			BaseWriteTarget: variant.BaseWriteTarget,
+			Topic:           variant.Topic,
+			Qos:             variant.Qos,
+			Retained:        variant.Retained,
+		}}, nil
+	case v2.SparkplugWriteTarget:
+		return WriteTarget{Variant: SparkplugWriteTarget{
+			BaseWriteTarget: variant.BaseWriteTarget,
+			Group:           variant.Group,
+			EdgeNode:        variant.EdgeNode,
+			Device:          variant.Device,
+			Tag:             variant.Tag,
+			TagType:         variant.TagType,
+			Channel:         variant.Channel,
+			Name:            variant.Name,
+		}}, nil
+	default:
+		return WriteTarget{}, errors.Newf("unknown WriteTarget variant %T", variant)
+	}
 }

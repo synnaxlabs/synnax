@@ -16,14 +16,6 @@ import "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 // Key is a unique identifier for a schematic symbol.
 type Key = v5.Key
 
-// Region is a visual styling area within a symbol state, targeting specific SVG
-// elements for dynamic coloring.
-type Region = v5.Region
-
-// StateOverride is a node's replacement for the region colors of one value that it
-// draws.
-type StateOverride = v5.StateOverride
-
 // Handle is a connection point on a symbol for linking to other diagram elements.
 type Handle = v5.Handle
 
@@ -36,11 +28,11 @@ type DrawingVariant = v5.DrawingVariant
 // DrawingType is the "type" value that selects a variant of Drawing.
 type DrawingType = v5.DrawingType
 
-// SvgDrawingType is a drawing stored as SVG markup.
-const SvgDrawingType DrawingType = v5.SvgDrawingType
+// SVGDrawingType is a drawing stored as SVG markup.
+const SVGDrawingType DrawingType = v5.SVGDrawingType
 
-// SvgDrawing is a drawing stored as SVG markup.
-type SvgDrawing = v5.SvgDrawing
+// SVGDrawing is a drawing stored as SVG markup.
+type SVGDrawing = v5.SVGDrawing
 
 // Part is a named set of shapes in the drawing that looks can change.
 type Part = v5.Part
@@ -120,7 +112,7 @@ type FixedCommandValue = v5.FixedCommandValue
 type AskCommandValue = v5.AskCommandValue
 
 // Look is paint, visibility, or motion on a part. A later look wins on each field that
-// it sets.
+// it sets. On motion, it replaces only an earlier motion of the same kind.
 type Look = v5.Look
 
 // Blink makes a part flash.
@@ -153,6 +145,9 @@ type PaintType = v5.PaintType
 const (
 	// EntryPaintType is the color of the current entry of a state.
 	EntryPaintType PaintType = v5.EntryPaintType
+	// ContrastPaintType is black or white, whichever reads on the entry color of a
+	// state.
+	ContrastPaintType PaintType = v5.ContrastPaintType
 	// NodePaintType is the color that the node sets.
 	NodePaintType PaintType = v5.NodePaintType
 	// ColorPaintType is one color.
@@ -161,6 +156,9 @@ const (
 
 // EntryPaint is the color of the current entry of a state.
 type EntryPaint = v5.EntryPaint
+
+// ContrastPaint is black or white, whichever reads on the entry color of a state.
+type ContrastPaint = v5.ContrastPaint
 
 // NodePaint is the color that the node sets.
 type NodePaint = v5.NodePaint
@@ -239,3 +237,30 @@ type Spec = v5.Spec
 // Symbol is a persisted schematic symbol defining reusable visual components for
 // diagrams.
 type Symbol = v5.Symbol
+
+// Ref is the symbol that a node draws.
+type Ref = v5.Ref
+
+// RefVariant is implemented by every Ref variant.
+type RefVariant = v5.RefVariant
+
+// RefType is the "type" value that selects a variant of Ref.
+type RefType = v5.RefType
+
+const (
+	// BuiltinRefType is a symbol that the Core ships.
+	BuiltinRefType RefType = v5.BuiltinRefType
+	// CustomRefType is a symbol that a user made.
+	CustomRefType RefType = v5.CustomRefType
+	// MissingRefType is a custom symbol that the Core does not have.
+	MissingRefType RefType = v5.MissingRefType
+)
+
+// BuiltinRef is a symbol that the Core ships.
+type BuiltinRef = v5.BuiltinRef
+
+// CustomRef is a symbol that a user made.
+type CustomRef = v5.CustomRef
+
+// MissingRef is a custom symbol that the Core does not have.
+type MissingRef = v5.MissingRef

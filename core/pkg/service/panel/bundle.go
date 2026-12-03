@@ -180,7 +180,10 @@ func resolveBundleNode(node any, refs map[string]resource.ID) (any, error) {
 	}
 	switch m["variant"] {
 	case string(LeafNodeType):
-		tabs, _ := m["tabs"].([]any)
+		tabs, ok := m["tabs"].([]any)
+		if !ok {
+			break
+		}
 		for _, rawTab := range tabs {
 			tab, ok := rawTab.(map[string]any)
 			if !ok || tab["variant"] != string(ResourceTabType) {

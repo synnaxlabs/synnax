@@ -10,10 +10,14 @@
 package analyzer
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/validation"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/set"
 )
 
 // checkOptionalDefaultInvariant enforces that a field is never both nullable (`?`) and
@@ -217,6 +221,8 @@ func checkArraySizes(
 		resolution.ValueKindFloat,
 		resolution.ValueKindBool,
 		resolution.ValueKindIdent:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
 }
 
@@ -313,20 +319,24 @@ func defaultInvariantViolation(
 			return "", false
 		}
 		form, ok := ev.Type.Form.(resolution.EnumForm)
-		if !ok || !form.IsIntEnum {
-			// A string enum has no zero member (its zero is ""), so any default is
-			// safe.
+		if !ok {
 			return "", false
 		}
-		if len(form.Values) > 0 && form.Values[0].Name != ev.Variant.Name {
-			return "an integer-enum default that is not the zeroth member leaves the " +
-				"zeroth member (the zero value) as a valid, distinct value", true
+		// A string enum, or an integer enum with no member of 0, has no valid zero.
+		if zero, ok := form.ZeroMember(); ok && zero.Name != ev.Variant.Name {
+			return fmt.Sprintf(
+				"an integer-enum default other than %q, the member of value 0, leaves "+
+					"that member (the zero value) as a valid, distinct value",
+				zero.Name,
+			), true
 		}
 	case resolution.ValueKindString,
 		resolution.ValueKindInt,
 		resolution.ValueKindFloat,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", f.Default.Kind))
 	}
 	return "", false
 }
@@ -469,6 +479,8 @@ func checkGroupMember(
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", f.Default.Kind))
 	}
 	c.diag.Add(diagnostics.Errorf(
 		nil,
@@ -477,4 +489,67 @@ func checkGroupMember(
 			"string, or a string-enum member.",
 		f.Name, typ.Name, group,
 	))
+}
+
+// checkUnitDefaults enforces that a unit literal defaults only a field of the unit's
+// telem type: a duration a TimeSpan, and a rate a Rate.
+func checkUnitDefaults(c *analysisCtx) {
+	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
+		lit := f.Default.UnitLiteral
+		if lit == "" {
+			return
+		}
+		u := unitOf(lit)
+		if isTelemType(f.Type, c.table, u.typ) {
+			return
+		}
+		c.diag.Add(diagnostics.Errorf(
+			nil,
+			"default %s on field %q in %q has a %s unit, but the field's type is "+
+				"not telem.%s. Write the value without a unit.",
+			lit,
+			f.Name,
+			typ.Name,
+			u.name,
+			u.typ,
+		))
+	})
+}
+
+// unit names the kind of a unit literal and the telem type that takes it.
+type unit struct{ name, typ string }
+
+// unitOf returns the unit of the unit literal lit.
+func unitOf(lit string) unit {
+	if strings.HasSuffix(lit, "Hz") {
+		return unit{name: "rate", typ: "Rate"}
+	}
+	return unit{name: "duration", typ: "TimeSpan"}
+}
+
+// isTelemType reports whether ref denotes the telem type name, live or at a pinned
+// version, through aliases and distinct bases.
+func isTelemType(ref resolution.TypeRef, table *resolution.Table, name string) bool {
+	visited := set.New[string]()
+	for {
+		typ, _, ok := resolution.Dealias(ref, table)
+		if !ok || visited.Contains(typ.QualifiedName) {
+			return false
+		}
+		visited.Add(typ.QualifiedName)
+		if isTelem(typ.Namespace) && typ.Name == name {
+			return true
+		}
+		distinct, ok := typ.Form.(resolution.DistinctForm)
+		if !ok {
+			return false
+		}
+		ref = distinct.Base
+	}
+}
+
+// isTelem reports whether ns is telem's namespace. A pinned version of telem registers
+// as x/telem@vN.
+func isTelem(ns string) bool {
+	return ns == "telem" || strings.HasPrefix(ns, "x/telem@v")
 }

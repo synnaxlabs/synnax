@@ -60,11 +60,12 @@ var _ = Describe("Start", func() {
 	)
 
 	It("Should write the error that ends it as the first line of stderr", func() {
-		session, _, _ := launchCore("--session-idle-timeout", "-1s")
+		GinkgoT().Setenv("SYNNAX_SESSION_IDLE_TIMEOUT", "-1s")
+		session, _ := launchCore()
 		Eventually(session, 30*time.Second).Should(gexec.Exit())
 		Expect(session.ExitCode()).ToNot(BeZero())
 		first, _, _ := bytes.Cut(session.Err.Contents(), []byte("\n"))
-		Expect(string(first)).To(ContainSubstring("session_idle_timeout"))
+		Expect(string(first)).To(ContainSubstring("session-idle-timeout"))
 	})
 
 	It("Should exit at once when a second signal arrives during shutdown", func() {
@@ -130,7 +131,7 @@ var _ = Describe("Start", func() {
 
 	It("Should refuse a secrets folder that does not exist", func() {
 		dir := filepath.Join(GinkgoT().TempDir(), "missing")
-		session, _, _ := launchCore("--secrets-dir", dir)
+		session, _ := launchCore("--secrets-dir", dir)
 		Eventually(session, 30*time.Second).Should(gexec.Exit())
 		Expect(session.ExitCode()).ToNot(BeZero())
 		Expect(string(session.Err.Contents())).To(ContainSubstring(

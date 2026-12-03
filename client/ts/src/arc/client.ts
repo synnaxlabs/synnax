@@ -22,8 +22,7 @@ import {
 } from "@/arc/actions.gen";
 import { directory } from "@/arc/directory";
 import { validateIdentifier } from "@/arc/identifier";
-import { arcKeyOf } from "@/arc/task/task";
-import { type Performance, performanceZ } from "@/arc/task/types.gen";
+import { task as arcTask } from "@/arc/task";
 import {
   type Arc,
   arcZ,
@@ -52,7 +51,7 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 import type { status } from "@/status";
 import { task } from "@/task";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_arc_set";
 export const DELETE_CHANNEL_NAME = "sy_arc_delete";
@@ -106,7 +105,8 @@ const singleQueryZ = z.union([
 const updateTaskReqZ = z.object({
   key: keyZ,
   rack: rack.keyZ.optional(),
-  performance: performanceZ.optional(),
+  performance: arcTask.performanceZ.optional(),
+  autoStart: z.boolean().optional(),
 });
 const updateTaskResZ = z.object({ task: task.payloadZ().nullish() });
 
@@ -118,7 +118,9 @@ export interface UpdateTaskParams {
    */
   rack?: rack.Key;
   /** Sets how closely the task's runtime holds timer deadlines. */
-  performance?: Performance;
+  performance?: arcTask.Performance;
+  /** Sets whether the task starts when its Driver starts. */
+  autoStart?: boolean;
 }
 
 export interface ClientConfig {
@@ -222,7 +224,7 @@ export class Client extends query.Retriever<
         return tsk == null ? [] : [tsk.key];
       },
       compose: (records) => records[0] ?? null,
-      matches: (t, q) => arcKeyOf(t) === q,
+      matches: (t, q) => arcTask.arcKeyOf(t) === q,
     });
     this.statusAnswers = cache.queries<
       Key,
@@ -272,18 +274,22 @@ export class Client extends query.Retriever<
   /**
    * Changes the Arc's task. Returns the task, or null after an unbind.
    * @throws {ValidationError} when unbinding while the task is running, or when
-   * setting the performance of an Arc with no rack.
+   * setting a task setting of an Arc with no rack.
    */
   async updateTask(key: Key, params: UpdateTaskParams): Promise<task.Task | null> {
     // Drops an unbound task from the cache so it is not served until the delete
     // signal lands.
     const unbound = params.rack === 0 ? await this.retrieveTask(key) : null;
-    const res = await this.cfg.unary.send(
-      "/arc/update-task",
-      { key, ...params },
-      updateTaskReqZ,
-      updateTaskResZ,
-    );
+    const res = await query.optimistic({
+      rollbacks: this.setCachedSettings(key, params),
+      commit: async () =>
+        await this.cfg.unary.send(
+          "/arc/update-task",
+          { key, ...params },
+          updateTaskReqZ,
+          updateTaskResZ,
+        ),
+    });
     if (res.task == null) {
       if (unbound != null) this.cfg.tasks.dropCached(unbound.key);
       return null;
@@ -291,6 +297,37 @@ export class Client extends query.Retriever<
     const tsk = this.cfg.tasks.sugar(res.task);
     this.cfg.tasks.store.set(tsk);
     return tsk;
+  }
+
+  // Shows new task settings in the cache before the Core answers. A rack change waits
+  // for the Core, which gives the task a new key. The rollback puts back only the
+  // settings that still show this update's values, so it keeps any later write.
+  private setCachedSettings(
+    key: Key,
+    { rack, autoStart, performance }: UpdateTaskParams,
+  ): destructor.Destructor[] {
+    if (rack != null || (autoStart == null && performance == null)) return [];
+    const { store } = this.cfg.tasks;
+    const [cached] = store.get((t) => arcTask.arcKeyOf(t) === key);
+    if (cached == null) return [];
+    const withConfig = (t: task.Task, config: task.Task["config"]): task.Task =>
+      this.cfg.tasks.sugar({ ...t.payload, config });
+    const config = { ...cached.config };
+    if (autoStart != null) config.autoStart = autoStart;
+    if (performance != null) config.performance = performance;
+    store.set(withConfig(cached, config));
+    const rollback = () => {
+      store.set(cached.key, (current) => {
+        if (current == null) return undefined;
+        const restored = { ...current.config };
+        if (autoStart != null && restored.autoStart === autoStart)
+          restored.autoStart = cached.config.autoStart;
+        if (performance != null && restored.performance === performance)
+          restored.performance = cached.config.performance;
+        return withConfig(current, restored);
+      });
+    };
+    return [rollback];
   }
 
   async rename(key: Key, name: string): Promise<void> {
@@ -409,7 +446,7 @@ export class Client extends query.Retriever<
   async retrieveChanges(key: Key): Promise<Change[]> {
     const where = { key: { eq: key } };
     const arcs = await this.execRetrieve({ where, includeChanges: true });
-    checkForMultipleOrNoResults("Arc", { where }, arcs, true);
+    util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
     const a = arcs[0];
     return a.type === "automation" ? a.changes : [];
   }
@@ -432,7 +469,7 @@ export class Client extends query.Retriever<
   private async fetchSingle(q: SingleRetrieveParams): Promise<Arc> {
     const { where } = singleRetrieveParamsZ.parse(q);
     const arcs = await this.execRetrieve({ where });
-    checkForMultipleOrNoResults("Arc", { where }, arcs, true);
+    util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
     return this.hydrate(arcs[0]);
   }
 

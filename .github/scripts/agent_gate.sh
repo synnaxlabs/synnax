@@ -26,13 +26,14 @@ CAP=${3:?$USAGE}
 SHA=${4:-}
 REPO=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 AGENTS=${AGENT_LOGINS:-'["synnax-claude-code[bot]", "synnax-codex[bot]"]'}
+GH_API="$(dirname "$0")/gh_api.sh"
 
 skip() {
     echo "skip $1"
     exit 0
 }
 
-PULL=$(gh api "repos/${REPO}/pulls/${PR}")
+PULL=$("$GH_API" "repos/${REPO}/pulls/${PR}")
 check() { jq -e "$@" <<< "$PULL" > /dev/null; }
 
 check '.state == "open"' || skip "the pull request is closed"
@@ -48,10 +49,10 @@ if check 'any(.labels[]; .name == "agent/needs-human")'; then
     skip "the pull request waits for a person"
 fi
 
-SINCE=$(gh api "repos/${REPO}/issues/${PR}/events?per_page=100" --paginate \
+SINCE=$("$GH_API" "repos/${REPO}/issues/${PR}/events?per_page=100" --paginate \
     | jq -rs '[add[] | select(.event == "unlabeled"
         and .label.name == "agent/needs-human") | .created_at] | max // ""')
-ATTEMPTS=$(gh api "repos/${REPO}/issues/${PR}/comments?per_page=100" --paginate \
+ATTEMPTS=$("$GH_API" "repos/${REPO}/issues/${PR}/comments?per_page=100" --paginate \
     | jq -s --arg marker "<!-- agent:${KIND} -->" --arg since "$SINCE" \
         '[add[] | select(.user.login == "github-actions[bot]"
             and (.body | contains($marker)) and .created_at > $since)] | length')

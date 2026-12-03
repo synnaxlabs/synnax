@@ -27,7 +27,7 @@ import {
 } from "react";
 
 import { Button } from "@/button";
-import type { RenderProp } from "@/component/renderProp";
+import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { Haul } from "@/haul";
 import { Icon } from "@/icon";
@@ -38,7 +38,7 @@ import { Text as InputText } from "@/input/Text";
 import type { Control, Variant } from "@/input/types";
 import type { Status } from "@/status";
 import { Text } from "@/text";
-import { reactElementToArray } from "@/util/children";
+import { reactElementToArray } from "@/util";
 
 /** The value one {@link Table} cell holds. The cell's column decides its type. */
 export type TableCell = unknown;
@@ -83,21 +83,21 @@ export type TableColumnProps<V = unknown> =
       /** Reads pasted text, or returns null to refuse it. Defaults to `Number`. */
       parse?: (text: string) => number | null;
       /** Renders the cell. Defaults to a numeric input. */
-      children?: RenderProp<TableCellProps<number>>;
+      children?: Component.RenderProp<TableCellProps<number>>;
     })
   | (BaseTableColumnProps & {
       type: "string";
       /** Reads pasted text, or returns null to refuse it. Defaults to the text. */
       parse?: (text: string) => string | null;
       /** Renders the cell. Defaults to a text input. */
-      children?: RenderProp<TableCellProps<string>>;
+      children?: Component.RenderProp<TableCellProps<string>>;
     })
   | (BaseTableColumnProps & {
       type: "boolean";
       /** Reads pasted text, or returns null to refuse it. Defaults to true or false. */
       parse?: (text: string) => boolean | null;
       /** Renders the cell. Defaults to a checkbox. */
-      children?: RenderProp<TableCellProps<boolean>>;
+      children?: Component.RenderProp<TableCellProps<boolean>>;
     })
   | (BaseTableColumnProps & {
       type: "custom";
@@ -105,7 +105,7 @@ export type TableColumnProps<V = unknown> =
       empty: V;
       /** Reads pasted text, or returns null to refuse it. Omitted, pastes fail. */
       parse?: (text: string) => V | null;
-      children: RenderProp<TableCustomCellProps<V>>;
+      children: Component.RenderProp<TableCustomCellProps<V>>;
     });
 
 /**
@@ -455,8 +455,11 @@ export const Table = ({
   const restored = useRef(false);
   // Set by a block paste, which commits: Esc then puts back what the paste wrote.
   const pasted = useRef(false);
-  // The row that takes focus once an add or a remove renders, or the mount.
-  const pendingFocus = useRef<number | null>(autoFocus ? 0 : null);
+  // The row that takes focus once an add or a remove renders, or the mount. An added
+  // row's first cell holds a default, so its text is selected for typing to replace.
+  const pendingFocus = useRef<{ y: number; select: boolean } | null>(
+    autoFocus ? { y: 0, select: false } : null,
+  );
   const haulType = `${CSS.BE("input", "table-row")}-${useId()}`;
   const table = useRef<HTMLTableElement>(null);
   // The key of the row whose handle a keyboard move left.
@@ -563,19 +566,25 @@ export const Table = ({
 
   useEffect(() => {
     if (pendingFocus.current == null) return;
-    const y = Math.min(pendingFocus.current, value.length - 1);
+    const { select } = pendingFocus.current;
+    const y = Math.min(pendingFocus.current.y, value.length - 1);
     pendingFocus.current = null;
-    if (y < 0) table.current?.tFoot?.querySelector("button")?.focus();
-    else cellAt({ x: 0, y })?.focus();
+    if (y < 0) {
+      table.current?.tFoot?.querySelector("button")?.focus();
+      return;
+    }
+    const input = cellAt({ x: 0, y });
+    input?.focus();
+    if (select) input?.select();
   }, [value.length]);
 
   const handleAdd = () => {
-    pendingFocus.current = value.length;
+    pendingFocus.current = { y: value.length, select: true };
     onChange([...value, createRow?.(value) ?? emptyRow()]);
   };
 
   const handleRemove = (index: number) => {
-    pendingFocus.current = index;
+    pendingFocus.current = { y: index, select: false };
     // Marks below the row move up with their rows, unless a key holds them.
     setRejections(
       marks.flatMap((mark) => {

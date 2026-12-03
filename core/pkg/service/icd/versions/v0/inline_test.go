@@ -11,6 +11,7 @@ package v0_test
 
 import (
 	"context"
+	"fmt"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -134,6 +135,16 @@ var _ = Describe("LiftMessage", func() {
 			"data type float64 became int32, the data type of its channel",
 			`enum label "HALF" was dropped: 0.5 is not integer`,
 		}))
+	})
+
+	It("Should keep the stored data type for a channel with no data type", func() {
+		found = map[channel.Key]v0.Channel{7: {Name: "level"}}
+		f, read := lift(inlineField(telem.Int16T), false)
+		as[v0.IntegerJSONField](f.Variant)
+		Expect(read.Bindings).To(Equal([]v0.ReadBinding{
+			{Field: f.Base().Key, Channel: 7},
+		}))
+		Expect(changes).To(BeEmpty())
 	})
 
 	It("Should lift a field with a time format on a timestamp channel", func() {
@@ -335,28 +346,23 @@ var _ = Describe("LiftMessage", func() {
 		Expect(read.Bindings[0].Field).To(Equal(jsonFields(msg)[0].Base().Key))
 	})
 
-	It("Should name a field after its pointer and keep names unique", func() {
-		named := func(key, name, pointer string) v0.InlineField {
-			f := inlineField(telem.Float64T)
-			f.Key, f.Name, f.Pointer = key, name, pointer
-			return f
+	It("Should name the fields of a message apart from each other", func() {
+		inline := make([]v0.InlineField, 3)
+		for i, f := range [][2]string{{"", "/out/flow"}, {"level", "/a"}, {"level", "/b"}} {
+			inline[i] = inlineField(telem.Float64T)
+			inline[i].Name, inline[i].Pointer = f[0], f[1]
 		}
-		msg, _ := v0.LiftMessage([]v0.InlineField{
-			named("f1", "", "/out/flow"),
-			named("f2", "level", "/a"),
-			named("f3", "level", "/b"),
-			named("f4", "", ""),
-		}, "", found, "e", note)
-		names := make([]string, 0, 4)
+		msg, _ := v0.LiftMessage(inline, "", found, "e", note)
+		names := make([]string, 0, len(inline))
 		for _, f := range jsonFields(msg) {
 			names = append(names, f.Base().Name)
 		}
-		Expect(names).To(Equal([]string{"out/flow", "level", "level (2)", "value"}))
+		Expect(names).To(Equal([]string{"out_flow", "level", "level_2"}))
 	})
 
 	It("Should note each change at the path of its field", func() {
 		unknown := inlineField("complex128")
-		unknown.Key = "f2"
+		unknown.Key, unknown.Pointer = "f2", "/flow"
 		v0.LiftMessage(
 			[]v0.InlineField{inlineField(telem.Float64T), unknown},
 			"gone",
@@ -371,11 +377,102 @@ var _ = Describe("LiftMessage", func() {
 		}))
 	})
 
+	Describe("Overlapping pointers", func() {
+		// lift lifts the field level at /level, then the field flow at pointer.
+		lift := func(pointer string) {
+			flow := inlineField(telem.Float64T)
+			flow.Key, flow.Name, flow.Pointer = "f2", "flow", pointer
+			v0.LiftMessage(
+				[]v0.InlineField{
+					inlineField(telem.Float64T),
+					flow,
+				},
+				"",
+				found,
+				"e",
+				note,
+			)
+		}
+
+		DescribeTable("Should note a field that reads the value of an earlier field",
+			func(pointer, reads string) {
+				lift(pointer)
+				Expect(paths).To(Equal([]string{"e.fields.1"}))
+				Expect(changes).To(Equal([]string{
+					`field "flow" reads ` + reads + ` field "level", so keep one of ` +
+						"them before you edit the ICD",
+				}))
+			},
+			Entry("the same pointer", "/level", "the same value as"),
+			Entry("a pointer into its value", "/level/raw", "a value inside"),
+			Entry("a pointer that holds its value", "", "a value that holds"),
+		)
+
+		DescribeTable("Should not note a field whose value is apart",
+			func(pointer string) {
+				lift(pointer)
+				Expect(changes).To(BeEmpty())
+			},
+			Entry("a sibling pointer", "/flow"),
+			Entry("a pointer that extends a token", "/levels"),
+			Entry("a malformed pointer", "/level~2"),
+		)
+	})
+
 	It("Should drop an index that names no field", func() {
 		_, read := v0.LiftMessage(
 			[]v0.InlineField{inlineField(telem.Float64T)}, "gone", found, "e", note,
 		)
 		Expect(read.Index).To(BeNil())
+	})
+})
+
+var _ = Describe("FieldName", func() {
+	// names returns the names that FieldName gives fields of each name and pointer,
+	// apart from each other.
+	names := func(fields ...[2]string) []string {
+		taken := make(set.Set[string])
+		out := make([]string, len(fields))
+		for i, f := range fields {
+			out[i] = v0.FieldName(taken, f[0], f[1])
+		}
+		return out
+	}
+
+	DescribeTable("Should name a field with no name by its pointer",
+		func(pointer, name string) {
+			Expect(names([2]string{"", pointer})).To(Equal([]string{name}))
+		},
+		Entry("a top-level pointer", "/level", "level"),
+		Entry("a nested pointer", "/motor/speed", "motor_speed"),
+		Entry("escaped tokens", "/a~1b/c~0d", "a/b_c~d"),
+		Entry("the whole document", "", "value"),
+		Entry("a pointer to an empty key", "/", "value"),
+		Entry("a malformed pointer", "/a~2", "a~2"),
+	)
+
+	It("Should keep the name of a named field", func() {
+		Expect(names([2]string{"flow", "/level"})).To(Equal([]string{"flow"}))
+	})
+
+	It("Should number each name that is taken and add each name to taken", func() {
+		taken := set.New("level")
+		Expect(v0.FieldName(taken, "level", "/a")).To(Equal("level_2"))
+		Expect(v0.FieldName(taken, "", "")).To(Equal("value"))
+		Expect(v0.FieldName(taken, "value", "/x")).To(Equal("value_2"))
+		Expect(taken).To(Equal(set.New("level", "level_2", "value", "value_2")))
+	})
+
+	It("Should number a name that is taken as a channel name", func() {
+		Expect(names(
+			[2]string{"a b", ""},
+			[2]string{"a_b", ""},
+			[2]string{"", "/1st"},
+			[2]string{"_1st", ""},
+		)).To(Equal([]string{"a b", "a_b_2", "1st", "_1st_2"}))
+		taken := make(set.Set[string])
+		v0.FieldName(taken, "a b", "")
+		Expect(taken).To(Equal(set.New("a_b")))
 	})
 })
 
@@ -431,5 +528,51 @@ var _ = Describe("Channels", func() {
 			Expect(failing.Of(ctx, nil, []v0.InlineField{withChannel(7)})).
 				Error().To(MatchError(failed))
 		})
+	})
+})
+
+var _ = Describe("LiftKind", func() {
+	var changes []string
+	BeforeEach(func() { changes = nil })
+	note := func(format string, args ...any) {
+		changes = append(changes, fmt.Sprintf(format, args...))
+	}
+	base := v0.JSONBaseField{Name: "level", Scale: 1, Pointer: "/level"}
+
+	It("Should keep the entries that the kind can hold and note the others", func() {
+		f := v0.LiftKind(v0.InlineField{EnumValues: []payload.EnumEntry{
+			{Label: "OFF", Value: 0},
+			{Label: "HALF", Value: 0.5},
+		}}, payload.KindInteger, base, note)
+		integer := as[v0.IntegerJSONField](f.Variant)
+		Expect(integer.JSONBaseField).To(Equal(base))
+		Expect(integer.EnumValues).To(Equal([]payload.IntegerEntry{
+			{Label: "OFF", Value: 0},
+		}))
+		Expect(
+			changes,
+		).To(ConsistOf(`enum label "HALF" was dropped: 0.5 is not integer`))
+	})
+
+	It("Should keep the time format of a timestamp kind", func() {
+		format := payload.TimeFormatUnixMs
+		f := v0.LiftKind(
+			v0.InlineField{TimeFormat: &format},
+			payload.KindTimestamp,
+			base,
+			note,
+		)
+		Expect(as[v0.TimestampJSONField](f.Variant).TimeFormat).To(Equal(format))
+		Expect(changes).To(BeEmpty())
+	})
+
+	It("Should drop the entries of a kind that takes none", func() {
+		f := v0.LiftKind(v0.InlineField{EnumValues: []payload.EnumEntry{
+			{Label: "ON", Value: 1},
+		}}, payload.KindString, base, note)
+		Expect(f.Variant).To(Equal(v0.StringJSONField{JSONBaseField: base}))
+		Expect(changes).To(ConsistOf(
+			`enum label "ON" was dropped: a string field takes no numeric entries`,
+		))
 	})
 })

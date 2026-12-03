@@ -12,6 +12,7 @@ package v1_test
 import (
 	"context"
 	"encoding/json/v2"
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,10 +20,12 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
-	"github.com/synnaxlabs/x/payload"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -57,9 +60,9 @@ func observe() (alamos.Instrumentation, *observer.ObservedLogs) {
 }
 
 // fields returns the fields of the JSON message msg.
-func fields(msg icd.Message) []icd.JSONField {
+func fields(msg icdv1.Message) []icdv1.JSONField {
 	GinkgoHelper()
-	p, ok := msg.Payload.Variant.(icd.JSONPayload)
+	p, ok := msg.Payload.Variant.(icdv1.JSONPayload)
 	Expect(ok).To(BeTrue())
 	return p.Fields
 }
@@ -71,23 +74,26 @@ func inlineConfig(records ...v1.InlineRecord) v1.ReadConfig {
 
 var _ = Describe("ResolveReadConfig", func() {
 	var (
-		found    map[channel.Key]v1.Channel
-		channels v1.Channels
+		found    map[channel.Key]icd.Channel
+		channels icd.Channels
+		paths    []string
 		changes  []string
+		in       *enumeration.Interner
 	)
 	BeforeEach(func() {
-		found, changes = nil, nil
+		found, paths, changes = nil, nil, nil
+		in = enumeration.NewPendingInterner()
 		channels = func(
 			context.Context,
 			gorp.Snapshot,
 			[]channel.Key,
-		) (map[channel.Key]v1.Channel, error) {
+		) (map[channel.Key]icd.Channel, error) {
 			return found, nil
 		}
 	})
 
 	// resolve resolves cfg for the task "Plant" and returns the ICD to create.
-	resolve := func(ctx SpecContext, cfg *v1.ReadConfig) icd.ICD {
+	resolve := func(ctx SpecContext, cfg *v1.ReadConfig) icdv1.ICD {
 		GinkgoHelper()
 		ic, ok := MustSucceed2(v1.ResolveReadConfig(
 			ctx,
@@ -95,7 +101,11 @@ var _ = Describe("ResolveReadConfig", func() {
 			channels,
 			"Plant",
 			cfg,
-			func(_, change string) { changes = append(changes, change) },
+			in.Intern,
+			func(path, change string) {
+				paths = append(paths, path)
+				changes = append(changes, change)
+			},
 		))
 		Expect(ok).To(BeTrue())
 		return ic
@@ -163,7 +173,7 @@ var _ = Describe("ResolveReadConfig", func() {
 
 	It("Should bind the channel of a field and take the kind of the channel",
 		func(ctx SpecContext) {
-			found = map[channel.Key]v1.Channel{
+			found = map[channel.Key]icd.Channel{
 				7: {Name: "level", DataType: telem.Int32T},
 			}
 			cfg := inlineConfig(v1.InlineRecord{
@@ -177,15 +187,21 @@ var _ = Describe("ResolveReadConfig", func() {
 			})
 			ic := resolve(ctx, &cfg)
 			f := fields(ic.Messages[0])[0]
-			integer, ok := f.Variant.(icd.IntegerJSONField)
+			integer, ok := f.Variant.(icdv1.IntegerJSONField)
 			Expect(ok).To(BeTrue())
-			Expect(integer.EnumValues).To(Equal(
-				[]payload.IntegerEntry{{Label: "ON", Value: 1}},
-			))
+			pending := in.Pending()
+			Expect(pending).To(HaveLen(1))
+			Expect(pending[0].Name).To(Equal("Plant: level"))
+			Expect(integer.States).To(Equal(&icdv1.States{
+				Enumeration: pending[0].Key,
+				Words: []icdv1.Word{
+					{Text: "ON", Entry: pending[0].Entries[0].Key},
+				},
+			}))
 			Expect(f.Base().Pointer).To(Equal("/level"))
 			Expect(
 				cfg.Topics[0].Records[0].Messages[0].Bindings,
-			).To(Equal([]icd.ReadBinding{
+			).To(Equal([]icdv1.ReadBinding{
 				{Field: f.Base().Key, Channel: 7},
 			}))
 			Expect(changes).To(Equal([]string{
@@ -204,8 +220,11 @@ var _ = Describe("ResolveReadConfig", func() {
 			ic := resolve(ctx, &cfg)
 			Expect(
 				cfg.Topics[0].Records[0].Messages[0].Bindings,
-			).To(Equal([]icd.ReadBinding{
-				{Field: fields(ic.Messages[0])[0].Base().Key, DataType: telem.Int16T},
+			).To(Equal([]icdv1.ReadBinding{
+				{
+					Field:    fields(ic.Messages[0])[0].Base().Key,
+					DataType: new(telem.Int16T),
+				},
 			}))
 		},
 	)
@@ -222,7 +241,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			})
 			ic := resolve(ctx, &cfg)
 			f := fields(ic.Messages[0])[0]
-			stamp, ok := f.Variant.(icd.TimestampJSONField)
+			stamp, ok := f.Variant.(icdv1.TimestampJSONField)
 			Expect(ok).To(BeTrue())
 			Expect(stamp.TimeFormat).To(Equal(payload.TimeFormatUnixMs))
 			Expect(
@@ -280,7 +299,52 @@ var _ = Describe("ResolveReadConfig", func() {
 			})
 			ic := resolve(ctx, &cfg)
 			Expect(fields(ic.Messages[0])[0].Base().Name).To(Equal("a"))
-			Expect(fields(ic.Messages[0])[1].Base().Name).To(Equal("a (2)"))
+			Expect(fields(ic.Messages[0])[1].Base().Name).To(Equal("a_2"))
+		},
+	)
+
+	It("Should note a field that reads a value inside an earlier field",
+		func(ctx SpecContext) {
+			raw := storedField("raw", telem.Float64T)
+			raw.Pointer = "/level/raw"
+			cfg := inlineConfig(v1.InlineRecord{
+				Key:    "r1",
+				Fields: []v1.ReadField{storedField("level", telem.Float64T), raw},
+			})
+			resolve(ctx, &cfg)
+			Expect(paths).To(Equal([]string{"records.0.fields.1"}))
+			Expect(changes).To(Equal([]string{
+				`field "raw" reads a value inside field "level", so keep one of ` +
+					"them before you edit the ICD",
+			}))
+		},
+	)
+
+	It("Should note a change to the states of a field at its path in the config",
+		func(ctx SpecContext) {
+			cfg := inlineConfig(
+				v1.InlineRecord{
+					Key:    "r1",
+					Fields: []v1.ReadField{storedField("level", telem.Float64T)},
+				},
+				v1.InlineRecord{
+					Key: "r2",
+					Fields: []v1.ReadField{
+						storedField("level", telem.Float64T),
+						storedField(
+							"mode",
+							telem.Float64T,
+							payload.EnumEntry{Label: "ON", Value: 1},
+							payload.EnumEntry{Label: "BAD", Value: math.NaN()},
+						),
+					},
+				},
+			)
+			resolve(ctx, &cfg)
+			Expect(paths).To(Equal([]string{"records.1.fields.1"}))
+			Expect(changes).To(Equal([]string{
+				`enum label "BAD" was dropped: its value NaN is not finite`,
+			}))
 		},
 	)
 
@@ -312,7 +376,7 @@ var _ = Describe("ResolveReadConfig", func() {
 			}}
 			cfg := v1.ReadConfig{Topics: topics}
 			_, ok := MustSucceed2(v1.ResolveReadConfig(
-				ctx, nil, channels, "Plant", &cfg, func(string, string) {},
+				ctx, nil, channels, "Plant", &cfg, in.Intern, func(string, string) {},
 			))
 			Expect(ok).To(BeFalse())
 			Expect(cfg.Topics).To(Equal(topics))
@@ -329,7 +393,7 @@ var _ = Describe("NoteLift", func() {
 			Expect(logs.All()).To(HaveLen(1))
 			entry := logs.All()[0]
 			Expect(entry.Level).To(Equal(zapcore.WarnLevel))
-			Expect(entry.Message).To(Equal("changed a Kafka read field to v1"))
+			Expect(entry.Message).To(Equal("changed a Kafka task field to v1"))
 			Expect(entry.ContextMap()).To(Equal(map[string]any{
 				"config": key.String(),
 				"field":  "records.0.fields.1",

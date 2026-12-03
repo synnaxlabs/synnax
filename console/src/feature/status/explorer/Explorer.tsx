@@ -16,7 +16,7 @@ import { location } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { TAB_TYPE } from "@/feature/status/explorer/external";
-import { contextMenu } from "@/feature/status/list/ContextMenu";
+import { List } from "@/feature/status/list";
 import { Label } from "@/platform/label";
 import type { Panel } from "@/platform/panel";
 import { Status } from "@/platform/status";
@@ -36,7 +36,7 @@ export const Explorer: Panel.Content = () => (
 );
 
 const Internal = () => {
-  const [where, setWhere] = useState(View.useContext().getInitialView().where);
+  const [where, setWhere] = useState(View.useInitialView("status").where);
   const listProps = Flux.useList((client) => client.statuses, {
     name: "statuses",
     query: { where },
@@ -45,7 +45,7 @@ const Internal = () => {
   const handleCreate = () => openCreate();
   const hasCreatePermission = Access.useCreateGranted(status.TYPE_RESOURCE_ID);
   return (
-    <View.Form {...listProps} onWhereChange={setWhere} itemHeight={40}>
+    <View.Form type="status" {...listProps} onWhereChange={setWhere} itemHeight={40}>
       <View.Toolbar properties={PROPERTIES}>
         {hasCreatePermission && (
           <Button.Button
@@ -59,7 +59,7 @@ const Internal = () => {
           </Button.Button>
         )}
       </View.Toolbar>
-      <View.Items contextMenu={contextMenu}>{item}</View.Items>
+      <View.Items contextMenu={List.contextMenu}>{item}</View.Items>
     </View.Form>
   );
 };

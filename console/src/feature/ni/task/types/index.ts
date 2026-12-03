@@ -9,7 +9,7 @@
 
 import { ni, type task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { bounds } from "@synnaxlabs/x";
+import { closedBounds } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { Task } from "@/platform/task";
@@ -35,9 +35,9 @@ export type ForceSensitivityUnits = ni.ForceSensitivityUnits;
 export type ResistanceConfig = ni.ResistanceConfig;
 export type RTDType = ni.RTDType;
 export type StrainConfig = ni.StrainConfig;
-export type TerminalConfig = ni.TerminalConfig;
+export type TerminalConfig = ni.device.TerminalConfig;
 
-export const TERMINAL_CONFIGS = ni.TERMINAL_CONFIGS;
+export const TERMINAL_CONFIGS = ni.device.TERMINAL_CONFIGS;
 
 export const TERMINAL_CONFIG_NAMES = {
   RSE: "Referenced single ended",
@@ -56,7 +56,7 @@ export type CJC = ni.CJC;
 export type CJCType = ni.CJCType;
 
 // Cross-field scale validation is not generated; re-attach it to the map and table
-// scale schemas the console exposes.
+// scale schemas the Console exposes.
 const mapScaleZ = ni.mapScaleZ
   .refine(({ preScaledMin, preScaledMax }) => preScaledMin < preScaledMax, {
     message: "Pre-scaled min must be less than pre-scaled max",
@@ -116,12 +116,14 @@ export const createScale = (type: ScaleType): Scale =>
   SCALE_SCHEMAS[type].parse({ type });
 
 export type AIChannel = ni.AIChannel;
-export type AIChannelType = ni.AIChannelType;
+export type AIChannelType = ni.device.AIChannelType;
 export const AI_CHANNEL_SCHEMAS = ni.AI_CHANNEL_SCHEMAS;
 
-const widest = (ranges: bounds.Bounds[]): bounds.Bounds | undefined =>
-  ranges.reduce<bounds.Bounds | undefined>(
-    (w, r) => (w == null || bounds.span(r) > bounds.span(w) ? r : w),
+const widest = (
+  ranges: closedBounds.ClosedBounds[],
+): closedBounds.ClosedBounds | undefined =>
+  ranges.reduce<closedBounds.ClosedBounds | undefined>(
+    (w, r) => (w == null || closedBounds.span(r) > closedBounds.span(w) ? r : w),
     undefined,
   );
 
@@ -138,7 +140,7 @@ const isTemperature = (channel: AIChannel): channel is TemperatureChannel =>
   TEMPERATURE_TYPES.has(channel.type);
 
 // NI's own default for a temperature channel, 0 to 100 °C, in each unit.
-const TEMPERATURE_RANGES: Record<ni.TemperatureUnits, bounds.Bounds> = {
+const TEMPERATURE_RANGES: Record<ni.TemperatureUnits, closedBounds.ClosedBounds> = {
   DegC: { lower: 0, upper: 100 },
   DegF: { lower: 32, upper: 212 },
   Kelvins: { lower: 273.15, upper: 373.15 },
@@ -153,21 +155,23 @@ const TEMPERATURE_RANGES: Record<ni.TemperatureUnits, bounds.Bounds> = {
 export const defaultAIRange = (
   previous: AIChannelType,
   channel: AIChannel,
-  hardware?: ni.Hardware,
-): bounds.Bounds | undefined => {
+  hardware?: ni.device.Hardware,
+): closedBounds.ClosedBounds | undefined => {
   if (channel.type === "ai_current") return widest(hardware?.aiCurrentRanges ?? []);
   if (!isTemperature(channel) || TEMPERATURE_TYPES.has(previous)) return undefined;
   return TEMPERATURE_RANGES[channel.units];
 };
 
 // Most NI voltage inputs have a ±10 V range.
-const VOLTAGE_RANGE: bounds.Bounds = { lower: -10, upper: 10 };
+const VOLTAGE_RANGE: closedBounds.ClosedBounds = { lower: -10, upper: 10 };
 
 /**
  * The range a new voltage input takes: the widest voltage range of the device, or ±10
  * V when the device reports none.
  */
-export const defaultAIVoltageRange = (hardware?: ni.Hardware): bounds.Bounds =>
+export const defaultAIVoltageRange = (
+  hardware?: ni.device.Hardware,
+): closedBounds.ClosedBounds =>
   widest(hardware?.aiVoltageRanges ?? []) ?? VOLTAGE_RANGE;
 
 export const createAIChannel = (type: AIChannelType = "ai_voltage"): AIChannel =>
@@ -241,7 +245,7 @@ export const AI_CHANNEL_TYPE_ICONS: Record<AIChannelType, Icon.FC> = {
 };
 
 export type CIChannel = ni.CIChannel;
-export type CIChannelType = ni.CIChannelType;
+export type CIChannelType = ni.device.CIChannelType;
 export type CIFreqUnits = ni.CIFreqUnits;
 export type CITimeUnits = ni.CITimeUnits;
 export type CIPeriodUnits = ni.CITimeUnits;
@@ -294,9 +298,9 @@ export const AO_FUNC_GEN_CHAN_TYPE = "ao_func_gen";
 export const AO_VOLTAGE_CHAN_TYPE = "ao_voltage";
 
 export type AOChannel = ni.AOChannel;
-export type AOChannelType = ni.AOChannelType;
+export type AOChannelType = ni.device.AOChannelType;
 export const AO_CHANNEL_SCHEMAS = ni.AO_CHANNEL_SCHEMAS;
-export const AO_CHANNEL_TYPES = ni.AO_CHANNEL_TYPES;
+export const AO_CHANNEL_TYPES = ni.device.AO_CHANNEL_TYPES;
 
 /**
  * The range a channel switched to the type takes on the device: the widest current
@@ -304,8 +308,8 @@ export const AO_CHANNEL_TYPES = ni.AO_CHANNEL_TYPES;
  */
 export const defaultAORange = (
   type: AOChannelType,
-  hardware?: ni.Hardware,
-): bounds.Bounds | undefined =>
+  hardware?: ni.device.Hardware,
+): closedBounds.ClosedBounds | undefined =>
   type === "ao_current" ? widest(hardware?.aoCurrentRanges ?? []) : undefined;
 
 export const createAOChannel = (type: AOChannelType = "ao_voltage"): AOChannel =>
@@ -358,22 +362,6 @@ const deployReadRateShape = {
 
 const deployStateRateZ = z.number().positive().max(50000);
 
-// DAQmx refuses a channel whose minimum is not below its maximum.
-const validateRanges = ({
-  value: channels,
-  issues,
-}: z.core.ParsePayload<(AIChannel | AOChannel | CIChannel)[]>) =>
-  channels.forEach((c, i) => {
-    if (c.disabled || !("minVal" in c) || c.minVal < c.maxVal) return;
-    issues.push({
-      continue: true,
-      code: "custom",
-      message: "Minimum value must be less than maximum value",
-      path: [i, "minVal"],
-      input: channels,
-    });
-  });
-
 export const analogReadConfigZ = ni.analogReadConfigZ;
 
 export const deployAnalogReadConfigZ = ni.analogReadConfigZ
@@ -382,7 +370,6 @@ export const deployAnalogReadConfigZ = ni.analogReadConfigZ
     channels: z
       .array(ni.aiChannelZ)
       .check(Task.validateReadChannels)
-      .check(validateRanges)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
@@ -410,7 +397,6 @@ export const deployCounterReadConfigZ = ni.counterReadConfigZ
     channels: z
       .array(ni.ciChannelZ)
       .check(Task.validateReadChannels)
-      .check(validateRanges)
       .check(Task.validateEnabledChannel)
       .check(Task.validateChannelDevices),
   })
@@ -444,7 +430,6 @@ export const deployAnalogWriteConfigZ = analogWriteConfigZ.extend({
   channels: z
     .array(aoChannelZ)
     .check(Task.validateWriteChannels)
-    .check(validateRanges)
     .check(Task.validateEnabledChannel),
 });
 

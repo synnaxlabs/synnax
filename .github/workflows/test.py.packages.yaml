@@ -33,9 +33,12 @@ jobs:
 
       - &install_uv
         name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
+
+      # A version other than 0.0.0 shows that the build writes it into
+      # synnax/version.py.
+      - name: Stamp a test version
+        run: .github/scripts/stamp_versions.sh py 1.2.3
 
       # The oldest Python is the lower bound of requires-python, and the newest is the
       # one the workspace runs.

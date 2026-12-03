@@ -1,2 +1,2 @@
 TypeScript development rules for this package:
-@../../docs/claude/toolchains/typescript.md
+@../../docs/agents/toolchains/typescript.md

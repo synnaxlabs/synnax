@@ -12,7 +12,8 @@
 Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|codex]
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
-    [--image PATH]... [--draft] [--dry-run] [--recipient KEY]
+    [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
+    [--app CLIENT_ID --app-key-fd FD]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
@@ -27,6 +28,12 @@ only the report encrypted to the GPG public key file KEY, as the `report` step o
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
 discarded. It uses the agent's login in place.
 
+--sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
+and socat. They get no network and no privilege change, and write only to the working
+directory, a temporary directory, and the agent's output directory. The tools that write
+files or reach the network outside the sandbox are off: Edit, Write, NotebookEdit,
+WebFetch, and WebSearch.
+
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
 opens nothing.
@@ -36,26 +43,39 @@ time, in Unix seconds, as the `limited-until` step output and exits with LIMITED
 Claude rejects the token of its login, the wrapper writes the time the agent started, in
 Unix seconds, as the `login-broken` step output and exits with REJECTED.
 
-Environment: AGENT_DEFAULT picks the agent when --agent is absent. GH_TOKEN is the
-GitHub App installation token for `gh` and for Git pushes. AGENT_GIT_NAME and
-AGENT_GIT_EMAIL are the bot identity for commits. A Claude Code or Codex login
-authenticates the CLI. pr and comment need a clean checkout.
+--app names the GitHub App that `gh` and Git act as, and --app-key-fd the open file
+descriptor to read its private key from. The wrapper mints an installation token at
+start and every 45 minutes while the agent runs, so a run can outlast the hour a token
+lives. --recipient takes no --app. Without --app, `gh` and Git use GH_TOKEN or their own
+logins.
+
+Environment: AGENT_DEFAULT picks the agent when --agent is absent. AGENT_GIT_NAME and
+AGENT_GIT_EMAIL are the bot identity for commits. BLOB_READ_WRITE_TOKEN stores
+screenshots in Vercel Blob, at VERCEL_BLOB_API_URL when set. A Claude Code or Codex
+login authenticates the CLI. pr and comment need a clean checkout.
 """
 
 import argparse
 import base64
+import hashlib
+import http.client
 import json
+import mimetypes
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.error
 import urllib.parse
-from collections.abc import Iterable, Sequence
+import urllib.request
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -63,14 +83,30 @@ from typing import Any
 AGENTS = ("claude", "codex")
 OUTPUTS = ("pr", "comment", "report")
 BASE = "main"
-ASSETS_BRANCH = "agent-assets"
+BLOB_API = "https://vercel.com/api/blob"
+BLOB_API_VERSION = "13"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 TEMPLATE = Path(".github/pull_request_template.md")
 LINEAR_URL = "https://linear.app/synnax/issue/"
 LIMITED = 75
 REJECTED = 77
+GITHUB_API = "https://api.github.com"
+# The permissions of the token that agent.yaml mints before the wrapper starts.
+PERMISSIONS = {
+    "actions": "read",
+    "checks": "read",
+    "contents": "write",
+    "issues": "write",
+    "pull_requests": "write",
+}
+REFRESH_SECONDS = 45 * 60
+RETRY_SECONDS = 60
 # Claude Code otherwise appends a co-author trailer, which the repository rules forbid.
-CLAUDE_SETTINGS = '{"attribution":{"commit":"","pr":""}}'
+ATTRIBUTION = {"commit": "", "pr": ""}
+# The sandbox confines shell commands only, so the tools that write or reach the network
+# on their own are off.
+UNSANDBOXED_TOOLS = "Edit,Write,NotebookEdit,WebFetch,WebSearch"
+DOCKER_SOCKET = "/run/docker.sock"
 
 
 @dataclass(kw_only=True)
@@ -89,6 +125,9 @@ class Options:
     dry_run: bool = False
     bin: str | None = None
     recipient: Path | None = None
+    sandbox: bool = False
+    app: str | None = None
+    app_key_fd: int | None = None
 
 
 def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
@@ -109,6 +148,9 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--bin", help="path to the agent CLI, if not on PATH")
     p.add_argument("--recipient", type=Path, help="GPG public key file")
+    p.add_argument("--sandbox", action="store_true")
+    p.add_argument("--app", help="client ID of the GitHub App")
+    p.add_argument("--app-key-fd", type=int, help="descriptor of the App private key")
     a = p.parse_args(argv)
     if a.agent is None:
         p.error("--agent is required when AGENT_DEFAULT is not set")
@@ -118,8 +160,14 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("--output comment needs --pr")
     if a.agent == "codex" and a.max_turns is not None:
         p.error("codex has no turn limit: use --timeout-minutes")
+    if a.agent == "codex" and a.sandbox:
+        p.error("--sandbox runs only Claude Code")
     if a.recipient is not None and a.output != "report":
         p.error("--recipient needs --output report")
+    if (a.app is None) != (a.app_key_fd is None):
+        p.error("--app and --app-key-fd go together")
+    if a.app is not None and a.recipient is not None:
+        p.error("--recipient takes no --app: a private agent gets no token")
     text = a.prompt if a.prompt is not None else a.prompt_file.read_text()
     if not text.strip():
         p.error("the prompt is empty")
@@ -138,6 +186,9 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         dry_run=a.dry_run,
         bin=str(Path(a.bin).resolve()) if a.bin and os.sep in a.bin else a.bin,
         recipient=a.recipient.resolve() if a.recipient else None,
+        sandbox=a.sandbox,
+        app=a.app,
+        app_key_fd=a.app_key_fd,
     )
 
 
@@ -160,11 +211,11 @@ def default_title(prompt: str) -> str:
 
 
 def skill_prompt(prompt: str, *, root: Path) -> str:
-    """Spells out a slash skill for Codex, which does not read `.claude/skills`."""
+    """Spells out a slash skill for Codex as an instruction to follow its `SKILL.md`."""
     m = re.fullmatch(r"/([\w-]+)(?:\s+(.*))?", prompt, flags=re.DOTALL)
     if m is None:
         return prompt
-    skill = Path(".claude/skills") / m[1] / "SKILL.md"
+    skill = Path(".agents/skills") / m[1] / "SKILL.md"
     if not (root / skill).is_file():
         return prompt
     args = f" Arguments: {m[2]}" if m[2] else ""
@@ -173,6 +224,11 @@ def skill_prompt(prompt: str, *, root: Path) -> str:
 
 def instructions(opts: Options, *, out: Path) -> str:
     lines = ["You run headless in CI. Nobody answers questions: decide and proceed."]
+    if opts.sandbox:
+        lines.append(
+            "Your shell commands have no network. Edit, Write, WebFetch, and WebSearch"
+            f" are off: write files with shell commands, under `{out}`."
+        )
     if opts.dry_run:
         lines.append("This is a dry run: never push, open a PR, or comment on GitHub.")
     elif opts.output != "report":
@@ -204,11 +260,27 @@ def instructions(opts: Options, *, out: Path) -> str:
     return "\n".join(f"- {line}" for line in lines)
 
 
+def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
+    if not opts.sandbox:
+        return {"attribution": ATTRIBUTION}
+    sandbox = {
+        "enabled": True,
+        "failIfUnavailable": True,
+        "allowUnsandboxedCommands": False,
+        # Without strictAllowlist, a skipped permission check allows any host.
+        "network": {"strictAllowlist": True, "allowedDomains": []},
+        "filesystem": {"allowWrite": [str(out)], "denyRead": [DOCKER_SOCKET]},
+    }
+    return {"attribution": ATTRIBUTION, "sandbox": sandbox}
+
+
 def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
     if opts.agent == "claude":
         cmd = [opts.bin or "claude", "-p", "--output-format", "stream-json"]
-        cmd += ["--verbose"]
-        cmd += ["--dangerously-skip-permissions", "--settings", CLAUDE_SETTINGS]
+        cmd += ["--verbose", "--dangerously-skip-permissions"]
+        if opts.sandbox:
+            cmd += ["--disallowedTools", UNSANDBOXED_TOOLS]
+        cmd += ["--settings", json.dumps(claude_settings(opts, out=out))]
         if opts.max_turns is not None:
             cmd += ["--max-turns", str(opts.max_turns)]
     else:
@@ -217,7 +289,6 @@ def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
             "exec",
             "--dangerously-bypass-approvals-and-sandbox",
         ]
-        cmd += ["-c", 'project_doc_fallback_filenames=["CLAUDE.md"]']
         cmd += ["--output-last-message", str(out / "last-message.md")]
     if opts.model:
         cmd += ["--model", opts.model]
@@ -236,13 +307,9 @@ def render_body(
     return re.sub(r"\n{3,}", "\n\n", body).strip() + "\n"
 
 
-def stored_names(paths: list[Path]) -> list[str]:
-    """Names images uniquely, since two paths can share a base name."""
-    return [f"{i + 1}-{re.sub(r'[^\w.-]', '_', p.name)}" for i, p in enumerate(paths)]
-
-
-def image_markdown(urls: dict[str, str]) -> str:
-    return "\n\n".join(f"![{name}]({url})" for name, url in urls.items())
+def image_markdown(paths: list[Path], urls: list[str]) -> str:
+    pairs = zip(paths, urls, strict=True)
+    return "\n\n".join(f"![{path.name}]({url})" for path, url in pairs)
 
 
 def read(path: Path) -> str:
@@ -264,9 +331,6 @@ class Runner:
             cmd, check=True, text=True, stdout=subprocess.PIPE, env=self.env
         )
         return done.stdout.strip()
-
-    def ok(self, cmd: list[str]) -> bool:
-        return subprocess.run(cmd, env=self.env, capture_output=True).returncode == 0
 
 
 def run_agent(
@@ -367,9 +431,10 @@ def run_cli(
 
 
 def private_env(env: dict[str, str], *, out: Path) -> dict[str, str]:
-    """Returns env with no GitHub token or step output files, and with the CLI state
-    of the agent in out, so no later job on the runner can read the session. Both CLIs
-    use the seat's login in place, so a refresh by any job on the seat reaches all."""
+    """Returns env with no GitHub or Blob token or step output files, and with the CLI
+    state of the agent in out, so no later job on the runner can read the session. Both
+    CLIs use the seat's login in place, so a refresh by any job on the seat reaches
+    all."""
     claude, codex = out / "claude", out / "codex"
     claude.mkdir()
     codex.mkdir()
@@ -384,7 +449,13 @@ def private_env(env: dict[str, str], *, out: Path) -> dict[str, str]:
     seat_claude = (
         env.get(store, env.get("CLAUDE_CONFIG_DIR")) or Path.home() / ".claude"
     )
-    hidden = {"GH_TOKEN", "GITHUB_TOKEN", "GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY"}
+    hidden = {
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "BLOB_READ_WRITE_TOKEN",
+        "GITHUB_OUTPUT",
+        "GITHUB_STEP_SUMMARY",
+    }
     kept = {k: v for k, v in env.items() if k not in hidden}
     return {
         **kept,
@@ -405,37 +476,54 @@ def encrypt(text: str, *, recipient: Path) -> str:
     return done.stdout
 
 
-def upload_images(
-    r: Runner, *, repo: str, prefix: str, paths: list[Path]
-) -> dict[str, str]:
-    """Commits images to the orphan assets branch and returns raw URLs by stored name.
+def upload(
+    paths: list[Path], *, prefix: str, token: str, api: str, backoff: float = 1
+) -> list[str]:
+    """Stores paths as public Vercel Blob objects under prefix and returns their URLs.
 
-    Uses a private index, so the working tree and the current branch stay untouched.
+    Names each object by the SHA-256 of its content, so a rerun rewrites the same bytes.
+    Retries a 5xx reply or a network error three times, after backoff seconds and then
+    double that each time. Raises HTTPError when the Blob API rejects an upload, and
+    URLError or TimeoutError when it stays unreachable.
     """
-    if not paths:
-        return {}
-    for _ in range(3):
-        index = Path(tempfile.mkdtemp()) / "index"
-        env = {**r.env, "GIT_INDEX_FILE": str(index)}
-        g = Runner(dry_run=r.dry_run, env=env)
-        ref = f"refs/heads/{ASSETS_BRANCH}"
-        parent: list[str] = []
-        if g.ok(["git", "ls-remote", "--exit-code", "origin", ref]):
-            g.run(["git", "fetch", "--quiet", "origin", ref])
-            g.run(["git", "read-tree", "FETCH_HEAD"])
-            parent = ["-p", "FETCH_HEAD"]
-        names = stored_names(paths)
-        for path, name in zip(paths, names, strict=True):
-            blob = g.run(["git", "hash-object", "-w", str(path)])
-            info = f"100644,{blob},{prefix}/{name}"
-            g.run(["git", "update-index", "--add", "--cacheinfo", info])
-        tree = g.run(["git", "write-tree"])
-        msg = f"Add images for {prefix}"
-        commit = g.run(["git", "commit-tree", tree, *parent, "-m", msg])
-        if r.dry_run or g.ok(["git", "push", "origin", f"{commit}:{ref}"]):
-            base = f"https://raw.githubusercontent.com/{repo}/{commit}/{prefix}"
-            return {n: f"{base}/{urllib.parse.quote(n)}" for n in names}
-    raise RuntimeError(f"failed to push images to {ASSETS_BRANCH} three times")
+    urls = []
+    for path in paths:
+        data = path.read_bytes()
+        name = f"{prefix}/{hashlib.sha256(data).hexdigest()}{path.suffix.lower()}"
+        kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        req = urllib.request.Request(
+            f"{api}/?{urllib.parse.urlencode({'pathname': name})}",
+            data=data,
+            method="PUT",
+            headers={
+                "authorization": f"Bearer {token}",
+                "x-api-version": BLOB_API_VERSION,
+                "x-vercel-blob-access": "public",
+                "x-content-type": kind,
+                "x-add-random-suffix": "0",
+                "x-allow-overwrite": "1",
+            },
+        )
+        urls.append(_put(req, backoff=backoff))
+    return urls
+
+
+def _put(req: urllib.request.Request, *, backoff: float, attempts: int = 4) -> str:
+    for attempt in range(attempts - 1):
+        try:
+            return _send(req)
+        except urllib.error.HTTPError as e:
+            if e.code < 500:
+                raise
+        except (urllib.error.URLError, TimeoutError):
+            pass
+        time.sleep(backoff * 2**attempt)
+    return _send(req)
+
+
+def _send(req: urllib.request.Request) -> str:
+    with urllib.request.urlopen(req, timeout=60) as res:
+        return str(json.load(res)["url"])
 
 
 def find_images(opts: Options, *, out: Path) -> list[Path]:
@@ -472,17 +560,148 @@ def git_identity(env: dict[str, str]) -> dict[str, str]:
     }
 
 
-def git_auth(env: dict[str, str]) -> dict[str, str]:
-    """Authenticates Git to GitHub with GH_TOKEN, through the environment only."""
-    token = env.get("GH_TOKEN")
-    if not token:
-        return env
-    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+def _b64url(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def sign(data: bytes, *, key: bytes) -> bytes:
+    """Signs data with RSA SHA-256 through openssl. The PEM key reaches openssl through
+    a pipe, never a file or an environment."""
+    read_end, write_end = os.pipe()
+    # A PEM key fits in the pipe buffer, so the write cannot block.
+    with os.fdopen(write_end, "wb") as w:
+        w.write(key)
+    try:
+        cmd = ["openssl", "dgst", "-sha256", "-sign", f"/dev/fd/{read_end}"]
+        done = subprocess.run(
+            cmd, input=data, capture_output=True, pass_fds=(read_end,), check=True
+        )
+    finally:
+        os.close(read_end)
+    return done.stdout
+
+
+def app_jwt(client_id: str, *, key: bytes, now: int) -> str:
+    """Returns a JSON Web Token that authenticates as the GitHub App until nine minutes
+    after now, in Unix seconds."""
+    header = _b64url(json.dumps({"alg": "RS256", "typ": "JWT"}).encode())
+    # Backdated, since GitHub rejects a token issued later than its own clock.
+    claims = {"iat": now - 60, "exp": now + 540, "iss": client_id}
+    payload = f"{header}.{_b64url(json.dumps(claims).encode())}"
+    return f"{payload}.{_b64url(sign(payload.encode(), key=key))}"
+
+
+@dataclass(kw_only=True)
+class App:
+    """A GitHub App installed on repo, as `owner/name`."""
+
+    client_id: str
+    key: bytes
+    repo: str
+    api: str = GITHUB_API
+
+    def mint(self) -> str:
+        """Returns a new installation token for repo alone, with PERMISSIONS. Raises
+        HTTPError when GitHub rejects the App."""
+        jwt = app_jwt(self.client_id, key=self.key, now=int(time.time()))
+        installation = self._call(f"/repos/{self.repo}/installation", jwt=jwt)["id"]
+        body = {"repositories": [self.repo.split("/")[1]], "permissions": PERMISSIONS}
+        path = f"/app/installations/{installation}/access_tokens"
+        return str(self._call(path, jwt=jwt, body=body)["token"])
+
+    def _call(self, path: str, *, jwt: str, body: Any = None) -> Any:
+        req = urllib.request.Request(
+            f"{self.api}{path}",
+            data=None if body is None else json.dumps(body).encode(),
+            headers={
+                "accept": "application/vnd.github+json",
+                "authorization": f"Bearer {jwt}",
+                "x-github-api-version": "2022-11-28",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=60) as res:
+            return json.load(res)
+
+
+def keep_token(
+    app: App,
+    *,
+    path: Path,
+    masked: bool,
+    refresh: float = REFRESH_SECONDS,
+    retry: float = RETRY_SECONDS,
+) -> Callable[[], None]:
+    """Writes a new token of app to path, then starts a thread that replaces it every
+    refresh seconds, and retry seconds after a failed attempt. masked prints each token
+    to stdout as a GitHub Actions mask command first, so no log shows it.
+
+    Returns a function that stops the thread and waits for it. Stop it before any other
+    write to stdout, which could split a mask command. Raises when the first mint
+    fails.
+    """
+
+    def write() -> None:
+        token = app.mint()
+        if masked:
+            print(f"::add-mask::{token}", flush=True)
+        staged = path.with_name(f"{path.name}.new")
+        staged.write_text(token)
+        staged.replace(path)
+
+    def loop() -> None:
+        wait = refresh
+        while not stop.wait(wait):
+            try:
+                write()
+                wait = refresh
+            except (OSError, ValueError, KeyError, http.client.HTTPException) as e:
+                print(f"Failed to refresh the App token: {e!r}", file=sys.stderr)
+                wait = retry
+
+    def halt() -> None:
+        stop.set()
+        thread.join()
+
+    write()
+    stop = threading.Event()
+    thread = threading.Thread(target=loop, daemon=True)
+    thread.start()
+    return halt
+
+
+def gh_auth(env: dict[str, str], *, token: Path) -> dict[str, str]:
+    """Returns env with a `gh` first on PATH that runs the real one with the token in
+    the file token, read again on every call."""
+    gh = shutil.which("gh", path=env.get("PATH"))
+    if gh is None:
+        sys.exit("gh is not on PATH")
+    bin_dir = token.parent / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    shim = bin_dir / "gh"
+    shim.write_text(
+        f"#!/bin/sh\nGH_TOKEN=$(cat {shlex.quote(str(token))})\nexport GH_TOKEN\n"
+        f'exec {shlex.quote(gh)} "$@"\n'
+    )
+    shim.chmod(0o755)
+    return {**env, "PATH": f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"}
+
+
+def git_auth(env: dict[str, str], *, token: Path) -> dict[str, str]:
+    """Returns env with Git authenticating to GitHub with the token in the file token,
+    read again on every call, through the environment only."""
+    helper = (
+        '!f() { test "$1" = get && echo username=x-access-token'
+        f' && echo "password=$(cat {shlex.quote(str(token))})"; }}; f'
+    )
+    key = "credential.https://github.com.helper"
     return {
         **env,
-        "GIT_CONFIG_COUNT": "1",
-        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
-        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+        "GIT_CONFIG_COUNT": "2",
+        # The empty helper drops the helpers of the system and user configuration.
+        "GIT_CONFIG_KEY_0": key,
+        "GIT_CONFIG_VALUE_0": "",
+        "GIT_CONFIG_KEY_1": key,
+        "GIT_CONFIG_VALUE_1": helper,
     }
 
 
@@ -506,8 +725,8 @@ def deliver(argv: Sequence[str]) -> int:
     if pushes and not opts.dry_run:
         if not env.get("AGENT_GIT_NAME") or not env.get("AGENT_GIT_EMAIL"):
             sys.exit("AGENT_GIT_NAME and AGENT_GIT_EMAIL must name the bot identity")
-        if not env.get("GH_TOKEN"):
-            sys.exit("GH_TOKEN must hold the GitHub App installation token")
+        if not env.get("BLOB_READ_WRITE_TOKEN"):
+            sys.exit("BLOB_READ_WRITE_TOKEN must hold the Vercel Blob read-write token")
     root = Path(
         subprocess.check_output(
             ["git", "rev-parse", "--show-toplevel"], text=True
@@ -519,8 +738,22 @@ def deliver(argv: Sequence[str]) -> int:
     # The runner deletes RUNNER_TEMP after each job, even a cancelled one.
     out = Path(tempfile.mkdtemp(prefix="agent-", dir=env.get("RUNNER_TEMP")))
     (out / "images").mkdir()
-    r = Runner(dry_run=opts.dry_run, env=git_auth(env))
     repo = env.get("GITHUB_REPOSITORY", "synnaxlabs/synnax")
+    gh_env = git_env = env
+    stop_refresh: Callable[[], None] | None = None
+    if opts.app is not None and opts.app_key_fd is not None:
+        with open(opts.app_key_fd, "rb") as f:
+            key = f.read()
+        api = env.get("GITHUB_API_URL", GITHUB_API)
+        app = App(client_id=opts.app, key=key, repo=repo, api=api)
+        # Apart from out, which the agent knows.
+        app_dir = Path(tempfile.mkdtemp(prefix="app-", dir=env.get("RUNNER_TEMP")))
+        token_file = app_dir / "token"
+        masked = env.get("GITHUB_ACTIONS") == "true"
+        stop_refresh = keep_token(app, path=token_file, masked=masked)
+        gh_env = gh_auth(env, token=token_file)
+        git_env = git_auth(gh_env, token=token_file)
+    r = Runner(dry_run=opts.dry_run, env=git_env)
 
     head = ""
     if opts.pr is not None:
@@ -564,9 +797,14 @@ def deliver(argv: Sequence[str]) -> int:
         return 0
     # A report agent delivers its own work, so it gets Git push access as the App.
     report = opts.output == "report" and not opts.dry_run
-    agent_env = git_auth(env) if report else env
+    agent_env = git_env if report else gh_env
     agent_env = {**agent_env, "AGENT_OUT_DIR": str(out)}
-    stdout = run_cli(opts, cmd, env=agent_env)
+    try:
+        stdout = run_cli(opts, cmd, env=agent_env)
+    finally:
+        # The last token lives at least 15 more minutes, which delivery fits in.
+        if stop_refresh is not None:
+            stop_refresh()
     message = read(out / "last-message.md") or stdout.strip()
 
     images = find_images(opts, out=out)
@@ -577,9 +815,6 @@ def deliver(argv: Sequence[str]) -> int:
         print(message)
         return 0
 
-    prefix = head.replace("/", "-") if head else f"run-{secrets.token_hex(4)}"
-    urls = upload_images(r, repo=repo, prefix=prefix, paths=images)
-    pictures = image_markdown(urls)
     footer = f"Agent: {opts.agent}. [Run]({run_url(env)})." if run_url(env) else ""
 
     if opts.output != "report":
@@ -593,6 +828,14 @@ def deliver(argv: Sequence[str]) -> int:
             return 0
         if changed:
             r.run(["git", "push", "origin", f"HEAD:refs/heads/{head}"], writes=True)
+
+    if opts.dry_run:
+        urls = [path.as_uri() for path in images]
+    else:
+        api = env.get("VERCEL_BLOB_API_URL", BLOB_API)
+        token = env["BLOB_READ_WRITE_TOKEN"]
+        urls = upload(images, prefix="agent", token=token, api=api)
+    pictures = image_markdown(images, urls)
 
     if opts.pr is not None:
         body = "\n\n".join(p for p in (message, pictures, footer) if p)

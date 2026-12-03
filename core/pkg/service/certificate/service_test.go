@@ -41,7 +41,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	xaddress "github.com/synnaxlabs/x/address"
-	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/filter"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -65,6 +64,7 @@ type env struct {
 	secrets *secret.Service
 	status  *status.Service
 	svc     *certificate.Service
+	stop    func()
 	now     atomic.Int64
 }
 
@@ -80,8 +80,8 @@ func newEnv(
 }
 
 // newStore returns an env with the services that a certificate service needs, and no
-// certificate service.
-func newStore(ctx SpecContext) *env {
+// certificate service. Each of secretCfgs overrides the config of the secret service.
+func newStore(ctx SpecContext, secretCfgs ...secret.ServiceConfig) *env {
 	GinkgoHelper()
 	e := &env{}
 	e.now.Store(int64(telem.NewTimeStamp(start)))
@@ -98,18 +98,18 @@ func newStore(ctx SpecContext) *env {
 			Exec(ctx, e.db)).To(Succeed())
 	}
 	grants := MustOpen(grant.OpenService(ctx, grant.ServiceConfig{DB: e.db}))
-	e.secrets = MustOpen(secret.OpenService(ctx, secret.ServiceConfig{
+	e.secrets = MustOpen(secret.OpenService(ctx, append([]secret.ServiceConfig{{
 		DB:            e.db,
 		Grant:         grants,
 		Now:           e.clock,
 		EncryptionKey: secret.NewEncryptionKey(),
 		Rack:          coreRack,
-	}))
+	}}, secretCfgs...)...))
 	return e
 }
 
-// open opens the certificate service of e, which updates expiry statuses each interval.
-// Each of cfgs overrides the default config.
+// open opens and runs the certificate service of e, which updates expiry statuses each
+// interval. Each of cfgs overrides the default config.
 func (e *env) open(
 	ctx SpecContext,
 	interval telem.TimeSpan,
@@ -125,6 +125,7 @@ func (e *env) open(
 		ExpiryCheckInterval: interval,
 		Rack:                coreRack,
 	}}, cfgs...)...))
+	e.stop = StartRun(e.svc.Run)
 }
 
 func (e *env) clock() telem.TimeStamp { return telem.TimeStamp(e.now.Load()) }
@@ -256,28 +257,6 @@ func fileOf(c certificate.Certificate) certificate.FileCertificate {
 	return f
 }
 
-// listener stands in for a record that uses a certificate.
-type listener struct {
-	Key         string          `json:"key"         msgpack:"key"`
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
-}
-
-func (l listener) GorpKey() string { return l.Key }
-
-func (l listener) EncodeOrc(w *orc.Writer) error {
-	w.String(l.Key)
-	w.Write(l.Certificate[:])
-	return nil
-}
-
-func (l *listener) DecodeOrc(r *orc.Reader) (err error) {
-	if l.Key, err = r.String(); err != nil {
-		return err
-	}
-	_, err = r.Read(l.Certificate[:])
-	return err
-}
-
 // storedOf returns the stored variant of c.
 func storedOf(c certificate.Certificate) certificate.StoredCertificate {
 	GinkgoHelper()
@@ -293,7 +272,7 @@ func (e *env) create(
 ) certificate.Certificate {
 	GinkgoHelper()
 	Expect(e.write(ctx, func(w certificate.Writer) error {
-		return w.Set(ctx, &c, privateKey)
+		return w.Create(ctx, &c, privateKey)
 	})).To(Succeed())
 	return c
 }
@@ -378,6 +357,25 @@ var _ = Describe("Service", func() {
 		}))
 	})
 
+	Describe("Run", func() {
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			e := newEnv(ctx, telem.Hour)
+			Expect(e.svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func(ctx SpecContext) {
+			e := newEnv(ctx, telem.Hour)
+			Expect(e.svc.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			e := newEnv(ctx, telem.Hour)
+			e.stop()
+			Expect(e.svc.Close()).To(Succeed())
+			Expect(e.svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
+	})
+
 	Describe("NewRetrieve", func() {
 		It("Should search certificates by name", func(ctx SpecContext) {
 			e := newEnv(ctx, telem.Hour)
@@ -402,6 +400,23 @@ var _ = Describe("Service", func() {
 			}).Should(Succeed())
 			Expect(found[0].Base().Name).To(Equal("Broker CA"))
 		})
+		matching := func(
+			ctx SpecContext,
+			e *env,
+			w certificate.Where,
+		) []certificate.Key {
+			GinkgoHelper()
+			var found []certificate.Certificate
+			Expect(e.svc.NewRetrieve().
+				Where(MustSucceed(certificate.MatchWhere(w))).
+				Entries(&found).
+				Exec(ctx, e.db)).To(Succeed())
+			keys := make([]certificate.Key, len(found))
+			for i, c := range found {
+				keys[i] = c.Base().Key
+			}
+			return keys
+		}
 		It("Should match certificates by source and by the rack of a file", func(
 			ctx SpecContext,
 		) {
@@ -413,28 +428,41 @@ var _ = Describe("Service", func() {
 			)
 			core := e.create(ctx, file("Core", coreRack), nil)
 			other := e.create(ctx, file("Other", otherRack), nil)
-			keys := func(w certificate.Where) []certificate.Key {
-				GinkgoHelper()
-				var found []certificate.Certificate
-				Expect(e.svc.NewRetrieve().
-					Where(MustSucceed(certificate.MatchWhere(w))).
-					Entries(&found).
-					Exec(ctx, e.db)).To(Succeed())
-				keys := make([]certificate.Key, len(found))
-				for i, c := range found {
-					keys[i] = c.Base().Key
-				}
-				return keys
-			}
 			src := secret.SourceStored
-			Expect(
-				keys(certificate.Where{Source: &filter.Set[secret.Source]{Eq: &src}}),
-			).
-				To(Equal([]certificate.Key{s.Base().Key}))
-			Expect(keys(certificate.Where{Racks: []rack.Key{otherRack}})).
+			Expect(matching(ctx, e, certificate.Where{
+				Source: &filter.Set[secret.Source]{Eq: &src},
+			})).To(Equal([]certificate.Key{s.Base().Key}))
+			Expect(matching(ctx, e, certificate.Where{Racks: []rack.Key{otherRack}})).
 				To(Equal([]certificate.Key{other.Base().Key}))
-			Expect(keys(certificate.Where{Racks: []rack.Key{coreRack, otherRack}})).
-				To(ConsistOf(core.Base().Key, other.Base().Key))
+			Expect(matching(ctx, e, certificate.Where{
+				Racks: []rack.Key{coreRack, otherRack},
+			})).To(ConsistOf(core.Base().Key, other.Base().Key))
+		})
+		It("Should match certificates by whether they have a private key", func(
+			ctx SpecContext,
+		) {
+			e := newEnv(ctx, telem.Hour)
+			key := newKey()
+			keyedStored := e.create(
+				ctx,
+				stored("Keyed", newCertificate(key, "a", time.Hour)),
+				encodeKey(key),
+			)
+			bareStored := e.create(
+				ctx,
+				stored("Bare", newCertificate(newKey(), "b", time.Hour)),
+				nil,
+			)
+			keyedFile := file("Keyed file", coreRack)
+			variant := fileOf(keyedFile)
+			variant.PrivateKeyFile = new("client.pem")
+			keyedFile.Variant = variant
+			keyedFile = e.create(ctx, keyedFile, nil)
+			bareFile := e.create(ctx, file("Bare file", coreRack), nil)
+			Expect(matching(ctx, e, certificate.Where{Keyed: new(true)})).
+				To(ConsistOf(keyedStored.Base().Key, keyedFile.Base().Key))
+			Expect(matching(ctx, e, certificate.Where{Keyed: new(false)})).
+				To(ConsistOf(bareStored.Base().Key, bareFile.Base().Key))
 		})
 	})
 
@@ -512,7 +540,7 @@ var _ = Describe("Service", func() {
 				)
 				created := stored("Created", pemText)
 				Expect(e.write(ctx, func(w certificate.Writer) error {
-					if err := w.Set(ctx, &created, nil); err != nil {
+					if err := w.Create(ctx, &created, nil); err != nil {
 						return err
 					}
 					if err := w.Rename(ctx, renamed.Base().Key, "After"); err != nil {

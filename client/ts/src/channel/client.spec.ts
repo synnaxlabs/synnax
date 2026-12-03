@@ -8,15 +8,23 @@
 // included in the file licenses/APL.txt.
 
 import { HTTPClient, type UnaryClient, WebSocketClient } from "@synnaxlabs/freighter";
-import { binary, control, DataType, Series, TimeSpan, url } from "@synnaxlabs/x";
+import {
+  binary,
+  control,
+  DataType,
+  record,
+  Series,
+  TimeSpan,
+  url,
+} from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
 
 import { batch } from "@/batch";
 import { channel } from "@/channel";
-import { ValidationError } from "@/errors";
 import { framer } from "@/framer";
 import { group } from "@/group";
+import { ValidationError } from "@/index";
 import { query } from "@/query";
 import { status } from "@/status";
 import { PushStreamer, testCoreAddress } from "@/testutil";
@@ -29,7 +37,7 @@ const RENAMED: channel.Payload = {
   isIndex: false,
   index: 0,
   virtual: true,
-  internal: false,
+  builtIn: false,
   expression: "",
   operations: [],
   concurrency: control.Concurrency.exclusive,
@@ -49,7 +57,6 @@ const CREATED: channel.Stored = {
   localIndex: 5,
   virtual: false,
   concurrency: control.Concurrency.exclusive,
-  internal: false,
   operations: undefined,
   expression: "",
   group: undefined,
@@ -122,6 +129,9 @@ const createStreamedClient = async ({
     file: new HTTPClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
     retrieveChannels: async () => [],
   });
+  const moveNothing = (): batch.Request[] => {
+    throw new Error("no spec here moves a member into a group");
+  };
   const channels = new channel.Client({
     framer: frames,
     unary,
@@ -129,6 +139,13 @@ const createStreamedClient = async ({
     statuses: new status.Client({ unary, cache }),
     cache,
     batch: batches,
+    groups: new group.Client({
+      unary,
+      cache,
+      batch: batches,
+      setGroup: record.map(group.MEMBER_RULES, () => moveNothing),
+    }),
+    usesChannels: [],
   });
   await cache.ensureStreaming();
   // Frames apply in order, so the delete applies after the late echo.
@@ -230,6 +247,28 @@ describe("channel.Client", () => {
       stream.push(createdFrame(1));
       await expect.poll(() => channels.store.get(CREATED_KEY)?.name).toEqual("created");
       expect(channels.store.get(CREATED_KEY)?.index).toEqual((3 << 20) | 5);
+    });
+
+    it("should cache a channel whose stored form holds the internal flag of a 0.62 Core", async () => {
+      const { stream, channels } = await createStreamedClient();
+      stream.push(
+        new framer.Frame({
+          [channel.ACTION_CHANNEL_NAME]: new Series([
+            {
+              key: CREATED_KEY,
+              dispatchKey: "create-legacy",
+              seq: 1,
+              actions: [
+                {
+                  type: "create",
+                  create: { channel: { ...CREATED, internal: false } },
+                },
+              ],
+            },
+          ]),
+        }),
+      );
+      await expect.poll(() => channels.store.get(CREATED_KEY)?.name).toEqual("created");
     });
 
     it("should keep the cached channel when its create echoes again during a refused dispatch", async () => {

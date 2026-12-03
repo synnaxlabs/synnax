@@ -11,6 +11,7 @@ package types
 
 import (
 	"bytes"
+	"fmt"
 	"strings"
 	"text/template"
 
@@ -178,7 +179,7 @@ func buildAliasDecls(
 		form := resolution.MustForm[resolution.EnumForm](d.typ)
 		decl := &b.decls[len(b.decls)-1]
 		for _, v := range form.Values {
-			member := naming.ToPascalCase(v.Name)
+			member := naming.GetEnumValueName(v)
 			decl.Consts = append(decl.Consts, aliasConst{
 				Name:   name + member,
 				Type:   name,
@@ -199,6 +200,8 @@ func buildAliasDecls(
 		}
 		b.addType(name, target, typeDoc, nil)
 		b.addUnion(name, target, form)
+	default:
+		panic(fmt.Sprintf("unknown declaration kind %d", d.kind))
 	}
 	return b.decls
 }

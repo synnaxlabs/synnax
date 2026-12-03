@@ -7,6 +7,8 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Field } from "@/components/field";
 import { Tabs } from "@/components/tabs/Tabs";
 import VersionOutput from "@/components/core/VersionOutput.astro";
+import { Releases } from "@/components/releases";
+import UpdateCommand from "@/components/core/UpdateCommand.astro";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
@@ -32,6 +34,9 @@ synnax start -l localhost:9090 -i
 You can also set each flag with its environment variable. A flag on the command line
 takes precedence over its environment variable. In an environment variable, separate
 list values with spaces, not commas.
+
+A `duration` takes amounts with units, such as `1h 30m`, `2d`, or `500ms`, or a clock,
+such as `1:30` for 1 hour and 30 minutes. Go durations such as `1h30m` also work.
 
 <Field.List>
 
@@ -226,6 +231,15 @@ You rarely need to change it.
 
 </Field.Item>
 
+<Field.Item name="--stream-part-size" type="int" default="1048576" env="SYNNAX_STREAM_PART_SIZE">
+
+The largest message, in bytes, that the Core sends on a stream to a client that asks for
+keep-alives. The Core sends a larger message in parts, so that a keep-alive waits behind
+at most one part. On a slow link, a smaller size detects a lost connection sooner. You
+rarely need to change it.
+
+</Field.Item>
+
 <Field.Item name="--no-driver" env="SYNNAX_NO_DRIVER">
 
 Disables the Driver embedded in the Core. Use it to run Synnax without device
@@ -256,7 +270,7 @@ a service, because a service has no standard input.
 
 The integrations of the embedded Driver to disable. All integrations are enabled by
 default. The options are `arc`, `ethercat`, `file`, `http`, `labjack`, `modbus`, `ni`,
-and `opc`. You cannot use it with `--enable-integrations`.
+`opc`, `serial`, `tcp`, and `udp`. You cannot use it with `--enable-integrations`.
 
 </Field.Item>
 
@@ -264,8 +278,8 @@ and `opc`. You cannot use it with `--enable-integrations`.
 
 The only integrations of the embedded Driver to enable, when you want only some of them.
 All integrations are enabled by default. The options are `arc`, `ethercat`, `file`,
-`http`, `labjack`, `modbus`, `ni`, and `opc`. You cannot use it with
-`--disable-integrations`.
+`http`, `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. You cannot use it
+with `--disable-integrations`.
 
 </Field.Item>
 
@@ -327,9 +341,9 @@ Compresses old log files on disk.
 
 <Field.Item name="--disable-channel-name-validation" env="SYNNAX_DISABLE_CHANNEL_NAME_VALIDATION">
 
-Lets channels have any name, including special characters and spaces. By default, a
-channel name can contain only letters, digits, and underscores, and cannot start with a
-digit.
+Lets channels have names with special characters and spaces, but not a `.`. By default,
+a channel name can contain only letters, digits, and underscores, and cannot start with
+a digit.
 
 </Field.Item>
 
@@ -535,6 +549,13 @@ oidc-providers:
 The first login of an account creates a user with the built-in Viewer role. The Core
 never links an account to an existing user because a name or email matches.
 
+Register two redirect URIs for the client of the Core at the provider. The desktop
+Console returns to `http://127.0.0.1/callback` on a free port, so the provider must
+accept each port for a loopback address. The browser Console returns to the address of
+the page it runs on, such as `https://core.example.com:9090/` when the Core serves it.
+Register each address the browser Console is opened from. A browser can log in through a
+provider only on a page served over HTTPS.
+
 Fields of a provider:
 
 <Field.List>
@@ -604,17 +625,16 @@ synnax cert node synnax.example.com
 
 The `update` command updates the Core to a new version. Run it as an administrator:
 
-```bash
-sudo synnax update 0.61.0
-```
+<UpdateCommand os="linux" target="release" />
 
 The command downloads the Core for the computer from the Synnax releases and checks its
 signature. It does not install a file that fails the check. To update without internet
 access, download the binary on another computer and pass it with `--file`:
 
-```bash
-sudo synnax update --file ./synnax-v0.61.0-linux
-```
+<Releases.Code
+  lang="bash"
+  code={({ current }) => `sudo synnax update --file ./synnax-v${current.version}-linux`}
+/>
 
 The command checks that the new Core is for the computer and not older than the
 installed Core. For a [Core service](#service), it stops the service, puts the new
@@ -641,10 +661,11 @@ folder of the [Core service](#service), or `synnax-data` when there is no servic
 Restores the backup of the last update, or the named backup, and prints the Core version
 to run on the data:
 
-```bash
-synnax update undo
-synnax update undo 1793000000-0.60.1
-```
+<Releases.Code
+  lang="bash"
+  code={({ previous }) => `synnax update undo
+synnax update undo 1793000000-${previous.version}`}
+/>
 
 When the `.old` binary from `synnax update` is that version, the command also puts it
 back. Without a name, when the last update is already undone, the command only puts back

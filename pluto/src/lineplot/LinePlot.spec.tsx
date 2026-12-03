@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, DataType, lineplot as lineplotClient } from "@synnaxlabs/client";
+import {
+  type channel,
+  DataType,
+  lineplot as lineplotClient,
+  type ranger,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import {
@@ -51,6 +56,7 @@ import { LinePlot } from "@/lineplot";
 import { lineplot } from "@/lineplot/aether";
 import { range } from "@/lineplot/range/aether";
 import { tooltip } from "@/lineplot/tooltip/aether";
+import { Ranger } from "@/ranger";
 import { telemTest } from "@/telem/aether/testutil";
 import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 import type { Viewport } from "@/viewport";
@@ -121,13 +127,19 @@ const Source = ({ items, onSuccessfulDrop }: SourceProps): ReactElement => {
   );
 };
 
-const AxisChannels = ({ plotKey }: { plotKey: string }): ReactElement => {
+const Probe = ({ plotKey }: { plotKey: string }): ReactElement => {
   const { channels } = LinePlot.useYAxis({ key: plotKey, axisKey: "y1" });
+  const ranges = LinePlot.useRanges({ key: plotKey });
   const x1 = LinePlot.useXAxisChannel({ key: plotKey, axisKey: "x1" });
+  const { undo } = LinePlot.useUndo({ key: plotKey });
   return (
     <>
+      <button onClick={undo}>Undo</button>
       <div data-testid="x1">{x1}</div>
       <div data-testid="y1">{channels.join(",")}</div>
+      <div data-testid="ranges">
+        {ranges.map((r) => (r.variant === "key" ? r.key : "")).join(",")}
+      </div>
     </>
   );
 };
@@ -282,12 +294,27 @@ describe("LinePlot", () => {
 
     const components = (): aether.Component[] => roots.flatMap(all);
 
+    const setRelative = async (key: string): Promise<void> => {
+      const { result } = renderHook(() => LinePlot.useDispatch(), { wrapper });
+      await act(async () => {
+        await result.current.dispatchAsync({
+          key,
+          actions: [
+            lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
+          ],
+        });
+      });
+    };
+
     // renderTraces renders a plot of RANGES with one stored line for each label, and
-    // returns a function that renders the plot again with more props.
+    // returns its key and a function that renders the plot again with more props.
     const renderTraces = async (
       props: Partial<LinePlot.LinePlotProps> = {},
       { relative = true, labels = ["pressure"] } = {},
-    ): Promise<(next: Partial<LinePlot.LinePlotProps>) => void> => {
+    ): Promise<{
+      key: string;
+      update: (next: Partial<LinePlot.LinePlotProps>) => void;
+    }> => {
       const index = await client.channels.create({
         name: id.create(),
         dataType: "timestamp",
@@ -304,17 +331,7 @@ describe("LinePlot", () => {
         }),
       );
       const key = await createPlot(lines);
-      if (relative) {
-        const { result } = renderHook(() => LinePlot.useDispatch(), { wrapper });
-        await act(async () => {
-          await result.current.dispatchAsync({
-            key,
-            actions: [
-              lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
-            ],
-          });
-        });
-      }
+      if (relative) await setRelative(key);
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
         <GLHost>
           <LinePlot.Scope.Provider value={key}>
@@ -323,7 +340,7 @@ describe("LinePlot", () => {
         </GLHost>
       );
       const { rerender } = render(plot(props), { wrapper });
-      return (next) => rerender(plot({ ...props, ...next }));
+      return { key, update: (next) => rerender(plot({ ...props, ...next })) };
     };
 
     const traces = (): Map<string, line.Line> =>
@@ -346,18 +363,8 @@ describe("LinePlot", () => {
       expect(trace("line/r1").state.color).toEqual(RED);
     });
 
-    it("should draw a relative x axis as absolute when relative is disabled", async () => {
-      await renderTraces({ relativeDisabled: true });
-      await waitFor(() =>
-        expect([...traces().keys()]).toEqual(["line", "line/1", "line/2"]),
-      );
-      expect(trace("line").state.zero).toBeUndefined();
-      expect(await screen.findByText("pressure")).toBeDefined();
-      expect(screen.queryByText("Range 1")).toBeNull();
-    });
-
     it("should group the traces of a stored line on an absolute axis", async () => {
-      await renderTraces({ relativeDisabled: true });
+      await renderTraces({}, { relative: false });
       await waitFor(() => expect(traces().size).toBe(3));
       [...traces().values()].forEach((t) => expect(t.state.group).toEqual("line"));
     });
@@ -468,7 +475,7 @@ describe("LinePlot", () => {
 
     it("should report no hovered line once the tooltip turns off", async () => {
       const onHoveredChange = vi.fn();
-      const update = await renderTraces({ onHoveredChange });
+      const { update } = await renderTraces({ onHoveredChange });
       await hover("line/r1");
       await waitFor(() =>
         expect(onHoveredChange).toHaveBeenLastCalledWith(
@@ -481,10 +488,10 @@ describe("LinePlot", () => {
 
     it("should report no ranges once the x axis turns relative", async () => {
       const onHasAnnotationsChange = vi.fn();
-      const update = await renderTraces({
-        relativeDisabled: true,
-        rangeProviderProps: { onHasAnnotationsChange },
-      });
+      const { key } = await renderTraces(
+        { rangeProviderProps: { onHasAnnotationsChange } },
+        { relative: false },
+      );
       // The test plot draws no strip, so the spec sets the count that a draw sets.
       const [provider] = components().filter(
         (c): c is range.Provider => c instanceof range.Provider,
@@ -493,7 +500,7 @@ describe("LinePlot", () => {
       await waitFor(() =>
         expect(onHasAnnotationsChange).toHaveBeenLastCalledWith(true),
       );
-      update({ relativeDisabled: false });
+      await setRelative(key);
       await waitFor(() =>
         expect(onHasAnnotationsChange).toHaveBeenLastCalledWith(false),
       );
@@ -1177,10 +1184,16 @@ describe("LinePlot", () => {
     });
   });
 
-  describe("plot area drop", () => {
+  describe("drop", () => {
     let projectKey: string;
     let channels: channel.Channel[];
+    let rng: ranger.Range;
     beforeAll(async () => {
+      const start = TimeStamp.now();
+      rng = await client.ranges.create({
+        name: id.create(),
+        timeRange: { start, end: start.add(TimeSpan.seconds(1)) },
+      });
       projectKey = (await client.projects.create({ name: id.create() })).key;
       const index = await client.channels.create({
         name: id.create(),
@@ -1207,7 +1220,7 @@ describe("LinePlot", () => {
             <Suspense fallback={null}>
               <LinePlot.Suspended linePlotKey={plot.key}>
                 <LinePlot.LinePlot aetherKey="plot" editable={editable} />
-                <AxisChannels plotKey={plot.key} />
+                <Probe plotKey={plot.key} />
               </LinePlot.Suspended>
             </Suspense>
           </Haul.Provider>,
@@ -1235,90 +1248,247 @@ describe("LinePlot", () => {
       };
       const lastDropped = (): Haul.Item["key"][] =>
         onSuccessfulDrop.mock.lastCall?.[0].dropped.map(({ key }: Haul.Item) => key);
-      return { ...result, drop, xAxis, yAxis, lastDropped };
+      return { ...result, drop, xAxis, yAxis, viewport, lastDropped };
     };
 
-    it("should add a channel dropped on a Y axis to that axis", async () => {
-      const [first] = channels;
-      const { drop, yAxis, getByTestId, lastDropped } = await renderPlot([
-        Channel.createHaulItem(first.key),
-      ]);
-      await drop(yAxis);
-      await waitFor(() =>
-        expect(getByTestId("y1").textContent).toBe(String(first.key)),
-      );
-      expect(lastDropped()).toEqual([first.key]);
-      await drop(yAxis);
-      expect(lastDropped()).toEqual([]);
+    describe("drag over", () => {
+      const startDrag = async (): Promise<void> => {
+        await act(async () => {
+          fireEvent.dragStart(screen.getByTestId("source"));
+        });
+      };
+      const droppable = (el: Element): boolean => el.hasAttribute("data-droppable");
+      const dragOver = (el: Element): boolean => el.hasAttribute("data-drag-over");
+
+      it("should mark every target that can take a channel drag", async () => {
+        const [first] = channels;
+        const { viewport, xAxis, yAxis } = await renderPlot([
+          Channel.createHaulItem(first.key),
+        ]);
+        expect(droppable(viewport)).toBe(false);
+        await startDrag();
+        expect(droppable(viewport)).toBe(true);
+        expect(droppable(xAxis)).toBe(true);
+        expect(droppable(yAxis)).toBe(true);
+      });
+
+      it("should not mark a Y axis for a range drag", async () => {
+        const { viewport, xAxis, yAxis } = await renderPlot([
+          Ranger.createHaulItem(rng.payload),
+        ]);
+        await startDrag();
+        expect(droppable(viewport)).toBe(true);
+        expect(droppable(xAxis)).toBe(true);
+        expect(droppable(yAxis)).toBe(false);
+        fireEvent.dragEnter(yAxis);
+        expect(dragOver(yAxis)).toBe(false);
+      });
+
+      it("should mark only the target under the cursor as dragged over", async () => {
+        const [first] = channels;
+        const { viewport, xAxis, yAxis } = await renderPlot([
+          Channel.createHaulItem(first.key),
+        ]);
+        await startDrag();
+        expect([viewport, xAxis, yAxis].some(dragOver)).toBe(false);
+        fireEvent.dragEnter(viewport);
+        expect(dragOver(viewport)).toBe(true);
+        expect(dragOver(xAxis)).toBe(false);
+        fireEvent.dragLeave(viewport, { relatedTarget: xAxis });
+        fireEvent.dragEnter(xAxis);
+        expect(dragOver(viewport)).toBe(false);
+        expect(dragOver(xAxis)).toBe(true);
+        expect(droppable(viewport)).toBe(true);
+        fireEvent.dragLeave(xAxis);
+        expect(dragOver(xAxis)).toBe(false);
+      });
+
+      it("should clear both marks when the drag ends", async () => {
+        const [first] = channels;
+        const { viewport, xAxis } = await renderPlot([
+          Channel.createHaulItem(first.key),
+        ]);
+        await startDrag();
+        fireEvent.dragEnter(viewport);
+        await act(async () => {
+          fireEvent.drop(viewport);
+        });
+        expect(dragOver(viewport)).toBe(false);
+        expect(droppable(viewport)).toBe(false);
+        expect(droppable(xAxis)).toBe(false);
+      });
     });
 
-    it("should set the first channel dropped on an X axis as its channel", async () => {
-      const [first, second] = channels;
-      const { drop, xAxis, getByTestId, lastDropped } = await renderPlot([
-        Channel.createHaulItem(first.key),
-        Channel.createHaulItem(second.key),
-      ]);
-      await drop(xAxis);
-      await waitFor(() =>
-        expect(getByTestId("x1").textContent).toBe(String(first.key)),
-      );
-      expect(getByTestId("y1").textContent).toBe("");
-      expect(lastDropped()).toEqual([first.key]);
+    describe("range", () => {
+      it("should add a range dropped on the plot area to the plot", async () => {
+        const { drop, getByTestId } = await renderPlot([
+          Ranger.createHaulItem(rng.payload),
+        ]);
+        await drop();
+        await waitFor(() => expect(getByTestId("ranges").textContent).toBe(rng.key));
+      });
+
+      it("should add a range dropped on an X axis to the plot", async () => {
+        const { drop, xAxis, getByTestId } = await renderPlot([
+          Ranger.createHaulItem(rng.payload),
+        ]);
+        await drop(xAxis);
+        await waitFor(() => expect(getByTestId("ranges").textContent).toBe(rng.key));
+      });
+
+      it("should set the X channel and add the ranges of one drop on an X axis", async () => {
+        const [first, second] = channels;
+        const { drop, xAxis, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(first.key),
+          Channel.createHaulItem(second.key),
+          Ranger.createHaulItem(rng.payload),
+        ]);
+        await drop(xAxis);
+        await waitFor(() => {
+          expect(getByTestId("x1").textContent).toBe(String(first.key));
+          expect(getByTestId("ranges").textContent).toBe(rng.key);
+        });
+        expect(getByTestId("y1").textContent).toBe("");
+        expect(lastDropped()).toEqual([first.key, rng.key]);
+      });
+
+      it("should add the channels and the ranges of one drop", async () => {
+        const [first] = channels;
+        const { drop, getByTestId } = await renderPlot([
+          Channel.createHaulItem(first.key),
+          Ranger.createHaulItem(rng.payload),
+        ]);
+        await drop();
+        await waitFor(() => {
+          expect(getByTestId("y1").textContent).toBe(String(first.key));
+          expect(getByTestId("ranges").textContent).toBe(rng.key);
+        });
+      });
+
+      it("should undo the channels and the ranges of one drop in one step", async () => {
+        const [first] = channels;
+        const { drop, getByTestId, getByText } = await renderPlot([
+          Channel.createHaulItem(first.key),
+          Ranger.createHaulItem(rng.payload),
+        ]);
+        await drop();
+        await waitFor(() => expect(getByTestId("ranges").textContent).toBe(rng.key));
+        fireEvent.click(getByText("Undo"));
+        await waitFor(() => {
+          expect(getByTestId("y1").textContent).toBe("");
+          expect(getByTestId("ranges").textContent).toBe("");
+        });
+      });
+
+      it("should report no dropped range that the plot already has", async () => {
+        const { drop, getByTestId, lastDropped } = await renderPlot([
+          Ranger.createHaulItem(rng.payload),
+        ]);
+        await drop();
+        await waitFor(() => expect(getByTestId("ranges").textContent).toBe(rng.key));
+        expect(lastDropped()).toEqual([rng.key]);
+        await drop();
+        expect(lastDropped()).toEqual([]);
+      });
+
+      it("should not add a range when the plot is not editable", async () => {
+        const { drop, getByTestId, lastDropped } = await renderPlot(
+          [Ranger.createHaulItem(rng.payload)],
+          false,
+        );
+        await drop();
+        expect(lastDropped()).toEqual([]);
+        await expect(
+          waitFor(() => expect(getByTestId("ranges").textContent).not.toBe(""), {
+            timeout: 300,
+          }),
+        ).rejects.toThrow();
+      });
     });
 
-    it("should not set the channel of an X axis when the plot is not editable", async () => {
-      const [first] = channels;
-      const { drop, xAxis, getByTestId, lastDropped } = await renderPlot(
-        [Channel.createHaulItem(first.key)],
-        false,
-      );
-      await drop(xAxis);
-      expect(lastDropped()).toEqual([]);
-      expect(getByTestId("x1").textContent).toBe("0");
-    });
+    describe("channel", () => {
+      it("should add a channel dropped on a Y axis to that axis", async () => {
+        const [first] = channels;
+        const { drop, yAxis, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(first.key),
+        ]);
+        await drop(yAxis);
+        await waitFor(() =>
+          expect(getByTestId("y1").textContent).toBe(String(first.key)),
+        );
+        expect(lastDropped()).toEqual([first.key]);
+        await drop(yAxis);
+        expect(lastDropped()).toEqual([]);
+      });
 
-    it("should add a dropped channel to the first Y axis", async () => {
-      const keys = channels.map(({ key }) => key);
-      const { drop, getByTestId, lastDropped } = await renderPlot(
-        keys.map(Channel.createHaulItem),
-      );
-      await drop();
-      await waitFor(() => expect(getByTestId("y1").textContent).toBe(keys.join(",")));
-      expect(lastDropped()).toEqual(keys);
-    });
+      it("should set the first channel dropped on an X axis as its channel", async () => {
+        const [first, second] = channels;
+        const { drop, xAxis, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(first.key),
+          Channel.createHaulItem(second.key),
+        ]);
+        await drop(xAxis);
+        await waitFor(() =>
+          expect(getByTestId("x1").textContent).toBe(String(first.key)),
+        );
+        expect(getByTestId("y1").textContent).toBe("");
+        expect(lastDropped()).toEqual([first.key]);
+      });
 
-    it("should not add a channel the first Y axis already has", async () => {
-      const [first] = channels;
-      const { drop, getByTestId, lastDropped } = await renderPlot([
-        Channel.createHaulItem(first.key),
-      ]);
-      await drop();
-      await waitFor(() =>
-        expect(getByTestId("y1").textContent).toBe(String(first.key)),
-      );
-      await drop();
-      expect(lastDropped()).toEqual([]);
-      await expect(
-        waitFor(
-          () => expect(getByTestId("y1").textContent).not.toBe(String(first.key)),
-          { timeout: 300 },
-        ),
-      ).rejects.toThrow();
-    });
+      it("should not set the channel of an X axis when the plot is not editable", async () => {
+        const [first] = channels;
+        const { drop, xAxis, getByTestId, lastDropped } = await renderPlot(
+          [Channel.createHaulItem(first.key)],
+          false,
+        );
+        await drop(xAxis);
+        expect(lastDropped()).toEqual([]);
+        expect(getByTestId("x1").textContent).toBe("0");
+      });
 
-    it("should not add a channel when the plot is not editable", async () => {
-      const [first] = channels;
-      const { drop, getByTestId, lastDropped } = await renderPlot(
-        [Channel.createHaulItem(first.key)],
-        false,
-      );
-      await drop();
-      expect(lastDropped()).toEqual([]);
-      await expect(
-        waitFor(() => expect(getByTestId("y1").textContent).not.toBe(""), {
-          timeout: 300,
-        }),
-      ).rejects.toThrow();
+      it("should add a dropped channel to the first Y axis", async () => {
+        const keys = channels.map(({ key }) => key);
+        const { drop, getByTestId, lastDropped } = await renderPlot(
+          keys.map(Channel.createHaulItem),
+        );
+        await drop();
+        await waitFor(() => expect(getByTestId("y1").textContent).toBe(keys.join(",")));
+        expect(lastDropped()).toEqual(keys);
+      });
+
+      it("should not add a channel the first Y axis already has", async () => {
+        const [first] = channels;
+        const { drop, getByTestId, lastDropped } = await renderPlot([
+          Channel.createHaulItem(first.key),
+        ]);
+        await drop();
+        await waitFor(() =>
+          expect(getByTestId("y1").textContent).toBe(String(first.key)),
+        );
+        await drop();
+        expect(lastDropped()).toEqual([]);
+        await expect(
+          waitFor(
+            () => expect(getByTestId("y1").textContent).not.toBe(String(first.key)),
+            { timeout: 300 },
+          ),
+        ).rejects.toThrow();
+      });
+
+      it("should not add a channel when the plot is not editable", async () => {
+        const [first] = channels;
+        const { drop, getByTestId, lastDropped } = await renderPlot(
+          [Channel.createHaulItem(first.key)],
+          false,
+        );
+        await drop();
+        expect(lastDropped()).toEqual([]);
+        await expect(
+          waitFor(() => expect(getByTestId("y1").textContent).not.toBe(""), {
+            timeout: 300,
+          }),
+        ).rejects.toThrow();
+      });
     });
   });
 });

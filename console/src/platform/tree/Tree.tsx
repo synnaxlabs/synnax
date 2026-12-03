@@ -20,9 +20,7 @@ import { Tree as Base } from "@synnaxlabs/lyra/tree";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 import { array, state as xstate } from "@synnaxlabs/x";
 import {
-  type ClipboardEvent,
   type FC,
-  type FocusEvent,
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
@@ -31,6 +29,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
+import { Clipboard } from "@/platform/clipboard";
 import { CSS } from "@/platform/css";
 import type { Source } from "@/platform/tree/children";
 import { useContextMenus, useItems } from "@/platform/tree/context";
@@ -39,7 +38,7 @@ import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
 import { DefaultItem, type Item } from "@/platform/tree/item";
 import { useMenu } from "@/platform/tree/menu";
 import { MatchProvider, type Search, type SearchAnswer } from "@/platform/tree/search";
-import { isMoreKey, type Results, Store } from "@/platform/tree/store";
+import { Store } from "@/platform/tree/store";
 import type {
   GetResource,
   Resource,
@@ -59,12 +58,12 @@ interface InternalProps extends Pick<List.ScrollProps, "ref" | "onKeyDown"> {
   emptyContent?: ReactNode;
   /** The menu for a right-click on empty space. Defaults to the provider's menu. */
   rootContextMenu?: FC<RootContextMenuProps>;
-  results?: Results;
+  results?: Store.Results;
   className?: string;
 }
 
 interface ContextValue extends DragAndDrop {
-  store: Store;
+  store: Store.Store;
 }
 
 const [Context, useContext] = context.create<ContextValue>({
@@ -148,7 +147,11 @@ const ResourceItem = ({ onDrop: _, ...rest }: Base.ItemProps<string>) => {
 };
 
 const TreeItem = (props: Base.ItemProps<string>) =>
-  isMoreKey(props.itemKey) ? <MoreItem {...props} /> : <ResourceItem {...props} />;
+  Store.isMoreKey(props.itemKey) ? (
+    <MoreItem {...props} />
+  ) : (
+    <ResourceItem {...props} />
+  );
 
 const itemRenderProp = Component.renderProp(TreeItem);
 
@@ -167,8 +170,8 @@ const createStore = ({
   results,
   resolveItem,
   handleError,
-}: CreateStoreParams): Store =>
-  new Store({
+}: CreateStoreParams): Store.Store =>
+  new Store.Store({
     root,
     list: (id) => {
       if (listRoot != null && resource.idsEqual(id, root)) return listRoot(client);
@@ -288,28 +291,11 @@ const Internal = ({
     handleError,
   });
   const menuProps = Menu.useContextMenu();
-  const { intoEvent } = useCopy();
-  // Chromium keeps a text selection elsewhere after a click on a row, and sends Cmd+C
-  // to that selection. Dropping it sends Cmd+C to the tree.
-  const handleFocus = (e: FocusEvent<HTMLDivElement>) => {
-    const text = window.getSelection();
-    if (text == null || text.isCollapsed) return;
-    if (!text.getRangeAt(0).intersectsNode(e.currentTarget)) text.removeAllRanges();
-  };
-  const handleCopy = (e: ClipboardEvent<HTMLDivElement>) => {
-    // Text selected in the tree, such as part of a name being renamed, copies as text.
-    const text = window.getSelection();
-    if (
-      text != null &&
-      !text.isCollapsed &&
-      text.getRangeAt(0).intersectsNode(e.currentTarget)
-    )
-      return;
+  const { content } = useCopy();
+  const copyProps = Clipboard.useItemCopy(() => {
     const resources = getItem(selectedRef.current);
-    if (resources.length === 0) return;
-    e.preventDefault();
-    intoEvent(resources, e.clipboardData);
-  };
+    return resources.length === 0 ? null : content(resources);
+  });
 
   return (
     <Context value={{ store, ...dragAndDrop }}>
@@ -330,8 +316,7 @@ const Internal = ({
         // the editable then scrolls the row into view.
         pinned={shape.keys.filter(store.isDraft)}
         onContextMenu={menuProps.open}
-        onFocus={handleFocus}
-        onCopy={handleCopy}
+        {...copyProps}
         ref={ref}
         onKeyDown={onKeyDown}
       >

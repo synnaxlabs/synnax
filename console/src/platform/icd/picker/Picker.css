@@ -11,7 +11,6 @@
 
 .console-icd-picker {
     --console-divider: var(--pluto-border-width) solid var(--pluto-gray-l4);
-    --console-values-columns: 3rem minmax(16rem, 1fr) minmax(14rem, 1.3fr) 11rem;
 
     width: min(196rem, calc(100vw - 8rem));
     height: min(128rem, calc(100vh - 8rem));
@@ -66,6 +65,15 @@
         margin: 0.5rem 1rem 1.5rem;
     }
 
+    .console-icd-picker__side-lead {
+        flex-shrink: 0;
+        padding: 1.5rem 2rem 0;
+
+        .console-icd-picker__side-action {
+            margin: 0 -1.5rem;
+        }
+    }
+
     /* Its border sets the footer apart from the panes, so it pads its top too. */
     .console-icd-picker__footer {
         padding-top: var(--pluto-modal-inset);
@@ -111,7 +119,16 @@
         padding: 0.5rem 3rem 2rem;
     }
 
+    .console-icd-picker__values.console--defaults {
+        --console-values-columns: 3rem minmax(16rem, 1fr) minmax(14rem, 1.3fr)
+            var(--console-type-column) 18rem;
+    }
+
     .console-icd-picker__values {
+        --console-type-column: minmax(11rem, calc(var(--console-type-length, 0) * 1ch));
+        --console-values-columns: 3rem minmax(16rem, 1fr) minmax(14rem, 1.3fr)
+            var(--console-type-column);
+
         flex-shrink: 0;
         margin: 0 3rem;
         border: var(--console-divider);
@@ -128,6 +145,9 @@
         grid-template-columns: var(--console-values-columns);
         column-gap: 2rem;
         align-items: center;
+
+        /* Each row resolves the ch of the Type column at the size of its text. */
+        font-size: var(--pluto-small-size);
 
         > * {
             min-width: 0;
@@ -159,6 +179,26 @@
         background: var(--pluto-gray-l2);
         border-top: var(--console-divider);
         border-bottom: var(--console-divider);
+    }
+
+    .console-icd-picker__section-note {
+        margin-left: auto;
+        color: var(--pluto-primary-text);
+    }
+
+    .console-icd-picker__section-note + .console-icd-picker__section-control {
+        margin-left: 1rem;
+    }
+
+    .console-icd-picker__section-control {
+        margin: -0.5rem 0 -0.5rem auto;
+    }
+
+    .console-icd-picker__value-list.console--dimmed .console-icd-picker__value > *,
+    .console-icd-picker__value-list.console--dimmed
+        .console-icd-picker__value-name
+        > * {
+        color: var(--pluto-text-disabled);
     }
 
     /* The table head already draws the line above the first section. */

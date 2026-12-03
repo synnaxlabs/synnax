@@ -56,7 +56,7 @@ type Retrieve[K Key, E Entry[K]] struct {
 	// validators run after entries are collected; a non-nil return
 	// aborts Exec with that error.
 	validators []Validator[K, E]
-	// keyPrefix is the gorp key prefix for entry type E.
+	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
 	// missingKeysSkipped is true when Exec treats a key with no entry as a non-match.
 	missingKeysSkipped bool
@@ -251,9 +251,13 @@ func (r Retrieve[K, E]) Exec(ctx context.Context, snap Snapshot) error {
 }
 
 // resolveFilter materializes the filter's deferred resolver against snap, merging
-// committed index state with any per-tx staged mutations. No-op when the filter has no
+// committed index state with any per-tx staged mutations. It fails with errTxEnded when
+// snap is a transaction that has ended, and does nothing more when the filter has no
 // resolver.
 func (r *Retrieve[K, E]) resolveFilter(ctx context.Context, snap Snapshot) error {
+	if err := checkOpen(snap); err != nil {
+		return err
+	}
 	if r.filter.resolve == nil {
 		return nil
 	}
@@ -477,7 +481,7 @@ func (r *Retrieve[K, E]) execKeys(ctx context.Context, snap Snapshot) ([]K, erro
 	if r.limit > 0 {
 		capacity = min(capacity, r.limit)
 	}
-	// An index returns its keys in no fixed order, so a page follows storage order.
+	// An index need not return its keys in storage order, so a page sorts them into it.
 	if r.after != nil {
 		keys = storageOrder(keys, r.after)
 	} else if r.limit > 0 && !r.IsBareKeys() && !r.filter.keys.Ranked() {
@@ -634,7 +638,7 @@ func (r *Retrieve[K, E]) execOrdered(ctx context.Context, snap Snapshot) error {
 			continue
 		}
 		var e E
-		_, match, err := r.read(gorpCtx, reader, k, nil, &e)
+		_, match, err := r.read(gorpCtx, reader, k, r.prefix, &e)
 		if err != nil {
 			return err
 		}

@@ -12,6 +12,7 @@ package resolution
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -77,6 +78,13 @@ const (
 	OperatorBool     = FilterNamespace + ".Bool"
 )
 
+// IsOperator reports whether ref names an operator type, such as OperatorBool. A typed
+// line of an operator type reads as a bare line, with a hand-written matcher.
+func IsOperator(ref TypeRef) bool {
+	_, ok := operatorMembers[ref.Name]
+	return ok
+}
+
 var operatorMembers = map[string][]string{
 	OperatorSet:      {"eq", "in"},
 	OperatorOrdered:  {"eq", "in", "gt", "gte", "lt", "lte"},
@@ -117,7 +125,8 @@ type Filter struct {
 	// Target is the struct or union the filter selects.
 	Target TypeRef
 	// Lines are the lines as declared. A bare line has no type and names a field of the
-	// target. A typed line names a hand-written matcher that takes its type.
+	// target. A typed line names a hand-written matcher that takes its type, or the
+	// values of its type when the type is an operator type.
 	Lines []Field
 	// Request and Response are the qualified names of the derived retrieve request and
 	// response, or empty when the analyzer derived none.
@@ -173,20 +182,71 @@ func (f StructForm) isFieldOmitted(name string) bool {
 type EnumForm struct {
 	// Values are the enum's members, fully resolved. For an extending enum the
 	// analyzer expands this to the union of the parents' members plus any
-	// members declared in the enum's own body.
+	// members declared in the enum's own body. For a narrowing enum it holds the
+	// superset's members that the body names, in body order, or for an exclusion the
+	// superset's members that the body does not name, in superset order.
 	Values []EnumValue
 	// Declared holds the members the enum's own body declares, set only when the
-	// enum extends. Only a renderer writing the declaration back wants it.
+	// enum extends or narrows. Only a renderer writing the declaration back wants it.
 	Declared []EnumValue
 	// IsIntEnum reports whether members carry integer (vs string) values. An
-	// extending enum matches the kind of the enums it extends.
+	// extending or narrowing enum matches the kind of the enums it derives from.
 	IsIntEnum bool
 	// Extends names the enums this enum is the union of. Empty for a plain
 	// (non-extending) enum.
 	Extends []TypeRef
+	// Superset names the enum this enum narrows. The zero TypeRef means the enum
+	// does not narrow one.
+	Superset TypeRef
+	// Exclusion is true when a narrowing enum's body names the superset members to
+	// leave out, instead of the members to keep.
+	Exclusion bool
 }
 
 func (EnumForm) typeForm() {}
+
+// Narrows reports whether the enum keeps a subset of another enum's members.
+func (f EnumForm) Narrows() bool { return f.Superset.Name != "" }
+
+// IntBase returns the name of the smallest integer primitive that holds every member
+// of an integer enum: unsigned, unless a member is negative. It returns "uint8" for an
+// enum with no members.
+func (f EnumForm) IntBase() string {
+	var low, high int64
+	for _, v := range f.Values {
+		low, high = min(low, v.IntValue()), max(high, v.IntValue())
+	}
+	if low < 0 {
+		switch {
+		case low >= math.MinInt8 && high <= math.MaxInt8:
+			return "int8"
+		case low >= math.MinInt16 && high <= math.MaxInt16:
+			return "int16"
+		case low >= math.MinInt32 && high <= math.MaxInt32:
+			return "int32"
+		}
+		return "int64"
+	}
+	switch {
+	case high <= math.MaxUint8:
+		return "uint8"
+	case high <= math.MaxUint16:
+		return "uint16"
+	case high <= math.MaxUint32:
+		return "uint32"
+	}
+	return "uint64"
+}
+
+// ZeroMember returns the integer enum member whose value is 0, the zero value of the
+// enum's type in every language. It returns false for a string enum and for an integer
+// enum with no member of 0.
+func (f EnumForm) ZeroMember() (EnumValue, bool) {
+	if !f.IsIntEnum {
+		return EnumValue{}, false
+	}
+	return lo.Find(f.Values, func(v EnumValue) bool { return v.IntValue() == 0 })
+}
 
 // UnionForm describes a discriminated union: a closed set of struct variants
 // distinguished by the string value of a single shared discriminator field.
@@ -462,16 +522,23 @@ func anyRefersTo(
 // primitive type name (e.g. a distinct Key over uint32 resolves to "uint32"). It
 // returns the primitive name when ref bottoms out at a primitive, or "" when it does
 // not (a struct, union, builtin container, or unresolved reference). A reference whose
-// surface name is already a primitive is returned directly. Used to classify named
-// numeric and string types for validation, where the constraint applies to the
-// underlying primitive.
+// surface name is already a primitive is returned directly. A type parameter resolves
+// through its default, or else its constraint. Used to classify named numeric and
+// string types for validation, where the constraint applies to the underlying
+// primitive.
 func PrimitiveBase(ref TypeRef, table *Table) string {
 	return primitiveBase(ref, table, set.New[string]())
 }
 
 func primitiveBase(ref TypeRef, table *Table, visited set.Set[string]) string {
 	if ref.IsTypeParam() {
-		if ref.TypeParam != nil && ref.TypeParam.Constraint != nil {
+		if ref.TypeParam == nil {
+			return ""
+		}
+		if ref.TypeParam.Default != nil {
+			return primitiveBase(*ref.TypeParam.Default, table, visited)
+		}
+		if ref.TypeParam.Constraint != nil {
 			return primitiveBase(*ref.TypeParam.Constraint, table, visited)
 		}
 		return ""
@@ -701,6 +768,26 @@ func UnifiedFields(typ Type, table *Table) []Field {
 	return result
 }
 
+// OwnedFields returns the unified fields of t that t checks: the fields it declares,
+// and the inherited fields its parents type with a type parameter that t substitutes.
+// A parent checks the rest.
+func OwnedFields(t Type, form StructForm, table *Table) []Field {
+	generic := set.New[string]()
+	for _, ext := range form.Extends {
+		if parent, _, ok := Dealias(ext, table); ok {
+			for _, f := range UnifiedFields(parent, table) {
+				if f.Type.IsTypeParam() {
+					generic.Add(f.Name)
+				}
+			}
+		}
+	}
+	return lo.Filter(UnifiedFields(t, table), func(f Field, _ int) bool {
+		_, declared := form.Field(f.Name)
+		return declared || generic.Contains(f.Name)
+	})
+}
+
 // inheritedFields returns the fields that form takes from its parents, left to right.
 // The first parent wins on a conflict, and omitted fields drop.
 func inheritedFields(form StructForm, table *Table) []Field {
@@ -727,10 +814,9 @@ func inheritedFields(form StructForm, table *Table) []Field {
 			if seenFields.Contains(pf.Name) {
 				continue // First parent wins
 			}
-			substitutedField := pf
-			substitutedField.Type = SubstituteTypeRef(pf.Type, typeArgMap)
+			pf.Type = SubstituteTypeRef(pf.Type, typeArgMap)
 			seenFields.Add(pf.Name)
-			allParentFields = append(allParentFields, substitutedField)
+			allParentFields = append(allParentFields, pf)
 		}
 	}
 	return allParentFields
@@ -827,8 +913,8 @@ func UnifiedVariantFields(union Type, variant UnionVariant, table *Table) []Fiel
 // optionality, and (unless the child declares its own) default; writing a type
 // fully (re)defines both, leaving the override to drop the parent's default by
 // omission, matching a from-scratch field declaration. Domains are always
-// merged (child expressions win per name), after which any domains the child
-// lists via `-@domain` are dropped.
+// merged (child expressions win per identity: the name, or the name and key of a
+// unique rule), after which any domains the child lists via `-@domain` are dropped.
 func MergeOverrideField(parent, child Field) Field {
 	out := child
 	if !child.HasType() {

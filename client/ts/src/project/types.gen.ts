@@ -21,7 +21,7 @@ export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Order is a sort of projects. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -39,7 +39,7 @@ export const projectZ = z.object({
   /** key is the unique identifier for this project. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the project. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /** group is the group the project sits in, if any. */
   group: group.keyZ.optional(),
 });
@@ -101,7 +101,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the projects that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the projects. An absent order sorts them by key. */
+  /** order sorts the projects. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the projects strictly past this position in their order. */
   after: cursorZ.optional(),

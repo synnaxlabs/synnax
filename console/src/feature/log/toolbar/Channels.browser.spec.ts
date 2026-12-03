@@ -13,7 +13,7 @@ import { color, id } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { Channels } from "@/feature/log/toolbar/Channels";
+import { Toolbar } from "@/feature/log/toolbar";
 import { client, renderLog } from "@/feature/log/toolbar/testutil";
 import { pickOption } from "@/testutil";
 
@@ -37,13 +37,13 @@ const entry = (
 const roles = new RoleClients(client);
 
 const renderChannels = (channels: log.ChannelEntry[] = [], as?: Client) =>
-  renderLog(Channels, { log: { channels }, as });
+  renderLog(Toolbar, { log: { channels }, as });
 
 // The channel rows, not counting the add-channel row.
 const channelRows = (): HTMLElement[] =>
   within(screen.getByRole("list", { name: "Log channels" })).queryAllByRole("listitem");
 
-describe("log/toolbar/Channels", () => {
+describe("Log toolbar channels tab", () => {
   it("renders no channel rows when there are no channels", async () => {
     await renderChannels();
     expect(await screen.findByText("Add channel")).toBeDefined();
@@ -282,6 +282,47 @@ describe("log/toolbar/Channels", () => {
     });
   });
 
+  describe("columns", () => {
+    const left = (element: Element | null | undefined): number => {
+      if (element == null) throw new Error("no element to measure");
+      return element.getBoundingClientRect().left;
+    };
+
+    const button = (row: HTMLElement, text: string): Element | null =>
+      within(row).getByText(text).closest("button");
+
+    const swatch = (row: HTMLElement): Element | null =>
+      row.querySelector(".lyra-color-swatch");
+
+    it("lines up the controls after the alias in every row", async () => {
+      await renderChannels([
+        entry(await createChannel(), { precision: 1 }),
+        entry(await createChannel()),
+        entry(await createChannel(DataType.TIMESTAMP)),
+        entry(await createChannel(DataType.STRING)),
+      ]);
+      const [set, auto, timestamp, text] = await waitFor(() => {
+        const rows = channelRows();
+        expect(rows).toHaveLength(4);
+        expect(within(rows[0]).getByText("Standard")).toBeDefined();
+        expect(within(rows[1]).getByText("Standard")).toBeDefined();
+        expect(within(rows[2]).getByText("Local")).toBeDefined();
+        return rows;
+      });
+      const precision = (row: HTMLElement): Element | null =>
+        row.querySelector(".console-log__channel-precision");
+      expect(left(button(auto, "Standard"))).toBe(left(button(set, "Standard")));
+      expect(left(button(timestamp, "Precise date"))).toBe(
+        left(button(set, "Standard")),
+      );
+      expect(left(precision(auto))).toBe(left(precision(set)));
+      expect(left(button(timestamp, "UTC"))).toBe(left(precision(set)));
+      expect(left(swatch(auto))).toBe(left(swatch(set)));
+      expect(left(swatch(timestamp))).toBe(left(swatch(set)));
+      expect(left(swatch(text))).toBe(left(swatch(set)));
+    });
+  });
+
   it("removes the row of a deleted channel", async () => {
     const deleted = await createChannel();
     await renderChannels([entry(deleted)]);
@@ -292,7 +333,7 @@ describe("log/toolbar/Channels", () => {
   });
 });
 
-describe("log/toolbar/Channels permissions", () => {
+describe("Log toolbar channels tab permissions", () => {
   const isAddRowFrozen = (result: { container: HTMLElement }) =>
     result.container.querySelector(".console-log__channel-select .lyra--disabled") !=
     null;

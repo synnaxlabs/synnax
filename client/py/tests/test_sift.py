@@ -7,7 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any, ClassVar
+from uuid import UUID
+
 import pytest
+from pydantic import ValidationError
 
 import synnax as sy
 from x.strings import random_name
@@ -16,7 +20,7 @@ from x.strings import random_name
 @pytest.fixture
 def sift_device(client: sy.Synnax) -> sy.Device:
     """A Sift device on the rack of the Core, with an unreachable URI."""
-    api_key = client.secrets.set(name="Sift API key", value="key").key
+    api_key = client.secrets.create(name="Sift API key", value="key").key
     rack = client.racks.retrieve(embedded=True, integrations=sy.sift.INTEGRATION)[0]
     return client.devices.create(
         sy.sift.Device(
@@ -115,7 +119,7 @@ class TestSiftUpload:
     def test_device_without_scan_task(self, client: sy.Synnax) -> None:
         """Should raise when the rack of the device runs no Sift scan task."""
         rack = client.racks.create(name=random_name())
-        api_key = client.secrets.set(name="Sift API key", value="key").key
+        api_key = client.secrets.create(name="Sift API key", value="key").key
         dev = client.devices.create(
             sy.sift.Device(
                 uri="localhost:1", api_key=api_key, rack=rack.key, name=random_name()
@@ -151,3 +155,61 @@ class TestSiftUpload:
         assert stat.name == "Stand 1"
         assert sy.sift.UploadDetails.model_validate(stat.details).positions == []
         client.statuses.delete(key)
+
+
+class TestSiftEnvironmentResource:
+    """Tests for the typed Sift environment resource."""
+
+    KEY = UUID("11111111-1111-4111-8111-111111111111")
+    API_KEY = UUID("33333333-3333-4333-8333-333333333333")
+    ENVIRONMENT: ClassVar[dict[str, Any]] = {
+        "rack": 1,
+        "name": "Sift Production",
+        "address": {"host": "api.siftstack.com"},
+        "api_key": API_KEY,
+    }
+
+    def test_applies_the_defaults(self) -> None:
+        """Should parse an environment and fill in its defaults."""
+        env = sy.sift.environment.Environment.model_validate(self.ENVIRONMENT)
+        assert env.address.port is None
+        assert isinstance(env.transport, sy.sift.environment.TLSTransport)
+        assert isinstance(env.transport.server_trust, sy.tls.SystemRootsServerTrust)
+        assert env.transport.client_certificate is None
+        assert env.api_key == self.API_KEY
+
+    def test_parses_a_plaintext_transport_and_port(self) -> None:
+        """Should parse a plaintext transport and an address with a port."""
+        env = sy.sift.environment.Environment.model_validate(
+            {
+                **self.ENVIRONMENT,
+                "address": {"host": "localhost", "port": 50051},
+                "transport": {"type": "plaintext"},
+            }
+        )
+        assert env.address.port == 50051
+        assert isinstance(env.transport, sy.sift.environment.PlaintextTransport)
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"name": ""},
+            {"address": {"host": ""}},
+            {"address": {"host": "api.siftstack.com", "port": 0}},
+            {"transport": {"type": "ssl"}},
+            {"api_key": "sk-123"},
+        ],
+    )
+    def test_rejects_an_invalid_environment(self, change: dict[str, Any]) -> None:
+        """Should reject an empty name or host, a zero port, an unknown transport,
+        and a plaintext API key."""
+        with pytest.raises(ValidationError):
+            sy.sift.environment.Environment.model_validate(
+                {**self.ENVIRONMENT, **change}
+            )
+
+    def test_resource_id(self) -> None:
+        """Should name the environment by its key under the sift_environment type."""
+        rid = sy.sift.environment.resource_id(self.KEY)
+        assert rid.type == "sift_environment"
+        assert rid.key == str(self.KEY)

@@ -58,10 +58,18 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Rack, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Rack, from, to group.Key) {
-				if e.Group != nil && *e.Group == from {
-					*e.Group = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Rack,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
 				}
+				return nil
 			},
 		}),
 		role: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Rack, role.Key]{
@@ -72,10 +80,16 @@ func newIndexes() indexes {
 			Targets: func(e *Rack) []role.Key {
 				return []role.Key{e.Role}
 			},
-			Retarget: func(e *Rack, from, to role.Key) {
-				if e.Role == from {
-					e.Role = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Rack,
+				to map[role.Key]role.Key,
+			) error {
+				if t, ok := to[e.Role]; ok {
+					e.Role = t
 				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Rack](
@@ -122,7 +136,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Rack] {
 		return r.indexes.name.Ordered(dir)
@@ -303,8 +317,8 @@ func (r Retrieve) Entries(es *[]Rack) Retrieve {
 // Limit sets the maximum number of racks to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

@@ -17,9 +17,11 @@
 // resource, and the ladder extends itself on every version bump. Import stays
 // hand-written: every resource parents and persists differently, and a decoder of
 // shapes older than the first export builds the first exported shape and calls
-// liftFirst, so a version bump never edits it. A type another resource exports declares
-// `@go imex body` and gets an exported <Type>Ladder over body blobs instead of the
-// envelope ladder, liftFirst, and Export.
+// liftFirst, so a version bump never edits it. A resource whose file carries more than
+// its record declares `@go imex hand` and gets all of this but Export, which it writes
+// by hand. A type another resource exports declares `@go imex body` and gets an
+// exported <Type>Ladder over body blobs instead of the envelope ladder, liftFirst, and
+// Export.
 package imex
 
 import (
@@ -36,6 +38,7 @@ import (
 	"strings"
 	"text/template"
 
+	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -52,8 +55,8 @@ import (
 
 // Options configures the imex plugin output.
 type Options struct {
-	// FileNamePattern is the basename written for each output package.
-	FileNamePattern string
+	// FilenamePattern is the basename written for each output package.
+	FilenamePattern string
 	// RuntimeImportPath is the Go package supplying the Version type, Envelope, Ladder,
 	// DecodeBlob, and NewErrUnsupportedVersion the generated files call. Its package
 	// name must be imex — the templates qualify every call with that identifier.
@@ -68,7 +71,7 @@ type Options struct {
 // service package.
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern:    "imex.gen.go",
+		FilenamePattern:    "imex.gen.go",
 		RuntimeImportPath:  "github.com/synnaxlabs/synnax/pkg/service/imex",
 		ResourceImportPath: "github.com/synnaxlabs/synnax/pkg/service/resource",
 	}
@@ -87,14 +90,14 @@ func (*Plugin) Requires() []string { return []string{"go/types"} }
 // Generate emits imex machinery for every output package whose types declare @go imex:
 // a Version constant in each versions/vK package the Core has exported, and Latest in
 // the versions package root. A bare marker adds the autoDecodeEnvelope ladder,
-// liftFirst, and Service.Export; `@go imex body` adds an exported <Type>Ladder per type
-// instead. It deletes every imex file in a Go output package that this run does not
-// emit, such as Version constants below the earliest exported version or all files of a
-// type that dropped @go imex. It errors when a marked type has no version chain, when a
-// bare marker shares its package with another marked type, when body types in one
-// package come from different chains, when a version redeclares a type without its
-// Migrate<Type> step, when an exported version's file marks no type @go imex, or when a
-// version package does not parse.
+// liftFirst, and Service.Export; `@go imex hand` adds all of these but Service.Export;
+// `@go imex body` adds an exported <Type>Ladder per type instead. It deletes every imex
+// file in a Go output package that this run does not emit, such as Version constants
+// below the earliest exported version or all files of a type that dropped @go imex. It
+// errors when a marked type has no version chain, when a bare marker shares its package
+// with another marked type, when body types in one package come from different chains,
+// when a version redeclares a type without its Migrate<Type> step, when an exported
+// version's file marks no type @go imex, or when a version package does not parse.
 //
 // The emitted Export calls the service's NewRetrieve, MatchKeys, and Type, and parses
 // id.Key as a UUID. A resource missing any of them, or keyed by something else, fails
@@ -181,7 +184,7 @@ func (p *Plugin) stale(req *plugin.Request, emitted []plugin.File) ([]string, er
 	}
 	paths := slices.Sorted(maps.Keys(candidates))
 	for i, dir := range paths {
-		paths[i] = dir + "/" + p.options.FileNamePattern
+		paths[i] = dir + "/" + p.options.FilenamePattern
 	}
 	return paths, nil
 }
@@ -191,7 +194,9 @@ type target struct {
 	typ    resolution.Type
 	goName string
 	// body is true for `@go imex body`: another resource exports the type.
-	body     bool
+	body bool
+	// hand is true for `@go imex hand`: the service writes Export by hand.
+	hand     bool
 	livePath string
 	current  int
 	floor    int
@@ -235,11 +240,13 @@ func newTarget(
 	if err != nil {
 		return target{}, err
 	}
+	marker := domain.GetStringFromType(typ, "go", "imex")
 	return target{
 		typ:        typ,
 		goName:     naming.GetGoName(typ),
 		references: referenceNames(typ, req.Resolutions),
-		body:       domain.GetStringFromType(typ, "go", "imex") == bodyMarker,
+		body:       marker == bodyMarker,
+		hand:       marker == handMarker,
 		livePath:   livePath,
 		current:    current,
 		floor:      floor,
@@ -253,15 +260,20 @@ func newTarget(
 func referenceNames(typ resolution.Type, table *resolution.Table) []string {
 	var names []string
 	for _, f := range resolution.UnifiedFields(typ, table) {
-		if domain.HasDomainFromField(f, "ref") {
+		if refdomain.Declares(f) {
 			names = append(names, casing.FieldSnake(f.Name))
 		}
 	}
 	return names
 }
 
-// bodyMarker is the @go imex argument that marks a type another resource exports.
-const bodyMarker = "body"
+const (
+	// bodyMarker is the @go imex argument that marks a type another resource exports.
+	bodyMarker = "body"
+	// handMarker is the @go imex argument that marks a type whose Export is
+	// hand-written.
+	handMarker = "hand"
+)
 
 func (p *Plugin) generatePackage(
 	req *plugin.Request,
@@ -306,10 +318,10 @@ func (p *Plugin) generatePackage(
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
-		Path:    outputPath + "/versions/" + p.options.FileNamePattern,
+		Path:    outputPath + "/versions/" + p.options.FilenamePattern,
 		Content: buf.Bytes(),
 	})
-	if targets[0].body {
+	if targets[0].body || targets[0].hand {
 		return nil
 	}
 	return p.generateExport(req, resp, outputPath, targets[0])
@@ -337,7 +349,7 @@ func (p *Plugin) generateVersion(
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
-		Path:    dir + "/" + p.options.FileNamePattern,
+		Path:    dir + "/" + p.options.FilenamePattern,
 		Content: buf.Bytes(),
 	})
 	return nil
@@ -374,7 +386,7 @@ func (p *Plugin) generateExport(
 		return err
 	}
 	resp.Files = append(resp.Files, plugin.File{
-		Path:    outputPath + "/" + p.options.FileNamePattern,
+		Path:    outputPath + "/" + p.options.FilenamePattern,
 		Content: buf.Bytes(),
 	})
 	return nil

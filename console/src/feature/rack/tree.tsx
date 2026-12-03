@@ -27,6 +27,7 @@ import { Access, Rack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { Device } from "@/feature/device";
+import { FLAGS } from "@/flags";
 import { Arc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
 import { Credential } from "@/platform/credential";
@@ -206,6 +207,92 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) }, grouped: false, nested: false } },
       Tree.toResource("device"),
     ),
+    ...(FLAGS.typedNIDevices
+      ? [
+          Tree.createSource(
+            client.ni.chassis,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("ni_chassis"),
+          ),
+          Tree.createSource(
+            client.ni.devices,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("ni_device"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedOPCUAServers
+      ? [
+          Tree.createSource(
+            client.opcua.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("opcua_server"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedMQTTBrokers
+      ? [
+          Tree.createSource(
+            client.mqtt.brokers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("mqtt_broker"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedKafkaClusters
+      ? [
+          Tree.createSource(
+            client.kafka.clusters,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("kafka_cluster"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedSiftEnvironments
+      ? [
+          Tree.createSource(
+            client.sift.environments,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("sift_environment"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedHTTPServers
+      ? [
+          Tree.createSource(
+            client.http.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("http_server"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedEtherCATDevices
+      ? [
+          Tree.createSource(
+            client.ethercat.masters,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("ethercat_master"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedLabJackDevices
+      ? [
+          Tree.createSource(
+            client.labjack.devices,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("labjack_device"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedModbusServers
+      ? [
+          Tree.createSource(
+            client.modbus.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("modbus_server"),
+          ),
+        ]
+      : []),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

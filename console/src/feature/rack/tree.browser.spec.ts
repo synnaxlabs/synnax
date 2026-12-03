@@ -83,7 +83,7 @@ const createOPCUARackWithScanner = async () => {
   });
   const scanTask = await r.createTask({
     name: uniqueName("opcua_scanner"),
-    type: OPCUA.Task.SCAN_TYPE,
+    type: OPCUA.Device.SCAN_TYPE,
     config: {},
   });
   return { rack: r, scanTask };
@@ -221,9 +221,8 @@ describe("rack tree item", () => {
     await renderMenu([r]);
     fireEvent.click(await screen.findByText("Connect device"));
     expect(await screen.findByText("Connect by address")).toBeTruthy();
-    expect(
-      (await screen.findAllByText(`${r.name} is not running`)).length,
-    ).toBeGreaterThan(0);
+    const reasons = await screen.findAllByText("Driver not running");
+    expect(reasons.length).toBeGreaterThan(0);
     expect(screen.queryByText(/^No running Driver has/)).toBeNull();
   });
 
@@ -244,7 +243,7 @@ describe("rack tree item", () => {
   it("should open the OPC UA Driver certificate of the rack", async () => {
     const { rack: r, scanTask } = await createOPCUARackWithScanner();
     const { answered } = await answerNextCommand(client, scanTask, {
-      type: OPCUA.Task.GET_CERTIFICATE_COMMAND_TYPE,
+      type: OPCUA.Device.GET_CERTIFICATE_COMMAND_TYPE,
       data: { current: SERVER_CERTIFICATE },
     });
     await renderMenu([r]);

@@ -35,6 +35,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer/codes"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/errors"
@@ -226,6 +227,8 @@ type Symbol struct {
 	Exec ExecContext
 	// AnalyzeArguments runs optional symbol-specific argument validation.
 	AnalyzeArguments ArgumentsHook
+	// ReciprocalInput names the input that takes a value in the reciprocal unit.
+	ReciprocalInput string
 	// Trigger names the param an upstream wire binds to in flow context; the
 	// zero value (TriggerOnly) means pure activation.
 	Trigger TriggerBinding
@@ -435,6 +438,8 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 		child.ID = s.addIndex()
 	case KindChannel, KindFunction, KindBlock, KindSequence, KindStage, KindConstant,
 		KindLoop, KindModule, KindModuleAlias, KindAmbient:
+	default:
+		panic("unknown symbol kind " + sym.Kind.String())
 	}
 	s.children = append(s.children, child)
 	return child, nil
@@ -474,6 +479,8 @@ func (s *Symbol) appendValues(name string, values []*Symbol) []*Symbol {
 			}
 		case KindChannel, KindFunction, KindBlock, KindSequence, KindStage,
 			KindConstant, KindLoop, KindModule, KindModuleAlias, KindAmbient:
+		default:
+			panic("unknown symbol kind " + child.Kind.String())
 		}
 		values = child.appendValues(name, values)
 	}
@@ -503,8 +510,10 @@ func (k Kind) noun() string {
 	case KindModule, KindModuleAlias:
 		return "import"
 	case KindBlock, KindLoop, KindAmbient:
+		return "symbol"
+	default:
+		panic("unknown symbol kind " + k.String())
 	}
-	return "symbol"
 }
 
 // AddChild appends each already-constructed child to s.children and sets
@@ -666,8 +675,11 @@ func (s *Symbol) ResolveMember(
 	options ...ResolveOption,
 ) (*Symbol, error) {
 	sym, err := s.Resolve(ctx, head, options...)
-	if err != nil || tail == "" {
-		return sym, err
+	if err != nil {
+		return nil, err
+	}
+	if tail == "" {
+		return sym, nil
 	}
 	if sym.Kind != KindModule && sym.Kind != KindModuleAlias {
 		return nil, codes.SymbolUndefined.Mark(
@@ -675,6 +687,16 @@ func (s *Symbol) ResolveMember(
 		)
 	}
 	return sym.Resolve(ctx, tail)
+}
+
+// ResolveName resolves the name that a value site in Arc source holds: a variable, a
+// channel, a constant, or the member of a module.
+func (s *Symbol) ResolveName(
+	ctx context.Context,
+	n parser.Name,
+	options ...ResolveOption,
+) (*Symbol, error) {
+	return s.ResolveMember(ctx, n.Head, n.Tail, options...)
 }
 
 // resolve does the actual lexical walk. origin is the scope the caller

@@ -7,10 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { url } from "@synnaxlabs/x";
+import { binary } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { createTestClient } from "@/testutil";
+
+const BLOCK_FRAGMENT = binary.encodeBase64(
+  new TextEncoder().encode(JSON.stringify({ is_block: true })),
+  { alphabet: "base64url" },
+);
 
 interface JSONRPCRequest {
   jsonrpc: "2.0";
@@ -453,8 +458,7 @@ describe("Arc LSP", () => {
         }),
       });
 
-      const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-      const blockURI = `arc://block/test123#${encoded}`;
+      const blockURI = `arc://block/test123#${BLOCK_FRAGMENT}`;
 
       await stream.send({
         content: JSON.stringify({
@@ -515,8 +519,7 @@ describe("Arc LSP", () => {
         }),
       });
 
-      const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-      const blockURI = `arc://block/syntax-error#${encoded}`;
+      const blockURI = `arc://block/syntax-error#${BLOCK_FRAGMENT}`;
 
       await stream.send({
         content: JSON.stringify({
@@ -582,8 +585,7 @@ describe("Arc LSP", () => {
         }),
       });
 
-      const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-      const blockURI = `arc://block/multiline#${encoded}`;
+      const blockURI = `arc://block/multiline#${BLOCK_FRAGMENT}`;
 
       await stream.send({
         content: JSON.stringify({
@@ -643,8 +645,7 @@ describe("Arc LSP", () => {
         }),
       });
 
-      const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-      const blockURI = `arc://block/change-test#${encoded}`;
+      const blockURI = `arc://block/change-test#${BLOCK_FRAGMENT}`;
 
       await stream.send({
         content: JSON.stringify({

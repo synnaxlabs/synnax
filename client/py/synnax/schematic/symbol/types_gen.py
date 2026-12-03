@@ -16,9 +16,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import color as color_, enumeration as enumeration_, group as group_
+from synnax import color, enumeration as enumeration_, group as group_, resource
 from synnax.resource import ID
-from x import color, filter, spatial, telem
+from x import filter, spatial, telem
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -27,25 +27,6 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
-
-
-class Region(BaseModel):
-    """Is a visual styling area within a symbol state, targeting specific SVG elements
-    for dynamic coloring.
-
-    Attributes:
-        key: Is the region identifier.
-        name: Is a human-readable name for the region.
-        selectors: Contains CSS selectors targeting SVG elements within the symbol.
-        stroke_color: Is an optional stroke color override for the region.
-        fill_color: Is an optional fill color override for the region.
-    """
-
-    key: str
-    name: str
-    selectors: list[str] = Field(default_factory=list)
-    stroke_color: color.Color | None = None
-    fill_color: color.Color | None = None
 
 
 class Handle(BaseModel):
@@ -120,7 +101,7 @@ class Order(BaseModel):
     """Is a sort of symbols.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -128,7 +109,7 @@ class Order(BaseModel):
     descending: bool = False
 
 
-class SvgDrawing(BaseModel):
+class SVGDrawing(BaseModel):
     """Is a drawing stored as SVG markup."""
 
     type: Literal["svg"] = "svg"
@@ -137,7 +118,7 @@ class SvgDrawing(BaseModel):
 
 # Is the picture of a symbol.
 Drawing = Annotated[
-    SvgDrawing,
+    SVGDrawing,
     Field(discriminator="type"),
 ]
 
@@ -206,6 +187,13 @@ class EntryPaint(BaseModel):
     state: str
 
 
+class ContrastPaint(BaseModel):
+    """Is black or white, whichever reads on the entry color of a state."""
+
+    type: Literal["contrast"] = "contrast"
+    state: str
+
+
 class NodePaint(BaseModel):
     """Is the color that the node sets."""
 
@@ -216,12 +204,12 @@ class ColorPaint(BaseModel):
     """Is one color."""
 
     type: Literal["color"] = "color"
-    value: color_.Ref
+    value: color.Ref
 
 
 # Is the color of a fill or stroke.
 Paint = Annotated[
-    EntryPaint | NodePaint | ColorPaint,
+    EntryPaint | ContrastPaint | NodePaint | ColorPaint,
     Field(discriminator="type"),
 ]
 
@@ -230,7 +218,7 @@ class SpinMotion(BaseModel):
     """Turns a part around its pivot."""
 
     type: Literal["spin"] = "spin"
-    rate: telem.Rate = Field(default=telem.Rate(0.500000), ge=0, allow_inf_nan=False)
+    rate: float = Field(default=0.500000, allow_inf_nan=False)
     state: str | None = None
 
 
@@ -238,7 +226,7 @@ class FlowMotion(BaseModel):
     """Moves the dashes of a stroke along it."""
 
     type: Literal["flow"] = "flow"
-    rate: telem.Rate = Field(default=telem.Rate(0.500000), ge=0, allow_inf_nan=False)
+    rate: float = Field(default=0.500000, allow_inf_nan=False)
     state: str | None = None
 
 
@@ -330,18 +318,32 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class StateOverride(BaseModel):
-    """Is a node's replacement for the region colors of one value that it draws.
+class BuiltinRef(BaseModel):
+    """Is a symbol that the Core ships."""
 
-    Attributes:
-        key: Is the key of the value that the override colors.
-        name: Is a human-readable name for the value.
-        regions: Contains the regions that the override colors.
-    """
-
-    key: str
+    type: Literal["builtin"] = "builtin"
     name: str
-    regions: list[Region] = Field(default_factory=list)
+
+
+class CustomRef(BaseModel):
+    """Is a symbol that a user made."""
+
+    type: Literal["custom"] = "custom"
+    key: Key
+
+
+class MissingRef(BaseModel):
+    """Is a custom symbol that the Core does not have."""
+
+    type: Literal["missing"] = "missing"
+    key: str
+
+
+# Is the symbol that a node draws.
+Ref = Annotated[
+    BuiltinRef | CustomRef | MissingRef,
+    Field(discriminator="type"),
+]
 
 
 class FireInteraction(BaseInteraction):
@@ -380,8 +382,8 @@ class NumberState(BaseState):
     """Is a state that shows a number."""
 
     type: Literal["number"] = "number"
-    bounds: spatial.Bounds = Field(
-        default_factory=lambda: spatial.Bounds(lower=0, upper=100)
+    bounds: spatial.ClosedBounds = Field(
+        default_factory=lambda: spatial.ClosedBounds(lower=0, upper=100)
     )
 
 
@@ -410,7 +412,7 @@ class Command(BaseModel):
 
 class Look(BaseModel):
     """Is paint, visibility, or motion on a part. A later look wins on each field that
-    it sets.
+    it sets. On motion, it replaces only an earlier motion of the same kind.
 
     Attributes:
         key: Is the look identifier.
@@ -439,9 +441,10 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the symbols to retrieve. An absent where selects all of them.
         search_term: Keeps the symbols that match the term, closest match first.
-        order: Sorts the symbols. An absent order sorts them by key.
+        order: Sorts the symbols. An absent order returns them in no set order.
         after: Starts the symbols strictly past this position in their order.
         limit: Is the most symbols to return.
+        include_uses: Includes the uses of each record.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -451,6 +454,7 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_uses: bool = False
 
 
 class Spec(BaseModel):
@@ -465,7 +469,6 @@ class Spec(BaseModel):
         commands: Are the requests that the symbol sends.
         looks: Change the parts, in order.
         interactions: Are what pointer gestures on the parts do.
-        variant: Is the node variant that a placement makes: 'static' or 'actuator'.
         scale: Is the symbol scale factor.
         stroke_scaled: Is true when stroke width scales with the symbol size.
         preview_viewport: Is an optional viewport configuration for symbol preview
@@ -479,7 +482,6 @@ class Spec(BaseModel):
     commands: list[Command] = Field(default_factory=list)
     looks: list[Look] = Field(default_factory=list)
     interactions: list[Interaction] = Field(default_factory=list)
-    variant: str = Field(min_length=1)
     scale: float = 1
     stroke_scaled: bool = False
     preview_viewport: spatial.Viewport | None = None
@@ -493,12 +495,15 @@ class Symbol(BaseModel):
         name: Is a human-readable name for the symbol.
         data: Is the complete symbol specification.
         group: Is the group the symbol sits in, if any.
+        uses: Are the schematics that use the symbol and that the caller can read,
+            filled only when a retrieve request asks for them.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     data: Spec
     group: group_.Key | None = None
+    uses: list[resource.ID] | None = None
 
     @_override
     def __hash__(self) -> int:

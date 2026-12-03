@@ -12,7 +12,15 @@ import { type record, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { AccessDeniedError, NotFoundError } from "@/index";
+import {
+  AccessDeniedError,
+  ExpiredTokenError,
+  InvalidCredentialsError,
+  InvalidTokenError,
+  MissingCredentialsError,
+  NotFoundError,
+  SessionEndedError,
+} from "@/index";
 import { query } from "@/query";
 
 const noopError = (_: Error) => {};
@@ -182,6 +190,7 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { key: "key1", value: "replacement" },
+          origin: "fetch",
         });
       });
 
@@ -194,6 +203,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { key: "key1", value: "value1" },
+          origin: "fetch",
+          added: true,
         });
       });
 
@@ -209,6 +220,7 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value,
+          origin: "local",
         });
       });
 
@@ -225,6 +237,7 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value,
+          origin: "local",
         });
       });
 
@@ -268,7 +281,9 @@ describe("Table", () => {
           variant: "set",
           key: "key2",
           value: { key: "key2", value: "value2" },
+          origin: "fetch",
           discovered: true,
+          added: true,
         });
       });
 
@@ -429,6 +444,7 @@ describe("Table", () => {
             variant: "set",
             key: "key1",
             value: "updated",
+            origin: "local",
           });
 
           listener.mockClear();
@@ -437,6 +453,7 @@ describe("Table", () => {
             variant: "set",
             key: "key1",
             value: "initial",
+            origin: "local",
           });
         });
       });
@@ -503,6 +520,8 @@ describe("Table", () => {
             variant: "set",
             key: "key1",
             value: "value1",
+            origin: "local",
+            added: true,
           });
         });
       });
@@ -877,7 +896,7 @@ describe("Table", () => {
         rollback();
         expect(events).toEqual([
           { variant: "delete", key: "b" },
-          { variant: "set", key: "a", value: { key: "a", value: 0 } },
+          { variant: "set", key: "a", value: { key: "a", value: 0 }, origin: "local" },
         ]);
         expect(table.get("a")).toEqual({ key: "a", value: 0 });
         expect(table.get("b")).toBeUndefined();
@@ -896,6 +915,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: "value1",
+          origin: "local",
+          added: true,
         });
       });
 
@@ -912,6 +933,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: "value1",
+          origin: "local",
+          added: true,
         });
         expect(listener2).not.toHaveBeenCalled();
 
@@ -920,6 +943,8 @@ describe("Table", () => {
           variant: "set",
           key: "key2",
           value: "value2",
+          origin: "local",
+          added: true,
         });
         expect(listener1).toHaveBeenCalledTimes(1);
       });
@@ -947,7 +972,13 @@ describe("Table", () => {
 
         table.set("key1", "value1");
 
-        const event = { variant: "set", key: "key1", value: "value1" };
+        const event = {
+          variant: "set",
+          key: "key1",
+          value: "value1",
+          origin: "local",
+          added: true,
+        };
         expect(listener1).toHaveBeenCalledWith(event);
         expect(listener2).toHaveBeenCalledWith(event);
       });
@@ -967,6 +998,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { key: "key1" },
+          origin: "local",
+          added: true,
         });
       });
 
@@ -1002,7 +1035,13 @@ describe("Table", () => {
 
         table.set("key1", "value1");
 
-        const event = { variant: "set", key: "key1", value: "value1" };
+        const event = {
+          variant: "set",
+          key: "key1",
+          value: "value1",
+          origin: "local",
+          added: true,
+        };
         expect(listener1).toHaveBeenCalledWith(event);
         expect(listener2).toHaveBeenCalledWith(event);
         expect(listener3).toHaveBeenCalledWith(event);
@@ -1030,6 +1069,8 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: "value1",
+          origin: "local",
+          added: true,
         });
         expect(onError).toHaveBeenCalledTimes(2);
       });
@@ -1260,6 +1301,7 @@ describe("Table", () => {
           variant: "set",
           key: "key1",
           value: { name: "b" },
+          origin: "local",
         });
       });
 
@@ -1299,6 +1341,8 @@ describe("Table", () => {
           variant: "set",
           key: "key2",
           value: { key: "key2", value: "b" },
+          origin: "local",
+          added: true,
         });
       });
     });
@@ -1402,7 +1446,9 @@ describe("Table", () => {
         variant: "set",
         key: "a",
         value: item("a", "new"),
+        origin: "fetch",
         discovered: true,
+        added: true,
       });
     });
 
@@ -1416,6 +1462,8 @@ describe("Table", () => {
         variant: "set",
         key: "a",
         value: item("a", "new"),
+        origin: "fetch",
+        added: true,
       });
     });
 
@@ -1726,7 +1774,7 @@ describe("renotify", () => {
     const before = table.version();
     table.renotify("a");
     expect(setEvents(listener)).toEqual([
-      [{ variant: "set", key: "a", value: { key: "a", n: 1 } }],
+      [{ variant: "set", key: "a", value: { key: "a", n: 1 }, origin: "local" }],
     ]);
     expect(table.version()).toBeGreaterThan(before);
   });
@@ -1771,11 +1819,15 @@ describe("intercept", () => {
   };
 
   it.each([
-    ["set", (t: query.Table<string, Counter>) => t.set("a", counter(1)), {}],
+    [
+      "set",
+      (t: query.Table<string, Counter>) => t.set("a", counter(1)),
+      { origin: "local", added: true },
+    ],
     [
       "ingest",
       (t: query.Table<string, Counter>) => t.ingest(counter(1)),
-      { discovered: true },
+      { origin: "fetch", discovered: true, added: true },
     ],
   ])(
     "should store and notify the value the interceptor shows on %s",
@@ -1921,10 +1973,17 @@ describe("delete rollback", () => {
       );
   });
 
-  it("should not report a fetch that cannot reach the Core", async () => {
+  it.each([
+    ["cannot reach the Core", () => new Unreachable()],
+    ["runs after a logout", () => new MissingCredentialsError()],
+    ["runs with an invalid token", () => new InvalidTokenError()],
+    ["runs with an expired token", () => new ExpiredTokenError()],
+    ["runs after its session ended", () => new SessionEndedError()],
+    ["runs with rejected credentials", () => new InvalidCredentialsError()],
+  ])("should not report a fetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const fetch = vi.fn(async (): Promise<Doc[]> => {
-      throw new Unreachable();
+      throw offline();
     });
     const table = newTable(fetch, onError);
     table.set("k1", doc("a"));
@@ -1972,6 +2031,30 @@ describe("refetch", () => {
     expect(table.get("k1")).toEqual(doc("a"));
     land([doc("b")]);
     await expect.poll(() => table.get("k1")).toEqual(doc("b"));
+  });
+
+  it("should fetch the keys again when a reconcile runs during the fetch", async () => {
+    let name = "a";
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const fetch = vi.fn(async (keys: string[]) => {
+      const fetched = keys.map((key) => ({ key, name }));
+      if (fetch.mock.calls.length === 1) await released;
+      return fetched;
+    });
+    const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+    table.set("k1", doc("a"));
+    table.refetch(["k1", "k2"]);
+    await expect.poll(() => fetch.mock.calls.length).toBe(1);
+    name = "b";
+    await table.reconcile();
+    release();
+    await expect.poll(() => fetch.mock.calls.length).toBe(3);
+    await expect
+      .poll(() => table.get(["k1", "k2"]))
+      .toEqual([
+        { key: "k1", name: "b" },
+        { key: "k2", name: "b" },
+      ]);
   });
 });
 
@@ -2265,6 +2348,49 @@ describe("mirror", () => {
     return table;
   };
 
+  it("should give a streamed set the stream origin", () => {
+    const table = newTable();
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+      added: true,
+    });
+  });
+
+  it("should give a streamed set the stream origin after a discovery", async () => {
+    const table = newTable();
+    await table.retrieve(["k1"]);
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+    });
+  });
+
+  it("should give a streamed set the stream origin after a refresh", async () => {
+    const table = newTable();
+    await table.retrieve(["k1"], { refresh: true });
+    const subscriber = vi.fn();
+    table.subscribe(subscriber);
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    table.mirrorSet("k1", { key: "k1", name: "a" });
+    expect(subscriber).toHaveBeenCalledExactlyOnceWith({
+      variant: "set",
+      key: "k1",
+      value: { key: "k1", name: "a" },
+      origin: "stream",
+    });
+  });
+
   it("should skip a streamed set for a locally deleted key", () => {
     const table = newDeleted();
     const subscriber = vi.fn();
@@ -2371,12 +2497,36 @@ describe("mirror", () => {
       return table;
     };
 
+    it("should tombstone a vanished key and refresh the others on a refetch", async () => {
+      const table = new query.Table<string, Doc>({
+        onError: noopError,
+        fetch: async (keys) => {
+          if (keys.includes("k2")) throw new NotFoundError("gone");
+          return keys.map((key) => ({ key, name: "fresh" }));
+        },
+      });
+      table.set("k1", { key: "k1", name: "stale" });
+      table.set("k2", { key: "k2", name: "stale" });
+      table.refetch(["k1", "k2"]);
+      await expect.poll(() => table.status("k2")).toBe("tombstoned");
+      expect(table.get("k1")).toEqual({ key: "k1", name: "fresh" });
+    });
+
     it("should apply a streamed set to a key a refresh found missing", async () => {
       const table = newHeld();
       await table.retrieve(["k1"], { refresh: true });
       expect(table.status("k1")).toBe("tombstoned");
       table.mirrorSet("k1", { key: "k1", name: "b" });
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
+    });
+
+    it("should keep a key whose create is in flight", async () => {
+      const table = newHeld();
+      table.hold({ held: () => [], creating: () => ["k1"] });
+      await table.reconcile();
+      await table.retrieve(["k1"], { refresh: true });
+      await table.track(async (since) => table.ingestDeletes(["k1"], since));
+      expect(table.get("k1")).toEqual({ key: "k1", name: "a" });
     });
 
     it("should apply a streamed set to a key a reconcile found missing", async () => {
@@ -2409,6 +2559,50 @@ describe("mirror", () => {
       table.clearPendingDeletes();
       table.mirrorSet("k1", { key: "k1", name: "b" });
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
+    });
+  });
+
+  describe("keys the caller cannot retrieve", () => {
+    /** @returns a table whose fetch refuses a batch that holds a key in denied. */
+    const newDenying = (denied: Set<string>, onError = noopError) => {
+      const table = new query.Table<string, Doc>({
+        onError,
+        fetch: async (keys) => {
+          if (keys.some((key) => denied.has(key)))
+            throw new AccessDeniedError("denied");
+          return keys.map((key) => ({ key, name: "fresh" }));
+        },
+      });
+      ["k1", "k2", "k3"].forEach((key) => table.set(key, { key, name: "stale" }));
+      return table;
+    };
+
+    it("should refresh the other keys and evict a denied key on a reconcile", async () => {
+      const table = newDenying(new Set(["k2"]));
+      await table.reconcile();
+      expect(table.get(["k1", "k3"])).toEqual([
+        { key: "k1", name: "fresh" },
+        { key: "k3", name: "fresh" },
+      ]);
+      expect(table.status("k2")).toBe("unknown");
+    });
+
+    it("should refresh the other keys and evict a denied key on a refetch", async () => {
+      const onError = vi.fn();
+      const table = newDenying(new Set(["k2"]), onError);
+      table.refetch(["k1", "k2", "k3"]);
+      await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "fresh" });
+      expect(table.get("k3")).toEqual({ key: "k3", name: "fresh" });
+      expect(table.status("k2")).toBe("unknown");
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should hold a denied key again once the caller can retrieve it", async () => {
+      const denied = new Set(["k2"]);
+      const table = newDenying(denied);
+      await table.reconcile();
+      denied.clear();
+      expect(await table.retrieve(["k2"])).toEqual([{ key: "k2", name: "fresh" }]);
     });
   });
 });
@@ -2536,6 +2730,18 @@ describe("trim", () => {
       table.trim(0);
     });
     table.trim(0);
+    table.ingest([{ key: "a", name: "old" }], { since: stale });
+    expect(table.get("a")).toEqual({ key: "a", name: "old" });
+  });
+
+  it("should forget a dropped entry's stamp with no trim after its fetch", async () => {
+    const table = newTable();
+    let stale = 0;
+    await table.track(async (since) => {
+      stale = since;
+      table.set({ key: "a", name: "new" });
+      table.drop(["a"]);
+    });
     table.ingest([{ key: "a", name: "old" }], { since: stale });
     expect(table.get("a")).toEqual({ key: "a", name: "old" });
   });

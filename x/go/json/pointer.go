@@ -13,6 +13,7 @@
 package json
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -68,6 +69,20 @@ func (p Pointer) String() string {
 		)
 	}
 	return b.String()
+}
+
+// HasPrefix returns true if p equals prefix or leads into the value at prefix.
+func (p Pointer) HasPrefix(prefix Pointer) bool {
+	return len(p) >= len(prefix) && slices.Equal(p[:len(prefix)], prefix)
+}
+
+// HasArrayIndex returns true if a token of p is an array index, which leads into an
+// element when it meets an array.
+func (p Pointer) HasArrayIndex() bool {
+	return slices.ContainsFunc(p, func(token string) bool {
+		_, ok := arrayIndex(token)
+		return ok
+	})
 }
 
 // MarshalText implements encoding.TextMarshaler.

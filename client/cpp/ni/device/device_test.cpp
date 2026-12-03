@@ -56,20 +56,6 @@ TEST(Client, RetrievesByResourceName) {
     ASSERT_EQ(got.key, dev.key);
 }
 
-/// @brief it should write the identity group and keep the name as stored.
-TEST(Client, UpdatesIdentityAndKeepsName) {
-    const auto client = new_test_client();
-    const auto [dev, r] = create_device(client, x::uuid::create().to_string());
-    IdentityUpdate identity;
-    identity.rack = r.key;
-    identity.serial = "01A";
-    identity.resource_name = dev.resource_name;
-    identity.model = "9205";
-    const auto got = ASSERT_NIL_P(client.ni.devices.update(dev.key, Update(identity)));
-    ASSERT_EQ(got.serial, "01A");
-    ASSERT_EQ(got.name, "NI 9205");
-}
-
 /// @brief it should delete a device.
 TEST(Client, Deletes) {
     const auto client = new_test_client();
@@ -100,23 +86,6 @@ TEST(Client, CreatesListInOrder) {
     }
 }
 
-/// @brief it should write the configuration group and keep the identity as stored.
-TEST(Client, UpdatesConfigurationAndKeepsIdentity) {
-    const auto client = new_test_client();
-    const auto [dev, r] = create_device(client, x::uuid::create().to_string());
-    ConfigurationUpdate configuration;
-    configuration.name = "Thermocouples";
-    configuration.identifier = "tc";
-    configuration.analog_input.channels[0] = 0;
-    const auto got = ASSERT_NIL_P(
-        client.ni.devices.update(dev.key, Update(configuration))
-    );
-    ASSERT_EQ(got.name, "Thermocouples");
-    ASSERT_EQ(got.identifier, "tc");
-    ASSERT_EQ(got.resource_name, dev.resource_name);
-    ASSERT_EQ(got.model, "9205");
-}
-
 /// @brief it should reject a retrieve of one device with a limit.
 TEST(Client, RejectsLimitOnRetrieveOne) {
     const auto client = new_test_client();
@@ -127,6 +96,36 @@ TEST(Client, RejectsLimitOnRetrieveOne) {
             RetrieveOptions{.limit = 1}
         ),
         x::errors::VALIDATION
+    );
+}
+
+/// @brief it should keep edits to different fields from separate dispatches.
+TEST(Client, DispatchesActions) {
+    const auto client = new_test_client();
+    const auto [dev, r] = create_device(client, x::uuid::create().to_string());
+    ASSERT_NIL(client.ni.devices.dispatch(
+        dev.key,
+        {set(SetPayload{.path = {"name"}, .value = "Thermocouples"})}
+    ));
+    ASSERT_NIL(client.ni.devices.dispatch(
+        dev.key,
+        {set(SetPayload{.path = {"model"}, .value = "9205 (rev B)"})}
+    ));
+    const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(dev.key));
+    ASSERT_EQ(got.name, "Thermocouples");
+    ASSERT_EQ(got.model, "9205 (rev B)");
+    ASSERT_EQ(got.resource_name, dev.resource_name);
+}
+
+/// @brief it should refuse a dispatch to a device that does not exist.
+TEST(Client, RejectsDispatchToMissingDevice) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.ni.devices.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "Missing"})}
+        ),
+        x::errors::NOT_FOUND
     );
 }
 }

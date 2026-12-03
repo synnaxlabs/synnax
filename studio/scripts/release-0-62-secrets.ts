@@ -42,7 +42,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const client = fixtures.connect();
   try {
     const { page } = session;
-    const [onCall, sift, facilities] = await client.secrets.set(
+    const [onCall, sift, facilities] = await client.secrets.create(
       [
         ON_CALL,
         "Sift API key",
@@ -70,7 +70,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       location: "grpc-api.siftstack.com:443",
       rack: siftRack.key,
       configured: true,
-      properties: { uri: "grpc-api.siftstack.com:443", apiKey: sift.key },
+      properties: { uri: "grpc-api.siftstack.com:443", api_key: sift.key },
     });
     const panels = await client.panels.retrieve({});
     await client.panels.delete(

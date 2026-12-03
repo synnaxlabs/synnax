@@ -9,26 +9,30 @@
 
 import "@/schematic/Schematic.css";
 
-import type { Component } from "@synnaxlabs/lyra/component";
+import { schematic } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { Menu } from "@synnaxlabs/lyra/menu";
+import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, TimeSpan, xy } from "@synnaxlabs/x";
-import { type ReactElement, useRef, useState } from "react";
+import type { IsValidConnection } from "@xyflow/react";
+import { type MouseEvent, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/css";
 import { useClipboard } from "@/schematic/clipboard";
-import {
-  Diagram,
-  edgeChangesToActions,
-  nodeChangesToActions,
-} from "@/schematic/Diagram";
+import { Diagram } from "@/schematic/Diagram";
+import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
+import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
+import { Keys } from "@/schematic/Keys";
+import type { Menu } from "@/schematic/menu";
+import { Context } from "@/schematic/menu/context";
+import { targetOf } from "@/schematic/menu/target";
 import { Node } from "@/schematic/node";
+import { port } from "@/schematic/port";
 import {
   useAllConfigs,
   useAllEdges,
@@ -40,8 +44,9 @@ import {
   useUndo,
   useUngroup,
 } from "@/schematic/queries";
+import { Select } from "@/schematic/select";
 import { useKey } from "@/schematic/Suspended";
-import { Tooltip } from "@/schematic/Tooltip";
+import { Tooltip } from "@/schematic/tooltip";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
 
@@ -55,7 +60,12 @@ export interface SchematicProps extends Omit<
   | "onChange"
 > {
   enableTriggers?: Triggers.Condition;
-  extraMenuItems?: Component.RenderProp<Menu.ContextMenuMenuProps>;
+  /**
+   * The items of the context menu, built from the parts in `Schematic.Menu` and the
+   * caller's own. Each part reads what the menu acts on from
+   * `Schematic.Menu.useContext`. With no menu, a right click opens nothing.
+   */
+  menu?: ReactElement;
   /** Rendered as a centered overlay when the schematic has no nodes. */
   emptyContent?: ReactElement;
   /** Hides the tooltip that shows a symbol's configuration on hover. */
@@ -66,10 +76,20 @@ interface Hovered {
   anchor: HTMLElement;
 }
 
+/** What the open menu acts on, set when it opens. */
+interface Opened {
+  target: Menu.Target;
+  keys: string[];
+  pointed: Menu.Pointed | null;
+}
+
 const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
-const DRAG_HANDLE_SELECTOR = `.${Node.DRAG_HANDLE_CLASS}`;
+const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
 const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
 const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
+const NODE_SELECTOR = ".react-flow__node";
+const EDGE_SELECTOR = ".react-flow__edge";
+const PANE_SELECTOR = ".react-flow__pane";
 
 export const Schematic = ({
   className,
@@ -79,7 +99,7 @@ export const Schematic = ({
   onSelectionChange,
   selected,
   enableTriggers,
-  extraMenuItems,
+  menu,
   editable,
   emptyContent,
   tooltipsDisabled = false,
@@ -96,13 +116,29 @@ export const Schematic = ({
   const selectedRef = useSyncedRef(selected);
   const parentOf = useParentOf();
   const parentOfRef = useSyncedRef(parentOf);
-  const lockedNodes = Group.lockMembers(nodes, parentOf, configs);
+  const lockedNodes = Group.lockMembers(nodes, parentOf);
   const dispatch = useSingleDispatch();
   const handleNodesChange = (changes: BaseDiagram.NodeChange[]) =>
-    dispatch(nodeChangesToActions(changes));
+    dispatch(Gesture.nodeChangesToActions(changes));
 
   const handleEdgesChange = (changes: BaseDiagram.EdgeChange[]) =>
-    dispatch(edgeChangesToActions(changes));
+    dispatch(Gesture.edgeChangesToActions(changes));
+
+  const isValidConnection: IsValidConnection = (c) =>
+    port.free(edgesRef.current, c.source, {
+      node: c.target,
+      param: c.targetHandle ?? "",
+    }) &&
+    port.free(edgesRef.current, c.target, {
+      node: c.source,
+      param: c.sourceHandle ?? "",
+    });
+
+  const handleDelete = ({ nodes, edges }: BaseDiagram.SelectionKeys) =>
+    dispatch([
+      ...nodes.map((key) => schematic.removeNode({ key })),
+      ...edges.map((key) => schematic.removeEdge({ key })),
+    ]);
 
   const handleAddNode = useAddNode();
   const ref = useRef<HTMLDivElement>(null);
@@ -138,8 +174,8 @@ export const Schematic = ({
       ...edgesRef.current.map((e) => e.key),
     ]);
   };
-  const { undo, canUndo } = useUndo();
-  const { redo, canRedo } = useRedo();
+  const { undo } = useUndo();
+  const { redo } = useRedo();
 
   const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
     selected,
@@ -159,9 +195,6 @@ export const Schematic = ({
     if (freed != null) onSelectionChange?.(freed);
   };
 
-  const canGroup = Group.canGroup(selected ?? [], nodes, parentOf);
-  const canUngroup = Group.canUngroup(selected ?? [], configs);
-
   // Clicking a member selects its whole group; delete, copy, and cut then cover it.
   const handleSelectionChange = (keys: string[]) =>
     onSelectionChange?.(Group.closure(keys, parentOfRef.current));
@@ -171,7 +204,11 @@ export const Schematic = ({
     BaseDiagram.DiagramProps["onNodeDoubleClick"]
   > = (e, node) => {
     if (editable) {
-      const drilled = Group.drillIn(node.id, parentOfRef.current, configsRef.current);
+      const drilled = Group.drillIn(
+        node.id,
+        parentOfRef.current,
+        Group.lockedOf(nodesRef.current),
+      );
       if (drilled != null) onSelectionChange?.(drilled);
     }
     onNodeDoubleClick?.(e, node);
@@ -184,112 +221,194 @@ export const Schematic = ({
     BaseDiagram.DiagramProps["onNodeMouseMove"]
   > = (e, node) => {
     const { target, currentTarget: anchor } = e;
+    // Moves over a dialog of the node reach it, though the dialog portals out of it.
+    const inside = target instanceof Element && anchor.contains(target);
     const overControl =
-      target instanceof Element &&
+      inside &&
       target.closest(CONTROL_STATE_SELECTOR) != null &&
       target.closest(STALE_BADGE_SELECTOR) == null;
     setHovered((prev) => {
-      if (overControl || !(anchor instanceof HTMLElement)) return null;
+      if (!inside || overControl || !(anchor instanceof HTMLElement)) return null;
       if (prev?.nodeKey === node.id) return prev;
       return { nodeKey: node.id, anchor };
     });
   };
   const clearHovered = () => setHovered(null);
+  const [hiders, setHiders] = useState(0);
+  const hideTooltip: Tooltip.Hide = () => {
+    setHiders((n) => n + 1);
+    return () => setHiders((n) => n - 1);
+  };
   const hoveredConfig = hovered == null ? undefined : configs[hovered.nodeKey];
 
-  BaseDiagram.useTriggers({
-    onSelectAll: handleSelectAll,
-    onClearSelection: handleClearSelection,
-    onUndo: undo,
-    onRedo: redo,
-    onGroup: handleGroup,
-    onUngroup: handleUngroup,
-    enabled: enableTriggers,
-    editable,
-  });
+  const handleSelectKind = () =>
+    onSelectionChange?.(
+      Select.sameKind({
+        nodes: nodesRef.current,
+        edges: edgesRef.current,
+        selected: selectedRef.current ?? [],
+      }),
+    );
 
-  const contextMenu = Menu.useContextMenu();
-  const renderMenu: Component.RenderProp<Menu.ContextMenuMenuProps> = (menuProps) => (
-    <Menu.Menu gap="small">
-      {editable && (
-        <>
-          <BaseDiagram.Menu.ClipboardItems
-            cut={cut}
-            copy={copy}
-            paste={paste}
-            hasSelection={(selected?.length ?? 0) > 0}
-          />
-          {(canGroup || canUngroup) && (
-            <>
-              <Menu.Divider />
-              <BaseDiagram.Menu.GroupItems
-                group={handleGroup}
-                ungroup={handleUngroup}
-                canGroup={canGroup}
-                canUngroup={canUngroup}
-              />
-            </>
-          )}
-          <Menu.Divider />
-          <Menu.UndoRedoItems
-            undo={undo}
-            redo={redo}
-            canUndo={canUndo}
-            canRedo={canRedo}
-          />
-          {extraMenuItems != null && <Menu.Divider />}
-        </>
-      )}
-      {extraMenuItems?.(menuProps)}
-    </Menu.Menu>
+  // The menu deletes the selection as the delete key does.
+  const handleDeleteSelected = () => {
+    const keys = new Set(selectedRef.current);
+    handleDelete({
+      nodes: nodesRef.current.filter((n) => keys.has(n.key)).map((n) => n.key),
+      edges: edgesRef.current.filter((e) => keys.has(e.key)).map((e) => e.key),
+    });
+    onSelectionChange?.([]);
+  };
+
+  const contextMenu = LyraMenu.useContextMenu();
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const targetOfSelection = (keys: string[]): Menu.Target =>
+    targetOf({
+      selected: keys,
+      configs: configsRef.current,
+      parentOf: parentOfRef.current,
+    });
+
+  // The menu acts on what the person clicked: a node or line outside the selection
+  // replaces it, and the empty canvas clears it. In view mode, it acts on the symbol
+  // under the pointer.
+  const handleContextMenu = (e: MouseEvent): void => {
+    const target = e.target instanceof Element ? e.target : null;
+    const key = target
+      ?.closest(`${EDGE_SELECTOR}, ${NODE_SELECTOR}`)
+      ?.getAttribute("data-id");
+    const edge = target?.closest(EDGE_SELECTOR)?.getAttribute("data-id");
+    const corner = target
+      ?.closest(`[${Edge.Segmented.CORNER_ATTRIBUTE}]`)
+      ?.getAttribute(Edge.Segmented.CORNER_ATTRIBUTE);
+    const copy = target
+      ?.closest(`[${Edge.Segmented.LABEL_ATTRIBUTE}]`)
+      ?.getAttribute(Edge.Segmented.LABEL_ATTRIBUTE);
+    const pointed =
+      edge == null
+        ? null
+        : {
+            edge,
+            client: { x: e.clientX, y: e.clientY },
+            corner: corner == null ? null : Number(corner),
+            copy: copy == null ? null : Number(copy),
+          };
+    if (!editable) {
+      const config = key == null ? undefined : configsRef.current[key];
+      const symbol =
+        key != null &&
+        config != null &&
+        Node.isConfig(config) &&
+        config.variant !== Node.GroupBox.VARIANT;
+      setOpened({
+        target: symbol ? "symbol" : "canvas",
+        keys: symbol ? [key] : [],
+        pointed: null,
+      });
+    } else {
+      const current = selectedRef.current ?? [];
+      let keys = current;
+      if (key != null && !current.includes(key))
+        keys = Group.closure([key], parentOfRef.current);
+      else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
+      if (keys !== current && (keys.length > 0 || current.length > 0))
+        onSelectionChange?.(keys);
+      setOpened({ target: targetOfSelection(keys), keys, pointed });
+    }
+    if (menu != null) contextMenu.open(e);
+  };
+
+  const handleOpenMenu = (keys: string[], at: xy.XY) => {
+    setOpened({ target: targetOfSelection(keys), keys, pointed: null });
+    contextMenu.open(at);
+  };
+
+  const menuContext: Menu.ContextValue = {
+    editable,
+    target: opened?.target ?? "canvas",
+    keys: opened?.keys ?? [],
+    pointed: opened?.pointed ?? null,
+    select: (keys) => onSelectionChange?.(keys),
+    selectAll: handleSelectAll,
+    selectKind: handleSelectKind,
+    cut,
+    copy,
+    paste,
+    group: handleGroup,
+    ungroup: handleUngroup,
+    remove: handleDeleteSelected,
+  };
+
+  const renderMenu = (): ReactElement => (
+    <LyraMenu.Menu gap="small">
+      <Context value={menuContext}>{menu}</Context>
+    </LyraMenu.Menu>
   );
 
   return (
-    <Diagram
-      ref={ref}
-      className={CSS.cls(CSS.B("schematic"), className)}
-      dragHandleSelector={DRAG_HANDLE_SELECTOR}
-      autoRenderInterval={AUTO_RENDER_INTERVAL}
-      onNodesChange={handleNodesChange}
-      onEdgesChange={handleEdgesChange}
-      viewport={viewport}
-      onSelectionChange={handleSelectionChange}
-      edgesReconnectable={false}
-      editable={editable}
-      onDoubleClick={onDoubleClick}
-      onNodeDoubleClick={handleNodeDoubleClick}
-      onNodeMouseMove={handleNodeMouseMove}
-      onNodeMouseLeave={clearHovered}
-      onNodeDragStart={clearHovered}
-      onContextMenu={contextMenu.open}
-      onCopy={onCopy}
-      onCut={onCut}
-      onPaste={onPaste}
-      nodes={lockedNodes}
-      edges={edges}
-      selected={selected}
-      {...dropProps}
-      {...props}
-    >
-      {children}
-      {!editable &&
-        !tooltipsDisabled &&
-        hovered != null &&
-        !contextMenu.visible &&
-        hoveredConfig != null &&
-        Node.isConfig(hoveredConfig) && (
-          <Tooltip
-            key={hovered.nodeKey}
-            anchor={hovered.anchor}
-            config={hoveredConfig}
-          />
+    <Tooltip.HideProvider value={hideTooltip}>
+      <Diagram
+        ref={ref}
+        className={CSS.cls(CSS.B("schematic"), className)}
+        dragHandleSelector={DRAG_HANDLE_SELECTOR}
+        autoRenderInterval={AUTO_RENDER_INTERVAL}
+        onNodesChange={handleNodesChange}
+        onEdgesChange={handleEdgesChange}
+        viewport={viewport}
+        onSelectionChange={handleSelectionChange}
+        edgesReconnectable={false}
+        isValidConnection={isValidConnection}
+        onDelete={handleDelete}
+        editable={editable}
+        onDoubleClick={onDoubleClick}
+        onNodeDoubleClick={handleNodeDoubleClick}
+        onNodeMouseMove={handleNodeMouseMove}
+        onNodeMouseLeave={clearHovered}
+        onNodeDragStart={clearHovered}
+        onContextMenu={handleContextMenu}
+        onCopy={onCopy}
+        onCut={onCut}
+        onPaste={onPaste}
+        nodes={lockedNodes}
+        edges={edges}
+        selected={selected}
+        {...dropProps}
+        {...props}
+      >
+        <Keys
+          onSelectAll={handleSelectAll}
+          onSelectKind={handleSelectKind}
+          onClearSelection={handleClearSelection}
+          onUndo={undo}
+          onRedo={redo}
+          onGroup={handleGroup}
+          onUngroup={handleUngroup}
+          enabled={enableTriggers}
+          editable={editable}
+          menuKeys={editable ? (selected ?? []) : []}
+          onOpenMenu={menu == null ? undefined : handleOpenMenu}
+        />
+        {children}
+        {!editable &&
+          !tooltipsDisabled &&
+          hiders === 0 &&
+          hovered != null &&
+          !contextMenu.visible &&
+          hoveredConfig != null &&
+          Node.isConfig(hoveredConfig) && (
+            <Tooltip.Panel
+              key={hovered.nodeKey}
+              anchor={hovered.anchor}
+              config={hoveredConfig}
+            />
+          )}
+        {nodes.length === 0 && emptyContent != null && (
+          <Flex.Box center className={CSS.BE("schematic", "empty")}>
+            {emptyContent}
+          </Flex.Box>
         )}
-      {nodes.length === 0 && emptyContent != null && (
-        <Flex.Box center className={CSS.BE("schematic", "empty")}>
-          {emptyContent}
-        </Flex.Box>
-      )}
-      <Menu.ContextMenu {...contextMenu} menu={renderMenu} />
-    </Diagram>
+        <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
+      </Diagram>
+    </Tooltip.HideProvider>
   );
 };

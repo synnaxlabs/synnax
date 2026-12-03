@@ -1,6 +1,8 @@
-TypeScript development rules: @../docs/claude/toolchains/typescript.md
+TypeScript development rules: @../docs/agents/toolchains/typescript.md
 
-CSS rules: @../docs/claude/toolchains/css.md
+CSS rules: @../docs/agents/toolchains/css.md
+
+UI and UX rules: @../docs/agents/ux.md
 
 # Console application
 
@@ -70,7 +72,8 @@ effect itself. `app/nav/bar/Top.spec.tsx` is the pattern.
 Main window holds authoritative Redux state; child windows request initial state on
 startup. Every action is applied locally then emitted to all windows via Tauri IPC
 (`drift://action`), so all stores stay identical. Actions carry an `emitter` to prevent
-circular propagation; `async-mutex` serializes window operations.
+circular propagation; a mutex from `sync.createMutex` in `x` serializes window
+operations.
 
 Windows are managed declaratively via Redux: `Drift.createWindow({key, ...})`,
 `Drift.closeWindow`, `Drift.setWindowProps`. Keys must be unique, and `useOpenWindow`
@@ -86,22 +89,23 @@ and `createSlice` reducers. Side effects go in middleware.
 **A Core record's key is opaque** — `LOCAL`, `SERVED`, `EMBEDDED`, a UUID for the rest —
 so editing an address never moves an entry. Stored state is partitioned by the **cluster
 key** the record caches on connect, so two records reaching one cluster share its state.
-The record's key is machine-local, so deep links name the cluster instead
+The record's key is machine-local, so desktop deep links name the cluster instead
 (`synnax://cluster/<cluster-key>/<type>/<key>`) and resolve to whatever record this
-machine reaches it through.
+machine reaches it through. A browser link is the served Console's address with `type`
+and `key` query parameters. It names no cluster and opens on the page's Core.
 
 ### Persistence (`session/persist/`)
 
 Main window only, 250ms debounce. Every slice is declared in exactly one scope in
 `PERSIST_SCOPES`, alongside the schema its stored bytes are parsed through:
 
-| Scope       | Slices                                            |
-| ----------- | ------------------------------------------------- |
-| `global`    | account, core, color, theme                       |
-| `core`      | fileBrowser, project, range, status               |
-| `project`   | drift                                             |
-| `window`    | arc, lineplot, log, nav, panels, schematic, table |
-| `transient` | analytics, haul, link, persist — never written    |
+| Scope       | Slices                                              |
+| ----------- | --------------------------------------------------- |
+| `global`    | account, core, color, theme                         |
+| `core`      | fileBrowser, project, range, status                 |
+| `project`   | drift                                               |
+| `window`    | arc, lineplot, log, nav, panels, schematic, table   |
+| `transient` | analytics, haul, icd, link, persist — never written |
 
 `Persist.open` throws when a slice is in none of them, so a new slice forces a decision
 about its durability.
@@ -155,7 +159,7 @@ the slice keeps an entry for every window ever opened.
 
 Live-Core specs (Core, flux query paths, user badges, ...) connect to a real Core
 through the production query path, with no store-poking. See "Live-Core tests" in
-`docs/claude/testing.md`.
+`docs/agents/testing.md`.
 
 Window-keyed slice specs build their store with `createSliceStore` from
 `session/window/testutil.ts` — it adds the drift slice the selectors read the window

@@ -12,7 +12,6 @@ import type {
   Kind,
   Params,
 } from "@/feature/mqtt/task/discover/Discover";
-import type { HeldEntry } from "@/feature/mqtt/task/types";
 import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
 
@@ -21,7 +20,7 @@ import { Panel } from "@/platform/panel";
  * pick values. The dialog resolves with what the kind creates from the picks, or null
  * when the user closes it. The dialog loads its content when it first opens.
  */
-export const createDiscoverModal = <E extends HeldEntry>(
+export const createDiscoverModal = <E,>(
   kind: Kind<E>,
 ): Modals.PromptHook<Params<E>, E[]> => {
   const Discover = Panel.lazyComponent<"Discover", DiscoverProps<E>>(

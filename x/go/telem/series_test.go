@@ -11,13 +11,16 @@ package telem_test
 
 import (
 	"encoding/binary"
+	"unsafe"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/unsafe"
+	xunsafe "github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -148,7 +151,7 @@ var _ = Describe("Series", func() {
 
 		Context("Unknown DataType", func() {
 			It("Should skip validation for unknown data types", func() {
-				s := telem.Series{DataType: telem.UnknownT, Data: []byte{1, 2, 3}}
+				s := telem.Series{DataType: "custom", Data: []byte{1, 2, 3}}
 				Expect(s.Validate()).To(Succeed())
 			})
 		})
@@ -255,7 +258,7 @@ var _ = Describe("Series", func() {
 			s.Alignment = telem.NewAlignment(2, 5)
 			s.TimeRange = telem.TimeRange{Start: 10, End: 40}
 			last := s.Last()
-			Expect(last).To(telem.MatchSeriesDataV[int32](3))
+			Expect(last).To(MatchSeriesDataV[int32](3))
 			Expect(last.Alignment).To(Equal(telem.NewAlignment(2, 7)))
 			Expect(last.TimeRange).To(Equal(s.TimeRange))
 		})
@@ -271,7 +274,7 @@ var _ = Describe("Series", func() {
 			s := telem.NewSeriesV("a", "bc", "def")
 			last := s.Last()
 			Expect(last.DataType).To(Equal(telem.StringT))
-			Expect(last).To(telem.MatchSeriesDataV("def"))
+			Expect(last).To(MatchSeriesDataV("def"))
 		})
 
 		It("Should panic when the series is empty", func() {
@@ -620,7 +623,7 @@ var _ = Describe("Series", func() {
 					original.Alignment = telem.NewAlignment(1, 5)
 					downsampled := original.Downsample(2)
 
-					Expect(downsampled).To(telem.MatchSeriesDataV[int64](2, 4, 6))
+					Expect(downsampled).To(MatchSeriesDataV[int64](2, 4, 6))
 					Expect(downsampled.Alignment).To(Equal(telem.NewAlignment(1, 6)))
 				},
 			)
@@ -634,8 +637,8 @@ var _ = Describe("Series", func() {
 
 					Expect(
 						whole.Downsample(3),
-					).To(telem.MatchSeriesDataV[int64](0, 3, 6))
-					Expect(part.Downsample(3)).To(telem.MatchSeriesDataV[int64](3, 6))
+					).To(MatchSeriesDataV[int64](0, 3, 6))
+					Expect(part.Downsample(3)).To(MatchSeriesDataV[int64](3, 6))
 				},
 			)
 
@@ -917,14 +920,22 @@ var _ = Describe("Series", func() {
 				Expect(ms.Series[0].Alignment).To(Equal(s1.Alignment))
 				Expect(ms.Series[1].Alignment).To(Equal(s2.Alignment))
 			})
-			It(
-				"Should panic when trying to construct the series out of different data types",
-				func() {
-					s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-					s2 := telem.NewSeriesV("a", "b", "c")
-					Expect(func() { telem.NewMultiSeriesV(s1, s2) }).To(Panic())
-				},
-			)
+			It("Should hold series of different data types", func() {
+				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
+				s2 := telem.NewSeriesV("a", "b", "c")
+				s2.Alignment = telem.NewAlignment(0, 3)
+				ms := telem.NewMultiSeriesV(s2, s1)
+				Expect(ms.Series[0].DataType).To(Equal(telem.TimestampT))
+				Expect(ms.Series[1].DataType).To(Equal(telem.StringT))
+			})
+			It("Should panic on a read of the whole list across data types", func() {
+				ms := telem.NewMultiSeriesV(
+					telem.NewSeriesSecondsTSV(1),
+					telem.NewSeriesV("a"),
+				)
+				Expect(func() { ms.Data() }).
+					To(PanicWith("multi series holds both timestamp and string"))
+			})
 		})
 
 		Describe("AlignmentBounds", func() {
@@ -982,13 +993,10 @@ var _ = Describe("Series", func() {
 				Expect(ms.Series[1].Alignment).To(Equal(s2.Alignment))
 			})
 
-			It("Should panic if the series data types do not match", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s2 := telem.NewSeriesV[int32](1, 2, 3)
-				ms := telem.NewMultiSeriesV(s1)
-				Expect(func() {
-					ms = ms.Append(s2)
-				}).To(Panic())
+			It("Should append a series of another data type", func() {
+				ms := telem.NewMultiSeriesV(telem.NewSeriesSecondsTSV(1, 2, 3))
+				ms = ms.Append(telem.NewSeriesV[int32](1, 2, 3))
+				Expect(ms.Series[1].DataType).To(Equal(telem.Int32T))
 			})
 
 			It("Should not panic when appending to an empty series", func() {
@@ -1011,15 +1019,6 @@ var _ = Describe("Series", func() {
 			It("Should return 0 if there are no series", func() {
 				ms := telem.MultiSeries{}
 				Expect(ms.Len()).To(Equal(int64(0)))
-			})
-		})
-
-		Describe("DataType", func() {
-			It("Should return the data type of the multi-series", func() {
-				s1 := telem.NewSeriesSecondsTSV(1, 2, 3)
-				s2 := telem.NewSeriesSecondsTSV(4, 5, 6)
-				ms := telem.NewMultiSeriesV(s1, s2)
-				Expect(ms.DataType()).To(Equal(telem.TimestampT))
 			})
 		})
 
@@ -1049,7 +1048,7 @@ var _ = Describe("Series", func() {
 			s := telem.NewSeriesV[int64](1, 2, 3, 4, 5)
 			values := make([]int64, 0, 5)
 			for sample := range s.Samples() {
-				values = append(values, MustSucceed(unsafe.CastBytes[int64](sample)))
+				values = append(values, MustSucceed(xunsafe.CastBytes[int64](sample)))
 			}
 			Expect(values).To(Equal([]int64{1, 2, 3, 4, 5}))
 		})
@@ -1068,7 +1067,7 @@ var _ = Describe("Series", func() {
 			values := make([]int64, 0, 3)
 			count := 0
 			for sample := range s.Samples() {
-				values = append(values, MustSucceed(unsafe.CastBytes[int64](sample)))
+				values = append(values, MustSucceed(xunsafe.CastBytes[int64](sample)))
 				count++
 				if count > 2 {
 					break
@@ -1316,6 +1315,54 @@ var _ = Describe("Series", func() {
 			dst = dst.CopiedFrom(src)
 			Expect(dst.DataType).To(Equal(telem.StringT))
 			Expect(dst.Unmarshal[string]()).To(Equal([]string{"foo", "bar"}))
+		})
+	})
+
+	Describe("Clock", func() {
+		It("Should keep the series at 72 bytes", func() {
+			Expect(unsafe.Sizeof(telem.Series{})).To(Equal(uintptr(72)))
+		})
+
+		DescribeTable("Should carry the clock into a derived series",
+			func(derive func(telem.Series) telem.Series) {
+				s := telem.NewSeriesV[int64](1, 2, 3, 4)
+				s.Clock = 5
+				Expect(derive(s).Clock).To(Equal(uint32(5)))
+			},
+			Entry("Last", telem.Series.Last),
+			Entry("DeepCopy", telem.Series.DeepCopy),
+			Entry("Resized", func(s telem.Series) telem.Series { return s.Resized(2) }),
+			Entry("Downsample", func(s telem.Series) telem.Series {
+				return s.Downsample(2)
+			}),
+			Entry("Downsample of a variable series", func(s telem.Series) telem.Series {
+				v := telem.NewSeriesV("a", "b", "c")
+				v.Clock = s.Clock
+				return v.Downsample(2)
+			}),
+			Entry("CopiedFrom", func(s telem.Series) telem.Series {
+				return telem.Series{}.CopiedFrom(s)
+			}),
+			Entry("ReduceCut", func(s telem.Series) telem.Series {
+				reduced, _, _ := s.ReduceCut(telem.AggregationMinMax, 2)
+				return reduced
+			}),
+		)
+
+		It("Should leave a zero clock out of the JSON form", func() {
+			encoded := MustSucceed(json.Codec.Encode(telem.NewSeriesV[int64](1)))
+			Expect(string(encoded)).ToNot(ContainSubstring(`"clock"`))
+		})
+
+		It("Should carry a set clock through the JSON form", func() {
+			s := telem.NewSeriesV[int64](1)
+			s.Clock = 300
+			var decoded telem.Series
+			Expect(json.Codec.Decode(
+				MustSucceed(json.Codec.Encode(s)),
+				&decoded,
+			)).To(Succeed())
+			Expect(decoded).To(MatchSeries(s))
 		})
 	})
 })

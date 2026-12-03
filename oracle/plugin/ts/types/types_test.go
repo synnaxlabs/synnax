@@ -67,6 +67,31 @@ var _ = Describe("TS Types Plugin", func() {
 			)
 		})
 
+		It("Should type a bare filter line with the @ts type of its field", func() {
+			AddFilterSchema(loader)
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@ts output "client/ts/src/thing"
+
+				Thing struct {
+					key    uuid   { @key }
+					serial uint64 { @ts type "number" }
+					count  int64
+				}
+				Where filter Thing {
+					serial
+					count
+				}
+			`, "thing", loader, typesPlugin)
+			ExpectContent(resp, "thing/types.gen.ts").ToContain(
+				"serial?: filter.Ordered<z.ZodNumber>;",
+				"serial: filter.orderedZ(z.number()).optional(),",
+				"count?: filter.Ordered<z.ZodBigInt>;",
+				"count: filter.orderedZ(z.int64()).optional(),",
+			)
+		})
+
 		It("Should reject unknown keys only in a filter request", func() {
 			AddFilterSchema(loader)
 			resp := MustGenerate(ThingFilter, "thing", loader, typesPlugin)
@@ -526,7 +551,7 @@ var _ = Describe("TS Types Plugin", func() {
 				ExpectContent(
 					resp,
 					"types.gen.ts",
-				).ToContain(`rack: keyZ.refine((v) => v !== 0, "rack is required")`)
+				).ToContain(`rack: keyZ.refine((v) => v !== 0, "Rack is required")`)
 			},
 		)
 
@@ -564,6 +589,30 @@ var _ = Describe("TS Types Plugin", func() {
 			).To(ContainSubstring(`export const taskStateZ = z.enum(TaskState)`))
 			Expect(content).To(ContainSubstring(`state: taskStateZ`))
 		})
+
+		It(
+			"Should keep wide integer enum values and a non-first default as numbers",
+			func() {
+				source := `
+				@ts output "out"
+
+				BaudRate enum {
+					baud_1200 = 1200
+					baud_19200 = 19200
+					baud_230400 = 230400
+				}
+
+				Connection struct {
+					baud_rate BaudRate = baud_19200
+				}
+			`
+				resp := MustGenerate(source, "serial", loader, typesPlugin)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain("baud_230400 = 230400,").
+					ToContain("export const baudRateZ = z.enum(BaudRate)").
+					ToContain("baudRate: baudRateZ.default(BaudRate.baud_19200)")
+			},
+		)
 
 		It("Should generate string enums", func() {
 			source := `
@@ -652,6 +701,66 @@ var _ = Describe("TS Types Plugin", func() {
 				Expect(
 					content,
 				).To(ContainSubstring(`export const axisKeyZ = z.enum(AXIS_KEYS)`))
+			},
+		)
+
+		It("Should generate an exclusion as a Zod enum of the kept members", func() {
+			source := `
+				@ts output "out"
+
+				DataType enum {
+					float64 = "float64"
+					int16   = "int16"
+					json    = "json"
+				}
+
+				Numeric enum of DataType omit {
+					json
+				}
+			`
+			table, diag := Analyze(source, "modbus", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			resp := MustSucceed(
+				typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+			)
+			Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+				`export const NUMERICS = ["float64", "int16"] as const`,
+			))
+		})
+
+		It(
+			"Should generate a narrowing enum as a Zod enum of the kept members",
+			func() {
+				source := `
+				@ts output "out"
+
+				DataType enum {
+					float64 = "float64"
+					int16   = "int16"
+					json    = "json"
+
+					@ts omit
+				}
+
+				RegisterType enum of DataType {
+					int16
+					float64
+				}
+			`
+				table, diag := Analyze(source, "modbus", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(
+					`export const REGISTER_TYPES = ["int16", "float64"] as const`,
+				))
+				Expect(content).To(ContainSubstring(
+					`export const registerTypeZ = z.enum(REGISTER_TYPES)`,
+				))
+				Expect(content).ToNot(ContainSubstring(`json`))
 			},
 		)
 
@@ -1038,7 +1147,7 @@ var _ = Describe("TS Types Plugin", func() {
 		)
 
 		It(
-			"Should wrap type parameter field with caseconv.preserveCase when @ts preserve_case is specified",
+			"Should wrap only the fallback of a type parameter field with caseconv.preserveCase",
 			func() {
 				source := `
 				@ts output "out"
@@ -1060,12 +1169,36 @@ var _ = Describe("TS Types Plugin", func() {
 				resp := MustSucceed(typesPlugin.Generate(req))
 
 				content := string(resp.Files[0].Content)
-				// Type parameter fields with preserve_case wrap with
-				// caseconv.preserveCase
+				// A caller's schema carries its own case markers.
 				Expect(
 					content,
-				).To(ContainSubstring(`config: caseconv.preserveCase(config ?? record.unknownZ().default(() => ({})))`))
+				).To(ContainSubstring(`config: config ?? caseconv.preserveCase(record.unknownZ().default(() => ({})))`))
 				Expect(content).To(ContainSubstring(`import { caseconv`))
+			},
+		)
+
+		It(
+			"Should keep an optional type parameter field optional for a caller's schema",
+			func() {
+				source := `
+				@ts output "out"
+
+				Task struct<Config extends record = record> {
+					name string
+					config Config? {
+						@ts preserve_case
+					}
+				}
+			`
+				table, diag := Analyze(source, "task", loader)
+				Expect(diag.Ok()).To(BeTrue())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+					"config: (config ?? caseconv.preserveCase(" +
+						"record.unknownZ().default(() => ({})))).optional()",
+				))
 			},
 		)
 
@@ -1130,10 +1263,10 @@ var _ = Describe("TS Types Plugin", func() {
 				content := string(resp.Files[0].Content)
 				Expect(
 					content,
-				).To(ContainSubstring(`username: z.string().min(1, "username is required")`))
+				).To(ContainSubstring(`username: z.string().min(1, "Username is required")`))
 				Expect(
 					content,
-				).To(ContainSubstring(`firstName: z.string().min(1, "first_name is required")`))
+				).To(ContainSubstring(`firstName: z.string().min(1, "First name is required")`))
 			},
 		)
 
@@ -2749,7 +2882,73 @@ var _ = Describe("TS Types Plugin", func() {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas that share an output", func() {
+			It("Should declare the enums of each schema that no field names", func() {
+				loader.Add("schemas/synnax/thing", `
+					Shade enum {
+						light = "light"
+					}
+
+					Plan struct {
+						key string
+
+						@ts output "client/ts/src/thing"
+					}
+				`)
+				loader.Add("schemas/synnax/thing_api", `
+					Mode enum {
+						fast = "fast"
+					}
+
+					Request struct {
+						name string
+
+						@ts output "client/ts/src/thing"
+					}
+				`)
+				resp := MustGenerateMulti(loader, typesPlugin)
+				ExpectContent(resp, "client/ts/src/thing/types.gen.ts").ToContain(
+					"export const shadeZ = z.enum(SHADES);",
+					"export const modeZ = z.enum(MODES);",
+				)
+			})
+
+			It("Should reference each type of the output with no import", func() {
+				loader.Add("schemas/synnax/thing", `
+					@ts output "client/ts/src/thing"
+
+					Kind enum {
+						solid = "solid"
+						empty = "empty"
+					}
+
+					Plan struct {
+						kind Kind
+					}
+				`)
+				loader.Add("schemas/synnax/thing_api", `
+					import "schemas/synnax/thing"
+
+					@ts output "client/ts/src/thing"
+
+					Change struct {
+						name string
+					}
+
+					Request struct {
+						change Change
+						plan   thing.Plan
+						kind   thing.Kind
+					}
+				`)
+				resp := MustGenerateMulti(loader, typesPlugin)
+				ExpectContent(resp, "client/ts/src/thing/types.gen.ts").
+					ToContain("change: changeZ,", "plan: planZ,", "kind: kindZ,").
+					ToNotContain(`from "@/thing"`, "thingAPI.", "thing.")
+			})
+		})
+
+		Context("schemas with the same filename", func() {
 			It("Should alias a name that two modules export", func() {
 				loader.Add("schemas/x/color", `
 					@ts output "x/ts/src/color"
@@ -2826,7 +3025,7 @@ var _ = Describe("TS Types Plugin", func() {
 					)
 			})
 
-			It("Should import types from a schema with the same file name", func() {
+			It("Should import types from a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@ts output "x/ts/src/color"
 

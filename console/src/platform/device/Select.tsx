@@ -14,12 +14,16 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
-import { Access, Device } from "@synnaxlabs/pluto";
+import type { Input } from "@synnaxlabs/lyra/input";
+import { Access, Device, type Location } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement, useState } from "react";
+import { type ComponentType, type ReactElement, useState } from "react";
 
 import { CSS } from "@/platform/css";
-import { useHandleChange } from "@/platform/device/useHandleChange";
+import {
+  type RetrieveSelected,
+  useHandleChange,
+} from "@/platform/device/useHandleChange";
 
 const root = deep.path<{ config: { device: device.Key } }>();
 
@@ -48,7 +52,34 @@ const ConnectButton = ({ title, open, onChange }: ConnectButtonProps): ReactElem
   );
 };
 
-export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
+/** The props that a select gives the list of devices it selects from. */
+export interface SelectListProps extends Pick<
+  Device.SelectSingleProps,
+  | "value"
+  | "onChange"
+  | "preview"
+  | "visible"
+  | "onVisibleChange"
+  | "footer"
+  | "grow"
+  | "emptyContent"
+  | "resourceName"
+  | "icon"
+  | "triggerProps"
+> {}
+
+/** Where a select lists and reads devices that live outside the generic table. */
+export interface SelectSource {
+  /** Lists the devices to select from. */
+  List: ComponentType<SelectListProps>;
+  /** Reads the rack and configured state of the selected device. */
+  retrieve: RetrieveSelected;
+}
+
+export interface SelectProps
+  extends
+    Pick<Device.SelectSingleProps, "filter">,
+    Pick<Input.ItemProps, "showLabel" | "showHelpText"> {
   onConfigure: (deviceKey: device.Key) => void;
   emptyContent?: string;
   label?: string;
@@ -59,11 +90,15 @@ export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
   path?: deep.Target<device.Key>;
   icon: Icon.ReactElement;
   /** How the location of each listed device reads. */
-  locationFormat?: Device.LocationFormat;
+  locationFormat?: Location.Format;
   /** Adds an action below the list that connects a device and selects it. */
   connect?: SelectConnect;
   /** Runs after the task form handles a change of device. */
   onChange?: (key: device.Key, ctx: Form.ContextValue) => void;
+  /** Lists and reads the devices from another table. Absent for the generic table. */
+  source?: SelectSource;
+  /** How the trigger looks, such as "shadow" in a table cell. */
+  variant?: Input.Variant;
 }
 
 export const Select = ({
@@ -79,46 +114,60 @@ export const Select = ({
   locationFormat,
   connect,
   onChange,
+  source,
+  showLabel,
+  showHelpText,
+  variant,
 }: SelectProps) => {
   const canConnect = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
-  const handleChange = useHandleChange(onConfigure);
+  const handleChange = useHandleChange(onConfigure, source?.retrieve);
   const [visible, setVisible] = useState(false);
   Form.useFocusHandler(path, () => setVisible(true));
-  const filter = (d: device.Device) =>
-    d.make === make &&
-    (model == null || d.model === model) &&
-    (filterProp?.(d) ?? true);
   return (
     <Form.Field
       className={CSS.B("device-select")}
       grow
       label={label}
+      showLabel={showLabel}
+      showHelpText={showHelpText}
       onChange={(key, ctx) => {
         handleChange(key, ctx);
         onChange?.(key, ctx);
       }}
       path={path}
     >
-      {({ value, onChange, preview }) => (
-        <Device.SelectSingle
-          value={value}
-          onChange={onChange}
-          query={{ where: { make: { eq: make } } }}
-          filter={filter}
-          emptyContent={emptyContent}
-          resourceName={resourceName}
-          grow
-          icon={icon}
-          locationFormat={locationFormat}
-          preview={preview}
-          visible={visible}
-          onVisibleChange={setVisible}
-          footer={
-            connect != null &&
-            canConnect && <ConnectButton {...connect} onChange={onChange} />
-          }
-        />
-      )}
+      {({ value, onChange, preview }) => {
+        const footer = connect != null && canConnect && (
+          <ConnectButton {...connect} onChange={onChange} />
+        );
+        const shared = {
+          value,
+          onChange,
+          preview,
+          visible,
+          onVisibleChange: setVisible,
+          footer,
+          grow: true,
+          emptyContent,
+          resourceName,
+          icon,
+          triggerProps: { variant },
+        };
+        if (source != null) return <source.List {...shared} />;
+        return (
+          <Device.SelectSingle
+            {...shared}
+            query={{
+              where: {
+                make: { eq: make },
+                ...(model != null && { model: { eq: model } }),
+              },
+            }}
+            filter={filterProp}
+            locationFormat={locationFormat}
+          />
+        );
+      }}
     </Form.Field>
   );
 };

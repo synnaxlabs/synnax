@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type schematic, ValidationError } from "@synnaxlabs/client";
+import { ValidationError } from "@synnaxlabs/client";
 import { color, type dimensions, map, unique } from "@synnaxlabs/x";
 import DOMPurify from "dompurify";
 
@@ -153,10 +153,15 @@ const getElementColors = (element: SVGElement): ColorPair => {
 const getColorPairKey = (colorPair: ColorPair): string =>
   `${color.hex(colorPair.stroke)}|${color.hex(colorPair.fill)}`;
 
+const REGION_ID_ATTRIBUTE = "data-region-id";
+
+const hasName = (el: Element): boolean =>
+  el.id.length > 0 || (el.getAttribute(REGION_ID_ATTRIBUTE) ?? "") !== "";
+
 /** Returns a CSS selector that matches the element within its SVG. */
-export const selector = (element: SVGElement): string => {
+export const selector = (element: Element): string => {
   if (element.id) return `#${CSS.escape(element.id)}`;
-  const dataRegionId = element.getAttribute("data-region-id");
+  const dataRegionId = element.getAttribute(REGION_ID_ATTRIBUTE);
   if (dataRegionId) return `[data-region-id="${CSS.escape(dataRegionId)}"]`;
   if (element.classList.length > 0)
     return `.${Array.from(element.classList, CSS.escape).join(".")}`;
@@ -178,7 +183,16 @@ export const selector = (element: SVGElement): string => {
   return `${parentSelector}${tagName}:nth-of-type(${index})`;
 };
 
-export const extract = (svgElement: SVGElement): schematic.symbol.Region[] => {
+/** Region is a part of a drawing whose elements share one stroke and fill color. */
+export interface Region {
+  key: string;
+  name: string;
+  selectors: string[];
+  strokeColor: color.Color;
+  fillColor: color.Color;
+}
+
+export const extract = (svgElement: SVGElement): Region[] => {
   const visualElements = collectVisualElements(svgElement);
   const groups = new Map<string, ElementGroup>();
   visualElements.forEach((element) => {
@@ -192,36 +206,51 @@ export const extract = (svgElement: SVGElement): schematic.symbol.Region[] => {
     const selectors = group.elements.map(selector);
     const uniqueSelectors = unique.unique(selectors);
     const regionIndex = index + 1;
-    const region: schematic.symbol.Region = {
+    return {
       key: `region-${regionIndex}`,
-      name: `Region ${regionIndex}`,
+      name: `Part ${regionIndex}`,
       selectors: uniqueSelectors,
+      strokeColor: group.colorPair.stroke,
+      fillColor: group.colorPair.fill,
     };
-    region.strokeColor = group.colorPair.stroke;
-    region.fillColor = group.colorPair.fill;
-    return region;
   });
 };
 
+// GRAPHICS selects each SVG element that draws.
+const GRAPHICS = [...VISUAL_ELEMENTS, "use", "image"].join(",");
+
+/** @returns each element inside root that draws, in document order. */
+export const allGraphics = (root: Element): SVGElement[] =>
+  Array.from(root.querySelectorAll<SVGElement>(GRAPHICS)).filter(isRendered);
+
+/**
+ * @returns the elements that selectors match in root, in selector order. A selector
+ * that matches a group stands for each element inside it that draws, in document order.
+ */
+export const graphics = (root: Element, selectors: string[]): SVGElement[] =>
+  selectors.flatMap((s) =>
+    Array.from(root.querySelectorAll<SVGElement>(s)).flatMap((el) =>
+      el.tagName === "g" ? allGraphics(el) : [el],
+    ),
+  );
+
 /**
  * Returns the colors a normalized SVG paints a region with when the region sets none:
- * the stroke and fill attributes of the first element the selectors match. A missing
- * element or attribute reads as transparent.
+ * the stroke and fill attributes of the first element that {@link graphics} returns,
+ * skipping each use and image inside a group. A missing element or attribute reads as
+ * transparent.
  */
 export const paint = (svg: string, selectors: string[]): ColorPair => {
   const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
-  for (const sel of selectors) {
-    const el = doc.querySelector(sel);
-    if (el != null)
-      return {
-        stroke: normalizeColor(el.getAttribute("stroke")),
-        fill: normalizeColor(el.getAttribute("fill")),
-      };
-  }
-  return { stroke: color.TRANSPARENT, fill: color.TRANSPARENT };
+  const [el] = graphics(doc.documentElement, selectors).filter(
+    (g) => VISUAL_ELEMENTS.includes(g.tagName) || selectors.some((s) => g.matches(s)),
+  );
+  if (el == null) return { stroke: color.TRANSPARENT, fill: color.TRANSPARENT };
+  return {
+    stroke: normalizeColor(el.getAttribute("stroke")),
+    fill: normalizeColor(el.getAttribute("fill")),
+  };
 };
-
-const REGION_ID_ATTRIBUTE = "data-region-id";
 
 /// SymbolColors holds an element's resolved fill and stroke, each expressed as the
 /// value to write to the corresponding presentation attribute. A null value leaves
@@ -253,59 +282,46 @@ const takenRegionIDs = (root: Element): Set<string> =>
     ),
   );
 
-const hasName = (el: Element): boolean =>
-  el.id.length > 0 || el.hasAttribute(REGION_ID_ATTRIBUTE);
-
-// addRegionID gives an unnamed el region-N, with the smallest N that no shape takes.
-// The Core's symbol migration names shapes the same way.
-const addRegionID = (el: Element, taken: Set<string>): void => {
-  if (el.tagName === "svg" || hasName(el)) return;
+// addRegionID gives an unnamed el region-N, with the smallest N that no shape takes,
+// and returns whether it did. The Core's symbol migration names shapes the same way.
+const addRegionID = (el: Element, taken: Set<string>): boolean => {
+  if (el.tagName === "svg" || hasName(el)) return false;
   for (let n = 1; ; n++) {
     const regionID = `region-${n}`;
     if (taken.has(regionID)) continue;
     taken.add(regionID);
     el.setAttribute(REGION_ID_ATTRIBUTE, regionID);
-    return;
+    return true;
   }
 };
 
-const addRegionIDs = (el: Element, taken: Set<string>) => {
-  if (!(el instanceof SVGElement)) return;
-  addRegionID(el, taken);
-  Array.from(el.children).forEach((child) => addRegionIDs(child, taken));
+// addRegionIDs names el and each shape inside it, and returns whether it named any.
+const addRegionIDs = (el: Element, taken: Set<string>): boolean => {
+  if (!(el instanceof SVGElement)) return false;
+  let named = addRegionID(el, taken);
+  for (const child of el.children) named = addRegionIDs(child, taken) || named;
+  return named;
 };
-
-/** Named is a drawing's markup and a selector that names one of its shapes. */
-export interface Named {
-  markup: string;
-  selector: string;
-}
 
 /**
- * Names a shape of markup with a data-region-id when it has no id or data-region-id.
- * @param drawing - The element that useRender built from markup.
- * @param shape - A shape inside drawing.
- * @returns markup with the new name, and a selector that names the shape. The markup is
- * as given when the shape already has a name.
+ * Gives a data-region-id to each shape and group of markup that has no name, as
+ * {@link normalizeSVG} does.
+ * @returns markup with the new names, or markup as given when every shape has a name
+ * or markup does not parse.
  */
-export const name = (markup: string, drawing: Element, shape: Element): Named => {
+export const nameAll = (markup: string): string => {
   const root = parseSVG(markup);
-  if (root == null) throw new Error("the markup of the drawing does not parse");
-  const place: number[] = [];
-  for (let el = shape; el !== drawing;) {
-    const parent = el.parentElement;
-    if (parent == null) throw new Error("the shape is not inside the drawing");
-    place.unshift(Array.from(parent.children).indexOf(el));
-    el = parent;
-  }
-  const target = place.reduce<Element>((el, i) => el.children[i], root);
-  if (!(target instanceof SVGElement)) throw new Error("the drawing is not the markup");
-  if (hasName(target)) return { markup, selector: selector(target) };
-  addRegionID(target, takenRegionIDs(root));
-  return {
-    markup: new XMLSerializer().serializeToString(root),
-    selector: selector(target),
-  };
+  if (root == null || !addRegionIDs(root, takenRegionIDs(root))) return markup;
+  return new XMLSerializer().serializeToString(root);
+};
+
+/**
+ * @returns the selector of the id or data-region-id of shape.
+ * @throws if shape has neither. {@link nameAll} gives one to every shape.
+ */
+export const nameOf = (shape: Element): string => {
+  if (!hasName(shape)) throw new Error(`the ${shape.localName} has no name`);
+  return selector(shape);
 };
 
 /// normalizeElement rewrites an SVG in place into the canonical symbol form: every
@@ -330,8 +346,7 @@ export const normalizeElement = (
     setPaint(el, "stroke", stroke);
   });
   svg.querySelectorAll("style").forEach((styleEl) => styleEl.remove());
-  const taken = takenRegionIDs(svg);
-  Array.from(svg.children).forEach((child) => addRegionIDs(child, taken));
+  addRegionIDs(svg, takenRegionIDs(svg));
 };
 
 const paintToAttribute = (computed: string): string | null => {

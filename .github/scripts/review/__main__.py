@@ -35,7 +35,8 @@ COMMENT, a reply on the thread of one of the bot's findings, if given: an
 head 5/5 when no finding of its review is left. It also takes KEY, and prints `true`
 when a rebuttal on a thread waits for `judge`. `dismiss-title` records the dismissal of
 the finding that FINDING names, with REASON, for ACTOR, a person with write access, and
-leaves the score to `dismiss`. It fails when no one finding has that title.
+leaves the score to `dismiss`. When their input is wrong, both tell the pull request and
+the step summary why, and exit 0.
 `restore` takes KEY, and puts the summary that the bot wrote last back in the pull
 request body when an edit dropped or changed it. It writes the body with WRITE_TOKEN,
 asks Claude Code nothing, writes nothing while a review of the head is on the way, and
@@ -67,6 +68,7 @@ from review import (
     Judgment,
     LoginRejected,
     PullRequest,
+    Refusal,
     Target,
     Unrestorable,
     UsageLimit,
@@ -80,6 +82,7 @@ from review import (
     load,
     outside_findings,
     post,
+    refuse,
     replies,
     restore,
     reviewed,
@@ -87,6 +90,7 @@ from review import (
     run,
     threads,
 )
+from review.dismiss import BOTH, NOT_ID
 
 _FILE = re.compile(r"diff --git a/.* b/(.*)")
 _INDEX = re.compile(r"(?m)^index .*\n")
@@ -314,14 +318,7 @@ def _claude(target: Target, command: str, path: Path) -> None:
 
 def _writer(token: str) -> GH:
     def run(*args: str, stdin: str | None = None) -> str:
-        return subprocess.run(
-            ["gh", *args],
-            input=stdin,
-            stdout=subprocess.PIPE,
-            text=True,
-            check=True,
-            env=os.environ | {"GH_TOKEN": token},
-        ).stdout
+        return gh(*args, stdin=stdin, env=os.environ | {"GH_TOKEN": token})
 
     return run
 
@@ -353,12 +350,22 @@ def main(argv: list[str]) -> None:
         print(str(carry(target, gh, key=env["KEY"])).lower())
         return
     if argv[0] == "dismiss":
-        comment = int(env["COMMENT"]) if env.get("COMMENT") else None
-        waits = dismiss(target, gh, comment=comment, key=env["KEY"])
+        raw = env.get("COMMENT", "")
+        try:
+            if raw and not raw.isdigit():
+                raise Refusal(NOT_ID.format(comment=raw))
+            comment = int(raw) if raw else None
+            waits = dismiss(target, gh, comment=comment, key=env["KEY"])
+        except Refusal as e:
+            refuse(target, gh, e, summary=Path(env["GITHUB_STEP_SUMMARY"]))
+            # A cancelled run leaves its reply to the sweep of the next run.
+            waits = dismiss(target, gh, comment=None, key=env["KEY"])
         print(str(waits).lower())
         return
     if argv[0] == "dismiss-title":
         try:
+            if env.get("COMMENT"):
+                raise Refusal(BOTH)
             dismiss_by_title(
                 target,
                 gh,
@@ -366,8 +373,8 @@ def main(argv: list[str]) -> None:
                 reason=env["REASON"],
                 actor=env["ACTOR"],
             )
-        except ValueError as e:
-            sys.exit(f"::error::{e}")
+        except Refusal as e:
+            refuse(target, gh, e, summary=Path(env["GITHUB_STEP_SUMMARY"]))
         return
     if argv[0] == "restore":
         writer = _writer(env["WRITE_TOKEN"])

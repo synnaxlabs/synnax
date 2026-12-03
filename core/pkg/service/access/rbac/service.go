@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package rbac enforces role-based access control in the Core. Each user and rack holds
+// one role, and the policies of that role decide what it can do.
 package rbac
 
 import (
@@ -248,11 +250,17 @@ func (s *Service) roleOf(
 		resource.TypeRange, resource.TypeRangeAlias, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeStatus,
 		resource.TypeTable, resource.TypeTask, resource.TypeView,
-		resource.TypeEthercatMaster, resource.TypeEthercatSlave,
+		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 		resource.TypeHTTPServer, resource.TypeLabjackDevice, resource.TypeModbusServer,
-		resource.TypeNiChassis, resource.TypeNiDevice, resource.TypeOpcuaServer,
+		resource.TypeNIChassis, resource.TypeNIDevice, resource.TypeOPCUAServer,
 		resource.TypeArcDirectory, resource.TypeSecret, resource.TypeCertificate,
-		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration:
+		resource.TypeSiftEnvironment,
+		resource.TypeColor, resource.TypeICD, resource.TypeEnumeration,
+		resource.TypeMqttBroker,
+		resource.TypeKafkaCluster,
+		resource.TypeTCPServer,
+		resource.TypeUDPSocket,
+		resource.TypeSerialPort:
 	}
 	return uuid.Nil(), errors.Wrapf(
 		validate.ErrValidation,

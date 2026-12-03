@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package panel exposes the panels of Console projects to clients of the Core API.
 package panel
 
 import (
@@ -39,11 +40,7 @@ type ServiceConfig struct {
 	Panel *panel.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the panel API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -65,7 +62,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -77,13 +74,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 type (
 	CreateRequest struct {
 		// Panels are the panels to create. Each panel belongs to a project.
-		Panels []panel.Panel `json:"panels" msgpack:"panels"`
+		Panels []panel.Panel `json:"panels"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Panels []panel.Panel `json:"panels" msgpack:"panels"`
+		Panels []panel.Panel `json:"panels"`
 	}
 )
 
@@ -157,7 +154,7 @@ func (s *Service) Dispatch(
 }
 
 type DeleteRequest struct {
-	Keys []panel.Key `json:"keys" msgpack:"keys"`
+	Keys []panel.Key `json:"keys"`
 }
 
 // Delete deletes the panels with the given keys. A key that matches no panel is

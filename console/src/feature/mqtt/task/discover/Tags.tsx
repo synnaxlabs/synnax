@@ -15,15 +15,8 @@ import { id, map } from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { Device } from "@/feature/mqtt/device";
 import {
-  BROWSE_DURATION,
-  browseSparkplug,
-  LISTENING,
-} from "@/feature/mqtt/device/browse";
-import type { Device } from "@/feature/mqtt/device/types";
-import {
-  type BrowsedSparkplugNode,
-  type BrowsedSparkplugTag,
   type HeldEntry,
   nodeKey,
   type SparkplugTag,
@@ -36,28 +29,22 @@ export type TagPicks = Map<string, SparkplugTag>;
 interface Listing {
   /** Names the listen, so each one opens a fresh, fully expanded tree. */
   key: string;
-  nodes: BrowsedSparkplugNode[];
+  nodes: Device.BrowsedSparkplugNode[];
 }
 
 interface NodeTags {
-  tags: BrowsedSparkplugTag[] | null;
+  tags: Device.BrowsedSparkplugTag[] | null;
   loading: boolean;
   error?: status.Status;
 }
 
-/** The tags of each edge node, asked for after the listen that found the nodes. */
-interface ListingTags {
-  listing: string | null;
-  nodes: Map<string, NodeTags>;
-}
-
 const ALL_NODES = { group: "", edgeNode: "" };
 
-const NO_NODES: BrowsedSparkplugNode[] = [];
+const NO_NODES: Device.BrowsedSparkplugNode[] = [];
 
 const toTag = (
-  { group, edgeNode }: BrowsedSparkplugNode,
-  t: BrowsedSparkplugTag,
+  { group, edgeNode }: Device.BrowsedSparkplugNode,
+  t: Device.BrowsedSparkplugTag,
 ): SparkplugTag => ({
   group,
   edgeNode,
@@ -66,15 +53,15 @@ const toTag = (
   dataType: t.dataType,
 });
 
-const inNode = (tag: SparkplugTag, node: BrowsedSparkplugNode) =>
+const inNode = (tag: SparkplugTag, node: Device.BrowsedSparkplugNode) =>
   tag.group === node.group && tag.edgeNode === node.edgeNode;
 
-const pickedIn = (picks: TagPicks, node: BrowsedSparkplugNode): SparkplugTag[] =>
+const pickedIn = (picks: TagPicks, node: Device.BrowsedSparkplugNode): SparkplugTag[] =>
   [...picks.values()].filter((t) => inNode(t, node));
 
 const replaceNodePicks = (
   picks: TagPicks,
-  node: BrowsedSparkplugNode,
+  node: Device.BrowsedSparkplugNode,
   picked: SparkplugTag[],
 ): TagPicks => {
   const next = new Map(picks);
@@ -98,12 +85,14 @@ const SKELETON: ICD.Picker.SkeletonItem[] = [
 ];
 
 export interface TagPickerProps {
-  device: Device;
+  device: Device.Device;
   /** What the task holds now. */
   entries: HeldEntry[];
   value: TagPicks;
   onChange: (value: TagPicks) => void;
   onAddByName: () => void;
+  /** Set, turns off adding a tag by name and says why. */
+  addByNameDisabledReason?: string;
 }
 
 /** Lists the Sparkplug B edge nodes on the broker and the tags of the one selected. */
@@ -113,39 +102,35 @@ export const TagPicker = ({
   value,
   onChange,
   onAddByName,
+  addByNameDisabledReason,
 }: TagPickerProps) => {
   const [selected, setSelected] = useState<string | null>(null);
-  const [tags, setTags] = useState<ListingTags>(() => ({
-    listing: null,
-    nodes: new Map(),
-  }));
   // handlePick reads the picks made while it waits for tags.
   const valueRef = useSyncedRef(value);
-  const { result, listen, follow } = ICD.Picker.useListen<Listing>(
+  const { result, listen, follow, reads } = ICD.Picker.useListen<Listing, NodeTags>(
     async (client) => {
-      const { nodes } = await browseSparkplug(client, device, ALL_NODES);
+      const { nodes } = await Device.browseSparkplug(client, device, ALL_NODES);
       return { key: id.create(), nodes };
     },
+    { message: "Failed to list tags", name: device.name },
     [device],
   );
   const listing = result.data;
-  if (listing != null && tags.listing !== listing.key)
-    setTags({ listing: listing.key, nodes: new Map() });
 
   const loadTags = async (
-    node: BrowsedSparkplugNode,
-  ): Promise<BrowsedSparkplugTag[] | null> => {
+    node: Device.BrowsedSparkplugNode,
+  ): Promise<Device.BrowsedSparkplugTag[] | null> => {
     const key = nodeKey(node);
-    const set = (state: NodeTags) =>
-      setTags((prev) => ({ ...prev, nodes: new Map(prev.nodes).set(key, state) }));
-    set({ tags: null, loading: true });
+    reads.set(key, { tags: null, loading: true });
     try {
-      const answer = await follow((client) => browseSparkplug(client, device, node));
+      const answer = await follow((client) =>
+        Device.browseSparkplug(client, device, node),
+      );
       if (answer == null) return null;
-      set({ tags: answer.tags, loading: false });
+      reads.set(key, { tags: answer.tags, loading: false });
       return answer.tags;
     } catch (e) {
-      set({
+      reads.set(key, {
         tags: null,
         loading: false,
         error: status.fromException(e, {
@@ -161,7 +146,7 @@ export const TagPicker = ({
   const first = nodes.at(0);
   const active = selected ?? (first == null ? null : nodeKey(first));
   const activeNode = nodes.find((n) => nodeKey(n) === active) ?? null;
-  const activeTags = active == null ? undefined : tags.nodes.get(active);
+  const activeTags = active == null ? undefined : reads.get(active);
   useEffect(() => {
     if (activeNode != null && activeTags == null) void loadTags(activeNode);
   }, [activeNode, activeTags, loadTags]);
@@ -169,7 +154,10 @@ export const TagPicker = ({
   const taken = new Set(
     entries.flatMap((e) => (e.type === "sparkplug" ? [tagKey(e)] : [])),
   );
-  const freeTags = (node: BrowsedSparkplugNode, list: BrowsedSparkplugTag[]) =>
+  const freeTags = (
+    node: Device.BrowsedSparkplugNode,
+    list: Device.BrowsedSparkplugTag[],
+  ) =>
     list
       .filter((t) => t.supported)
       .map((t) => toTag(node, t))
@@ -190,7 +178,7 @@ export const TagPicker = ({
     },
     ...members.map((node): ICD.Picker.TreeItem => {
       const key = nodeKey(node);
-      const state = tags.nodes.get(key);
+      const state = reads.get(key);
       const picked = pickedIn(value, node).length;
       const free = state?.tags == null ? null : freeTags(node, state.tags).length;
       let meta = "";
@@ -211,7 +199,7 @@ export const TagPicker = ({
     const node = byKey.get(key);
     if (node == null) throw new Error(`No edge node at ${key}`);
     setSelected(key);
-    const list = tags.nodes.get(key)?.tags ?? (await loadTags(node));
+    const list = reads.get(key)?.tags ?? (await loadTags(node));
     if (list == null) return;
     const free = freeTags(node, list);
     const picks = valueRef.current;
@@ -223,9 +211,9 @@ export const TagPicker = ({
   };
 
   const loading = result.variant === "loading";
-  const asking = nodes.find((n) => tags.nodes.get(nodeKey(n))?.loading === true);
+  const asking = nodes.find((n) => reads.get(nodeKey(n))?.loading === true);
   let statusText = pluralize("edge node", nodes.length, true);
-  if (loading) statusText = LISTENING;
+  if (loading) statusText = Device.LISTENING;
   else if (asking != null) statusText = `Asking ${asking.edgeNode} for its tags`;
 
   let tree: ReactNode;
@@ -325,14 +313,17 @@ export const TagPicker = ({
   return (
     <>
       <ICD.Picker.Status
-        duration={BROWSE_DURATION}
+        duration={Device.BROWSE_DURATION}
         status={statusText}
         loading={loading || asking != null}
         onListen={listen}
       />
       <ICD.Picker.Side>
         <ICD.Picker.SideList>{tree}</ICD.Picker.SideList>
-        <ICD.Picker.SideAction onClick={onAddByName}>
+        <ICD.Picker.SideAction
+          disabledReason={addByNameDisabledReason}
+          onClick={onAddByName}
+        >
           Add a tag by name
         </ICD.Picker.SideAction>
       </ICD.Picker.Side>

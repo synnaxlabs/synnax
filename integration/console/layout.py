@@ -134,7 +134,8 @@ class LayoutClient:
 
     MODAL_SELECTOR = "div.lyra-dialog__dialog.lyra--modal.lyra--visible"
     SETTINGS_NAV_SELECTOR = "nav[aria-label='Settings']"
-    SETTINGS_CREATE_SELECTOR = ".console-settings-table__create"
+    LIBRARY_NAV_SELECTOR = "nav[aria-label='Library']"
+    SETTINGS_CREATE_SELECTOR = ".console-collection-table__create"
     # Text.Editable carries the class whether or not it is editing; the attribute is
     # what marks the element that currently takes keystrokes.
     EDITABLE_SELECTOR = ".lyra-text--editable[contenteditable='true']"
@@ -169,6 +170,19 @@ class LayoutClient:
             title, exact=True
         )
         return self.page.locator(".lyra-form-section").filter(has=header)
+
+    def input_item(self, scope: Locator, label: str) -> Locator:
+        """The input item in scope with the given label."""
+        name = self.page.locator(".lyra-input-label").filter(
+            has_text=re.compile(rf"^\s*{re.escape(label)}\s*$")
+        )
+        return scope.locator(".lyra-input__item").filter(has=name)
+
+    def form_item(self, section: str, label: str) -> Locator:
+        """The input item with the given label in the form section with the given
+        title.
+        """
+        return self.input_item(self.form_section(section), label)
 
     def command_palette(self, command: str) -> None:
         """Execute a command via the command palette."""
@@ -667,8 +681,19 @@ class LayoutClient:
             nav.wait_for(state="visible", timeout=5000)
         return nav
 
+    def open_library(self) -> Locator:
+        """Open the Library tab, or show it if it is already open.
+
+        :returns: The section list of the Library.
+        """
+        nav = self.page.locator(self.LIBRARY_NAV_SELECTOR)
+        if not nav.is_visible():
+            self.command_palette("Open library")
+            nav.wait_for(state="visible", timeout=5000)
+        return nav
+
     def open_settings_create(self, button: str) -> Locator:
-        """Open the create item of the shown Settings page.
+        """Open the create item of the shown Settings or Library page.
 
         :param button: The name of the page's create button, such as "Create label".
         :returns: The create item.

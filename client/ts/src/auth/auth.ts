@@ -8,23 +8,26 @@
 // included in the file licenses/APL.txt.
 
 import type { Context, Middleware, Next, UnaryClient } from "@synnaxlabs/freighter";
-import { binary, errors, TimeStamp, url, uuid } from "@synnaxlabs/x";
+import { errors, url } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { apiKey } from "@/auth/apikey";
+import { oidc } from "@/auth/oidc";
+import { password } from "@/auth/password";
+import { session } from "@/auth/session";
 import {
   type Credentials,
   type Method,
   methodZ,
   type OIDCCredentials,
-  oidcCredentialsZ,
   type Proof,
   proofZ,
   type Session,
   type SessionKey,
-  sessionKeyZ,
   sessionZ,
 } from "@/auth/types.gen";
 import {
+  APIKeyUnavailableError,
   AuthError,
   errorsMiddleware,
   ExpiredTokenError,
@@ -32,7 +35,7 @@ import {
   MissingCredentialsError,
   SessionEndedError,
 } from "@/errors";
-import { resource } from "@/resource";
+import type { resource } from "@/resource";
 import { Transport } from "@/transport";
 import { user } from "@/user";
 
@@ -43,84 +46,12 @@ const createResZ = z.object({
   user: user.userZ.optional(),
 });
 const renewResZ = z.object({ session: sessionZ, user: user.userZ.optional() });
-const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
-const retrieveResZ = z.object({ sessions: sessionZ.array() });
-const deleteReqZ = z.object({ keys: sessionKeyZ.array() });
-const emptyResZ = z.object({});
-
-const apiKeyKeyZ = z.uuid();
-export type APIKeyKey = z.infer<typeof apiKeyKeyZ>;
-
-const apiKeyZ = z.object({
-  /** key is the unique identifier for this API key. */
-  key: apiKeyKeyZ,
-  /** subject is the user or rack the key logs in as. */
-  subject: resource.idZ,
-  /** name is a label that tells the subject's keys apart. */
-  name: z.string(),
-  /** created is when the key was created. */
-  created: TimeStamp.z,
-});
-/** APIKey is an API key as the API returns it: the stored record without its hash. */
-export interface APIKey extends z.infer<typeof apiKeyZ> {}
-
-const API_KEY_PREFIX = "syk_";
-/** An API key token holds the 16 bytes of the record key and a 32 byte secret. */
-const API_KEY_LENGTH = 48;
-
-/**
- * Returns the key of the API key record that a token belongs to.
- * @throws {InvalidTokenError} when the token is not an API key.
- */
-export const apiKeyID = (token: string): APIKeyKey => {
-  if (!token.startsWith(API_KEY_PREFIX)) throw new InvalidTokenError("not an API key");
-  let raw: Uint8Array;
-  try {
-    raw = binary.decodeBase64(token.slice(API_KEY_PREFIX.length), {
-      alphabet: "base64url",
-    });
-  } catch {
-    throw new InvalidTokenError("malformed API key");
-  }
-  if (raw.length !== API_KEY_LENGTH) throw new InvalidTokenError("malformed API key");
-  return uuid.fromBytes(raw);
-};
-
-export interface NewAPIKey {
-  /** The user or rack the key logs in as. Defaults to the caller. */
-  subject?: resource.ID;
-  /** A label that tells the subject's keys apart. */
-  name: string;
-}
-
-const keyCreateReqZ = z.object({ subject: resource.idZ.optional(), name: z.string() });
-const keyCreateResZ = z.object({ token: z.string(), key: apiKeyZ });
-const keyRetrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
-const keyRetrieveResZ = z.object({ keys: apiKeyZ.array() });
-const keyDeleteReqZ = z.object({ keys: apiKeyKeyZ.array() });
-
-const oidcLinkKeyZ = z.uuid();
-export type OIDCLinkKey = z.infer<typeof oidcLinkKeyZ>;
-
-const oidcLinkZ = z.object({
-  /** key is the unique identifier for this link. */
-  key: oidcLinkKeyZ,
-  /** user is the key of the user the provider account logs in as. */
-  user: user.keyZ,
-  /**
-   * issuer is the issuer URL of the provider that proved the account, its `iss` claim.
-   * With account, it identifies the provider account.
-   */
-  issuer: z.string(),
-  /** account is the provider's permanent ID for the account, its `sub` claim. */
-  account: z.string(),
-});
-/** OIDCLink links an OpenID Connect provider account to a user. */
-export interface OIDCLink extends z.infer<typeof oidcLinkZ> {}
 
 const oidcLoginZ = z.object({
   /** provider is the name of the provider. */
   provider: z.string(),
+  /** issuer is the provider's issuer URL, which the links of its accounts hold. */
+  issuer: z.string(),
   /** authorizationEndpoint is the provider's login address. */
   authorizationEndpoint: z.string(),
   /** clientId is the Core's client ID at the provider. */
@@ -129,58 +60,20 @@ const oidcLoginZ = z.object({
 /** OIDCLogin is where to send a person to log in through a provider. */
 export interface OIDCLogin extends z.infer<typeof oidcLoginZ> {}
 
-const oidcLinkReqZ = z.object({ credentials: oidcCredentialsZ });
-const oidcLinkResZ = z.object({ link: oidcLinkZ });
-const oidcRetrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
-const oidcRetrieveResZ = z.object({ links: oidcLinkZ.array() });
-const oidcUnlinkReqZ = z.object({ keys: oidcLinkKeyZ.array() });
-export interface SetPasswordParams {
-  /** The user whose password to set. Defaults to the caller. */
-  subject?: resource.ID;
-  /** The new password. */
-  password: string;
-  /** The caller's current password. Required when the caller sets its own. */
-  currentPassword?: string;
-}
-
-const passwordSetReqZ = z.object({
-  subject: resource.idZ.optional(),
-  password: z.string(),
-  currentPassword: z.string().optional(),
-  cookie: z.boolean().optional(),
-});
-const passwordSetResZ = z.object({ token: z.string(), session: sessionZ.optional() });
-
-// the login route a Core without sessions serves; kept for one release
 const METHODS_ENDPOINT = "/auth/methods";
-const LEGACY_LOGIN_ENDPOINT = "/auth/login";
 const SESSION_CREATE_ENDPOINT = "/auth/session/create";
 const SESSION_RENEW_ENDPOINT = "/auth/session/renew";
-const SESSION_RETRIEVE_ENDPOINT = "/auth/session/retrieve";
-const SESSION_DELETE_ENDPOINT = "/auth/session/delete";
 
 /** The routes the client sends to as it opens, keeps, and ends a session. */
 export const SESSION_ENDPOINTS = [
-  LEGACY_LOGIN_ENDPOINT,
   SESSION_CREATE_ENDPOINT,
   SESSION_RENEW_ENDPOINT,
-  SESSION_RETRIEVE_ENDPOINT,
-  SESSION_DELETE_ENDPOINT,
+  session.RETRIEVE_ENDPOINT,
+  session.DELETE_ENDPOINT,
 ] as const;
-const KEY_CREATE_ENDPOINT = "/auth/key/create";
-const KEY_RETRIEVE_ENDPOINT = "/auth/key/retrieve";
-const KEY_DELETE_ENDPOINT = "/auth/key/delete";
-const OIDC_LINK_ENDPOINT = "/auth/oidc/link";
-const OIDC_RETRIEVE_ENDPOINT = "/auth/oidc/retrieve";
-const OIDC_UNLINK_ENDPOINT = "/auth/oidc/unlink";
-const PASSWORD_SET_ENDPOINT = "/auth/password/set";
 
 // routes the Core serves without a token, so a request to one never logs in
-const TOKENLESS_ENDPOINTS = [
-  METHODS_ENDPOINT,
-  SESSION_CREATE_ENDPOINT,
-  LEGACY_LOGIN_ENDPOINT,
-];
+const TOKENLESS_ENDPOINTS = [METHODS_ENDPOINT, SESSION_CREATE_ENDPOINT];
 
 // a newer Core may accept methods this client does not know, so they are dropped, and
 // a Core older than OpenID Connect sends no providers
@@ -211,7 +104,7 @@ export interface TokenlessParams {
 export const createTokenlessClient = ({
   host,
   port,
-  secure = false,
+  secure = true,
 }: TokenlessParams): UnaryClient => {
   const transport = new Transport({
     url: new url.URL({ host, port: Number(port) }),
@@ -274,13 +167,6 @@ const MAX_RETRIES = 3;
 // The middleware strips it before the request leaves.
 const OWN_TOKEN_PARAM = "synnax-own-token";
 
-const changePasswordReqZ = z.object({
-  username: z.string(),
-  password: z.string(),
-  newPassword: z.string().min(1),
-});
-const changePasswordResZ = z.object({});
-
 const RETRY_ON = [InvalidTokenError, ExpiredTokenError, SessionEndedError] as const;
 
 type AuthState =
@@ -297,6 +183,12 @@ export interface Authority {
    * A code works only once, so later logins resume the session it opened.
    */
   oidc?: OIDCCredentials;
+  /**
+   * Loads an API key to log in with when the authority gives no other proof. Runs on
+   * each login until a load succeeds, and again after the Core rejects the key. A
+   * rejection fails the login with an APIKeyUnavailableError.
+   */
+  loadAPIKey?: () => Promise<string>;
   /** The token of an earlier login to resume. */
   token?: string;
   /** Whether the Core keeps the token in a cookie the client never sees. */
@@ -313,8 +205,8 @@ export interface Observer {
    */
   onUser?: (user: user.User | undefined) => void;
   /**
-   * Fires with the session's key after every successful login, and after setPassword
-   * opens a new session.
+   * Fires with the session's key after every successful login, and after setting a
+   * password opens a new session.
    */
   onSuccess?: (session: SessionKey) => void;
   /**
@@ -325,10 +217,15 @@ export interface Observer {
 }
 
 export class Client {
+  readonly apiKeys: apiKey.Client;
+  readonly sessions: session.Client;
+  readonly passwords: password.Client;
+  readonly oidc: oidc.Client;
   private readonly client: UnaryClient;
   private credentials?: Credentials;
   private apiKey?: string;
-  private oidc?: OIDCCredentials;
+  private oidcCredentials?: OIDCCredentials;
+  private loadAPIKey?: () => Promise<string>;
   private resumeToken?: string;
   private readonly cookie: boolean;
   private readonly persistent: boolean;
@@ -351,18 +248,47 @@ export class Client {
     this.credentials =
       authority.credentials == null ? undefined : { ...authority.credentials };
     this.apiKey = authority.apiKey;
-    this.oidc = authority.oidc == null ? undefined : { ...authority.oidc };
+    this.oidcCredentials = authority.oidc == null ? undefined : { ...authority.oidc };
+    this.loadAPIKey = authority.loadAPIKey;
     this.resumeToken = authority.token;
     this.cookie = authority.cookie ?? false;
     this.persistent = authority.persistent ?? false;
     this.observer = observer;
+    this.apiKeys = new apiKey.Client(client);
+    this.sessions = new session.Client(client);
+    this.passwords = new password.Client(client, {
+      cookie: this.cookie,
+      generation: () => this.generation,
+      credential: () => this.session?.credential,
+      onChange: (subject, change) => this.updateOwnCredentials(subject, change),
+      onSession: (token, replacement) => this.replaceSession(token, replacement),
+    });
+    this.oidc = new oidc.Client(client);
+  }
+
+  private updateOwnCredentials(
+    subject: resource.ID | undefined,
+    change: Partial<Credentials>,
+  ): void {
+    const own = subject == null || subject.key === this.subject?.key;
+    if (own && this.credentials != null) Object.assign(this.credentials, change);
+  }
+
+  private replaceSession(token: string, replacement: Session): void {
+    // with no session held, the request's session ended and this one succeeds it
+    const succeeds = this.session == null || this.session.key === this.ownedSession;
+    if (this.ownedSession != null && succeeds) this.ownedSession = replacement.key;
+    this.authState = { authenticated: true, token, session: replacement };
+    if (this.resumeToken != null) this.resumeToken = token;
+    this.observer.onSuccess?.(replacement.key);
   }
 
   /** Replaces the stored credentials and clears auth state for a fresh login. */
   setCredentials({ username, password }: Credentials): void {
     this.credentials = { username, password };
     this.apiKey = undefined;
-    this.oidc = undefined;
+    this.oidcCredentials = undefined;
+    this.loadAPIKey = undefined;
     this.resumeToken = undefined;
     this.authState = { authenticated: false };
     this.authenticating = undefined;
@@ -370,8 +296,28 @@ export class Client {
     this.observer.onUser?.(undefined);
   }
 
+  /**
+   * Replaces every proof with the token of a session to resume, such as one another
+   * client opened, and clears auth state so the next request resumes it.
+   */
+  setToken(token: string): void {
+    this.credentials = undefined;
+    this.apiKey = undefined;
+    this.oidcCredentials = undefined;
+    this.loadAPIKey = undefined;
+    this.resumeToken = token;
+    this.authState = { authenticated: false };
+    this.authenticating = undefined;
+    this.generation += 1;
+  }
+
   get authenticated(): boolean {
     return this.authState.authenticated;
+  }
+
+  /** Whether the next login can load an API key, so a failed login may work later. */
+  get apiKeyLoadable(): boolean {
+    return this.loadAPIKey != null;
   }
 
   /** The session the client holds, once logged in. */
@@ -386,28 +332,6 @@ export class Client {
 
   get token(): string | undefined {
     return this.authState.authenticated ? this.authState.token : undefined;
-  }
-
-  /**
-   * Changes the logged-in user's password.
-   * @throws {Error} if the client is not logged in, or holds no current password
-   * because it logged in with an API key or resumed a session from a token or cookie.
-   */
-  async changePassword(newPassword: string): Promise<void> {
-    if (!this.authenticated) throw new Error("Not authenticated");
-    if (this.credentials == null)
-      throw new Error("Cannot change a password without the current one");
-    await this.client.send(
-      "/auth/change-password",
-      {
-        username: this.credentials.username,
-        password: this.credentials.password,
-        newPassword,
-      },
-      changePasswordReqZ,
-      changePasswordResZ,
-    );
-    this.credentials.password = newPassword;
   }
 
   /**
@@ -435,139 +359,6 @@ export class Client {
   }
 
   /**
-   * Lists sessions: the caller's own by default, or those of the given subjects when
-   * the caller may retrieve them.
-   * @throws {AccessDeniedError} when the caller may not retrieve another subject's
-   * sessions.
-   * @throws {AuthError} when the login before the request fails.
-   */
-  async retrieveSessions(subjects?: resource.ID[]): Promise<Session[]> {
-    const res = await this.client.send(
-      SESSION_RETRIEVE_ENDPOINT,
-      { subjects },
-      retrieveReqZ,
-      retrieveResZ,
-    );
-    return res.sessions;
-  }
-
-  /**
-   * Ends the given sessions. Unknown keys are ignored.
-   * @throws {AccessDeniedError} when the caller may not end another subject's sessions.
-   * @throws {AuthError} when the login before the request fails.
-   */
-  async deleteSessions(...keys: SessionKey[]): Promise<void> {
-    await this.client.send(SESSION_DELETE_ENDPOINT, { keys }, deleteReqZ, emptyResZ);
-  }
-
-  /**
-   * Creates an API key. The returned token is the only copy of the key's secret.
-   * @throws {AccessDeniedError} when the caller may not create a key for the subject.
-   * @throws {NotFoundError} when the subject does not exist.
-   */
-  async createKey(key: NewAPIKey): Promise<{ token: string; key: APIKey }> {
-    return await this.client.send(
-      KEY_CREATE_ENDPOINT,
-      key,
-      keyCreateReqZ,
-      keyCreateResZ,
-    );
-  }
-
-  /**
-   * Lists API keys: the caller's own by default, or those of the given subjects when
-   * the caller may retrieve them.
-   * @throws {AccessDeniedError} when the caller may not retrieve another subject's
-   * keys.
-   */
-  async retrieveKeys(subjects?: resource.ID[]): Promise<APIKey[]> {
-    const res = await this.client.send(
-      KEY_RETRIEVE_ENDPOINT,
-      { subjects },
-      keyRetrieveReqZ,
-      keyRetrieveResZ,
-    );
-    return res.keys;
-  }
-
-  /**
-   * Deletes API keys and ends their sessions. Unknown keys are ignored.
-   * @throws {AccessDeniedError} when the caller may not delete another subject's keys.
-   */
-  async deleteKeys(...keys: APIKeyKey[]): Promise<void> {
-    await this.client.send(KEY_DELETE_ENDPOINT, { keys }, keyDeleteReqZ, emptyResZ);
-  }
-
-  /**
-   * Links the OpenID Connect provider account that the credentials prove to the
-   * caller, so the account can log in as the caller.
-   * @throws {InvalidCredentialsError} when the provider rejects the credentials.
-   * @throws {ValidationError} when the account or the caller already has a link for
-   * the provider.
-   */
-  async linkOIDC(credentials: OIDCCredentials): Promise<OIDCLink> {
-    const res = await this.client.send(
-      OIDC_LINK_ENDPOINT,
-      { credentials },
-      oidcLinkReqZ,
-      oidcLinkResZ,
-    );
-    return res.link;
-  }
-
-  /**
-   * Lists OpenID Connect provider links: the caller's own by default, or those of the
-   * given users when the caller may retrieve them.
-   * @throws {AccessDeniedError} when the caller may not retrieve another user's links.
-   */
-  async retrieveOIDCLinks(subjects?: resource.ID[]): Promise<OIDCLink[]> {
-    const res = await this.client.send(
-      OIDC_RETRIEVE_ENDPOINT,
-      { subjects },
-      oidcRetrieveReqZ,
-      oidcRetrieveResZ,
-    );
-    return res.links;
-  }
-
-  /**
-   * Removes OpenID Connect provider links and ends their sessions. Unknown keys are
-   * ignored.
-   * @throws {AccessDeniedError} when the caller may not remove another user's links.
-   */
-  async unlinkOIDC(...keys: OIDCLinkKey[]): Promise<void> {
-    await this.client.send(OIDC_UNLINK_ENDPOINT, { keys }, oidcUnlinkReqZ, emptyResZ);
-  }
-
-  /**
-   * Sets the caller's password, or another user's when the caller may update that
-   * user, and ends every session the old password opened. When that ends the client's
-   * own session, the client switches to the session the Core opens in its place.
-   * @throws {AuthError} when the caller sets its own password with a wrong current one.
-   * @throws {AccessDeniedError} when the caller may not update the user.
-   * @throws {ValidationError} when the password is empty, or the caller sets its own
-   * without the current one.
-   */
-  async setPassword(params: SetPasswordParams): Promise<void> {
-    const generation = this.generation;
-    const res = await this.client.send(
-      PASSWORD_SET_ENDPOINT,
-      { ...params, cookie: this.cookie || undefined },
-      passwordSetReqZ,
-      passwordSetResZ,
-    );
-    if (generation !== this.generation) return;
-    const own = params.subject == null || params.subject.key === this.subject?.key;
-    if (own && this.credentials != null) this.credentials.password = params.password;
-    if (res.session == null) return;
-    if (this.ownedSession != null && this.session?.key === this.ownedSession)
-      this.ownedSession = res.session.key;
-    this.authState = { authenticated: true, token: res.token, session: res.session };
-    if (this.resumeToken != null) this.resumeToken = res.token;
-    this.observer.onSuccess?.(res.session.key);
-  }
-
-  /**
    * Ends the client's own session and forgets it and the credentials, so later requests
    * fail until new credentials are set. Waits for a login in flight, then ends its
    * session too. A session the Core already ended counts as logged out.
@@ -583,24 +374,24 @@ export class Client {
       return;
     }
     const { key } = authState.session;
+    // a request that fails on the ended session must not log in again mid-delete
+    this.forget();
     try {
       await this.sendAs(
         authState.token,
-        SESSION_DELETE_ENDPOINT,
+        session.DELETE_ENDPOINT,
         { keys: [key] },
-        deleteReqZ,
-        emptyResZ,
+        session.deleteReqZ,
+        session.deleteResZ,
       );
     } catch (err) {
       if (!RETRY_ON.some((e) => e.matches(err))) throw errors.fromUnknown(err);
     } finally {
-      this.resumeToken = undefined;
-      // a request that logged in again during the delete holds a session this logout
+      // new credentials set during the delete may have opened a session this logout
       // did not end
       if (this.authState.authenticated && this.authState.session.key === key) {
         this.authState = { authenticated: false };
         this.authenticating = undefined;
-        this.forget();
       }
     }
   }
@@ -608,7 +399,8 @@ export class Client {
   private forget(): void {
     this.credentials = undefined;
     this.apiKey = undefined;
-    this.oidc = undefined;
+    this.oidcCredentials = undefined;
+    this.loadAPIKey = undefined;
     this.resumeToken = undefined;
   }
 
@@ -647,14 +439,26 @@ export class Client {
    * attempt needs a proof; a Core that cannot be reached has not rejected it.
    */
   private async login(): Promise<Error | null> {
-    // a login issued before a setCredentials is stale: its result must not touch the
-    // state or reach the observer
+    // a login is stale once a setCredentials or the new session of a password change
+    // overtakes it: its result must not touch the state or reach the observer
     const generation = this.generation;
+    const stale = (): boolean => generation !== this.generation || this.authenticated;
     try {
       let state: AuthState;
       let owned: string | undefined;
       let u: user.User | undefined;
       let spentCode = false;
+      if (this.loadAPIKey != null && this.proof() == null) {
+        let key: string;
+        try {
+          key = await this.loadAPIKey();
+        } catch (e) {
+          const err = errors.fromUnknown(e);
+          throw new APIKeyUnavailableError(err.message, { cause: err });
+        }
+        if (stale()) return null;
+        this.apiKey = key;
+      }
       const proof = this.proof();
       if (proof != null) {
         const res = await this.client.send(
@@ -685,10 +489,10 @@ export class Client {
         throw new MissingCredentialsError(
           "no credentials, API key, token, or cookie to log in with",
         );
-      if (generation !== this.generation) return null;
+      if (stale()) return null;
       // a code works once, so a later login resumes the session it opened
       if (spentCode) {
-        this.oidc = undefined;
+        this.oidcCredentials = undefined;
         this.resumeToken = state.token;
       }
       this.authState = state;
@@ -698,12 +502,14 @@ export class Client {
       return null;
     } catch (err) {
       const parsed = errors.fromUnknown(err);
-      if (generation !== this.generation) return null;
+      if (stale()) return null;
       this.authState = { authenticated: false };
       if (AuthError.matches(parsed)) {
         // the Core spent or refused the code; a Core that was not reached did neither
-        this.oidc = undefined;
+        this.oidcCredentials = undefined;
         this.resumeToken = undefined;
+        // the next login loads a key again
+        if (this.loadAPIKey != null) this.apiKey = undefined;
         this.observer.onFailure?.(parsed);
       }
       return parsed;
@@ -713,7 +519,8 @@ export class Client {
   private proof(): Proof | undefined {
     if (this.credentials != null) return { method: "password", ...this.credentials };
     if (this.apiKey != null) return { method: "api_key", key: this.apiKey };
-    if (this.oidc != null) return { method: "oidc", ...this.oidc };
+    if (this.oidcCredentials != null)
+      return { method: "oidc", ...this.oidcCredentials };
     return undefined;
   }
 

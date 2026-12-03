@@ -10,15 +10,16 @@
 import type { schematic } from "@synnaxlabs/client";
 import type { ReactElement } from "react";
 
+import { Channel } from "@/channel";
 import { Color } from "@/color";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
-import { Primitive } from "@/schematic/node/common/primitive";
-import { Stale } from "@/schematic/node/common/stale";
-import { StringDisplay } from "@/schematic/node/general/stringDisplay/Primitive";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
+import { Primitive } from "@/schematic/node/general/stringDisplay/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
-import { Staleness } from "@/vis/staleness";
 import { StringValue as BaseStringValue } from "@/vis/stringValue";
 
 export const Symbol = ({
@@ -30,7 +31,6 @@ export const Symbol = ({
     label,
     channel,
     stalenessTimeout,
-    stalenessColor,
     strokeColor,
     textColor,
     level,
@@ -38,27 +38,26 @@ export const Symbol = ({
     orientation,
   },
 }: NodeProps<schematic.StringDisplayNodeConfig>): ReactElement => {
-  const badged = Staleness.useBadged();
   const resolve = Color.useResolve();
-  const content = Primitive.useCanvasBox<HTMLDivElement>(position);
+  const content = BasePrimitive.useCanvasBox<HTMLDivElement>(position);
   const { stale } = BaseStringValue.use({
     aetherKey: nodeKey,
     box: content.box,
     telem: telem.streamChannelStringValue({ channel }),
     level,
     color: resolve(textColor),
-    stalenessColor,
     stalenessTimeout,
-    staleColorHidden: badged,
   });
+  const deleted = Channel.useDeleted(channel);
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
     onConfigChange({ inlineSize }),
   );
   return (
     <Grid.Grid editable={selected} nodeKey={nodeKey} allowRotate={false} {...resize}>
       <Label.Label config={label} onChange={onConfigChange} />
-      {stale && badged && <Stale.Indicator />}
-      <StringDisplay
+      <Indicator.Slot stale={stale} />
+      {deleted && <Deleted.Item />}
+      <Primitive.StringDisplay
         strokeColor={resolve(strokeColor)}
         level={level}
         inlineSize={inlineSize}

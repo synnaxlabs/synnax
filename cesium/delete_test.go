@@ -21,13 +21,11 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -46,19 +44,10 @@ var _ = Describe("Delete", func() {
 			Describe("Delete Channel", func() {
 				var (
 					uChannelKey = GenerateChannelKey()
-					vChannelKey = GenerateChannelKey()
 					uChannel    = cesium.Channel{
 						Key:      uChannelKey,
-						Name:     "Heraclitus",
 						IsIndex:  true,
 						DataType: telem.TimestampT,
-					}
-					vChannel = cesium.Channel{
-						Key:      vChannelKey,
-						Name:     "Parmenides",
-						Virtual:  true,
-						IsIndex:  false,
-						DataType: telem.Int64T,
 					}
 				)
 				Describe("Error paths", func() {
@@ -74,7 +63,6 @@ var _ = Describe("Delete", func() {
 							key := GenerateChannelKey()
 							Expect(db.CreateChannel(ctx, cesium.Channel{
 								Key:      key,
-								Name:     "Anaximander",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							})).To(Succeed())
@@ -100,7 +88,6 @@ var _ = Describe("Delete", func() {
 								ctx,
 								cesium.Channel{
 									Key:      key,
-									Name:     "IndexChannel",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
@@ -117,24 +104,6 @@ var _ = Describe("Delete", func() {
 					Describe(
 						"Deleting a channel that is being written to should error",
 						func() {
-							Specify("Virtual Channel", func(ctx SpecContext) {
-								Expect(db.CreateChannel(ctx, vChannel)).To(Succeed())
-								w := MustSucceed(
-									db.OpenWriter(
-										ctx,
-										cesium.WriterConfig{
-											Channels: []cesium.ChannelKey{vChannelKey},
-											Start:    10 * telem.SecondTS,
-										},
-									),
-								)
-								Expect(
-									db.DeleteChannel(vChannelKey),
-								).To(MatchError(ContainSubstring("1 unclosed writers")))
-								Expect(w.Close()).To(Succeed())
-								Expect(db.DeleteChannel(vChannelKey)).To(Succeed())
-							})
-
 							Specify("Unary Channel", func(ctx SpecContext) {
 								Expect(db.CreateChannel(ctx, uChannel)).To(Succeed())
 								w := MustSucceed(
@@ -152,6 +121,26 @@ var _ = Describe("Delete", func() {
 								Expect(w.Close()).To(Succeed())
 								Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
 							})
+							Specify(
+								"Two writers on a unary channel",
+								func(ctx SpecContext) {
+									Expect(
+										db.CreateChannel(ctx, uChannel),
+									).To(Succeed())
+									cfg := cesium.WriterConfig{
+										Start:    10 * telem.SecondTS,
+										Channels: []cesium.ChannelKey{uChannelKey},
+									}
+									w1 := MustSucceed(db.OpenWriter(ctx, cfg))
+									w2 := MustSucceed(db.OpenWriter(ctx, cfg))
+									Expect(
+										db.DeleteChannel(uChannelKey),
+									).To(MatchError(ContainSubstring("1 unclosed writers/iterators")))
+									Expect(w1.Close()).To(Succeed())
+									Expect(w2.Close()).To(Succeed())
+									Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
+								},
+							)
 						},
 					)
 					Describe(
@@ -213,173 +202,6 @@ var _ = Describe("Delete", func() {
 					Describe(
 						"Deleting a channel that is being streamed from should error",
 						func() {
-							Specify("Virtual Channel", func(ctx SpecContext) {
-								By("Creating a channel")
-								Expect(db.CreateChannel(ctx, vChannel)).To(Succeed())
-								By("Opening a streamer on the channel")
-								s := MustSucceed(
-									db.NewStreamer(
-										cesium.StreamerConfig{
-											Channels: []cesium.ChannelKey{vChannelKey},
-										},
-									),
-								)
-								sCtx, cancel := signal.WithCancel(ctx)
-
-								By("Start streaming")
-								i, _ := confluence.Attach(s, 1)
-								s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-
-								By(
-									"Expecting delete channel to fail because there is an open streamer",
-								)
-								Expect(db.DeleteChannel(vChannelKey)).To(Succeed())
-
-								By(
-									"All other operations should still happen without error",
-								)
-								cancel()
-								i.Close()
-							})
-
-							Specify("Unary Channel", func(ctx SpecContext) {
-								By("Creating a channel")
-								Expect(db.CreateChannel(ctx, uChannel)).To(Succeed())
-								By("Opening a streamer on the channel")
-								s := MustSucceed(
-									db.NewStreamer(
-										cesium.StreamerConfig{
-											Channels: []cesium.ChannelKey{uChannelKey},
-										},
-									),
-								)
-								sCtx, cancel := signal.WithCancel(ctx)
-
-								By("Start streaming")
-								i, _ := confluence.Attach(s, 1)
-								s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-
-								By(
-									"Expecting delete channel to fail because there is an open streamer",
-								)
-								Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
-
-								By(
-									"All other operations should still happen without error",
-								)
-								cancel()
-								i.Close()
-							})
-
-							Describe("StreamIterator", func() {
-								Specify("Unary", func(ctx SpecContext) {
-									Expect(
-										db.CreateChannel(ctx, uChannel),
-									).To(Succeed())
-									it := MustSucceed(
-										db.NewStreamIterator(
-											cesium.IteratorConfig{
-												Bounds: telem.TimeRangeMax,
-												Channels: []cesium.ChannelKey{
-													uChannelKey,
-												},
-											},
-										),
-									)
-
-									Expect(
-										db.DeleteChannel(uChannelKey),
-									).To(MatchError(ContainSubstring("1 unclosed writers/iterators")))
-
-									sCtx, cancel := signal.Isolated()
-									i, _ := confluence.Attach(it, 1)
-									it.Flow(sCtx)
-
-									i.Close()
-									Expect(sCtx.Wait()).To(Succeed())
-									cancel()
-
-									Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
-								})
-							})
-
-							Describe("StreamWriter", func() {
-								Specify("Virtual", func(ctx SpecContext) {
-									Expect(
-										db.CreateChannel(ctx, vChannel),
-									).To(Succeed())
-									it := MustSucceed(
-										db.NewStreamWriter(
-											ctx,
-											cesium.WriterConfig{
-												Start: 10 * telem.SecondTS,
-												Channels: []cesium.ChannelKey{
-													vChannelKey,
-												},
-											},
-										),
-									)
-
-									Expect(
-										db.DeleteChannel(vChannelKey),
-									).To(MatchError(ContainSubstring("1 unclosed writers")))
-
-									sCtx, cancel := signal.Isolated()
-									i, _ := confluence.Attach(it, 1)
-									it.Flow(sCtx)
-
-									i.Close()
-									Expect(sCtx.Wait()).To(Succeed())
-									cancel()
-
-									Expect(db.DeleteChannel(vChannelKey)).To(Succeed())
-								})
-
-								Specify("Unary", func(ctx SpecContext) {
-									Expect(
-										db.CreateChannel(ctx, uChannel),
-									).To(Succeed())
-									it1 := MustSucceed(
-										db.NewStreamWriter(
-											ctx,
-											cesium.WriterConfig{
-												Start: 10 * telem.SecondTS,
-												Channels: []cesium.ChannelKey{
-													uChannelKey,
-												},
-											},
-										),
-									)
-									it2 := MustSucceed(
-										db.NewStreamWriter(
-											ctx,
-											cesium.WriterConfig{
-												Start: 10 * telem.SecondTS,
-												Channels: []cesium.ChannelKey{
-													uChannelKey,
-												},
-											},
-										),
-									)
-
-									Expect(
-										db.DeleteChannel(uChannelKey),
-									).To(MatchError(ContainSubstring("1 unclosed writers/iterators")))
-
-									sCtx, cancel := signal.Isolated()
-									i1, _ := confluence.Attach(it1, 1)
-									i2, _ := confluence.Attach(it2, 1)
-									it1.Flow(sCtx)
-									it2.Flow(sCtx)
-
-									i1.Close()
-									i2.Close()
-									Expect(sCtx.Wait()).To(Succeed())
-									cancel()
-
-									Expect(db.DeleteChannel(uChannelKey)).To(Succeed())
-								})
-							})
 							Specify(
 								"Deleting an index channel that other channels rely on should error",
 								func(ctx SpecContext) {
@@ -391,13 +213,11 @@ var _ = Describe("Delete", func() {
 										ctx,
 										cesium.Channel{
 											Key:      dependent,
-											Name:     "dependent",
 											IsIndex:  true,
 											DataType: telem.TimestampT,
 										},
 										cesium.Channel{
 											Key:      dependee,
-											Name:     "dependee",
 											Index:    dependent,
 											DataType: telem.Int64T,
 										},
@@ -406,7 +226,13 @@ var _ = Describe("Delete", func() {
 									By("Deleting channel")
 									Expect(
 										db.DeleteChannel(dependent),
-									).To(MatchError(ContainSubstring("cannot delete channel [dependent]<%d> because it indexes data in channel [dependee]<%d>", dependent, dependee)))
+									).To(MatchError(fmt.Sprintf(
+										"channel <%d>: cannot delete the channel "+
+											"because it indexes data: channel <%d>: "+
+											"depends on the index",
+										dependent,
+										dependee,
+									)))
 
 									By("Deleting channel that depend on it")
 									Expect(db.DeleteChannel(dependee)).To(Succeed())
@@ -438,13 +264,11 @@ var _ = Describe("Delete", func() {
 								Expect(db.CreateChannel(
 									ctx,
 									cesium.Channel{
-										Name:     "One",
 										Key:      indexChannelKey,
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
-										Name:     "Orange",
 										Key:      dataChannelKey,
 										Index:    indexChannelKey,
 										DataType: telem.Int64T,
@@ -459,7 +283,7 @@ var _ = Describe("Delete", func() {
 								}))
 
 								By("Writing data to the channel")
-								MustSucceed(w.Write(telem.MultiFrame(
+								mustWrite(ctx, w, telem.MultiFrame(
 									[]cesium.ChannelKey{
 										dataChannelKey,
 										indexChannelKey,
@@ -468,9 +292,8 @@ var _ = Describe("Delete", func() {
 										telem.NewSeriesV[int64](100, 101, 102),
 										telem.NewSeriesSecondsTSV(10, 11, 12),
 									},
-								),
 								))
-								MustCommit(w)
+								mustCommit(ctx, w)
 								Expect(w.Close()).To(Succeed())
 
 								// Before deletion:
@@ -485,7 +308,10 @@ var _ = Describe("Delete", func() {
 										Start: 12 * telem.SecondTS,
 										End:   17 * telem.SecondTS,
 									},
-								)).To(MatchError(ContainSubstring("depending")))
+								)).To(MatchError(ContainSubstring(
+									"channel <%d>: depends on the index",
+									dataChannelKey,
+								)))
 							},
 						)
 					},
@@ -501,7 +327,6 @@ var _ = Describe("Delete", func() {
 							Expect(db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Braincell",
 									Key:      key,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
@@ -518,7 +343,6 @@ var _ = Describe("Delete", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Wir",
 								Key:      key,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
@@ -556,7 +380,6 @@ var _ = Describe("Delete", func() {
 							db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Martin",
 									Key:      key,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
@@ -571,7 +394,6 @@ var _ = Describe("Delete", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Foy",
 								Key:      key,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
@@ -602,47 +424,6 @@ var _ = Describe("Delete", func() {
 							db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Vance",
-									Key:      key,
-									IsIndex:  true,
-									DataType: telem.TimestampT,
-								},
-							),
-						).To(Succeed())
-						ch := MustSucceed(db.RetrieveChannel(ctx, key))
-						Expect(ch.Key).To(Equal(key))
-						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
-					})
-					It("Should delete a virtual channel", func(ctx SpecContext) {
-						Expect(
-							db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Key:      key,
-									Name:     "VirtualChannel",
-									Virtual:  true,
-									DataType: telem.Int64T,
-								},
-							),
-						).To(Succeed())
-						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
-						Expect(db.DeleteChannel(key)).To(Succeed())
-						Expect(fs.Exists(channelKeyToPath(key))).To(BeFalse())
-						Eventually(
-							fs.Exists,
-						).WithArguments(channelKeyToPath(key)).
-							Should(BeFalse())
-						Eventually(deletedDirs).WithArguments(fs, key).Should(BeEmpty())
-						Expect(
-							db.RetrieveChannel(ctx, key),
-						).Error().
-							To(MatchError(cesium.ErrChannelNotFound))
-
-						Expect(
-							db.CreateChannel(
-								ctx,
-								cesium.Channel{
-									Name:     "Sky",
 									Key:      key,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
@@ -664,43 +445,36 @@ var _ = Describe("Delete", func() {
 					data2    = GenerateChannelKey()
 					data3    = GenerateChannelKey()
 					index3   = GenerateChannelKey()
-					virtual1 = GenerateChannelKey()
 					channels = []cesium.Channel{
 						{
-							Name:     "Certs",
 							Key:      index1,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 							Index:    index1,
 						},
-						{Name: "2", Key: data1, DataType: telem.Int64T, Index: index1},
+						{Key: data1, DataType: telem.Int64T, Index: index1},
 						{
-							Name:     "Years",
 							Key:      index2,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 							Index:    index2,
 						},
 						{
-							Name:     "Ago",
 							Key:      data2,
 							DataType: telem.Int64T,
 							Index:    index2,
 						},
 						{
-							Name:     "329",
 							Key:      data3,
 							DataType: telem.Int64T,
 							Index:    index2,
 						},
 						{
-							Name:     "TLS",
 							Key:      index3,
 							IsIndex:  true,
 							Index:    index3,
 							DataType: telem.TimestampT,
 						},
-						virtualChannel(virtual1, "Virtual"),
 					}
 				)
 				BeforeEach(func(ctx SpecContext) {
@@ -759,7 +533,6 @@ var _ = Describe("Delete", func() {
 						Entry("2 data", data1, data2),
 						Entry("1 index, 2 data", index2, data2, data3),
 						Entry("data and unrelated index", data1, data2, index3),
-						Entry("1 virtual", virtual1),
 						Entry("a repeated key", data1, data1),
 						Entry(
 							"all",
@@ -769,7 +542,6 @@ var _ = Describe("Delete", func() {
 							index1,
 							index2,
 							index3,
-							virtual1,
 						),
 					)
 				})
@@ -783,7 +555,6 @@ var _ = Describe("Delete", func() {
 								ctx,
 								cesium.Channel{
 									Key:      key,
-									Name:     "IndexChannel",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
@@ -816,7 +587,7 @@ var _ = Describe("Delete", func() {
 						fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, key))
 						Expect(
 							fr.Get(key).Series[0],
-						).To(telem.MatchSeriesDataV[int64](1, 2, 3))
+						).To(MatchSeriesDataV[int64](1, 2, 3))
 					}
 					It(
 						"Should delete no channel when one has an open writer",
@@ -827,10 +598,44 @@ var _ = Describe("Delete", func() {
 							}))
 							Expect(
 								db.DeleteChannels([]cesium.ChannelKey{data2, data3}),
-							).To(MatchError(resource.ErrOpen))
+							).To(MatchError(cesium.ErrOpen))
 							Expect(w.Close()).To(Succeed())
 							expectKept(ctx, data2)
 							MustSucceed(db.RetrieveChannel(ctx, data3))
+						},
+					)
+					It(
+						"Should delete no index that an open writer of its data uses",
+						func(ctx SpecContext) {
+							idx := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Start:    20 * telem.SecondTS,
+								Channels: []cesium.ChannelKey{index2},
+							}))
+							mustWrite(ctx, idx, telem.UnaryFrame(
+								index2,
+								telem.NewSeriesSecondsTSV(20, 21),
+							))
+							mustCommit(ctx, idx)
+							Expect(idx.Close()).To(Succeed())
+							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+								Start:    20 * telem.SecondTS,
+								Channels: []cesium.ChannelKey{data3},
+							}))
+							mustWrite(ctx, w, telem.UnaryFrame(
+								data3,
+								telem.NewSeriesV[int64](7, 8),
+							))
+							mustCommit(ctx, w)
+							Expect(db.DeleteChannels(
+								[]cesium.ChannelKey{index2, data2, data3},
+							)).To(MatchError(cesium.ErrOpen))
+							Expect(w.Close()).To(Succeed())
+							expectKept(ctx, data2)
+							fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data3))
+							Expect(fr.Get(data3).Series).To(HaveLen(2))
+							Expect(
+								fr.Get(data3).Series[1],
+							).To(MatchSeriesDataV[int64](7, 8))
 						},
 					)
 					It(
@@ -839,29 +644,13 @@ var _ = Describe("Delete", func() {
 							Expect(
 								db.DeleteChannels([]cesium.ChannelKey{data2, index2}),
 							).To(MatchError(fmt.Sprintf(
-								"cannot delete channel [Years]<%d> because it "+
-									"indexes data in channel [329]<%d>",
+								"channel <%d>: cannot delete the channel because it "+
+									"indexes data: channel <%d>: depends on the index",
 								index2,
 								data3,
 							)))
 							expectKept(ctx, data2)
 							MustSucceed(db.RetrieveChannel(ctx, index2))
-						},
-					)
-					It(
-						"Should delete no channel when a virtual writer is open",
-						func(ctx SpecContext) {
-							w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-								Start:    20 * telem.SecondTS,
-								Channels: []cesium.ChannelKey{virtual1},
-							}))
-							Expect(
-								db.DeleteChannels([]cesium.ChannelKey{data2, virtual1}),
-							).To(MatchError(resource.ErrOpen))
-							Expect(w.Close()).To(Succeed())
-							expectKept(ctx, data2)
-							Expect(fs.Exists(channelKeyToPath(virtual1))).To(BeTrue())
-							MustSucceed(db.RetrieveChannel(ctx, virtual1))
 						},
 					)
 				})
@@ -898,13 +687,11 @@ var _ = Describe("Delete", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Zeno",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Parmenides",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
@@ -947,13 +734,11 @@ var _ = Describe("Delete", func() {
 							ctx,
 							cesium.Channel{
 								Key:      basic1Index,
-								Name:     "Democritus",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      basic1,
-								Name:     "Epicurus",
 								Index:    basic1Index,
 								DataType: telem.Int64T,
 							},
@@ -964,7 +749,7 @@ var _ = Describe("Delete", func() {
 						}))
 
 						By("Writing data to the channel")
-						MustSucceed(w.Write(telem.MultiFrame(
+						mustWrite(ctx, w, telem.MultiFrame(
 							[]cesium.ChannelKey{basic1, basic1Index},
 							[]telem.Series{
 								telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
@@ -981,9 +766,8 @@ var _ = Describe("Delete", func() {
 									19,
 								),
 							},
-						),
 						))
-						MustCommit(w)
+						mustCommit(ctx, w)
 						Expect(w.Close()).To(Succeed())
 
 						// Before deletion:
@@ -1047,7 +831,6 @@ var _ = Describe("Delete", func() {
 								ctx,
 								cesium.Channel{
 									Key:      basic2Index,
-									Name:     "Zeno",
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
@@ -1058,7 +841,7 @@ var _ = Describe("Delete", func() {
 							}))
 
 							By("Writing data to the channel")
-							MustSucceed(w.Write(telem.MultiFrame(
+							mustWrite(ctx, w, telem.MultiFrame(
 								[]cesium.ChannelKey{basic2Index},
 								[]telem.Series{
 									telem.NewSeriesSecondsTSV(
@@ -1074,9 +857,8 @@ var _ = Describe("Delete", func() {
 										19,
 									),
 								},
-							),
 							))
-							MustCommit(w)
+							mustCommit(ctx, w)
 							Expect(w.Close()).To(Succeed())
 
 							// Before deletion:
@@ -1144,13 +926,11 @@ var _ = Describe("Delete", func() {
 								Expect(db.CreateChannel(
 									ctx,
 									cesium.Channel{
-										Name:     "Finish",
 										Key:      basic3Index,
 										IsIndex:  true,
 										DataType: telem.TimestampT,
 									},
 									cesium.Channel{
-										Name:     "My",
 										Key:      basic3,
 										Index:    basic3Index,
 										DataType: telem.Int64T,
@@ -1162,15 +942,14 @@ var _ = Describe("Delete", func() {
 								}))
 
 								By("Writing data to the channel")
-								MustSucceed(w.Write(telem.MultiFrame(
+								mustWrite(ctx, w, telem.MultiFrame(
 									[]cesium.ChannelKey{basic3, basic3Index},
 									[]telem.Series{
 										telem.NewSeriesV[int64](100, 101, 102),
 										telem.NewSeriesSecondsTSV(10, 11, 12),
 									},
-								),
 								))
-								MustCommit(w)
+								mustCommit(ctx, w)
 								Expect(w.Close()).To(Succeed())
 
 								// Before deletion:
@@ -1185,7 +964,10 @@ var _ = Describe("Delete", func() {
 										Start: 12 * telem.SecondTS,
 										End:   17 * telem.SecondTS,
 									},
-								)).To(MatchError(ContainSubstring("depending")))
+								)).To(MatchError(ContainSubstring(
+									"channel <%d>: depends on the index",
+									basic3,
+								)))
 							},
 						)
 					},
@@ -1203,19 +985,16 @@ var _ = Describe("Delete", func() {
 							Expect(db.CreateChannel(
 								ctx,
 								cesium.Channel{
-									Name:     "Best",
 									Key:      index1,
 									DataType: telem.TimestampT,
 									IsIndex:  true,
 								},
 								cesium.Channel{
-									Name:     "Life",
 									Key:      basic1,
 									DataType: telem.Int64T,
 									Index:    index1,
 								},
 								cesium.Channel{
-									Name:     "Bohmer",
 									Key:      basic2,
 									DataType: telem.Int64T,
 									Index:    index1,
@@ -1227,15 +1006,15 @@ var _ = Describe("Delete", func() {
 							}))
 
 							By("Writing data to the channel")
-							MustSucceed(w.Write(telem.MultiFrame(
+							mustWrite(ctx, w, telem.MultiFrame(
 								[]cesium.ChannelKey{index1, basic1, basic2},
 								[]telem.Series{
 									telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
 									telem.NewSeriesV[int64](100, 101, 102, 103, 104),
 									telem.NewSeriesV[int64](100, 101, 102, 103, 104),
 								},
-							),
 							))
+							mustCommit(ctx, w)
 							Expect(w.Close()).To(Succeed())
 
 							By("Deleting channel data")
@@ -1312,15 +1091,15 @@ var _ = Describe("Delete", func() {
 								Channels: []cesium.ChannelKey{index1, basic1, basic2},
 								Start:    11 * telem.SecondTS,
 							}))
-							MustSucceed(w.Write(telem.MultiFrame(
+							mustWrite(ctx, w, telem.MultiFrame(
 								[]cesium.ChannelKey{index1, basic1, basic2},
 								[]telem.Series{
 									telem.NewSeriesSecondsTSV(11, 12, 13, 14),
 									telem.NewSeriesV[int64](101, 102, 103, 104),
 									telem.NewSeriesV[int64](101, 102, 103, 104),
 								},
-							),
 							))
+							mustCommit(ctx, w)
 							Expect(w.Close()).To(Succeed())
 
 							Expect(w.Close()).To(Succeed())
@@ -1363,13 +1142,11 @@ var _ = Describe("Delete", func() {
 						index = GenerateChannelKey()
 						channels = []cesium.Channel{
 							{
-								Name:     "Meredi",
 								Key:      index,
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							{
-								Name:     "Performed",
 								Key:      data,
 								Index:    index,
 								DataType: telem.Int64T,
@@ -1418,30 +1195,6 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It(
-						"Should not return an error when trying to delete time range from virtual channel",
-						func(ctx SpecContext) {
-							virtualKey := GenerateChannelKey()
-							Expect(
-								db.CreateChannel(
-									ctx,
-									cesium.Channel{
-										Key:      virtualKey,
-										Name:     "VirtualChannel",
-										Virtual:  true,
-										DataType: telem.Int64T,
-									},
-								),
-							).To(Succeed())
-							Expect(
-								db.DeleteTimeRange(
-									ctx,
-									[]cesium.ChannelKey{virtualKey},
-									telem.TimeRangeMax,
-								),
-							).To(Succeed())
-						},
-					)
-					It(
 						"Should not allow deletion of any channel while there is a writer that could write over it",
 						func(ctx SpecContext) {
 							Expect(
@@ -1474,7 +1227,10 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data},
 								(8 * telem.SecondTS).Range(11*telem.SecondTS),
-							)).To(MatchError(ContainSubstring("cannot access time range")))
+							)).To(matchHeld(
+								data,
+								(9 * telem.SecondTS).Range(11*telem.SecondTS),
+							))
 
 							By("Closing the writer and asserting we can now delete")
 							Expect(w.Close()).To(Succeed())
@@ -1569,7 +1325,13 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{index},
 								(8 * telem.SecondTS).Range(11*telem.SecondTS),
-							)).To(MatchError(ContainSubstring(fmt.Sprintf("cannot delete index channel %v with channel %v depending on it on the time range %v", channels[0], channels[1], (8 * telem.SecondTS).Range(11*telem.SecondTS)))))
+							)).To(MatchError(fmt.Sprintf(
+								"channel %v: cannot delete the index on the time "+
+									"range %v: channel %v: depends on the index",
+								channels[0],
+								(8 * telem.SecondTS).Range(11*telem.SecondTS),
+								channels[1],
+							)))
 						},
 					)
 					It(
@@ -1597,7 +1359,13 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{index},
 								(8 * telem.SecondTS).Range(10*telem.SecondTS),
-							)).To(MatchError(ContainSubstring(fmt.Sprintf("cannot delete index channel %v with channel %v depending on it on the time range %v", channels[0], channels[1], (8 * telem.SecondTS).Range(10*telem.SecondTS)))))
+							)).To(MatchError(fmt.Sprintf(
+								"channel %v: cannot delete the index on the time "+
+									"range %v: channel %v: depends on the index",
+								channels[0],
+								(8 * telem.SecondTS).Range(10*telem.SecondTS),
+								channels[1],
+							)))
 
 							Expect(
 								db.DeleteTimeRange(
@@ -1616,13 +1384,11 @@ var _ = Describe("Delete", func() {
 							data3 := GenerateChannelKey()
 							newChannels := []cesium.Channel{
 								{
-									Name:     "JONAH",
 									Key:      data2,
 									Index:    index,
 									DataType: telem.Int64T,
 								},
 								{
-									Name:     "The Whale",
 									Key:      data3,
 									Index:    index,
 									DataType: telem.Int64T,
@@ -1646,15 +1412,21 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data, data2, index},
 								(11 * telem.SecondTS).Range(14*telem.SecondTS),
-							)).To(MatchError(ContainSubstring(fmt.Sprintf("cannot delete index channel %v with channel %v depending on it", channels[0], newChannels[1]))))
+							)).To(MatchError(fmt.Sprintf(
+								"channel %v: cannot delete the index on the time "+
+									"range %v: channel %v: depends on the index",
+								channels[0],
+								(11 * telem.SecondTS).Range(14*telem.SecondTS),
+								newChannels[1],
+							)))
 							By("Leaving the data channels untouched")
 							f := MustSucceed(
 								db.Read(ctx, telem.TimeRangeMax, data, data2),
 							)
-							Expect(f.Get(data).Series[0]).To(telem.MatchSeriesData(
+							Expect(f.Get(data).Series[0]).To(MatchSeriesData(
 								telem.NewSeriesV[int64](100, 101, 102, 103, 104),
 							))
-							Expect(f.Get(data2).Series[0]).To(telem.MatchSeriesData(
+							Expect(f.Get(data2).Series[0]).To(MatchSeriesData(
 								telem.NewSeriesV[int64](100, 101, 102, 103, 104),
 							))
 						},
@@ -1664,7 +1436,6 @@ var _ = Describe("Delete", func() {
 						func(ctx SpecContext) {
 							data2 := GenerateChannelKey()
 							Expect(db.CreateChannel(ctx, cesium.Channel{
-								Name:     "Queequeg",
 								Key:      data2,
 								Index:    index,
 								DataType: telem.Int64T,
@@ -1685,10 +1456,13 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data, data2},
 								(11 * telem.SecondTS).Range(16*telem.SecondTS),
-							)).To(MatchError(ContainSubstring("cannot access time range")))
+							)).To(matchHeld(
+								data2,
+								(15 * telem.SecondTS).Range(16*telem.SecondTS),
+							))
 							Expect(w.Close()).To(Succeed())
 							f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-							Expect(f.Get(data).Series[0]).To(telem.MatchSeriesData(
+							Expect(f.Get(data).Series[0]).To(MatchSeriesData(
 								telem.NewSeriesV[int64](100, 101, 102, 103, 104),
 							))
 						},
@@ -1701,19 +1475,16 @@ var _ = Describe("Delete", func() {
 							data3 := GenerateChannelKey()
 							newChannels := []cesium.Channel{
 								{
-									Name:     "Ishmael",
 									Key:      index2,
 									IsIndex:  true,
 									DataType: telem.TimestampT,
 								},
 								{
-									Name:     "Ahab",
 									Key:      data2,
 									Index:    index2,
 									DataType: telem.Int64T,
 								},
 								{
-									Name:     "Starbuck",
 									Key:      data3,
 									Index:    index2,
 									DataType: telem.Int64T,
@@ -1740,18 +1511,24 @@ var _ = Describe("Delete", func() {
 								ctx,
 								[]cesium.ChannelKey{data, index, data2, index2},
 								(11 * telem.SecondTS).Range(14*telem.SecondTS),
-							)).To(MatchError(ContainSubstring(fmt.Sprintf("cannot delete index channel %v with channel %v depending on it", newChannels[0], newChannels[2]))))
+							)).To(MatchError(fmt.Sprintf(
+								"channel %v: cannot delete the index on the time "+
+									"range %v: channel %v: depends on the index",
+								newChannels[0],
+								(11 * telem.SecondTS).Range(14*telem.SecondTS),
+								newChannels[2],
+							)))
 							By("Leaving the first index group untouched")
 							f := MustSucceed(
 								db.Read(ctx, telem.TimeRangeMax, index, data, data2),
 							)
-							Expect(f.Get(index).Series[0]).To(telem.MatchSeriesData(
+							Expect(f.Get(index).Series[0]).To(MatchSeriesData(
 								telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
 							))
-							Expect(f.Get(data).Series[0]).To(telem.MatchSeriesData(
+							Expect(f.Get(data).Series[0]).To(MatchSeriesData(
 								telem.NewSeriesV[int64](100, 101, 102, 103, 104),
 							))
-							Expect(f.Get(data2).Series[0]).To(telem.MatchSeriesData(
+							Expect(f.Get(data2).Series[0]).To(MatchSeriesData(
 								telem.NewSeriesV[int64](200, 201, 202, 203, 204),
 							))
 						},
@@ -1775,7 +1552,6 @@ var _ = Describe("Background removal", func() {
 		key = GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      key,
-			Name:     "Anaximander",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
@@ -1833,7 +1609,6 @@ var _ = Describe("Background removal", func() {
 		later := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      later,
-			Name:     "Thales",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
@@ -1853,11 +1628,14 @@ var _ = Describe("Background removal", func() {
 			ctx,
 			cesium.Channel{
 				Key:      data,
-				Name:     "Thales",
 				Index:    key,
 				DataType: telem.Int64T,
 			},
-			virtualChannel(failing, "Anaximenes"),
+			cesium.Channel{
+				Key:      failing,
+				Index:    key,
+				DataType: telem.Int64T,
+			},
 		)).To(Succeed())
 		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{key, data},
@@ -1873,7 +1651,7 @@ var _ = Describe("Background removal", func() {
 		MustSucceed(db.RetrieveChannel(ctx, key))
 		Expect(deletedDirs(fsys, key)).To(BeEmpty())
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
-		Expect(fr.Get(data).Series[0]).To(telem.MatchSeriesDataV[int64](1, 2, 3))
+		Expect(fr.Get(data).Series[0]).To(MatchSeriesDataV[int64](1, 2, 3))
 	})
 
 	It("Should delete a channel whose files fail to close", func(ctx SpecContext) {

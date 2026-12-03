@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 ICD format. The v1 migration reads it, and
+// older task config formats use its inline fields.
 package v0
 
 import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"uuid"
@@ -20,6 +23,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	xjson "github.com/synnaxlabs/x/json"
 	xpayload "github.com/synnaxlabs/x/payload"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/set"
@@ -55,6 +59,9 @@ type Channel struct {
 	DataType telem.DataType
 	// Index is true when the channel is an index channel.
 	Index bool
+	// IndexKey is the key of the index channel of the channel: its own key for an
+	// index channel, or 0 for a virtual channel.
+	IndexKey channel.Key
 }
 
 // Channels returns the channels among keys, read through snap. A key with no channel is
@@ -87,7 +94,8 @@ func (c Channels) Of(
 // that message. A field takes the kind of its channel in found, and binds no channel
 // when found lacks it. A disabled field gets no binding. The field with key index
 // becomes the index of the read. note receives path.fields.<i> and each change to the
-// field at i, and path.index when no field has key index.
+// field at i, and path.index when no field has key index. A field whose pointer leads
+// to the value of an earlier field, or into or around it, gets a note that names both.
 func LiftMessage(
 	fields []InlineField,
 	index string,
@@ -109,12 +117,25 @@ func LiftMessage(
 		key := uuid.New()
 		field, dataType, changes := liftField(old, isIndex, ch, JSONBaseField{
 			Key:     key,
-			Name:    UniqueName(names, fieldName(old)),
+			Name:    FieldName(names, old.Name, old.Pointer),
 			Scale:   1,
 			Pointer: old.Pointer,
 		})
+		at := path + ".fields." + strconv.Itoa(i)
 		for _, c := range changes {
-			note(path+".fields."+strconv.Itoa(i), c)
+			note(at, c)
+		}
+		for _, prior := range lifted[:i] {
+			if reads := overlap(prior.Base().Pointer, old.Pointer); reads != "" {
+				note(at, fmt.Sprintf(
+					"field %q reads %s field %q, so keep one of them before you edit "+
+						"the ICD",
+					field.Base().Name,
+					reads,
+					prior.Base().Name,
+				))
+				break
+			}
 		}
 		lifted[i] = field
 		if isIndex {
@@ -140,6 +161,25 @@ func LiftMessage(
 	}, read
 }
 
+// overlap returns how the value at pointer b relates to the value at pointer a: "the
+// same value as", "a value inside", or "a value that holds". It returns "" when neither
+// value holds the other, or when either pointer is malformed.
+func overlap(a, b string) string {
+	pa, errA := xjson.ParsePointer(a)
+	pb, errB := xjson.ParsePointer(b)
+	switch {
+	case errA != nil || errB != nil:
+		return ""
+	case slices.Equal(pa, pb):
+		return "the same value as"
+	case pb.HasPrefix(pa):
+		return "a value inside"
+	case pa.HasPrefix(pb):
+		return "a value that holds"
+	}
+	return ""
+}
+
 // UniqueName returns name, or name with the lowest suffix " (n)" that taken lacks, and
 // adds the result to taken.
 func UniqueName(taken set.Set[string], name string) string {
@@ -151,21 +191,53 @@ func UniqueName(taken set.Set[string], name string) string {
 	return unique
 }
 
-// fieldName returns the name of old, or else its pointer.
-func fieldName(old InlineField) string {
-	if old.Name != "" {
-		return old.Name
+// FieldName returns name, or else a name made from pointer, apart from the names in
+// taken, and adds it to taken. The tokens of pointer join with "_", and the whole
+// document gives "value". A taken name gets the lowest free suffix "_n", from 2. Two
+// names clash when they are the same as channel names. taken holds channel names.
+func FieldName(taken set.Set[string], name, pointer string) string {
+	base := lo.CoalesceOrEmpty(name, pointerName(pointer))
+	unique := base
+	for n := 2; taken.Contains(channelName(unique)); n++ {
+		unique = base + "_" + strconv.Itoa(n)
 	}
-	return lo.CoalesceOrEmpty(strings.TrimPrefix(old.Pointer, "/"), "value")
+	taken.Add(channelName(unique))
+	return unique
+}
+
+// pointerName joins the tokens of pointer with "_", or returns "value" for the whole
+// document. A malformed pointer gives its text.
+func pointerName(pointer string) string {
+	tokens, err := xjson.ParsePointer(pointer)
+	if err != nil {
+		return strings.TrimPrefix(pointer, "/")
+	}
+	return lo.CoalesceOrEmpty(strings.Join(tokens, "_"), "value")
+}
+
+// channelName returns name as a valid channel name: each character other than a letter,
+// a digit, or "_" becomes "_", and a leading digit gets a "_" before it.
+func channelName(name string) string {
+	escaped := strings.Map(func(r rune) rune {
+		if r == '_' || 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' ||
+			'0' <= r && r <= '9' {
+			return r
+		}
+		return '_'
+	}, name)
+	if escaped != "" && '0' <= escaped[0] && escaped[0] <= '9' {
+		return "_" + escaped
+	}
+	return escaped
 }
 
 // liftField returns the JSON field of base for old, the data type of a new channel for
-// it, and a description of each change. The data type of ch, when old has a channel,
-// picks the kind. Otherwise the stored data type picks it, and a numeric kind keeps it
-// as the data type of a new channel. The returned data type is empty for any other
-// field. An index field lifts to the timestamp kind, and so does a field with a time
-// format, no entries, and the default or an unknown data type. An entry that the kind
-// cannot hold is dropped, and a time format that is not valid becomes ISO 8601.
+// it, and a description of each change. The data type of ch, when old has a channel
+// with one, picks the kind. Otherwise the stored data type picks it, and a numeric kind
+// keeps it as the data type of a new channel. The returned data type is empty for any
+// other field. An index field lifts to the timestamp kind, and so does a field with a
+// time format, no entries, and the default or an unknown data type. An entry that the
+// kind cannot hold is dropped, and a time format that is not valid becomes ISO 8601.
 func liftField(
 	old InlineField,
 	index bool,
@@ -180,7 +252,7 @@ func liftField(
 	if dt == "" {
 		dt = telem.Float64T
 	}
-	if ch != nil && ch.DataType != dt {
+	if ch != nil && ch.DataType != "" && ch.DataType != dt {
 		note("data type %s became %s, the data type of its channel", dt, ch.DataType)
 		dt = ch.DataType
 	}
@@ -246,6 +318,17 @@ func (f enumFilter) usable(e payload.EnumEntry) bool {
 	return true
 }
 
+// LiftKind returns the JSON field of base with kind, and the enum values and time
+// format of old that kind can hold. note receives each entry that it drops.
+func LiftKind(
+	old InlineField,
+	kind payload.Kind,
+	base JSONBaseField,
+	note func(format string, args ...any),
+) JSONField {
+	return liftRead(old, kind, base, enumFilter{seen: set.New[string](), note: note})
+}
+
 // liftRead returns the JSON field of base with kind and the options of old.
 func liftRead(
 	old InlineField,
@@ -274,7 +357,7 @@ func liftRead(
 	case payload.KindJSON:
 		return JSONField{Variant: JSONJSONField{JSONBaseField: base}}
 	case payload.KindUUID:
-		return JSONField{Variant: UuidJSONField{JSONBaseField: base}}
+		return JSONField{Variant: UUIDJSONField{JSONBaseField: base}}
 	case payload.KindBytes:
 		return JSONField{Variant: BytesJSONField{JSONBaseField: base}}
 	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned,

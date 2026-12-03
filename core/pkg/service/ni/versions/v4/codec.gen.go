@@ -13,6 +13,7 @@ package v4
 
 import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -249,7 +250,7 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 			return err
 		}
 		w.String(string(v.Units))
-		w.String(string(v.RtdType))
+		w.String(string(v.RTDType))
 		w.Float64(float64(v.R0))
 	case AIStrainGaugeChannel:
 		w.String("ai_strain_gauge")
@@ -289,7 +290,7 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		}
 		w.String(string(v.Units))
 		w.String(string(v.ThermocoupleType))
-		if err := v.Cjc.EncodeOrc(w); err != nil {
+		if err := v.CJC.EncodeOrc(w); err != nil {
 			return err
 		}
 	case AITorqueBridgeTableChannel:
@@ -488,7 +489,7 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		}
 		w.String(string(v.Units))
 		w.String(string(v.PhysicalUnits))
-	case AIThermistorIexChannel:
+	case AIThermistorIExChannel:
 		w.String("ai_thermistor_iex")
 		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
 			return err
@@ -506,7 +507,7 @@ func (aic AIChannel) EncodeOrc(w *orc.Writer) error {
 		w.Float64(float64(v.A))
 		w.Float64(float64(v.B))
 		w.Float64(float64(v.C))
-	case AIThermistorVexChannel:
+	case AIThermistorVExChannel:
 		w.String("ai_thermistor_vex")
 		if err := v.BaseAIChannel.EncodeOrc(w); err != nil {
 			return err
@@ -933,7 +934,7 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			v.RtdType = RTDType(rawV)
+			v.RTDType = RTDType(rawV)
 		}
 		if v.R0, err = r.Float64(); err != nil {
 			return err
@@ -1027,7 +1028,7 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 			}
 			v.ThermocoupleType = ThermocoupleType(rawV)
 		}
-		if err = v.Cjc.DecodeOrc(r); err != nil {
+		if err = v.CJC.DecodeOrc(r); err != nil {
 			return err
 		}
 		aic.Variant = v
@@ -1342,7 +1343,7 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 		}
 		aic.Variant = v
 	case "ai_thermistor_iex":
-		var v AIThermistorIexChannel
+		var v AIThermistorIExChannel
 		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -1373,7 +1374,7 @@ func (aic *AIChannel) DecodeOrc(r *orc.Reader) error {
 		}
 		aic.Variant = v
 	case "ai_thermistor_vex":
-		var v AIThermistorVexChannel
+		var v AIThermistorVExChannel
 		if err := v.BaseAIChannel.DecodeOrc(r); err != nil {
 			return err
 		}
@@ -1847,7 +1848,7 @@ func (cic CIChannel) EncodeOrc(w *orc.Writer) error {
 		w.String(string(v.Units))
 		w.String(string(v.Edge))
 		w.String(string(v.MeasMethod))
-		w.Float64(float64(v.MeasTime))
+		w.Int64(int64(v.MeasTime))
 		w.Uint32(uint32(v.Divisor))
 		w.String(v.Terminal)
 	case CIEdgeCountChannel:
@@ -1873,7 +1874,7 @@ func (cic CIChannel) EncodeOrc(w *orc.Writer) error {
 		w.String(string(v.Units))
 		w.String(string(v.StartingEdge))
 		w.String(string(v.MeasMethod))
-		w.Float64(float64(v.MeasTime))
+		w.Int64(int64(v.MeasTime))
 		w.Uint32(uint32(v.Divisor))
 		w.String(v.Terminal)
 	case CIPulseWidthChannel:
@@ -2043,8 +2044,12 @@ func (cic *CIChannel) DecodeOrc(r *orc.Reader) error {
 			}
 			v.MeasMethod = CIMeasMethod(rawV)
 		}
-		if v.MeasTime, err = r.Float64(); err != nil {
-			return err
+		{
+			rawV, err := r.Int64()
+			if err != nil {
+				return err
+			}
+			v.MeasTime = telem.TimeSpan(rawV)
 		}
 		if v.Divisor, err = r.Uint32(); err != nil {
 			return err
@@ -2111,8 +2116,12 @@ func (cic *CIChannel) DecodeOrc(r *orc.Reader) error {
 			}
 			v.MeasMethod = CIMeasMethod(rawV)
 		}
-		if v.MeasTime, err = r.Float64(); err != nil {
-			return err
+		{
+			rawV, err := r.Int64()
+			if err != nil {
+				return err
+			}
+			v.MeasTime = telem.TimeSpan(rawV)
 		}
 		if v.Divisor, err = r.Uint32(); err != nil {
 			return err
@@ -2714,6 +2723,43 @@ func (dwc *DigitalWriteConfig) DecodeOrc(r *orc.Reader) error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (mmv MinMaxVal) EncodeOrc(w *orc.Writer) error {
+	w.Float64(float64(mmv.Range.Lower))
+	w.Float64(float64(mmv.Range.Upper))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (mmv *MinMaxVal) DecodeOrc(r *orc.Reader) error {
+	var err error
+	if mmv.Range.Lower, err = r.Float64(); err != nil {
+		return err
+	}
+	if mmv.Range.Upper, err = r.Float64(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (t Terminal) EncodeOrc(w *orc.Writer) error {
+	w.String(string(t.TerminalConfig))
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (t *Terminal) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.String()
+		if err != nil {
+			return err
+		}
+		t.TerminalConfig = device.TerminalConfig(rawV)
 	}
 	return nil
 }

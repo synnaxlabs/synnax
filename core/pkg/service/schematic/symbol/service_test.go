@@ -15,6 +15,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
@@ -30,15 +31,16 @@ var _ = Describe("Service", func() {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
 			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: testDB,
+				NameRules: channeltestutil.NameRules(),
+				DB:        testDB,
 			}))
 
 			testSvc := MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
-				DB:          testDB,
-				Group:       testGroup,
-				ImEx:        imex.NewService(),
-				Enumeration: openEnumerations(ctx, testDB),
-				Actuators:   noActuators,
+				DB:            testDB,
+				Group:         testGroup,
+				ImEx:          imex.NewService(),
+				Enumeration:   openEnumerations(ctx, testDB),
+				RemoveOrphans: noOrphans,
 			}))
 			Expect(testSvc).ToNot(BeNil())
 		})
@@ -55,27 +57,28 @@ var _ = Describe("Service", func() {
 				Group: &group.Service{},
 				ImEx:  &imex.Service{},
 			}, "enumeration"),
-			Entry("no actuators", symbol.ServiceConfig{
+			Entry("no remove orphans", symbol.ServiceConfig{
 				DB:          &gorp.DB{},
 				Group:       &group.Service{},
 				ImEx:        &imex.Service{},
 				Enumeration: &enumeration.Service{},
-			}, "actuators"),
+			}, "remove_orphans"),
 		)
 
 		It("Should apply later configurations as overrides", func(ctx SpecContext) {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
 			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: testDB,
+				NameRules: channeltestutil.NameRules(),
+				DB:        testDB,
 			}))
 			// cfg1 omits the DB; cfg2 supplies it. OpenService merges later configs
 			// over earlier ones, so the service opens only because cfg2 fills the gap.
 			cfg1 := symbol.ServiceConfig{
-				Group:       testGroup,
-				ImEx:        imex.NewService(),
-				Enumeration: openEnumerations(ctx, testDB),
-				Actuators:   noActuators,
+				Group:         testGroup,
+				ImEx:          imex.NewService(),
+				Enumeration:   openEnumerations(ctx, testDB),
+				RemoveOrphans: noOrphans,
 			}
 			cfg2 := symbol.ServiceConfig{DB: testDB}
 			Expect(MustOpen(symbol.OpenService(ctx, cfg1, cfg2))).ToNot(BeNil())
@@ -102,15 +105,16 @@ var _ = Describe("Service", func() {
 			testDB := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(testDB.Run)
 			testGroup := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-				DB: testDB,
+				NameRules: channeltestutil.NameRules(),
+				DB:        testDB,
 			}))
 
 			testSvc := MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
-				DB:          testDB,
-				Group:       testGroup,
-				ImEx:        imex.NewService(),
-				Enumeration: openEnumerations(ctx, testDB),
-				Actuators:   noActuators,
+				DB:            testDB,
+				Group:         testGroup,
+				ImEx:          imex.NewService(),
+				Enumeration:   openEnumerations(ctx, testDB),
+				RemoveOrphans: noOrphans,
 			}))
 
 			Expect(testSvc.Close()).To(Succeed())
@@ -131,7 +135,6 @@ var _ = Describe("Service", func() {
 						Name: "concurrent-write",
 						Data: symbol.Spec{
 							Drawing: svg("<svg>...</svg>"),
-							Variant: "valve",
 						},
 					})
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

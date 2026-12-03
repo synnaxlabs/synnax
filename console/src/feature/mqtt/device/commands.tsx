@@ -11,7 +11,9 @@ import { device } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
+import { Broker } from "@/feature/mqtt/broker";
 import { useConnectModal } from "@/feature/mqtt/device/useConnectModal";
+import { FLAGS } from "@/flags";
 import { Command } from "@/platform/command";
 
 const ConnectBrokerCommand = Command.create({
@@ -22,4 +24,6 @@ const ConnectBrokerCommand = Command.create({
   useVisible: () => Access.useCreateGranted(device.TYPE_RESOURCE_ID),
 });
 
-export const COMMANDS = [ConnectBrokerCommand];
+export const COMMANDS = [
+  FLAGS.typedMQTTBrokers ? Broker.CONNECT_COMMAND : ConnectBrokerCommand,
+];

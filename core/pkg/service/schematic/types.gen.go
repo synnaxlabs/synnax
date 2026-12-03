@@ -48,29 +48,57 @@ type EdgeConfigVariant = versions.EdgeConfigVariant
 type EdgeConfigType = versions.EdgeConfigType
 
 const (
-	// PipeEdgeConfigType selects the PipeEdgeConfig variant.
+	// PipeEdgeConfigType is the configuration for pipe edges.
 	PipeEdgeConfigType EdgeConfigType = versions.PipeEdgeConfigType
-	// ElectricEdgeConfigType selects the ElectricEdgeConfig variant.
+	// ElectricEdgeConfigType is the configuration for electrical edges.
 	ElectricEdgeConfigType EdgeConfigType = versions.ElectricEdgeConfigType
-	// SecondaryEdgeConfigType selects the SecondaryEdgeConfig variant.
-	SecondaryEdgeConfigType EdgeConfigType = versions.SecondaryEdgeConfigType
-	// JacketedEdgeConfigType selects the JacketedEdgeConfig variant.
+	// JacketedEdgeConfigType is the configuration for jacketed edges.
 	JacketedEdgeConfigType EdgeConfigType = versions.JacketedEdgeConfigType
-	// HydraulicEdgeConfigType selects the HydraulicEdgeConfig variant.
+	// HydraulicEdgeConfigType is the configuration for hydraulic edges.
 	HydraulicEdgeConfigType EdgeConfigType = versions.HydraulicEdgeConfigType
-	// PneumaticEdgeConfigType selects the PneumaticEdgeConfig variant.
+	// PneumaticEdgeConfigType is the configuration for pneumatic edges.
 	PneumaticEdgeConfigType EdgeConfigType = versions.PneumaticEdgeConfigType
-	// DataEdgeConfigType selects the DataEdgeConfig variant.
+	// DataEdgeConfigType is the configuration for data edges.
 	DataEdgeConfigType EdgeConfigType = versions.DataEdgeConfigType
+	// ConnectionEdgeConfigType is the configuration for connection edges, the thin
+	// plain lines that join an instrument to the process it measures.
+	ConnectionEdgeConfigType EdgeConfigType = versions.ConnectionEdgeConfigType
+	// HoseEdgeConfigType is the configuration for hose edges, flexible lines that carry
+	// fluid.
+	HoseEdgeConfigType EdgeConfigType = versions.HoseEdgeConfigType
+	// CapillaryEdgeConfigType is the configuration for capillary edges, the filled
+	// tubes that join a remote seal or thermal bulb to its instrument.
+	CapillaryEdgeConfigType EdgeConfigType = versions.CapillaryEdgeConfigType
 )
 
+// PipeEdgeConfig is the configuration for pipe edges.
 type PipeEdgeConfig = versions.PipeEdgeConfig
+
+// ElectricEdgeConfig is the configuration for electrical edges.
 type ElectricEdgeConfig = versions.ElectricEdgeConfig
-type SecondaryEdgeConfig = versions.SecondaryEdgeConfig
+
+// JacketedEdgeConfig is the configuration for jacketed edges.
 type JacketedEdgeConfig = versions.JacketedEdgeConfig
+
+// HydraulicEdgeConfig is the configuration for hydraulic edges.
 type HydraulicEdgeConfig = versions.HydraulicEdgeConfig
+
+// PneumaticEdgeConfig is the configuration for pneumatic edges.
 type PneumaticEdgeConfig = versions.PneumaticEdgeConfig
+
+// DataEdgeConfig is the configuration for data edges.
 type DataEdgeConfig = versions.DataEdgeConfig
+
+// ConnectionEdgeConfig is the configuration for connection edges, the thin plain lines
+// that join an instrument to the process it measures.
+type ConnectionEdgeConfig = versions.ConnectionEdgeConfig
+
+// HoseEdgeConfig is the configuration for hose edges, flexible lines that carry fluid.
+type HoseEdgeConfig = versions.HoseEdgeConfig
+
+// CapillaryEdgeConfig is the configuration for capillary edges, the filled tubes that
+// join a remote seal or thermal bulb to its instrument.
+type CapillaryEdgeConfig = versions.CapillaryEdgeConfig
 
 // FlexAlignment is a flex alignment for laid-out content.
 type FlexAlignment = versions.FlexAlignment
@@ -125,23 +153,6 @@ type LabeledConfig = versions.LabeledConfig
 // actuated symbols.
 type ControlStateConfig = versions.ControlStateConfig
 
-// ToggleConfig is the base configuration for symbols actuated through a boolean
-// telemetry pair.
-type ToggleConfig = versions.ToggleConfig
-
-// StaticSymbolConfig is the configuration for non-interactive labeled symbols.
-type StaticSymbolConfig = versions.StaticSymbolConfig
-
-// ToggleSymbolConfig is the configuration for telemetry-actuated toggle symbols.
-type ToggleSymbolConfig = versions.ToggleSymbolConfig
-
-// DummyToggleSymbolConfig is the configuration for symbols that toggle their appearance
-// from local state without binding to telemetry.
-type DummyToggleSymbolConfig = versions.DummyToggleSymbolConfig
-
-// StateMapping maps a numeric channel value to a named, colored state.
-type StateMapping = versions.StateMapping
-
 // NodeConfig is the configuration of one node. The variant selects the symbol rendered
 // for the node and the fields that accompany it.
 type NodeConfig = versions.NodeConfig
@@ -153,61 +164,6 @@ type NodeConfigVariant = versions.NodeConfigVariant
 type NodeConfigType = versions.NodeConfigType
 
 const (
-	// CapNodeConfigType selects the CapNodeConfig variant.
-	CapNodeConfigType NodeConfigType = versions.CapNodeConfigType
-	// FilterNodeConfigType selects the FilterNodeConfig variant.
-	FilterNodeConfigType NodeConfigType = versions.FilterNodeConfigType
-	// FlowStraightenerNodeConfigType selects the FlowStraightenerNodeConfig variant.
-	FlowStraightenerNodeConfigType NodeConfigType = versions.FlowStraightenerNodeConfigType
-	// HeaterElementNodeConfigType selects the HeaterElementNodeConfig variant.
-	HeaterElementNodeConfigType NodeConfigType = versions.HeaterElementNodeConfigType
-	// IsoCapNodeConfigType selects the IsoCapNodeConfig variant.
-	IsoCapNodeConfigType NodeConfigType = versions.IsoCapNodeConfigType
-	// IsoFilterNodeConfigType selects the IsoFilterNodeConfig variant.
-	IsoFilterNodeConfigType NodeConfigType = versions.IsoFilterNodeConfigType
-	// NozzleNodeConfigType selects the NozzleNodeConfig variant.
-	NozzleNodeConfigType NodeConfigType = versions.NozzleNodeConfigType
-	// OrificeNodeConfigType selects the OrificeNodeConfig variant.
-	OrificeNodeConfigType NodeConfigType = versions.OrificeNodeConfigType
-	// OrificePlateNodeConfigType selects the OrificePlateNodeConfig variant.
-	OrificePlateNodeConfigType NodeConfigType = versions.OrificePlateNodeConfigType
-	// StrainerNodeConfigType selects the StrainerNodeConfig variant.
-	StrainerNodeConfigType NodeConfigType = versions.StrainerNodeConfigType
-	// StrainerConeNodeConfigType selects the StrainerConeNodeConfig variant.
-	StrainerConeNodeConfigType NodeConfigType = versions.StrainerConeNodeConfigType
-	// ThrusterNodeConfigType selects the ThrusterNodeConfig variant.
-	ThrusterNodeConfigType NodeConfigType = versions.ThrusterNodeConfigType
-	// VentNodeConfigType selects the VentNodeConfig variant.
-	VentNodeConfigType NodeConfigType = versions.VentNodeConfigType
-	// FlowmeterGeneralNodeConfigType selects the FlowmeterGeneralNodeConfig variant.
-	FlowmeterGeneralNodeConfigType NodeConfigType = versions.FlowmeterGeneralNodeConfigType
-	// FlowmeterElectromagneticNodeConfigType selects the
-	// FlowmeterElectromagneticNodeConfig variant.
-	FlowmeterElectromagneticNodeConfigType NodeConfigType = versions.FlowmeterElectromagneticNodeConfigType
-	// FlowmeterVariableAreaNodeConfigType selects the FlowmeterVariableAreaNodeConfig
-	// variant.
-	FlowmeterVariableAreaNodeConfigType NodeConfigType = versions.FlowmeterVariableAreaNodeConfigType
-	// FlowmeterCoriolisNodeConfigType selects the FlowmeterCoriolisNodeConfig variant.
-	FlowmeterCoriolisNodeConfigType NodeConfigType = versions.FlowmeterCoriolisNodeConfigType
-	// FlowmeterNozzleNodeConfigType selects the FlowmeterNozzleNodeConfig variant.
-	FlowmeterNozzleNodeConfigType NodeConfigType = versions.FlowmeterNozzleNodeConfigType
-	// FlowmeterVenturiNodeConfigType selects the FlowmeterVenturiNodeConfig variant.
-	FlowmeterVenturiNodeConfigType NodeConfigType = versions.FlowmeterVenturiNodeConfigType
-	// FlowmeterRingPistonNodeConfigType selects the FlowmeterRingPistonNodeConfig
-	// variant.
-	FlowmeterRingPistonNodeConfigType NodeConfigType = versions.FlowmeterRingPistonNodeConfigType
-	// FlowmeterPositiveDisplacementNodeConfigType selects the
-	// FlowmeterPositiveDisplacementNodeConfig variant.
-	FlowmeterPositiveDisplacementNodeConfigType NodeConfigType = versions.FlowmeterPositiveDisplacementNodeConfigType
-	// FlowmeterTurbineNodeConfigType selects the FlowmeterTurbineNodeConfig variant.
-	FlowmeterTurbineNodeConfigType NodeConfigType = versions.FlowmeterTurbineNodeConfigType
-	// FlowmeterPulseNodeConfigType selects the FlowmeterPulseNodeConfig variant.
-	FlowmeterPulseNodeConfigType NodeConfigType = versions.FlowmeterPulseNodeConfigType
-	// FlowmeterFloatSensorNodeConfigType selects the FlowmeterFloatSensorNodeConfig
-	// variant.
-	FlowmeterFloatSensorNodeConfigType NodeConfigType = versions.FlowmeterFloatSensorNodeConfigType
-	// FlowmeterOrificeNodeConfigType selects the FlowmeterOrificeNodeConfig variant.
-	FlowmeterOrificeNodeConfigType NodeConfigType = versions.FlowmeterOrificeNodeConfigType
 	// BoxNodeConfigType is the configuration for box annotation symbols.
 	BoxNodeConfigType NodeConfigType = versions.BoxNodeConfigType
 	// ButtonNodeConfigType is the configuration for button symbols.
@@ -218,8 +174,6 @@ const (
 	GaugeNodeConfigType NodeConfigType = versions.GaugeNodeConfigType
 	// InputNodeConfigType is the configuration for free-form input symbols.
 	InputNodeConfigType NodeConfigType = versions.InputNodeConfigType
-	// LightNodeConfigType is the configuration for indicator light symbols.
-	LightNodeConfigType NodeConfigType = versions.LightNodeConfigType
 	// LineNodeConfigType is the configuration for straight line symbols.
 	LineNodeConfigType NodeConfigType = versions.LineNodeConfigType
 	// OffPageReferenceNodeConfigType is the configuration for off-page reference
@@ -238,178 +192,20 @@ const (
 	StateIndicatorNodeConfigType NodeConfigType = versions.StateIndicatorNodeConfigType
 	// StringDisplayNodeConfigType is the configuration for live string display symbols.
 	StringDisplayNodeConfigType NodeConfigType = versions.StringDisplayNodeConfigType
-	// SwitchNodeConfigType selects the SwitchNodeConfig variant.
-	SwitchNodeConfigType NodeConfigType = versions.SwitchNodeConfigType
 	// TextBoxNodeConfigType is the configuration for text box annotation symbols.
 	TextBoxNodeConfigType NodeConfigType = versions.TextBoxNodeConfigType
 	// ValueNodeConfigType is the configuration for live telemetry value symbols.
 	ValueNodeConfigType NodeConfigType = versions.ValueNodeConfigType
-	// AgitatorNodeConfigType selects the AgitatorNodeConfig variant.
-	AgitatorNodeConfigType NodeConfigType = versions.AgitatorNodeConfigType
-	// CrossBeamAgitatorNodeConfigType selects the CrossBeamAgitatorNodeConfig variant.
-	CrossBeamAgitatorNodeConfigType NodeConfigType = versions.CrossBeamAgitatorNodeConfigType
-	// FlatBladeAgitatorNodeConfigType selects the FlatBladeAgitatorNodeConfig variant.
-	FlatBladeAgitatorNodeConfigType NodeConfigType = versions.FlatBladeAgitatorNodeConfigType
-	// HeatExchangerGeneralNodeConfigType selects the HeatExchangerGeneralNodeConfig
-	// variant.
-	HeatExchangerGeneralNodeConfigType NodeConfigType = versions.HeatExchangerGeneralNodeConfigType
-	// HeatExchangerMNodeConfigType selects the HeatExchangerMNodeConfig variant.
-	HeatExchangerMNodeConfigType NodeConfigType = versions.HeatExchangerMNodeConfigType
-	// HeatExchangerStraightTubeNodeConfigType selects the
-	// HeatExchangerStraightTubeNodeConfig variant.
-	HeatExchangerStraightTubeNodeConfigType NodeConfigType = versions.HeatExchangerStraightTubeNodeConfigType
-	// HelicalAgitatorNodeConfigType selects the HelicalAgitatorNodeConfig variant.
-	HelicalAgitatorNodeConfigType NodeConfigType = versions.HelicalAgitatorNodeConfigType
-	// PaddleAgitatorNodeConfigType selects the PaddleAgitatorNodeConfig variant.
-	PaddleAgitatorNodeConfigType NodeConfigType = versions.PaddleAgitatorNodeConfigType
-	// PropellerAgitatorNodeConfigType selects the PropellerAgitatorNodeConfig variant.
-	PropellerAgitatorNodeConfigType NodeConfigType = versions.PropellerAgitatorNodeConfigType
-	// RotaryMixerNodeConfigType selects the RotaryMixerNodeConfig variant.
-	RotaryMixerNodeConfigType NodeConfigType = versions.RotaryMixerNodeConfigType
-	// StaticMixerNodeConfigType selects the StaticMixerNodeConfig variant.
-	StaticMixerNodeConfigType NodeConfigType = versions.StaticMixerNodeConfigType
-	// CavityPumpNodeConfigType selects the CavityPumpNodeConfig variant.
-	CavityPumpNodeConfigType NodeConfigType = versions.CavityPumpNodeConfigType
-	// CentrifugalCompressorNodeConfigType selects the CentrifugalCompressorNodeConfig
-	// variant.
-	CentrifugalCompressorNodeConfigType NodeConfigType = versions.CentrifugalCompressorNodeConfigType
-	// CompressorNodeConfigType selects the CompressorNodeConfig variant.
-	CompressorNodeConfigType NodeConfigType = versions.CompressorNodeConfigType
-	// DiaphragmPumpNodeConfigType selects the DiaphragmPumpNodeConfig variant.
-	DiaphragmPumpNodeConfigType NodeConfigType = versions.DiaphragmPumpNodeConfigType
-	// EjectionPumpNodeConfigType selects the EjectionPumpNodeConfig variant.
-	EjectionPumpNodeConfigType NodeConfigType = versions.EjectionPumpNodeConfigType
-	// EjectorCompressorNodeConfigType selects the EjectorCompressorNodeConfig variant.
-	EjectorCompressorNodeConfigType NodeConfigType = versions.EjectorCompressorNodeConfigType
-	// LiquidRingCompressorNodeConfigType selects the LiquidRingCompressorNodeConfig
-	// variant.
-	LiquidRingCompressorNodeConfigType NodeConfigType = versions.LiquidRingCompressorNodeConfigType
-	// PistonPumpNodeConfigType selects the PistonPumpNodeConfig variant.
-	PistonPumpNodeConfigType NodeConfigType = versions.PistonPumpNodeConfigType
-	// PumpNodeConfigType selects the PumpNodeConfig variant.
-	PumpNodeConfigType NodeConfigType = versions.PumpNodeConfigType
-	// RollerVaneCompressorNodeConfigType selects the RollerVaneCompressorNodeConfig
-	// variant.
-	RollerVaneCompressorNodeConfigType NodeConfigType = versions.RollerVaneCompressorNodeConfigType
-	// ScrewPumpNodeConfigType selects the ScrewPumpNodeConfig variant.
-	ScrewPumpNodeConfigType NodeConfigType = versions.ScrewPumpNodeConfigType
-	// TurboCompressorNodeConfigType selects the TurboCompressorNodeConfig variant.
-	TurboCompressorNodeConfigType NodeConfigType = versions.TurboCompressorNodeConfigType
-	// VacuumPumpNodeConfigType selects the VacuumPumpNodeConfig variant.
-	VacuumPumpNodeConfigType NodeConfigType = versions.VacuumPumpNodeConfigType
-	// BurstDiscNodeConfigType selects the BurstDiscNodeConfig variant.
-	BurstDiscNodeConfigType NodeConfigType = versions.BurstDiscNodeConfigType
-	// FlameArrestorNodeConfigType selects the FlameArrestorNodeConfig variant.
-	FlameArrestorNodeConfigType NodeConfigType = versions.FlameArrestorNodeConfigType
-	// FlameArrestorDetonationNodeConfigType selects the
-	// FlameArrestorDetonationNodeConfig variant.
-	FlameArrestorDetonationNodeConfigType NodeConfigType = versions.FlameArrestorDetonationNodeConfigType
-	// FlameArrestorExplosionNodeConfigType selects the FlameArrestorExplosionNodeConfig
-	// variant.
-	FlameArrestorExplosionNodeConfigType NodeConfigType = versions.FlameArrestorExplosionNodeConfigType
-	// FlameArrestorFireResNodeConfigType selects the FlameArrestorFireResNodeConfig
-	// variant.
-	FlameArrestorFireResNodeConfigType NodeConfigType = versions.FlameArrestorFireResNodeConfigType
-	// FlameArrestorFireResDetonationNodeConfigType selects the
-	// FlameArrestorFireResDetonationNodeConfig variant.
-	FlameArrestorFireResDetonationNodeConfigType NodeConfigType = versions.FlameArrestorFireResDetonationNodeConfigType
-	// IsoBurstDiscNodeConfigType selects the IsoBurstDiscNodeConfig variant.
-	IsoBurstDiscNodeConfigType NodeConfigType = versions.IsoBurstDiscNodeConfigType
-	// AngledValveNodeConfigType selects the AngledValveNodeConfig variant.
-	AngledValveNodeConfigType NodeConfigType = versions.AngledValveNodeConfigType
-	// AngledReliefValveNodeConfigType selects the AngledReliefValveNodeConfig variant.
-	AngledReliefValveNodeConfigType NodeConfigType = versions.AngledReliefValveNodeConfigType
-	// AngledSpringLoadedReliefValveNodeConfigType selects the
-	// AngledSpringLoadedReliefValveNodeConfig variant.
-	AngledSpringLoadedReliefValveNodeConfigType NodeConfigType = versions.AngledSpringLoadedReliefValveNodeConfigType
-	// BallValveNodeConfigType selects the BallValveNodeConfig variant.
-	BallValveNodeConfigType NodeConfigType = versions.BallValveNodeConfigType
-	// BreatherValveNodeConfigType selects the BreatherValveNodeConfig variant.
-	BreatherValveNodeConfigType NodeConfigType = versions.BreatherValveNodeConfigType
-	// ButterflyValveOneNodeConfigType selects the ButterflyValveOneNodeConfig variant.
-	ButterflyValveOneNodeConfigType NodeConfigType = versions.ButterflyValveOneNodeConfigType
-	// ButterflyValveTwoNodeConfigType selects the ButterflyValveTwoNodeConfig variant.
-	ButterflyValveTwoNodeConfigType NodeConfigType = versions.ButterflyValveTwoNodeConfigType
-	// CheckValveNodeConfigType selects the CheckValveNodeConfig variant.
-	CheckValveNodeConfigType NodeConfigType = versions.CheckValveNodeConfigType
-	// CheckValveWithArrowNodeConfigType selects the CheckValveWithArrowNodeConfig
-	// variant.
-	CheckValveWithArrowNodeConfigType NodeConfigType = versions.CheckValveWithArrowNodeConfigType
-	// ElectricRegulatorNodeConfigType selects the ElectricRegulatorNodeConfig variant.
-	ElectricRegulatorNodeConfigType NodeConfigType = versions.ElectricRegulatorNodeConfigType
-	// ElectricRegulatorMotorizedNodeConfigType selects the
-	// ElectricRegulatorMotorizedNodeConfig variant.
-	ElectricRegulatorMotorizedNodeConfigType NodeConfigType = versions.ElectricRegulatorMotorizedNodeConfigType
-	// FourWayValveNodeConfigType selects the FourWayValveNodeConfig variant.
-	FourWayValveNodeConfigType NodeConfigType = versions.FourWayValveNodeConfigType
-	// GateValveNodeConfigType selects the GateValveNodeConfig variant.
-	GateValveNodeConfigType NodeConfigType = versions.GateValveNodeConfigType
-	// IsoCheckValveNodeConfigType selects the IsoCheckValveNodeConfig variant.
-	IsoCheckValveNodeConfigType NodeConfigType = versions.IsoCheckValveNodeConfigType
-	// ManualValveNodeConfigType selects the ManualValveNodeConfig variant.
-	ManualValveNodeConfigType NodeConfigType = versions.ManualValveNodeConfigType
-	// NeedleValveNodeConfigType selects the NeedleValveNodeConfig variant.
-	NeedleValveNodeConfigType NodeConfigType = versions.NeedleValveNodeConfigType
-	// RegulatorNodeConfigType selects the RegulatorNodeConfig variant.
-	RegulatorNodeConfigType NodeConfigType = versions.RegulatorNodeConfigType
-	// RegulatorManualNodeConfigType selects the RegulatorManualNodeConfig variant.
-	RegulatorManualNodeConfigType NodeConfigType = versions.RegulatorManualNodeConfigType
-	// ReliefValveNodeConfigType selects the ReliefValveNodeConfig variant.
-	ReliefValveNodeConfigType NodeConfigType = versions.ReliefValveNodeConfigType
-	// SolenoidValveNodeConfigType is the configuration for solenoid valve symbols.
-	SolenoidValveNodeConfigType NodeConfigType = versions.SolenoidValveNodeConfigType
-	// SpringLoadedReliefValveNodeConfigType selects the
-	// SpringLoadedReliefValveNodeConfig variant.
-	SpringLoadedReliefValveNodeConfigType NodeConfigType = versions.SpringLoadedReliefValveNodeConfigType
-	// ThreeWayValveNodeConfigType selects the ThreeWayValveNodeConfig variant.
-	ThreeWayValveNodeConfigType NodeConfigType = versions.ThreeWayValveNodeConfigType
-	// ThreeWayBallValveNodeConfigType selects the ThreeWayBallValveNodeConfig variant.
-	ThreeWayBallValveNodeConfigType NodeConfigType = versions.ThreeWayBallValveNodeConfigType
-	// ValveNodeConfigType selects the ValveNodeConfig variant.
-	ValveNodeConfigType NodeConfigType = versions.ValveNodeConfigType
-	// CrossJunctionNodeConfigType selects the CrossJunctionNodeConfig variant.
-	CrossJunctionNodeConfigType NodeConfigType = versions.CrossJunctionNodeConfigType
 	// CylinderNodeConfigType is the configuration for cylinder vessel symbols.
 	CylinderNodeConfigType NodeConfigType = versions.CylinderNodeConfigType
 	// TankNodeConfigType is the configuration for tank vessel symbols.
 	TankNodeConfigType NodeConfigType = versions.TankNodeConfigType
-	// TJunctionNodeConfigType selects the TJunctionNodeConfig variant.
-	TJunctionNodeConfigType NodeConfigType = versions.TJunctionNodeConfigType
-	// CustomActuatorNodeConfigType is the configuration for user-defined actuator
-	// symbols.
-	CustomActuatorNodeConfigType NodeConfigType = versions.CustomActuatorNodeConfigType
-	// CustomStaticNodeConfigType is the configuration for user-defined static symbols.
-	CustomStaticNodeConfigType NodeConfigType = versions.CustomStaticNodeConfigType
 	// GroupBoxNodeConfigType is the configuration for a group box, the symbol that
 	// bounds a set of grouped symbols. Groups nest: a member may itself be a group.
 	GroupBoxNodeConfigType NodeConfigType = versions.GroupBoxNodeConfigType
+	// SymbolNodeConfigType is the configuration for a node that draws a symbol.
+	SymbolNodeConfigType NodeConfigType = versions.SymbolNodeConfigType
 )
-
-type CapNodeConfig = versions.CapNodeConfig
-type FilterNodeConfig = versions.FilterNodeConfig
-type FlowStraightenerNodeConfig = versions.FlowStraightenerNodeConfig
-type HeaterElementNodeConfig = versions.HeaterElementNodeConfig
-type IsoCapNodeConfig = versions.IsoCapNodeConfig
-type IsoFilterNodeConfig = versions.IsoFilterNodeConfig
-type NozzleNodeConfig = versions.NozzleNodeConfig
-type OrificeNodeConfig = versions.OrificeNodeConfig
-type OrificePlateNodeConfig = versions.OrificePlateNodeConfig
-type StrainerNodeConfig = versions.StrainerNodeConfig
-type StrainerConeNodeConfig = versions.StrainerConeNodeConfig
-type ThrusterNodeConfig = versions.ThrusterNodeConfig
-type VentNodeConfig = versions.VentNodeConfig
-type FlowmeterGeneralNodeConfig = versions.FlowmeterGeneralNodeConfig
-type FlowmeterElectromagneticNodeConfig = versions.FlowmeterElectromagneticNodeConfig
-type FlowmeterVariableAreaNodeConfig = versions.FlowmeterVariableAreaNodeConfig
-type FlowmeterCoriolisNodeConfig = versions.FlowmeterCoriolisNodeConfig
-type FlowmeterNozzleNodeConfig = versions.FlowmeterNozzleNodeConfig
-type FlowmeterVenturiNodeConfig = versions.FlowmeterVenturiNodeConfig
-type FlowmeterRingPistonNodeConfig = versions.FlowmeterRingPistonNodeConfig
-type FlowmeterPositiveDisplacementNodeConfig = versions.FlowmeterPositiveDisplacementNodeConfig
-type FlowmeterTurbineNodeConfig = versions.FlowmeterTurbineNodeConfig
-type FlowmeterPulseNodeConfig = versions.FlowmeterPulseNodeConfig
-type FlowmeterFloatSensorNodeConfig = versions.FlowmeterFloatSensorNodeConfig
-type FlowmeterOrificeNodeConfig = versions.FlowmeterOrificeNodeConfig
 
 // BoxNodeConfig is the configuration for box annotation symbols.
 type BoxNodeConfig = versions.BoxNodeConfig
@@ -425,9 +221,6 @@ type GaugeNodeConfig = versions.GaugeNodeConfig
 
 // InputNodeConfig is the configuration for free-form input symbols.
 type InputNodeConfig = versions.InputNodeConfig
-
-// LightNodeConfig is the configuration for indicator light symbols.
-type LightNodeConfig = versions.LightNodeConfig
 
 // LineNodeConfig is the configuration for straight line symbols.
 type LineNodeConfig = versions.LineNodeConfig
@@ -452,88 +245,25 @@ type StateIndicatorNodeConfig = versions.StateIndicatorNodeConfig
 
 // StringDisplayNodeConfig is the configuration for live string display symbols.
 type StringDisplayNodeConfig = versions.StringDisplayNodeConfig
-type SwitchNodeConfig = versions.SwitchNodeConfig
 
 // TextBoxNodeConfig is the configuration for text box annotation symbols.
 type TextBoxNodeConfig = versions.TextBoxNodeConfig
 
 // ValueNodeConfig is the configuration for live telemetry value symbols.
 type ValueNodeConfig = versions.ValueNodeConfig
-type AgitatorNodeConfig = versions.AgitatorNodeConfig
-type CrossBeamAgitatorNodeConfig = versions.CrossBeamAgitatorNodeConfig
-type FlatBladeAgitatorNodeConfig = versions.FlatBladeAgitatorNodeConfig
-type HeatExchangerGeneralNodeConfig = versions.HeatExchangerGeneralNodeConfig
-type HeatExchangerMNodeConfig = versions.HeatExchangerMNodeConfig
-type HeatExchangerStraightTubeNodeConfig = versions.HeatExchangerStraightTubeNodeConfig
-type HelicalAgitatorNodeConfig = versions.HelicalAgitatorNodeConfig
-type PaddleAgitatorNodeConfig = versions.PaddleAgitatorNodeConfig
-type PropellerAgitatorNodeConfig = versions.PropellerAgitatorNodeConfig
-type RotaryMixerNodeConfig = versions.RotaryMixerNodeConfig
-type StaticMixerNodeConfig = versions.StaticMixerNodeConfig
-type CavityPumpNodeConfig = versions.CavityPumpNodeConfig
-type CentrifugalCompressorNodeConfig = versions.CentrifugalCompressorNodeConfig
-type CompressorNodeConfig = versions.CompressorNodeConfig
-type DiaphragmPumpNodeConfig = versions.DiaphragmPumpNodeConfig
-type EjectionPumpNodeConfig = versions.EjectionPumpNodeConfig
-type EjectorCompressorNodeConfig = versions.EjectorCompressorNodeConfig
-type LiquidRingCompressorNodeConfig = versions.LiquidRingCompressorNodeConfig
-type PistonPumpNodeConfig = versions.PistonPumpNodeConfig
-type PumpNodeConfig = versions.PumpNodeConfig
-type RollerVaneCompressorNodeConfig = versions.RollerVaneCompressorNodeConfig
-type ScrewPumpNodeConfig = versions.ScrewPumpNodeConfig
-type TurboCompressorNodeConfig = versions.TurboCompressorNodeConfig
-type VacuumPumpNodeConfig = versions.VacuumPumpNodeConfig
-type BurstDiscNodeConfig = versions.BurstDiscNodeConfig
-type FlameArrestorNodeConfig = versions.FlameArrestorNodeConfig
-type FlameArrestorDetonationNodeConfig = versions.FlameArrestorDetonationNodeConfig
-type FlameArrestorExplosionNodeConfig = versions.FlameArrestorExplosionNodeConfig
-type FlameArrestorFireResNodeConfig = versions.FlameArrestorFireResNodeConfig
-type FlameArrestorFireResDetonationNodeConfig = versions.FlameArrestorFireResDetonationNodeConfig
-type IsoBurstDiscNodeConfig = versions.IsoBurstDiscNodeConfig
-type AngledValveNodeConfig = versions.AngledValveNodeConfig
-type AngledReliefValveNodeConfig = versions.AngledReliefValveNodeConfig
-type AngledSpringLoadedReliefValveNodeConfig = versions.AngledSpringLoadedReliefValveNodeConfig
-type BallValveNodeConfig = versions.BallValveNodeConfig
-type BreatherValveNodeConfig = versions.BreatherValveNodeConfig
-type ButterflyValveOneNodeConfig = versions.ButterflyValveOneNodeConfig
-type ButterflyValveTwoNodeConfig = versions.ButterflyValveTwoNodeConfig
-type CheckValveNodeConfig = versions.CheckValveNodeConfig
-type CheckValveWithArrowNodeConfig = versions.CheckValveWithArrowNodeConfig
-type ElectricRegulatorNodeConfig = versions.ElectricRegulatorNodeConfig
-type ElectricRegulatorMotorizedNodeConfig = versions.ElectricRegulatorMotorizedNodeConfig
-type FourWayValveNodeConfig = versions.FourWayValveNodeConfig
-type GateValveNodeConfig = versions.GateValveNodeConfig
-type IsoCheckValveNodeConfig = versions.IsoCheckValveNodeConfig
-type ManualValveNodeConfig = versions.ManualValveNodeConfig
-type NeedleValveNodeConfig = versions.NeedleValveNodeConfig
-type RegulatorNodeConfig = versions.RegulatorNodeConfig
-type RegulatorManualNodeConfig = versions.RegulatorManualNodeConfig
-type ReliefValveNodeConfig = versions.ReliefValveNodeConfig
-
-// SolenoidValveNodeConfig is the configuration for solenoid valve symbols.
-type SolenoidValveNodeConfig = versions.SolenoidValveNodeConfig
-type SpringLoadedReliefValveNodeConfig = versions.SpringLoadedReliefValveNodeConfig
-type ThreeWayValveNodeConfig = versions.ThreeWayValveNodeConfig
-type ThreeWayBallValveNodeConfig = versions.ThreeWayBallValveNodeConfig
-type ValveNodeConfig = versions.ValveNodeConfig
-type CrossJunctionNodeConfig = versions.CrossJunctionNodeConfig
 
 // CylinderNodeConfig is the configuration for cylinder vessel symbols.
 type CylinderNodeConfig = versions.CylinderNodeConfig
 
 // TankNodeConfig is the configuration for tank vessel symbols.
 type TankNodeConfig = versions.TankNodeConfig
-type TJunctionNodeConfig = versions.TJunctionNodeConfig
-
-// CustomActuatorNodeConfig is the configuration for user-defined actuator symbols.
-type CustomActuatorNodeConfig = versions.CustomActuatorNodeConfig
-
-// CustomStaticNodeConfig is the configuration for user-defined static symbols.
-type CustomStaticNodeConfig = versions.CustomStaticNodeConfig
 
 // GroupBoxNodeConfig is the configuration for a group box, the symbol that bounds a set
 // of grouped symbols. Groups nest: a member may itself be a group.
 type GroupBoxNodeConfig = versions.GroupBoxNodeConfig
+
+// SymbolNodeConfig is the configuration for a node that draws a symbol.
+type SymbolNodeConfig = versions.SymbolNodeConfig
 
 // Schematic is a visual diagram editor component for drawing system schematics, control
 // flows, and process diagrams. Schematics support interactive symbols, connection
@@ -571,6 +301,43 @@ type NumericTelemConfig = versions.NumericTelemConfig
 
 // ScaledConfig is the base configuration for any symbol drawn at a scale multiplier.
 type ScaledConfig = versions.ScaledConfig
+
+// FormatConfig is how a node shows a number.
+type FormatConfig = versions.FormatConfig
+
+// StateBinding is how one node reads one state of its symbol.
+type StateBinding = versions.StateBinding
+
+// Source is where a state reads its value.
+type Source = versions.Source
+
+// SourceVariant is implemented by every Source variant.
+type SourceVariant = versions.SourceVariant
+
+// SourceType is the "type" value that selects a variant of Source.
+type SourceType = versions.SourceType
+
+const (
+	// ChannelSourceType reads a channel.
+	ChannelSourceType SourceType = versions.ChannelSourceType
+	// LocalSourceType holds a value in the node.
+	LocalSourceType SourceType = versions.LocalSourceType
+)
+
+// ChannelSource reads a channel.
+type ChannelSource = versions.ChannelSource
+
+// LocalSource holds a value in the node.
+type LocalSource = versions.LocalSource
+
+// CommandBinding is the channel of a command that has no state.
+type CommandBinding = versions.CommandBinding
+
+// EdgeLabel is the text written along an edge.
+type EdgeLabel = versions.EdgeLabel
+
+// EdgeLabelPosition is where one copy of an edge's label sits.
+type EdgeLabelPosition = versions.EdgeLabelPosition
 
 // Where is a filter that selects schematics.
 type Where struct {

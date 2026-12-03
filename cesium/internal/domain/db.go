@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // DB provides a persistent, concurrent store for reading and writing domains of
@@ -59,12 +60,14 @@ type Config struct {
 	// FS is the filesystem that the DB will use to store its data. DB will write to the
 	// root of the filesystem, so this should probably be a subdirectory. DB should have
 	// exclusive access, and it should be empty when the DB is first opened.
+	//
 	// [REQUIRED]
 	FS fs.FS
 	alamos.Instrumentation
 	// FileSize is the maximum size, in bytes, for a writer to be created on a file.
 	// Note while that a file's size may still exceed this value, it is not likely to
 	// exceed by much with frequent commits.
+	//
 	// [OPTIONAL] Default: 800 MB
 	FileSize telem.Size
 	// MaxDescriptors is the maximum number of file descriptors that the DB will use for
@@ -72,21 +75,26 @@ type Config struct {
 	// higher value will allow more concurrent reads and writes. It's important to note
 	// that the exact performance impact of changing this value is still relatively
 	// unknown.
+	//
 	// [OPTIONAL] Default: 100
 	MaxDescriptors int
 	// GCThreshold is the minimum tombstone proportion of the FileSize to trigger a GC.
 	// Must be in (0, 1].
 	// Note: Setting this value to 0 will have NO EFFECT as it is the default value.
 	// instead, set it to a very small number greater than 0.
+	//
 	// [OPTIONAL] Default: 0.2
 	GCThreshold float32
-	// OnHistoryChange receives the time range of each domain inserted before the last,
-	// each commit to a domain that is not the last, and each delete that removes data.
-	// It runs inline under the DB's locks and must not block or call back into the DB.
+	// OnHistoryChange receives the time range of each domain inserted before the last
+	// and each commit to a domain that is not the last, after the index releases its
+	// lock. Delete returns its range and the changes of the commits that it reveals
+	// instead.
+	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
 	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic, so
 	// that a change to the system clock does not delay a persist.
+	//
 	// [OPTIONAL] Default: xtime.Real
 	Clock xtime.Clock
 }
@@ -139,18 +147,32 @@ func Open(configs ...Config) (*DB, error) {
 		return nil, err
 	}
 	idx := &index{onHistoryChange: cfg.OnHistoryChange}
+	idx.mu.rewrites = make(map[uint16]uint64)
 	idxPst, err := openIndexPersist(idx, cfg.FS)
 	if err != nil {
 		return nil, err
 	}
 	idx.indexPersist = idxPst
-	idx.mu.pointers, err = idxPst.load()
+	pointers, err := idxPst.load()
 	if err != nil {
 		return nil, errors.Combine(err, idxPst.Close())
 	}
+	idx.mu.pointers = wholePointers(pointers)
+	// The file holds every kept pointer, so an append stays in place when Open dropped
+	// none. After a drop, inPlace still counts the pointers of the file, so a write
+	// replaces the file unless it rewrites only the file's last pointer.
+	idx.persistHead = len(idx.mu.pointers)
+	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
+		cfg.L.Warn(
+			"dropped the domain pointers that no write left whole",
+			zap.Int("kept", len(idx.mu.pointers)),
+			zap.Int("dropped", dropped),
+		)
+	}
 	var initialSize int64
-	for _, p := range idx.mu.pointers {
-		initialSize += int64(p.size)
+	for i := range idx.mu.pointers {
+		idx.mu.pointers[i].id = idx.unprotectedNextID()
+		initialSize += int64(idx.mu.pointers[i].size)
 	}
 	idx.totalSize = &atomic.Int64{}
 	idx.totalSize.Store(initialSize)
@@ -207,8 +229,20 @@ func (db *DB) MarkClosed() error {
 // UnmarkClosed opens a DB that MarkClosed marked closed.
 func (db *DB) UnmarkClosed() { db.closed.Store(false) }
 
+// Retain counts a user of db that is not one of its writers or iterators. MarkClosed
+// returns an error wrapping resource.ErrOpen until the caller calls release.
+func (db *DB) Retain() (release func()) {
+	db.resourceCount.Add(1)
+	return func() { db.resourceCount.Add(-1) }
+}
+
 // Release frees the files of a DB that MarkClosed marked closed.
 func (db *DB) Release() error { return errors.Join(db.fc.close(), db.idx.close()) }
+
+// Persist writes the index of db to disk, so that a reopen sees every commit made
+// before the call. It needs no writer, and is safe to call concurrently with the
+// methods of any writer of db.
+func (db *DB) Persist() error { return db.idx.persist() }
 
 // Close closes the DB. Close should not be called concurrently with any other DB
 // methods. If close fails for a reason other than unclosed writers/readers, the

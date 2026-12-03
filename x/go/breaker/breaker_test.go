@@ -24,12 +24,15 @@ import (
 
 var _ = Describe("Config", func() {
 	Describe("Validate", func() {
-		valid := breaker.Config{
-			BaseInterval: time.Second,
-			Scale:        1,
-			MaxRetries:   3,
-			Clock:        xtime.Real,
-		}
+		var valid breaker.Config
+		BeforeEach(func() {
+			valid = breaker.Config{
+				BaseInterval: time.Second,
+				Scale:        1,
+				MaxRetries:   3,
+				Clock:        xtime.Real,
+			}
+		})
 
 		It("Should accept a fully specified config", func() {
 			Expect(valid.Validate()).To(Succeed())
@@ -135,6 +138,19 @@ var _ = Describe("Breaker", func() {
 		}))
 		Expect(b.Wait(canceled)).To(BeFalse())
 		Expect(clock.Pending()).To(Equal(0))
+	})
+
+	It("Should wait one second by default", func(ctx SpecContext) {
+		clock := &timetestutil.Clock{}
+		b := MustSucceed(breaker.NewBreaker(breaker.Config{
+			MaxRetries: 1,
+			Clock:      clock,
+		}))
+		waited := make(chan bool, 1)
+		var wg sync.WaitGroup
+		wg.Go(func() { waited <- b.Wait(ctx) })
+		advanceTo(clock, waited, time.Second)
+		wg.Wait()
 	})
 
 	It(

@@ -37,16 +37,14 @@ describe("payload", () => {
     });
 
     it("should parse a decoded non-finite value again", () => {
-      const entry = payload.floatEntryZ.parse({ label: "LOW", value: "-Infinity" });
-      expect(payload.floatEntryZ.parse(entry).value).toBe(-Infinity);
+      const value = payload.floatZ.parse("-Infinity");
+      expect(payload.floatZ.parse(value)).toBe(-Infinity);
     });
 
-    it("should encode a non-finite value inside an entry", () => {
-      const entry = payload.floatEntryZ.parse({ label: "LOW", value: "-Infinity" });
-      expect(z.encode(payload.floatEntryZ, entry)).toEqual({
-        label: "LOW",
-        value: "-Infinity",
-      });
+    it("should encode a non-finite value inside an object", () => {
+      const schema = z.object({ value: payload.floatZ });
+      const decoded = schema.parse({ value: "-Infinity" });
+      expect(z.encode(schema, decoded)).toEqual({ value: "-Infinity" });
     });
   });
 

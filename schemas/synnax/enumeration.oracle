@@ -12,9 +12,11 @@ import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/patch"
 
-@go output "core/pkg/service/enumeration"
-@py output "client/py/synnax/enumeration"
-@ts output "client/ts/src/enumeration"
+@cpp output "client/cpp/enumeration"
+@go output  "core/pkg/service/enumeration"
+@pb
+@py output  "client/py/synnax/enumeration"
+@ts output  "client/ts/src/enumeration"
 
 Key = uuid {
     @doc value "is the key of an enumeration."
@@ -94,6 +96,8 @@ Enumeration struct {
         is a set of states that maps exact values to names and colors. A record that
         shows states holds its key, so an edit to the enumeration changes each user.
     """
+    @go entry
+    @go imex       body
     @go marshal
     @go migrate
     @resource type "enumeration"

@@ -13,10 +13,12 @@ package channel
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -26,21 +28,16 @@ import (
 // gorp.TableConfig.Name.
 const tableName = "channel"
 
-// Retrieve is used to retrieve Channel records from the database using a
-// builder pattern for constructing queries.
-type Retrieve struct {
-	gorp    gorp.Retrieve[Key, Channel]
-	indexes indexes
-}
-
 // indexes bundles the per-Service secondary indexes registered on the
 // Channel table. Each index is constructed via newIndexes and threaded
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Channel, string]
-	group  *gorp.KeyReference[Key, Channel, group.Key]
-	search *gorp.SearchIndex[Key, Channel]
+	name        *gorp.SortedIndex[Key, Channel, string]
+	group       *gorp.KeyReference[Key, Channel, group.Key]
+	rewiresFrom *gorp.KeyReference[Key, Channel, Key]
+	search      *gorp.SearchIndex[Key, Channel]
+	sibling     *gorp.UniqueIndex[Key, Channel, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -64,16 +61,82 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Channel, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Channel, from, to group.Key) {
-				if e.Group != nil && *e.Group == from {
-					*e.Group = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Channel,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
 				}
+				return nil
+			},
+		}),
+		rewiresFrom: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Channel, Key]{
+			Name:     "rewires.from",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Channel) []Key {
+				var targets []Key
+				for _, v1 := range e.Rewires {
+					if v1.From != 0 {
+						if targets == nil {
+							targets = make([]Key, 0, len(e.Rewires))
+						}
+						targets = append(targets, v1.From)
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Channel, t Key) []string {
+				for i4, v5 := range e.Rewires {
+					if v5.From == t {
+						return []string{"rewires", strconv.Itoa(i4), "from"}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Channel, t Key) {
+				for i2 := range e.Rewires {
+					if e.Rewires[i2].From == t {
+						e.Rewires[i2].From = 0
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Channel,
+				to map[Key]Key,
+			) error {
+				for i3 := range e.Rewires {
+					if t, ok := to[e.Rewires[i3].From]; ok {
+						e.Rewires[i3].From = t
+					}
+				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Channel](
 			"search",
 			func(e *Channel) []string {
 				return []string{string(e.Name)}
+			},
+		),
+		sibling: group.NewMemberIndex[Key, Channel](
+			resource.TypeChannel,
+			func(e *Channel) group.Sibling {
+				var s group.Sibling
+				if e.Group != nil {
+					s.Parent = *e.Group
+				}
+				s.Name = e.Name
+				return s
 			},
 		),
 	}
@@ -85,6 +148,7 @@ func (i indexes) all() []gorp.Index[Key, Channel] {
 	return []gorp.Index[Key, Channel]{
 		i.name,
 		i.search,
+		i.sibling,
 	}
 }
 
@@ -93,6 +157,7 @@ func (i indexes) all() []gorp.Index[Key, Channel] {
 func (i indexes) references() []gorp.Reference[Key, Channel] {
 	return []gorp.Reference[Key, Channel]{
 		i.group,
+		i.rewiresFrom,
 	}
 }
 
@@ -113,7 +178,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Channel] {
 		return r.indexes.name.Ordered(dir)
@@ -240,16 +305,6 @@ func MatchIsIndex(v bool) Filter {
 	}
 }
 
-// MatchInternal returns a filter for channels by their
-// Internal field.
-func MatchInternal(v bool) Filter {
-	return func(Retrieve) gorp.Filter[Key, Channel] {
-		return gorp.Match(func(_ gorp.Context, e *Channel) (bool, error) {
-			return e.Internal == v, nil
-		})
-	}
-}
-
 // MatchGroups returns a filter for channels
 // whose Group matches any of the provided
 // values.
@@ -309,8 +364,8 @@ func (r Retrieve) Entries(es *[]Channel) Retrieve {
 // Limit sets the maximum number of channels to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

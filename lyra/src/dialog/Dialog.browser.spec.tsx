@@ -9,7 +9,14 @@
 
 // The pure entry leaves the act environment of the browser specs alone.
 import { act, cleanup, fireEvent, render } from "@testing-library/react/pure";
-import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
+import {
+  type CSSProperties,
+  type ReactElement,
+  type ReactNode,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   afterEach,
   assert,
@@ -24,12 +31,11 @@ import { type Locator, page, userEvent } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
-import { PORTAL_ID_ATTR, PORTAL_OWNER_ATTR } from "@/dialog/useClickOutside";
 import { Input } from "@/input";
 import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Portal } from "@/portal";
-import { computed, renderThemed, resolve } from "@/styletest";
+import { computed, renderThemed, resolve, withMotion } from "@/styletest";
 import { Triggers } from "@/triggers";
 
 const TALL = <div style={{ height: 2000, flexShrink: 0 }}>Tall</div>;
@@ -175,6 +181,52 @@ const Widening = (): ReactElement => {
   );
 };
 
+/** A dropdown whose content a button in it widens and narrows again. */
+const Stretching = (): ReactElement => {
+  const [width, setWidth] = useState(100);
+  return (
+    <div style={{ display: "flex", justifyContent: "flex-end", width: "724px" }}>
+      <Dialog.Frame>
+        <Dialog.Trigger>Menu</Dialog.Trigger>
+        <Dialog.Dialog>
+          <button style={{ width }} onClick={() => setWidth(width === 100 ? 500 : 100)}>
+            Resize
+          </button>
+        </Dialog.Dialog>
+      </Dialog.Frame>
+    </div>
+  );
+};
+
+/** A part of a trigger that opens the dialog against itself, as a tag does. */
+const Part = ({
+  name,
+  style,
+}: {
+  name: string;
+  style: CSSProperties;
+}): ReactElement => {
+  const { toggleAt } = Dialog.useContext();
+  return (
+    <button style={style} onClick={(e) => toggleAt(e.currentTarget)}>
+      {name}
+    </button>
+  );
+};
+
+/** A trigger with one part at the middle of the window and one at its right edge. */
+const Parts = (): ReactElement => (
+  <Dialog.Frame>
+    <div style={{ display: "flex", width: "1000px" }}>
+      <Part name="Middle" style={{ marginLeft: 500 }} />
+      <Part name="Edge" style={{ marginLeft: "auto" }} />
+    </div>
+    <Dialog.Dialog>
+      <div style={{ width: 300, height: 50 }} />
+    </Dialog.Dialog>
+  </Dialog.Frame>
+);
+
 const ITEMS = Array.from({ length: 200 }, (_, i) => `item-${i}`);
 
 const VirtualList = (): ReactElement => (
@@ -198,21 +250,21 @@ const VirtualList = (): ReactElement => (
   </Triggers.Provider>
 );
 
-/** @returns whether each dialog added to the page was shown before it was painted. */
-const watchDialogMounts = (): boolean[] => {
-  const shown: boolean[] = [];
+/** @returns a snapshot of each dialog added to the page, taken before it is painted. */
+const watchDialogMounts = <T,>(snapshot: (dialog: Element) => T): T[] => {
+  const snapshots: T[] = [];
   const observer = new MutationObserver((records) => {
     for (const { addedNodes } of records)
       for (const node of addedNodes) {
         if (!(node instanceof Element)) continue;
         const dialog =
           node.closest('[role="dialog"]') ?? node.querySelector('[role="dialog"]');
-        if (dialog != null) shown.push(dialog.classList.contains(CSS.visible(true)));
+        if (dialog != null) snapshots.push(snapshot(dialog));
       }
   });
   observer.observe(document.body, { childList: true, subtree: true });
   onTestFinished(() => observer.disconnect());
-  return shown;
+  return snapshots;
 };
 
 /** An item that closes its dropdown when clicked, and cannot take the focus. */
@@ -385,9 +437,49 @@ describe("Dialog", () => {
       expect(onTop(dialog)).toBe(true);
     });
 
+    it("should focus an autoFocus field as it mounts, before the popover shows", async () => {
+      // A closed popover gets display: none from the browser, which the surface's own
+      // display overrides. Without it, React's autoFocus would focus nothing.
+      const mounted: { display: string; focused: boolean; open: boolean }[] = [];
+      const Field = (): ReactElement => {
+        const ref = useRef<HTMLInputElement>(null);
+        useLayoutEffect(() => {
+          const surface = ref.current?.closest("[popover]");
+          assert(surface != null);
+          mounted.push({
+            display: getComputedStyle(surface).display,
+            focused: document.activeElement === ref.current,
+            open: surface.matches(":popover-open"),
+          });
+        }, []);
+        return <input ref={ref} aria-label="Search" autoFocus />;
+      };
+      await renderThemed(
+        <Triggers.Provider>
+          <Dialog.Frame>
+            <Dialog.Trigger>Menu</Dialog.Trigger>
+            <Dialog.Dialog>
+              <Field />
+            </Dialog.Dialog>
+          </Dialog.Frame>
+        </Triggers.Provider>,
+      );
+      await userEvent.click(button("Menu"));
+      await expect.element(page.getByLabelText("Search")).toHaveFocus();
+      expect(mounted).toEqual([{ display: "flex", focused: true, open: false }]);
+    });
+
     it("should show in the top layer", async () => {
       const { dialog } = await openDialog("floating");
       expect(dialog.matches(":popover-open")).toBe(true);
+    });
+
+    it("should start its entrance animation only once it is placed", async () => {
+      const animations = watchDialogMounts((d) =>
+        withMotion(() => computed(d, "animation-name")),
+      );
+      await openDialog("floating");
+      expect(animations).toEqual(["none"]);
     });
 
     it("should open beside its trigger without covering it", async () => {
@@ -420,7 +512,7 @@ describe("Dialog", () => {
       await userEvent.click(button("Menu"));
       await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
       await userEvent.click(button("Grow"));
-      const shown = watchDialogMounts();
+      const shown = watchDialogMounts((d) => d.classList.contains(CSS.visible(true)));
       await userEvent.click(button("A much longer menu"));
       const dialog = page.getByRole("dialog").element();
       await expect.poll(() => computed(dialog, "opacity")).toBe("1");
@@ -1118,24 +1210,6 @@ describe("Dialog", () => {
     });
   });
 
-  it("should link the portaled dialog back to its frame", () => {
-    const c = render(
-      <Triggers.Provider>
-        <Dialog.Frame>
-          <Dialog.Trigger>Toggle</Dialog.Trigger>
-          <Dialog.Dialog>
-            <p>Content</p>
-          </Dialog.Dialog>
-        </Dialog.Frame>
-      </Triggers.Provider>,
-    );
-    fireEvent.click(c.getByText("Toggle"));
-    const frame = c.container.querySelector(`[${PORTAL_ID_ATTR}]`);
-    const id = frame?.getAttribute(PORTAL_ID_ATTR);
-    expect(id).toBeTruthy();
-    expect(c.getByRole("dialog").getAttribute(PORTAL_OWNER_ATTR)).toEqual(id);
-  });
-
   describe("trigger accessibility", () => {
     it("should mark the trigger as the control of a collapsed dialog", () => {
       const c = render(
@@ -1300,6 +1374,42 @@ describe("Dialog", () => {
     });
   });
 
+  describe("side", () => {
+    it("should open on its first side again after it closes", async () => {
+      await renderThemed(<Stretching />);
+      await userEvent.click(button("Menu"));
+      const trigger = button("Menu").getBoundingClientRect();
+      const dialog = (): DOMRect =>
+        page.getByRole("dialog").element().getBoundingClientRect();
+      const endsAtTrigger = (): boolean => Math.abs(dialog().right - trigger.right) < 1;
+      await expect.poll(() => dialog().left).toBeCloseTo(trigger.left, 0);
+      // Too wide to hang from the trigger's left, so it ends at the trigger's right.
+      await userEvent.click(button("Resize"));
+      await expect.poll(endsAtTrigger).toBe(true);
+      // Narrow again, it keeps that side while it stays open.
+      await userEvent.click(button("Resize"));
+      await expect.poll(() => dialog().width < 200 && endsAtTrigger()).toBe(true);
+      await userEvent.click(button("Menu"));
+      await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+      await userEvent.click(button("Menu"));
+      await expect.element(page.getByRole("dialog")).toBeVisible();
+      await expect.poll(() => dialog().left).toBeCloseTo(trigger.left, 0);
+    });
+
+    it("should pick its side again at another part of the trigger", async () => {
+      await renderThemed(<Parts />);
+      const dialog = (): DOMRect =>
+        page.getByRole("dialog").element().getBoundingClientRect();
+      await userEvent.click(button("Edge"));
+      // Too wide to hang from the left of the edge part, so it ends at its right.
+      const edge = button("Edge").getBoundingClientRect();
+      await expect.poll(() => dialog().right).toBeCloseTo(edge.right, 0);
+      await userEvent.click(button("Middle"));
+      const middle = button("Middle").getBoundingClientRect();
+      await expect.poll(() => dialog().left).toBeCloseTo(middle.left, 0);
+    });
+  });
+
   describe("window fit", () => {
     afterEach(() => {
       vi.restoreAllMocks();
@@ -1400,6 +1510,19 @@ describe("Dialog", () => {
       resize();
       expect(el.style.top).toBe(`${top}px`);
       expect(variable(el, "available-height")).toBe(`${500 - top - 6}px`);
+    });
+
+    it("should go back to its first side when the window widens again", () => {
+      // Below and left-aligned fits the full window. At 650 pixels, only below and
+      // right-aligned fits.
+      const el = open(rect(400, 100, 100, 30), rect(0, 0, 300, 100));
+      expect(el.style.left).toBe("400px");
+      const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(650);
+      resize();
+      expect(el.style.left).toBe("200px");
+      width.mockRestore();
+      resize();
+      expect(el.style.left).toBe("400px");
     });
 
     describe("a connected dialog with a min-width", () => {

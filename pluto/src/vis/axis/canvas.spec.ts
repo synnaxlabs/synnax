@@ -23,7 +23,7 @@ const PROPS: axis.AxisProps = {
   container: box.construct({ x: 0, y: 0 }, { width: 340, height: 450 }),
   position: POSITION,
   size: 30,
-  decimalToDataScale: scale.Scale.scale<number>(0, 1).scale(0, 100),
+  decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(0, 100),
 };
 
 const state = (loc: location.Outer) =>
@@ -65,6 +65,15 @@ describe("axis/canvas", () => {
       }),
     );
 
+    (["left", "right"] as const).forEach((loc) =>
+      it(`should keep ${loc} end tick labels inside the axis`, () => {
+        const ys = glyphsAfter(loc, "start").map(({ y }) => y);
+        const top = PROPS.position.y;
+        expect(Math.min(...ys)).toBeGreaterThanOrEqual(top);
+        expect(Math.max(...ys)).toBeLessThanOrEqual(top + box.height(PROPS.plot));
+      }),
+    );
+
     it("should center a tick label on its tick", () => {
       const [first] = glyphsAfter("bottom", "center", "middle");
       expect(first.x).toBeCloseTo(POSITION.x - canvasTest.ATLAS_ADVANCE / 2);
@@ -102,11 +111,11 @@ describe("axis/canvas", () => {
     const SEGMENTS = [
       {
         position: { lower: -Infinity, upper: 0.5 },
-        decimalToDataScale: scale.Scale.scale<number>(0, 0.5).scale(0, 50),
+        decimalToDataScale: scale.Transform.scale<number>(0, 0.5).scale(0, 50),
       },
       {
         position: { lower: 0.5, upper: Infinity },
-        decimalToDataScale: scale.Scale.scale<number>(0.5, 1).scale(1000, 1050),
+        decimalToDataScale: scale.Transform.scale<number>(0.5, 1).scale(1000, 1050),
       },
     ];
 

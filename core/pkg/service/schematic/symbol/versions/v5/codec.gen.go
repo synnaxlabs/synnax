@@ -230,7 +230,7 @@ func (c *Condition) DecodeOrc(r *orc.Reader) error {
 // EncodeOrc writes the value to w in the Orc binary format.
 func (d Drawing) EncodeOrc(w *orc.Writer) error {
 	switch v := d.Variant.(type) {
-	case SvgDrawing:
+	case SVGDrawing:
 		w.String("svg")
 		w.String(v.Markup)
 	default:
@@ -247,7 +247,7 @@ func (d *Drawing) DecodeOrc(r *orc.Reader) error {
 	}
 	switch string(tag) {
 	case "svg":
-		var v SvgDrawing
+		var v SVGDrawing
 		if v.Markup, err = r.String(); err != nil {
 			return err
 		}
@@ -583,12 +583,8 @@ func (mv *Motion) DecodeOrc(r *orc.Reader) error {
 	switch string(tag) {
 	case "spin":
 		var v SpinMotion
-		{
-			rawV, err := r.Float64()
-			if err != nil {
-				return err
-			}
-			v.Rate = telem.Rate(rawV)
+		if v.Rate, err = r.Float64(); err != nil {
+			return err
 		}
 		{
 			present, err := r.Bool()
@@ -606,12 +602,8 @@ func (mv *Motion) DecodeOrc(r *orc.Reader) error {
 		mv.Variant = v
 	case "flow":
 		var v FlowMotion
-		{
-			rawV, err := r.Float64()
-			if err != nil {
-				return err
-			}
-			v.Rate = telem.Rate(rawV)
+		if v.Rate, err = r.Float64(); err != nil {
+			return err
 		}
 		{
 			present, err := r.Bool()
@@ -676,6 +668,9 @@ func (p Paint) EncodeOrc(w *orc.Writer) error {
 	case EntryPaint:
 		w.String("entry")
 		w.String(v.State)
+	case ContrastPaint:
+		w.String("contrast")
+		w.String(v.State)
 	case NodePaint:
 		w.String("node")
 	case ColorPaint:
@@ -698,6 +693,12 @@ func (p *Paint) DecodeOrc(r *orc.Reader) error {
 	switch string(tag) {
 	case "entry":
 		var v EntryPaint
+		if v.State, err = r.String(); err != nil {
+			return err
+		}
+		p.Variant = v
+	case "contrast":
+		var v ContrastPaint
 		if v.State, err = r.String(); err != nil {
 			return err
 		}
@@ -783,6 +784,55 @@ func (p *Part) DecodeOrc(r *orc.Reader) error {
 }
 
 // EncodeOrc writes the value to w in the Orc binary format.
+func (rv Ref) EncodeOrc(w *orc.Writer) error {
+	switch v := rv.Variant.(type) {
+	case BuiltinRef:
+		w.String("builtin")
+		w.String(v.Name)
+	case CustomRef:
+		w.String("custom")
+		w.Write(v.Key[:])
+	case MissingRef:
+		w.String("missing")
+		w.String(v.Key)
+	default:
+		return errors.Newf("Ref: nil or unknown variant %T", rv.Variant)
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rv *Ref) DecodeOrc(r *orc.Reader) error {
+	tag, err := r.StringBytes()
+	if err != nil {
+		return err
+	}
+	switch string(tag) {
+	case "builtin":
+		var v BuiltinRef
+		if v.Name, err = r.String(); err != nil {
+			return err
+		}
+		rv.Variant = v
+	case "custom":
+		var v CustomRef
+		if _, err := r.Read(v.Key[:]); err != nil {
+			return err
+		}
+		rv.Variant = v
+	case "missing":
+		var v MissingRef
+		if v.Key, err = r.String(); err != nil {
+			return err
+		}
+		rv.Variant = v
+	default:
+		return errors.Newf("Ref: unknown variant %q", tag)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
 func (s Spec) EncodeOrc(w *orc.Writer) error {
 	if err := s.Drawing.EncodeOrc(w); err != nil {
 		return err
@@ -841,7 +891,6 @@ func (s Spec) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	w.String(s.Variant)
 	w.Float64(float64(s.Scale))
 	w.Bool(s.StrokeScaled)
 	if s.PreviewViewport != nil {
@@ -969,9 +1018,6 @@ func (s *Spec) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
-	if s.Variant, err = r.String(); err != nil {
-		return err
-	}
 	if s.Scale, err = r.Float64(); err != nil {
 		return err
 	}
@@ -1071,52 +1117,6 @@ func (s *State) DecodeOrc(r *orc.Reader) error {
 		s.Variant = v
 	default:
 		return errors.Newf("State: unknown variant %q", tag)
-	}
-	return nil
-}
-
-// EncodeOrc writes the value to w in the Orc binary format.
-func (so StateOverride) EncodeOrc(w *orc.Writer) error {
-	w.String(so.Key)
-	w.String(so.Name)
-	w.Bool(so.Regions != nil)
-	if so.Regions != nil {
-		w.Uint32(uint32(len(so.Regions)))
-		for i := range so.Regions {
-			if err := so.Regions[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
-// DecodeOrc reads the value from r in the Orc binary format.
-func (so *StateOverride) DecodeOrc(r *orc.Reader) error {
-	var err error
-	if so.Key, err = r.String(); err != nil {
-		return err
-	}
-	if so.Name, err = r.String(); err != nil {
-		return err
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			so.Regions = make([]Region, n)
-			for i := range so.Regions {
-				if err = so.Regions[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
 	}
 	return nil
 }

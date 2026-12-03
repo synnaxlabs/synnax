@@ -29,12 +29,7 @@ import { actions } from "@/actions";
 import { DisconnectedError } from "@/errors";
 import type { framer } from "@/framer";
 import { query } from "@/query";
-import {
-  type Key as RackKey,
-  resourceID as rackResourceID,
-  statusDetailsZ as rackStatusDetailsZ,
-  statusZ as rackStatusZ,
-} from "@/rack/types.gen";
+import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 import { createOf, encode, reduceAll } from "@/task/actions";
@@ -72,7 +67,7 @@ import {
   serverComputed,
   shortcutZ,
 } from "@/task/where.gen";
-import { checkForMultipleOrNoResults, singleQueryError } from "@/util/retrieve";
+import { util } from "@/util";
 
 export type { PayloadSchemas as Schemas } from "@/task/types.gen";
 
@@ -106,7 +101,7 @@ const LOADING_COMMANDS = ["start", "stop"];
 
 // A rack is healthy while its Driver runs and reports no error.
 const isRackHealthy = (stat: status.Status): boolean =>
-  rackStatusDetailsZ.safeParse(status.detailsOf(stat)).data?.running === true &&
+  rack.statusDetailsZ.safeParse(status.detailsOf(stat)).data?.running === true &&
   stat.variant !== "error";
 
 /** How long a command waits for the Driver before the wait is called off. */
@@ -178,7 +173,7 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
  */
 export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
-  readonly rack: RackKey;
+  readonly rack: rack.Key;
   name: string;
   internal: boolean;
   type: z.infer<S["type"]>;
@@ -367,9 +362,6 @@ const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
-const copyReqZ = z.object({ key: keyZ, name: z.string() });
-const copyResZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({ task: payloadZ(schemas) });
 
 const matchesSingle = (t: Omit<Task, "status">, q: SingleRequest): boolean =>
   matches(LINES, t, singleWhere(q));
@@ -650,29 +642,15 @@ export class Client extends query.Retriever<
       const request = query.dropOne(params);
       if (isOneParams(request) && !z.validate(retrieveParamsZ, request)) {
         const res = singleQueryZ.safeParse(request);
-        if (!res.success) throw singleQueryError("task", request, res.error);
+        if (!res.success) throw util.singleQueryError("task", request, res.error);
       }
       const req = retrieveParamsZ.parse(request);
       const sugared = await this.execRetrieve<S>(req, schemas);
-      checkForMultipleOrNoResults("task", req, sugared, isSingle);
+      util.checkForMultipleOrNoResults("task", req, sugared, isSingle);
       return isSingle ? sugared[0] : sugared;
     }
     if (isSingle) return (await super.retrieve(params)) as Task<S>;
     return (await super.retrieve(params)) as unknown as Task<S>[];
-  }
-
-  /** Copies the task with the given key under a new key and name. */
-  async copy(key: Key, name: string): Promise<Task> {
-    const copyRes = copyResZ();
-    const response = await this.cfg.unary.send(
-      "/task/copy",
-      { key, name },
-      copyReqZ,
-      copyRes,
-    );
-    const sugared = this.sugar(response.task);
-    this.writeThrough(sugared);
-    return sugared;
   }
 
   private async execRetrieve<S extends Schemas = Schemas>(
@@ -696,9 +674,9 @@ export class Client extends query.Retriever<
     return this.sugar({ ...payload, status: st });
   }
 
-  private downRackStatus(rack: RackKey | undefined): status.Status | undefined {
-    if (rack == null || primitive.isZero(rack)) return undefined;
-    const stat = this.cfg.statuses.ownedBy(rackResourceID(rack));
+  private downRackStatus(key: rack.Key | undefined): status.Status | undefined {
+    if (key == null || primitive.isZero(key)) return undefined;
+    const stat = this.cfg.statuses.ownedBy(rack.resourceID(key));
     if (stat == null || isRackHealthy(stat)) return undefined;
     return stat;
   }
@@ -843,7 +821,7 @@ export class Client extends query.Retriever<
     if ("key" in q) {
       // The refresh covers a cached task whose status has not synced.
       const tasks = await this.store.retrieve([q.key], { refresh: true });
-      checkForMultipleOrNoResults(
+      util.checkForMultipleOrNoResults(
         "task",
         { where: { key: { eq: q.key } } },
         tasks,
@@ -856,7 +834,7 @@ export class Client extends query.Retriever<
       async (since) =>
         await this.cfg.statuses.store.track(async (statusSince) => {
           const tasks = await this.execRetrieve({ where, includeStatus: true });
-          checkForMultipleOrNoResults("task", { where }, tasks, true);
+          util.checkForMultipleOrNoResults("task", { where }, tasks, true);
           this.hydrate(tasks[0], since, statusSince);
           return tasks[0];
         }),
@@ -1013,7 +991,7 @@ export class Client extends query.Retriever<
   };
 
   // Reads only cached tasks: a fetch would make a command need read access to its task.
-  private racksOf(tasks: Key[]): RackKey[] {
+  private racksOf(tasks: Key[]): rack.Key[] {
     return tasks.flatMap((t) => this.store.get(t)?.rack ?? []);
   }
 }
@@ -1067,7 +1045,13 @@ const writeCommands = async (
   commands: KeyedCommand[],
 ): Promise<void> => {
   const w = await frameClient.openWriter(COMMAND_CHANNEL_NAME);
-  await w.write(COMMAND_CHANNEL_NAME, commands);
+  try {
+    await w.write(COMMAND_CHANNEL_NAME, commands);
+  } catch (e) {
+    // The write error is the cause; a close error would only hide it.
+    await w.close().catch(() => {});
+    throw errors.fromUnknown(e);
+  }
   await w.close();
 };
 
@@ -1160,7 +1144,7 @@ interface ExecuteCommandsSyncInternalParams<StatusData extends z.ZodType = z.Zod
   openStatuses: StatusOpener;
   commands: NewCommand[];
   /** The racks of the commanded tasks. The wait fails when one of them goes down. */
-  racks: RackKey[];
+  racks: rack.Key[];
   timeout?: CrudeTimeSpan;
   timer?: timer.Start;
   statusDataZ: StatusData;
@@ -1181,7 +1165,7 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   const rackOwners = new Set(
     racks
       .filter((r) => primitive.isNonZero(r))
-      .map((r) => resource.idToString(rackResourceID(r))),
+      .map((r) => resource.idToString(rack.resourceID(r))),
   );
   const cmds = keyCommands(commands);
   const cmdKeys = cmds.map((c) => c.key);
@@ -1215,7 +1199,7 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   // Statuses for other tasks and racks arrive too. Rack details parse as task details,
   // so the owner tells a rack status apart.
   const onStatus = (decoded: unknown): void => {
-    const rackRes = rackStatusZ.safeParse(decoded);
+    const rackRes = rack.statusZ.safeParse(decoded);
     if (
       rackRes.success &&
       rackRes.data.owner != null &&

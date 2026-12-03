@@ -7,16 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
+import { device, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id } from "@synnaxlabs/x";
+import { caseconv, id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import {
-  awaitStatusDescription,
   createHardware,
   createNIDevice,
   renderNITaskForm,
@@ -29,7 +28,11 @@ import {
   preloadForms,
   selectFromDropdown,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText, getIconButton } from "@/testutil";
+import {
+  findDialogTriggerByText,
+  getIconButton,
+  getInputByItemLabel,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -130,6 +133,30 @@ describe("CounterRead", () => {
     );
     await waitFor(() => expect(screen.getByText("Measurement time")).toBeTruthy());
     expect(screen.queryByText("Divisor")).toBeNull();
+  });
+
+  it("should show a measurement time stored in nanoseconds", async () => {
+    const { container } = await renderCounterRead(
+      createConfig([
+        createChannel("ci_frequency", 0, { measMethod: "HighFreq2Ctr", measTime: 2e6 }),
+      ]),
+    );
+    await waitFor(() =>
+      expect(getInputByItemLabel(container, "Measurement time").value).toBe("2ms"),
+    );
+  });
+
+  it("should read a measurement time typed alone as seconds", async () => {
+    const { container } = await renderCounterRead(
+      createConfig([createChannel("ci_frequency", 0, { measMethod: "HighFreq2Ctr" })]),
+    );
+    const input = await waitFor(() =>
+      getInputByItemLabel(container, "Measurement time"),
+    );
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: "0.003" } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(input.value).toBe("3ms"));
   });
 
   it("should reveal the divisor field for two-counter large-range measurement", async () => {
@@ -250,22 +277,6 @@ describe("CounterRead", () => {
     ).toBeTruthy();
   });
 
-  it("should surface an error when channels span devices on different racks", async () => {
-    const devA = await createNIDevice(client);
-    const devB = await createNIDevice(client);
-    const { statuses, container } = await renderCounterRead(
-      createConfig([
-        createChannel("ci_frequency", 0, { device: devA.key }),
-        createChannel("ci_frequency", 1, { device: devB.key }),
-      ]),
-    );
-    await clickDeploy(container);
-    await awaitStatusDescription(
-      statuses,
-      /Cannot create task with channels from multiple racks/,
-    );
-  });
-
   it("should create the task with one channel", async () => {
     const tsk = await createWithHook(
       NI.Task.useCreateCounterRead,
@@ -285,7 +296,8 @@ describe("CounterRead", () => {
   });
 
   it("should create the task with a channel on each of the given devices", async () => {
-    const devices = [await createNIDevice(client), await createNIDevice(client)];
+    const first = await createNIDevice(client);
+    const devices = [first, await createNIDevice(client, { rack: first.rack })];
     const keys = devices.map((d) => d.key);
     const tsk = await createWithHook(
       NI.Task.useCreateCounterRead,
@@ -335,7 +347,7 @@ describe("CounterRead ports", () => {
     const devA = await createNIDevice(client, {
       properties: { hardware: createHardware() },
     });
-    const devB = await createNIDevice(client);
+    const devB = await createNIDevice(client, { rack: devA.rack });
     const { container, draft } = await renderCounterRead(
       createConfig([
         createChannel("ci_frequency", 0, { device: devA.key }),
@@ -377,6 +389,7 @@ describe("CounterRead ports", () => {
       properties: { hardware: createHardware() },
     });
     const devB = await createNIDevice(client, {
+      rack: devA.rack,
       properties: { hardware: createHardware() },
     });
     await renderCounterRead(
@@ -407,6 +420,39 @@ describe("CounterRead channel names", () => {
     );
     const item = await findChannelListItem(`${dev.properties.identifier}_ctr_1`);
     expect(within(item).queryByText("No channel")).toBeNull();
+  });
+
+  it("should rename the channels in the list when the device's identifier changes", async () => {
+    const dev = await createNIDevice(client);
+    await renderCounterRead(
+      createConfig([createChannel("ci_frequency", 1, { device: dev.key })]),
+    );
+    await findChannelListItem(`${dev.properties.identifier}_ctr_1`);
+    const identifier = id.create();
+    await client.devices.dispatch(
+      dev.key,
+      device.set({ path: ["properties", "identifier"], value: identifier }),
+    );
+    expect(await findChannelListItem(`${identifier}_ctr_1`)).toBeTruthy();
+  });
+});
+
+describe("CounterRead hardware", () => {
+  it("should check the channels against hardware the device reports after the form opens", async () => {
+    const dev = await createNIDevice(client);
+    await renderCounterRead(
+      createConfig([createChannel("ci_frequency", 4, { device: dev.key })]),
+    );
+    await findChannelListItem(`${dev.properties.identifier}_ctr_4`);
+    expect(screen.queryByText("The device has no counter ctr4")).toBeNull();
+    await client.devices.dispatch(
+      dev.key,
+      device.set({
+        path: ["properties", "hardware"],
+        value: caseconv.camelToSnake(createHardware()),
+      }),
+    );
+    expect(await screen.findByText("The device has no counter ctr4")).toBeTruthy();
   });
 });
 

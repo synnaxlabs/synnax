@@ -47,7 +47,10 @@ func (m *mockFactory) Create(cfg node.Config) (node.Node, error) {
 	if cfg.Node.Type != m.nodeType {
 		return nil, query.ErrNotFound
 	}
-	return m.returnNode, m.returnError
+	if m.returnError != nil {
+		return nil, m.returnError
+	}
+	return m.returnNode, nil
 }
 
 func (m *mockFactory) ModuleName() string { return m.moduleName }
@@ -60,7 +63,7 @@ func newTestConfig(ctx context.Context, nodeType string) node.Config {
 	}
 	analyzed, diagnostics := graph.Analyze(ctx, g, symbol.NewRoot(nil, nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 	return node.Config{
 		Node:  ir.Node{Type: nodeType},
 		State: s.Node("n1"),
@@ -251,7 +254,10 @@ var _ = Describe("Node", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, nil)
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			cfg := node.Config{Node: irNode, State: node.New(analyzed).Node("test")}
+			cfg := node.Config{
+				Node:  irNode,
+				State: MustSucceed(node.New(analyzed)).Node("test"),
+			}
 			Expect(cfg.Node.Key).To(Equal("test"))
 			Expect(cfg.Node.Type).To(Equal("constant"))
 			Expect(cfg.State).ToNot(BeNil())

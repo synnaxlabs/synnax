@@ -15,13 +15,11 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
-	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
-	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
+	"github.com/synnaxlabs/x/payload"
 )
 
 // jsonField returns a JSON field of an ICD message.
@@ -74,47 +72,82 @@ func bind(m icd.Message, i int, ch channel.Channel) icd.ReadBinding {
 	return icd.ReadBinding{Field: fieldKey(m, i), Channel: ch.Key()}
 }
 
-// lift moves records, which hold their fields inline, into a new ICD with one message
-// for each record, as a write of a config from before ICDs does.
-func lift(ctx context.Context, records ...kafka.InlineRecord) []kafka.ReadRecord {
+// command returns the binding that fills field i of m with the commands of ch.
+func command(m icd.Message, i int, ch channel.Channel) icd.WriteBinding {
+	return icd.WriteBinding{Variant: icd.ChannelWriteBinding{
+		WriteBaseBinding: icd.WriteBaseBinding{Field: fieldKey(m, i)},
+		Channel:          ch.Key(),
+	}}
+}
+
+// writeTarget returns the target that produces m of ic to topic through bindings.
+func writeTarget(
+	topic string,
+	ic icd.ICD,
+	m icd.Message,
+	bindings ...icd.WriteBinding,
+) kafka.WriteTarget {
+	return kafka.WriteTarget{
+		Key:     "t-" + topic,
+		Topic:   topic,
+		ICD:     ic.Key,
+		Message: icd.WriteMessage{Message: m.Key, Bindings: bindings},
+	}
+}
+
+// stampedMessage returns a message that holds a unix_ns timestamp at /ts and a float at
+// /v, read when a record value meets match.
+func stampedMessage(name string, match *icd.JSONMatch) icd.Message {
+	return jsonMessage(name, match,
+		jsonField(
+			"ts",
+			"/ts",
+			icd.TimestampJSONField{TimeFormat: payload.TimeFormatUnixNs},
+		),
+		jsonField("v", "/v", icd.FloatJSONField{}),
+	)
+}
+
+// read returns the read of m that writes field i to channels[i], indexed by the field
+// named ts when m has one.
+func read(m icd.Message, channels ...channel.Channel) icd.ReadMessage {
 	GinkgoHelper()
-	cfg := kafka.ReadConfig{Inline: &kafka.InlineRead{Records: records}}
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		old, _, err := v1.ResolveReadConfig(
-			ctx, tx, channels, "Plant", &cfg, func(string, string) {},
-		)
-		if err != nil {
-			return err
+	rm := icd.ReadMessage{Message: m.Key}
+	for i, ch := range channels {
+		rm.Bindings = append(rm.Bindings, bind(m, i, ch))
+		if base := jsonFields(m)[i].Base(); base.Name == "ts" {
+			rm.Index = &base.Key
 		}
-		ic, err := icdv1.MigrateICD(ctx, old)
-		if err != nil {
-			return err
-		}
-		return icdSvc.NewWriter(tx).Create(ctx, &ic)
-	})).To(Succeed())
-	return cfg.Topics[0].Records
+	}
+	return rm
+}
+
+// record returns a record with recordKey that reads messages of ic.
+func record(
+	recordKey string,
+	ic icd.ICD,
+	messages ...icd.ReadMessage,
+) kafka.ReadRecord {
+	return kafka.ReadRecord{
+		Key:       "r-" + recordKey,
+		RecordKey: recordKey,
+		ICD:       ic.Key,
+		Messages:  messages,
+	}
+}
+
+// single creates an ICD that holds m, and returns one record that reads m into channels
+// as read does.
+func single(
+	ctx context.Context,
+	m icd.Message,
+	channels ...channel.Channel,
+) []kafka.ReadRecord {
+	GinkgoHelper()
+	return []kafka.ReadRecord{record("", createICD(ctx, m), read(m, channels...))}
 }
 
 // oneTopic returns the topics of a task that reads records from the topic name.
 func oneTopic(name string, records []kafka.ReadRecord) []kafka.ReadTopic {
 	return []kafka.ReadTopic{{Name: name, Records: records}}
-}
-
-// channels returns the channels among keys, read through snap.
-func channels(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	keys []channel.Key,
-) (map[channel.Key]v1.Channel, error) {
-	var found []channel.Channel
-	if err := channelSvc.NewRetrieve().
-		Where(channel.MatchKeys(keys...)).
-		SkipMissingKeys().
-		Entries(&found).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	return lo.SliceToMap(found, func(c channel.Channel) (channel.Key, v1.Channel) {
-		return c.Key(), v1.Channel{Name: c.Name, DataType: c.DataType, Index: c.IsIndex}
-	}), nil
 }

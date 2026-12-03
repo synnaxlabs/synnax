@@ -24,6 +24,8 @@ import {
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Vis } from "@/app/vis";
+
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
 
 vi.mock("@/session/runtime", async (importOriginal) => {
@@ -32,7 +34,6 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 import { Triggers } from "@/app/triggers";
-import { useSelectorVisible } from "@/app/vis/useSelectorVisible";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import {
   createPanelWrapper,
@@ -135,7 +136,7 @@ const renderLiveTriggers = async (
     () => {
       Triggers.use();
       return {
-        canCreateTab: useSelectorVisible(),
+        canCreateTab: Vis.useSelectorVisible(),
         canEditPanel: PlatformPanel.useCanEditActive(),
       };
     },
@@ -387,10 +388,13 @@ describe("app/triggers", () => {
       render(<PTriggers.Provider {...Triggers.PROVIDER_PROPS} />);
       hold(CONTROL);
       // fireEvent returns false when a listener called preventDefault.
-      expect(fireEvent.keyDown(window, { code: "KeyU", ctrlKey: true })).toBe(false);
-      release("KeyU");
       expect(fireEvent.keyDown(window, { code: "KeyG", ctrlKey: true })).toBe(false);
-      release(CONTROL, "KeyG");
+      release("KeyG");
+      hold("ShiftLeft");
+      expect(
+        fireEvent.keyDown(window, { code: "KeyG", ctrlKey: true, shiftKey: true }),
+      ).toBe(false);
+      release(CONTROL, "ShiftLeft", "KeyG");
     });
 
     it("should leave unlisted combinations alone", () => {

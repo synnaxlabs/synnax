@@ -72,6 +72,13 @@ var _ = Describe("Scope", func() {
 	})
 
 	Describe("Add", func() {
+		It("Should panic for a kind outside the enum", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, nil)
+			Expect(func() {
+				MustSucceed(root.Add(ctx, symbol.Symbol{Kind: symbol.Kind(99)}))
+			}).To(PanicWith("unknown symbol kind Kind(99)"))
+		})
+
 		It("Should return an error of the global resolver", func(ctx SpecContext) {
 			root := symbol.NewRoot(failingResolver{}, nil)
 			Expect(root.Add(ctx, symbol.Symbol{
@@ -837,6 +844,25 @@ var _ = Describe("Scope", func() {
 					Expect(alias.Parent.ResolveMember(bCtx, "x", "f")).Error().
 						To(MatchError(ContainSubstring("undefined symbol: x")))
 				})
+			})
+
+			Describe("ResolveName", func() {
+				It("Should resolve a bare name like Resolve", func(bCtx SpecContext) {
+					alias := buildAlias(bCtx, buildSourceModule())
+					Expect(MustSucceed(
+						alias.Parent.ResolveName(bCtx, parser.Name{Head: "m"}),
+					)).To(BeIdenticalTo(alias))
+				})
+
+				It(
+					"Should resolve a qualified name as a member",
+					func(bCtx SpecContext) {
+						alias := buildAlias(bCtx, buildSourceModule())
+						n := parser.Name{Head: "m", Tail: "f"}
+						Expect(MustSucceed(alias.Parent.ResolveName(bCtx, n)).Name).
+							To(Equal("f"))
+					},
+				)
 			})
 		})
 

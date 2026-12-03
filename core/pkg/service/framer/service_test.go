@@ -22,9 +22,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -53,8 +55,9 @@ var _ = Describe("Service", func() {
 	write := func(ctx SpecContext, idxCh, dataCh channel.Channel) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Start: telem.SecondTS,
-			Keys:  []channel.Key{idxCh.Key(), dataCh.Key()},
+			Start:          telem.SecondTS,
+			Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(
 			[]channel.Key{idxCh.Key(), dataCh.Key()},
@@ -135,12 +138,38 @@ var _ = Describe("Service", func() {
 		)
 	})
 
+	Describe("Run", func() {
+		var svc *framer.Service
+		BeforeEach(func(ctx SpecContext) {
+			svc = MustSucceed(framer.OpenService(
+				ctx, newFramerConfig(ctx, testutil.NewNode(ctx)),
+			))
+		})
+		It("Should return an error when called twice", func(ctx SpecContext) {
+			DeferClose(svc)
+			StartRun(svc.Run)
+			Expect(svc.Run(ctx)).To(MatchError(ContainSubstring("run called twice")))
+		})
+		It("Should not close while Run runs", func() {
+			DeferClose(svc)
+			StartRun(svc.Run)
+			Expect(svc.Close()).
+				To(MatchError(ContainSubstring("close called while Run runs")))
+		})
+		It("Should return an error when called after Close", func(ctx SpecContext) {
+			Expect(svc.Close()).To(Succeed())
+			Expect(svc.Run(ctx)).
+				To(MatchError(ContainSubstring("run called after close")))
+		})
+	})
+
 	Describe("OpenWriter", func() {
 		It("Should open a writer and persist a frame", func(ctx SpecContext) {
 			idxCh, dataCh := createIndexed(ctx)
 			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  []channel.Key{idxCh.Key(), dataCh.Key()},
+				Start:          telem.SecondTS,
+				Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(
 				[]channel.Key{idxCh.Key(), dataCh.Key()},
@@ -158,6 +187,7 @@ var _ = Describe("Service", func() {
 					Keys: []channel.Key{
 						distchannel.NewKey(node.Identity.HostKey, 9999),
 					},
+					ControlSubject: testSubject,
 				})).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
@@ -167,7 +197,10 @@ var _ = Describe("Service", func() {
 				Expect(
 					framerSvc.OpenWriter(
 						ctx,
-						framer.WriterConfig{Start: telem.SecondTS},
+						framer.WriterConfig{
+							Start:          telem.SecondTS,
+							ControlSubject: testSubject,
+						},
 					),
 				).
 					Error().
@@ -180,12 +213,13 @@ var _ = Describe("Service", func() {
 		It("Should open a stream writer for resolved channels", func(ctx SpecContext) {
 			idxCh, dataCh := createIndexed(ctx)
 			s := MustSucceed(framerSvc.NewStreamWriter(ctx, framer.WriterConfig{
-				Start: telem.SecondTS,
-				Keys:  []channel.Key{idxCh.Key(), dataCh.Key()},
+				Start:          telem.SecondTS,
+				Keys:           []channel.Key{idxCh.Key(), dataCh.Key()},
+				ControlSubject: testSubject,
 			}))
 			sCtx, cancel := signal.Isolated()
 			defer cancel()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			inlet.Inlet() <- framer.WriterRequest{
 				Command: framer.WriterCommandWrite,
@@ -208,6 +242,7 @@ var _ = Describe("Service", func() {
 					Keys: []channel.Key{
 						distchannel.NewKey(node.Identity.HostKey, 9999),
 					},
+					ControlSubject: testSubject,
 				})).Error().To(MatchError(query.ErrNotFound))
 			},
 		)
@@ -224,7 +259,7 @@ var _ = Describe("Service", func() {
 			Expect(iter.SeekFirst()).To(BeTrue())
 			Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 			Expect(iter.Value().Get(idxCh.Key()).Series[0]).
-				To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(1, 2, 3)))
+				To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(1, 2, 3)))
 			Expect(iter.Close()).To(Succeed())
 		})
 	})
@@ -241,7 +276,7 @@ var _ = Describe("Service", func() {
 				}))
 				sCtx, cancel := signal.Isolated()
 				defer cancel()
-				inlet, outlet := confluence.Attach(s)
+				inlet, outlet := confluencetestutil.Attach(s)
 				s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 				inlet.Inlet() <- framer.IteratorRequest{Command: iterator.CommandSeekFirst}
 				var res framer.IteratorResponse
@@ -265,8 +300,9 @@ var _ = Describe("Service", func() {
 			})).To(Succeed())
 			keys := []channel.Key{ch.Key()}
 			w := MustOpen(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Start: telem.Now(),
-				Keys:  keys,
+				Start:          telem.Now(),
+				Keys:           keys,
+				ControlSubject: testSubject,
 			}))
 			s := MustSucceed(framerSvc.NewStreamer(ctx, framer.StreamerConfig{
 				Keys:        keys,
@@ -274,14 +310,14 @@ var _ = Describe("Service", func() {
 			}))
 			sCtx, cancel := signal.Isolated()
 			defer cancel()
-			inlet, outlet := confluence.Attach(s)
+			inlet, outlet := confluencetestutil.Attach(s)
 			s.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 			Eventually(outlet.Outlet()).Should(Receive())
 			writtenFr := frame.NewUnary(ch.Key(), telem.NewSeriesV[float32](1, 2, 3))
 			Expect(w.Write(writtenFr)).To(BeTrue())
 			var res framer.StreamerResponse
 			Eventually(outlet.Outlet()).Should(Receive(&res))
-			Expect(res.Frame.Frame).To(telem.MatchWrittenFrame(writtenFr.Frame))
+			Expect(res.Frame.Frame).To(MatchWrittenFrame(writtenFr.Frame))
 			inlet.Close()
 			Eventually(outlet.Outlet()).Should(BeClosed())
 		})

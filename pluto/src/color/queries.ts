@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { color, type group } from "@synnaxlabs/client";
-import { array, color as xcolor, deep, verbs } from "@synnaxlabs/x";
-import { generateKeyBetween } from "fractional-indexing";
+import { array, color as xcolor, deep, fractional, verbs } from "@synnaxlabs/x";
 import z from "zod";
 
 import { color as aetherColor } from "@/color/aether";
@@ -63,9 +62,9 @@ export const { useResult: useResultList } = Flux.createRetrieve<
 
 const ALL: ListQuery = {};
 
-// Every caller shares the one list of all named colors and selects its own keys.
+// Every caller shares the one list of all named colors and selects its own slice.
 const { createResultSelector } = Flux.createRetrieve<
-  RetrieveMultipleQuery,
+  Partial<RetrieveMultipleQuery>,
   color.Named[]
 >({
   name: PLURAL_RESOURCE_NAME,
@@ -81,6 +80,15 @@ export const useResultAmong = createResultSelector(
     const wanted = new Set(keys);
     return all.filter((c) => wanted.has(c.key));
   },
+  array.equal,
+);
+
+/**
+ * The series colors in palette order, kept live. The caller re-renders only when one of
+ * them changes.
+ */
+export const useResultSeries = createResultSelector(
+  (all) => all.filter((c) => c.group === color.SERIES_PALETTE).sort(color.compare),
   array.equal,
 );
 
@@ -151,7 +159,7 @@ export const { useUpdate: useCreate } = Flux.createUpdate<color.New, color.Named
       .at(-1);
     return await client.colors.create({
       ...data,
-      position: generateKeyBetween(last?.position ?? null, null),
+      position: fractional.keyBetween(last?.position ?? null, null),
     });
   },
 });

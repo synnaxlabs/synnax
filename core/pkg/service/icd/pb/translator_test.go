@@ -27,6 +27,14 @@ func jsonBase(name string) icd.JSONBaseField {
 	return icd.JSONBaseField{Key: uuid.New(), Name: name, Scale: 1, Pointer: "/" + name}
 }
 
+// states returns states that link a new enumeration with one word, text.
+func states(text string) *icd.States {
+	return &icd.States{
+		Enumeration: uuid.New(),
+		Words:       []icd.Word{{Text: text, Entry: "e"}},
+	}
+}
+
 func jsonMessage(match icd.JSONMatchVariant) icd.ICD {
 	return icd.ICD{
 		Key:  uuid.New(),
@@ -57,7 +65,7 @@ var _ = Describe("Translator", func() {
 					CycleTime: new(100 * telem.Millisecond),
 					Payload: icd.Payload{Variant: icd.BinaryPayload{
 						Length: new(uint16(8)),
-						Identifier: &icd.Identifier{Variant: icd.CanIdentifier{
+						Identifier: &icd.Identifier{Variant: icd.CANIdentifier{
 							ID:              0x100,
 							Extended:        true,
 							Fd:              true,
@@ -126,24 +134,18 @@ var _ = Describe("Translator", func() {
 						Fields: []icd.JSONField{
 							{Variant: icd.FloatJSONField{
 								JSONBaseField: jsonBase("float"),
-								EnumValues: []payload.FloatEntry{
-									{Label: "HIGH", Value: payload.Float(math.Inf(1))},
-								},
-								Default: new(payload.Float(1.5)),
+								States:        states("HIGH"),
+								Default:       new(payload.Float(math.Inf(1))),
 							}},
 							{Variant: icd.IntegerJSONField{
 								JSONBaseField: jsonBase("integer"),
-								EnumValues: []payload.IntegerEntry{
-									{Label: "MIN", Value: math.MinInt64},
-								},
-								Default: new(payload.Integer(-3)),
+								States:        states("MIN"),
+								Default:       new(payload.Integer(math.MinInt64)),
 							}},
 							{Variant: icd.UnsignedJSONField{
 								JSONBaseField: jsonBase("unsigned"),
-								EnumValues: []payload.UnsignedEntry{
-									{Label: "MAX", Value: math.MaxUint64},
-								},
-								Default: new(payload.Unsigned(7)),
+								States:        states("MAX"),
+								Default:       new(payload.Unsigned(math.MaxUint64)),
 							}},
 							{Variant: icd.StringJSONField{
 								JSONBaseField: jsonBase("string"),
@@ -154,10 +156,8 @@ var _ = Describe("Translator", func() {
 							}},
 							{Variant: icd.BooleanJSONField{
 								JSONBaseField: jsonBase("boolean"),
-								EnumValues: []payload.BooleanEntry{
-									{Label: "yes", Value: true},
-								},
-								Default: new(false),
+								States:        states("yes"),
+								Default:       new(false),
 							}},
 							{Variant: icd.TimestampJSONField{
 								JSONBaseField: jsonBase("timestamp"),
@@ -172,7 +172,7 @@ var _ = Describe("Translator", func() {
 								JSONBaseField: jsonBase("json"),
 								Default:       new(`{"id":9007199254740993}`),
 							}},
-							{Variant: icd.UuidJSONField{
+							{Variant: icd.UUIDJSONField{
 								JSONBaseField: jsonBase("uuid"),
 								Default: &icd.UUIDDefault{
 									Variant: icd.RandomUUIDDefault{},
@@ -191,6 +191,42 @@ var _ = Describe("Translator", func() {
 		Expect(pb.ICDFromPB(translated)).To(Equal(ic))
 	})
 
+	DescribeTable(
+		"Should round trip the framing of an ICD",
+		func(f icd.FramingVariant) {
+			ic := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Rig",
+				Messages: []icd.Message{},
+				Framing:  &icd.Framing{Variant: f},
+			}
+			translated := MustSucceed(pb.ICDToPB(ic))
+			Expect(pb.ICDFromPB(translated)).To(Equal(ic))
+		},
+		Entry("with a delimiter", icd.DelimitedFraming{Delimiter: "\r\n"}),
+		Entry("of a fixed length", icd.FixedFraming{Length: 12}),
+		Entry("with a sync sequence and a checksum", icd.SyncFraming{
+			Sync:             []byte{0xAA, 0x55},
+			LengthOffset:     2,
+			LengthSize:       icd.LengthSizeTwo,
+			ByteOrder:        icd.ByteOrderBigEndian,
+			LengthAdjustment: -1,
+			Checksum: &icd.Checksum{
+				Algorithm: icd.ChecksumAlgorithmCrc16Modbus,
+				ByteOrder: icd.ByteOrderBigEndian,
+			},
+			MaxLength: 256,
+		}),
+		Entry("with a sync sequence and no checksum", icd.SyncFraming{
+			Sync:       []byte{0x7E},
+			LengthSize: icd.LengthSizeFour,
+			ByteOrder:  icd.ByteOrderLittleEndian,
+			MaxLength:  65536,
+		}),
+		Entry("with COBS", icd.CobsFraming{}),
+		Entry("with SLIP", icd.SlipFraming{}),
+	)
+
 	DescribeTable("Should round trip a JSON match", func(match icd.JSONMatchVariant) {
 		ic := jsonMessage(match)
 		translated := MustSucceed(pb.ICDToPB(ic))
@@ -203,7 +239,10 @@ var _ = Describe("Translator", func() {
 	)
 
 	It("Should round trip a field identifier", func() {
-		id := icd.Identifier{Variant: icd.FieldIdentifier{Field: uuid.New(), Value: -2}}
+		id := icd.Identifier{Variant: icd.FieldIdentifier{
+			Field: uuid.New(),
+			Value: icd.RawValue{Variant: icd.IntegerRawValue{Value: -2}},
+		}}
 		translated := MustSucceed(pb.IdentifierToPB(id))
 		Expect(pb.IdentifierFromPB(translated)).To(Equal(id))
 	})

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Instrumentation } from "@synnaxlabs/alamos";
+import type { theme } from "@synnaxlabs/lyra/theme";
 import {
   box,
   color,
@@ -24,10 +25,10 @@ import { alamos } from "@/alamos/aether";
 import { CSS } from "@/css";
 import { status } from "@/status/aether";
 import { text } from "@/text/aether";
-import { SugaredOffscreenCanvasRenderingContext2D } from "@/vis/draw2d/canvas";
+import { theming } from "@/theming/aether";
+import { applyOverScan, SugaredOffscreenCanvasRenderingContext2D } from "@/vis/draw2d";
 import { clear } from "@/vis/render/clear";
 import { Loop } from "@/vis/render/loop";
-import { applyOverScan } from "@/vis/render/util";
 
 export type Canvas2DVariant = "upper2d" | "lower2d";
 export type CanvasGLVariant = "gl";
@@ -115,6 +116,7 @@ export class Context {
   private readonly restoreHandlers = new Set<() => void>();
   private readonly restore2DHandlers = new Set<() => void>();
   private readonly atlases = new text.AtlasRegistry();
+  private theme?: theme.Theme;
   private frames?: Frames;
   // glScissors holds the box of each GL scissor in place, outermost first.
   private readonly glScissors: box.Box[] = [];
@@ -228,6 +230,10 @@ export class Context {
   }
 
   update(ctx: aether.Context): void {
+    // A new theme can bring fonts that loaded after the atlases drew their glyphs.
+    const next = theming.use(ctx);
+    if (next !== this.theme) this.atlases.clear();
+    this.theme = next;
     ctx.set(Context.CONTEXT_KEY, this);
   }
 
@@ -439,12 +445,12 @@ export class Context {
    */
   scaleRegion(b: box.Box): scale.XY {
     return new scale.XY(
-      scale.Scale.scale<number>(0, 1)
+      scale.Transform.scale<number>(0, 1)
         .scale(box.width(b))
         .translate(box.left(b))
         .reBound(box.width(this.region))
         .scale(-1, 1),
-      scale.Scale.scale<number>(0, 1)
+      scale.Transform.scale<number>(0, 1)
         .scale(box.height(b))
         // Invert the scale since we read pixels from the top.
         .invert()

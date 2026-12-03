@@ -14,81 +14,66 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
-func (db *DB) OpenIterator(cfg IteratorConfig) (*Iterator, error) {
+// OpenIterator opens an iterator over the channels of cfg. It returns an error for a
+// channel that db does not hold.
+func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	internal, err := db.newStreamIterator(cfg)
-	if err != nil {
-		// return early to prevent panic in wrapStreamIterator
-		return nil, err
-	}
-	return wrapStreamIterator(internal), nil
-}
-
-func (db *DB) NewStreamIterator(cfg IteratorConfig) (StreamIterator, error) {
-	if db.closed.Load() {
-		return nil, ErrDBClosed
-	}
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	return db.newStreamIterator(cfg)
-}
-
-func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err error) {
 	var (
 		internal []*unary.Iterator
+		releases []func()
 		cache    = index.NewCache()
 	)
 	defer func() {
 		if err == nil {
 			return
 		}
-		for _, iter := range internal {
-			if iter != nil {
-				err = errors.Combine(err, iter.Close())
-			}
+		for _, u := range internal {
+			err = errors.Combine(err, u.Close())
+		}
+		for _, release := range releases {
+			release()
 		}
 	}()
 	for _, key := range cfg.Channels {
-		if uDB, ok := db.mu.dbs.unary[key]; ok {
-			iter, iterErr := uDB.OpenIterator(unary.IteratorConfig{
-				Bounds:        cfg.Bounds,
-				AutoChunkSize: cfg.AutoChunkSize,
-				Reduction:     cfg.Reduction,
-				Cache:         cache,
-			})
-			if iterErr != nil {
-				return nil, iterErr
+		uDB, ok := db.mu.dbs.unary[key]
+		if !ok {
+			return nil, channel.Wrap(key, channel.ErrNotFound)
+		}
+		if ch := uDB.Channel(); !ch.IsIndex {
+			idx := db.mu.dbs.unary[ch.Index]
+			release, err := idx.Retain()
+			if err != nil {
+				return nil, err
 			}
-			internal = append(internal, iter)
-			continue
+			releases = append(releases, release)
 		}
-		if vdb, ok := db.mu.dbs.virtual[key]; ok {
-			return nil, errors.Wrapf(
-				query.ErrUnsupported,
-				"cannot open iterator on virtual channel %v",
-				vdb.Channel,
-			)
+		u, err := uDB.OpenIterator(unary.IteratorConfig{
+			Bounds:        cfg.Bounds,
+			AutoChunkSize: cfg.AutoChunkSize,
+			Reduction:     cfg.Reduction,
+			Cache:         cache,
+		})
+		if err != nil {
+			return nil, err
 		}
-		return nil, channel.NewNotFoundError(key)
+		internal = append(internal, u)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
-	return &streamIterator{
-		internal: internal,
-		validateCommand: validate.NewInclusiveBoundsChecker(
-			IteratorCommandNext,
-			IteratorCommandSetBounds,
-		),
+	return &Iterator{
+		internal:  internal,
+		releases:  releases,
 		cache:     cache,
 		limited:   limited,
 		chunkSize: db.chunkSize,
+		ins:       db.Instrumentation,
+		guard:     &db.guard,
 	}, nil
 }

@@ -13,45 +13,65 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD } from "@synnaxlabs/pluto";
-import { deep, map, type record, unique, uuid } from "@synnaxlabs/x";
-import {
-  type Dispatch,
-  type FC,
-  type ReactElement,
-  type RefObject,
-  type SetStateAction,
-  useSyncExternalStore,
+import { deep, id, map, type payload, type record, unique, uuid } from "@synnaxlabs/x";
+import type {
+  Dispatch,
+  FC,
+  ReactElement,
+  ReactNode,
+  RefObject,
+  SetStateAction,
 } from "react";
 
 import { MessageLabel, ReadCheckbox } from "@/platform/icd/Bindings";
-import { createJSONField } from "@/platform/icd/Fields";
-import { fieldsOf, formatOf, type Formats, useFormats } from "@/platform/icd/Formats";
-import { createMatch } from "@/platform/icd/Match";
+import { keptChannels } from "@/platform/icd/configure";
+import { MessageMark } from "@/platform/icd/Details";
+import { copyName } from "@/platform/icd/fieldNames";
+import { createMessageField } from "@/platform/icd/Fields";
+import {
+  formatOf,
+  type Formats,
+  heldMessage,
+  useFormats,
+} from "@/platform/icd/Formats";
+import { createPayload, createSiblingPayload } from "@/platform/icd/payload";
 import { usePlan } from "@/platform/icd/Plans";
 import {
+  type Field,
   fieldsPath,
   isIndexable,
   isReadable,
-  jsonFields,
   type ReadSource,
   reindex,
   type TreeField,
   treeFieldOf,
 } from "@/platform/icd/read";
+import { removeMade } from "@/platform/icd/sources";
 import {
   fieldKey,
   type FieldNode,
+  initialExpanded,
+  type InitialSource,
   messageKey,
   type MessageNode,
   type Node,
   type SourceNode,
 } from "@/platform/icd/tree/nodes";
+import { useStructure } from "@/platform/icd/tree/structure";
+import { useDeleteItem } from "@/platform/icd/tree/useDeleteItem";
 import { Task } from "@/platform/task";
 
 /** A source of a read task, such as a topic or a record, in the task's form. */
 export interface Source extends record.Keyed<string> {
   disabled: boolean;
 }
+
+/** @returns the fields of a message of an open ICD that a task takes. */
+const fieldsOf = (
+  formats: Formats,
+  icdKey: icd.Key,
+  message: icd.MessageKey,
+): Field[] => heldMessage(formats, icdKey, message)?.payload.fields ?? [];
 
 /** Starts or stops reading a field of a message. */
 const setRead = (
@@ -65,7 +85,7 @@ const setRead = (
   const bindings = path.messages[read].bindings;
   const value = ctx.get(bindings).value;
   const bound = value.some(({ field: key }) => key === field.key);
-  if (bound === on || (on && !isReadable(field))) return;
+  if (bound === on || (on && !field.readable)) return;
   ctx.set(
     bindings,
     on ? [...value, bindingOf()] : value.filter(({ field: k }) => k !== field.key),
@@ -99,35 +119,26 @@ const useIndex = <S extends Source>(
   sourceOf: (source: S) => ReadSource | null,
   formats: Formats,
 ): Index => {
-  const { bind, get } = PForm.useContext();
-  const subscribe = (onChange: () => void) => {
-    const unbinds = [
-      bind(onChange),
-      ...[...formats.values()].map((f) => f.bind(onChange)),
-    ];
-    return () => unbinds.forEach((unbind) => unbind());
-  };
-  const getStructure = () =>
-    JSON.stringify(
-      lists().map(([group, sources]): Structure[number] => [
-        group,
-        get(sources).value.map((s): Sources[number] => {
-          const source = sourceOf(s);
-          return [
-            s.key,
-            source == null
-              ? null
-              : source.messages.map(({ message, index }) => [
-                  message,
-                  fieldsOf(formats, source.icd, message)
-                    .filter(({ key }) => key !== index)
-                    .map(treeFieldOf),
-                ]),
-          ];
-        }),
-      ]),
-    );
-  const structure = useSyncExternalStore(subscribe, getStructure, getStructure);
+  const { get } = PForm.useContext();
+  const structure = useStructure(formats, (): Structure =>
+    lists().map(([group, sources]): Structure[number] => [
+      group,
+      get(sources).value.map((s): Sources[number] => {
+        const source = sourceOf(s);
+        return [
+          s.key,
+          source == null
+            ? null
+            : source.messages.map(({ message, index }) => [
+                message,
+                fieldsOf(formats, source.icd, message)
+                  .filter(({ key }) => key !== index)
+                  .map(treeFieldOf),
+              ]),
+        ];
+      }),
+    ]),
+  );
   const byKey = new Map<string, Node>();
   const groups = new Set<string>();
   const sourceNode = ([source, reads]: Sources[number]): Tree.Node => {
@@ -152,34 +163,49 @@ const useIndex = <S extends Source>(
     });
     return { key: source, children };
   };
-  const nodes = (JSON.parse(structure) as Structure).flatMap(
-    ([group, sources]): Tree.Node[] => {
-      const children = sources.map(sourceNode);
-      if (group == null) return children;
-      groups.add(group);
-      return [{ key: group, children }];
-    },
-  );
+  const nodes = structure.flatMap(([group, sources]): Tree.Node[] => {
+    const children = sources.map(sourceNode);
+    if (group == null) return children;
+    groups.add(group);
+    return [{ key: group, children }];
+  });
   return { nodes, byKey, groups };
 };
 
 interface MessageItemProps extends Tree.ItemRenderProps<string> {
   path: deep.Path<ReadSource>;
   read: number;
+  missingDescription: string;
 }
 
-const MessageItem = ({ path, read, ...props }: MessageItemProps) => (
-  <Task.Views.TreeGroupItem
-    {...props}
-    label={<MessageLabel path={path} read={read} />}
-  />
-);
+const MessageItem = ({
+  path,
+  read,
+  missingDescription,
+  ...props
+}: MessageItemProps) => {
+  const icdKey = PForm.useFieldValue(path.icd);
+  const message = PForm.useFieldValue(path.messages[read].message);
+  return (
+    <Task.Views.TreeGroupItem
+      {...props}
+      label={<MessageLabel path={path} read={read} />}
+    >
+      <MessageMark
+        icdKey={icdKey}
+        messages={[message]}
+        missingDescription={() => missingDescription}
+      />
+    </Task.Views.TreeGroupItem>
+  );
+};
 
 interface FieldItemProps extends Tree.ItemRenderProps<string> {
   path: deep.Path<ReadSource>;
   node: FieldNode;
   onChange: (on: boolean) => void;
   readDisabled: boolean;
+  tareable: boolean;
 }
 
 const FieldItem = ({
@@ -187,6 +213,7 @@ const FieldItem = ({
   node: { read, field },
   onChange,
   readDisabled,
+  tareable,
   ...props
 }: FieldItemProps) => {
   const bindingsPath = path.messages[read].bindings;
@@ -206,9 +233,16 @@ const FieldItem = ({
       emptyLabel="Unnamed field"
       channel={i < 0 ? null : bindingsPath[i].channel}
       replaced={replaced}
+      stored={plan == null ? 0 : (keptChannels(plan)[field.key] ?? 0)}
       off={i < 0}
       skipped={i < 0 || sourceOff}
     >
+      {tareable && (
+        <Task.TareButton
+          channel={i < 0 ? 0 : bindings[i].channel}
+          disabled={sourceOff}
+        />
+      )}
       <ReadCheckbox
         bindings={bindingsPath}
         field={field}
@@ -241,15 +275,24 @@ interface BaseArgs<S extends Source> {
   pathOf: (key: string) => deep.Path<ReadSource>;
   /** Renders the tree item of a source. */
   SourceItem: FC<Tree.ItemRenderProps<string>>;
+  /** @returns why the ICD lacks the message of a read, and what to do now. */
+  missingDescription: (read: number) => string;
   /** @returns the binding of a field that the task starts to read. */
-  bindingOf: (source: string, r: number, field: TreeField) => icd.ReadBinding;
+  bindingOf: (source: string, r: number, field: Field) => icd.ReadBinding;
   /** Disables each control that binds a field to a channel. */
   bindDisabled?: boolean;
+  /** The fields with float channels can tare while the task runs. */
+  tareable?: boolean;
   /** @returns a name for a new message of a source that no message in held has. */
   messageName: (source: string, held: icd.Message[]) => string;
   /**
+   * @returns the payload of a new message of a source that reads no message its ICD
+   * holds. Defaults to a JSON payload with no fields.
+   */
+  fallbackPayload?: () => icd.Payload;
+  /**
    * The key of each message that the task made. The hook adds each message it makes.
-   * Keep it outside of each {@link WithFormat}, as a new ICD mounts the hook again.
+   * Keep it outside of {@link WithFormats}, as a new ICD mounts the hook again.
    */
   made: RefObject<Set<string>>;
   /** The key of each selected tree item. */
@@ -276,26 +319,34 @@ export interface UseReturn {
   /** Adds a field to a message of a source and to its ICD, reads it, and selects it. */
   addField: (source: string, read: number) => void;
   /**
-   * Adds a message with no fields to a source and to its ICD. Its match has the type of
-   * the source's other matches. A value match tests their pointer, so the messages tell
-   * payloads apart. A present match has an empty pointer for the user to fill in.
+   * Adds a message with no fields to a source and to its ICD, in the format of the
+   * source's other messages. A text message splits on their delimiter, and has an empty
+   * prefix for the user to fill in. A JSON match has the type of the source's other
+   * matches. A value match tests their pointer, so the messages tell payloads apart. A
+   * present match has an empty pointer for the user to fill in.
    */
   addMessage: (source: string) => void;
   /**
    * Makes a source that reads one message read a message of any ICD, and each field of
    * it that can share one index. When the message has one timestamp field, and that
-   * field has no default, the source takes its time from it. The message that the
-   * source read leaves its ICD when the task made it, it has no fields, and no other
-   * source reads it. `made` holds only the messages made while the form is open, so
-   * after a reload or a reopened tab, an empty message stays.
+   * field has no constant default, the source takes its time from it. The message that
+   * the source read leaves its ICD when the task made it, it has no fields, and no
+   * other source reads it. `made` holds only the messages made while the form is open,
+   * so after a reload or a reopened tab, an empty message stays.
    */
   setMessage: (source: string, icdKey: icd.Key, message: icd.Message) => void;
+  /**
+   * Adds a message of the format with no fields to the ICD of a source that reads one
+   * message, and makes the source read it, as setMessage does. It takes the name that
+   * addMessage gives.
+   */
+  setNewMessage: (source: string, format: payload.Format) => void;
 }
 
 /**
  * The tree of the sources of a read task, with each message and field that they read.
- * It edits the ICDs of the sources through their open forms, so call it inside a
- * {@link WithFormat} for the ICD of each source. Source keys must be unique across
+ * It edits the ICDs of the sources through their open forms, so call it inside
+ * {@link WithFormats} with the ICD of each source. Source keys must be unique across
  * groups.
  */
 export const use = <
@@ -305,9 +356,12 @@ export const use = <
   sourceOf,
   pathOf,
   SourceItem,
+  missingDescription,
   bindingOf,
   bindDisabled = false,
+  tareable = false,
   messageName,
+  fallbackPayload = () => createSiblingPayload([], "json"),
   made,
   selected,
   onSelect,
@@ -317,6 +371,7 @@ export const use = <
 }: UseArgs<S, G>): UseReturn => {
   const ctx = PForm.useContext();
   const formats = useFormats();
+  const deleteItem = useDeleteItem();
   const { groups: grouping } = layout;
   const lists = (): List<S>[] =>
     grouping == null
@@ -344,27 +399,41 @@ export const use = <
   });
   const disabledPath = (source: string) =>
     deep.widen<Source[]>(listOf(source))[source].disabled;
-  const read = (source: string, r: number, field: TreeField, on: boolean) =>
-    setRead(ctx, pathOf(source), r, field, on, () => bindingOf(source, r, field));
+  /** @returns the field of a read of a source, as its message format holds it. */
+  const fullField = (source: string, r: number, key: icd.FieldKey): Field => {
+    const { icd: icdKey, messages } = ctx.get(pathOf(source)).value;
+    const { message } = messages[r];
+    const field = fieldsOf(formats, icdKey, message).find((f) => f.key === key);
+    if (field == null) throw new Error(`Message ${message} has no field ${key}`);
+    return field;
+  };
+  /** full is the field to bind, for a read whose format is not open yet. */
+  const read = (
+    source: string,
+    r: number,
+    field: TreeField,
+    on: boolean,
+    full?: Field,
+  ) =>
+    setRead(ctx, pathOf(source), r, field, on, () =>
+      bindingOf(source, r, full ?? fullField(source, r, field.key)),
+    );
 
   const addMessage = (sourceKey: string) => {
     const path = pathOf(sourceKey);
     const source = ctx.get(path).value;
     const form = formatOf(formats, source.icd);
     const held = form.value().messages;
-    const rule = source.messages
+    const siblings = source.messages
       .map(({ message }) => held.find(({ key }) => key === message)?.payload)
-      .find((p) => p?.format === "json" && p.match != null);
-    const match = rule?.format === "json" ? rule.match : undefined;
-    const pointer = match?.type === "present" ? "" : (match?.pointer ?? "");
+      .filter((p) => p != null);
     const message: icd.Message = {
       key: uuid.create(),
       name: messageName(sourceKey, held),
-      payload: {
-        format: "json",
-        match: createMatch(match?.type ?? "string", pointer),
-        fields: [],
-      },
+      payload:
+        siblings.length > 0
+          ? createSiblingPayload(siblings, "json")
+          : fallbackPayload(),
     };
     form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
     made.current.add(message.key);
@@ -388,29 +457,26 @@ export const use = <
     const source = ctx.get(path).value;
     const [prior] = source.messages;
     if (source.icd === icdKey && prior.message === message.key) return;
-    const fields = jsonFields(message);
+    const fields = message.payload.fields;
     const readable = fields.filter(isReadable);
-    const timestamps = fields.filter(({ type }) => type === "timestamp");
+    const timestamps = fields.filter((f) => "type" in f && f.type === "timestamp");
     const index =
       timestamps.length === 1 && isIndexable(timestamps[0]) ? timestamps[0] : undefined;
-    const priorFormat = formatOf(formats, source.icd);
-    const held = priorFormat.value().messages.find(({ key }) => key === prior.message);
-    const readElsewhere = all().some(
-      (s) =>
-        s.key !== sourceKey &&
-        sourceOf(s)?.messages.some((m) => m.message === prior.message),
-    );
-    if (
-      made.current.has(prior.message) &&
-      held?.payload.format === "json" &&
-      held.payload.fields.length === 0 &&
-      !readElsewhere
-    )
-      priorFormat.remove(PICD.formPath.messages[prior.message]);
+    removeMade({
+      formats,
+      made: made.current,
+      icd: source.icd,
+      message: prior.message,
+      usedElsewhere: all().some(
+        (s) =>
+          s.key !== sourceKey &&
+          sourceOf(s)?.messages.some((m) => m.message === prior.message),
+      ),
+    });
     ctx.batch(() => {
       ctx.set(path.icd, icdKey);
       ctx.set(path.messages, [{ message: message.key, bindings: [] }]);
-      for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true);
+      for (const field of readable) read(sourceKey, 0, treeFieldOf(field), true, field);
       if (index != null)
         ctx.set(
           path.messages[0],
@@ -419,29 +485,42 @@ export const use = <
     });
   };
 
-  /** Whether the ICD holds the message of a read of a source, as JSON. */
-  const holdsJSON = (sourceKey: string, r: number): boolean => {
-    const { icd: icdKey, messages } = ctx.get(pathOf(sourceKey)).value;
-    const message = messages[r].message;
-    return (
-      formats
-        .get(icdKey)
-        ?.value()
-        .messages.find(({ key }) => key === message)?.payload.format === "json"
-    );
+  const setNewMessage = (sourceKey: string, format: payload.Format) => {
+    const { icd: icdKey } = ctx.get(pathOf(sourceKey)).value;
+    const form = formatOf(formats, icdKey);
+    const held = form.value().messages;
+    const message: icd.Message = {
+      key: uuid.create(),
+      name: messageName(sourceKey, held),
+      payload: createPayload(format),
+    };
+    form.insert(PICD.formPath.messages, message, held.at(-1)?.key);
+    made.current.add(message.key);
+    setMessage(sourceKey, icdKey, message);
   };
+
+  /** @returns the message of a read of a source, when the ICD holds it. */
+  const heldRead = (sourceKey: string, r: number): icd.Message | undefined => {
+    const { icd: icdKey, messages } = ctx.get(pathOf(sourceKey)).value;
+    return heldMessage(formats, icdKey, messages[r].message);
+  };
+
+  /** Whether the ICD holds the message of a read of a source. */
+  const takesFields = (sourceKey: string, r: number): boolean =>
+    heldRead(sourceKey, r) != null;
 
   const addField = (sourceKey: string, r: number) => {
     const source = ctx.get(pathOf(sourceKey)).value;
-    const { message } = source.messages[r];
-    const fields = fieldsOf(formats, source.icd, message);
-    const field = createJSONField(fields.map(({ name }) => name));
+    const held = heldRead(sourceKey, r);
+    if (held == null) return;
+    const message = held.key;
+    const field = createMessageField(held.payload);
     formatOf(formats, source.icd).insert(
       fieldsPath(message),
       field,
-      fields.at(-1)?.key,
+      held.payload.fields.at(-1)?.key,
     );
-    read(sourceKey, r, field, true);
+    read(sourceKey, r, treeFieldOf(field), true, field);
     const parent = source.messages.length > 1 ? [messageKey(sourceKey, message)] : [];
     onExpand((prev) => unique.unique([...prev, sourceKey, ...parent]));
     onSelect([fieldKey(sourceKey, message, field.key)]);
@@ -467,6 +546,68 @@ export const use = <
       }
     });
     onSelect([]);
+  };
+
+  /**
+   * Copies each chosen field after it in its message. Each chosen source that reads the
+   * field reads its copy into a new channel, as with Add field. Selects the first copy.
+   */
+  const duplicateFields = (chosen: FieldNode[]) => {
+    const copies = new Map<string, Field>();
+    const keys: string[] = [];
+    ctx.batch(() => {
+      for (const { source, read: r, field } of chosen) {
+        const path = pathOf(source);
+        const { icd: icdKey, messages } = ctx.get(path).value;
+        const { message } = messages[r];
+        const at = `${message}/${field.key}`;
+        let copy = copies.get(at);
+        if (copy == null) {
+          const taken = fieldsOf(formats, icdKey, message).map(({ name }) => name);
+          copy = {
+            ...fullField(source, r, field.key),
+            key: uuid.create(),
+            name: copyName(field.name, taken),
+          };
+          formatOf(formats, icdKey).insert(fieldsPath(message), copy, field.key);
+          copies.set(at, copy);
+        }
+        const bindings = path.messages[r].bindings;
+        const value = ctx.get(bindings).value;
+        const binding = value.find(({ field: key }) => key === field.key);
+        if (binding != null)
+          ctx.set(bindings, [...value, { ...binding, field: copy.key, channel: 0 }]);
+        keys.push(fieldKey(source, message, copy.key));
+      }
+    });
+    onSelect(keys.slice(0, 1));
+  };
+
+  /**
+   * Copies each chosen source after it. A copy reads the messages of its source, each
+   * field into a new channel. Selects the first copy.
+   */
+  const duplicateSources = (chosen: SourceNode[]) => {
+    const copies: InitialSource[] = [];
+    ctx.batch(() => {
+      for (const { source } of chosen) {
+        const list = listOf(source);
+        const key = id.create();
+        ctx.insert(
+          list,
+          { ...ctx.get(deep.widen<S[]>(list)[source]).value, key },
+          source,
+        );
+        const messages = ctx.get(pathOf(source).messages).value.map((m) => ({
+          ...m,
+          bindings: m.bindings.map((b) => ({ ...b, channel: 0 })),
+        }));
+        ctx.set(pathOf(key).messages, messages);
+        copies.push({ key, messages });
+      }
+    });
+    onExpand((prev) => unique.unique([...prev, ...initialExpanded(copies)]));
+    onSelect([copies[0].key]);
   };
 
   const handleSelect: UseReturn["handleSelect"] = (keys, { clicked }) => {
@@ -562,24 +703,47 @@ export const use = <
     if (
       chosen.length === 1 &&
       only.kind === "message" &&
-      holdsJSON(only.source, only.read)
+      takesFields(only.source, only.read)
     )
       onAddField = () => addField(only.source, only.read);
     else if (
       source != null &&
       ctx.get(pathOf(source).messages).value.length === 1 &&
-      holdsJSON(source, 0)
+      takesFields(source, 0)
     )
       onAddField = () => addField(source, 0);
     const fields = chosen.filter((n): n is FieldNode => n.kind === "field");
-    let onRemove: (() => void) | undefined;
+    const sources = chosen.filter((n): n is SourceNode => n.kind === "source");
+    let onDuplicate: (() => void) | undefined;
     if (fields.length > 0 && fields.length === chosen.length)
-      onRemove = () => removeFields(fields);
-    else if (isRemovable(chosen)) onRemove = () => removeNodes(chosen);
+      onDuplicate = () => duplicateFields(fields);
+    else if (
+      sources.length > 0 &&
+      sources.length === chosen.length &&
+      sources.every(({ source }) => readsMessages(source))
+    )
+      onDuplicate = () => duplicateSources(sources);
+    let onRemove: (() => void) | undefined;
+    let deleteMenuItem: ReactNode;
+    if (fields.length > 0 && fields.length === chosen.length) {
+      const deleted = fields.map(({ source, read: r, field }) => {
+        const { icd: icdKey, messages } = ctx.get(pathOf(source)).value;
+        return { icd: icdKey, message: messages[r].message, field };
+      });
+      deleteMenuItem = deleteItem(deleted, () => removeFields(fields));
+    } else if (isRemovable(chosen)) onRemove = () => removeNodes(chosen);
+    const tareChannels = fields.flatMap(({ source, read, field }) => {
+      if (ctx.get(disabledPath(source)).value) return [];
+      const binding = ctx
+        .get(pathOf(source).messages[read].bindings)
+        .value.find(({ field: key }) => key === field.key);
+      return binding == null ? [] : [binding.channel];
+    });
     return (
       <Task.Views.ContextMenu
         keys={keys}
         onRemove={onRemove}
+        deleteMenuItem={deleteMenuItem}
         onEnable={
           off.length > 0 && !(bindDisabled && off.some(({ kind }) => kind === "field"))
             ? () => setEnabled(switchable, true)
@@ -589,6 +753,8 @@ export const use = <
           switchable.some(isEnabled) ? () => setEnabled(switchable, false) : undefined
         }
         onAddField={bindDisabled ? undefined : onAddField}
+        onDuplicate={bindDisabled ? undefined : onDuplicate}
+        tareChannels={tareable ? tareChannels : undefined}
         extraMenuItems={
           source != null && (
             <Menu.Item itemKey="addMessage" onClick={() => addMessage(source)}>
@@ -614,11 +780,18 @@ export const use = <
           node={node}
           onChange={(on) => read(node.source, node.read, node.field, on)}
           readDisabled={bindDisabled}
+          tareable={tareable}
         />
       );
     if (node?.kind === "message")
       return (
-        <MessageItem key={key} {...p} path={pathOf(node.source)} read={node.read} />
+        <MessageItem
+          key={key}
+          {...p}
+          path={pathOf(node.source)}
+          read={node.read}
+          missingDescription={missingDescription(node.read)}
+        />
       );
     return <SourceItem key={key} {...p} />;
   };
@@ -636,5 +809,6 @@ export const use = <
     addField,
     addMessage,
     setMessage,
+    setNewMessage,
   };
 };

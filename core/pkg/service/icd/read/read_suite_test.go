@@ -14,12 +14,36 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestRead(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Read Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var (
+	db     *gorp.DB
+	enums  *enumeration.Service
+	icdSvc *icd.Service
+)
+
+var _ = BeforeEach(func(ctx SpecContext) {
+	db = DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
+	enums = MustOpen(enumeration.OpenService(ctx, enumeration.ServiceConfig{DB: db}))
+	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enums,
+	}))
+})

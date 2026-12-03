@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package breaker spaces out the retries of a caller with an exponential backoff. It
+// stops the retries after a maximum count or when the context is canceled.
 package breaker
 
 import (
@@ -90,7 +92,10 @@ type Breaker struct {
 
 // NewBreaker creates a new breaker with the given configuration.
 func NewBreaker(configs ...Config) (Breaker, error) {
-	cfg, err := config.New(Config{Scale: 1, Clock: xtime.Real}, configs...)
+	cfg, err := config.New(
+		Config{BaseInterval: time.Second, Scale: 1, Clock: xtime.Real},
+		configs...,
+	)
 	if err != nil {
 		return Breaker{}, err
 	}

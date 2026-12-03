@@ -10,28 +10,65 @@
 import { type device, icd, mqtt, type rack, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
+  createTestClientWithRole,
   holdRequests,
   rejectRequests,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { DataType, type payload, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MQTT } from "@/feature/mqtt";
-import { createBroker, openAddData, openScanner } from "@/feature/mqtt/testutil";
+import {
+  createBroker,
+  openAddData,
+  openScanner,
+  type Scanner,
+  type ScannerReply,
+} from "@/feature/mqtt/testutil";
+import {
+  createICDReaderClient,
+  focusedIn,
+  holdBatches,
+  pickMessageFormat,
+  pickNewMessage,
+  removeField,
+  retrieveStoredStates,
+  retype,
+  searchMessageFormats,
+  selectedIn,
+  setField,
+} from "@/platform/icd/testutil";
 import {
   clickDeploy,
   clickFailedDeploy,
+  countFailedSaves,
   deployAndAwaitTask,
+  findDetailsButton,
+  findDetailsPane,
+  findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskStopped,
   START_FAILURE,
+  toggleRefused,
 } from "@/platform/task/testutil";
 import { createKeyEndingIn, findDialogTriggerByText } from "@/testutil";
 
 const client = createTestClient();
+
+/** The reply of the Core when it cannot reach the broker. */
+const UNREACHABLE = {
+  variant: "error",
+  message: "Failed to reach broker",
+  description:
+    "Could not reach dev1:1883: dial tcp 127.0.0.1:1883: connect: connection " +
+    "refused. Check the host and the port, and that the network of the Core can " +
+    "reach the broker.",
+} as const satisfies ScannerReply;
 
 preloadForms(MQTT.Task.FORMS);
 
@@ -43,10 +80,10 @@ const PAGE_SIZE = 50;
 const createField = (name: string, kind: payload.Kind): icd.JSONField =>
   icd.jsonFieldZ.parse({ name, pointer: `/${name}`, type: kind });
 
-const createTimeField = (): icd.JSONField =>
+const createTimeField = (name = "time"): icd.JSONField =>
   icd.jsonFieldZ.parse({
-    name: "time",
-    pointer: "/time",
+    name,
+    pointer: `/${name}`,
     type: "timestamp",
     timeFormat: "unix_ms",
   });
@@ -73,6 +110,7 @@ interface EntryParams {
   bound?: Record<string, number>;
   /** The key of the ICD that holds the message. Random by default. */
   icdKey?: icd.Key;
+  match?: icd.JSONMatch;
 }
 
 interface RenderParams extends Partial<Omit<EntryParams, "topic">> {
@@ -95,11 +133,12 @@ const createEntry = async ({
   index,
   bound = Object.fromEntries(fields.map(({ key }) => [key, 0])),
   icdKey,
+  match,
 }: EntryParams): Promise<MQTT.Task.PlainReadEntry> => {
   const message: icd.Message = {
     key: uuid.create(),
     name: topic,
-    payload: { format: "json", fields },
+    payload: { format: "json", match, fields },
   };
   const format = await client.icds.create({
     key: icdKey,
@@ -109,7 +148,6 @@ const createEntry = async ({
   const bindings = Object.entries(bound).map(([field, channel]) => ({
     field,
     channel,
-    dataType: "",
   }));
   return mqtt.plainReadEntryZ.parse({
     type: "plain",
@@ -181,51 +219,52 @@ const removeMessage = async ({ icd: key, messages }: MQTT.Task.PlainReadEntry) =
     icd.remove({ path: ["messages"], key: messages[0].message }),
   );
 
-/** Gives a field of the entry's message a new kind, in the ICD. */
-const retype = async (
-  { icd: key, messages }: MQTT.Task.PlainReadEntry,
-  field: icd.JSONField,
-  kind: payload.Kind,
-  after?: string,
-) => {
-  const path = ["messages", messages[0].message, "payload", "fields"];
-  await client.icds.dispatch(key, [
-    icd.remove({ path, key: field.key }),
-    icd.insert({ path, value: { ...field, type: kind }, after }),
-  ]);
-};
+/** @returns the ICD and key of the first message that the entry reads. */
+const messageOf = ({ icd: key, messages }: MQTT.Task.PlainReadEntry) => ({
+  icd: key,
+  message: messages[0].message,
+});
 
 /** @returns the fields of the first message of an ICD. */
 const jsonFieldsOf = ({ messages: [first] }: icd.ICD): icd.JSONField[] =>
   first.payload.format === "json" ? first.payload.fields : [];
 
-/** Removes a field from the entry's message, in the ICD. */
-const removeField = async (
-  { icd: key, messages }: MQTT.Task.PlainReadEntry,
-  field: icd.JSONField,
-) =>
-  await client.icds.dispatch(
-    key,
-    icd.remove({
-      path: ["messages", messages[0].message, "payload", "fields"],
-      key: field.key,
-    }),
-  );
+/** A field to pick in Add data: a number, or a string with labels. */
+type PickedField = string | { name: string; labels: string[] };
 
-/** Adds the number at /name in the topic through the Add data dialog. */
-const addField = async (rackKey: rack.Key, topic: string, name: string) => {
+/** Picks fields of one scanned document of topic in Add data, and adds them. */
+const addFields = async (rackKey: rack.Key, topic: string, ...picks: PickedField[]) => {
   const scanner = await openScanner(client, rackKey);
   const dialog = await openAddData();
+  const fields = picks.map((pick) => {
+    const { name, labels } =
+      typeof pick === "string" ? { name: pick, labels: [] } : pick;
+    const labeled = labels.length > 0;
+    return {
+      pointer: `/${name}`,
+      type: labeled ? "string" : "number",
+      kind: labeled ? "string" : "float",
+      sample: labeled ? `"${labels[0]}"` : "1",
+      enumLabels: labels,
+      optional: false,
+    };
+  });
+  const members = fields.map(
+    ({ pointer, sample }) => `"${pointer.slice(1)}": ${sample}`,
+  );
   const scanned = {
     topic,
-    payload: `{"${name}": 1}`,
-    fields: [{ pointer: `/${name}`, type: "number", sample: "1" }],
+    payload: `{${members.join(", ")}}`,
+    shapes: [{ fields, count: 1 }],
     retained: true,
   };
   await scanner.answer({ data: { topics: [scanned], truncated: false } });
-  scanner.close();
-  fireEvent.click(await dialog.findByRole("checkbox", { name: `Record ${name}` }));
-  fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+  for (const { pointer } of fields)
+    fireEvent.click(
+      await dialog.findByRole("checkbox", { name: `Record ${pointer.slice(1)}` }),
+    );
+  const count = fields.length === 1 ? "1 field" : `${fields.length} fields`;
+  fireEvent.click(dialog.getByRole("button", { name: `Add ${count}` }));
 };
 
 /** Moves a field of the entry's message to the pointer /name, in the ICD. */
@@ -246,6 +285,36 @@ const selectField = async (name: string) =>
   fireEvent.click(
     await screen.findByRole("treeitem", { name: new RegExp(`^${name}`) }),
   );
+
+/** Renders a topic whose message, once the task exists, has the payload. */
+const renderPayload = async (
+  value: icd.Message["payload"],
+  beforeRender?: RenderParams["beforeRender"],
+) => {
+  const entry = await createEntry({
+    fields: [createField("temperature", "float")],
+    bound: {},
+  });
+  const { icd: key, message } = messageOf(entry);
+  await renderRead({
+    entries: [entry],
+    beforeRender: async (dev) => {
+      await client.icds.dispatch(
+        key,
+        icd.set({ path: ["messages", message, "payload"], value }),
+      );
+      await beforeRender?.(dev);
+    },
+  });
+  return async () =>
+    (await client.icds.retrieve(key)).messages.find((m) => m.key === message)?.payload;
+};
+
+const edit = async (label: string | RegExp, value: string) => {
+  const input = await screen.findByLabelText(label);
+  fireEvent.change(input, { target: { value } });
+  fireEvent.blur(input);
+};
 
 const retrieveRead = async (key: string) =>
   (await client.devices.retrieve({ key, schemas: MQTT.Device.SCHEMAS })).properties
@@ -279,7 +348,7 @@ const addMessage = async (
       after: entry.messages.at(-1)?.message,
     }),
   );
-  const bindings = fields.map(({ key }) => ({ field: key, channel: 0, dataType: "" }));
+  const bindings = fields.map(({ key }) => ({ field: key, channel: 0 }));
   entry.messages.push(icd.readMessageZ.parse({ message: message.key, bindings }));
   return message;
 };
@@ -293,23 +362,182 @@ const createTimeChannel = async () =>
     isIndex: true,
   });
 
+/** A browsed topic that a nanosecond time indexes, with a second time. */
+const TIMED_TOPIC = {
+  topic: TOPIC,
+  payload:
+    '{"time": 1763900000000000000, "count": 3, "temperature": 21.5, ' +
+    '"updated": "2026-11-23T10:00:00Z"}',
+  shapes: [
+    {
+      fields: [
+        {
+          pointer: "/time",
+          type: "number",
+          sample: "1763900000000000000",
+          kind: "timestamp",
+          timeFormat: "unix_ns",
+          enumLabels: [],
+          optional: false,
+        },
+        {
+          pointer: "/count",
+          type: "number",
+          sample: "3",
+          kind: "integer",
+          enumLabels: [],
+          optional: false,
+        },
+        {
+          pointer: "/temperature",
+          type: "number",
+          sample: "21.5",
+          kind: "float",
+          enumLabels: [],
+          optional: false,
+        },
+        {
+          pointer: "/updated",
+          type: "string",
+          sample: '"2026-11-23T10:00:00Z"',
+          kind: "timestamp",
+          timeFormat: "iso8601",
+          enumLabels: [],
+          optional: false,
+        },
+      ],
+      index: "/time",
+      count: 1,
+    },
+  ],
+  retained: true,
+};
+
+/** Opens Add data on a broker that publishes the timed topic. */
+const openTimedTopic = async (rackKey: rack.Key) => {
+  const scanner = await openScanner(client, rackKey);
+  const dialog = await openAddData();
+  await scanner.answer({ data: { topics: [TIMED_TOPIC], truncated: false } });
+  return dialog;
+};
+
+/** A browsed topic with a string field that repeats two labels. */
+const STATE_TOPIC = {
+  topic: TOPIC,
+  payload: '{"state": "ON"}',
+  shapes: [
+    {
+      fields: [
+        {
+          pointer: "/state",
+          type: "string",
+          kind: "string",
+          sample: '"ON"',
+          enumLabels: ["OFF", "ON"],
+          optional: false,
+        },
+      ],
+      count: 3,
+    },
+  ],
+  retained: true,
+};
+
+/** Opens Add data on a broker that publishes the state topic. */
+const openStateTopic = async (rackKey: rack.Key) => {
+  const scanner = await openScanner(client, rackKey);
+  const dialog = await openAddData();
+  await scanner.answer({ data: { topics: [STATE_TOPIC], truncated: false } });
+  return dialog;
+};
+
+/** @returns a shape with the time of TIMED_TOPIC and a number that only it holds. */
+const createShape = (pointer: string, kind: string, count: number) => ({
+  fields: [
+    TIMED_TOPIC.shapes[0].fields[0],
+    { pointer, type: "number", sample: "1", kind, enumLabels: [], optional: false },
+  ],
+  index: "/time",
+  present: pointer,
+  count,
+});
+
+/** Opens Add data on a topic of 44 messages with /temperature and 11 with /fault. */
+const openShapedTopic = async (rackKey: rack.Key) => {
+  const scanner = await openScanner(client, rackKey);
+  const dialog = await openAddData();
+  await scanner.answer({
+    data: {
+      topics: [
+        {
+          topic: TOPIC,
+          payload: '{"time": 1763900000000000000, "fault": 1}',
+          shapes: [
+            createShape("/temperature", "float", 44),
+            createShape("/fault", "integer", 11),
+          ],
+          retained: true,
+        },
+      ],
+      truncated: false,
+    },
+  });
+  return dialog;
+};
+
+/** @returns the item of the value named name in the Add data dialog. */
+const findValue = async (
+  dialog: Awaited<ReturnType<typeof openAddData>>,
+  name: string,
+) => {
+  const box = await dialog.findByRole("checkbox", { name: `Record ${name}` });
+  const item = box.closest<HTMLElement>('[role="option"]');
+  assertDefined(item);
+  return within(item);
+};
+
+/** @returns the fields of the first message of the ICD. */
+const retrieveFields = async (key: string): Promise<icd.JSONField[]> => {
+  const [message] = (await client.icds.retrieve(key)).messages;
+  return message.payload.format === "json" ? message.payload.fields : [];
+};
+
 describe("MQTT read form", () => {
   // This first test pays the one-time load of the lazy form, which takes over 10 s on
   // a loaded CI runner.
-  it("should create a format named after the task and add later picks to it", async () => {
+  it("should create a format named after the device and add later picks to it", async () => {
     const TOPICS = [
       {
         topic: TOPIC,
         payload: '{"temperature": 21.5, "label": "ok"}',
-        fields: [
-          { pointer: "/temperature", type: "number", sample: "21.5" },
-          { pointer: "/label", type: "string", sample: '"ok"' },
+        shapes: [
+          {
+            fields: [
+              {
+                pointer: "/temperature",
+                type: "number",
+                kind: "float",
+                sample: "21.5",
+                enumLabels: [],
+                optional: false,
+              },
+              {
+                pointer: "/label",
+                type: "string",
+                kind: "string",
+                sample: '"ok"',
+                enumLabels: [],
+                optional: false,
+              },
+            ],
+            count: 1,
+          },
         ],
         retained: true,
       },
     ];
     const { dev, draft } = await renderRead();
-    await screen.findByText("Add data to read a topic or a tag");
+    await screen.findByText("No entry selected");
     const scanner = await openScanner(client, dev.rack);
     let dialog = await openAddData();
     await scanner.answer({ data: { topics: TOPICS, truncated: false } });
@@ -324,12 +552,11 @@ describe("MQTT read form", () => {
     });
     dialog = await openAddData();
     await scanner.answer({ data: { topics: TOPICS, truncated: false } });
-    scanner.close();
     fireEvent.click(await dialog.findByRole("checkbox", { name: "Record label" }));
     fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
     const [temperature, label] = await waitFor(async () => {
       const format = await client.icds.retrieve(entry.icd);
-      expect(format.name).toBe("MQTT read task");
+      expect(format.name).toBe(dev.name);
       expect(format.messages).toMatchObject([
         {
           key: entry.messages[0].message,
@@ -349,8 +576,8 @@ describe("MQTT read form", () => {
     });
     await waitFor(async () =>
       expect(await retrieveBindings(draft.key)).toEqual([
-        { field: temperature.key, channel: 0, dataType: "" },
-        { field: label.key, channel: 0, dataType: "" },
+        { field: temperature.key, channel: 0 },
+        { field: label.key, channel: 0 },
       ]),
     );
     expect(await retrieveEntries(draft.key)).toHaveLength(1);
@@ -366,9 +593,28 @@ describe("MQTT read form", () => {
           {
             topic: TOPIC,
             payload: '{"temperature": 21.5, "label": "ok"}',
-            fields: [
-              { pointer: "/temperature", type: "number", sample: "21.5" },
-              { pointer: "/label", type: "string", sample: '"ok"' },
+            shapes: [
+              {
+                fields: [
+                  {
+                    pointer: "/temperature",
+                    type: "number",
+                    kind: "float",
+                    sample: "21.5",
+                    enumLabels: [],
+                    optional: false,
+                  },
+                  {
+                    pointer: "/label",
+                    type: "string",
+                    kind: "string",
+                    sample: '"ok"',
+                    enumLabels: [],
+                    optional: false,
+                  },
+                ],
+                count: 1,
+              },
             ],
             retained: true,
           },
@@ -376,7 +622,6 @@ describe("MQTT read form", () => {
         truncated: false,
       },
     });
-    scanner.close();
     fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick oven" }));
     fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
     await waitFor(async () =>
@@ -384,11 +629,689 @@ describe("MQTT read form", () => {
     );
   });
 
-  it("should focus the topic of a topic added by name", async () => {
+  it("should show the inferred data type of each browsed value", async () => {
+    const { dev } = await renderRead();
+    const dialog = await openTimedTopic(dev.rack);
+    (await findValue(dialog, "count")).getByText("int64");
+    (await findValue(dialog, "temperature")).getByText("float64");
+    (await findValue(dialog, "updated")).getByText("timestamp");
+  });
+
+  it("should show int64 for a browsed string field with enum labels", async () => {
+    const { dev } = await renderRead();
+    const dialog = await openStateTopic(dev.rack);
+    (await findValue(dialog, "state")).getByText("int64");
+  });
+
+  it("should add a string field with enum labels as an integer that links a new enumeration of them", async () => {
+    const { dev, draft } = await renderRead();
+    const dialog = await openStateTopic(dev.rack);
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record state" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    const entry = await waitFor(async () => {
+      const [read] = (await retrieveEntries(draft.key)).map(plainOf);
+      expect(await retrieveFields(read.icd)).toMatchObject([
+        { pointer: "/state", type: "integer" },
+      ]);
+      return read;
+    });
+    expect(await retrieveStoredStates(entry.icd, "/state")).toEqual({
+      name: `${dev.name}: state`,
+      entries: [
+        { name: "OFF", value: 0, words: ["OFF"] },
+        { name: "ON", value: 1, words: ["ON"] },
+      ],
+    });
+  });
+
+  it("should lock the index of a topic and add it with a picked field", async () => {
+    const { dev, draft } = await renderRead();
+    const dialog = await openTimedTopic(dev.rack);
+    const time = await findValue(dialog, "time");
+    time.getByText("Index");
+    expect(time.getByRole<HTMLInputElement>("checkbox").checked).toBe(true);
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record count" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    const [entry] = await waitFor(async () => {
+      const entries = await retrieveEntries(draft.key);
+      expect(entries).toHaveLength(1);
+      return entries.map(plainOf);
+    });
+    const fields = await retrieveFields(entry.icd);
+    expect(fields).toMatchObject([
+      { name: "time", pointer: "/time", type: "timestamp", timeFormat: "unix_ns" },
+      { name: "count", pointer: "/count", type: "integer" },
+    ]);
+    const [read] = entry.messages;
+    expect(read.index).toBe(fields[0].key);
+    expect(read.bindings.map(({ field }) => field)).toEqual(fields.map((f) => f.key));
+  });
+
+  it("should add the index of a topic picked as a whole", async () => {
+    const { dev, draft } = await renderRead();
+    const dialog = await openTimedTopic(dev.rack);
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick oven" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 3 fields" }));
+    const [entry] = await waitFor(async () => {
+      const entries = await retrieveEntries(draft.key);
+      expect(entries).toHaveLength(1);
+      return entries.map(plainOf);
+    });
+    const fields = await retrieveFields(entry.icd);
+    expect(fields).toMatchObject([
+      { pointer: "/time", type: "timestamp", timeFormat: "unix_ns" },
+      { pointer: "/count", type: "integer" },
+      { pointer: "/temperature", type: "float" },
+      { pointer: "/updated", type: "timestamp", timeFormat: "iso8601" },
+    ]);
+    expect(entry.messages[0].index).toBe(fields[0].key);
+  });
+
+  it("should not lock the index of a topic that the task reads", async () => {
+    const { dev, draft } = await renderRead({
+      fields: [createField("count", "integer")],
+    });
+    const dialog = await openTimedTopic(dev.rack);
+    (await findValue(dialog, "count")).getByText("In task");
+    (await findValue(dialog, "time")).getByText("timestamp");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record time" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      const [entry] = (await retrieveEntries(draft.key)).map(plainOf);
+      expect(await retrieveFields(entry.icd)).toMatchObject([
+        { pointer: "/count", type: "integer" },
+        { pointer: "/time", type: "timestamp", timeFormat: "unix_ns" },
+      ]);
+      expect(entry.messages[0].index).toBeUndefined();
+    });
+  });
+
+  it("should lock the index of a topic whose message has no fields", async () => {
+    const { dev, draft } = await renderRead({ fields: [] });
+    const dialog = await openTimedTopic(dev.rack);
+    (await findValue(dialog, "time")).getByText("Index");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record count" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      const [entry] = (await retrieveEntries(draft.key)).map(plainOf);
+      const fields = await retrieveFields(entry.icd);
+      expect(fields).toMatchObject([
+        { pointer: "/time", type: "timestamp", timeFormat: "unix_ns" },
+        { pointer: "/count", type: "integer" },
+      ]);
+      expect(entry.messages[0].index).toBe(fields[0].key);
+    });
+  });
+
+  it("should lock the index of a topic whose message is gone", async () => {
+    const entry = await createEntry({ fields: [createField("temperature", "float")] });
+    const { dev, draft } = await renderRead({
+      entries: [entry],
+      beforeRender: () => removeMessage(entry),
+    });
+    await screen.findByText("Message not found");
+    const dialog = await openTimedTopic(dev.rack);
+    (await findValue(dialog, "time")).getByText("Index");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record count" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      const [read] = plainOf((await retrieveEntries(draft.key))[0]).messages;
+      const fields = await retrieveFields(entry.icd);
+      expect(fields).toMatchObject([{ pointer: "/time" }, { pointer: "/count" }]);
+      expect(read.index).toBe(fields[0].key);
+    });
+  });
+
+  it("should pick the index of a topic whose only value is its index", async () => {
+    const { dev, draft } = await renderRead();
+    const scanner = await openScanner(client, dev.rack);
+    const dialog = await openAddData();
+    await scanner.answer({
+      data: {
+        topics: [
+          {
+            ...TIMED_TOPIC,
+            payload: '{"time": 1763900000000000000}',
+            shapes: [
+              { ...TIMED_TOPIC.shapes[0], fields: [TIMED_TOPIC.shapes[0].fields[0]] },
+            ],
+          },
+        ],
+        truncated: false,
+      },
+    });
+    expect((await findValue(dialog, "time")).queryByText("Index")).toBeNull();
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Pick oven" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      const [entry] = (await retrieveEntries(draft.key)).map(plainOf);
+      const fields = await retrieveFields(entry.icd);
+      expect(fields).toMatchObject([
+        { pointer: "/time", type: "timestamp", timeFormat: "unix_ns" },
+      ]);
+      expect(entry.messages[0].index).toBe(fields[0].key);
+    });
+  });
+
+  it("should show a partial pick of a topic with some of its fields picked, and pick the rest on a click", async () => {
+    const { dev } = await renderRead();
+    const dialog = await openShapedTopic(dev.rack);
+    fireEvent.click(
+      await dialog.findByRole("checkbox", { name: "Record temperature" }),
+    );
+    const topic = dialog.getByRole<HTMLInputElement>("checkbox", { name: "Pick oven" });
+    await waitFor(() => expect(topic.closest(".lyra--indeterminate")).not.toBeNull());
+    expect(topic.checked).toBe(false);
+    fireEvent.click(topic);
+    await waitFor(() => expect(topic.checked).toBe(true));
+    expect(topic.closest(".lyra--indeterminate")).toBeNull();
+    expect(dialog.getByRole("button", { name: "Add 2 fields" })).toBeTruthy();
+  });
+
+  it("should list the type of a boolean value as boolean", async () => {
+    const { dev } = await renderRead();
+    const scanner = await openScanner(client, dev.rack);
+    const dialog = await openAddData();
+    await scanner.answer({
+      data: {
+        topics: [
+          {
+            topic: TOPIC,
+            payload: '{"running": true}',
+            shapes: [
+              {
+                fields: [
+                  {
+                    pointer: "/running",
+                    type: "boolean",
+                    kind: "boolean",
+                    sample: "true",
+                    enumLabels: [],
+                    optional: false,
+                  },
+                ],
+                count: 1,
+              },
+            ],
+            retained: true,
+          },
+        ],
+        truncated: false,
+      },
+    });
+    const value = await findValue(dialog, "running");
+    expect(value.getByText("boolean")).toBeTruthy();
+  });
+
+  it("should add a message for each shape of a new topic, named after the field that matches its documents", async () => {
+    const { dev, draft } = await renderRead();
+    const dialog = await openShapedTopic(dev.rack);
+    await dialog.findByText("Messages that have /temperature");
+    expect(dialog.getByText("Messages that have /fault")).toBeTruthy();
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Pick oven" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+    await waitFor(async () => {
+      const entries = (await retrieveEntries(draft.key)).map(plainOf);
+      expect(entries).toHaveLength(1);
+      const { messages } = await client.icds.retrieve(entries[0].icd);
+      expect(messages).toMatchObject([
+        {
+          name: `${TOPIC} temperature`,
+          payload: {
+            match: { type: "present", pointer: "/temperature" },
+            fields: [{ pointer: "/time" }, { pointer: "/temperature" }],
+          },
+        },
+        {
+          name: `${TOPIC} fault`,
+          payload: {
+            match: { type: "present", pointer: "/fault" },
+            fields: [{ pointer: "/time" }, { pointer: "/fault" }],
+          },
+        },
+      ]);
+      const timeKeys = messages.map((m) =>
+        m.payload.format === "json" ? m.payload.fields[0].key : "",
+      );
+      expect(entries[0].messages).toMatchObject(
+        messages.map(({ key }, i) => ({ message: key, index: timeKeys[i] })),
+      );
+    });
+  });
+
+  it("should read the whole payload of a topic that is not JSON as a string", async () => {
+    const { dev, draft } = await renderRead();
+    const scanner = await openScanner(client, dev.rack);
+    const dialog = await openAddData();
+    await scanner.answer({
+      data: {
+        topics: [{ topic: TOPIC, payload: "ON", shapes: [], retained: true }],
+        truncated: false,
+      },
+    });
+    (await findValue(dialog, "Whole payload")).getByText("ON");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record Whole payload" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      const [entry] = (await retrieveEntries(draft.key)).map(plainOf);
+      expect(await retrieveFields(entry.icd)).toMatchObject([
+        { pointer: "", type: "string" },
+      ]);
+    });
+  });
+
+  it("should append the picks of each shape to the message of a topic that the task reads", async () => {
+    const { dev, draft } = await renderRead({
+      fields: [createField("count", "integer")],
+    });
+    const dialog = await openShapedTopic(dev.rack);
+    fireEvent.click(
+      await dialog.findByRole("checkbox", { name: "Record temperature" }),
+    );
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record fault" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+    await waitFor(async () => {
+      const entries = (await retrieveEntries(draft.key)).map(plainOf);
+      expect(entries).toHaveLength(1);
+      expect(entries[0].messages).toHaveLength(1);
+      expect(await retrieveFields(entries[0].icd)).toMatchObject([
+        { pointer: "/count" },
+        { pointer: "/temperature" },
+        { pointer: "/fault" },
+      ]);
+    });
+  });
+
+  describe("a topic with a message for each kind", () => {
+    const STATUS = {
+      pointer: "/status",
+      type: "string",
+      sample: '"ok"',
+      kind: "string",
+      enumLabels: [],
+      optional: false,
+    };
+
+    // Opens Add data on the shapes of TOPIC, each named by the pointer that it holds.
+    const openKinds = async (rackKey: rack.Key, ...shapes: object[]) => {
+      const scanner = await openScanner(client, rackKey);
+      const dialog = await openAddData();
+      await scanner.answer({
+        data: {
+          topics: [{ topic: TOPIC, payload: "{}", shapes, retained: true }],
+          truncated: false,
+        },
+      });
+      return dialog;
+    };
+
+    const withStatus = (shape: ReturnType<typeof createShape>) => ({
+      ...shape,
+      fields: [...shape.fields, STATUS],
+    });
+
+    it("should offer a field of a kind that only the message of another kind reads, and add it to the message of its kind", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [
+          time,
+          createField("temperature", "float"),
+          createField("status", "string"),
+        ],
+        index: time.key,
+      });
+      await addMessage(
+        entry,
+        `${TOPIC} fault`,
+        [createTimeField(), createField("fault", "integer")],
+        {
+          type: "present",
+          pointer: "/fault",
+        },
+      );
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const dialog = await openKinds(
+        dev.rack,
+        withStatus(createShape("/temperature", "float", 44)),
+        withStatus(createShape("/fault", "integer", 11)),
+      );
+      const [taken, free] = await dialog.findAllByRole<HTMLInputElement>("checkbox", {
+        name: "Record status",
+      });
+      expect(taken.disabled).toBe(true);
+      expect(free.disabled).toBe(false);
+      fireEvent.click(free);
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      await waitFor(async () => {
+        const { messages } = await client.icds.retrieve(entry.icd);
+        expect(
+          messages.map((m) =>
+            (m.payload.format === "json" ? m.payload.fields : []).map((f) => f.pointer),
+          ),
+        ).toEqual([
+          ["/time", "/temperature", "/status"],
+          ["/time", "/fault", "/status"],
+        ]);
+        const [, read] = plainOf((await retrieveEntries(draft.key))[0]).messages;
+        expect(read.bindings).toHaveLength(3);
+      });
+    });
+
+    it("should count a field that two shapes of one held message share once", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+      });
+      const { dev } = await renderRead({ entries: [entry] });
+      const dialog = await openKinds(
+        dev.rack,
+        withStatus(createShape("/temperature", "float", 44)),
+        withStatus(createShape("/fault", "integer", 11)),
+      );
+      fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick oven" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      await waitFor(async () =>
+        expect((await retrieveFields(entry.icd)).map((f) => f.pointer)).toEqual([
+          "/time",
+          "/temperature",
+          "/status",
+          "/fault",
+        ]),
+      );
+    });
+
+    it("should link a field that two shapes of one held message share to one new enumeration of the labels of both", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+      });
+      const { dev } = await renderRead({ entries: [entry] });
+      const withState = (shape: ReturnType<typeof createShape>, labels: string[]) => ({
+        ...shape,
+        fields: [...shape.fields, { ...STATUS, enumLabels: labels }],
+      });
+      const dialog = await openKinds(
+        dev.rack,
+        withState(createShape("/temperature", "float", 44), ["OFF", "ON"]),
+        withState(createShape("/fault", "integer", 11), ["FAULT", "OFF"]),
+      );
+      fireEvent.click(await dialog.findByRole("checkbox", { name: "Pick oven" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+      const { name } = await client.icds.retrieve({ key: entry.icd });
+      // The form saves the field only after the batch creates its enumeration.
+      await waitFor(async () =>
+        expect(await retrieveStoredStates(entry.icd, "/status")).toEqual({
+          name: `${name}: status`,
+          entries: [
+            { name: "FAULT", value: 0, words: ["FAULT"] },
+            { name: "OFF", value: 1, words: ["OFF"] },
+            { name: "ON", value: 2, words: ["ON"] },
+          ],
+        }),
+      );
+      expect(
+        (await retrieveFields(entry.icd)).find(({ pointer }) => pointer === "/status"),
+      ).toMatchObject({ type: "integer" });
+    });
+
+    describe("split by value", () => {
+      const KIND = {
+        pointer: "/kind",
+        type: "string",
+        sample: '"status"',
+        kind: "string",
+        enumLabels: [],
+        optional: false,
+      };
+
+      // Holds a message of each value at /kind: status with /code and reading with
+      // /temperature. The shape holds count messages, and found sets the sample or the
+      // enum labels of /kind in it.
+      const renderKinds = async (
+        count: number,
+        found: { sample?: string; enumLabels?: string[] },
+        ...pointers: string[]
+      ) => {
+        const time = createTimeField();
+        const kind = createField("kind", "string");
+        const entry = await createEntry({
+          fields: [time, kind, createField("code", "integer")],
+          index: time.key,
+          match: KIND_MATCH,
+        });
+        const reading = await addMessage(
+          entry,
+          `${TOPIC} reading`,
+          [
+            createTimeField(),
+            createField("kind", "string"),
+            createField("temperature", "float"),
+          ],
+          { ...KIND_MATCH, value: "reading" },
+        );
+        const { dev } = await renderRead({ entries: [entry] });
+        const dialog = await openKinds(dev.rack, {
+          fields: [
+            TIMED_TOPIC.shapes[0].fields[0],
+            { ...KIND, ...found },
+            ...pointers.map((pointer) => ({
+              pointer,
+              type: "number",
+              sample: "1",
+              kind: "float",
+              enumLabels: [],
+              optional: false,
+            })),
+          ],
+          index: "/time",
+          count,
+        });
+        return { dialog, entry, reading };
+      };
+
+      it("should give a shape to the message of the value that its sample meets", async () => {
+        // The status message reads more of the fields: /time, /kind, and /code.
+        const { dialog, entry, reading } = await renderKinds(
+          1,
+          { sample: '"reading"' },
+          "/code",
+          "/rpm",
+        );
+        fireEvent.click(await dialog.findByRole("checkbox", { name: "Record rpm" }));
+        fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+        await waitFor(async () => {
+          const { messages } = await client.icds.retrieve(entry.icd);
+          const held = messages.find(({ key }) => key === reading.key);
+          if (held?.payload.format !== "json") throw new Error("reading is not JSON");
+          expect(held.payload.fields.map((f) => f.pointer)).toEqual([
+            "/time",
+            "/kind",
+            "/temperature",
+            "/rpm",
+          ]);
+          expect(messages).toHaveLength(2);
+        });
+      });
+
+      it("should lock a shape whose enum labels meet the values of two messages", async () => {
+        const { dialog } = await renderKinds(
+          5,
+          { enumLabels: ["reading", "status"] },
+          "/temperature",
+          "/flow",
+        );
+        await dialog.findByText(
+          "Split by the value at /kind. Add fields in the ICD editor.",
+        );
+        const flow = dialog.getByRole<HTMLInputElement>("checkbox", {
+          name: "Record flow",
+        });
+        expect(flow.disabled).toBe(true);
+        expect(flow.checked).toBe(false);
+      });
+
+      it("should lock a shape of many messages that two messages of a value read as much of", async () => {
+        // The last sample is one of many values, so it does not choose the message.
+        const { dialog } = await renderKinds(5, { sample: '"reading"' }, "/flow");
+        await dialog.findByText(
+          "Split by the value at /kind. Add fields in the ICD editor.",
+        );
+        const flow = dialog.getByRole<HTMLInputElement>("checkbox", {
+          name: "Record flow",
+        });
+        expect(flow.disabled).toBe(true);
+        expect(flow.checked).toBe(false);
+      });
+    });
+
+    it("should add a message for a new kind of a held topic after its other messages", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      const { dev, draft } = await renderRead({ entries: [entry] });
+      const dialog = await openKinds(
+        dev.rack,
+        createShape("/temperature", "float", 44),
+        createShape("/fault", "integer", 11),
+      );
+      fireEvent.click(await dialog.findByRole("checkbox", { name: "Record fault" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      await waitFor(async () => {
+        const reads = plainOf((await retrieveEntries(draft.key))[0]).messages;
+        expect(reads).toHaveLength(2);
+        const { messages } = await client.icds.retrieve(entry.icd);
+        expect(messages).toMatchObject([
+          { key: reads[0].message, payload: { fields: [{}, {}] } },
+          {
+            key: reads[1].message,
+            name: `${TOPIC} fault`,
+            payload: {
+              match: { type: "present", pointer: "/fault" },
+              fields: [{ pointer: "/time" }, { pointer: "/fault" }],
+            },
+          },
+        ]);
+      });
+    });
+
+    it("should lock a shape that meets the present rules of two messages", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      await addMessage(
+        entry,
+        `${TOPIC} fault`,
+        [createTimeField(), createField("fault", "integer")],
+        { type: "present", pointer: "/fault" },
+      );
+      const { dev } = await renderRead({ entries: [entry] });
+      const shape = createShape("/temperature", "float", 5);
+      const dialog = await openKinds(dev.rack, {
+        ...shape,
+        fields: [...shape.fields, { ...shape.fields[1], pointer: "/fault" }],
+      });
+      await dialog.findByText(
+        `Matches messages ${TOPIC} and ${TOPIC} fault. The Core refuses these documents. Change a match rule in the ICD editor.`,
+      );
+      expect(dialog.getAllByText("Matches 2 messages")).toHaveLength(3);
+      const fault = dialog.getByRole<HTMLInputElement>("checkbox", {
+        name: "Record fault",
+      });
+      expect(fault.disabled).toBe(true);
+      expect(fault.checked).toBe(false);
+    });
+
+    it("should lock a shape whose array meets one present rule and whose field meets another", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      await addMessage(entry, `${TOPIC} fault`, [createTimeField()], {
+        type: "present",
+        pointer: "/fault",
+      });
+      const { dev } = await renderRead({ entries: [entry] });
+      const dialog = await openKinds(dev.rack, {
+        ...createShape("/temperature", "float", 5),
+        containers: ["/fault"],
+      });
+      await dialog.findByText(
+        `Matches messages ${TOPIC} and ${TOPIC} fault. The Core refuses these documents. Change a match rule in the ICD editor.`,
+      );
+      expect(dialog.getAllByText("Matches 2 messages")).toHaveLength(2);
+    });
+
+    it("should lock a shape of one message that meets a present rule and a value rule", async () => {
+      const time = createTimeField();
+      const entry = await createEntry({
+        fields: [time, createField("temperature", "float")],
+        index: time.key,
+        match: { type: "present", pointer: "/temperature" },
+      });
+      await addMessage(entry, `${TOPIC} status`, [createTimeField()], KIND_MATCH);
+      const { dev } = await renderRead({ entries: [entry] });
+      const shape = createShape("/temperature", "float", 1);
+      const kind = {
+        pointer: "/kind",
+        type: "string",
+        sample: '"status"',
+        kind: "string",
+        enumLabels: [],
+        optional: false,
+      };
+      const dialog = await openKinds(dev.rack, {
+        ...shape,
+        fields: [...shape.fields, kind],
+      });
+      await dialog.findByText(
+        `Matches messages ${TOPIC} and ${TOPIC} status. The Core refuses these documents. Change a match rule in the ICD editor.`,
+      );
+      expect(dialog.getAllByText("Matches 2 messages")).toHaveLength(3);
+    });
+  });
+
+  it("should show the reply of a broker that the Core cannot reach", async () => {
+    const { dev } = await renderRead();
+    const scanner = await openScanner(client, dev.rack);
+    const dialog = await openAddData();
+    await scanner.answer(UNREACHABLE);
+    await dialog.findByText("Failed to list topics");
+    dialog.getByText(`${UNREACHABLE.message}. ${UNREACHABLE.description}`);
+  });
+
+  it("should show the reply when it cannot list the Sparkplug B nodes", async () => {
+    const { dev } = await renderRead();
+    const scanner = await openScanner(client, dev.rack);
+    const dialog = await openAddData();
+    await scanner.answer({ data: { topics: [], truncated: false } });
+    fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+    await scanner.answer(UNREACHABLE);
+    await dialog.findByText("Failed to list tags");
+    dialog.getByText(`${UNREACHABLE.message}. ${UNREACHABLE.description}`);
+  });
+
+  it("should show the error of a rack that has no scan task", async () => {
+    const { dev } = await renderRead();
+    const dialog = await openAddData();
+    await dialog.findByText("Failed to list topics");
+    dialog.getByText(`Found no task where rack = ${dev.rack} and type = "mqtt_scan"`);
+  });
+
+  it("should focus the topic of the prompt that adds a topic by name", async () => {
     await renderRead();
     const dialog = await openAddData();
     fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-    const topic = await screen.findByPlaceholderText("plant/line1/telemetry");
+    const topic = await screen.findByPlaceholderText("Topic");
     await waitFor(() => expect(document.activeElement).toBe(topic));
   });
 
@@ -396,44 +1319,212 @@ describe("MQTT read form", () => {
     const { draft } = await renderRead();
     const dialog = await openAddData();
     fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-    const topic = await screen.findByPlaceholderText("plant/line1/telemetry");
-    await waitFor(async () =>
-      expect(await retrieveEntries(draft.key)).toMatchObject([
-        { type: "plain", topic: "" },
-      ]),
-    );
-    fireEvent.change(topic, { target: { value: "plant/kiln" } });
-    fireEvent.blur(topic);
+    fireEvent.change(await screen.findByPlaceholderText("Topic"), {
+      target: { value: "plant/kiln" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(async () =>
       expect(await retrieveEntries(draft.key)).toMatchObject([
         { type: "plain", topic: "plant/kiln" },
       ]),
     );
+    const labels = await screen.findAllByText("plant/kiln");
+    expect(labels.map(treatment)).not.toContain("code");
+  });
+
+  describe("an ICD that the user cannot edit", () => {
+    /** Renders a task that reads TOPIC, as a user who can only read ICDs. */
+    const renderLocked = async () => {
+      const result = await renderRead({
+        fields: [createField("temperature", "float")],
+        as: await createICDReaderClient(client),
+      });
+      const entry = plainOf((await retrieveEntries(result.draft.key))[0]);
+      return { ...result, ic: await client.icds.retrieve(entry.icd) };
+    };
+
+    /** Opens Add data on a broker where the topic publishes the number at /name. */
+    const openOnTopic = async (rackKey: rack.Key, topic: string, name: string) => {
+      const scanner = await openScanner(client, rackKey);
+      const dialog = await openAddData();
+      const scanned = {
+        topic,
+        payload: `{"${name}": 1}`,
+        shapes: [
+          {
+            fields: [
+              {
+                pointer: `/${name}`,
+                type: "number",
+                kind: "float",
+                sample: "1",
+                enumLabels: [],
+                optional: false,
+              },
+            ],
+            count: 1,
+          },
+        ],
+        retained: true,
+      };
+      await scanner.answer({ data: { topics: [scanned], truncated: false } });
+      fireEvent.click(await dialog.findByRole("checkbox", { name: `Record ${name}` }));
+      return dialog;
+    };
+
+    /** Checks that the button is off and says why, then clicks it. */
+    const expectRefused = async (button: HTMLElement, reason: string) => {
+      expect(button.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.pointerOver(button, { pointerType: "mouse" });
+      expect((await screen.findByRole("tooltip")).textContent).toBe(reason);
+      fireEvent.click(button);
+    };
+
+    const expectUnchanged = async (taskKey: string, ic: icd.ICD) => {
+      expect(await retrieveEntries(taskKey)).toHaveLength(1);
+      expect((await client.icds.retrieve(ic.key)).messages).toEqual(ic.messages);
+    };
+
+    it("should turn off adding a topic by name", async () => {
+      const { draft, ic } = await renderLocked();
+      const dialog = await openAddData();
+      await expectRefused(
+        dialog.getByRole("button", { name: "Add a topic by name" }),
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      await expectUnchanged(draft.key, ic);
+    });
+
+    it("should leave adding a topic that the task reads by name on, since it adds no fields", async () => {
+      await renderLocked();
+      const dialog = await openAddData();
+      fireEvent.change(dialog.getByPlaceholderText("Search topics"), {
+        target: { value: TOPIC },
+      });
+      const add = await dialog.findByRole("button", {
+        name: `Add “${TOPIC}” as a topic`,
+      });
+      expect(add.getAttribute("aria-disabled")).not.toBe("true");
+    });
+
+    it("should turn off adding the values of a topic that the task does not read", async () => {
+      const { draft, dev, ic } = await renderLocked();
+      const dialog = await openOnTopic(dev.rack, "plant/kiln", "pressure");
+      await expectRefused(
+        dialog.getByRole("button", { name: "Add 1 field" }),
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      await expectUnchanged(draft.key, ic);
+    });
+
+    it("should turn off adding values to the message of a topic that the task reads", async () => {
+      const { draft, dev, ic } = await renderLocked();
+      const dialog = await openOnTopic(dev.rack, TOPIC, "pressure");
+      await expectRefused(
+        dialog.getByRole("button", { name: "Add 1 field" }),
+        `Adds to ${ic.messages[0].name} of ${ic.name}, which you cannot edit`,
+      );
+      await expectUnchanged(draft.key, ic);
+    });
+
+    it("should turn off adding a tag by name while a picked value needs a new message", async () => {
+      const { draft, dev, ic } = await renderLocked();
+      const dialog = await openOnTopic(dev.rack, "plant/kiln", "pressure");
+      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+      await expectRefused(
+        await dialog.findByRole("button", { name: "Add a tag by name" }),
+        `New messages go to ${ic.name}, which you cannot edit`,
+      );
+      await expectUnchanged(draft.key, ic);
+    });
+
+    it("should add a tag by name, since a tag needs no ICD", async () => {
+      const { draft, ic } = await renderLocked();
+      const dialog = await openAddData();
+      fireEvent.click(dialog.getByRole("button", { name: "Sparkplug B" }));
+      fireEvent.click(await dialog.findByRole("button", { name: "Add a tag by name" }));
+      await waitFor(async () =>
+        expect(await retrieveEntries(draft.key)).toMatchObject([
+          { type: "plain" },
+          { type: "sparkplug" },
+        ]),
+      );
+      expect((await client.icds.retrieve(ic.key)).messages).toEqual(ic.messages);
+    });
+  });
+
+  it("should draw the topic names of the Add data tree in Inter", async () => {
+    const { dev } = await renderRead();
+    const scanner = await openScanner(client, dev.rack);
+    const dialog = await openAddData();
+    const scanned = {
+      topic: TOPIC,
+      payload: '{"temperature": 1}',
+      shapes: [
+        {
+          fields: [
+            {
+              pointer: "/temperature",
+              type: "number",
+              kind: "float",
+              sample: "1",
+              enumLabels: [],
+              optional: false,
+            },
+          ],
+          count: 1,
+        },
+      ],
+      retained: true,
+    };
+    await scanner.answer({ data: { topics: [scanned], truncated: false } });
+    expect(treatment(await dialog.findByText("plant"))).toBe("prose");
   });
 
   it("should open one Add data dialog for a double click", async () => {
     await renderRead();
-    const button = await screen.findByRole("button", { name: "Add data" });
+    const button = await findListButton("Add data");
     fireEvent.click(button);
     fireEvent.click(button);
     await screen.findByRole("dialog");
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
   });
 
-  it("should give the ICD a default name while the task has none", async () => {
+  it("should open Add data from the empty details pane", async () => {
+    await renderRead();
+    fireEvent.click(await findDetailsButton("Add data"));
+    await screen.findByRole("dialog");
+  });
+
+  it("should offer no add in the empty details pane while it cannot bind", async () => {
+    const missing = 2 ** 31 - 1;
+    await renderRead({
+      properties: { read: { stored: { index: 0, channels: { "/x": missing } } } },
+    });
+    const details = await findDetailsPane();
+    await within(details).findByText("No entry selected");
+    expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
+  });
+
+  it("should offer no add in the empty details pane of a preview", async () => {
+    await renderRead({ as: await createTestClientWithRole(client, "Viewer") });
+    const details = await findDetailsPane();
+    await within(details).findByText("No entry selected");
+    expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
+  });
+
+  it("should name a new ICD after the device while the task has no name", async () => {
     const { dev, draft } = await renderRead();
     const name = await screen.findByLabelText("Name");
     fireEvent.change(name, { target: { value: "" } });
     fireEvent.blur(name);
-    await addField(dev.rack, TOPIC, "temperature");
+    await addFields(dev.rack, TOPIC, "temperature");
     const [entry] = await waitFor(async () => {
       const entries = await retrieveEntries(draft.key);
       expect(entries).toHaveLength(1);
       return entries;
     });
-    expect((await client.icds.retrieve(plainOf(entry).icd)).name).toBe(
-      "MQTT read task",
-    );
+    expect((await client.icds.retrieve(plainOf(entry).icd)).name).toBe(dev.name);
   });
 
   it("should show the format of a field from the ICD of its entry", async () => {
@@ -461,19 +1552,19 @@ describe("MQTT read form", () => {
     const { icd: icdKey, messages } = plainOf((await retrieveEntries(draft.key))[0]);
     await waitFor(async () =>
       expect((await client.icds.retrieve(icdKey)).messages[0].payload).toMatchObject({
-        fields: [{ key: temperature.key }, { name: "Field 2", pointer: "" }],
+        fields: [{ key: temperature.key }, { name: "Field 2", pointer: "/field_2" }],
       }),
     );
     const [, added] = jsonFieldsOf(await client.icds.retrieve(icdKey));
     await waitFor(async () =>
       expect(await retrieveBindings(draft.key)).toEqual([
         messages[0].bindings[0],
-        { field: added.key, channel: 0, dataType: "" },
+        { field: added.key, channel: 0 },
       ]),
     );
   });
 
-  it("should remove a field from the ICD and from each topic that reads it", async () => {
+  it("should delete a field from the ICD and from each topic that reads it", async () => {
     const temperature = createField("temperature", "float");
     const pressure = createField("pressure", "float");
     const first = await createEntry({ fields: [temperature, pressure] });
@@ -485,7 +1576,8 @@ describe("MQTT read form", () => {
     const { draft } = await renderRead({ entries: [first, second] });
     const [item] = await screen.findAllByRole("treeitem", { name: /^pressure/ });
     fireEvent.contextMenu(item);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete from ICD" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(async () =>
       expect(
         jsonFieldsOf(await client.icds.retrieve(first.icd)).map(({ key }) => key),
@@ -499,7 +1591,7 @@ describe("MQTT read form", () => {
     });
   });
 
-  it("should clear the index of a topic whose index field is removed", async () => {
+  it("should clear the index of a topic whose index field is deleted", async () => {
     const time = createTimeField();
     const temperature = createField("temperature", "float");
     const first = await createEntry({ fields: [time, temperature] });
@@ -512,7 +1604,8 @@ describe("MQTT read form", () => {
     const { draft } = await renderRead({ entries: [first, second] });
     const [item] = await screen.findAllByRole("treeitem", { name: /^time/ });
     fireEvent.contextMenu(item);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete from ICD" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(async () => {
       const [, indexed] = (await retrieveEntries(draft.key)).map(plainOf);
       expect(indexed.messages[0].index).toBeUndefined();
@@ -523,13 +1616,13 @@ describe("MQTT read form", () => {
   });
 
   it("should store the default and mapping set in the details of a field", async () => {
-    const { draft } = await renderRead({ fields: [createField("state", "integer")] });
+    const { draft } = await renderRead({ fields: [createField("state", "string")] });
     await selectField("state");
     fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
     fireEvent.click(await screen.findByRole("button", { name: "Add mapping" }));
     for (const [label, value] of [
       ["Label 1", "RUN"],
-      ["Value 1", "1"],
+      ["Value 1", "running"],
     ]) {
       const input = await screen.findByLabelText(label);
       fireEvent.change(input, { target: { value } });
@@ -538,11 +1631,62 @@ describe("MQTT read form", () => {
     const { icd: icdKey } = plainOf((await retrieveEntries(draft.key))[0]);
     await waitFor(async () =>
       expect(jsonFieldsOf(await client.icds.retrieve(icdKey))[0]).toMatchObject({
-        default: "0",
-        enumValues: [{ label: "RUN", value: "1" }],
+        default: "",
+        enumValues: [{ label: "RUN", value: "running" }],
       }),
     );
   });
+
+  it("should show float64 as the default data type of a scaled field", async () => {
+    await renderRead({ fields: [createField("count", "integer")] });
+    await selectField("count");
+    await screen.findByText("int64");
+    const scale = await screen.findByLabelText("Scale");
+    // A read multiplies, as the label says, so only a write field explains its scale.
+    expect(screen.queryByText("The task sends (value − offset) ÷ scale.")).toBeNull();
+    fireEvent.change(scale, { target: { value: "0.5" } });
+    fireEvent.blur(scale);
+    await screen.findByText("float64");
+    fireEvent.click(await findDialogTriggerByText("float64"));
+    const dialogs = await screen.findAllByRole("dialog");
+    const options = within(dialogs[dialogs.length - 1]);
+    expect(options.getByText("float32")).toBeTruthy();
+    expect(options.queryByText("int64")).toBeNull();
+  });
+
+  it.each([
+    [
+      "timestamp",
+      createTimeField(),
+      { type: "constant", value: TimeStamp.ZERO },
+      "Now",
+    ],
+    [
+      "UUID",
+      createField("station", "uuid"),
+      { type: "constant", value: uuid.ZERO },
+      "Random",
+    ],
+  ] as const)(
+    "should give an optional %s field a constant zero default in its details",
+    async (_, field, zero, generated) => {
+      const { draft } = await renderRead({
+        fields: [field],
+        bound: { [field.key]: 0 },
+      });
+      await selectField(field.name);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+      const { icd: icdKey } = plainOf((await retrieveEntries(draft.key))[0]);
+      await waitFor(async () =>
+        expect(jsonFieldsOf(await client.icds.retrieve(icdKey))[0]).toMatchObject({
+          default: zero,
+        }),
+      );
+      expect(await screen.findByText("Default")).toBeTruthy();
+      // A read ignores a generated default, so its details offer none.
+      expect(screen.queryByText(generated)).toBeNull();
+    },
+  );
 
   it("should remove the default of a timestamp field in its details", async () => {
     const at = TimeStamp.milliseconds(1_700_000_000_000);
@@ -576,7 +1720,7 @@ describe("MQTT read form", () => {
       entries: [kiln],
     });
     await screen.findByRole("treeitem", { name: /^temperature/ });
-    await addField(dev.rack, "plant/kiln", "flow");
+    await addFields(dev.rack, "plant/kiln", "flow");
     await waitFor(async () =>
       expect((await client.icds.retrieve(kiln.icd)).messages).toMatchObject([
         {
@@ -590,9 +1734,140 @@ describe("MQTT read form", () => {
         plainOf((await retrieveEntries(draft.key))[1]).messages[0].bindings,
       ).toEqual([
         kiln.messages[0].bindings[0],
-        { field: expect.any(String), channel: 0, dataType: "" },
+        { field: expect.any(String), channel: 0 },
       ]),
     );
+  });
+
+  it("should link a new enumeration, named after the ICD of its entry, from a field with labels that its topic gains", async () => {
+    const kiln = await createEntry({
+      topic: "plant/kiln",
+      fields: [createField("pressure", "float")],
+    });
+    const { dev } = await renderRead({
+      fields: [createField("temperature", "float")],
+      entries: [kiln],
+    });
+    await screen.findByRole("treeitem", { name: /^temperature/ });
+    await addFields(dev.rack, "plant/kiln", { name: "state", labels: ["OFF", "ON"] });
+    const { name } = await client.icds.retrieve({ key: kiln.icd });
+    await waitFor(async () =>
+      expect(await retrieveStoredStates(kiln.icd, "/state")).toEqual({
+        name: `${name}: state`,
+        entries: [
+          { name: "OFF", value: 0, words: ["OFF"] },
+          { name: "ON", value: 1, words: ["ON"] },
+        ],
+      }),
+    );
+  });
+
+  it("should read a new message for a topic whose message is removed while the add saves", async () => {
+    const entry = await createEntry({ fields: [createField("temperature", "float")] });
+    const { dev, draft } = await renderRead({ entries: [entry] });
+    await screen.findByRole("treeitem", { name: /^temperature/ });
+    const { held, release } = holdBatches(client);
+    await addFields(dev.rack, TOPIC, { name: "state", labels: ["OFF", "ON"] });
+    await waitFor(() => expect(held).toHaveBeenCalled());
+    await removeMessage(entry);
+    await screen.findByText("Message not found");
+    release();
+    const [state] = await waitFor(async () => {
+      const fields = await retrieveFields(entry.icd);
+      expect(fields.map(({ pointer }) => pointer)).toEqual(["/state"]);
+      return fields;
+    });
+    const [message] = (await client.icds.retrieve({ key: entry.icd })).messages;
+    await waitFor(async () =>
+      expect(plainOf((await retrieveEntries(draft.key))[0]).messages).toEqual([
+        expect.objectContaining({
+          message: message.key,
+          bindings: [expect.objectContaining({ field: state.key })],
+        }),
+      ]),
+    );
+  });
+
+  it("should bind no field of a pointer that the message gains while the add saves", async () => {
+    const temperature = createField("temperature", "float");
+    const entry = await createEntry({ fields: [temperature] });
+    const { dev, draft } = await renderRead({ entries: [entry] });
+    await screen.findByRole("treeitem", { name: /^temperature/ });
+    const { held, release } = holdBatches(client);
+    await addFields(dev.rack, TOPIC, { name: "state", labels: ["OFF", "ON"] }, "flow");
+    await waitFor(() => expect(held).toHaveBeenCalled());
+    const state = createField("state", "integer");
+    await client.icds.dispatch(
+      entry.icd,
+      icd.insert({
+        path: ["messages", entry.messages[0].message, "payload", "fields"],
+        value: state,
+        after: temperature.key,
+      }),
+    );
+    await screen.findByRole("treeitem", { name: /^state/ });
+    release();
+    const fields = await waitFor(async () => {
+      const next = await retrieveFields(entry.icd);
+      expect(next.map(({ pointer }) => pointer)).toEqual([
+        "/temperature",
+        "/state",
+        "/flow",
+      ]);
+      return next;
+    });
+    expect(fields[1].key).toBe(state.key);
+    await waitFor(async () =>
+      expect((await retrieveBindings(draft.key)).map(({ field }) => field)).toEqual([
+        temperature.key,
+        fields[2].key,
+      ]),
+    );
+  });
+
+  it("should index a topic by the time field that its message gains while the add saves", async () => {
+    const entry = await createEntry({ fields: [] });
+    const { dev, draft } = await renderRead({ entries: [entry] });
+    await screen.findByRole("treeitem", { name: /plant\/oven/ });
+    const { held, release } = holdBatches(client);
+    const scanner = await openScanner(client, dev.rack);
+    const dialog = await openAddData();
+    const [shape] = TIMED_TOPIC.shapes;
+    const state = {
+      pointer: "/state",
+      type: "string",
+      sample: '"OFF"',
+      kind: "string",
+      enumLabels: ["OFF", "ON"],
+      optional: false,
+    };
+    const topic = {
+      ...TIMED_TOPIC,
+      shapes: [{ ...shape, fields: [shape.fields[0], state] }],
+    };
+    await scanner.answer({ data: { topics: [topic], truncated: false } });
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record state" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(() => expect(held).toHaveBeenCalled());
+    const time = createTimeField();
+    await client.icds.dispatch(
+      entry.icd,
+      icd.insert({
+        path: ["messages", entry.messages[0].message, "payload", "fields"],
+        value: time,
+      }),
+    );
+    await screen.findByRole("treeitem", { name: /^time/ });
+    release();
+    await waitFor(async () =>
+      expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0].index).toBe(
+        time.key,
+      ),
+    );
+    expect((await retrieveFields(entry.icd)).map(({ pointer }) => pointer)).toEqual([
+      "/time",
+      "/state",
+    ]);
   });
 
   it("should number a picked field whose name a field of its message holds", async () => {
@@ -607,7 +1882,7 @@ describe("MQTT read form", () => {
       entries: [kiln],
     });
     await screen.findByRole("treeitem", { name: /^temperature/ });
-    await addField(dev.rack, "plant/kiln", "flow");
+    await addFields(dev.rack, "plant/kiln", "flow");
     await waitFor(async () =>
       expect((await client.icds.retrieve(kiln.icd)).messages).toMatchObject([
         {
@@ -641,11 +1916,11 @@ describe("MQTT read form", () => {
       },
     });
     await screen.findByRole("treeitem", { name: /^temperature/ });
-    await addField(dev.rack, "plant/kiln", "flow");
+    await addFields(dev.rack, "plant/kiln", "flow");
     await waitFor(async () =>
       expect(
         plainOf((await retrieveEntries(draft.key))[1]).messages[0].bindings,
-      ).toEqual([{ field: expect.any(String), channel: flow.key, dataType: "" }]),
+      ).toEqual([{ field: expect.any(String), channel: flow.key }]),
     );
   });
 
@@ -670,7 +1945,7 @@ describe("MQTT read form", () => {
       },
     });
     await screen.findByRole("treeitem", { name: /^temperature/ });
-    await addField(dev.rack, TOPIC, "flow");
+    await addFields(dev.rack, TOPIC, "flow");
     await waitFor(async () =>
       expect((await retrieveBindings(draft.key)).map(({ channel }) => channel)).toEqual(
         [0, 0],
@@ -684,36 +1959,41 @@ describe("MQTT read form", () => {
     await screen.findByText("Message not found");
   });
 
-  it.each([
-    { name: "gone", note: "Message not found", change: removeMessage },
-    {
-      name: "not JSON",
-      note: "The format of this message is not JSON. Open it to change its format.",
-      change: async ({ icd: key, messages }: MQTT.Task.PlainReadEntry) =>
-        await client.icds.dispatch(
-          key,
-          icd.set({
-            path: ["messages", messages[0].message, "payload"],
-            value: { format: "text", delimiter: ",", prefix: "", fields: [] },
-          }),
-        ),
-    },
-  ])(
-    "should not offer Add field for a topic whose message is $name",
-    async ({ note, change }) => {
-      const entry = await createEntry({
-        fields: [createField("temperature", "float")],
-      });
-      await renderRead({ entries: [entry], beforeRender: () => change(entry) });
-      await screen.findByText(note);
-      expect(screen.queryByRole("button", { name: "Add field" })).toBeNull();
-      fireEvent.contextMenu(
-        await screen.findByRole("treeitem", { name: /plant\/oven/ }),
-      );
-      await screen.findByRole("menuitem", { name: "Add message" });
-      expect(screen.queryByRole("menuitem", { name: "Add field" })).toBeNull();
-    },
-  );
+  it("should mark a topic whose message is gone in the tree", async () => {
+    const entry = await createEntry({ fields: [createField("temperature", "float")] });
+    await renderRead({ entries: [entry], beforeRender: () => removeMessage(entry) });
+    const item = await screen.findByRole("treeitem", { name: /plant\/oven/ });
+    await within(item).findByRole("img", { name: "Message not found" });
+  });
+
+  it("should drop the mark of a topic once its message has a field", async () => {
+    const entry = await createEntry({ fields: [] });
+    await renderRead({ entries: [entry] });
+    const item = await screen.findByRole("treeitem", { name: /plant\/oven/ });
+    await within(item).findByRole("img", { name: "Message has no fields" });
+    await client.icds.dispatch(
+      entry.icd,
+      icd.set({
+        path: ["messages", entry.messages[0].message, "payload"],
+        value: { format: "json", fields: [createField("temperature", "float")] },
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        within(item).queryByRole("img", { name: "Message has no fields" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("should not offer Add field for a topic whose message is gone", async () => {
+    const entry = await createEntry({ fields: [createField("temperature", "float")] });
+    await renderRead({ entries: [entry], beforeRender: () => removeMessage(entry) });
+    await screen.findByText("Message not found");
+    expect(screen.queryByRole("button", { name: "Add field" })).toBeNull();
+    fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /plant\/oven/ }));
+    await screen.findByRole("menuitem", { name: "Add message" });
+    expect(screen.queryByRole("menuitem", { name: "Add field" })).toBeNull();
+  });
 
   it("should point a topic whose message is gone at a new message", async () => {
     const time = createTimeField();
@@ -728,13 +2008,13 @@ describe("MQTT read form", () => {
       beforeRender: () => removeMessage(entry),
     });
     await screen.findByText("Message not found");
-    await addField(dev.rack, TOPIC, "temperature");
+    await addFields(dev.rack, TOPIC, "temperature");
     await waitFor(async () => {
       const { messages } = plainOf((await retrieveEntries(draft.key))[0]);
       expect(messages).toEqual([
         {
           message: expect.any(String),
-          bindings: [{ field: expect.any(String), channel: 0, dataType: "" }],
+          bindings: [{ field: expect.any(String), channel: 0 }],
         },
       ]);
       expect((await client.icds.retrieve(entry.icd)).messages).toMatchObject([
@@ -766,6 +2046,14 @@ describe("MQTT read form", () => {
     );
   });
 
+  it("should preview a new index after its index field while the entry is disabled", async () => {
+    const ts = createTimeField("ts");
+    const temperature = createField("temperature", "float");
+    const entry = await createEntry({ fields: [temperature, ts], index: ts.key });
+    const { dev } = await renderRead({ entries: [{ ...entry, disabled: true }] });
+    await screen.findByDisplayValue(`${dev.name}_plant_oven_ts`);
+  });
+
   it("should read the time from the first timestamp field on payload timing", async () => {
     const time = createTimeField();
     const temperature = createField("temperature", "float");
@@ -779,8 +2067,8 @@ describe("MQTT read form", () => {
         message: expect.any(String),
         index: time.key,
         bindings: [
-          { field: temperature.key, channel: 0, dataType: "" },
-          { field: time.key, channel: 0, dataType: "" },
+          { field: temperature.key, channel: 0 },
+          { field: time.key, channel: 0 },
         ],
       }),
     );
@@ -790,14 +2078,14 @@ describe("MQTT read form", () => {
     await waitFor(async () =>
       expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
         message: expect.any(String),
-        bindings: [{ field: temperature.key, channel: 0, dataType: "" }],
+        bindings: [{ field: temperature.key, channel: 0 }],
       }),
     );
     const box = await screen.findByRole("checkbox", { name: "Read time" });
     expect((box as HTMLInputElement).checked).toBe(false);
   });
 
-  it("should read the time only from a timestamp field with no default", async () => {
+  it("should read the time only from a timestamp field with no constant default", async () => {
     const started = icd.jsonFieldZ.parse({
       name: "started",
       pointer: "/started",
@@ -817,8 +2105,42 @@ describe("MQTT read form", () => {
     const option = await screen.findByRole("option", { name: /^started/ });
     expect(option.getAttribute("aria-disabled")).toBe("true");
     expect(option.textContent).toContain(
-      "It has a default, so it cannot be the index.",
+      "It has a constant default, so it cannot be the index.",
     );
+  });
+
+  it("should send a refused correction of a read once, and again on the next format change", async () => {
+    const time = createTimeField();
+    const temperature = createField("temperature", "float");
+    const mode = createField("mode", "string");
+    const entry = await createEntry({
+      fields: [time, temperature, mode],
+      index: time.key,
+    });
+    const { draft, statuses } = await renderRead({ entries: [entry] });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ }));
+    const { message } = messageOf(entry);
+    const fields = ["messages", message, "payload", "fields"];
+    // The index field takes a default, so the Core refuses each save.
+    const defaulted = icd.jsonFieldZ.parse({
+      ...time,
+      default: { type: "constant", value: TimeStamp.milliseconds(1_700_000_000_000) },
+    });
+    await client.icds.dispatch(entry.icd, [
+      icd.remove({ path: fields, key: mode.key }),
+      icd.set({ path: [...fields, time.key], value: defaulted }),
+    ]);
+    await waitFor(() => expect(countFailedSaves(statuses)).toBeGreaterThan(0));
+    await toggleRefused("Ignore retained");
+    expect(countFailedSaves(statuses)).toBe(2);
+    await setField(client, messageOf(entry), time);
+    await waitFor(async () =>
+      expect((await retrieveBindings(draft.key)).map(({ field }) => field)).toEqual([
+        time.key,
+        temperature.key,
+      ]),
+    );
+    expect(countFailedSaves(statuses)).toBe(2);
   });
 
   describe("messages", () => {
@@ -832,6 +2154,91 @@ describe("MQTT read form", () => {
       expect(screen.getByRole("treeitem", { name: "status" })).toBeTruthy();
       expect(screen.getByRole("checkbox", { name: "Read temperature" })).toBeTruthy();
       expect(screen.getByRole("checkbox", { name: "Read mode" })).toBeTruthy();
+    });
+
+    it("should open the editor at the selected message", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      const status = await addMessage(
+        entry,
+        "status",
+        [createField("mode", "string")],
+        KIND_MATCH,
+      );
+      const { store } = await renderRead({ entries: [entry] });
+      fireEvent.click(await screen.findByRole("treeitem", { name: "status" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Open in editor" }));
+      expect(selectedIn(store, entry.icd)).toEqual([status.key]);
+    });
+
+    it("should not offer the editor at a message that its ICD no longer holds", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      await addMessage(entry, "status", [createField("mode", "string")], KIND_MATCH);
+      await renderRead({ entries: [entry], beforeRender: () => removeMessage(entry) });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: /^Message not found/ }),
+      );
+      await screen.findByText(
+        "The ICD has no message for this topic. Add data to make one.",
+      );
+      expect(screen.queryByRole("button", { name: "Open in editor" })).toBeNull();
+    });
+
+    it.each([
+      { item: "topic", name: /JSON.*plant\/oven/ },
+      { item: "message", name: /^Message not found/ },
+    ])(
+      "should tell the user to remove a later message that is gone from the $item",
+      async ({ name }) => {
+        const entry = await createEntry({
+          fields: [createField("temperature", "float")],
+        });
+        const status = await addMessage(
+          entry,
+          "status",
+          [createField("mode", "string")],
+          KIND_MATCH,
+        );
+        await renderRead({
+          entries: [entry],
+          beforeRender: () =>
+            client.icds.dispatch(
+              entry.icd,
+              icd.remove({ path: ["messages"], key: status.key }),
+            ),
+        });
+        const removeIt =
+          "The ICD no longer has this message. Remove it from the topic.";
+        fireEvent.click(
+          await screen.findByRole("treeitem", { name: /^Message not found/ }),
+        );
+        await screen.findByText(removeIt);
+        const item = screen.getByRole("treeitem", { name });
+        const mark = within(item).getByRole("img", { name: "Message not found" });
+        fireEvent.pointerOver(mark, { pointerType: "mouse" });
+        expect((await screen.findByRole("tooltip")).textContent).toContain(removeIt);
+      },
+    );
+
+    it("should open the editor at the message of the selected field", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      const status = await addMessage(
+        entry,
+        "status",
+        [createField("mode", "string")],
+        KIND_MATCH,
+      );
+      const { store } = await renderRead({ entries: [entry] });
+      fireEvent.click(await screen.findByRole("treeitem", { name: "status" }));
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^mode/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Open in editor" }));
+      expect(selectedIn(store, entry.icd)).toEqual([status.key]);
+      expect(focusedIn(store, entry.icd)).toBe(status.payload.fields[0].key);
     });
 
     it("should add a message that matches at the pointer of the others", async () => {
@@ -896,7 +2303,7 @@ describe("MQTT read form", () => {
         await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ }),
       );
       fireEvent.click(await screen.findByRole("menuitem", { name: "Add message" }));
-      await screen.findByRole("treeitem", { name: `${TOPIC} 2` });
+      await screen.findByRole("treeitem", { name: new RegExp(`^${TOPIC} 2`) });
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0]).messages).toHaveLength(2),
       );
@@ -970,7 +2377,7 @@ describe("MQTT read form", () => {
       expect(plainOf(first).topic).toBe("plant/kiln");
       return plainOf(first);
     });
-    await addField(dev.rack, TOPIC, "flow");
+    await addFields(dev.rack, TOPIC, "flow");
     await waitFor(async () =>
       expect(
         (await client.icds.retrieve(entry.icd)).messages.map(({ name }) => name),
@@ -978,8 +2385,178 @@ describe("MQTT read form", () => {
     );
   });
 
+  describe("duplicate", () => {
+    /** Creates a topic that reads temperature into a channel, and not pressure. */
+    const createBoundEntry = async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("temperature"),
+        dataType: DataType.FLOAT64,
+        virtual: true,
+      });
+      const temperature = createField("temperature", "float");
+      const entry = await createEntry({
+        fields: [temperature, createField("pressure", "float")],
+        bound: { [temperature.key]: ch.key },
+      });
+      return { ch, temperature, entry };
+    };
+
+    it("should copy a field after it and read the copy into a new channel", async () => {
+      const { ch, temperature, entry } = await createBoundEntry();
+      const { draft, dev } = await renderRead({ entries: [entry] });
+      fireEvent.contextMenu(
+        await screen.findByRole("treeitem", { name: /^temperature/ }),
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+      const copy = await waitFor(async () => {
+        const [message] = (await client.icds.retrieve(entry.icd)).messages;
+        if (message.payload.format !== "json") throw new Error("expected JSON");
+        expect(message.payload.fields).toMatchObject([
+          { key: temperature.key },
+          { name: "temperature_2", pointer: "/temperature", type: "float" },
+          { name: "pressure" },
+        ]);
+        return message.payload.fields[1];
+      });
+      expect(copy.key).not.toBe(temperature.key);
+      await waitFor(async () =>
+        expect(await retrieveBindings(draft.key)).toEqual([
+          { field: temperature.key, channel: ch.key },
+          { field: copy.key, channel: 0 },
+        ]),
+      );
+      await screen.findByRole("treeitem", { name: /^temperature_2/, selected: true });
+      await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_2`);
+    });
+
+    it("should copy a field once for each topic that reads its message", async () => {
+      const { ch, temperature, entry } = await createBoundEntry();
+      const kiln = mqtt.plainReadEntryZ.parse({
+        ...entry,
+        key: uuid.create(),
+        topic: "plant/kiln",
+        messages: [
+          { ...entry.messages[0], bindings: [{ field: temperature.key, channel: 0 }] },
+        ],
+      });
+      const { draft } = await renderRead({ entries: [entry, kiln] });
+      const [first, second] = await waitFor(() => {
+        const found = screen.getAllByRole("treeitem", { name: /^temperature/ });
+        expect(found).toHaveLength(2);
+        return found;
+      });
+      fireEvent.click(first);
+      fireEvent.keyDown(window, { code: "Control" });
+      fireEvent.click(second);
+      fireEvent.keyUp(window, { code: "Control" });
+      fireEvent.contextMenu(second);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+      const copy = await waitFor(async () => {
+        const [message] = (await client.icds.retrieve(entry.icd)).messages;
+        if (message.payload.format !== "json") throw new Error("expected JSON");
+        expect(message.payload.fields.map(({ name }) => name)).toEqual([
+          "temperature",
+          "temperature_2",
+          "pressure",
+        ]);
+        return message.payload.fields[1];
+      });
+      await waitFor(async () =>
+        expect(
+          (await retrieveEntries(draft.key)).map(
+            (e) => plainOf(e).messages[0].bindings,
+          ),
+        ).toEqual([
+          [
+            { field: temperature.key, channel: ch.key },
+            { field: copy.key, channel: 0 },
+          ],
+          [
+            { field: temperature.key, channel: 0 },
+            { field: copy.key, channel: 0 },
+          ],
+        ]),
+      );
+    });
+
+    it("should read the copy only in the topic of the chosen field", async () => {
+      const { ch, temperature, entry } = await createBoundEntry();
+      const kiln = mqtt.plainReadEntryZ.parse({
+        ...entry,
+        key: uuid.create(),
+        topic: "plant/kiln",
+        messages: [
+          { ...entry.messages[0], bindings: [{ field: temperature.key, channel: 0 }] },
+        ],
+      });
+      const { draft } = await renderRead({ entries: [entry, kiln] });
+      const [oven] = await waitFor(() => {
+        const found = screen.getAllByRole("treeitem", { name: /^temperature/ });
+        expect(found).toHaveLength(2);
+        return found;
+      });
+      fireEvent.contextMenu(oven);
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+      const copy = await waitFor(async () => {
+        const [message] = (await client.icds.retrieve(entry.icd)).messages;
+        if (message.payload.format !== "json") throw new Error("expected JSON");
+        expect(message.payload.fields).toHaveLength(3);
+        return message.payload.fields[1];
+      });
+      await waitFor(async () =>
+        expect(
+          (await retrieveEntries(draft.key)).map(
+            (e) => plainOf(e).messages[0].bindings,
+          ),
+        ).toEqual([
+          [
+            { field: temperature.key, channel: ch.key },
+            { field: copy.key, channel: 0 },
+          ],
+          [{ field: temperature.key, channel: 0 }],
+        ]),
+      );
+    });
+
+    it("should copy a topic after it and read each field into a new channel", async () => {
+      const { temperature, entry } = await createBoundEntry();
+      const { draft } = await renderRead({ entries: [entry] });
+      fireEvent.contextMenu(
+        await screen.findByRole("treeitem", { name: /plant\/oven/ }),
+      );
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Duplicate" }));
+      const [original, copy] = await waitFor(async () => {
+        const entries = (await retrieveEntries(draft.key)).map(plainOf);
+        expect(entries).toHaveLength(2);
+        return entries;
+      });
+      expect(copy.key).not.toBe(original.key);
+      expect(copy).toEqual({
+        ...original,
+        key: copy.key,
+        messages: [
+          {
+            ...original.messages[0],
+            bindings: [{ field: temperature.key, channel: 0 }],
+          },
+        ],
+      });
+    });
+
+    it("should offer no Duplicate for a message of a topic that reads several", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      await addMessage(entry, "status", [createField("mode", "string")], KIND_MATCH);
+      await renderRead({ entries: [entry] });
+      fireEvent.contextMenu(await screen.findByRole("treeitem", { name: "status" }));
+      await screen.findByText("Remove");
+      expect(screen.queryByText("Duplicate")).toBeNull();
+    });
+  });
+
   describe("field details", () => {
-    it("should show the scale, offset, and units only for a number type", async () => {
+    it("should show the scale, offset, units, and enumeration only for a number type", async () => {
       await renderRead({
         fields: [createField("temperature", "float"), createField("mode", "string")],
       });
@@ -987,10 +2564,376 @@ describe("MQTT read form", () => {
       await screen.findByText("Units");
       expect(screen.getByText("Scale")).toBeTruthy();
       expect(screen.getByText("Offset")).toBeTruthy();
+      expect(screen.getByRole("button", { name: /^Enumeration/ })).toBeTruthy();
       await selectField("mode");
       await waitFor(() => expect(screen.queryByText("Units")).toBeNull());
       expect(screen.queryByText("Scale")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Enumeration/ })).toBeNull();
       expect(screen.getByText("Enum mapping")).toBeTruthy();
+    });
+
+    it("should edit where each field of a text message sits", async () => {
+      const retrievePayload = await renderPayload({
+        format: "text",
+        delimiter: ",",
+        prefix: "",
+        fields: [
+          icd.textFieldZ.parse({
+            key: uuid.create(),
+            name: "temperature",
+            encoding: "delimited",
+            position: 1,
+          }),
+          icd.textFieldZ.parse({
+            key: uuid.create(),
+            name: "pressure",
+            encoding: "tagged",
+            tag: "P",
+          }),
+        ],
+      });
+      await selectField("temperature");
+      await edit("Position", "2");
+      expect(screen.queryByLabelText("Tag")).toBeNull();
+      await selectField("pressure");
+      await edit("Tag", "PR");
+      expect(screen.getByText("Units")).toBeTruthy();
+      await waitFor(async () =>
+        expect(await retrievePayload()).toMatchObject({
+          fields: [{ position: 2 }, { tag: "PR" }],
+        }),
+      );
+    });
+
+    it("should read a text field by its tag instead of its position", async () => {
+      const retrievePayload = await renderPayload({
+        format: "text",
+        delimiter: ",",
+        prefix: "",
+        fields: [
+          icd.textFieldZ.parse({
+            key: uuid.create(),
+            name: "temperature",
+            encoding: "delimited",
+            position: 2,
+            units: "°C",
+          }),
+        ],
+      });
+      await selectField("temperature");
+      fireEvent.click(await screen.findByRole("button", { name: "Tag" }));
+      await edit("Tag", "T");
+      expect(screen.queryByLabelText("Position")).toBeNull();
+      await waitFor(async () =>
+        expect(await retrievePayload()).toMatchObject({
+          fields: [{ name: "temperature", encoding: "tagged", tag: "T", units: "°C" }],
+        }),
+      );
+    });
+
+    it("should read a field of a text message", async () => {
+      await renderPayload({
+        format: "text",
+        delimiter: ",",
+        prefix: "",
+        fields: [
+          icd.textFieldZ.parse({
+            key: uuid.create(),
+            name: "temperature",
+            encoding: "delimited",
+          }),
+        ],
+      });
+      const read = await screen.findByRole<HTMLInputElement>("checkbox", {
+        name: "Read temperature",
+      });
+      fireEvent.click(read);
+      await waitFor(() => expect(read.checked).toBe(true));
+    });
+
+    it("should edit the bits and the type of a field of a binary message", async () => {
+      const retrievePayload = await renderPayload({
+        format: "binary",
+        fields: [
+          icd.binaryFieldZ.parse({
+            key: uuid.create(),
+            name: "gear",
+            kind: "unsigned",
+            bitLength: 16,
+            default: "200",
+          }),
+        ],
+      });
+      await selectField("gear");
+      await edit("Start bit", "8");
+      fireEvent.click(await screen.findByText("Unsigned integer"));
+      fireEvent.click(await screen.findByText("Signed integer"));
+      fireEvent.click(await screen.findByText("Little endian"));
+      fireEvent.click(await screen.findByText("Big endian"));
+      await waitFor(async () =>
+        expect(await retrievePayload()).toMatchObject({
+          fields: [
+            {
+              startBit: 8,
+              bitLength: 16,
+              kind: "integer",
+              default: "200",
+              byteOrder: "big_endian",
+            },
+          ],
+        }),
+      );
+    });
+  });
+
+  describe("text and binary messages", () => {
+    const openText = async () =>
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(`TEXT.*${TOPIC}`) }),
+      );
+
+    it("should add a field to a text message at the next free position", async () => {
+      const retrievePayload = await renderPayload({
+        format: "text",
+        delimiter: ",",
+        prefix: "",
+        fields: [
+          icd.textFieldZ.parse({
+            key: uuid.create(),
+            name: "temperature",
+            encoding: "delimited",
+            position: 1,
+          }),
+        ],
+      });
+      await openText();
+      fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+      await screen.findByLabelText("Position");
+      await waitFor(async () =>
+        expect((await retrievePayload())?.fields).toMatchObject([
+          { name: "temperature" },
+          { name: "Field 2", encoding: "delimited", position: 2 },
+        ]),
+      );
+    });
+
+    it("should add 8 unsigned bits after the last bit of a binary message", async () => {
+      const retrievePayload = await renderPayload({
+        format: "binary",
+        fields: [
+          icd.binaryFieldZ.parse({
+            key: uuid.create(),
+            name: "gear",
+            kind: "unsigned",
+            startBit: 8,
+            bitLength: 16,
+          }),
+        ],
+      });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(`BINARY.*${TOPIC}`) }),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+      await screen.findByLabelText("Start bit");
+      await waitFor(async () =>
+        expect((await retrievePayload())?.fields).toMatchObject([
+          { name: "gear" },
+          { name: "Field 2", kind: "unsigned", startBit: 24, bitLength: 8 },
+        ]),
+      );
+    });
+
+    it("should edit the frame of a text message, whose time is its arrival", async () => {
+      const retrievePayload = await renderPayload({
+        format: "text",
+        delimiter: ",",
+        prefix: "",
+        fields: [],
+      });
+      await openText();
+      await screen.findByText(
+        "A text message has no timestamp field to read the time from.",
+      );
+      await edit("Prefix", "$GP");
+      await edit(/^Delimiter/, ";");
+      await waitFor(async () =>
+        expect(await retrievePayload()).toMatchObject({
+          prefix: "$GP",
+          delimiter: ";",
+        }),
+      );
+    });
+
+    it("should edit the identifier and the length of a binary message", async () => {
+      const retrievePayload = await renderPayload({ format: "binary", fields: [] });
+      fireEvent.click(
+        await screen.findByRole("treeitem", { name: new RegExp(`BINARY.*${TOPIC}`) }),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: /^Identifier/ }));
+      fireEvent.click(await screen.findByText("CAN"));
+      await edit(/^ID/, "0x123");
+      await edit(/^Length/, "8");
+      await waitFor(async () =>
+        expect(await retrievePayload()).toMatchObject({
+          identifier: { type: "can", id: 0x123 },
+          length: 8,
+        }),
+      );
+    });
+
+    describe("last payload", () => {
+      const TEXT: icd.Message["payload"] = {
+        format: "text",
+        delimiter: ",",
+        prefix: "",
+        fields: [],
+      };
+
+      /** @returns the answer of a sample that heard one message with the payload. */
+      const sampled = (format: payload.Format, data: string) => ({
+        data: {
+          topics: [
+            {
+              topic: TOPIC,
+              messages: [{ time: 0, format, payload: data, retained: false }],
+            },
+          ],
+          shapes: [],
+          truncated: false,
+        },
+      });
+
+      /** Renders a topic with the message payload, and opens its last payload. */
+      const openSampled = async (value: icd.Message["payload"]): Promise<Scanner> => {
+        let scanner: Scanner | null = null;
+        await renderPayload(value, async (dev) => {
+          scanner = await openScanner(client, dev.rack);
+        });
+        assertDefined(scanner, "the scanner did not open");
+        fireEvent.click(
+          await screen.findByRole("treeitem", {
+            name: new RegExp(`${value.format.toUpperCase()}.*${TOPIC}`),
+          }),
+        );
+        return scanner;
+      };
+
+      it("should show each part of a text payload with its position", async () => {
+        const scanner = await openSampled(TEXT);
+        const cmd = await scanner.answer(sampled("text", "$GP,1.02,,7"));
+        expect(cmd).toMatchObject({
+          type: "sample",
+          args: { topics: [TOPIC], count: 1 },
+        });
+        expect((await screen.findByText("1.02")).nextSibling?.textContent).toBe("1");
+        expect(screen.getByText("$GP").nextSibling?.textContent).toBe("0");
+        expect(screen.getByText("7").nextSibling?.textContent).toBe("3");
+        expect(
+          getComputedStyle(screen.getByText("1.02")).getPropertyValue(
+            "-webkit-user-select",
+          ),
+        ).toBe("text");
+      });
+
+      it("should say that the last payload is empty", async () => {
+        const scanner = await openSampled({ format: "binary", fields: [] });
+        await scanner.answer(sampled("binary", ""));
+        await screen.findByText("The last payload is empty.");
+      });
+
+      it("should show the bytes of a binary payload with their offsets", async () => {
+        const scanner = await openSampled({ format: "binary", fields: [] });
+        await scanner.answer(sampled("binary", "0a1b2c3d4e5f60718293"));
+        await screen.findByText("0A");
+        expect(screen.getByText("82").previousSibling?.textContent).toBe("8");
+        expect(screen.getByText("93")).toBeTruthy();
+      });
+
+      it("should show the bytes of a binary payload that the Core sends as text", async () => {
+        const scanner = await openSampled({ format: "binary", fields: [] });
+        await scanner.answer(sampled("text", "*é"));
+        await screen.findByText("C3");
+        expect(screen.getByText("2A").previousSibling?.textContent).toBe("0");
+        expect(screen.getByText("A9")).toBeTruthy();
+      });
+
+      it("should show only the first 256 bytes of a long binary payload", async () => {
+        const scanner = await openSampled({ format: "binary", fields: [] });
+        await scanner.answer(sampled("binary", "ab".repeat(300)));
+        await screen.findByText("Shows the first 256 bytes.");
+        expect(screen.getAllByText("AB")).toHaveLength(256);
+        expect(screen.getByText("248")).toBeTruthy();
+        expect(screen.queryByText("256")).toBeNull();
+      });
+
+      it("should say that the topic sent nothing, then listen again", async () => {
+        const scanner = await openSampled(TEXT);
+        await scanner.answer({ data: { topics: [], shapes: [], truncated: false } });
+        await screen.findByText(`No message on ${TOPIC} in 3 seconds.`);
+        fireEvent.click(screen.getByRole("button", { name: "Listen again" }));
+        await scanner.answer(sampled("text", "1.5,2"));
+        expect((await screen.findByText("1.5")).nextSibling?.textContent).toBe("0");
+      });
+
+      it("should listen once the topic stops changing", async () => {
+        const scanner = await openSampled(TEXT);
+        await scanner.answer(sampled("text", "1.5,2"));
+        await screen.findByText("1.5");
+        // The Core refuses a task that reads a text message, and so undoes the edits.
+        holdRequests(client, "/task/dispatch");
+        for (const topic of ["plant/a", "plant/ab", "plant/abc"])
+          await edit("Topic", topic);
+        await screen.findByText("Listening for 3 seconds");
+        expect(screen.queryByText("1.5")).toBeNull();
+        const cmd = await scanner.answer(sampled("text", "7,8"));
+        expect(cmd.args).toMatchObject({ topics: ["plant/abc"] });
+        expect((await screen.findByText("7")).nextSibling?.textContent).toBe("0");
+      });
+
+      it("should show why it could not listen", async () => {
+        const scanner = await openSampled(TEXT);
+        await scanner.answer(UNREACHABLE);
+        await screen.findByText("Failed to read the last payload");
+        screen.getByText(/Could not reach dev1:1883/);
+      });
+
+      it("should not listen for a JSON message", async () => {
+        await renderPayload({ format: "json", fields: [] });
+        fireEvent.click(
+          await screen.findByRole("treeitem", { name: new RegExp(`JSON.*${TOPIC}`) }),
+        );
+        await screen.findByText("Subscription");
+        expect(screen.queryByText("Last payload")).toBeNull();
+      });
+    });
+
+    it("should name a text message of a topic that reads several", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+        bound: {},
+      });
+      const status = await addMessage(entry, "status", [], KIND_MATCH);
+      await renderRead({
+        entries: [entry],
+        beforeRender: async () =>
+          await client.icds.dispatch(
+            entry.icd,
+            icd.set({
+              path: ["messages", status.key, "payload"],
+              value: { format: "text", delimiter: ",", prefix: "$ST", fields: [] },
+            }),
+          ),
+      });
+      fireEvent.click(await screen.findByRole("treeitem", { name: /^status/ }));
+      const name = await screen.findByDisplayValue("status");
+      fireEvent.change(name, { target: { value: "pump status" } });
+      fireEvent.blur(name);
+      expect(screen.getByRole("button", { name: "Add field" })).toBeTruthy();
+      expect(screen.queryByText("Documents")).toBeNull();
+      await waitFor(async () => {
+        const { messages } = await client.icds.retrieve({ key: entry.icd });
+        expect(messages.find((m) => m.key === status.key)?.name).toBe("pump status");
+      });
     });
   });
 
@@ -1010,37 +2953,6 @@ describe("MQTT read form", () => {
       return { shared, message };
     };
 
-    /**
-     * Opens the message format field of the open topic, from the one it reads now, and
-     * searches for an ICD name. @returns the dialog.
-     */
-    const searchFormats = async (current: string, icdName: string) => {
-      fireEvent.click(await findDialogTriggerByText(current));
-      const dialogs = await screen.findAllByRole("dialog");
-      const dialog = within(dialogs[dialogs.length - 1]);
-      fireEvent.change(
-        await dialog.findByPlaceholderText("Search message formats..."),
-        {
-          target: { value: icdName },
-        },
-      );
-      return dialog;
-    };
-
-    /** Picks a message of the named ICD as the message format of the open topic. */
-    const pickFormat = async (current: string, next: string, icdName: string) => {
-      const dialog = await searchFormats(current, icdName);
-      // waitFor resolves a timer tick after its match. A render in that tick can
-      // replace the option. A click in the callback goes to the option on the page.
-      await waitFor(() => {
-        const [match] = dialog
-          .getAllByText(next)
-          .filter((n) => n.parentElement?.textContent?.includes(icdName));
-        if (match == null) throw new Error(`no ${next} of ${icdName}`);
-        fireEvent.click(match);
-      });
-    };
-
     const openTopic = async (topic = TOPIC) =>
       fireEvent.click(
         await screen.findByRole("treeitem", { name: new RegExp(`JSON.*${topic}`) }),
@@ -1050,16 +2962,10 @@ describe("MQTT read form", () => {
     const addTopic = async (taskKey: string, topic: string) => {
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
-      // The new topic has no name until the input sets one.
-      const input = await waitFor(() => {
-        const [empty] = screen
-          .getAllByPlaceholderText<HTMLInputElement>("plant/line1/telemetry")
-          .filter(({ value }) => value === "");
-        if (empty == null) throw new Error("no new topic");
-        return empty;
+      fireEvent.change(await screen.findByPlaceholderText("Topic"), {
+        target: { value: topic },
       });
-      fireEvent.change(input, { target: { value: topic } });
-      fireEvent.blur(input);
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
       return await waitFor(async () => {
         const entry = (await retrieveEntries(taskKey)).find(
           (e) => e.type === "plain" && e.topic === topic,
@@ -1081,7 +2987,7 @@ describe("MQTT read form", () => {
       const { shared, message } = await createShared([pressure, mode]);
       const { draft } = await renderRead({ entries: [entry] });
       await openTopic();
-      await pickFormat(TOPIC, message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0])).toMatchObject({
           icd: shared.key,
@@ -1089,8 +2995,8 @@ describe("MQTT read form", () => {
             {
               message: message.key,
               bindings: [
-                { field: pressure.key, channel: 0, dataType: "" },
-                { field: mode.key, channel: 0, dataType: "" },
+                { field: pressure.key, channel: 0 },
+                { field: mode.key, channel: 0 },
               ],
             },
           ],
@@ -1102,13 +3008,28 @@ describe("MQTT read form", () => {
       expect(messages.map(({ key }) => key)).toEqual([entry.messages[0].message]);
     });
 
+    it("should open the editor at the message that the topic reads", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      const { shared, message } = await createShared([
+        createField("pressure", "float"),
+      ]);
+      const { store } = await renderRead({ entries: [entry] });
+      await openTopic();
+      await pickMessageFormat(TOPIC, message.name, shared.name);
+      await findDialogTriggerByText(message.name);
+      fireEvent.click(await screen.findByRole("button", { name: "Open in editor" }));
+      expect(selectedIn(store, shared.key)).toEqual([message.key]);
+    });
+
     it("should delete a message with no fields that the task made when its topic stops reading it", async () => {
       const { shared, message } = await createShared([
         createField("pressure", "float"),
       ]);
       const { draft } = await renderRead();
       const entry = await addTopic(draft.key, TOPIC);
-      await pickFormat("Untitled", message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () => expect(await messageKeys(entry.icd)).toEqual([]));
     });
 
@@ -1125,7 +3046,7 @@ describe("MQTT read form", () => {
         ).toMatchObject({ fields: [{ name: "Field 1" }] }),
       );
       await openTopic();
-      await pickFormat("Untitled", message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0]).icd).toBe(shared.key),
       );
@@ -1145,14 +3066,14 @@ describe("MQTT read form", () => {
       const oven = await addTopic(draft.key, TOPIC);
       const made = oven.messages[0].message;
       await openTopic("plant/stove");
-      await pickFormat("plant/stove", "Untitled", home);
+      await pickMessageFormat("plant/stove", TOPIC, home);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0]).messages).toMatchObject([
           { message: made },
         ]),
       );
       await openTopic();
-      await pickFormat("Untitled", message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[1]).icd).toBe(shared.key),
       );
@@ -1166,7 +3087,7 @@ describe("MQTT read form", () => {
       ]);
       const { draft } = await renderRead({ entries: [entry] });
       await openTopic();
-      await pickFormat(TOPIC, message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0]).icd).toBe(shared.key),
       );
@@ -1193,7 +3114,7 @@ describe("MQTT read form", () => {
         expect(messages[0].message).not.toBe(entry.messages[0].message);
       });
       await openTopic();
-      await pickFormat(`${TOPIC} 2`, message.name, shared.name);
+      await pickMessageFormat(`${TOPIC} 2`, message.name, shared.name);
       await waitFor(async () =>
         expect(await messageKeys(entry.icd)).toEqual([entry.messages[0].message]),
       );
@@ -1217,7 +3138,7 @@ describe("MQTT read form", () => {
       );
       await waitFor(async () => expect(await messageKeys(entry.icd)).toHaveLength(1));
       await openTopic();
-      await pickFormat(TOPIC, message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       await waitFor(async () => expect(await messageKeys(entry.icd)).toEqual([]));
     });
 
@@ -1240,7 +3161,7 @@ describe("MQTT read form", () => {
         const { shared, message } = await createShared([...stamps, pressure]);
         const { draft } = await renderRead({ entries: [entry] });
         await openTopic();
-        await pickFormat(TOPIC, message.name, shared.name);
+        await pickMessageFormat(TOPIC, message.name, shared.name);
         await waitFor(async () => {
           const [read] = plainOf((await retrieveEntries(draft.key))[0]).messages;
           expect(read.message).toBe(message.key);
@@ -1248,11 +3169,89 @@ describe("MQTT read form", () => {
           expect(read.bindings).toContainEqual({
             field: pressure.key,
             channel: 0,
-            dataType: "",
           });
         });
       },
     );
+
+    it("should list the messages of every format, each with its format", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      const text: icd.Message = {
+        key: uuid.create(),
+        name: uniqueName("line"),
+        payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+      };
+      const binary: icd.Message = {
+        key: uuid.create(),
+        name: uniqueName("frame"),
+        payload: { format: "binary", fields: [] },
+      };
+      const shared = await client.icds.create({
+        name: uniqueName("pump"),
+        messages: [text, binary],
+      });
+      await renderRead({ entries: [entry] });
+      await openTopic();
+      const dialog = await searchMessageFormats(TOPIC, shared.name);
+      const option = async (name: string) =>
+        (await dialog.findByRole("option", { name: new RegExp(name) })).textContent;
+      expect(await option(text.name)).toBe(`TEXT${text.name}${shared.name}`);
+      expect(await option(binary.name)).toBe(`BINARY${binary.name}${shared.name}`);
+    });
+
+    it("should read a new message in the ICD of the topic", async () => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      const { draft } = await renderRead({ entries: [entry] });
+      await openTopic();
+      await pickNewMessage(TOPIC, "New JSON message");
+      const created = await waitFor(async () => {
+        const { messages } = await client.icds.retrieve({ key: entry.icd });
+        expect(messages).toHaveLength(2);
+        return messages[1];
+      });
+      expect(created).toMatchObject({
+        name: `${TOPIC} 2`,
+        payload: { format: "json", fields: [] },
+      });
+      await waitFor(async () =>
+        expect(plainOf((await retrieveEntries(draft.key))[0])).toMatchObject({
+          icd: entry.icd,
+          messages: [{ message: created.key, bindings: [] }],
+        }),
+      );
+    });
+
+    it.each([
+      ["New text message", { format: "text", delimiter: ",", prefix: "", fields: [] }],
+      ["New binary message", { format: "binary", fields: [] }],
+    ] as const)("should read an empty message from %s", async (item, payload) => {
+      const entry = await createEntry({
+        fields: [createField("temperature", "float")],
+      });
+      await renderRead({ entries: [entry] });
+      await openTopic();
+      await pickNewMessage(TOPIC, item);
+      await findDialogTriggerByText(`${TOPIC} 2`);
+      await waitFor(async () => {
+        const { messages } = await client.icds.retrieve({ key: entry.icd });
+        expect(messages[1]).toMatchObject({ name: `${TOPIC} 2`, payload });
+      });
+    });
+
+    it("should delete a message with no fields that the task made when a new message replaces it", async () => {
+      const { draft } = await renderRead();
+      const entry = await addTopic(draft.key, TOPIC);
+      await pickNewMessage(TOPIC, "New JSON message");
+      await waitFor(async () => {
+        const keys = await messageKeys(entry.icd);
+        expect(keys).toHaveLength(1);
+        expect(keys).not.toContain(entry.messages[0].message);
+      });
+    });
 
     it("should list a message that is renamed while the topic is open", async () => {
       const entry = await createEntry({
@@ -1263,7 +3262,7 @@ describe("MQTT read form", () => {
       ]);
       await renderRead({ entries: [entry] });
       await openTopic();
-      const dialog = await searchFormats(TOPIC, shared.name);
+      const dialog = await searchMessageFormats(TOPIC, shared.name);
       await dialog.findByText(message.name);
       const renamed = uniqueName("alarm");
       await client.icds.dispatch(
@@ -1282,7 +3281,7 @@ describe("MQTT read form", () => {
       ]);
       await renderRead({ entries: [entry] });
       await openTopic();
-      const dialog = await searchFormats(TOPIC, shared.name);
+      const dialog = await searchMessageFormats(TOPIC, shared.name);
       await dialog.findByText(message.name);
       const added: icd.Message = {
         key: uuid.create(),
@@ -1321,7 +3320,7 @@ describe("MQTT read form", () => {
         },
       });
       await openTopic();
-      await pickFormat(TOPIC, message.name, shared.name);
+      await pickMessageFormat(TOPIC, message.name, shared.name);
       return { ch, next, draft };
     };
 
@@ -1329,7 +3328,7 @@ describe("MQTT read form", () => {
       const { ch, next, draft } = await switchTemperature("integer");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: ch.key, dataType: "" },
+          { field: next.key, channel: ch.key },
         ]),
       );
     });
@@ -1362,7 +3361,7 @@ describe("MQTT read form", () => {
         as: viewer,
       });
       await openTopic();
-      const add = await screen.findByRole("button", { name: "Add data" });
+      const add = await findListButton("Add data");
       const addField = await screen.findByRole("button", { name: "Add field" });
       const format = await findDialogTriggerByText(TOPIC);
       const read = await screen.findByRole<HTMLInputElement>("checkbox", {
@@ -1374,7 +3373,7 @@ describe("MQTT read form", () => {
       expect(read.disabled).toBe(true);
       const pressure = () => screen.findByRole("treeitem", { name: /^pressure/ });
       fireEvent.contextMenu(await pressure());
-      await screen.findByText("Remove");
+      await screen.findByText("Delete from ICD");
       expect(screen.queryByText("Enable")).toBeNull();
       release();
       await waitFor(() => {
@@ -1391,7 +3390,41 @@ describe("MQTT read form", () => {
       const { next, draft } = await switchTemperature("string");
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: next.key, channel: 0, dataType: "" },
+          { field: next.key, channel: 0 },
+        ]),
+      );
+    });
+
+    it("should not bind the stored integer channel of a scaled field that starts to read", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("count"),
+        dataType: DataType.INT64,
+        virtual: true,
+      });
+      const count = icd.jsonFieldZ.parse({
+        ...createField("count", "integer"),
+        scale: 0.5,
+      });
+      const entry = await createEntry({ fields: [count], bound: {} });
+      const { draft } = await renderRead({
+        entries: [entry],
+        properties: {
+          read: {
+            [`${TOPIC}#${entry.messages[0].message}`]: {
+              index: 0,
+              channels: { "/count": ch.key },
+            },
+          },
+        },
+      });
+      await openTopic();
+      const read = () =>
+        screen.getByRole<HTMLInputElement>("checkbox", { name: "Read count" });
+      await waitFor(() => expect(read().disabled).toBe(false));
+      fireEvent.click(read());
+      await waitFor(async () =>
+        expect(await retrieveBindings(draft.key)).toEqual([
+          { field: count.key, channel: 0 },
         ]),
       );
     });
@@ -1411,6 +3444,10 @@ describe("MQTT read form", () => {
       const { draft } = await renderRead({ entries: [lone, pump, twin] });
       const dialog = await openAddData();
       fireEvent.click(dialog.getByRole("button", { name: "Add a topic by name" }));
+      fireEvent.change(await screen.findByPlaceholderText("Topic"), {
+        target: { value: "plant/pump/3" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(async () => {
         const entries = (await retrieveEntries(draft.key)).map(plainOf);
         expect(entries).toHaveLength(4);
@@ -1470,7 +3507,7 @@ describe("MQTT read form", () => {
         );
         const { draft } = await renderRead({ entries: [entry] });
         await openTopic();
-        await pickFormat(TOPIC, message.name, shared.name);
+        await pickMessageFormat(TOPIC, message.name, shared.name);
         await waitFor(async () =>
           expect(plainOf((await retrieveEntries(draft.key))[0]).icd).toBe(shared.key),
         );
@@ -1530,7 +3567,7 @@ describe("MQTT read form", () => {
       fireEvent.click(box);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: ch.key, dataType: "" },
+          { field: temperature.key, channel: ch.key },
         ]),
       );
       await screen.findByDisplayValue(ch.name);
@@ -1560,14 +3597,12 @@ describe("MQTT read form", () => {
         expect(await retrieveBindings(draft.key)).toContainEqual({
           field: temperature.key,
           channel: ch,
-          dataType: "",
         }),
       );
       const again = await deploy(container, draft.key);
       expect(plainOf(again.config.entries[0]).messages[0].bindings).toContainEqual({
         field: temperature.key,
         channel: ch,
-        dataType: "",
       });
       expect((await retrieveStored(dev.key, firstMessage(again))).channels).toEqual(
         channels,
@@ -1587,7 +3622,7 @@ describe("MQTT read form", () => {
       fireEvent.click(await screen.findByText("Enable"));
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: 0, dataType: "" },
+          { field: temperature.key, channel: 0 },
         ]),
       );
     });
@@ -1675,11 +3710,62 @@ describe("MQTT read form", () => {
       });
       const { draft } = await renderRead({
         entries: [entry],
-        beforeRender: () => retype(entry, count, "float"),
+        beforeRender: () => retype(client, messageOf(entry), count, "float"),
       });
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0, dataType: "" },
+          { field: count.key, channel: 0 },
+        ]),
+      );
+    });
+
+    it("should unbind an integer channel when its field gains a scale", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("count"),
+        dataType: DataType.INT64,
+        virtual: true,
+      });
+      const count = createField("count", "integer");
+      const entry = await createEntry({
+        fields: [count],
+        bound: { [count.key]: ch.key },
+      });
+      const { draft } = await renderRead({ entries: [entry] });
+      await selectField("count");
+      const scale = await screen.findByLabelText("Scale");
+      fireEvent.change(scale, { target: { value: "0.5" } });
+      fireEvent.blur(scale);
+      await waitFor(async () =>
+        expect(await retrieveBindings(draft.key)).toEqual([
+          { field: count.key, channel: 0 },
+        ]),
+      );
+    });
+
+    it("should unbind a channel when the same edit drops the data type of its binding", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("count"),
+        dataType: DataType.INT64,
+        virtual: true,
+      });
+      const count = createField("count", "integer");
+      const entry = await createEntry({
+        fields: [count],
+        bound: { [count.key]: ch.key },
+      });
+      const [read] = entry.messages;
+      const binding = { field: count.key, channel: ch.key, dataType: "int64" };
+      const { draft } = await renderRead({
+        entries: [{ ...entry, messages: [{ ...read, bindings: [binding] }] }],
+      });
+      await selectField("count");
+      await screen.findByDisplayValue(ch.name);
+      const scale = await screen.findByLabelText("Scale");
+      fireEvent.change(scale, { target: { value: "0.5" } });
+      fireEvent.blur(scale);
+      await waitFor(async () =>
+        expect(await retrieveBindings(draft.key)).toEqual([
+          { field: count.key, channel: 0 },
         ]),
       );
     });
@@ -1696,12 +3782,17 @@ describe("MQTT read form", () => {
       const { draft } = await renderRead({
         entries: [entry],
         beforeRender: () =>
-          retype(entry, { ...createField("time", "float"), key: time.key }, "float"),
+          retype(
+            client,
+            messageOf(entry),
+            { ...createField("time", "float"), key: time.key },
+            "float",
+          ),
       });
       await waitFor(async () =>
         expect(plainOf((await retrieveEntries(draft.key))[0]).messages[0]).toEqual({
           message: entry.messages[0].message,
-          bindings: [{ field: temperature.key, channel: 0, dataType: "" }],
+          bindings: [{ field: temperature.key, channel: 0 }],
         }),
       );
     });
@@ -1712,10 +3803,10 @@ describe("MQTT read form", () => {
       const entry = await createEntry({ fields: [temperature, pressure] });
       const { draft } = await renderRead({ entries: [entry] });
       await screen.findByRole("checkbox", { name: "Read pressure" });
-      await removeField(entry, pressure);
+      await removeField(client, messageOf(entry), pressure);
       await waitFor(async () =>
         expect(await retrieveBindings(draft.key)).toEqual([
-          { field: temperature.key, channel: 0, dataType: "" },
+          { field: temperature.key, channel: 0 },
         ]),
       );
     });
@@ -1774,7 +3865,7 @@ describe("MQTT read form", () => {
       const { dev } = await renderRead({
         entries: [entry],
         beforeRender: async (dev) => {
-          await retype(entry, count, "float", temperature.key);
+          await retype(client, messageOf(entry), count, "float", temperature.key);
           await client.channels.rename(countCh.key, `${dev.name}_plant_oven_count`);
           await client.channels.create({
             name: `${dev.name}_plant_oven_temperature`,
@@ -1845,6 +3936,40 @@ describe("MQTT read form", () => {
         await screen.findByRole("treeitem", { name: /SpB.*plant\/line1\/flow/ }),
       );
       await screen.findByPlaceholderText(`${dev.name}_plant_line1_flow_2`);
+    });
+
+    it("should preview a numbered name for a new channel of a text field whose name is taken", async () => {
+      const level = createField("level", "float");
+      const entry = await createEntry({ fields: [level] });
+      const { icd: key, message } = messageOf(entry);
+      await client.icds.dispatch(
+        key,
+        icd.set({
+          path: ["messages", message, "payload"],
+          value: icd.textPayloadZ.parse({
+            format: "text",
+            fields: [
+              icd.textFieldZ.parse({
+                key: level.key,
+                name: "level",
+                encoding: "delimited",
+                position: 1,
+              }),
+            ],
+          }),
+        }),
+      );
+      const { dev } = await renderRead({
+        entries: [entry],
+        beforeRender: async ({ name }) =>
+          await client.channels.create({
+            name: `${name}_plant_oven_level`,
+            dataType: DataType.FLOAT64,
+            virtual: true,
+          }),
+      });
+      await selectField("level");
+      await screen.findByDisplayValue(`${dev.name}_plant_oven_level_2`);
     });
   });
 
@@ -1952,7 +4077,7 @@ describe("MQTT read form", () => {
     await screen.findByDisplayValue(`${dev.name}_plant_oven_temperature_2`);
   });
 
-  it("should move only the message that borrows a channel on another's index", async () => {
+  it("should move only the message that borrows a channel on another's index when its entry turns on", async () => {
     const time = await createTimeChannel();
     const createOnTime = async (name: string) =>
       await client.channels.create({
@@ -1968,10 +4093,12 @@ describe("MQTT read form", () => {
       bound: { [temperatureField.key]: temperature.key },
     });
     await addMessage(entry, "status", [createField("flow", "float")], KIND_MATCH);
-    // The second message took the channel that the first stores for /flow.
+    // The second message took the channel that the first stores for /flow. The Core
+    // checks only enabled entries, so a disabled entry can hold this state.
     entry.messages[1].bindings[0].channel = flow.key;
+    entry.disabled = true;
     const channels = { "/temperature": temperature.key, "/flow": flow.key };
-    await renderRead({
+    const { container, draft } = await renderRead({
       entries: [entry],
       properties: {
         read: {
@@ -1979,12 +4106,16 @@ describe("MQTT read form", () => {
         },
       },
     });
-    const isNew = (name: RegExp) =>
-      within(screen.getByRole("treeitem", { name })).queryByRole("img", {
-        name: "New channel",
-      });
-    await waitFor(() => expect(isNew(/^flow/)).not.toBeNull());
-    expect(isNew(/^temperature/)).toBeNull();
+    const item = await screen.findByRole("treeitem", { name: /JSON.*plant\/oven/ });
+    fireEvent.click(within(item).getByRole("checkbox", { name: "Enabled" }));
+    const created = await deploy(container, draft.key);
+    const [first, second] = plainOf(created.config.entries[0]).messages;
+    expect(first.bindings).toEqual([
+      { field: temperatureField.key, channel: temperature.key },
+    ]);
+    const moved = await client.channels.retrieve(second.bindings[0].channel);
+    expect(moved.key).not.toBe(flow.key);
+    expect(moved.index).not.toBe(time.key);
   });
 
   describe("Sparkplug B entries", () => {
@@ -2070,7 +4201,6 @@ describe("MQTT read form", () => {
         ]),
       );
       dialog = await browseTag();
-      scanner.close();
       expect(dialog.getByText("In task")).toBeTruthy();
       fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -2085,7 +4215,21 @@ describe("MQTT read form", () => {
       const topic = {
         topic: TOPIC,
         payload: '{"temperature": 1}',
-        fields: [{ pointer: "/temperature", type: "number", sample: "1" }],
+        shapes: [
+          {
+            fields: [
+              {
+                pointer: "/temperature",
+                type: "number",
+                kind: "float",
+                sample: "1",
+                enumLabels: [],
+                optional: false,
+              },
+            ],
+            count: 1,
+          },
+        ],
         retained: true,
       };
       await scanner.answer({ data: { topics: [topic], truncated: false } });
@@ -2110,7 +4254,6 @@ describe("MQTT read form", () => {
         dialog.getByRole("button", { name: "Add 1 field and 1 tag" }),
       ).toBeTruthy();
       dialog.getByText("1 value from 1 topic and 1 Sparkplug B tag selected");
-      scanner.close();
     });
 
     it("should lock the data type of a tag to that of its channel", async () => {
@@ -2194,8 +4337,8 @@ describe("MQTT read form", () => {
           message: expect.any(String),
           index: time.key,
           bindings: [
-            { field: time.key, channel: index, dataType: "" },
-            { field: temperature.key, channel: dataCh.key, dataType: "" },
+            { field: time.key, channel: index },
+            { field: temperature.key, channel: dataCh.key },
           ],
         },
       ]);
@@ -2455,7 +4598,7 @@ describe("MQTT read form", () => {
       });
       const { container, draft } = await renderRead({
         entries: [entry],
-        beforeRender: () => retype(entry, mode, "float"),
+        beforeRender: () => retype(client, messageOf(entry), mode, "float"),
         properties: {
           read: { [TOPIC]: { index: 0, channels: { "/mode": streamed.key } } },
         },
@@ -2481,7 +4624,7 @@ describe("MQTT read form", () => {
         expect(statuses).toContainEqual(
           expect.objectContaining({
             message: "Failed to start task",
-            description: `The message format of ${TOPIC} is missing or not JSON`,
+            description: `The message of ${TOPIC} is missing`,
           }),
         ),
       );
@@ -2504,7 +4647,7 @@ describe("MQTT read form", () => {
       );
     });
 
-    it("should time and deploy each message of a topic on its own", async () => {
+    it("should time and deploy each message of a topic on its own, named after its topic", async () => {
       const time = createTimeField();
       const entry = await createEntry({
         fields: [createField("temperature", "float"), time],
@@ -2532,7 +4675,7 @@ describe("MQTT read form", () => {
       expect(deployed.index).toBeUndefined();
       expect(deployed.bindings[0].channel).toBe(channels["/mode"]);
       const ch = await client.channels.retrieve(channels["/mode"]);
-      expect(ch.name).toBe(`${dev.name}_plant_oven_status_mode`);
+      expect(ch.name).toBe(`${dev.name}_plant_oven_mode`);
     });
 
     it("should replace the stored channel of a field whose kind changed and keep its name", async () => {
@@ -2559,7 +4702,8 @@ describe("MQTT read form", () => {
       });
       const { container, dev, draft } = await renderRead({
         entries: [entry],
-        beforeRender: () => retype(entry, count, "float", temperature.key),
+        beforeRender: () =>
+          retype(client, messageOf(entry), count, "float", temperature.key),
         properties: {
           read: {
             [TOPIC]: {
@@ -2581,9 +4725,9 @@ describe("MQTT read form", () => {
       expect(replaced.name).toBe(name);
       expect((await client.channels.retrieve(countCh.key)).name).toBe(`${name}_2`);
       expect(plainOf(created.config.entries[0]).messages[0].bindings).toEqual([
-        { field: timeField.key, channel: time.key, dataType: "" },
-        { field: temperature.key, channel: temperatureCh.key, dataType: "" },
-        { field: count.key, channel: replaced.key, dataType: "" },
+        { field: timeField.key, channel: time.key },
+        { field: temperature.key, channel: temperatureCh.key },
+        { field: count.key, channel: replaced.key },
       ]);
     });
 
@@ -2607,12 +4751,12 @@ describe("MQTT read form", () => {
         },
       });
       await screen.findByRole("checkbox", { name: "Read oven" });
-      await addField(dev.rack, TOPIC, "temperature");
+      await addFields(dev.rack, TOPIC, "temperature");
       const added = await waitFor(async () => {
         const bindings = await retrieveBindings(draft.key);
         expect(bindings).toEqual([
-          { field: temperature.key, channel: ch.key, dataType: "" },
-          { field: expect.any(String), channel: 0, dataType: "" },
+          { field: temperature.key, channel: ch.key },
+          { field: expect.any(String), channel: 0 },
         ]);
         return bindings[1].field;
       });
@@ -2621,8 +4765,8 @@ describe("MQTT read form", () => {
       const { channels } = await retrieveStored(dev.key, firstMessage(draft));
       expect(channels["/temperature"]).not.toBe(ch.key);
       expect(plainOf(created.config.entries[0]).messages[0].bindings).toEqual([
-        { field: temperature.key, channel: ch.key, dataType: "" },
-        { field: added, channel: channels["/temperature"], dataType: "" },
+        { field: temperature.key, channel: ch.key },
+        { field: added, channel: channels["/temperature"] },
       ]);
     });
 
@@ -2643,8 +4787,8 @@ describe("MQTT read form", () => {
       const value = createField("value", "float");
       const status = await addMessage(entry, "status", [time, value], KIND_MATCH);
       const bindings = [
-        { field: time.key, channel: own.key, dataType: "" },
-        { field: value.key, channel: valueCh.key, dataType: "" },
+        { field: time.key, channel: own.key },
+        { field: value.key, channel: valueCh.key },
       ];
       entry.messages = [{ message: status.key, index: time.key, bindings }];
       const { container, draft } = await renderRead({
@@ -2716,7 +4860,7 @@ describe("MQTT read form", () => {
       ).toEqual([]);
     });
 
-    it("should keep the channels stored under a topic when an earlier message fails", async () => {
+    it("should store the channels under a topic for their message when an earlier message fails", async () => {
       const time = await createTimeChannel();
       const createFloat = async (name: string) =>
         await client.channels.create({
@@ -2737,10 +4881,8 @@ describe("MQTT read form", () => {
         match("failing"),
       );
       const valueField = createField("value", "float");
-      await addMessage(entry, "owner", [valueField], match("owner"));
-      entry.messages[2].bindings = [
-        { field: valueField.key, channel: value.key, dataType: "" },
-      ];
+      const owner = await addMessage(entry, "owner", [valueField], match("owner"));
+      entry.messages[2].bindings = [{ field: valueField.key, channel: value.key }];
       const legacy = { index: time.key, channels: { "/value": value.key } };
       const { container, dev, statuses } = await renderRead({
         entries: [entry],
@@ -2757,10 +4899,82 @@ describe("MQTT read form", () => {
           expect.objectContaining({ message: "Failed to start task" }),
         ),
       );
-      expect((await retrieveRead(dev.key))[TOPIC]).toEqual(legacy);
+      const read = await retrieveRead(dev.key);
+      expect(read[`${TOPIC}#${owner.key}`]).toEqual(legacy);
+      expect(read).not.toHaveProperty(TOPIC);
     });
 
-    it("should give a new entry the stored channel that only a disabled entry binds", async () => {
+    it("should give the index stored under a topic to an enabled entry before a disabled one", async () => {
+      const time = await createTimeChannel();
+      const [a, b] = await client.channels.create([
+        { name: uniqueName("a"), dataType: DataType.FLOAT64, index: time.key },
+        { name: uniqueName("b"), dataType: DataType.FLOAT64, index: time.key },
+      ]);
+      const aField = createField("a", "float");
+      const disabled = await createEntry({
+        fields: [aField],
+        bound: { [aField.key]: a.key },
+      });
+      disabled.disabled = true;
+      const bField = createField("b", "float");
+      const enabled = await createEntry({
+        fields: [bField],
+        bound: { [bField.key]: b.key },
+      });
+      const legacy = { index: time.key, channels: { "/a": a.key, "/b": b.key } };
+      const { container, dev, draft } = await renderRead({
+        entries: [disabled, enabled],
+        properties: { read: { [TOPIC]: legacy } },
+      });
+      const created = await deploy(container, draft.key);
+      expect(plainOf(created.config.entries[1]).messages[0].bindings[0].channel).toBe(
+        b.key,
+      );
+      const read = await retrieveRead(dev.key);
+      expect(read).not.toHaveProperty(TOPIC);
+      expect(read[`${TOPIC}#${disabled.messages[0].message}`]).toEqual({
+        index: 0,
+        channels: { "/a": a.key },
+      });
+      expect(read[`${TOPIC}#${enabled.messages[0].message}`]).toEqual(legacy);
+    });
+
+    it("should read a new index field into the index stored under the topic before a disabled entry", async () => {
+      const time = await createTimeChannel();
+      const [a, b] = await client.channels.create([
+        { name: uniqueName("a"), dataType: DataType.FLOAT64, index: time.key },
+        { name: uniqueName("b"), dataType: DataType.FLOAT64, index: time.key },
+      ]);
+      const aField = createField("a", "float");
+      const disabled = await createEntry({
+        fields: [aField],
+        bound: { [aField.key]: a.key },
+      });
+      disabled.disabled = true;
+      const bField = createField("b", "float");
+      const stamp = createTimeField();
+      const enabled = await createEntry({
+        fields: [bField, stamp],
+        bound: { [bField.key]: b.key },
+      });
+      const legacy = { index: time.key, channels: { "/a": a.key, "/b": b.key } };
+      const { draft } = await renderRead({
+        entries: [disabled, enabled],
+        properties: { read: { [TOPIC]: legacy } },
+      });
+      const topics = await screen.findAllByRole("treeitem", {
+        name: new RegExp(TOPIC),
+      });
+      fireEvent.click(topics[topics.length - 1]);
+      fireEvent.click(await screen.findByRole("button", { name: "Payload value" }));
+      await waitFor(async () =>
+        expect(
+          plainOf((await retrieveEntries(draft.key))[1]).messages[0].bindings,
+        ).toContainEqual({ field: stamp.key, channel: time.key }),
+      );
+    });
+
+    it("should not give a new entry the stored channel that a disabled entry binds", async () => {
       const time = await createTimeChannel();
       const ch = await client.channels.create({
         name: uniqueName("temperature"),
@@ -2773,9 +4987,12 @@ describe("MQTT read form", () => {
         bound: { [temperature.key]: ch.key },
       });
       disabled.disabled = true;
+      // Two enabled entries cannot read one topic.
+      const kiln = "plant/kiln";
       const entry = {
         ...disabled,
         key: uuid.create(),
+        topic: kiln,
         disabled: false,
         messages: disabled.messages.map((read) => ({
           ...read,
@@ -2787,6 +5004,43 @@ describe("MQTT read form", () => {
         entries: [disabled, entry],
         properties: {
           read: {
+            [`${kiln}#${message}`]: {
+              index: time.key,
+              channels: { "/temperature": ch.key },
+            },
+          },
+        },
+      });
+      const created = await deploy(container, draft.key);
+      const bound = plainOf(created.config.entries[1]).messages[0].bindings[0].channel;
+      expect(bound).not.toBe(0);
+      expect(bound).not.toBe(ch.key);
+      await reportTaskStopped(client, created.payload);
+      fireEvent.contextMenu(
+        await screen.findByRole("treeitem", { name: new RegExp(TOPIC) }),
+      );
+      fireEvent.click(await screen.findByText("Enable"));
+      const enabled = await deploy(container, draft.key);
+      const [first, second] = enabled.config.entries.map(plainOf);
+      expect(first.disabled).toBe(false);
+      expect(first.messages[0].bindings[0].channel).toBe(ch.key);
+      expect(second.messages[0].bindings[0].channel).toBe(bound);
+    });
+
+    it("should not give an entry the stored channel that a disabled tag binds", async () => {
+      const time = await createTimeChannel();
+      const ch = await client.channels.create({
+        name: uniqueName("temperature"),
+        dataType: DataType.FLOAT64,
+        index: time.key,
+      });
+      const temperature = createField("temperature", "float");
+      const entry = await createEntry({ fields: [temperature] });
+      const { message } = entry.messages[0];
+      const { container, draft } = await renderRead({
+        entries: [createTagEntry("flow", { channel: ch.key, disabled: true }), entry],
+        properties: {
+          read: {
             [`${TOPIC}#${message}`]: {
               index: time.key,
               channels: { "/temperature": ch.key },
@@ -2795,9 +5049,10 @@ describe("MQTT read form", () => {
         },
       });
       const created = await deploy(container, draft.key);
-      expect(plainOf(created.config.entries[1]).messages[0].bindings[0].channel).toBe(
-        ch.key,
-      );
+      const bound = plainOf(created.config.entries[1]).messages[0].bindings[0].channel;
+      expect(bound).not.toBe(0);
+      expect(bound).not.toBe(ch.key);
+      expect(sparkplugOf(created.config.entries[0]).channel).toBe(ch.key);
     });
 
     it("should create an index and a data channel for each tag", async () => {
@@ -2873,7 +5128,7 @@ describe("MQTT read form", () => {
 });
 
 describe("plotChannels", () => {
-  it("should find the bound channels of enabled plain entries and enabled Sparkplug tags", () => {
+  it("should find the bound channels and fields of enabled plain entries and enabled Sparkplug tags", () => {
     const plotChannels = MQTT.Task.INTEGRATION.plotChannels?.[MQTT.Task.READ_TYPE];
     assertDefined(plotChannels, "read tasks have no channels to plot");
     const plain = (disabled: boolean, ...channels: number[][]) => ({
@@ -2885,14 +5140,22 @@ describe("plotChannels", () => {
         bindings: keys.map((channel) => ({ field: uuid.create(), channel })),
       })),
     });
+    const read = plain(false, [1, 0], [2]);
     const config = {
       entries: [
-        plain(false, [1, 0], [2]),
+        read,
         plain(true, [3]),
         { type: "sparkplug", channel: 4 },
         { type: "sparkplug", channel: 5, disabled: true },
       ],
     };
-    expect(plotChannels(config)).toEqual([1, 2, 4]);
+    const plotted = plotChannels(config);
+    expect(plotted.map(({ channel }) => channel)).toEqual([1, 0, 2, 4]);
+    expect(plotted[2].field).toEqual({
+      icd: read.icd,
+      message: read.messages[1].message,
+      key: read.messages[1].bindings[0].field,
+    });
+    expect(plotted[3].field).toBeUndefined();
   });
 });

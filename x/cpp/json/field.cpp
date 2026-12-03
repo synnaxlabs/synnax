@@ -17,6 +17,8 @@
 #include <variant>
 #include <vector>
 
+#include "nlohmann/json.hpp"
+
 #include "x/cpp/base64/base64.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/field.h"
@@ -72,22 +74,35 @@ std::string kind_name(const std::string_view raw) {
     }
 }
 
-/// @brief returns the sample of an enum as a Number, or nothing when it is not numeric.
-std::optional<Number> enum_number(const telem::SampleValue &v) {
-    return std::visit(
-        [](const auto &s) -> std::optional<Number> {
-            using T = std::decay_t<decltype(s)>;
-            if constexpr (std::is_floating_point_v<T>)
-                return Number(static_cast<double>(s));
-            else if constexpr (std::is_integral_v<T> && std::is_signed_v<T>)
-                return Number(static_cast<std::int64_t>(s));
-            else if constexpr (std::is_integral_v<T>)
-                return Number(static_cast<std::uint64_t>(s));
-            else
-                return std::nullopt;
-        },
-        v
-    );
+/// @brief returns true when JSON values convert to and from samples of dt.
+bool convertible(const telem::DataType &dt) {
+    return dt == telem::TIMESTAMP_T || dt == telem::STRING_T || dt == telem::JSON_T ||
+           dt == telem::UUID_T || dt == telem::BYTES_T || numeric(dt);
+}
+
+/// @brief checks that the value of e converts to a sample of dt.
+/// @returns VALIDATION, naming the label of e, when it does not.
+errors::Error check_enum(const Enum &e, const telem::DataType &dt) {
+    const auto wrap = [&e](const std::string &message) {
+        return invalid("enum label " + quote(e.label) + ": " + message);
+    };
+    if (dt == telem::STRING_T && std::holds_alternative<std::string>(e.value))
+        return errors::NIL;
+    const auto n = to_number(e.value);
+    if (!numeric(dt) || !n.has_value())
+        return wrap(
+            "a " + telem::DataType::infer(e.value).name() +
+            " value does not convert to " + dt.name()
+        );
+    if (const auto err = n->check_fits(dt)) return wrap(err.data());
+    if (const auto f = n->to_float64(); dt == telem::BOOLEAN_T && f != 0 && f != 1)
+        return wrap(n->to_string() + " is not a boolean");
+    return errors::NIL;
+}
+
+bool is_nan(const telem::SampleValue &v) {
+    const auto n = to_number(v);
+    return n.has_value() && std::isnan(n->to_float64());
 }
 
 /// @brief marks an open array on the stack that compact keeps.
@@ -141,36 +156,35 @@ errors::Error compact(
 }
 }
 
+bool valid(const std::string_view text) {
+    if (!nlohmann::json::accept(text.begin(), text.end())) return false;
+    std::string dst;
+    std::vector<std::size_t> open;
+    std::vector<std::unordered_set<std::string>> names;
+    return !compact(text, dst, open, names);
+}
+
 std::pair<Decoder, errors::Error> Decoder::create(Field field) {
     const auto &dt = field.data_type;
-    if (dt != telem::TIMESTAMP_T && dt != telem::STRING_T && dt != telem::JSON_T &&
-        dt != telem::UUID_T && dt != telem::BYTES_T && !numeric(dt))
+    if (!convertible(dt))
         return {Decoder(), invalid("cannot convert a JSON value to " + dt.name())};
-    if (field.range != telem::UNKNOWN_T && !integer(field.range))
+    if (field.range.has_value() && !integer(*field.range))
         return {
             Decoder(),
-            invalid("range " + field.range.name() + " is not an integer data type"),
+            invalid("range " + field.range->name() + " is not an integer data type"),
         };
     Decoder d;
+    if (dt == telem::TIMESTAMP_T) {
+        const auto [format, err] = details::parse_time_format(field.time_format);
+        if (err) return {Decoder(), err};
+        d.time_format = format;
+    }
     for (const auto &e: field.enums) {
-        const auto wrap = [&e](const std::string &message) {
-            return invalid("enum label " + quote(e.label) + ": " + message);
-        };
-        const auto from = telem::DataType::infer(e.value);
-        const auto n = enum_number(e.value);
-        if (dt == telem::STRING_T && std::holds_alternative<std::string>(e.value)) {
+        if (const auto err = check_enum(e, dt)) return {Decoder(), err};
+        if (const auto n = to_number(e.value))
+            d.labels.push_back({e.label, *n, ""});
+        else
             d.labels.push_back({e.label, Number(), std::get<std::string>(e.value)});
-            continue;
-        }
-        if (!numeric(dt) || !n.has_value())
-            return {
-                Decoder(),
-                wrap("a " + from.name() + " value does not convert to " + dt.name()),
-            };
-        if (const auto err = n->check_fits(dt)) return {Decoder(), wrap(err.data)};
-        if (const auto f = n->to_float64(); dt == telem::BOOLEAN_T && f != 0 && f != 1)
-            return {Decoder(), wrap(n->to_string() + " is not a boolean")};
-        d.labels.push_back({e.label, *n, ""});
     }
     d.field = std::move(field);
     return {std::move(d), errors::NIL};
@@ -188,15 +202,13 @@ errors::Error Decoder::append(const std::string_view raw, telem::Series &dst) {
 
 errors::Error Decoder::append_float(const double v, telem::Series &dst) const {
     const Number n(v);
-    if (std::isnan(v) || std::isinf(v))
-        return invalid(n.to_string() + " is not finite");
     if (const auto &dt = this->field.data_type; !numeric(dt))
         return invalid("cannot convert a float to " + dt.name());
     return this->append_number(n, dst);
 }
 
 errors::Error Decoder::append_string(const std::string_view raw, telem::Series &dst) {
-    if (kind_of(raw) != '"') return invalid("expected a string, got " + kind_name(raw));
+    if (kind_of(raw) != '"') return this->append_json(raw, dst);
     if (const auto err = unquote(raw, this->text)) return err;
     if (const auto *l = this->find_label(this->text); l != nullptr) {
         dst.write(l->text);
@@ -234,7 +246,7 @@ errors::Error Decoder::append_bytes(const std::string_view raw, telem::Series &d
     if (this->text.find_first_of("\r\n") != std::string::npos)
         return invalid("base64 must not hold a line break");
     auto [data, err] = base64::decode_strict(this->text);
-    if (err) return invalid(err.data);
+    if (err) return invalid(err.data());
     dst.write(data);
     return errors::NIL;
 }
@@ -243,10 +255,15 @@ errors::Error Decoder::append_numeric(const std::string_view raw, telem::Series 
     switch (kind_of(raw)) {
         case '"': {
             if (const auto err = unquote(raw, this->text)) return err;
-            const auto *l = this->find_label(this->text);
-            if (l == nullptr) return invalid("unknown enum label " + quote(this->text));
-            this->write_number(l->number, dst);
-            return errors::NIL;
+            if (const auto *l = this->find_label(this->text); l != nullptr) {
+                this->write_number(l->number, dst);
+                return errors::NIL;
+            }
+            const auto [n, err] = Number::parse_quoted(this->text);
+            if (err && !this->labels.empty())
+                return invalid("unknown enum label " + quote(this->text));
+            if (err) return err;
+            return this->append_number(n, dst);
         }
         case 't':
             return this->append_number(Number(std::int64_t{1}), dst);
@@ -262,21 +279,27 @@ errors::Error Decoder::append_numeric(const std::string_view raw, telem::Series 
     }
 }
 
+bool Decoder::labeled(const std::string_view raw) {
+    if (this->labels.empty() || kind_of(raw) != '"' || unquote(raw, this->text))
+        return false;
+    return this->find_label(this->text) != nullptr;
+}
+
 errors::Error
 Decoder::append_timestamp(const std::string_view raw, telem::Series &dst) {
-    const auto format = this->field.time_format;
+    const auto format = this->time_format;
     const auto kind = kind_of(raw);
     std::pair<telem::TimeStamp, errors::Error> parsed;
-    if (format == TimeFormat::ISO8601) {
+    if (format == details::TimeFormat::ISO8601) {
         if (kind != '"')
             return invalid("expected an ISO 8601 string, got " + kind_name(raw));
         if (const auto err = unquote(raw, this->text)) return err;
         parsed = parse_iso8601(this->text);
     } else if (kind == '0')
-        parsed = parse_unix(raw, format);
+        parsed = details::parse_unix(raw, format);
     else if (kind == '"') {
         if (const auto err = unquote(raw, this->text)) return err;
-        parsed = parse_unix(this->text, format);
+        parsed = details::parse_unix(this->text, format);
     } else
         return invalid("expected a number, got " + kind_name(raw));
     if (parsed.second) return parsed.second;
@@ -285,8 +308,8 @@ Decoder::append_timestamp(const std::string_view raw, telem::Series &dst) {
 }
 
 errors::Error Decoder::append_number(const Number &n, telem::Series &dst) const {
-    if (this->field.range != telem::UNKNOWN_T)
-        if (const auto err = n.check_fits(this->field.range)) return err;
+    if (this->field.range.has_value())
+        if (const auto err = n.check_fits(*this->field.range)) return err;
     if (const auto err = n.check_fits(this->field.data_type)) return err;
     this->write_number(n, dst);
     return errors::NIL;
@@ -322,5 +345,90 @@ const Decoder::Label *Decoder::find_label(const std::string_view text) const {
     for (const auto &l: this->labels)
         if (l.label == text) return &l;
     return nullptr;
+}
+
+std::pair<Encoder, errors::Error> Encoder::create(Field field) {
+    const auto &dt = field.data_type;
+    if (!convertible(dt))
+        return {Encoder(), invalid("cannot convert " + dt.name() + " to a JSON value")};
+    if (dt != telem::TIMESTAMP_T && !numeric(dt) && field.type != Type::String)
+        return {
+            Encoder(),
+            invalid("data type " + dt.name() + " only serializes as a string"),
+        };
+    Encoder e;
+    if (dt == telem::TIMESTAMP_T) {
+        const auto [format, err] = details::parse_time_format(field.time_format);
+        if (err) return {Encoder(), err};
+        e.time_format = format;
+    }
+    for (const auto &en: field.enums) {
+        if (const auto err = check_enum(en, dt)) return {Encoder(), err};
+        std::string text;
+        if (const auto err = append_quoted(en.label, text))
+            return {
+                Encoder(),
+                invalid("enum label " + quote(en.label) + ": " + err.data()),
+            };
+        e.labels.push_back({std::move(text), dt.cast(en.value)});
+    }
+    e.field = std::move(field);
+    return {std::move(e), errors::NIL};
+}
+
+const std::string *Encoder::label(const telem::SampleValue &v) const {
+    for (const auto &l: this->labels)
+        if (l.sample == v || (is_nan(l.sample) && is_nan(v))) return &l.text;
+    return nullptr;
+}
+
+errors::Error
+Encoder::append(const telem::Series &s, const std::size_t i, std::string &out) const {
+    const auto &dt = this->field.data_type;
+    const auto index = static_cast<int>(i);
+    if (dt == telem::TIMESTAMP_T) {
+        details::append_timestamp(
+            s.at<telem::TimeStamp>(index),
+            this->time_format,
+            out
+        );
+        return errors::NIL;
+    }
+    if (dt == telem::UUID_T) {
+        out += '"';
+        out += s.at<uuid::UUID>(index).to_string();
+        out += '"';
+        return errors::NIL;
+    }
+    if (dt == telem::BYTES_T) {
+        out += '"';
+        out += base64::encode(s.at<std::string>(index));
+        out += '"';
+        return errors::NIL;
+    }
+    auto sample = s.at(index);
+    // A boolean matches and writes as 0 or 1.
+    if (dt == telem::BOOLEAN_T) sample = dt.cast(sample);
+    if (const auto *l = this->label(sample)) {
+        out += *l;
+        return errors::NIL;
+    }
+    if (!numeric(dt)) return append_quoted(std::get<std::string>(sample), out);
+    const auto n = to_number(sample).value();
+    if (this->field.type == Type::Boolean) {
+        if (std::isnan(n.to_float64())) return invalid("NaN is not a JSON boolean");
+        out += n.to_float64() != 0 ? "true" : "false";
+        return errors::NIL;
+    }
+    if (this->field.type == Type::String) {
+        out += '"';
+        out += n.to_string();
+        out += '"';
+        return errors::NIL;
+    }
+    if (dt == telem::FLOAT64_T || dt == telem::FLOAT32_T)
+        return append_float(n.to_float64(), out);
+    out += n.to_string();
+    return errors::NIL;
 }
 }

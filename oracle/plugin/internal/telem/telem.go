@@ -61,6 +61,16 @@ func IsRate(
 	return ok
 }
 
+// IsDataType is IsTimeStamp for telem's DataType.
+func IsDataType(
+	typeRef resolution.TypeRef,
+	table *resolution.Table,
+	domainName string,
+) bool {
+	_, ok := find(typeRef, table, domainName, "DataType")
+	return ok
+}
+
 func find(
 	typeRef resolution.TypeRef,
 	table *resolution.Table,

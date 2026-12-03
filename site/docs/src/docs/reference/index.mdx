@@ -15,7 +15,7 @@ import Grid from "@/components/card/Grid.astro";
 import Choice from "@/components/landing/Choice.astro";
 import Hero from "@/components/landing/Hero.astro";
 import Use from "@/components/landing/Use.astro";
-import { ID } from "@/components/console/tour/stills";
+import { tour } from "@/components/console/tour";
 import Image from "@/components/media/Image.astro";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -23,7 +23,7 @@ export const components = mdxOverrides;
 <Hero>
 <Fragment slot="media">
   <Image
-    id={`${ID}/mosaic`}
+    id={`${tour.ID}/mosaic`}
     extension="webp"
     loading="eager"
     alt="The Synnax Console with a schematic, a line plot, a table, a log, and an Arc sequence open"
@@ -177,4 +177,4 @@ nothing needs to be wired between tools.
 | Build operator screens     | Ignition, LabVIEW front panels          | [Schematics](/reference/visualize/schematics) |
 | Automate sequences         | LabVIEW, PLC logic, Python scripts      | [Arc](/reference/control/arc)                 |
 | Raise alarms               | SCADA alarm systems                     | [Alarms](/reference/alarms)                   |
-| Organize test runs         | Folders, file names, spreadsheets       | [Ranges](/reference/ranges)                   |
+| Organize test runs         | Folders, filenames, spreadsheets        | [Ranges](/reference/ranges)                   |

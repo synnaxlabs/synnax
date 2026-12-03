@@ -37,7 +37,7 @@ type Migration interface {
 type MigrateConfig struct {
 	// Instrumentation is used for migration logging.
 	alamos.Instrumentation
-	// DB is the gorp DB to migrate.
+	// DB is the Gorp DB to migrate.
 	DB *DB
 	// Namespace scopes the applied-migrations record key. Must be stable across runs so
 	// previously applied migrations are not re-run.
@@ -84,6 +84,12 @@ func Migrate(ctx context.Context, cfg MigrateConfig) (err error) {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// Applied returns true when s records the migration with key as applied in namespace.
+func Applied(s Snapshot, namespace, key string) (bool, error) {
+	applied, err := readAppliedMigrations(s, namespace)
+	return err == nil && applied.Contains(key), err
 }
 
 // MovedMigration returns m for a namespace other than from, the namespace that ran m
@@ -143,7 +149,7 @@ func migrationKeys(migrations []Migration) []string {
 // readAppliedMigrations reads the set of applied migration names from the KV store.
 // Names are stored as a JSON string array.
 func readAppliedMigrations(
-	tx Tx,
+	tx Snapshot,
 	namespace string,
 ) (applied set.Set[string], err error) {
 	b, closer, err := tx.Get(key.Migrations(namespace))

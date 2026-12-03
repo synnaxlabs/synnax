@@ -9,12 +9,19 @@
 
 #include <filesystem>
 
+#ifndef _WIN32
+#include <csignal>
+
+#include <sys/resource.h>
+#endif
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/opcua/certificate/store.h"
+#include "driver/opcua/errors/errors.h"
 
 namespace driver::opcua::certificate {
 namespace {
@@ -25,6 +32,23 @@ std::size_t count_files(const std::filesystem::path &dir) {
         n++;
     return n;
 }
+
+#ifndef _WIN32
+/// @brief calls fn while writes past size bytes of a file fail.
+template<typename F>
+auto with_file_size_limit(const rlim_t size, F fn) {
+    rlimit previous{};
+    getrlimit(RLIMIT_FSIZE, &previous);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit limit = previous;
+    limit.rlim_cur = size;
+    setrlimit(RLIMIT_FSIZE, &limit);
+    auto result = fn();
+    setrlimit(RLIMIT_FSIZE, &previous);
+    std::signal(SIGXFSZ, handler);
+    return result;
+}
+#endif
 
 class StoreTest : public ::testing::Test {
 protected:
@@ -59,6 +83,44 @@ TEST_F(StoreTest, CurrentCreatesOnFirstUse) {
     ASSERT_EQ(again.certificate, id.certificate);
 }
 
+/// @brief it should list no identity in an empty directory, and make none.
+TEST_F(StoreTest, ListEmpty) {
+    Store store(StoreConfig{.dir = this->dir});
+    const auto ids = ASSERT_NIL_P(store.list());
+    ASSERT_TRUE(ids.empty());
+    ASSERT_EQ(this->cert_count(), 0);
+}
+
+/// @brief it should list the current identity, then the next one, each with its file.
+TEST_F(StoreTest, ListInOrder) {
+    x::telem::TimeStamp now = x::telem::TimeStamp::now();
+    Store store(StoreConfig{.dir = this->dir, .now = [&] { return now; }});
+    const auto current = ASSERT_NIL_P(store.current());
+    now = current.certificate.not_after() - 30 * x::telem::DAY;
+    ASSERT_NIL(store.renew());
+    const auto ids = ASSERT_NIL_P(store.list());
+    ASSERT_EQ(ids.size(), 2);
+    ASSERT_EQ(ids[0].certificate, current.certificate);
+    for (const auto &id: ids) {
+        const auto path = store.cert_path(id);
+        ASSERT_TRUE(Store::is_cert_file(path));
+        ASSERT_TRUE(std::filesystem::exists(path));
+    }
+}
+
+/// @brief it should match the name of a certificate file in any directory, and no other
+/// name.
+TEST_F(StoreTest, IsCertFile) {
+    Store store(StoreConfig{.dir = this->dir});
+    const auto path = store.cert_path(ASSERT_NIL_P(store.current()));
+    ASSERT_TRUE(Store::is_cert_file(path));
+    ASSERT_TRUE(Store::is_cert_file(std::filesystem::path("/old") / path.filename()));
+    auto key = path;
+    key.replace_extension(".pem");
+    ASSERT_FALSE(Store::is_cert_file(key));
+    ASSERT_FALSE(Store::is_cert_file(path.parent_path() / "ca.der"));
+}
+
 /// @brief it should load the same identity in a new Store over the same directory.
 TEST_F(StoreTest, CurrentPersists) {
     Store first(StoreConfig{.dir = this->dir});
@@ -82,6 +144,34 @@ TEST_F(StoreTest, KeyPermissions) {
             std::filesystem::status(entry).permissions(),
             perms::owner_read | perms::owner_write
         );
+}
+
+/// @brief it should let other users read the certificate but not write it, and leave
+/// no temp file.
+TEST_F(StoreTest, CertPermissions) {
+    Store store(StoreConfig{.dir = this->dir});
+    const auto id = ASSERT_NIL_P(store.current());
+    using std::filesystem::perms;
+    const auto mode = std::filesystem::status(store.cert_path(id)).permissions();
+    ASSERT_EQ(mode & perms::owner_all, perms::owner_read | perms::owner_write);
+    ASSERT_EQ(mode & (perms::group_write | perms::others_write), perms::none);
+    ASSERT_EQ(this->cert_count(), 1);
+}
+
+/// @brief it should keep the current identity when a write of a new one fails part
+/// of the way through.
+TEST_F(StoreTest, RegenerateKeepsIdentityWhenWriteFails) {
+    Store store(StoreConfig{.dir = this->dir});
+    const auto id = ASSERT_NIL_P(store.current());
+    ASSERT_OCCURRED_AS_P(
+        with_file_size_limit(16, [&] { return store.regenerate(); }),
+        errors::DRIVER_CERTIFICATE_FAILED
+    );
+    ASSERT_EQ(this->cert_count(), 1);
+    ASSERT_EQ(this->key_count(), 1);
+    Store reopened(StoreConfig{.dir = this->dir});
+    const auto loaded = ASSERT_NIL_P(reopened.current());
+    ASSERT_EQ(loaded.certificate, id.certificate);
 }
 #endif
 

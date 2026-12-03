@@ -14,11 +14,9 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep, errors, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
-import { useFromConfig } from "@/feature/ni/device/queries";
-import { Select } from "@/feature/ni/device/Select";
-import { SCHEMAS } from "@/feature/ni/device/types";
+import { Device } from "@/feature/ni/device";
+import { Channel } from "@/feature/ni/task/channel";
 import { digitalHardwareZ } from "@/feature/ni/task/checks";
-import { createNextDIChannel } from "@/feature/ni/task/createChannel";
 import { getDigitalChannelDeviceKey } from "@/feature/ni/task/getDigitalChannelDeviceKey";
 import { PORT_LINE_COLUMNS, PortLineCells } from "@/feature/ni/task/PortLine";
 import { digitalInputName } from "@/feature/ni/task/ports";
@@ -37,7 +35,7 @@ const root = deep.path<Task.Values<DigitalReadSchemas>>();
 
 const Properties = () => (
   <>
-    <Select />
+    <Device.Select />
     <Flex.Box x wrap>
       <Task.Fields.SampleRate />
       <Task.Fields.StreamRate />
@@ -48,7 +46,7 @@ const Properties = () => (
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = root.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const device = useFromConfig();
+  const device = Device.useViewFromConfig();
   const skipped = Task.useSkipped(
     root.config.channels,
     itemKey,
@@ -71,17 +69,16 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
 const listItem = Component.renderProp(ChannelListItem);
 
 const Form: FC = () => {
-  const dev = useFromConfig();
+  const dev = Device.useTargetFromConfig("digitalInput");
   PForm.useCheck(root.config, digitalHardwareZ(dev, "input"));
   const resolve = (ch: DIChannel) =>
     dev == null
       ? null
       : {
-          channel:
-            dev.properties.digitalInput.channels[getDigitalChannelDeviceKey(ch)] ?? 0,
+          channel: dev.channels.channels[getDigitalChannelDeviceKey(ch)] ?? 0,
         };
   const map =
-    dev?.properties.hardware == null
+    dev?.hardware == null
       ? undefined
       : (props: Task.Views.PortsProps<DIChannel>) => (
           <LinesView<DIChannel>
@@ -89,7 +86,7 @@ const Form: FC = () => {
             device={dev}
             direction="input"
             create={(channels, placement) =>
-              createNextDIChannel(channels, placement, dev)
+              Channel.createNextDI(channels, placement, dev)
             }
             name={digitalInputName}
           />
@@ -97,7 +94,7 @@ const Form: FC = () => {
   return (
     <Task.Views.List<DIChannel>
       path={root.config.channels}
-      createChannel={(channels, copy) => createNextDIChannel(channels, { copy }, dev)}
+      createChannel={(channels, copy) => Channel.createNextDI(channels, { copy }, dev)}
       listItem={listItem}
       columns={PORT_LINE_COLUMNS}
       checkable
@@ -112,22 +109,22 @@ const onConfigure: Task.OnConfigure<typeof digitalReadConfigZ> = async (
   client,
   config,
 ) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: SCHEMAS,
-  });
-  const before = deep.copy(dev.properties);
+  const targets = await Device.retrieveTargets(client, [config.device], "digitalInput");
+  PlatformDevice.checkFound([config.device], targets);
+  const [dev] = targets;
   PlatformDevice.checkConfigured(dev);
+  const di = dev.channels;
+  const before = deep.copy(di);
   let modified = false;
-  let shouldCreateIndex = primitive.isZero(dev.properties.digitalInput.index);
+  let shouldCreateIndex = primitive.isZero(di.index);
   if (!shouldCreateIndex)
     try {
-      await client.channels.retrieve(dev.properties.digitalInput.index);
+      await client.channels.retrieve(di.index);
     } catch (e) {
       if (NotFoundError.matches(e)) shouldCreateIndex = true;
       else throw errors.fromUnknown(e);
     }
-  const identifier = channel.escapeInvalidName(dev.properties.identifier);
+  const identifier = channel.escapeInvalidName(dev.identifier ?? "");
   try {
     if (shouldCreateIndex) {
       modified = true;
@@ -136,8 +133,8 @@ const onConfigure: Task.OnConfigure<typeof digitalReadConfigZ> = async (
         dataType: "timestamp",
         isIndex: true,
       });
-      dev.properties.digitalInput.index = aiIndex.key;
-      dev.properties.digitalInput.channels = {};
+      di.index = aiIndex.key;
+      di.channels = {};
     }
     const toCreate: DIChannel[] = [];
     for (const channel of Task.firstPerPort(
@@ -145,11 +142,11 @@ const onConfigure: Task.OnConfigure<typeof digitalReadConfigZ> = async (
       getDigitalChannelDeviceKey,
     )) {
       const key = getDigitalChannelDeviceKey(channel);
-      const exKey = dev.properties.digitalInput.channels[key];
+      const exKey = di.channels[key];
       if (primitive.isZero(exKey)) toCreate.push(channel);
       else
         try {
-          await client.channels.retrieve(exKey.toString());
+          await client.channels.retrieve(exKey);
         } catch (e) {
           if (NotFoundError.matches(e)) toCreate.push(channel);
           else throw errors.fromUnknown(e);
@@ -161,20 +158,21 @@ const onConfigure: Task.OnConfigure<typeof digitalReadConfigZ> = async (
         toCreate.map((c) => ({
           name: digitalInputName(c, dev),
           dataType: "uint8",
-          index: dev.properties.digitalInput.index,
+          index: di.index,
         })),
       );
       channels.forEach((c, i) => {
         const key = getDigitalChannelDeviceKey(toCreate[i]);
-        dev.properties.digitalInput.channels[key] = c.key;
+        di.channels[key] = c.key;
       });
     }
   } finally {
-    if (modified) await PlatformDevice.setProperties(client, dev, before, SCHEMAS);
+    if (modified)
+      await Device.writeChannels(client, dev.key, "digitalInput", before, di);
   }
   config.channels.forEach((c) => {
     const key = getDigitalChannelDeviceKey(c);
-    c.channel = dev.properties.digitalInput.channels[key];
+    c.channel = di.channels[key];
   });
   return [config, dev.rack];
 };

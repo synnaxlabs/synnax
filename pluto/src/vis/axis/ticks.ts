@@ -19,7 +19,7 @@ import { type ScaleLinear, scaleLinear, type ScaleTime, scaleTime } from "d3-sca
 import { timeTickInterval } from "d3-time";
 import { z } from "zod";
 
-import { type PreciseTimeScale, preciseTimeScale } from "@/vis/axis/preciseTimeScale";
+import { precise } from "@/vis/axis/precise";
 import { formatRelativeTime, RELATIVE_STEPS } from "@/vis/axis/relative";
 
 export interface Tick {
@@ -39,7 +39,7 @@ export interface TickSegment {
   /** The decimal positions across the axis that the segment fills. */
   position: bounds.Bounds;
   /** Takes a decimal position across the axis and returns the value there. */
-  decimalToDataScale: scale.Scale;
+  decimalToDataScale: scale.Transform;
 }
 
 export interface TickFactory {
@@ -60,7 +60,7 @@ type ParsedTickFactoryProps = z.infer<typeof tickFactoryProps>;
 
 export interface TickFactoryRenderParams {
   /** Scale takes a value in decimal space and returns the corresponding data value. */
-  decimalToDataScale: scale.Scale;
+  decimalToDataScale: scale.Transform;
   /** Size is the length of the axis in pixels. */
   size: number;
   /**
@@ -83,7 +83,7 @@ class TimeTickFactory implements TickFactory {
   private currTicks: Tick[];
 
   private readonly normalScale: ScaleTime<number, number>;
-  private readonly preciseScale: PreciseTimeScale;
+  private readonly preciseScale: precise.TimeScale;
 
   private prevSegmentKey: number[] = [];
   private segmentTickCache: Tick[] = [];
@@ -91,7 +91,7 @@ class TimeTickFactory implements TickFactory {
   constructor(props: ParsedTickFactoryProps) {
     this.props = props;
     this.normalScale = scaleTime();
-    this.preciseScale = preciseTimeScale();
+    this.preciseScale = precise.timeScale();
     this.prevScaleSize = 0;
     this.prevDomain = new TimeRange(new TimeStamp(0), new TimeStamp(0));
     this.currTicks = [];

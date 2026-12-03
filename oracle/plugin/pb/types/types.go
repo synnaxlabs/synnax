@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package types is the Oracle plugin that generates Protocol Buffers message
+// definitions from schemas. Other plugins convert between these messages and the native
+// types of each language.
 package types
 
 import (
@@ -43,12 +46,12 @@ var primitiveMapper = pbprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.proto",
+		FilenamePattern: "types.gen.proto",
 	}
 }
 
@@ -293,9 +296,10 @@ func (p *Plugin) addTypes(
 	unions []resolution.Type,
 ) error {
 	for _, e := range enums {
-		if e.FilePath == data.filePath && !omit.IsSkipped(e, "pb") {
-			data.Enums = append(data.Enums, p.processEnum(e))
+		if e.FilePath != data.filePath || omit.IsSkipped(e, "pb") {
+			continue
 		}
+		data.Enums = append(data.Enums, processEnum(e))
 	}
 	for _, entry := range structs {
 		if omit.IsSkipped(entry, "pb") {
@@ -345,34 +349,42 @@ func deriveGoPackage(outputPath, repoRoot string) string {
 	return gomod.ResolveImportPath(outputPath, repoRoot, defaultModulePrefix)
 }
 
-func (p *Plugin) processEnum(e resolution.Type) enumData {
+func processEnum(e resolution.Type) enumData {
 	form, ok := e.Form.(resolution.EnumForm)
 	if !ok {
 		return enumData{Name: e.Name}
 	}
-
 	ed := enumData{
 		Name:   e.Name,
 		Doc:    doc.Get(e.Domains),
-		Values: make([]enumValueData, 0, len(form.Values)),
+		Values: make([]enumValueData, 0, len(form.Values)+1),
 	}
-
 	prefix := toScreamingSnake(e.Name) + "_"
-
+	unspecified := prefix + "UNSPECIFIED"
+	// Translators map members by name, so numbers need not match member values. An
+	// unset proto3 field reads as 0, which names no member unless the enum declares
+	// its own unspecified member first or keeps the numbers a stable release shipped.
+	legacy := hasLegacyNumbers(e)
+	offset := 1
+	first := ""
+	if len(form.Values) > 0 {
+		first = prefix + toScreamingSnake(form.Values[0].Name)
+	}
+	if first == unspecified || legacy {
+		offset = 0
+	} else {
+		ed.Values = append(ed.Values, enumValueData{Name: unspecified})
+	}
 	for i, v := range form.Values {
-		number := i // Default to sequential for string enums
-		switch n := v.Value.(type) {
-		case int64:
-			number = int(n)
-		case int:
-			number = n
+		number := i + offset
+		if legacy && form.IsIntEnum {
+			number = int(v.IntValue())
 		}
 		ed.Values = append(ed.Values, enumValueData{
-			Name:   prefix + toScreamingSnake(v.Name),
+			Name:   enum.PBValueName(e.Name, v.Name),
 			Number: number,
 		})
 	}
-
 	return ed
 }
 
@@ -464,6 +476,18 @@ func (p *Plugin) processFields(
 		return strconv.Itoa(n)
 	}), ", ")
 	return nil
+}
+
+// hasLegacyNumbers reports whether an enum declares @pb legacy_numbers, which keeps the
+// numbers a stable release shipped: member values for an int enum, positions from 0 for
+// a string enum, and no unspecified member.
+func hasLegacyNumbers(e resolution.Type) bool {
+	d, ok := e.Domains["pb"]
+	if !ok {
+		return false
+	}
+	_, ok = d.Expressions.Find("legacy_numbers")
+	return ok
 }
 
 // pbInts returns the positive integer values of the @pb expression of the given name.
@@ -936,6 +960,21 @@ func (p *Plugin) resolveEnumType(resolved resolution.Type, data *templateData) s
 	return fmt.Sprintf(".%s.%s", pkg, resolved.Name)
 }
 
+// mapKeyToProto returns the protobuf type of a map key. Protobuf refuses an enum key,
+// so a string enum key becomes a string.
+func (p *Plugin) mapKeyToProto(
+	keyRef resolution.TypeRef,
+	data *templateData,
+) (string, error) {
+	if resolved, _, ok := resolution.Dealias(keyRef, data.table); ok {
+		if form, isEnum := resolved.Form.(resolution.EnumForm); isEnum &&
+			!form.IsIntEnum {
+			return "string", nil
+		}
+	}
+	return p.typeToProto(keyRef, data)
+}
+
 func (p *Plugin) resolveMapType(
 	typeRef resolution.TypeRef,
 	data *templateData,
@@ -958,7 +997,7 @@ func (p *Plugin) resolveMapType(
 			)
 		}
 	}
-	keyType, err := p.typeToProto(typeRef.TypeArgs[0], data)
+	keyType, err := p.mapKeyToProto(typeRef.TypeArgs[0], data)
 	if err != nil {
 		return "", errors.Wrap(err, "map key type")
 	}

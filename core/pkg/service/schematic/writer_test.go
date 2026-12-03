@@ -41,7 +41,8 @@ var _ = Describe("Writer", func() {
 				var s schematic.Schematic
 				Expect(json.Unmarshal([]byte(
 					`{"name":"valves","nodes":[{"key":"v1","config":`+
-						`{"variant":"valve"`+scale+`}}]}`,
+						`{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"valve"}`+scale+`}}]}`,
 				), &s)).To(Succeed())
 				s.Project = &proj.Key
 				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(matcher)
@@ -60,7 +61,7 @@ var _ = Describe("Writer", func() {
 		)
 
 		DescribeTable("Should keep the gauge bounds of a decoded schematic",
-			func(ctx SpecContext, config string, expected spatial.Bounds) {
+			func(ctx SpecContext, config string, expected spatial.Endpoints) {
 				tx := DeferClose(db.OpenTx())
 				var s schematic.Schematic
 				Expect(json.Unmarshal([]byte(
@@ -81,12 +82,17 @@ var _ = Describe("Writer", func() {
 			Entry(
 				"explicit zero upper bound stays",
 				`{"variant":"gauge","bounds":{"lower":-10,"upper":0}}`,
-				spatial.Bounds{Lower: -10, Upper: 0},
+				spatial.Endpoints{Lower: -10, Upper: 0},
 			),
 			Entry(
 				"omitted bounds take the default",
 				`{"variant":"gauge"}`,
-				spatial.Bounds{Lower: 0, Upper: 100},
+				spatial.Endpoints{Lower: 0, Upper: 100},
+			),
+			Entry(
+				"inverted bounds stay",
+				`{"variant":"gauge","bounds":{"lower":100,"upper":0}}`,
+				spatial.Endpoints{Lower: 100, Upper: 0},
 			),
 		)
 		It(
@@ -230,7 +236,8 @@ var _ = Describe("Writer", func() {
 			var s schematic.Schematic
 			Expect(json.Unmarshal([]byte(
 				`{"name":"valves","nodes":[{"key":"v1",`+
-					`"config":{"variant":"valve"}}]}`,
+					`"config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"}}}]}`,
 			), &s)).To(Succeed())
 			s.Project = &proj.Key
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -255,7 +262,8 @@ var _ = Describe("Writer", func() {
 			var s schematic.Schematic
 			Expect(json.Unmarshal([]byte(
 				`{"name":"valves","nodes":[{"key":"v1",`+
-					`"config":{"variant":"valve"}}]}`,
+					`"config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"}}}]}`,
 			), &s)).To(Succeed())
 			s.Project = &proj.Key
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -264,7 +272,8 @@ var _ = Describe("Writer", func() {
 			var edited schematic.Schematic
 			Expect(json.Unmarshal([]byte(
 				`{"name":"valves","nodes":[{"key":"v1",`+
-					`"config":{"variant":"valve","scale":0}}]}`,
+					`"config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"},"scale":0}}]}`,
 			), &edited)).To(Succeed())
 			edited.Key = s.Key
 			edited.Project = &proj.Key
@@ -318,7 +327,8 @@ var _ = Describe("Writer", func() {
 				Expect(json.Unmarshal([]byte(
 					`{"name":"valves","nodes":[`+
 						`{"key":"v0","config":{"variant":"tank"}},`+
-						`{"key":"v1","config":{"variant":"valve"}}]}`,
+						`{"key":"v1","config":{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"valve"}}}]}`,
 				), &s)).To(Succeed())
 				s.Project = &proj.Key
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -365,8 +375,10 @@ var _ = Describe("Writer", func() {
 				s = schematic.Schematic{}
 				Expect(json.Unmarshal([]byte(
 					`{"name":"edges","nodes":[`+
-						`{"key":"a","config":{"variant":"cap"}},`+
-						`{"key":"b","config":{"variant":"cap"}}],"edges":[`+
+						`{"key":"a","config":{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"cap"}}},`+
+						`{"key":"b","config":{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"cap"}}}],"edges":[`+
 						`{"key":"e1","source":{"node":"a","param":"o"},`+
 						`"target":{"node":"b","param":"i"},`+
 						`"config":{"variant":"pipe",`+
@@ -396,6 +408,21 @@ var _ = Describe("Writer", func() {
 					Value: w,
 				})
 			}
+
+			It("Should set the stacking rank of the edge", func(ctx SpecContext) {
+				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+					schematic.NewSetAction(schematic.SetPayload{
+						Path:  []string{"edges", "e1", "z_index"},
+						Value: 3,
+					}),
+				})).To(Succeed())
+				var res schematic.Schematic
+				Expect(svc.NewRetrieve().
+					Where(schematic.MatchKeys(s.Key)).
+					Entry(&res).
+					Exec(ctx, db)).To(Succeed())
+				Expect(res.Edges[0].ZIndex).To(BeEquivalentTo(3))
+			})
 
 			It("Should store the default stroke width", func(ctx SpecContext) {
 				Expect(retrieve(ctx).StrokeWidth).To(BeEquivalentTo(2))
@@ -435,6 +462,40 @@ var _ = Describe("Writer", func() {
 				})).To(Succeed())
 				Expect(retrieve(ctx).StrokeColor).To(BeNil())
 			})
+
+			setLabelPosition := func(along float64) schematic.Action {
+				return schematic.NewSetAction(schematic.SetPayload{
+					Path:  []string{"edges", "e1", "config", "label", "positions"},
+					Value: []schematic.EdgeLabelPosition{{Along: along}},
+				})
+			}
+
+			DescribeTable("Should set a label position on the edge",
+				func(ctx SpecContext, along float64) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setLabelPosition(along),
+					})).To(Succeed())
+					Expect(retrieve(ctx).Label.Positions).To(Equal(
+						[]schematic.EdgeLabelPosition{{Along: along}},
+					))
+				},
+				Entry("at the source", 0.0),
+				Entry("at the target", 1.0),
+			)
+
+			DescribeTable("Should reject a label position off the edge",
+				func(ctx SpecContext, along float64) {
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						setLabelPosition(along),
+					})).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring("along")),
+					))
+					Expect(retrieve(ctx).Label.Positions).To(BeEmpty())
+				},
+				Entry("before the source", -0.1),
+				Entry("past the target", 1.1),
+			)
 		})
 
 		Describe("A dispatch to a stored group", func() {
@@ -445,7 +506,8 @@ var _ = Describe("Writer", func() {
 					`{"name":"groups","nodes":[`+
 						`{"key":"g1","config":{"variant":"group_box"}},`+
 						`{"key":"g2","config":{"variant":"group_box"},"parent":"g1"},`+
-						`{"key":"v1","config":{"variant":"valve"}}]}`,
+						`{"key":"v1","config":{"variant":"symbol",`+
+						`"spec":{"type":"builtin","name":"valve"}}}]}`,
 				), &s)).To(Succeed())
 				s.Project = &proj.Key
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -458,6 +520,26 @@ var _ = Describe("Writer", func() {
 					Value: parent,
 				})
 			}
+
+			It("Should lock and unlock a group box", func(ctx SpecContext) {
+				lock := func(locked bool) bool {
+					GinkgoHelper()
+					Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
+						schematic.NewSetAction(schematic.SetPayload{
+							Path:  []string{"nodes", "g1", "locked"},
+							Value: locked,
+						}),
+					})).To(Succeed())
+					var res schematic.Schematic
+					Expect(svc.NewRetrieve().
+						Where(schematic.MatchKeys(s.Key)).
+						Entry(&res).
+						Exec(ctx, db)).To(Succeed())
+					return res.Nodes[0].Locked
+				}
+				Expect(lock(true)).To(BeTrue())
+				Expect(lock(false)).To(BeFalse())
+			})
 
 			It("Should accept a parent that is a group box", func(ctx SpecContext) {
 				Expect(dispatch(ctx, s.Key, "session-1", []schematic.Action{
@@ -518,8 +600,10 @@ var _ = Describe("Writer", func() {
 			var s schematic.Schematic
 			Expect(json.Unmarshal([]byte(
 				`{"name":"valves","nodes":[`+
-					`{"key":"v0","config":{"variant":"valve"}},`+
-					`{"key":"v1","config":{"variant":"valve"},"parent":"v0"}]}`,
+					`{"key":"v0","config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"}}},`+
+					`{"key":"v1","config":{"variant":"symbol",`+
+					`"spec":{"type":"builtin","name":"valve"}},"parent":"v0"}]}`,
 			), &s)).To(Succeed())
 			s.Project = &proj.Key
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -852,24 +936,6 @@ var _ = Describe("Writer", func() {
 					}),
 				).To(MatchError(query.ErrNotFound))
 				Expect(rec.Snapshot()).To(BeEmpty())
-			},
-		)
-	})
-
-	Describe("Copy", func() {
-		It(
-			"Should copy a Schematic with a new name under the same project",
-			func(ctx SpecContext) {
-				tx := DeferClose(db.OpenTx())
-				s := schematic.Schematic{Project: &proj.Key, Name: "test"}
-				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-				var cpy schematic.Schematic
-				Expect(
-					svc.NewWriter(tx).Copy(ctx, s.Key, "test2", &cpy),
-				).To(Succeed())
-				Expect(cpy.Key).ToNot(Equal(s.Key))
-				Expect(cpy.Name).To(Equal("test2"))
-				Expect(cpy.Project).To(HaveValue(Equal(proj.Key)))
 			},
 		)
 	})

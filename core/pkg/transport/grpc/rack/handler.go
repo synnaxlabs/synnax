@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package rack serves the rack API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package rack
 
 import (
@@ -49,7 +51,7 @@ type (
 	dispatchServer = grpc.UnaryServer[
 		rack.DispatchRequest,
 		*DispatchRequest,
-		struct{},
+		rack.DispatchResponse,
 		*emptypb.Empty,
 	]
 )
@@ -195,7 +197,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	t.RackDelete = del
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
+		ResponseTranslator: grpc.DropTranslator[rack.DispatchResponse]{},
 		ServiceDesc:        &RackDispatchService_ServiceDesc,
 		Errors:             errs,
 	}

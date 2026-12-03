@@ -13,6 +13,11 @@ import { color } from "@synnaxlabs/x";
 import { type RefCallback, useLayoutEffect, useRef } from "react";
 
 import { CSS } from "@/css";
+import {
+  Motion,
+  type MotionParams,
+  moves,
+} from "@/schematic/node/common/custom/motion";
 import type { Paint } from "@/schematic/node/common/custom/paint";
 import { Primitive } from "@/schematic/node/common/primitive";
 import { Region } from "@/schematic/node/common/region";
@@ -39,34 +44,40 @@ const iterElements = (
   fn: (el: SVGElement, paint: Paint) => void,
 ) =>
   paints.forEach((paint) => {
-    if (paint.selectors == null)
-      return Region.collectVisualElements(drawing).forEach((el) => fn(el, paint));
-    paint.selectors.forEach((selector) =>
-      drawing.querySelectorAll<SVGElement>(selector).forEach((el) => fn(el, paint)),
-    );
+    const elements =
+      paint.selectors == null
+        ? Region.allGraphics(drawing)
+        : Region.graphics(drawing, paint.selectors);
+    elements.forEach((el) => fn(el, paint));
   });
 
-// The theme band paints the stroke, as on built-in symbols. The fill stays as stored,
-// as on the tank and the cylinder.
-const setStroke = (el: SVGElement, strokeColor: color.Crude | undefined) => {
-  const rgba = color.rgbaString(strokeColor);
+// Paint colors arrive in the theme band, so the stroke takes the color as it is.
+const setStroke = (el: SVGElement, strokeColor: color.Color | undefined) => {
+  if (strokeColor == null) el.style.removeProperty("stroke");
+  else el.style.setProperty("stroke", color.hex(strokeColor));
+};
+
+// The CSS theme band paints a symbol color over the stroke of the paint.
+const setSymbolStroke = (el: SVGElement, symbolColor: color.Crude | undefined) => {
+  const rgba = color.rgbaString(symbolColor);
   if (rgba == null) {
     el.classList.remove(CSS.symbolColored);
     el.style.removeProperty(Primitive.SYMBOL_COLOR);
     return;
   }
+  el.style.removeProperty("stroke");
   el.classList.add(CSS.symbolColored);
   el.style.setProperty(Primitive.SYMBOL_COLOR, rgba);
 };
 
 const setFill = (el: SVGElement, fillColor: color.Color | undefined) => {
-  if (!el.hasAttribute(ORIGINAL_FILL_ATTRIBUTE)) {
-    const originalFill = el.getAttribute("fill");
-    if (originalFill != null) el.setAttribute(ORIGINAL_FILL_ATTRIBUTE, originalFill);
-  }
-  const fill =
-    fillColor != null ? color.hex(fillColor) : el.getAttribute(ORIGINAL_FILL_ATTRIBUTE);
-  if (fill != null) el.setAttribute("fill", fill);
+  // An empty original marks an element with no fill of its own, such as a <use>.
+  const original =
+    el.getAttribute(ORIGINAL_FILL_ATTRIBUTE) ?? el.getAttribute("fill") ?? "";
+  el.setAttribute(ORIGINAL_FILL_ATTRIBUTE, original);
+  if (fillColor != null) el.setAttribute("fill", color.hex(fillColor));
+  else if (original === "") el.removeAttribute("fill");
+  else el.setAttribute("fill", original);
 };
 
 const setHidden = (el: SVGElement, hidden: boolean) => {
@@ -80,41 +91,57 @@ const clearPaint = (el: SVGElement) => {
   setHidden(el, false);
 };
 
+const isStoredStrokeHidden = (el: Element): boolean => {
+  const stroke = el.getAttribute("stroke");
+  if (stroke == null) return false;
+  if (stroke === "none") return true;
+  const parsed = color.colorZ.safeParse(stroke);
+  return parsed.success && color.opacity(parsed.data) === 0;
+};
+
+const isStoredStrokeShown = (el: Element): boolean =>
+  el.hasAttribute("stroke") && !isStoredStrokeHidden(el);
+
+// A whole-drawing stroke skips a shape whose markup hides its stroke. A part stroke
+// does not.
+const strokeOf = (
+  el: Element,
+  { stroke, selectors }: Paint,
+): color.Color | undefined =>
+  stroke == null || (selectors == null && isStoredStrokeHidden(el))
+    ? undefined
+    : stroke;
+
 // A later paint wins on each field that it sets.
 const applyPaints = (drawing: Element, paints: Paint[], prevPaints: Paint[]) => {
   iterElements(prevPaints, drawing, clearPaint);
-  iterElements(paints, drawing, (el, { stroke, fill, hidden }) => {
+  iterElements(paints, drawing, (el, paint) => {
+    const stroke = strokeOf(el, paint);
     if (stroke != null) setStroke(el, stroke);
-    if (fill != null) setFill(el, fill);
-    if (hidden != null) setHidden(el, hidden);
+    if (paint.fill != null) setFill(el, paint.fill);
+    if (paint.hidden != null) setHidden(el, paint.hidden);
   });
 };
 
-const isStoredStrokeShown = (el: Element): boolean => {
-  const stroke = el.getAttribute("stroke");
-  if (stroke == null || stroke === "none") return false;
-  const parsed = color.colorZ.safeParse(stroke);
-  return !parsed.success || color.opacity(parsed.data) > 0;
-};
-
-// A symbol color, such as the stale color, replaces each stroke the drawing shows: the
-// stroke of the shape's paint, or its stored stroke when no paint sets one. It runs
-// after applyPaints and overrides it.
+// A symbol color replaces each stroke the drawing shows: the stroke of the shape's
+// paint, or its stored stroke when no paint sets one. It runs after applyPaints and
+// overrides it.
 const applySymbolStrokes = (
   drawing: Element,
   paints: Paint[],
   symbolColor: color.Crude | undefined,
 ) => {
-  const paintStrokes = new Map<Element, color.Color>();
-  iterElements(paints, drawing, (el, { stroke }) => {
+  const paintStrokes = new Map<SVGElement, color.Color>();
+  iterElements(paints, drawing, (el, paint) => {
+    const stroke = strokeOf(el, paint);
     if (stroke != null) paintStrokes.set(el, stroke);
   });
-  Region.collectVisualElements(drawing).forEach((el) => {
+  const elements = new Set([...Region.allGraphics(drawing), ...paintStrokes.keys()]);
+  elements.forEach((el) => {
     const paintStroke = paintStrokes.get(el);
     const shown =
       paintStroke != null ? color.opacity(paintStroke) > 0 : isStoredStrokeShown(el);
-    if (symbolColor != null && shown) setStroke(el, symbolColor);
-    else if (paintStroke == null) setStroke(el, undefined);
+    setSymbolStroke(el, symbolColor != null && shown ? symbolColor : undefined);
   });
 };
 
@@ -124,10 +151,12 @@ export interface UseRenderParams {
   paints?: Paint[];
   /** Called with the <g> that holds the drawing each time the drawing mounts. */
   onMount?: (drawing: SVGGElement) => void;
-  /** The color of the whole symbol, such as the stale color. */
+  /** The color of the whole symbol. */
   strokeColor?: color.Crude;
   /** Marks markup that ships with Pluto, which mounts without the sanitizer. */
   builtIn?: boolean;
+  /** motion moves the parts of the drawing by its looks. With none, nothing moves. */
+  motion?: MotionParams;
 }
 
 interface RenderState {
@@ -136,6 +165,7 @@ interface RenderState {
   prevSvg: string | undefined;
   // The paints on the drawing, so the next paints can undo them.
   prevPaints: Paint[];
+  motion: Motion | null;
 }
 
 const NO_PAINTS: Paint[] = [];
@@ -144,12 +174,49 @@ const createRenderState = (): RenderState => ({
   drawing: null,
   prevSvg: undefined,
   prevPaints: NO_PAINTS,
+  motion: null,
 });
+
+const stopMotion = (state: RenderState) => {
+  state.motion?.stop();
+  state.motion = null;
+};
+
+const applyMotion = (
+  spec: schematic.symbol.Spec,
+  params: MotionParams | undefined,
+  state: RenderState,
+) => {
+  const { drawing } = state;
+  if (drawing == null) return;
+  if (params == null || state.motion?.loop !== params.loop) stopMotion(state);
+  if (params == null) return;
+  if (state.motion == null) {
+    if (!spec.looks.some(moves)) return;
+    const box = Region.measure(spec.drawing.markup);
+    if (box == null) return;
+    state.motion = new Motion(params.loop, drawing, box);
+  }
+  state.motion.update(spec, params);
+};
 
 /**
  * @returns whether svg is markup the renderer can mount. See {@link Region.measure}.
  */
 export const isValidSVG = (svg: string): boolean => Region.measure(svg) != null;
+
+// Motion writes these as presentation attributes, which inline declarations outrank.
+const MOTION_PROPERTIES = ["opacity", "stroke-dashoffset"];
+
+const moveMotionStyles = (drawing: SVGGElement) => {
+  for (const el of [drawing, ...drawing.querySelectorAll<SVGElement>("[style]")])
+    for (const property of MOTION_PROPERTIES) {
+      const value = el.style.getPropertyValue(property);
+      if (value === "") continue;
+      el.setAttribute(property, value);
+      el.style.removeProperty(property);
+    }
+};
 
 // buildDrawing moves the contents of root into one new <g> in the host. The <g> takes
 // the other root attributes, such as stroke-width. The caller re-applies state colors
@@ -160,12 +227,14 @@ const buildDrawing = (
   root: SVGSVGElement,
   onMount?: (drawing: SVGGElement) => void,
 ) => {
+  stopMotion(state);
   state.drawing?.remove();
   const drawing = root.ownerDocument.createElementNS(SVG_NAMESPACE, "g");
   for (const { namespaceURI, name, value } of Array.from(root.attributes))
     if (namespaceURI !== XMLNS_NAMESPACE && !ROOT_ONLY_ATTRIBUTES.has(name))
       drawing.setAttributeNS(namespaceURI, name, value);
   while (root.firstChild != null) drawing.appendChild(root.firstChild);
+  moveMotionStyles(drawing);
   host.appendChild(drawing);
   state.drawing = drawing;
   onMount?.(drawing);
@@ -191,6 +260,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
     state.prevPaints = NO_PAINTS;
     const root = builtIn ? Region.parseTrusted(markup) : Region.parseSVG(markup);
     if (root == null) {
+      stopMotion(state);
       state.drawing?.remove();
       state.drawing = null;
       return;
@@ -204,6 +274,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
   state.prevPaints = paints;
   applySymbolStrokes(drawing, paints, strokeColor);
   applyStrokeScaled(drawing, spec.strokeScaled);
+  applyMotion(spec, params.motion, state);
 };
 
 /// useRender returns a ref callback that mounts the drawing of a custom symbol into the
@@ -215,7 +286,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
 /// StrictMode's simulated remount). The drawing updates when a param it draws changes
 /// identity, so copy the spec on change and never change it in place.
 export const useRender = (params: UseRenderParams): RefCallback<Element> => {
-  const { spec, paints, strokeColor } = params;
+  const { spec, paints, strokeColor, motion } = params;
   const hostRef = useRef<Element | null>(null);
   const paramsRef = useSyncedRef(params);
   const stateRef = useInitializerRef<RenderState>(createRenderState);
@@ -233,8 +304,14 @@ export const useRender = (params: UseRenderParams): RefCallback<Element> => {
     strokeRGBA,
   ]);
 
+  useLayoutEffect(() => {
+    const { spec, motion } = paramsRef.current;
+    if (spec != null) applyMotion(spec, motion, stateRef.current);
+  }, [paramsRef, stateRef, spec?.looks, spec?.parts, spec?.states, motion]);
+
   return (el) => {
     if (el == null) {
+      stopMotion(stateRef.current);
       stateRef.current.drawing?.remove();
       stateRef.current = createRenderState();
       hostRef.current = null;

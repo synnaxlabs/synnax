@@ -221,6 +221,7 @@ func (b *builder) build(prog ir.IR) *Scheduler {
 			topLevel[m.scope.ir.Key] = m.scope
 		}
 	}
+	s.scoped = len(topLevel) > 0
 	for _, j := range b.jumps {
 		j.state.transitionTargets[j.idx] = topLevel[j.key]
 	}
@@ -279,6 +280,8 @@ func (b *builder) buildScopeState(sc *ir.Scope) *scope {
 		if !sc.IsZero() {
 			panic("scope " + sc.Key + " has no mode")
 		}
+	default:
+		panic("unknown scope mode " + sc.Mode.String())
 	}
 	state.memberByKey = make(map[string]int, len(state.members))
 	for i, m := range state.members {

@@ -1,0 +1,111 @@
+/*
+ * Copyright 2026 Synnax Labs, Inc.
+ *
+ * Use of this software is governed by the Business Source License included in the file
+ * licenses/BSL.txt.
+ *
+ * As of the Change Date specified in that file, in accordance with the Business Source
+ * License, use of this software will be governed by the Apache License, Version 2.0,
+ * included in the file licenses/APL.txt.
+ */
+
+.console-arc {
+    container-type: inline-size;
+
+    .pluto-editor {
+        padding-bottom: 11rem;
+
+        &::after {
+            content: "";
+            position: absolute;
+            bottom: 10rem;
+            left: 0;
+            right: 0;
+            height: 5rem;
+            background: linear-gradient(to bottom, transparent, var(--pluto-gray-l0));
+
+            /* The fade covers Monaco's horizontal scrollbar. */
+            pointer-events: none;
+        }
+    }
+
+    .console-arc-editor__controls {
+        position: absolute;
+        max-height: min-content;
+        max-width: calc(100% - 4rem);
+        flex-shrink: 0;
+        bottom: 2rem;
+        left: 2rem;
+        right: 2rem;
+        box-shadow: var(--pluto-shadow-overlay);
+
+        /* The selects take these widths, not the widths of their names. The rack select
+           takes the space that is left. */
+        .console-rack-select {
+            flex: 1 1 auto;
+            width: 40rem;
+            min-width: var(--pluto-height-medium);
+        }
+
+        .console-performance-select {
+            flex-shrink: 0;
+            width: 21rem;
+        }
+    }
+}
+
+/* The default Driver name, Node 1 Embedded Driver, fits in the list at every width. */
+.console-rack-select__dialog {
+    min-width: min(40rem, var(--pluto-dialog-available-width, 100vw));
+}
+
+@container (max-width: 600px) {
+    .console-arc .pluto-editor {
+        padding-bottom: 21rem;
+    }
+}
+
+/* Below this width the rack name needs the room, so the performance select, auto start,
+   and redeploy show only their icons. */
+@container (max-width: 450px) {
+    .console-arc .console-arc-editor__controls .console-performance-select {
+        width: var(--pluto-height-medium);
+    }
+
+    /* A square button has no side padding, so the glyph centers. */
+    .console-arc .console-performance-select__trigger {
+        padding-inline: 0;
+    }
+
+    .console-arc .console-task-redeploy .lyra-btn,
+    .console-arc .console-auto-start-toggle {
+        width: var(--pluto-height-medium);
+        justify-content: center;
+        padding: 0;
+        font-size: 0;
+        gap: 0;
+
+        & svg {
+            font-size: var(--pluto-p-size);
+        }
+    }
+}
+
+/* Below this width the rack name shows too few letters, even beside redeploy, so the
+   rack select is a square icon too. */
+@container (max-width: 280px) {
+    .console-arc .console-arc-editor__controls .console-rack-select {
+        flex: none;
+        width: var(--pluto-height-medium);
+    }
+
+    .console-arc .console-rack-select__trigger {
+        padding-inline: 0;
+    }
+}
+
+.console-arc:has(.console-task-controls--expanded) {
+    .pluto-editor {
+        padding-bottom: 19rem;
+    }
+}

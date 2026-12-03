@@ -26,7 +26,22 @@ cpp_grpc_library(
 )
 
 filegroup(
+    name = "check_fixtures",
+    srcs = glob(["testdata/fixtures/**/*.json"]),
+    visibility = ["//driver/codec:__pkg__"],
+)
+
+filegroup(
     name = "decode_fixtures",
     srcs = glob(["testdata/decode/*.json"]),
     visibility = ["//driver/codec:__pkg__"],
+)
+
+filegroup(
+    name = "encode_fixtures",
+    srcs = glob(["testdata/encode/*.json"]),
+    visibility = [
+        "//driver/codec:__pkg__",
+        "//x/cpp/json:__pkg__",
+    ],
 )

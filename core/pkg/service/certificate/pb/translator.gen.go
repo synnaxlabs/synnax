@@ -26,6 +26,7 @@ import (
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // DetailsToPB converts Details to Details.
@@ -340,6 +341,9 @@ func WhereToPB(r certificate.Where) (*Where, error) {
 	if r.Racks != nil {
 		pb.Racks = &RackKeyList{Values: lo.Map(r.Racks, func(v rack.Key, _ int) uint32 { return uint32(v) })}
 	}
+	if r.Keyed != nil {
+		pb.Keyed = r.Keyed
+	}
 	return pb, nil
 }
 
@@ -393,6 +397,9 @@ func WhereFromPB(pb *Where) (certificate.Where, error) {
 	}
 	if pb.Racks != nil {
 		r.Racks = xpb.ListValues(lo.Map(pb.Racks.Values, func(v uint32, _ int) rack.Key { return rack.Key(v) }))
+	}
+	if pb.Keyed != nil {
+		r.Keyed = pb.Keyed
 	}
 	return r, nil
 }
@@ -620,6 +627,8 @@ func CertificateFromPB(pb *Certificate) (certificate.Certificate, error) {
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Certificate: no variant set")
 	}
 	return r, nil
 }

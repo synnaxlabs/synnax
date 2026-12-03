@@ -57,8 +57,7 @@ for python in "$@"; do
     venv=$work/venv-$python
     rm -rf "$venv"
     uv venv --quiet --python "$python" "$venv"
-    uv pip install --quiet --python "$venv" "$work"/dist/*.whl "alamos[uptrace]" \
-        "mypy==$mypy"
+    uv pip install --quiet --python "$venv" "$work"/dist/*.whl "mypy==$mypy"
     # The filter makes the lazy imports of Python 3.15 eager, so that a missing module
     # fails at its import.
     "$venv/bin/python" -I -c '
@@ -71,6 +70,9 @@ for name in ("alamos", "freighter", "synnax", "x"):
         sys.exit(f"{name} loads from {package.__file__}, not the wheel")
     for module in pkgutil.walk_packages(package.__path__, name + "."):
         importlib.import_module(module.name)
+from importlib.metadata import version
+if (got := importlib.import_module("synnax").__version__) != version("synnax"):
+    sys.exit(f"synnax.__version__ is {got}, not the version of the wheel")
 '
     "$venv/bin/sy" --help > /dev/null
     "$venv/bin/python" -I -m mypy --strict --no-incremental check.py

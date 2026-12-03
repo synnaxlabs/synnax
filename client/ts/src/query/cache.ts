@@ -18,11 +18,12 @@ import {
 } from "@synnaxlabs/x";
 import type z from "zod";
 
-import { AccessDeniedError, isConnectionError } from "@/errors";
+import { AccessDeniedError } from "@/errors";
 import type { framer } from "@/framer";
 import { bindDerived, type DeriveParams } from "@/query/derived";
-import { type ListQuery, Lists, type ListsConfig } from "@/query/list";
-import { Space, type SpaceConfig, type SpaceHooks } from "@/query/query";
+import { list } from "@/query/list";
+import { isOffline } from "@/query/offline";
+import { space } from "@/query/space";
 import { createStreamer, type Listener, type Streamer } from "@/query/streamer";
 import { type Keyed, type ListenerSpec, Table, type TableParams } from "@/query/table";
 import type { Data, Params } from "@/query/types";
@@ -99,8 +100,8 @@ export interface TableConfig<
 
 interface RegisteredTable {
   name: string;
-  trim: (size: number) => void;
-  size: () => number;
+  /** Drops the records past cap. A derived table drops what its source drops. */
+  trim?: (cap: number) => void;
   listeners: Listener[];
   reconcile?: () => Promise<void>;
   reset: () => void;
@@ -130,9 +131,12 @@ export class Cache {
   private readonly detachers: destructor.Destructor[] = [];
   private readonly epochObserver = new observe.Observer<number>();
   private readonly downObserver = new observe.Observer<void>();
+  private readonly missedObserver = new observe.Observer<void>();
   private readonly params: CacheParams;
   private streamer: Streamer | null = null;
   private epochCount = 0;
+  private reconciling: Promise<void> | null = null;
+  private reconcileQueued = false;
   private unmaintained = false;
   /** Whether the change stream is live, so tables may drop records. */
   private _live = false;
@@ -164,8 +168,9 @@ export class Cache {
     this.register(table);
     this.tables.push({
       name,
-      trim: (size) => table.trim(size),
-      size: () => table.size,
+      trim: (cap) => {
+        if (table.size > cap) table.trim(Math.floor(cap * TRIM_FLOOR));
+      },
       listeners: (listen ?? []).map((spec) => spec.bind(table)),
       reconcile: config.fetch == null ? undefined : async () => await table.reconcile(),
       reset: () => table.reset(),
@@ -178,8 +183,9 @@ export class Cache {
   /**
    * Creates a table materialized from another table owned by this cache. Composed
    * entries are replaced on source and trigger events, so entry identity changes
-   * exactly when composition changes; misses on read fetch through the source. Resets
-   * with the cache. No stream listeners of its own, so it may be created at any time.
+   * exactly when composition changes; misses on read fetch through the source. It holds
+   * an entry for each record that its source keeps through a trim. Resets with the
+   * cache. No stream listeners of its own, so it may be created at any time.
    */
   derive<Key extends record.Key, Value extends Keyed<Key>, Composed extends Keyed<Key>>(
     config: DerivedConfig<Key, Value, Composed>,
@@ -191,11 +197,8 @@ export class Cache {
       fetch: async (keys) => (await source.retrieve(keys)).map(compose),
     });
     this.detachers.push(bindDerived(table, { source, compose, triggers }));
-    this.register(table);
     this.tables.push({
       name,
-      trim: (size) => table.trim(size),
-      size: () => table.size,
       listeners: [],
       reset: () => table.reset(),
       clearPendingDeletes: () => table.clearPendingDeletes(),
@@ -232,9 +235,7 @@ export class Cache {
   private trim(): void {
     if (!this._live) return;
     const cap = this.params.recordCap ?? DEFAULT_RECORD_CAP;
-    this.tables.forEach(({ trim, size }) => {
-      if (size() > cap) trim(Math.floor(cap * TRIM_FLOOR));
-    });
+    this.tables.forEach(({ trim }) => trim?.(cap));
   }
 
   /**
@@ -260,10 +261,10 @@ export class Cache {
     D extends Data,
     K extends record.Key = record.Key,
     V extends state.State = state.State,
-  >(config: SpaceConfig<Q, D, K, V>): Space<Q, D, K, V> {
-    const space = new Space(config, this.spaceHooks());
-    this.spaces.push(space);
-    return space;
+  >(config: space.Config<Q, D, K, V>): space.Space<Q, D, K, V> {
+    const answers = new space.Space(config, this.spaceHooks());
+    this.spaces.push(answers);
+    return answers;
   }
 
   /**
@@ -271,23 +272,25 @@ export class Cache {
    * answer space.
    */
   lists<
-    Q extends ListQuery<O, C> & { readonly [key: string]: Params },
+    Q extends list.Query<O, C> & { readonly [key: string]: Params },
     D extends Data,
     K extends record.Key,
     V extends Keyed<K>,
     C,
     O,
-  >(config: ListsConfig<Q, D, K, V, C, O>): Lists<Q, D, K, V, C, O> {
-    const lists = new Lists(config, this.spaceHooks());
+  >(config: list.Config<Q, D, K, V, C, O>): list.Lists<Q, D, K, V, C, O> {
+    const lists = new list.Lists(config, this.spaceHooks());
     this.spaces.push(lists);
     return lists;
   }
 
-  private spaceHooks(): SpaceHooks {
+  private spaceHooks(): space.Hooks {
     return {
       ensureStreaming: async () => await this.ensureStreaming(),
       onEpoch: (callback) => this.onEpoch(callback),
+      onMissed: (callback) => this.onMissed(callback),
       epoch: () => this.epochCount,
+      live: () => this._live,
       maintained: () => !this.unmaintained && this.params.openStreamer != null,
       onError: this.onError,
       clock: this.params.clock,
@@ -336,6 +339,13 @@ export class Cache {
         onReopen: () => {
           if (this.streamer === streamer) this.goLive();
         },
+        // The stream stays open, so the epoch holds: changes sent after the drop
+        // still arrive.
+        onMissed: () => {
+          if (this.streamer !== streamer) return;
+          this.scheduleReconcile();
+          this.missedObserver.notify();
+        },
         onDead: (error) => {
           if (this.streamer !== streamer) return;
           this.unmaintained = true;
@@ -379,6 +389,15 @@ export class Cache {
   }
 
   /**
+   * Subscribes to misses: the Core dropped changes for the stream because it fell
+   * behind. The stream stays open and the epoch holds, so changes sent after the drop
+   * still arrive. Returns a destructor that unsubscribes.
+   */
+  onMissed(callback: () => void): destructor.Destructor {
+    return this.missedObserver.onChange(callback);
+  }
+
+  /**
    * Subscribes to the change stream going down: a drop that starts a reconnect, a
    * failure that ends it, a reset, or a close. No change made while it is down ever
    * arrives. Returns a destructor that unsubscribes.
@@ -393,9 +412,10 @@ export class Cache {
   }
 
   /**
-   * Re-checks every cached entry against the cluster: refreshes entries that
-   * still exist and tombstones entries that vanished. Runs each time the stream goes
-   * live for tables that declare a fetch.
+   * Re-checks every cached entry against the cluster: refreshes entries that still
+   * exist, tombstones entries that vanished, and evicts entries that the caller cannot
+   * retrieve. Runs each time the stream goes live and after every miss, for tables that
+   * declare a fetch.
    */
   private async reconcile(): Promise<void> {
     await Promise.all(
@@ -404,8 +424,7 @@ export class Cache {
         try {
           await reconcile();
         } catch (exc) {
-          // The next reopen reconciles again, so an unreachable cluster is churn.
-          if (isConnectionError(exc)) return;
+          if (isOffline(exc)) return;
           this.onError(new Error(`failed to reconcile ${name} cache`, { cause: exc }));
         }
       }),
@@ -431,7 +450,7 @@ export class Cache {
       console.error("failed to close retired stream", exc);
     }
     this.tables.forEach(({ reset }) => reset());
-    this.spaces.forEach((space) => space.reset());
+    this.spaces.forEach((lifecycle) => lifecycle.reset());
     this.unmaintained = false;
     this.epochCount = 0;
     this.epochObserver.notify(0);
@@ -450,10 +469,27 @@ export class Cache {
     this._live = true;
     this.epochCount++;
     this.epochObserver.notify(this.epochCount);
-    this.reconcile().catch((exc: unknown) =>
-      this.onError(new Error("failed to reconcile caches", { cause: exc })),
-    );
+    this.scheduleReconcile();
     this.trim();
+  }
+
+  // Runs one reconcile at a time. A request during a reconcile runs one more after it,
+  // since the running one can have fetched before the change that the request reports.
+  private scheduleReconcile(): void {
+    if (this.reconciling != null) {
+      this.reconcileQueued = true;
+      return;
+    }
+    this.reconciling = this.reconcile()
+      .catch((exc: unknown) =>
+        this.onError(new Error("failed to reconcile caches", { cause: exc })),
+      )
+      .finally(() => {
+        this.reconciling = null;
+        if (!this.reconcileQueued) return;
+        this.reconcileQueued = false;
+        this.scheduleReconcile();
+      });
   }
 
   /**
@@ -462,7 +498,7 @@ export class Cache {
    */
   async close(): Promise<void> {
     this.detachers.forEach((detach) => detach());
-    this.spaces.forEach((space) => space.close());
+    this.spaces.forEach((lifecycle) => lifecycle.close());
     this.tables.forEach(({ close }) => close());
     if (this.streamer == null) return;
     this.goDown();
