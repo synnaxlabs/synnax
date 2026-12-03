@@ -47,16 +47,11 @@ type blocked struct {
 	applied set.Set[channel.Key]
 }
 
-// openBlocked returns the tracker of the channels that deps writes, and adds the closer
-// of its control subscription to closers. Call it before the writer opens, so the
-// transfers of the open reach the tracker.
-func (t *impl) openBlocked(
-	ctx context.Context,
-	deps runtime.Dependencies,
-	closers *xio.MultiCloser,
-) (*blocked, error) {
+// newBlocked returns a tracker of the channels that deps writes, for the writer whose
+// subject has the key subject. Seed it with seed.
+func newBlocked(subject string, deps runtime.Dependencies) *blocked {
 	b := &blocked{
-		subject: t.task.Key.String(),
+		subject: subject,
 		keys:    slices.Sorted(slices.Values(deps.Writes.Slice())),
 		names:   make(map[channel.Key]string, len(deps.Writes)),
 		holders: make(map[channel.Key]control.State),
@@ -66,6 +61,18 @@ func (t *impl) openBlocked(
 	for k := range deps.Writes {
 		b.names[k] = deps.Names[k]
 	}
+	return b
+}
+
+// openBlocked returns the tracker of the channels that deps writes, and adds the closer
+// of its control subscription to closers. Call it before the writer opens, so the
+// transfers of the open reach the tracker.
+func (t *impl) openBlocked(
+	ctx context.Context,
+	deps runtime.Dependencies,
+	closers *xio.MultiCloser,
+) (*blocked, error) {
+	b := newBlocked(t.task.Key.String(), deps)
 	*closers = append(
 		*closers,
 		xio.NoFailCloserFunc(t.factoryCfg.Control.OnChange(b.apply)),
@@ -74,6 +81,13 @@ func (t *impl) openBlocked(
 	if err != nil {
 		return nil, err
 	}
+	b.seed(states)
+	return b, nil
+}
+
+// seed records states, read after the tracker began to observe transfers. It skips a
+// channel that a transfer already updated, since states can be older than it.
+func (b *blocked) seed(states []control.State) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, s := range states {
@@ -82,7 +96,6 @@ func (t *impl) openBlocked(
 		}
 	}
 	b.applied = nil
-	return b, nil
 }
 
 // start checks the channels now and on each change of control. Call it once the writer
