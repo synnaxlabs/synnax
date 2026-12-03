@@ -10,10 +10,11 @@
 import type { ethercat } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, primitive, strings } from "@synnaxlabs/x";
+import { deep, strings } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { Device } from "@/feature/ethercat/device";
+import { useRetrieve } from "@/feature/ethercat/slave/queries";
 import type { EntryReadChannel, ReadSchemas } from "@/feature/ethercat/task/types";
 import type { Task } from "@/platform/task";
 
@@ -44,17 +45,15 @@ export const ChannelSettings = ({
 }: ChannelSettingsProps): ReactElement | null => {
   const ch = PForm.useFieldValue(path);
   const { value: held, onChange } = PForm.useField(PARAMETERS_PATH);
-  const { data: slave } = Device.useResultSlave(
-    primitive.isZero(ch.device) ? null : { key: ch.device },
-  );
+  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   const [moved, setMoved] = useState<{
     device: string;
     notes: Device.Settings.Note[];
   }>();
-  const input = Device.Settings.findInput(slave?.properties.settings, ch);
+  const input = Device.Settings.findInput(slave?.settings, ch);
   const { device } = ch;
   if (input == null || slave == null || device == null) return null;
-  const reader = Device.Setup.setUpBy(slave.properties.settings);
+  const reader = Device.Setup.setUpBy(slave.settings);
   const fields = input.settings;
   const prior = held.find((s) => s.device === device)?.parameters ?? [];
   const filled =
