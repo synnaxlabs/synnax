@@ -41,6 +41,7 @@ import { Channel } from "@/feature/channel";
 import {
   createPlot,
   createReadTask,
+  createSchematic,
   createVirtualChannel,
   openDelete,
   waitForDelete,
@@ -473,6 +474,23 @@ describe("channel/tree", () => {
       within(loses).getByText("1 record you cannot see");
       expect(within(loses).queryByRole("checkbox")).toBeNull();
       expect(screen.queryByRole("region", { name: "Blocks the delete" })).toBeNull();
+    });
+
+    it("lists the deleted channel that a delete replaces at its path", async () => {
+      const dead = await createVirtualChannel(client);
+      await createSchematic(client, dead.key);
+      await client.channels.delete(dead.key);
+      const live = await createVirtualChannel(client);
+      await createSchematic(client, live.key);
+      await client.channels.rename(live.key, dead.name);
+      await openDelete(client, [await client.channels.retrieve(live.key)]);
+      const replaced = await screen.findByRole("region", {
+        name: "Replaced at the same path",
+      });
+      within(replaced).getByText(dead.name);
+      expect(within(replaced).queryByRole("checkbox")).toBeNull();
+      await clickDelete();
+      await expectGone(async () => await client.channels.retrieve(live.key));
     });
 
     it("marks a hidden count that a changed plan grows as New", async () => {
