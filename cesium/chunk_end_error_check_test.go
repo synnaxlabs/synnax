@@ -29,7 +29,13 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		faulty = WrapFaultyFS(fs.NewMem())
-		db = mustOpenDBOnFS(ctx, faulty, cesium.WithChunkSize(4))
+		// A file size cap of one byte puts each write in its own file.
+		db = mustOpenDBOnFS(
+			ctx,
+			faulty,
+			cesium.WithChunkSize(4),
+			cesium.WithFileSizeCap(1),
+		)
 		DeferCleanup(func() { faulty.SetOptions() })
 		keys = []cesium.ChannelKey{GenerateChannelKey(), GenerateChannelKey()}
 		Expect(db.CreateChannel(
@@ -145,11 +151,22 @@ var _ = Describe("Check: the error of a failed chunk end lookup", func() {
 		}),
 	)
 
-	It("Should return the error of a Read", func(ctx SpecContext) {
-		faulty.SetOptions(WithFailReadAt())
-		_, err := db.Read(ctx, telem.TimeRangeMax, keys...)
-		faulty.SetOptions()
-		Expect(err).To(MatchError(ErrFault))
-		Expect(channelOf(err)).To(Equal(keys[0]))
+	It("Should return no frame beside the error of a Read", func(ctx SpecContext) {
+		Expect(db.Write(ctx, 15*telem.SecondTS, telem.MultiFrame(
+			keys,
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(15, 16),
+				telem.NewSeriesV[int64](5, 6),
+			},
+		))).To(Succeed())
+		// The lookup at 14s reads the second file, after the read of 10s to 13s.
+		faulty.SetOptions(WithFailReadAt("2.domain"))
+		first := (10 * telem.SecondTS).Range(14 * telem.SecondTS)
+		Expect(MustSucceed(db.Read(ctx, first, keys...)).Get(keys[1]).Len()).
+			To(Equal(int64(4)))
+		Expect(db.Read(ctx, telem.TimeRangeMax, keys...)).Error().To(SatisfyAll(
+			MatchError(ErrFault),
+			WithTransform(channelOf, Equal(keys[0])),
+		))
 	})
 })
