@@ -22,7 +22,7 @@ import (
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
-var _ = Describe("NameRuleMigration breaker", func() {
+var _ = Describe("NameRuleMigration of a built-in name", func() {
 	var db *gorp.DB
 	BeforeEach(func() { db = DeferClose(gorp.Wrap(memkv.New())) })
 	channel := func(local v1.LocalKey, name string, internal bool) v1.Channel {

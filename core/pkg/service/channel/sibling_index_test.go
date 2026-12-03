@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Sibling breaker 3", func() {
+var _ = Describe("Sibling clash of an adopted index", func() {
 	It("Should name the position of a calculated channel whose adopted index a "+
 		"folder's name refuses", func(ctx SpecContext) {
 		dist := dtestutil.NewNode(ctx)

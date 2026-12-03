@@ -27,7 +27,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Path breaker", func() {
+var _ = Describe("Path access", func() {
 	It("Should deny a channel named by path that the subject cannot retrieve, as by "+
 		"name", func(ctx SpecContext) {
 		dir := createChannelGroup(ctx, UniqueChannelName())

@@ -117,7 +117,7 @@ mock via interface implementations. Utilities from `x/cpp/testutil/testutil.h`:
 ## Gotchas
 
 - SDKs required to compile: LabJack LJM, NI-DAQmx.
-- Modbus is excluded on NI Linux Real-Time via Bazel config.
+- LabJack and Modbus are excluded on NI Linux Real-Time via Bazel config.
 - Include paths differ per platform — conditional includes where unavoidable.
 - Check leaks with valgrind/ASAN. `#pragma once` or traditional guards.
 - Target platforms: Windows, macOS, Linux, NI Linux Real-Time.
