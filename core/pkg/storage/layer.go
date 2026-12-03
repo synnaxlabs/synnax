@@ -483,19 +483,18 @@ var ErrLocked = errors.New("data locked")
 const lockFile = "LOCK"
 
 // Layout returns the names of the files and directories that storage writes in a data
-// directory.
+// directory, the temporary files that a crash can leave included.
 func Layout() []string {
-	return []string{
-		kvDir,
-		cesiumDir,
-		backupsDir,
-		lockFile,
+	names := []string{kvDir, cesiumDir, backupsDir, lockFile, stagedKVDir, retiredKVDir}
+	for _, marker := range []string{
 		versionFile,
 		updateMarkerFile,
+		failedUpdateFile,
 		restoreMarkerFile,
-		stagedKVDir,
-		retiredKVDir,
+	} {
+		names = append(names, marker, xfs.TempName(marker))
 	}
+	return names
 }
 
 func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
