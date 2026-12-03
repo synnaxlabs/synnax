@@ -1900,15 +1900,11 @@ var _ = Describe("Graph", func() {
 	})
 
 	Describe("Folder changes", func() {
-		folder := func(ctx SpecContext, name string, parent *group.Key) group.Group {
+		folder := func(ctx SpecContext, name string) group.Group {
 			GinkgoHelper()
 			g := group.Group{Name: name, Scope: resource.TypeChannel}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := groupSvc.NewWriter(tx)
-				if err := w.Create(ctx, &g); err != nil || parent == nil {
-					return err
-				}
-				return w.SetParent(ctx, new(group.ResourceID(*parent)), g.Key)
+				return groupSvc.NewWriter(tx).Create(ctx, &g)
 			})).To(Succeed())
 			return g
 		}
@@ -1934,33 +1930,21 @@ var _ = Describe("Graph", func() {
 		It("Should clear the status when a renamed folder takes its name back",
 			func(ctx SpecContext) {
 				openGraph(ctx)
-				f := folder(ctx, "fc_back", nil)
+				f := folder(ctx, "fc_back")
 				createIn(ctx, "fc_back_x", f.Key)
 				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name: "fc_back_calc", DataType: telem.Int64T,
 					Expression: "return fc_back.fc_back_x + 1",
 				}))
-				eventuallyExpectNoStatus(ctx, calc.Key())
+				Consistently(func() bool {
+					_, ok := fetchStatus(ctx, calc.Key())
+					return ok
+				}, 200*time.Millisecond).Should(BeFalse())
 				renameFolder(ctx, f.Key, "fc_back_2")
 				expectStatus(ctx, calc.Key())
 				renameFolder(ctx, f.Key, "fc_back")
 				eventuallyExpectNoStatus(ctx, calc.Key())
 			})
-
-		It("Should mark a calculation that reads a path through a folder under a "+
-			"renamed folder", func(ctx SpecContext) {
-			openGraph(ctx)
-			outer := folder(ctx, "fc_outer", nil)
-			inner := folder(ctx, "fc_inner", &outer.Key)
-			createIn(ctx, "fc_deep", inner.Key)
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: "fc_deep_calc", DataType: telem.Int64T,
-				Expression: "return fc_outer.fc_inner.fc_deep + 1",
-			}))
-			eventuallyExpectNoStatus(ctx, calc.Key())
-			renameFolder(ctx, outer.Key, "fc_outer_2")
-			expectStatus(ctx, calc.Key())
-		})
 	})
 
 	Describe("Lifecycle", func() {

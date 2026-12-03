@@ -128,7 +128,7 @@ var _ = Describe("Bare paths", func() {
 			parser.Config{AllowDashedNames: true}),
 	)
 
-	DescribeTable("Should note a rename on a syntax error at a path that Arc cannot read",
+	DescribeTable("Should note a rename on a syntax error at an unreadable path",
 		func(src, hint string) {
 			_, diag := parser.ParseBlock(src)
 			Expect(diag.String()).To(SatisfyAll(

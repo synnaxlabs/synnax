@@ -175,13 +175,16 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 			}
 		},
 	)
-	disconnectFolders := cfg.DB.Observe().OnChange(func(_ context.Context, c gorp.Commit) {
-		for chg := range cfg.Group.Changes(c) {
-			if chg.Kind == gorp.ChangeUpdate && chg.Value.Scope == resource.TypeChannel {
-				g.folders.Add(chg.Key, struct{}{})
+	disconnectFolders := cfg.DB.Observe().OnChange(
+		func(_ context.Context, c gorp.Commit) {
+			for chg := range cfg.Group.Changes(c) {
+				if chg.Kind == gorp.ChangeUpdate &&
+					chg.Value.Scope == resource.TypeChannel {
+					g.folders.Add(chg.Key, struct{}{})
+				}
 			}
-		}
-	})
+		},
+	)
 	g.disconnect = func() {
 		disconnectChannels()
 		disconnectFolders()
@@ -529,7 +532,10 @@ func (g *Graph) handleChanges(
 // handleFolderChanges reconciles the Graph with an update to each channel folder in
 // latest, as an update to each channel under the folder: a rename or a move of a folder
 // changes the path of each one.
-func (g *Graph) handleFolderChanges(ctx context.Context, latest map[group.Key]struct{}) {
+func (g *Graph) handleFolderChanges(
+	ctx context.Context,
+	latest map[group.Key]struct{},
+) {
 	g.reconcile(ctx, func(ctx context.Context, tx gorp.Tx) (
 		map[channel.Key]channelChange,
 		error,
@@ -595,28 +601,9 @@ func (g *Graph) reconcile(
 		if err != nil {
 			return err
 		}
+		batch = slices.Collect(maps.Values(latest))
 		analyzer := g.newAnalyzer(tx)
-		queued := make(set.Set[channel.Key])
-		var unresolvedNames []string
-		for _, chg := range latest {
-			batch = append(batch, chg)
-			ch := chg.Value
-			if chg.Kind == gorp.ChangeDelete {
-				g.applyDelete(ctx, tx, chg, queued)
-				if ch.Name != "" {
-					unresolvedNames = append(unresolvedNames, ch.Name)
-				}
-				continue
-			}
-			unresolvedNames = append(unresolvedNames, ch.Name)
-			if ch.IsCalculated() {
-				update, changed := g.applyCalculated(ctx, tx, chg, analyzer)
-				if changed {
-					updates = append(updates, update)
-				}
-			}
-			g.enqueueDependents(ch.Key(), queued)
-		}
+		queued, unresolvedNames, applied := g.applyChanges(ctx, tx, latest, analyzer)
 		paths, err := foldedPaths(ctx, tx, latest)
 		if err != nil {
 			return err
@@ -626,7 +613,7 @@ func (g *Graph) reconcile(
 		reconciled, valid = g.reconcileQueued(
 			ctx, tx, queued, unresolvedNames, analyzer,
 		)
-		updates = append(updates, reconciled...)
+		updates = append(applied, reconciled...)
 		return nil
 	})
 	g.mu.Unlock()
@@ -643,6 +630,40 @@ func (g *Graph) reconcile(
 	}
 	g.obs.Notify(ctx, slices.Values(batch))
 	g.changeDataTypes(ctx, updates)
+}
+
+// applyChanges applies each change in latest to the Graph. It returns the dependents to
+// reconcile, the names that a dependent may now resolve, and the calculations whose
+// definitions changed.
+func (g *Graph) applyChanges(
+	ctx context.Context,
+	tx gorp.Tx,
+	latest map[channel.Key]channelChange,
+	analyzer *channel.CalculationAnalyzer,
+) (set.Set[channel.Key], []string, []channel.Channel) {
+	var (
+		queued          = make(set.Set[channel.Key])
+		unresolvedNames []string
+		updates         []channel.Channel
+	)
+	for _, chg := range latest {
+		ch := chg.Value
+		if chg.Kind == gorp.ChangeDelete {
+			g.applyDelete(ctx, tx, chg, queued)
+			if ch.Name != "" {
+				unresolvedNames = append(unresolvedNames, ch.Name)
+			}
+			continue
+		}
+		unresolvedNames = append(unresolvedNames, ch.Name)
+		if ch.IsCalculated() {
+			if update, changed := g.applyCalculated(ctx, tx, chg, analyzer); changed {
+				updates = append(updates, update)
+			}
+		}
+		g.enqueueDependents(ch.Key(), queued)
+	}
+	return queued, unresolvedNames, updates
 }
 
 // applyDelete removes the node of the channel that chg deletes and enqueues its

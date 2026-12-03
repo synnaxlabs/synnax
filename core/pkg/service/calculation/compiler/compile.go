@@ -255,8 +255,12 @@ func compile(
 	parserCfg := parser.Config{
 		AllowDashedNames: !cfg.ChannelService.ShouldValidateNames(),
 	}
-	program, err := arc.CompileGraph(ctx, g, channel.NewCalculationRoot(resolver, parserCfg),
-		arc.WithAllowDashedNames(parserCfg.AllowDashedNames))
+	program, err := arc.CompileGraph(
+		ctx,
+		g,
+		channel.NewCalculationRoot(resolver, parserCfg),
+		arc.WithAllowDashedNames(parserCfg.AllowDashedNames),
+	)
 	if err != nil {
 		return Module{}, err
 	}
