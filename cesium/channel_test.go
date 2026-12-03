@@ -488,7 +488,8 @@ func (h *syncHold) wait() {
 	<-h.release
 }
 
-// holdSyncFS holds the file syncs of the file system that it wraps with h.
+// holdSyncFS holds the file syncs of the file system that it wraps with h, except the
+// syncs of the delete intents, so a Delete does not wait for the hold.
 type holdSyncFS struct {
 	fs.FS
 	h *syncHold
@@ -503,6 +504,9 @@ func (f holdSyncFS) Open(name string, flag int) (fs.File, error) {
 	file, err := f.FS.Open(name, flag)
 	if err != nil {
 		return nil, err
+	}
+	if name == "delete-intents" {
+		return file, nil
 	}
 	return holdSyncFile{File: file, h: f.h}, nil
 }
