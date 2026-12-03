@@ -392,9 +392,9 @@ const joinable = (node: string, [a, b]: schematic.Edge[]): boolean => {
 const gone = (node: string, pipes: schematic.Edge[]): boolean =>
   pipes.length === 0 || (pipes.length === 2 && joinable(node, pipes));
 
-/** leaves is true when the junction node goes away once the pipe with key leaving no
+/** vanishes is true when the junction node goes away once the pipe with key leaving no
  * longer ends on it. heal follows the same rule. */
-export const leaves = (
+export const vanishes = (
   pipes: schematic.Edge[],
   node: string,
   leaving: string,

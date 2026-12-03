@@ -761,4 +761,49 @@ describe("Schematic editing", () => {
       ]);
     });
   });
+
+  describe("junction", () => {
+    const NODES = [
+      valve("a", { x: 100, y: 100 }),
+      valve("b", { x: 500, y: 100 }),
+      valve("c", { x: 100, y: 300 }),
+      valve("d", { x: 500, y: 300 }),
+      junction("j", { x: 300, y: 118 }),
+    ];
+    const EDGES = [
+      pipe("aj", ["a", "2"], ["j", "1"]),
+      pipe("jb", ["j", "2"], ["b", "1"]),
+      pipe("cd", ["c", "2"], ["d", "1"]),
+    ];
+
+    it("should size a junction's box to the junction, so its lines meet at its center", async () => {
+      await renderSchematic(NODES, EDGES);
+      const { width, height } = query(
+        `.react-flow__node[data-id="j"]`,
+      ).getBoundingClientRect();
+      expect(width).toBeCloseTo(Schematic.Node.JUNCTION_SIZE);
+      expect(height).toBeCloseTo(Schematic.Node.JUNCTION_SIZE);
+      expect(xy.distance(toFlow(body("j")), { x: 300, y: 118 })).toBeLessThan(0.5);
+    });
+
+    it("should tint the lines that follow a tee under the pointer", async () => {
+      await renderSchematic(NODES, EDGES);
+      const FOLLOWS = CSS.BEM("diagram-edge", "band", "follows");
+      const tinted = (): string[] =>
+        ["aj", "jb", "cd"].filter((e) =>
+          query(
+            `.react-flow__edge[data-id="${e}"] .${CSS.BE("diagram-edge", "band")}`,
+          ).classList.contains(FOLLOWS),
+        );
+      const grip = query(`.react-flow__node[data-id="j"] .${CSS.B("tee")}`);
+      act(() => {
+        fireEvent.pointerOver(grip);
+      });
+      expect(tinted()).toEqual(["aj", "jb"]);
+      act(() => {
+        fireEvent.pointerOut(grip);
+      });
+      expect(tinted()).toEqual([]);
+    });
+  });
 });

@@ -195,7 +195,7 @@ export const usePen = (
       const { pipe, reversed } = s.edit;
       const left = (reversed ? pipe.source : pipe.target).node;
       if (routingOf(left) !== "center" || s.target?.node === left) return undefined;
-      return tee.leaves(edges.current, left, pipe.key) ? left : undefined;
+      return tee.vanishes(edges.current, left, pipe.key) ? left : undefined;
     };
 
     const preview = (s: Session): Preview => {

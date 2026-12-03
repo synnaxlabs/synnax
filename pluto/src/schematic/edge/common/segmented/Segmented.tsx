@@ -176,8 +176,6 @@ const Edge: Edge = ({
   const sourceHot = Lines.useHot(sourceNode);
   const targetHot = Lines.useHot(targetNode);
   const dragRef = useRef<Dragging | null>(null);
-  // pressRef holds the part a press on the body of the line landed on.
-  const pressRef = useRef(0);
   const slideRef = useRef<Sliding | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const label = "label" in config ? config.label : null;
@@ -291,12 +289,18 @@ const Edge: Edge = ({
   };
 
   const dragStart = Cursor.useDrag({
-    onStart: (_: xy.XY, __: unknown, el: HTMLElement) => {
+    onStart: (start: xy.XY, _: unknown, el: HTMLElement) => {
       if (line == null) return;
       const corner = el.getAttribute(CORNER_ATTRIBUTE);
       const part = el.getAttribute(PART_ATTRIBUTE);
+      // A press on the body slides the part nearest it.
+      const index =
+        corner ??
+        part ??
+        Path.nearest(line.points, flow.screenToFlowPosition(start))?.part;
+      if (index == null) return;
       dragRef.current = {
-        index: Number(corner ?? part ?? pressRef.current),
+        index: Number(index),
         points: line.points,
         corner: corner != null,
         select: corner == null && part == null && !selected,
@@ -330,12 +334,6 @@ const Edge: Edge = ({
   // a click, and an ⌥-press draws a branch through the pen.
   const handleBodyPointerDown = (e: PointerEvent<SVGGElement>): void => {
     if (e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
-    const near = Path.nearest(
-      points,
-      flow.screenToFlowPosition({ x: e.clientX, y: e.clientY }),
-    );
-    if (near == null) return;
-    pressRef.current = near.part;
     dragStart(e);
   };
   const handleCornerDoubleClick = (e: MouseEvent, i: number): void => {

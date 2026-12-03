@@ -364,18 +364,18 @@ describe("tee", () => {
       expect(tee.heal(current([head, rest, branch]), actions)).toEqual(actions);
     });
 
-    describe("leaves", () => {
+    describe("vanishes", () => {
       it("should be true when the junction keeps two pipes of one kind", () => {
-        expect(tee.leaves([head, rest, branch], "j", "r")).toBe(true);
+        expect(tee.vanishes([head, rest, branch], "j", "r")).toBe(true);
       });
 
       it("should be true when the junction keeps no pipe", () => {
-        expect(tee.leaves([branch], "j", "r")).toBe(true);
+        expect(tee.vanishes([branch], "j", "r")).toBe(true);
       });
 
       it("should be false when the junction keeps three pipes", () => {
         const fourth = edge("s", { node: "c", param: "1" }, { node: "j", param: "4" });
-        expect(tee.leaves([head, rest, branch, fourth], "j", "r")).toBe(false);
+        expect(tee.vanishes([head, rest, branch, fourth], "j", "r")).toBe(false);
       });
 
       it("should be false when the two pipes it keeps differ in kind", () => {
@@ -383,7 +383,7 @@ describe("tee", () => {
           ...rest,
           config: { ...Edge.REGISTRY.electric.defaultConfig() },
         };
-        expect(tee.leaves([head, signal, branch], "j", "r")).toBe(false);
+        expect(tee.vanishes([head, signal, branch], "j", "r")).toBe(false);
       });
     });
 
