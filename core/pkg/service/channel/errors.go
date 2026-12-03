@@ -89,13 +89,22 @@ type channelError struct {
 	msg   string
 }
 
-// findChannelError returns the first channel error in err.
+// findChannelError returns the first channel error in err, of either kind, in the order
+// that errors.As walks err.
 func findChannelError(err error) (channelError, bool) {
-	if ce, ok := errors.AsType[cesium.ChannelError](err); ok {
-		return channelError{key: Key(ce.Key), cause: ce.Err, msg: ce.Error()}, true
-	}
-	if de, ok := errors.AsType[distchannel.Error](err); ok {
-		return channelError{key: de.Key, cause: de.Err, msg: de.Error()}, true
+	switch e := err.(type) {
+	case cesium.ChannelError:
+		return channelError{key: Key(e.Key), cause: e.Err, msg: e.Error()}, true
+	case distchannel.Error:
+		return channelError{key: e.Key, cause: e.Err, msg: e.Error()}, true
+	case interface{ Unwrap() error }:
+		return findChannelError(e.Unwrap())
+	case interface{ Unwrap() []error }:
+		for _, member := range e.Unwrap() {
+			if ce, ok := findChannelError(member); ok {
+				return ce, true
+			}
+		}
 	}
 	return channelError{}, false
 }
