@@ -318,6 +318,18 @@ const Nested = (): ReactElement => {
   );
 };
 
+/** A modal body that grows to most of the window when its button is clicked. */
+const GrowingBody = (): ReactElement => {
+  const [grown, setGrown] = useState(false);
+  const style: CSSProperties = { height: grown ? window.innerHeight * 0.7 : 20 };
+  return (
+    <>
+      <button onClick={() => setGrown(true)}>Grow</button>
+      <div style={style} />
+    </>
+  );
+};
+
 /** A button that removes itself, so the focus falls out of the modal. */
 const Vanishing = (): ReactElement => {
   const [shown, setShown] = useState(true);
@@ -874,6 +886,26 @@ describe("Dialog", () => {
         await userEvent.keyboard("{Escape}");
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(start);
+      });
+    });
+
+    describe("position", () => {
+      it("should place a modal that grows in the frame that it grows", async () => {
+        const { dialog } = await openModal(<GrowingBody />);
+        const surface = surfaceOf(dialog);
+        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
+        // This observer comes after the frame's, so it reads the class that the frame
+        // set for the same size, before the browser paints it.
+        const seen: boolean[] = [];
+        const observer = new ResizeObserver(() =>
+          seen.push(surface.classList.contains(shifted)),
+        );
+        observer.observe(surface);
+        onTestFinished(() => observer.disconnect());
+        await expect.poll(() => seen).toEqual([false]);
+        await userEvent.click(button("Grow"));
+        await expect.element(surface).toHaveClass(shifted);
+        expect(seen).toEqual([false, true]);
       });
     });
 
