@@ -147,7 +147,7 @@ func mapTokenType(antlrType int, text string, prevWasAt, nameStart bool) *uint32
 	case parser.OracleLexerSTRING_LIT:
 		tokenType = semanticTokenTypeString
 	case parser.OracleLexerINT_LIT, parser.OracleLexerFLOAT_LIT,
-		parser.OracleLexerDURATION_LIT:
+		parser.OracleLexerDURATION_LIT, parser.OracleLexerRATE_LIT:
 		tokenType = semanticTokenTypeNumber
 	case parser.OracleLexerBOOL_LIT:
 		tokenType = semanticTokenTypeKeyword

@@ -53,7 +53,7 @@ var (
 	recordSizes = [sectionCount + 1]uint32{0, 48, 1, 24, 20, 32, 36, 80, 4, 4}
 )
 
-// Name returns the file name of the head of generation.
+// Name returns the filename of the head of generation.
 func Name(generation uint64) string { return fmt.Sprintf("%016x.head", generation) }
 
 // encode returns the bytes of the head of generation in database db that holds s.

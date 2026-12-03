@@ -108,7 +108,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Task] {
 		return r.indexes.name.Ordered(dir)

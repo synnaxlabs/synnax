@@ -29,7 +29,7 @@ Channels = v5.Channels
 
 CustomRange union on variant {
     dynamic {
-        span telem.TimeSpan = 0 {
+        span telem.TimeSpan = 0s {
             @doc value "is the span of the window, which ends now."
             @ts type   telem.NumericTimeSpan
         }

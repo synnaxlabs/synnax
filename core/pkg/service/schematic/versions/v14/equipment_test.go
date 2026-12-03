@@ -21,6 +21,7 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -67,7 +68,7 @@ var _ = Describe("SymbolNode", func() {
 		in.StateChannel, in.CommandChannel = 1, 2
 		in.StalenessTimeout, in.StalenessColor = 10*telem.Second, shade(3)
 		in.OnClickDelay = 500 * telem.Millisecond
-		in.Control.Authority = new(uint8(200))
+		in.Control.Authority = new(control.Authority(200))
 		in.StrokeColor = shade(2)
 		want := expected("pump")
 		want.StalenessTimeout = 10 * telem.Second
