@@ -7,15 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, query } from "@synnaxlabs/client";
+import { type channel, type ethercat, query } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Channel } from "@synnaxlabs/pluto";
-import { deep, primitive, unique } from "@synnaxlabs/x";
+import { deep, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ethercat/device";
+import {
+  diff,
+  useRetrieve,
+  useRetrieveByKeys,
+  useRetrieveOnRack,
+} from "@/feature/ethercat/slave/queries";
 import { AddSlaveEntriesItem } from "@/feature/ethercat/task/AddSlaveEntriesItem";
 import {
   ReadChannelDetails,
@@ -48,7 +54,6 @@ import {
   readNameSuffix,
   type ReadSchemas,
 } from "@/feature/ethercat/task/types";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<ReadSchemas>>();
@@ -63,16 +68,14 @@ const Properties = () => (
 const toDataTypes = (channels: channel.Channel[]): DataTypes =>
   new Map(channels.map((c) => [c.key, c.dataType.toString()]));
 
-const readChannelKeys = (slaves: Device.SlaveDevice[]): number[] =>
-  unique.unique(
-    slaves.flatMap((s) => s.properties.read.channels.map(({ channel }) => channel)),
-  );
+const readChannelKeys = (slaves: ethercat.slave.Slave[]): number[] =>
+  unique.unique(slaves.flatMap((s) => s.readBindings.map(({ channel }) => channel)));
 
 /**
  * @returns the data types of the read channels that the slaves map, or undefined while
  * they load.
  */
-const useDataTypes = (slaves: Device.SlaveDevice[]): DataTypes | undefined => {
+const useDataTypes = (slaves: ethercat.slave.Slave[]): DataTypes | undefined => {
   const keys = readChannelKeys(slaves);
   const { data } = Channel.useResultMultiple(
     keys.length === 0 ? null : query.keysRequest(keys),
@@ -85,20 +88,19 @@ const ChannelListItem = (props: Task.ChannelListItemProps) => {
   const { itemKey } = props;
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const { data: slave } = Device.useResultSlave(
-    primitive.isZero(ch.device) ? null : { key: ch.device },
-  );
+  const { data: slave } = useRetrieve(ch.device == null ? null : { key: ch.device });
   const dataTypes = useDataTypes(slave == null ? [] : [slave]);
   const named =
-    slave?.configured === true &&
+    slave != null &&
+    Device.isConfigured(slave) &&
     dataTypes != null &&
     hasEntry(ch) &&
-    entryAt(slave.properties.pdos.inputs, ch) != null;
+    entryAt(slave.pdos.inputs, ch) != null;
   return (
     <Task.Views.ListAndDetailsChannelItem
       {...props}
       nameDirection="y"
-      port={<PortLabel ch={ch} entries={slave?.properties.pdos.inputs ?? []} />}
+      port={<PortLabel ch={ch} entries={slave?.pdos.inputs ?? []} />}
       path={entry}
       channel={ch.channel}
       defaultName={named ? readChannelName(slave, ch, dataTypes) : undefined}
@@ -131,11 +133,11 @@ const ContextMenuItems = (props: Task.ContextMenuItemProps<ReadChannel>) => (
 const contextMenuItems = Component.renderProp(ContextMenuItems);
 
 const Form: FC = () => {
-  const slaveResult = Device.useResultSlavesByKeys(
+  const slaveResult = useRetrieveByKeys(
     Task.useChannelDeviceKeys(path.config.channels),
   );
   const slaves = slaveResult.data;
-  const onRack = Device.useSlavesOnRack(slaves?.[0]?.rack);
+  const onRack = useRetrieveOnRack(slaves?.[0]?.rack).data;
   PForm.useCheck(path.config, slavesZ("inputs", slaves ?? [], onRack ?? []));
   const dataTypes = useDataTypes(slaves ?? []);
   const resolve = (ch: ReadChannel) => {
@@ -168,7 +170,7 @@ const Form: FC = () => {
 
 const READ_INDEX_OPTIONS = {
   indexProperty: "readIndex" as const,
-  channelsProperty: "read" as const,
+  bindingsProperty: "readBindings" as const,
   nameSuffix: "_time" as const,
 };
 
@@ -211,9 +213,14 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
 
   for (const plan of plans) {
     const { slave, channels } = plan;
-    const before = deep.copy(slave.properties);
+    const before = deep.copy(slave);
     const nameOf = (ch: EntryReadChannel) => readChannelName(slave, ch, dataTypes);
-    let modified = await checkOrCreateIndex(client, slave, READ_INDEX_OPTIONS);
+    const { index, changed } = await checkOrCreateIndex(
+      client,
+      slave,
+      READ_INDEX_OPTIONS,
+    );
+    let modified = changed;
     // A new index clears the read channels of the slave, so every channel is missing.
     const missing = modified ? channels : plan.missing;
     if (missing.length > 0) modified = true;
@@ -221,7 +228,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
       client,
       channels: missing,
       names: missing.map(nameOf),
-      index: () => slave.properties.readIndex,
+      index: () => index,
       mapped: mappedChannels(slave),
       bind: (ch, key) => bindReadChannel(slave, ch, key, dataTypes),
       getDataType: readDataType,
@@ -232,7 +239,7 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
         toCreate.map((ch) => ({
           name: nameOf(ch),
           dataType: readDataType(ch),
-          index: slave.properties.readIndex,
+          index,
         })),
       );
 
@@ -240,7 +247,10 @@ const onConfigure: Task.OnConfigure<ReadSchemas["config"]> = async (client, conf
     }
 
     if (modified)
-      await PlatformDevice.setProperties(client, slave, before, Device.SLAVE_SCHEMAS);
+      await client.ethercat.slaves.dispatch(
+        slave.key,
+        diff(before, slave, ["readIndex", "readBindings"]),
+      );
 
     channels.forEach((ch) => {
       ch.channel = readChannelOf(slave, ch, dataTypes);
