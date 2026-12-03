@@ -154,6 +154,8 @@ protected:
             {synnax::ethercat::slave::set({.path = {path}, .value = value})}
         ));
     }
+
+    void TearDown() override { this->cancel.stop(); }
 };
 
 class EtherCATScanStatusTest : public EtherCATScanTest {
