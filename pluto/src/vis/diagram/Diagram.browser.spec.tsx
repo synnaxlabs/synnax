@@ -52,6 +52,8 @@ interface HarnessProps {
   onViewportChange: (viewport: Diagram.Viewport) => void;
   editable?: boolean;
   onPaste?: () => void;
+  onCopy?: () => void;
+  onCut?: () => void;
   onDelete?: (keys: Diagram.SelectionKeys) => void;
   viewportMode?: Viewport.Mode;
   snap?: Diagram.snap.State;
@@ -71,6 +73,8 @@ const Harness = ({
   children,
   editable = true,
   onPaste,
+  onCopy,
+  onCut,
   onDelete,
   viewportMode = "zoom",
   snap: initialSnap,
@@ -102,6 +106,8 @@ const Harness = ({
               editable={editable}
               onEditableChange={noop}
               onPaste={onPaste}
+              onCopy={onCopy}
+              onCut={onCut}
               onDelete={onDelete}
               viewport={VIEWPORT}
               onViewportChange={onViewportChange}
@@ -129,6 +135,8 @@ const renderDiagram = async (
     HarnessProps,
     | "editable"
     | "onPaste"
+    | "onCopy"
+    | "onCut"
     | "onDelete"
     | "themeKey"
     | "viewportMode"
@@ -698,6 +706,22 @@ describe("Diagram", () => {
       await renderDiagram(<input aria-label="Search" />, { onPaste });
       fireEvent.paste(screen.getByRole("textbox", { name: "Search" }));
       expect(onPaste).not.toHaveBeenCalled();
+    });
+
+    it("leaves a copy and a cut in a text field of a child to the field", async () => {
+      const onCopy = vi.fn();
+      const onCut = vi.fn();
+      await renderDiagram(<input aria-label="Search" />, { onCopy, onCut });
+      const field = screen.getByRole("textbox", { name: "Search" });
+      fireEvent.copy(field);
+      fireEvent.cut(field);
+      expect(onCopy).not.toHaveBeenCalled();
+      expect(onCut).not.toHaveBeenCalled();
+      const container = document.querySelector(".pluto-diagram__container") as Element;
+      fireEvent.copy(container);
+      fireEvent.cut(container);
+      expect(onCopy).toHaveBeenCalledTimes(1);
+      expect(onCut).toHaveBeenCalledTimes(1);
     });
   });
 });

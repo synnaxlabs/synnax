@@ -12,6 +12,7 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { withMotion } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -124,6 +125,15 @@ const clickMenuItem = (name: string): void => {
   fireEvent.click(screen.getByRole("menuitem", { name, hidden: true }));
 };
 
+// The lock button of an unlocked item shows only on hover.
+const lockButton = (name: string): HTMLElement =>
+  screen.getByRole("button", { name, hidden: true });
+
+const lockedIn = async (key: string, node: string): Promise<boolean> => {
+  const { nodes } = await client.schematics.retrieve(key);
+  return nodes.find((n) => n.key === node)?.locked ?? false;
+};
+
 preloadTab();
 
 describe("Layers.Panel", () => {
@@ -207,6 +217,29 @@ describe("Layers.Panel", () => {
       await waitFor(() => expect(queryLayer("c")).toBeNull());
       expect(isOpen("g")).toBe(false);
       expect(selectedIn(store, key)).toEqual(["c"]);
+    });
+
+    it("should not drag a locked symbol or the members of a locked group", async () => {
+      await renderLayers(["a"]);
+      await waitFor(() => expect(isOpen("g")).toBe(true));
+      expect(getLayer("c").draggable).toBe(true);
+      expect(getLayer("a").draggable).toBe(true);
+      fireEvent.click(lockButton("Lock Vent"));
+      fireEvent.click(lockButton("Lock Group"));
+      await waitFor(() => expect(getLayer("c").draggable).toBe(false));
+      await waitFor(() => expect(getLayer("a").draggable).toBe(false));
+      expect(getLayer("g").draggable).toBe(false);
+      expect(getLayer("d").draggable).toBe(true);
+    });
+  });
+
+  describe("lock", () => {
+    it("should store the lock of a symbol and take it off on a second click", async () => {
+      const { key } = await renderLayers();
+      fireEvent.click(lockButton("Lock Vent"));
+      await waitFor(async () => expect(await lockedIn(key, "c")).toBe(true));
+      await waitFor(() => fireEvent.click(lockButton("Unlock Vent")));
+      await waitFor(async () => expect(await lockedIn(key, "c")).toBe(false));
     });
   });
 
@@ -299,6 +332,25 @@ describe("Layers.Panel", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show layers" }));
       await waitFor(() => expect(queryLayer("g")).not.toBeNull());
       expect(documentOf(store, key)?.layers.hidden).toBe(false);
+    });
+
+    it("should keep the width of a resize in the session", async () => {
+      const { key, store } = await renderLayers();
+      const handle = getLayers().querySelector<HTMLElement>(".lyra-resize__handle");
+      if (handle == null) throw new Error("no resize handle");
+      const { left, top } = handle.getBoundingClientRect();
+      // The resize tracks the pointer on the window, and takes moves on the next frame.
+      fireEvent.pointerDown(handle, {
+        pointerId: 1,
+        button: 0,
+        isPrimary: true,
+        clientX: left,
+        clientY: top,
+      });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: left + 60, clientY: top });
+      await act(async () => await scheduler.nextFrame());
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: left + 60, clientY: top });
+      await waitFor(() => expect(documentOf(store, key)?.layers.width).toBe(300));
     });
   });
 
