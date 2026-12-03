@@ -491,6 +491,24 @@ describe("Schematic editing", () => {
       expect(ends(edges)).toEqual(["a:2>b:1"]);
     });
 
+    it("should mark a line invalid only where it crosses a symbol lines route around", async () => {
+      await renderSchematic([
+        valve("a", { x: 100, y: 100 }),
+        junction("j", { x: 260, y: 118 }),
+        valve("m", { x: 400, y: 100 }),
+      ]);
+      const LINE = `.${CSS.B("lines")} path[stroke]`;
+      const ERROR = `.${CSS.B("lines")} path[stroke="var(--pluto-error-z)"]`;
+      const from = port("a", "2");
+      const past = xy.translate(from, { x: 160, y: 0 });
+      await step("pointerdown", from, 1);
+      await glide(from, past, 1);
+      expect(document.querySelector(LINE)).not.toBeNull();
+      expect(document.querySelector(ERROR)).toBeNull();
+      await glide(past, xy.translate(from, { x: 360, y: 0 }), 1);
+      await waitFor(() => expect(document.querySelector(ERROR)).not.toBeNull());
+    });
+
     const MOVED = [
       valve("a", { x: 100, y: 100 }),
       valve("b", { x: 500, y: 100 }),
@@ -548,6 +566,35 @@ describe("Schematic editing", () => {
         expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
         const center = xy.translate(junctionOf(nodes).position, { x: 16, y: 16 });
         expect(Math.abs(xy.distance(center, toFlow(to)) - 24)).toBeLessThan(2);
+      });
+    });
+
+    it("should pull an end through the corners its line shows, not the stored ones", async () => {
+      // b moved alone 30 down from where the corners were drawn, so its line slides the
+      // 45° part: it shows corners at (270, 118) and (400, 248).
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 500, y: 230 }),
+          valve("c", { x: 100, y: 0 }),
+        ],
+        [
+          pipe("e", ["a", "2"], ["b", "1"], {
+            bends: [
+              { x: 300, y: 118 },
+              { x: 400, y: 218 },
+            ],
+          }),
+        ],
+      );
+      await drag(port("a", "2"), port("c", "2"));
+      await waitFor(async () => {
+        const { edges } = await s.stored();
+        expect(ends(edges)).toEqual(["c:2>b:1"]);
+        const { bends } = edges[0].config;
+        expect(bends.some((b) => near(b, { x: 270, y: 118 }))).toBe(true);
+        expect(bends.some((b) => near(b, { x: 400, y: 248 }))).toBe(true);
+        expect(bends.some((b) => near(b, { x: 300, y: 118 }))).toBe(false);
       });
     });
 
@@ -845,6 +892,17 @@ describe("Schematic editing", () => {
       });
       await act(async () => await frame());
       expect(tinted()).toEqual([]);
+    });
+
+    it("should show every tee while a line is drawn", async () => {
+      await renderSchematic(NODES, EDGES);
+      const SHOWN = CSS.BM("tee", "shown");
+      expect(grip().classList).not.toContain(SHOWN);
+      const from = port("c", "1");
+      await drag(from, xy.translate(from, { x: -60, y: 100 }));
+      expect(grip().classList).toContain(SHOWN);
+      await press("Escape");
+      expect(grip().classList).not.toContain(SHOWN);
     });
   });
 });
