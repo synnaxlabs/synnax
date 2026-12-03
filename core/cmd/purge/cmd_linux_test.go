@@ -60,7 +60,7 @@ var _ = Describe("Purge on Linux", func() {
 			}))
 			Expect(os.Chmod(channelDir, 0o700)).To(Succeed())
 			Expect(MustSucceed(runPurge(dir, "12"))).
-				To(HavePrefix("Removed the data of channel 12.\n"))
+				To(HavePrefix("Channel 12 holds no data.\n"))
 			Expect(channelDir).ToNot(BeAnExistingFile())
 		},
 	)

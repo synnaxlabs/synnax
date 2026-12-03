@@ -14,7 +14,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,20 +94,13 @@ func run(
 	dir, vsn string,
 	keys []channel.Key,
 ) (err error) {
-	// Opening storage creates a missing directory, which a mistyped path must not get.
-	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"found no data directory at %s. Pass the data directory of the Core with "+
-				"--data",
-			dir,
-		)
-	} else if err != nil {
+	matchOwner, err := service.MatchOwner(dir)
+	if err != nil {
 		return err
 	}
 	// An open writes files also when it fails, and each path below closes the layer
 	// before it returns.
-	defer func() { err = errors.Join(err, service.MatchOwner(dir)) }()
+	defer func() { err = errors.Join(err, matchOwner()) }()
 	var faults faultLog
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
 		Dirname:        dir,
@@ -120,7 +112,8 @@ func run(
 		return err
 	}
 	if len(keys) > 0 {
-		err = channel.Purge(ctx, layer.Gorp, layer.TS, keys)
+		var empty channel.Keys
+		empty, err = channel.Purge(ctx, layer.Gorp, layer.TS, keys)
 		// Close waits for the removals, so a removal that fails reaches faults first.
 		if err = errors.Join(err, layer.Close(ctx)); err != nil {
 			return errors.Join(report(w, faults.all()), err)
@@ -134,12 +127,19 @@ func run(
 		if err = errors.Join(failed...); err != nil {
 			return errors.Join(report(w, other), err)
 		}
-		if _, err = fmt.Fprintf(
-			w,
-			"Removed the data of %s.\n",
-			channels(keys),
-		); err != nil {
-			return err
+		if removed, _ := lo.Difference(keys, empty); len(removed) > 0 {
+			if _, err = fmt.Fprintf(
+				w,
+				"Removed the data of %s.\n",
+				channels(removed),
+			); err != nil {
+				return err
+			}
+		}
+		if len(empty) > 0 {
+			if _, err = fmt.Fprint(w, noData(empty)); err != nil {
+				return err
+			}
 		}
 		return report(w, other)
 	}
@@ -211,6 +211,13 @@ func (f *faultLog) all() []error {
 
 // channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,
 // 13, and 14".
+// noData returns the line that names keys as holding no data.
+func noData(keys []channel.Key) string {
+	names := channels(keys)
+	verb := lo.Ternary(len(keys) == 1, "holds", "hold")
+	return strings.ToUpper(names[:1]) + names[1:] + " " + verb + " no data.\n"
+}
+
 func channels(keys []channel.Key) string {
 	names := lo.Map(keys, func(k channel.Key, _ int) string {
 		return strconv.FormatUint(uint64(k), 10)

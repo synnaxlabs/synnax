@@ -202,6 +202,10 @@ func undo(
 	}
 	// Without a Core service, or with one that uses dir, the binary belongs to dir.
 	owned := !installed || filepath.Clean(inst.Data) == dir
+	matchOwner, err := service.MatchOwner(dir)
+	if err != nil {
+		return err
+	}
 	var res storage.Restored
 	if len(args) == 1 {
 		if res, err = backups.Restore(args[0]); err != nil {
@@ -213,7 +217,7 @@ func undo(
 	} else if err != nil {
 		return err
 	}
-	if err = service.MatchOwner(dir); err != nil {
+	if err = matchOwner(); err != nil {
 		return errors.Wrap(err, "failed to give the restored files to the data owner")
 	}
 	lines := []string{fmt.Sprintf("Restored backup %s.", res.Backup.Name)}

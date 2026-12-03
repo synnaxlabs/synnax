@@ -26,7 +26,10 @@ import (
 	"context"
 	"io"
 	"io/fs"
+	"os"
 	"path"
+	"path/filepath"
+	"syscall"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/bloom"
@@ -125,7 +128,8 @@ type LayerConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	UpdateBackupDisabled *bool
 	// UpdateDisabled makes Open refuse data that Version did not commit, so the open
-	// neither updates the data nor undoes an update. A dev Version opens any data.
+	// neither updates the data nor undoes an update. A dev Version opens any data. Open
+	// also refuses a directory that holds no data, before it writes anything there.
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateDisabled *bool
@@ -270,6 +274,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		cfg.L.Info("starting in directory", zap.String("dirname", cfg.Dirname))
 	}
 	cfg.L.Debug("config", cfg.Report().ZapFields()...)
+
+	if *cfg.UpdateDisabled && !*cfg.InMemory {
+		if err = checkHoldsData(cfg.Dirname); err != nil {
+			return nil, err
+		}
+	}
 
 	// Open our two file system implementations. We use VFS for acquiring the directory
 	// lock and for the key-value store. We use XFS for the time-series engine, as we
@@ -600,4 +610,18 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 		opts = append(opts, cesium.WithErrorHandler(cfg.ErrorHandler))
 	}
 	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
+}
+
+// checkHoldsData returns an error that wraps validate.ErrValidation when dir holds no
+// key-value data, which a Core writes at its first start.
+func checkHoldsData(dir string) error {
+	info, err := os.Stat(filepath.Join(dir, kvDir))
+	if err == nil && info.IsDir() {
+		return nil
+	}
+	missing := errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+	if err != nil && !missing {
+		return err
+	}
+	return errors.Wrapf(validate.ErrValidation, "found no data of a Core in %s", dir)
 }

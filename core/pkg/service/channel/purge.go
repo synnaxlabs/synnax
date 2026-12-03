@@ -35,23 +35,36 @@ func KeptData(
 	return keptData(ctx, db, stored)
 }
 
-// Purge removes from ts the data of keys, which KeptData must list. It refuses a key
-// with a channel record, a key with no such data, and a key that another channel of ts
-// names as its index, and then removes nothing. No Core may run on db or ts.
-func Purge(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys []Key) error {
+// Purge removes from ts the data of each key of keys that KeptData lists, and returns
+// the keys of keys that hold no data, which it leaves as they are. It refuses a key
+// with a channel record, a key whose data a pending drop holds, and a key that another
+// channel of ts names as its index, and then removes nothing. No Core may run on db
+// or ts.
+func Purge(
+	ctx context.Context,
+	db *gorp.DB,
+	ts *cesium.DB,
+	keys []Key,
+) (Keys, error) {
 	stored, err := ts.Keys()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	kept, err := keptData(ctx, db, stored)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	keptKeys := set.New(lo.Map(kept, func(k cesium.StoredKey, _ int) Key {
 		return Key(k.Key)
 	})...)
+	// A delete that a crash or a failed removal cut short has no data left to purge.
+	held := set.New(lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (Key, bool) {
+		return Key(k.Key), !k.Deleted
+	})...)
+	var removed, empty Keys
 	for _, k := range keys {
 		if keptKeys.Contains(k) {
+			removed = append(removed, k)
 			continue
 		}
 		recorded, err := gorp.NewRetrieve[Key, Channel]().
@@ -59,23 +72,27 @@ func Purge(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys []Key) error {
 			SkipMissingKeys().
 			Exists(ctx, db)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if recorded {
-			return errors.Wrapf(
+			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"channel %d has a channel record. To remove its data, delete the "+
 					"channel",
 				k,
 			)
 		}
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"channel %d holds no data without a channel record",
-			k,
-		)
+		// Data with no record that KeptData does not list belongs to a pending drop.
+		if held.Contains(k) {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"channel %d has a delete in progress. Start the Core to finish it",
+				k,
+			)
+		}
+		empty = append(empty, k)
 	}
-	purged := set.New(keys...)
+	purged := set.New(removed...)
 	for _, k := range stored {
 		if k.Deleted || purged.Contains(Key(k.Key)) {
 			continue
@@ -86,10 +103,10 @@ func Purge(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys []Key) error {
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if !ch.IsIndex && purged.Contains(Key(ch.Index)) {
-			return errors.Wrapf(
+			return nil, errors.Wrapf(
 				validate.ErrValidation,
 				"channel %d is the index of channel %d, which keeps its data. Purge "+
 					"both channels together",
@@ -98,7 +115,7 @@ func Purge(ctx context.Context, db *gorp.DB, ts *cesium.DB, keys []Key) error {
 			)
 		}
 	}
-	return ts.Delete(Keys(keys).Uint32())
+	return empty, ts.Delete(removed.Uint32())
 }
 
 // keptData returns each key of stored that holds data with no channel record in db and

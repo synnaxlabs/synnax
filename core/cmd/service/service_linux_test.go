@@ -162,25 +162,31 @@ log-file-max-size: 50
 			dir := GinkgoT().TempDir()
 			file := filepath.Join(dir, "f")
 			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
-			Expect(service.MatchOwner(dir)).To(Succeed())
+			match := MustSucceed(service.MatchOwner(dir))
+			Expect(match()).To(Succeed())
 			Expect(uid(file)).To(BeEquivalentTo(os.Geteuid()))
 		})
 
-		It("Should give the owner of the directory each file that root owns", func() {
+		It("Should give the owner of the directory each file that root writes after "+
+			"MatchOwner, and keep root the owner of the files it owned before", func() {
 			if os.Geteuid() != 0 {
 				Skip("only root writes files that another user must get back")
 			}
 			const nobody = 65534
 			dir := GinkgoT().TempDir()
 			Expect(os.Chown(dir, nobody, nobody)).To(Succeed())
+			kept := filepath.Join(dir, "lost+found")
+			Expect(os.Mkdir(kept, 0o700)).To(Succeed())
+			match := MustSucceed(service.MatchOwner(dir))
 			sub := filepath.Join(dir, "sub")
 			Expect(os.Mkdir(sub, 0o700)).To(Succeed())
 			file := filepath.Join(sub, "f")
 			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
-			Expect(service.MatchOwner(dir)).To(Succeed())
+			Expect(match()).To(Succeed())
 			for _, path := range []string{sub, file} {
 				Expect(uid(path)).To(BeEquivalentTo(nobody), path)
 			}
+			Expect(uid(kept)).To(BeZero())
 		})
 	})
 

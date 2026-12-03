@@ -9,5 +9,8 @@
 
 package service
 
-// MatchOwner does nothing, because a new file takes the access rules of its directory.
-func MatchOwner(string) error { return nil }
+// MatchOwner returns a function that does nothing, because a new file takes the access
+// rules of its directory.
+func MatchOwner(string) (func() error, error) {
+	return func() error { return nil }, nil
+}
