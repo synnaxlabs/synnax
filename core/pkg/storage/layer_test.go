@@ -397,3 +397,13 @@ var _ = Describe("storage", func() {
 		)
 	})
 })
+
+var _ = Describe("Layout", func() {
+	It("Should name each file and directory that a layer writes in its directory",
+		func(ctx SpecContext) {
+			dir := GinkgoT().TempDir()
+			openAt(ctx, dir, "0.59.0")
+			Expect(entries(dir)).ToNot(BeEmpty())
+			Expect(storage.Layout()).To(ContainElements(entries(dir)))
+		})
+})

@@ -94,13 +94,9 @@ func run(
 	dir, vsn string,
 	keys []channel.Key,
 ) (err error) {
-	matchOwner, err := service.MatchOwner(dir)
-	if err != nil {
-		return err
-	}
 	// An open writes files also when it fails, and each path below closes the layer
 	// before it returns.
-	defer func() { err = errors.Join(err, matchOwner()) }()
+	defer func() { err = errors.Join(err, service.MatchOwner(dir)) }()
 	var faults faultLog
 	layer, err := storage.OpenLayer(ctx, storage.LayerConfig{
 		Dirname:        dir,
@@ -211,13 +207,6 @@ func (f *faultLog) all() []error {
 
 // channels names keys as prose: "channel 12", "channels 12 and 13", or "channels 12,
 // 13, and 14".
-// noData returns the line that names keys as holding no data.
-func noData(keys []channel.Key) string {
-	names := channels(keys)
-	verb := lo.Ternary(len(keys) == 1, "holds", "hold")
-	return strings.ToUpper(names[:1]) + names[1:] + " " + verb + " no data.\n"
-}
-
 func channels(keys []channel.Key) string {
 	names := lo.Map(keys, func(k channel.Key, _ int) string {
 		return strconv.FormatUint(uint64(k), 10)
@@ -230,4 +219,11 @@ func channels(keys []channel.Key) string {
 	}
 	return "channels " + strings.Join(names[:len(names)-1], ", ") + ", and " +
 		names[len(names)-1]
+}
+
+// noData returns the line that names keys as holding no data.
+func noData(keys []channel.Key) string {
+	names := channels(keys)
+	verb := lo.Ternary(len(keys) == 1, "holds", "hold")
+	return strings.ToUpper(names[:1]) + names[1:] + " " + verb + " no data.\n"
 }

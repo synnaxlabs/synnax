@@ -26,9 +26,7 @@ import (
 	"context"
 	"io"
 	"io/fs"
-	"os"
 	"path"
-	"path/filepath"
 	"syscall"
 
 	"github.com/cockroachdb/pebble/v2"
@@ -275,16 +273,16 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	cfg.L.Debug("config", cfg.Report().ZapFields()...)
 
-	if *cfg.UpdateDisabled && !*cfg.InMemory {
-		if err = checkHoldsData(cfg.Dirname); err != nil {
-			return nil, err
-		}
-	}
-
 	// Open our two file system implementations. We use VFS for acquiring the directory
 	// lock and for the key-value store. We use XFS for the time-series engine, as we
 	// need seekable file handles.
 	kvFS, tsFS := openFileSystems(cfg)
+
+	if *cfg.UpdateDisabled && !*cfg.InMemory {
+		if err = checkHoldsData(kvFS, cfg.Dirname); err != nil {
+			return nil, err
+		}
+	}
 
 	// Configure our storage directory with the correct permissions.
 	if err = configureStorageDir(cfg, kvFS, tsFS); !ok(err, nil) {
@@ -481,8 +479,27 @@ func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 // that process exits succeeds.
 var ErrLocked = errors.New("data locked")
 
+// lockFile is the file of a data directory that its lock holds.
+const lockFile = "LOCK"
+
+// Layout returns the names of the files and directories that storage writes in a data
+// directory.
+func Layout() []string {
+	return []string{
+		kvDir,
+		cesiumDir,
+		backupsDir,
+		lockFile,
+		versionFile,
+		updateMarkerFile,
+		restoreMarkerFile,
+		stagedKVDir,
+		retiredKVDir,
+	}
+}
+
 func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
-	fName := fs.PathJoin(dirname, "LOCK")
+	fName := fs.PathJoin(dirname, lockFile)
 	release, err := fs.Lock(fName)
 	if err == nil {
 		return release, nil
@@ -614,8 +631,8 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 
 // checkHoldsData returns an error that wraps validate.ErrValidation when dir holds no
 // key-value data, which a Core writes at its first start.
-func checkHoldsData(dir string) error {
-	info, err := os.Stat(filepath.Join(dir, kvDir))
+func checkHoldsData(kvFS vfs.FS, dir string) error {
+	info, err := kvFS.Stat(kvFS.PathJoin(dir, kvDir))
 	if err == nil && info.IsDir() {
 		return nil
 	}

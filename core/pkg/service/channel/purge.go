@@ -115,7 +115,10 @@ func Purge(
 			)
 		}
 	}
-	return empty, ts.Delete(removed.Uint32())
+	if err = ts.Delete(removed.Uint32()); err != nil {
+		return nil, err
+	}
+	return empty, nil
 }
 
 // keptData returns each key of stored that holds data with no channel record in db and

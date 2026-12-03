@@ -17,68 +17,55 @@ import (
 	"os"
 	"syscall"
 
+	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/set"
 )
 
-// MatchOwner records each file and directory in dir that root owns, and returns a
-// function that gives the owner of dir each one that root owns when the function runs
-// and did not own before. Call MatchOwner before a root command writes to dir, and the
-// function after, so a Core service that runs as another user can open the files that
-// the command wrote, while root keeps the files that it already owned. Both do nothing
-// unless root runs them on a directory that exists and that another user owns.
-func MatchOwner(dir string) (func() error, error) {
-	none := func() error { return nil }
+// MatchOwner gives the owner of dir each file and directory that root owns under the
+// names of the Core's layout in dir (storage.Layout), when root runs the command on a
+// directory that another user owns. A Core service that runs as that user can then open
+// the files that a root command wrote, also after an earlier root command that ended
+// early. Files outside the layout, such as lost+found, keep their owner.
+func MatchOwner(dir string) error {
 	if os.Geteuid() != 0 {
-		return none, nil
+		return nil
 	}
 	info, err := os.Stat(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return none, nil
+		return nil
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	owner := fileStatus(info)
 	if owner.Uid == 0 {
-		return none, nil
-	}
-	before := set.New[string]()
-	if err = walkSole(dir, func(path string, st *syscall.Stat_t, _ *os.File) error {
-		if st.Uid == 0 {
-			before.Add(path)
-		}
 		return nil
-	}); err != nil {
-		return nil, err
 	}
-	return func() error {
-		return walkSole(dir, func(path string, st *syscall.Stat_t, f *os.File) error {
-			if st.Uid != 0 || before.Contains(path) {
-				return nil
-			}
-			return f.Chown(int(owner.Uid), int(owner.Gid))
-		})
-	}, nil
-}
-
-// walkSole calls visit with each directory in dir and each regular file with one link,
-// opened through a root at dir, so a symlink that the owner of dir adds during the walk
-// cannot send it outside dir. visit checks and changes the inode that walkSole opened,
-// so the owner of dir cannot swap in a hard link to a file outside dir between the two.
-func walkSole(
-	dir string,
-	visit func(path string, st *syscall.Stat_t, f *os.File) error,
-) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	walkErr := fs.WalkDir(
+	var walkErr error
+	for _, name := range storage.Layout() {
+		walkErr = errors.Combine(walkErr, chownTree(root, name, owner))
+	}
+	return errors.Combine(walkErr, root.Close())
+}
+
+// chownTree gives owner each directory and each regular file with one link under name
+// in root that root owns, and skips a name that does not exist. It opens each through
+// root, so a symlink that the owner of dir adds during the walk cannot send it outside
+// dir, and it checks and changes the inode that it opened, so the owner cannot swap in
+// a hard link to a file outside dir between the two.
+func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
+	return fs.WalkDir(
 		root.FS(),
-		".",
+		name,
 		func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
+				if d == nil && path == name && errors.Is(err, fs.ErrNotExist) {
+					return nil
+				}
 				return err
 			}
 			if !d.IsDir() && !d.Type().IsRegular() {
@@ -93,13 +80,13 @@ func walkSole(
 				return errors.Combine(err, f.Close())
 			}
 			st := fileStatus(info)
-			if !info.IsDir() && (!info.Mode().IsRegular() || st.Nlink != 1) {
+			sole := info.IsDir() || (info.Mode().IsRegular() && st.Nlink == 1)
+			if st.Uid != 0 || !sole {
 				return f.Close()
 			}
-			return errors.Combine(visit(path, st, f), f.Close())
+			return errors.Combine(f.Chown(int(owner.Uid), int(owner.Gid)), f.Close())
 		},
 	)
-	return errors.Combine(walkErr, root.Close())
 }
 
 func fileStatus(info fs.FileInfo) *syscall.Stat_t {

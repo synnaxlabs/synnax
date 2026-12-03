@@ -162,31 +162,48 @@ log-file-max-size: 50
 			dir := GinkgoT().TempDir()
 			file := filepath.Join(dir, "f")
 			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
-			match := MustSucceed(service.MatchOwner(dir))
-			Expect(match()).To(Succeed())
+			Expect(service.MatchOwner(dir)).To(Succeed())
 			Expect(uid(file)).To(BeEquivalentTo(os.Geteuid()))
 		})
 
-		It("Should give the owner of the directory each file that root writes after "+
-			"MatchOwner, and keep root the owner of the files it owned before", func() {
+		It(
+			"Should give the owner of the directory each file of the Core's layout that "+
+				"root owns, one that an earlier command left included, and nothing else",
+			func() {
+				if os.Geteuid() != 0 {
+					Skip("only root writes files that another user must get back")
+				}
+				const nobody = 65534
+				dir := GinkgoT().TempDir()
+				Expect(os.Chown(dir, nobody, nobody)).To(Succeed())
+				// The files of an earlier root command that ended before it gave them
+				// back.
+				kv := filepath.Join(dir, "kv")
+				Expect(os.Mkdir(kv, 0o700)).To(Succeed())
+				manifest := filepath.Join(kv, "MANIFEST-000001")
+				Expect(os.WriteFile(manifest, nil, 0o600)).To(Succeed())
+				lock := filepath.Join(dir, "LOCK")
+				Expect(os.WriteFile(lock, nil, 0o600)).To(Succeed())
+				lostFound := filepath.Join(dir, "lost+found")
+				Expect(os.Mkdir(lostFound, 0o700)).To(Succeed())
+				recovered := filepath.Join(lostFound, "#1234")
+				Expect(os.WriteFile(recovered, nil, 0o600)).To(Succeed())
+				Expect(service.MatchOwner(dir)).To(Succeed())
+				for _, path := range []string{kv, manifest, lock} {
+					Expect(uid(path)).To(BeEquivalentTo(nobody), path)
+				}
+				for _, path := range []string{lostFound, recovered} {
+					Expect(uid(path)).To(BeZero(), path)
+				}
+			},
+		)
+
+		It("Should do nothing for a directory that does not exist", func() {
 			if os.Geteuid() != 0 {
-				Skip("only root writes files that another user must get back")
+				Skip("only root walks the directory")
 			}
-			const nobody = 65534
-			dir := GinkgoT().TempDir()
-			Expect(os.Chown(dir, nobody, nobody)).To(Succeed())
-			kept := filepath.Join(dir, "lost+found")
-			Expect(os.Mkdir(kept, 0o700)).To(Succeed())
-			match := MustSucceed(service.MatchOwner(dir))
-			sub := filepath.Join(dir, "sub")
-			Expect(os.Mkdir(sub, 0o700)).To(Succeed())
-			file := filepath.Join(sub, "f")
-			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
-			Expect(match()).To(Succeed())
-			for _, path := range []string{sub, file} {
-				Expect(uid(path)).To(BeEquivalentTo(nobody), path)
-			}
-			Expect(uid(kept)).To(BeZero())
+			Expect(service.MatchOwner(filepath.Join(GinkgoT().TempDir(), "missing"))).
+				To(Succeed())
 		})
 	})
 

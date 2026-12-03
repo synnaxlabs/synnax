@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const (
@@ -211,6 +212,7 @@ var _ = Describe("Update", func() {
 			l := startUpdate(ctx, dir, "0.60.0")
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("after"))).To(Succeed())
 			Expect(l.Close(ctx)).To(Succeed())
+			Expect(storage.Layout()).To(ContainElements(entries(dir)))
 			Expect(storage.OpenLayer(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},
@@ -292,6 +294,33 @@ var _ = Describe("Update", func() {
 			Expect(l.Update).To(BeNil())
 			Expect(l.Close(ctx)).To(Succeed())
 		})
+
+		refuseEmpty := func(ctx SpecContext, target string) {
+			GinkgoHelper()
+			Expect(storage.OpenLayer(ctx, storage.LayerConfig{
+				Dirname:        target,
+				Version:        "0.60.0",
+				UpdateDisabled: new(true),
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("found no data of a Core in "+target)),
+			))
+		}
+
+		It("Should refuse a directory that does not exist, and create nothing", func(
+			ctx SpecContext,
+		) {
+			target := filepath.Join(GinkgoT().TempDir(), "missing")
+			refuseEmpty(ctx, target)
+			Expect(target).ToNot(BeAnExistingFile())
+		})
+
+		It("Should refuse a directory that holds no data, and write nothing in it",
+			func(ctx SpecContext) {
+				target := GinkgoT().TempDir()
+				refuseEmpty(ctx, target)
+				Expect(os.ReadDir(target)).To(BeEmpty())
+			})
 
 		It("Should refuse data that an older Core opened, and change nothing", func(
 			ctx SpecContext,
