@@ -516,7 +516,7 @@ var _ = Describe("HTTP", func() {
 			}))
 			return res.StatusCode, MustSucceed(io.ReadAll(res.Body))
 		}
-		login := func() string {
+		logIn := func() string {
 			GinkgoHelper()
 			status, body := post(
 				"/api/v1/auth/session/create",
@@ -567,7 +567,7 @@ var _ = Describe("HTTP", func() {
 		DescribeTable(
 			"Should reach an ungated endpoint while no license is active",
 			func(path string, body func() any) {
-				status, res := post(path, login(), body())
+				status, res := post(path, logIn(), body())
 				Expect(status).To(Equal(http.StatusOK), string(res))
 			},
 			Entry(
@@ -605,7 +605,7 @@ var _ = Describe("HTTP", func() {
 		It("Should refuse a gated endpoint while no license is active", func() {
 			status, body := post(
 				"/api/v1/channel/retrieve",
-				login(),
+				logIn(),
 				channel.RetrieveRequest{},
 			)
 			Expect(status).To(Equal(http.StatusBadRequest))
@@ -975,7 +975,7 @@ var _ = Describe("HTTP", func() {
 			}
 			return r.StatusCode
 		}
-		login := func(proof auth.Proof) string {
+		logIn := func(proof auth.Proof) string {
 			GinkgoHelper()
 			var res session.CreateResponse
 			Expect(call(
@@ -987,7 +987,7 @@ var _ = Describe("HTTP", func() {
 			return res.Token
 		}
 		It("Should create, list, log in with, and delete a key", func() {
-			rootToken := login(
+			rootToken := logIn(
 				auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
 			)
 			var created apiapikey.CreateResponse
@@ -1006,7 +1006,7 @@ var _ = Describe("HTTP", func() {
 				&listed,
 			)).To(Equal(http.StatusOK))
 			Expect(listed.Keys).To(ConsistOf(created.Key))
-			keyToken := login(auth.Proof{Variant: auth.APIKeyProof{
+			keyToken := logIn(auth.Proof{Variant: auth.APIKeyProof{
 				APIKeyCredentials: auth.APIKeyCredentials{Key: created.Token},
 			}})
 			Expect(call("/api/v1/auth/session/renew", keyToken, struct{}{}, nil)).
@@ -1021,7 +1021,7 @@ var _ = Describe("HTTP", func() {
 				To(Equal(http.StatusBadRequest))
 		})
 		It("Should list the caller's password and dispatch a rename", func() {
-			token := login(auth.Proof{Variant: auth.PasswordProof{Credentials: creds}})
+			token := logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: creds}})
 			var res apipassword.RetrieveResponse
 			Expect(call(
 				"/api/v1/auth/password/retrieve",
@@ -1043,13 +1043,13 @@ var _ = Describe("HTTP", func() {
 				&dispatched,
 			)).To(Equal(http.StatusOK))
 			Expect(dispatched.Actions).To(Equal([]password.Action{}))
-			login(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
+			logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 				Username: "renamed",
 				Password: creds.Password,
 			}}})
 		})
 		It("Should refuse a first password for a caller that has one", func() {
-			token := login(auth.Proof{Variant: auth.PasswordProof{Credentials: creds}})
+			token := logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: creds}})
 			Expect(call(
 				"/api/v1/auth/password/create",
 				token,
@@ -1058,7 +1058,7 @@ var _ = Describe("HTTP", func() {
 			)).To(Equal(http.StatusBadRequest))
 		})
 		It("Should set the caller's own password", func() {
-			token := login(auth.Proof{Variant: auth.PasswordProof{Credentials: creds}})
+			token := logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: creds}})
 			Expect(call(
 				"/api/v1/auth/password/set",
 				token,
@@ -1079,13 +1079,13 @@ var _ = Describe("HTTP", func() {
 				To(Equal(http.StatusBadRequest))
 			Expect(call("/api/v1/auth/session/renew", set.Token, struct{}{}, nil)).
 				To(Equal(http.StatusOK))
-			login(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
+			logIn(auth.Proof{Variant: auth.PasswordProof{Credentials: auth.Credentials{
 				Username: creds.Username,
 				Password: "new",
 			}}})
 		})
 		It("Should delete a rack's keys and end their sessions with the rack", func() {
-			rootToken := login(
+			rootToken := logIn(
 				auth.Proof{Variant: auth.PasswordProof{Credentials: creds}},
 			)
 			var racks apirack.CreateResponse
@@ -1117,8 +1117,8 @@ var _ = Describe("HTTP", func() {
 				}}
 			}
 			goneKey, keptKey := keyFor(racks.Racks[0]), keyFor(racks.Racks[1])
-			goneSession := login(keyProof(goneKey))
-			keptSession := login(keyProof(keptKey))
+			goneSession := logIn(keyProof(goneKey))
+			keptSession := logIn(keyProof(keptKey))
 			Expect(call(
 				"/api/v1/rack/delete",
 				rootToken,
@@ -1135,7 +1135,7 @@ var _ = Describe("HTTP", func() {
 			)).To(Equal(http.StatusBadRequest))
 			Expect(call("/api/v1/auth/session/renew", keptSession, struct{}{}, nil)).
 				To(Equal(http.StatusOK))
-			login(keyProof(keptKey))
+			logIn(keyProof(keptKey))
 		})
 	})
 })
