@@ -83,7 +83,8 @@ const groupsOf = (plural: boolean): GroupSpec[] => [
     effect: "delete",
     title: plural ? "Older deleted channels" : "Older deleted channel",
     note: plural
-      ? "A new channel with one of their names will not reconnect the records that show them."
+      ? "A new channel with one of their names will not reconnect the records that " +
+        "show them."
       : "A new channel with its name will not reconnect the records that show it.",
   },
 ];
@@ -123,6 +124,14 @@ const deniedOf = (names: string[]): string =>
     ? `Cannot delete channel ${names[0]}`
     : `Cannot delete ${names.length} channels`;
 
+/** Returns the line for count records that keep a display link to the channel. */
+const keptOf = (count: number, plural: boolean): string => {
+  const channel = plural ? "a channel" : "the channel";
+  return count === 1
+    ? `1 more record keeps a link and shows ${channel} as deleted.`
+    : `${count} more records keep a link and show ${channel} as deleted.`;
+};
+
 const blockedOf = (count: number): string =>
   count === 1 ? "1 record blocks the delete" : `${count} records block the delete`;
 
@@ -140,7 +149,10 @@ const blockedNextOf = (count: number, stuck: number, plural: boolean): string =>
     return count === 1
       ? `Remove the ${channel} from it, or cancel.`
       : `Remove the ${channel} from each one, or cancel.`;
-  return `Check "${PICK_LABEL}" where it shows, remove the ${channel} from the rest, or cancel.`;
+  return (
+    `Check "${PICK_LABEL}" where it shows, remove the ${channel} from the rest, ` +
+    "or cancel."
+  );
 };
 
 /** What failed: listing the records, or the delete itself. */
@@ -986,9 +998,7 @@ const Dialog = ({
         )}
         {plan != null && plan.kept > 0 && (
           <Text.Text level="small" color={9}>
-            {plan.kept === 1
-              ? `1 more record keeps a link and shows ${plural ? "a" : "the"} channel as deleted.`
-              : `${plan.kept} more records keep a link and show ${plural ? "a" : "the"} channel as deleted.`}
+            {keptOf(plan.kept, plural)}
           </Text.Text>
         )}
       </Modal.Body>

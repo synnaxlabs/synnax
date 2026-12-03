@@ -541,7 +541,7 @@ describe("channel/tree", () => {
       expect(screen.queryByRole("region", { name: "Blocks the delete" })).toBeNull();
     });
 
-    it("lists an older deleted channel with the name that the delete takes", async () => {
+    it("lists an older deleted channel with the same name", async () => {
       const dead = await createVirtualChannel(client);
       await createSchematic(client, dead.key);
       await client.channels.delete(dead.key);
