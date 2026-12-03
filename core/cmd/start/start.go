@@ -370,9 +370,8 @@ func BootupCore(
 	cfg.L.Info("using working directory", zap.String("dir", workDir))
 
 	// The storage layer reports its faults before the status service opens, so the
-	// reporter raises their statuses once the service layer binds it.
+	// reporter holds them until the service layer binds it.
 	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
-	lifetimes.Go(root, "fault", faults.Run, nil)
 	var storageLife context.Context
 	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
 		Instrumentation:      cfg.Child("storage"),
@@ -440,13 +439,22 @@ func BootupCore(
 		SecretsDir:             cfg.secretsDir,
 		EmbeddedDriverDisabled: !cfg.driverEnabled() || !driver.Bundled(),
 	})
+	var serviceLife context.Context
 	if err == nil {
-		lifetimes.Go(distributionLife, "service", serviceLayer.Run, serviceLayer.Close)
+		serviceLife = lifetimes.Go(
+			distributionLife,
+			"service",
+			serviceLayer.Run,
+			serviceLayer.Close,
+		)
 	}
 	if !ok(err, nil) {
 		return err
 	}
 	faults.Bind(distributionLayer.DB, serviceLayer.Status)
+	// The reporter writes through the service and storage layers, so it stops before
+	// they close.
+	lifetimes.Go(serviceLife, "fault", faults.Run, nil)
 
 	// No client reaches the data before the commit, so an undo loses no writes.
 	if update != nil {

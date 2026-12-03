@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Delete", func() {
@@ -1673,6 +1674,24 @@ var _ = Describe("Background removal", func() {
 			Expect(fsys.Exists(channelKeyToPath(data))).To(BeFalse())
 		})
 
+		It("Should remove an index deleted with its data channel when Close starts "+
+			"before the data channel's removal ends", func(ctx SpecContext) {
+			removing, release := holdRemoval()
+			Expect(db.Delete([]cesium.ChannelKey{key, data})).To(Succeed())
+			Eventually(removing).Should(BeClosed())
+			closed := make(chan error, 1)
+			go func() { closed <- db.Close() }()
+			Eventually(func() error {
+				_, err := db.RetrieveChannel(ctx, data)
+				return err
+			}).Should(MatchError(cesium.ErrDBClosed))
+			release()
+			Eventually(closed).Should(Receive(Succeed()))
+			for _, k := range []cesium.ChannelKey{key, data} {
+				Expect(fsys.Exists(channelKeyToPath(k))).To(BeFalse())
+			}
+		})
+
 		It("Should keep the index of a data channel whose removal fails", func(
 			ctx SpecContext,
 		) {
@@ -1703,6 +1722,28 @@ var _ = Describe("Background removal", func() {
 					Should(BeFalse())
 			}
 		})
+	})
+
+	It("Should refuse a create on a key whose delete has not finished", func(
+		ctx SpecContext,
+	) {
+		removing, release := holdRemoval()
+		Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
+		Eventually(removing).Should(BeClosed())
+		create := func() error {
+			return db.CreateChannel(ctx, cesium.Channel{
+				Key:      key,
+				IsIndex:  true,
+				DataType: telem.TimestampT,
+			})
+		}
+		Expect(create()).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("its delete has not finished")),
+		))
+		release()
+		Eventually(create).Should(Succeed())
+		Expect(db.Close()).To(Succeed())
 	})
 
 	It(

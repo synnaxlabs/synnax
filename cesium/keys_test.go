@@ -63,6 +63,17 @@ var _ = Describe("Keys", func() {
 		Expect(i.Close()).To(Succeed())
 	})
 
+	It("Should list a channel directory that Open skipped, with the size of its files",
+		func(ctx SpecContext) {
+			mem := xfs.NewMem()
+			skipped := GenerateChannelKey()
+			dir := MustSucceed(mem.Sub(channelKeyToPath(skipped)))
+			Expect(xfs.WriteFile(dir, "1.domain", []byte("12345"))).To(Succeed())
+			db := openDBOnFS(ctx, mem, cesium.WithErrorHandler(func(error) {}))
+			Expect(db.Keys()).To(Equal([]cesium.StoredKey{{Key: skipped, Size: 5}}))
+			Expect(db.Close()).To(Succeed())
+		})
+
 	It("Should return ErrDBClosed once the DB is closed", func(ctx SpecContext) {
 		db := openDBOnFS(ctx, xfs.NewMem())
 		Expect(db.Close()).To(Succeed())
