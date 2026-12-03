@@ -1828,6 +1828,20 @@ Node union on variant {
 					value T
 				}
 			`, "test.Device.name has a pattern rule, but test.Device is generic"),
+			Entry("with a pattern from its list item type in a generic struct", `
+				Name = string { @go validate pattern "^a$" }
+				Device struct<T> {
+					names Name[]
+					value T
+				}
+			`, "test.Device.names has a pattern rule from its type, but test.Device is generic"),
+			Entry("with a pattern from its map value type in a generic struct", `
+				Name = string { @go validate pattern "^a$" }
+				Device struct<T> {
+					names map<string, Name>
+					value T
+				}
+			`, "test.Device.names has a pattern rule from its type, but test.Device is generic"),
 			Entry("with a pattern from its type in a generic struct", `
 				Name = string { @go validate pattern "^a$" }
 				Device struct<T> {

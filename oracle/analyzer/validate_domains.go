@@ -636,7 +636,8 @@ func structComparisonProblems(
 			continue
 		}
 		if lang == "go" && declared && len(form.TypeParams) > 0 &&
-			validation.FieldMatches(f, table, lang) != nil {
+			(validation.FieldMatches(f, table, lang) != nil ||
+				itemMatches(f, table) != nil) {
 			problems = append(problems, fmt.Sprintf(
 				"%s has a pattern rule from its type, but %s is generic",
 				name, t.QualifiedName,
@@ -679,6 +680,17 @@ func structComparisonProblems(
 		}
 	}
 	return problems
+}
+
+// itemMatches returns the Go pattern rule that the item type of a list, fixed-size
+// array, or map field sets, or nil.
+func itemMatches(f resolution.Field, table *resolution.Table) *validation.Match {
+	c, ok := resolution.Collection(f.Type, table)
+	if !ok || len(c.TypeArgs) == 0 {
+		return nil
+	}
+	item := c.TypeArgs[len(c.TypeArgs)-1]
+	return validation.TypeMatches(validation.TypeChain(item, table), "go")
 }
 
 const patternArgsProblem = ` has a pattern rule, but it takes a "regex" and an ` +

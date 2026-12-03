@@ -751,3 +751,37 @@ var _ = Describe("FieldMatches", func() {
 		Expect(validation.FieldMatches(field, newTable(), "ts")).To(BeNil())
 	})
 })
+
+var _ = Describe("TypeMatches", func() {
+	pattern := resolution.ExpressionValue{
+		Kind:       resolution.ValueKindIdent,
+		IdentValue: "pattern",
+	}
+	str := func(v string) resolution.ExpressionValue {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindString,
+			StringValue: v,
+		}
+	}
+	withRule := func(lang, regex string) resolution.Type {
+		return resolution.Type{Domains: map[string]resolution.Domain{
+			lang: rule("validate", pattern, str(regex)),
+		}}
+	}
+
+	It("should return the first rule in the chain", func() {
+		chain := []resolution.Type{{}, withRule("go", "^a"), withRule("go", "^b")}
+		Expect(validation.TypeMatches(chain, "go")).To(Equal(
+			&validation.Match{Pattern: "^a"},
+		))
+	})
+
+	It("should return nil for an empty chain", func() {
+		Expect(validation.TypeMatches(nil, "go")).To(BeNil())
+	})
+
+	It("should only read the rule of the given language", func() {
+		chain := []resolution.Type{withRule("ts", "^a")}
+		Expect(validation.TypeMatches(chain, "go")).To(BeNil())
+	})
+})
