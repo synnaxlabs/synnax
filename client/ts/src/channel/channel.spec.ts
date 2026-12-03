@@ -760,6 +760,17 @@ describe("cached reads", () => {
   // writes in these specs are always observed.
   beforeAll(async () => await client.connect());
 
+  /**
+   * @returns the channel retrieves of the spied client that can name one of keys. The
+   * client fetches a channel that another spec file renames, so a retrieve of other
+   * keys alone does not count.
+   */
+  const retrievesOf = (send: ReturnType<typeof spyOnSend>, keys: channel.Key[]) =>
+    requestsTo(send, "/channel/retrieve").filter((req) => {
+      const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
+      return named == null || named.some((key) => keys.includes(key));
+    });
+
   describe("retrieve", () => {
     it("reflects remote changes on an unsubscribed repeat retrieve", async () => {
       const ch = await createVirtual();
@@ -786,16 +797,15 @@ describe("cached reads", () => {
     // single retrieve that skips the record table costs one request per channel.
     it("coalesces concurrent single retrieves into one request", async () => {
       const created = [await createVirtual(), await createVirtual()];
+      const keys = created.map(({ key }) => key);
       const local = createTestClient();
-      await waitForStreamLive(local.connection);
+      await waitForCacheCurrent(local);
       const send = spyOnSend(local);
       const res = await Promise.all(
-        created.map(async ({ key }) => await local.channels.retrieve(key)),
+        keys.map(async (key) => await local.channels.retrieve(key)),
       );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      expect(
-        send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
-      ).toHaveLength(1);
+      expect(res.map(({ key }) => key)).toEqual(keys);
+      expect(retrievesOf(send, keys)).toHaveLength(1);
     });
 
     it("coalesces the status lookups of concurrent calculated retrieves", async () => {
@@ -828,16 +838,16 @@ describe("cached reads", () => {
             }),
         ),
       );
+      const keys = created.map(({ key }) => key);
       const local = createTestClient();
-      await waitForStreamLive(local.connection);
+      await waitForCacheCurrent(local);
       const send = spyOnSend(local);
       const res = await Promise.all(
-        created.map(async ({ key }) => await local.channels.retrieve(key)),
+        keys.map(async (key) => await local.channels.retrieve(key)),
       );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      const targets = send.mock.calls.map(([target]) => target);
-      expect(targets.filter((t) => t === "/channel/retrieve")).toHaveLength(1);
-      expect(targets.filter((t) => t === "/status/retrieve")).toHaveLength(1);
+      expect(res.map(({ key }) => key)).toEqual(keys);
+      expect(retrievesOf(send, keys)).toHaveLength(1);
+      expect(requestsTo(send, "/status/retrieve")).toHaveLength(1);
     });
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
@@ -897,15 +907,13 @@ describe("cached reads", () => {
     it("should look up cached keys alone with no request to the Core", async () => {
       const created = [await createVirtual(), await createVirtual()];
       const local = createTestClient();
-      await waitForStreamLive(local.connection);
+      await waitForCacheCurrent(local);
       await local.channels.retrieve(created.map(({ key }) => key));
       const send = spyOnSend(local);
       const keys = [created[1].key, created[0].key, created[1].key];
       const found = await local.channels.lookUp(keys);
       expect(found.map(({ key }) => key)).toEqual(keys);
-      expect(
-        send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
-      ).toHaveLength(0);
+      expect(retrievesOf(send, keys)).toEqual([]);
     });
 
     it("should return the path of a channel looked up by key alone when asked", async () => {
@@ -1079,9 +1087,8 @@ describe("cached reads", () => {
         await client.channels.rename(ch.key, name);
         expect(list.getCached()?.records.map((c) => c.key)).toEqual([ch.key]);
         await sleep.sleep(TimeSpan.milliseconds(250));
-        expect(send.mock.calls.map(([target]) => target)).toEqual([
-          "/channel/dispatch",
-        ]);
+        expect(requestsTo(send, "/channel/dispatch")).toHaveLength(1);
+        expect(retrievesOf(send, [ch.key])).toEqual([]);
       } finally {
         send.mockRestore();
         off();
@@ -1094,17 +1101,6 @@ describe("cached reads", () => {
     const REFETCH_WINDOW = 150;
     const countOf = (send: ReturnType<typeof spyOnSend>, target: string) =>
       send.mock.calls.filter(([t]) => t === target).length;
-
-    /**
-     * @returns the channel retrieves of the spied client that can name one of keys. The
-     * client fetches a channel that another spec file renames, so a retrieve of other
-     * keys alone does not count.
-     */
-    const retrievesOf = (send: ReturnType<typeof spyOnSend>, keys: channel.Key[]) =>
-      requestsTo(send, "/channel/retrieve").filter((req) => {
-        const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
-        return named == null || named.some((key) => keys.includes(key));
-      });
 
     const createCalculated = async () => {
       const source = await createVirtual();

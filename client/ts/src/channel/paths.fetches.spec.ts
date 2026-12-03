@@ -11,12 +11,17 @@ import type { Middleware } from "@synnaxlabs/freighter";
 import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
-import type { channel } from "@/channel";
-import type { group } from "@/group";
+import { channel } from "@/channel";
+import { framer } from "@/framer";
+import { group } from "@/group";
 import type { Synnax } from "@/index";
 import { query } from "@/query";
 import type { resource } from "@/resource";
-import { createTestClient } from "@/testutil";
+import {
+  createTestClient,
+  createTestClientWithPolicy,
+  waitForCacheCurrent,
+} from "@/testutil";
 
 const remote = createTestClient();
 
@@ -37,23 +42,59 @@ const SETTLE = TimeSpan.milliseconds(600);
 const settle = async () =>
   await new Promise((resolve) => setTimeout(resolve, SETTLE.milliseconds));
 
-/**
- * Connects a client that counts the channel retrieves it sends. The change stream
- * told it of no folder made before.
- */
-const connectCounting = async (): Promise<{
+interface Counting {
   client: Synnax;
   retrieves: () => number;
-}> => {
+}
+
+/** @returns middleware that counts the channel retrieves of a client. */
+const createCounter = (): { counter: Middleware; retrieves: () => number } => {
   let count = 0;
   const counter: Middleware = async (ctx, next) => {
     if (ctx.target.endsWith("/channel/retrieve")) count++;
     return await next(ctx);
   };
+  return { counter, retrieves: () => count };
+};
+
+/**
+ * Connects a client that counts the channel retrieves it sends. The change stream
+ * told it of no folder made before.
+ */
+const connectCounting = async (): Promise<Counting> => {
+  const { counter, retrieves } = createCounter();
   const client = createTestClient({ middleware: [counter] });
   onTestFinished(async () => await client.close());
   await client.connect();
-  return { client, retrieves: () => count };
+  return { client, retrieves };
+};
+
+/**
+ * Connects a client that counts the channel retrieves it sends, as a user that can
+ * retrieve only the resources and the built-in channels, and waits until its cache is
+ * current. The Core leaves each other channel and folder out of the change stream of
+ * the user, so the writes of other spec files cannot make the client fetch.
+ */
+const connectCountingAs = async (resources: resource.ID[]): Promise<Counting> => {
+  const builtIns = await remote.channels.retrieve({ where: { builtIn: { eq: true } } });
+  const { counter, retrieves } = createCounter();
+  const client = await createTestClientWithPolicy(
+    remote,
+    {
+      name: "visible",
+      objects: [
+        ...resources,
+        ...builtIns.map(({ key }) => channel.resourceID(key)),
+        framer.TYPE_RESOURCE_ID,
+      ],
+      actions: ["retrieve"],
+    },
+    undefined,
+    { middleware: [counter] },
+  );
+  onTestFinished(async () => await client.close());
+  await waitForCacheCurrent(client);
+  return { client, retrieves };
 };
 
 /** How long a scenario runs again, to see past the writes of other spec files. */
@@ -148,25 +189,27 @@ describe("channel path fetches", () => {
   });
 
   it("should not fetch an answer that filters by path again when a folder of another scope is deleted", async () => {
-    const fewest = await fewestRetrieves(0, async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
-      const other = await createFolder("schematic");
-      const { client, retrieves } = await connectCounting();
-      await client.groups.retrieve({ key: other.key });
-      const live = client.channels.watch({
-        where: { path: { eq: `${folder.name}.${ch.name}` } },
-      });
-      onTestFinished(live.onChange(() => {}));
-      await live.retrieve();
-      await settle();
-      const before = retrieves();
-      await remote.groups.delete(other.key);
-      await expect.poll(() => client.groups.store.has(other.key)).toBe(false);
-      await settle();
-      return retrieves() - before;
+    const folder = await createFolder();
+    const ch = await createChannel(folder);
+    const other = await createFolder("schematic");
+    // Each channel change refetches a path answer, so the client sees only its own.
+    const { client, retrieves } = await connectCountingAs([
+      group.resourceID(folder.key),
+      group.resourceID(other.key),
+      channel.resourceID(ch.key),
+    ]);
+    await client.groups.retrieve({ key: other.key });
+    const live = client.channels.watch({
+      where: { path: { eq: `${folder.name}.${ch.name}` } },
     });
-    expect(fewest).toEqual(0);
+    onTestFinished(live.onChange(() => {}));
+    await live.retrieve();
+    await settle();
+    const before = retrieves();
+    await remote.groups.delete(other.key);
+    await expect.poll(() => client.groups.store.has(other.key)).toBe(false);
+    await settle();
+    expect(retrieves() - before).toEqual(0);
   });
 
   it("should fetch an answer that filters by path again when a channel folder new to the client appears", async () => {
