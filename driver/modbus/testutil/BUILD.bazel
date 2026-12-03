@@ -35,6 +35,17 @@ cc_library(
     ],
 )
 
+cc_library(
+    name = "server",
+    hdrs = ["server.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp:synnax",
+        "//driver/modbus/device",
+        "//x/cpp/errors",
+    ],
+)
+
 cc_test(
     name = "slave_test",
     srcs = ["slave_test.cpp"],

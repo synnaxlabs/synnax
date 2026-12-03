@@ -15,6 +15,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/modbus/modbus.h"
+#include "driver/modbus/testutil/server.h"
 #include "driver/modbus/testutil/slave.h"
 #include "driver/modbus/write_task.h"
 #include "driver/outbox/testutil/testutil.h"
@@ -31,7 +32,7 @@ protected:
     std::shared_ptr<task::MockContext> ctx;
     std::shared_ptr<pipeline::testutil::StreamerFactory> mock_streamer_factory;
     std::shared_ptr<device::Manager> devs;
-    synnax::device::Device dev;
+    synnax::modbus::server::Server dev;
     synnax::channel::Channel coil_ch;
     synnax::channel::Channel reg_ch;
 
@@ -55,24 +56,13 @@ protected:
         this->reg_ch.is_virtual = true;
         ASSERT_NIL(client->channels.create(this->reg_ch));
         auto rack = ASSERT_NIL_P(client->racks.create("test_rack"));
-        x::json::json properties{
-            {"connection",
-             {{"host", "127.0.0.1"},
-              {"port", 1502},
-              {"swap_bytes", false},
-              {"swap_words", false}}}
-        };
-
-        this->dev = synnax::device::Device{
-            .key = make_unique_channel_name("modbus_test_dev"),
-            .rack = rack.key,
-            .location = "dev1",
-            .make = MAKE,
-            .model = "Modbus Device",
-            .name = "modbus_test_dev",
-            .properties = properties,
-        };
-        ASSERT_NIL(client->devices.create(this->dev));
+        this->dev = ASSERT_NIL_P(
+            testutil::create_server(
+                *client,
+                rack.key,
+                device::ConnectionConfig{"127.0.0.1", 1502}
+            )
+        );
 
         task = synnax::task::Task{
             .rack = rack.key,
@@ -138,7 +128,7 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "coil"},
@@ -217,7 +207,7 @@ TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     ));
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "holding_register"},
@@ -299,7 +289,7 @@ TEST_F(ModbusWriteTest, testInvalidWriteConfiguration) {
     cfg = std::make_unique<WriteTaskConfig>(client, p1);
     ASSERT_OCCURRED_AS(p1.error(), x::errors::VALIDATION);
 
-    task_cfg["device"] = this->dev.key;
+    task_cfg["device"] = this->dev.key.to_string();
     task_cfg["channels"][0]["type"] = "invalid_type";
     auto p2 = x::json::Parser(task_cfg);
     cfg = std::make_unique<WriteTaskConfig>(client, p2);
@@ -326,7 +316,7 @@ TEST_F(ModbusWriteTest, testUnboundDisabledChannel) {
     this->setup_task_config();
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "coil"},
@@ -376,7 +366,7 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
     ));
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "coil"},
@@ -446,7 +436,7 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "coil"},
@@ -519,7 +509,7 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "coil"},
@@ -594,7 +584,7 @@ TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     ));
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "holding_register"},
@@ -656,7 +646,7 @@ TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "coil"}, {"address", 0}, {"channel", coil_ch.key}}}
@@ -685,7 +675,7 @@ TEST_F(ModbusWriteTest, testRetriesAfterDroppedConnection) {
 TEST_F(ModbusWriteTest, testOverlappingRegistersRejected) {
     this->setup_task_config();
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "holding_register"},
@@ -711,7 +701,7 @@ TEST_F(ModbusWriteTest, testOverlappingRegistersRejected) {
 TEST_F(ModbusWriteTest, testUnsupportedDataTypeRejected) {
     this->setup_task_config();
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "holding_register"},
@@ -748,7 +738,7 @@ TEST_F(ModbusWriteTest, testRegisterBitOverlaps) {
             };
         };
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "holding_register"},
@@ -786,7 +776,7 @@ TEST_F(ModbusWriteTest, testRegisterBitWrite) {
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
     x::json::json task_cfg{
-        {"device", this->dev.key},
+        {"device", this->dev.key.to_string()},
         {"channels",
          x::json::json::array(
              {{{"type", "holding_register_bit"},
