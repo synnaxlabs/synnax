@@ -18,6 +18,7 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/fault"
@@ -25,6 +26,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -82,6 +84,44 @@ var _ = Describe("Reporter", func() {
 		Expect(lo.Filter(found, func(st status.Status[any], _ int) bool {
 			return strings.HasPrefix(st.Key, "storage_fault")
 		})).To(HaveLen(1))
+	})
+
+	It("Should delete in its first pass each fault status that this start did not "+
+		"report, and keep the rest", func(ctx SpecContext) {
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			w := layer.Status.NewWriter(tx)
+			for _, key := range []string{
+				"storage_fault/remove",
+				"storage_fault/metadata/7",
+				"channel_kept_data",
+			} {
+				if err := w.Set(ctx, &status.Status[any]{
+					Key:     key,
+					Variant: status.VariantError,
+					Message: "From an earlier run",
+					Time:    telem.Now(),
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
+		reporter.Handle(cesium.ChannelError{
+			Key: 7,
+			Err: errors.Wrap(cesium.ErrMetaInvalid, "no metadata file"),
+		})
+		reporter.Bind(node.DB, layer.Status)
+		Eventually(func() error {
+			_, err := raised(ctx, "storage_fault/remove")
+			return err
+		}).Should(MatchError(query.ErrNotFound))
+		Expect(raised(ctx, "storage_fault/metadata/7")).
+			To(HaveField("Message", Not(Equal("From an earlier run"))))
+		MustSucceed(raised(ctx, "channel_kept_data"))
+		reporter.Handle(errors.Wrap(cesium.ErrDeletesDamaged, "later in the run"))
+		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
+			Should(HaveField("Description", ContainSubstring("later in the run")))
+		MustSucceed(raised(ctx, "storage_fault/metadata/7"))
 	})
 
 	DescribeTable("Should raise the status of each kind of fault", func(
