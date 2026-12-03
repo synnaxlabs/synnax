@@ -17,14 +17,17 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <typeindex>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include <google/protobuf/struct.pb.h>
 
 #include "x/cpp/date/date.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 #include "x/cpp/telem/types.gen.h"
@@ -293,6 +296,13 @@ public:
     static TimeSpan parse(x::json::Parser parser) {
         return TimeSpan(parser.field<std::int64_t>());
     }
+
+    /// @brief parses a run of amounts and units, such as "30s", "2h 30min", "1.5
+    /// hours", or ".5d", with the units of the TypeScript TimeSpan.parse. It also
+    /// reads clock form: "1:30" is hours and minutes, "1:30:29.5" adds seconds.
+    /// @returns the span, or a validation error when the text is neither form or
+    /// overflows.
+    static std::pair<TimeSpan, x::errors::Error> parse(std::string_view text);
 
     /// @brief converts the TimeSpan to protobuf representation.
     [[nodiscard]] std::int64_t to_proto() const { return nanoseconds(); }

@@ -16,6 +16,7 @@ cc_library(
     srcs = [
         "frame.cpp",
         "series.cpp",
+        "telem.cpp",
     ],
     hdrs = [
         "clock_skew.h",
