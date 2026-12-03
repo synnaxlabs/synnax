@@ -151,7 +151,12 @@ const parseLineKey = (key: string): [number, number] => {
   return [port, line];
 };
 
-const toPair = ({ command, state }: ni.device.CommandStatePair) => ({
+interface Pair {
+  command?: channel.Key;
+  state?: channel.Key;
+}
+
+const toPair = ({ command, state }: Pair) => ({
   command: orZero(command),
   state: orZero(state),
 });
@@ -262,7 +267,9 @@ const TO_TYPED: {
         {
           stateIndex: orAbsent(stateIndex),
           lines: Object.fromEntries(
-            Object.entries(lines).map(([l, pair]) => [l, fromPair(pair)]),
+            Object.entries(lines).flatMap(([l, { command, state }]) =>
+              command === 0 ? [] : [[l, { command, state: orAbsent(state) }]],
+            ),
           ),
         },
       ]),

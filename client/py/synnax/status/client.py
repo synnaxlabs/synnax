@@ -210,7 +210,7 @@ class Client:
         :param search_term: A fuzzy search term matched against status names and
             messages.
         :param limit: The maximum number of statuses to retrieve.
-        :param order: The order of the statuses. Defaults to key order.
+        :param order: The order of the statuses. Defaults to no set order.
         :param after: Retrieves the statuses past this position in the order: the key of
             the last status of the page before, and its value of the order field.
         :param one: Returns one status for any filter.

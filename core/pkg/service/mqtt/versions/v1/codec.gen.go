@@ -15,6 +15,7 @@ import (
 	"encoding/json/v2"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
@@ -209,8 +210,12 @@ func (ec *EdgeConfig) DecodeOrc(r *orc.Reader) error {
 	if ec.EdgeNode, err = r.String(); err != nil {
 		return err
 	}
-	if ec.Authority, err = r.Uint8(); err != nil {
-		return err
+	{
+		rawV, err := r.Uint8()
+		if err != nil {
+			return err
+		}
+		ec.Authority = control.Authority(rawV)
 	}
 	{
 		present, err := r.Bool()

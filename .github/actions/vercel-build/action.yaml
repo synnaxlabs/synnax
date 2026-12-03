@@ -1,0 +1,80 @@
+# Copyright 2026 Synnax Labs, Inc.
+#
+# Use of this software is governed by the Business Source License included in the file
+# licenses/BSL.txt.
+#
+# As of the Change Date specified in that file, in accordance with the Business Source
+# License, use of this software will be governed by the Apache License, Version 2.0,
+# included in the file licenses/APL.txt.
+
+name: Vercel build
+description:
+  Builds the checked-out repository as a Vercel project would, into .vercel/output for
+  vercel deploy --prebuilt. Needs Node.js on the PATH.
+
+inputs:
+  project:
+    description: The ID of the Vercel project
+    required: true
+  environment:
+    description: preview or production
+    required: true
+  vercel-token:
+    description: A Vercel token that can read the project
+    required: true
+  github-token:
+    description: A GitHub token for builds that call the GitHub API
+    required: true
+  turbo-token:
+    description: The Turborepo remote cache token, or empty for no remote cache
+    required: false
+    default: ""
+  turbo-team:
+    description: The Turborepo remote cache team
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # vercel build needs the project settings and env vars. The CLI runs outside the
+    # repository: npm rejects the repository's devEngines.
+    - name: Pull the project settings
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+        VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
+        VERCEL_PROJECT_ID: ${{ inputs.project }}
+        VERCEL_TOKEN: ${{ inputs.vercel-token }}
+      run: |
+        [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
+        set -o pipefail
+        npx --yes vercel@63.1.2 pull --yes --environment="$ENVIRONMENT" \
+          --cwd "$GITHUB_WORKSPACE"
+        # The pull writes a placeholder for each sensitive variable, which a build
+        # would read as the value. Unset, the docs fall back to GITHUB_TOKEN.
+        envs="https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID/env"
+        curl --fail-with-body --silent --show-error \
+          --header "Authorization: Bearer $VERCEL_TOKEN" \
+          "$envs?teamId=$VERCEL_ORG_ID" |
+          jq -r --arg target "$ENVIRONMENT" '.envs[] |
+            select(.type == "sensitive" and (.target | index($target))) | .key' |
+          while read -r key; do
+            sed -i "/^$key=/d" "$GITHUB_WORKSPACE/.vercel/.env.$ENVIRONMENT.local"
+          done
+
+    # vercel build runs the build Vercel would run, with VERCEL_ENV and the routes in
+    # vercel.json, and writes it to the repository's .vercel/output.
+    - name: Build
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        ENVIRONMENT: ${{ inputs.environment }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        TURBO_TEAM: ${{ inputs.turbo-team }}
+        TURBO_TOKEN: ${{ inputs.turbo-token }}
+      run: |
+        prod=()
+        [ "$ENVIRONMENT" != production ] || prod=(--prod)
+        npx --yes vercel@63.1.2 build --cwd "$GITHUB_WORKSPACE" "${prod[@]}"

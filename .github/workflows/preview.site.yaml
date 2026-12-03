@@ -72,42 +72,16 @@ jobs:
         with:
           install: "false"
 
-      # vercel build needs the project settings and its preview env vars. The CLI runs
-      # outside the repository: npm rejects the repository's devEngines.
-      - name: Pull the project settings
-        if: inputs.prebuilt
-        working-directory: ${{ runner.temp }}
-        env:
-          VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
-          VERCEL_PROJECT_ID: ${{ inputs.project }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-        run: |
-          [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
-          set -o pipefail
-          npx --yes vercel@63.1.2 pull --yes --environment=preview \
-            --cwd "$GITHUB_WORKSPACE"
-          # The pull writes a placeholder for each sensitive variable, which a build
-          # would read as the value. Unset, the docs fall back to GITHUB_TOKEN.
-          envs="https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID/env"
-          curl --fail-with-body --silent --show-error \
-            --header "Authorization: Bearer $VERCEL_TOKEN" \
-            "$envs?teamId=$VERCEL_ORG_ID" |
-            jq -r '.envs[] | select(.type == "sensitive" and
-              (.target | index("preview"))) | .key' |
-            while read -r key; do
-              sed -i "/^$key=/d" "$GITHUB_WORKSPACE/.vercel/.env.preview.local"
-            done
-
-      # vercel build runs the build Vercel would run, with VERCEL_ENV and the routes in
-      # vercel.json, and writes it to the repository's .vercel/output for --prebuilt.
       - name: Build
         if: inputs.prebuilt
-        working-directory: ${{ runner.temp }}
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
-          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-        run: npx --yes vercel@63.1.2 build --cwd "$GITHUB_WORKSPACE"
+        uses: ./.github/actions/vercel-build
+        with:
+          project: ${{ inputs.project }}
+          environment: preview
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          github-token: ${{ github.token }}
+          turbo-token: ${{ secrets.TURBO_TOKEN }}
+          turbo-team: ${{ vars.TURBO_TEAM }}
 
       # The CLI joins the project's root directory to --cwd, so it uploads the
       # repository root. It runs outside the repository: npm rejects the repository's

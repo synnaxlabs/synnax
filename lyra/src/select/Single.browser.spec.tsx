@@ -624,10 +624,12 @@ describe("Select.Single", () => {
 
   describe("drag", () => {
     const HAUL_TYPE = "test-item";
+    const DROP_REGION_CLASS = "lyra-haul-drop-region";
     const MIXED: Haul.Item[] = [
       { type: "foreign", key: "1" },
       { type: HAUL_TYPE, key: "3" },
     ];
+    const refuseThird = ({ key }: Haul.Item): boolean => key !== "3";
 
     const MixedSource = () => {
       const { startDrag } = Haul.useDrag({ type: "foreign", key: "mixed" });
@@ -641,6 +643,7 @@ describe("Select.Single", () => {
 
     const renderPair = (
       singleProps: Partial<Select.SingleProps<string, TestEntry>> = {},
+      multipleProps: Partial<Select.MultipleProps<string, TestEntry>> = {},
     ) => {
       const onSingleChange = vi.fn();
       const onMultipleChange = vi.fn();
@@ -668,6 +671,7 @@ describe("Select.Single", () => {
               onChange={onMultipleChange}
               resourceName="Target"
               haulType={HAUL_TYPE}
+              {...multipleProps}
             >
               {listItemRenderProp}
             </Select.Multiple>
@@ -706,6 +710,29 @@ describe("Select.Single", () => {
         ["3"],
         expect.anything(),
       );
+    });
+
+    it("should refuse a drag whose entries a single select's canDropItem refuses", () => {
+      const { source, target, mixed, onSingleChange } = renderPair({
+        triggerProps: { canDropItem: refuseThird },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(target.classList).toContain(DROP_REGION_CLASS);
+      expect(source.classList).not.toContain(DROP_REGION_CLASS);
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onSingleChange).not.toHaveBeenCalled();
+    });
+
+    it("should refuse a drag whose entries a multiple select's canDropItem refuses", () => {
+      const { source, target, mixed, onMultipleChange } = renderPair(
+        {},
+        { triggerProps: { canDropItem: refuseThird } },
+      );
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(source.classList).toContain(DROP_REGION_CLASS);
+      expect(target.classList).not.toContain(DROP_REGION_CLASS);
+      fireEvent.drop(target, { dataTransfer: new DataTransfer() });
+      expect(onMultipleChange).not.toHaveBeenCalled();
     });
 
     it("should not be draggable while disabled", () => {

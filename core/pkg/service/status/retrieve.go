@@ -86,8 +86,8 @@ func (r Retrieve[D]) Limit(limit int) Retrieve[D] {
 	return r
 }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve[D]) After(key Key) Retrieve[D] {
 	r.gorp = r.gorp.After(key)
 	return r

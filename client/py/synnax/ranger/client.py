@@ -784,7 +784,7 @@ class Client:
         :param has_labels: Keeps ranges that have one of these labels.
         :param search_term: A fuzzy search term matched against range names.
         :param limit: The maximum number of ranges to retrieve.
-        :param order: The order of the ranges. Defaults to key order.
+        :param order: The order of the ranges. Defaults to no set order.
         :param after: Retrieves the ranges past this position in the order: the key of
             the last range of the page before, and its value of the order field.
         :param one: Returns one range for any filter.

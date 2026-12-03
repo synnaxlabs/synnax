@@ -22,6 +22,8 @@ export interface ContextValue {
   fitViewOnResize: boolean;
   setFitViewOnResize: (v: boolean) => void;
   fitViewOptions: diagram.FitViewOptions;
+  /** @returns whether the focus is on the diagram, outside a text field. */
+  hasFocus: () => boolean;
 }
 
 export const [Context, useContext] = context.create<ContextValue>({
@@ -29,6 +31,7 @@ export const [Context, useContext] = context.create<ContextValue>({
     editable: true,
     fitViewOnResize: false,
     fitViewOptions: diagram.FIT_VIEW_OPTIONS,
+    hasFocus: () => false,
     onEditableChange: () => {},
     onViewportModeChange: () => {},
     setFitViewOnResize: () => {},

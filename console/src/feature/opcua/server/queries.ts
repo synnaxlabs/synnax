@@ -17,8 +17,11 @@ const BASE_QUERY = { includeStatus: true } as const;
 
 export type RetrieveQuery = opcua.server.RetrieveSingleParams;
 
-/** The OPC UA server with the key, with its status, from the typed server table. */
-export const { useResult: useRetrieve } = Flux.createRetrieve<
+/**
+ * The OPC UA server with the key, with its status, from the typed server table. `use`
+ * suspends until it resolves.
+ */
+export const { use, useResult: useRetrieve } = Flux.createRetrieve<
   RetrieveQuery,
   opcua.server.Server
 >({
@@ -28,6 +31,21 @@ export const { useResult: useRetrieve } = Flux.createRetrieve<
   onChange: ({ client, query }, handler) =>
     client.opcua.servers.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.opcua.servers.watch(query).getCached(),
+});
+
+/** The OPC UA servers that match the query, from the typed server table. */
+export const { use: useMultiple } = Flux.createRetrieve<
+  opcua.server.RetrieveRequest,
+  opcua.server.Server[]
+>({
+  name: "OPC UA servers",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.opcua.servers.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.opcua.servers.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.opcua.servers.watch(query).getCached()?.records,
 });
 
 export type DeleteParams = opcua.server.Key | opcua.server.Key[];

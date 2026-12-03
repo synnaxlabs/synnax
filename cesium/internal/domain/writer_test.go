@@ -382,6 +382,26 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 					Expect(domains(ctx)).To(HaveLen(2))
 				})
 			})
+			Describe("CommitEnd", func() {
+				It(
+					"Should return the end of the last commit, or zero with no commit",
+					func(ctx SpecContext) {
+						w := MustSucceed(db.OpenWriter(ctx, domain.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed(w.Write([]byte{1, 2, 3}))
+						Expect(w.CommitEnd()).To(BeZero())
+						Expect(w.Commit(ctx, 13*telem.SecondTS, nil)).To(Succeed())
+						Expect(w.CommitEnd()).To(Equal(13 * telem.SecondTS))
+						MustSucceed(w.Write([]byte{4, 5}))
+						Expect(w.Commit(ctx, 15*telem.SecondTS, nil)).To(Succeed())
+						Expect(w.CommitEnd()).To(Equal(15 * telem.SecondTS))
+						Expect(w.Finish(ctx)).To(Succeed())
+						Expect(w.CommitEnd()).To(BeZero())
+						Expect(w.Close()).To(Succeed())
+					},
+				)
+			})
 			Describe("CheckFileSizeAndMaybeSwitchFile", func() {
 				Context("No preset end", func() {
 					It(

@@ -17,7 +17,7 @@ Poll struct {
             frames it with the framing of the ICD.
         """
     }
-    rate  telem.Rate = 1 {
+    rate  telem.Rate = 1Hz {
         @doc value "is how often the task sends the query, in Hertz."
     }
 

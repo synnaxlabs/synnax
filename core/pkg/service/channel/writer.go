@@ -461,6 +461,9 @@ func (w Writer) create(
 	if err != nil {
 		return err
 	}
+	if err = w.heal(ctx, created(channels, written)); err != nil {
+		return err
+	}
 	linked, err := w.linkStoredIndexes(ctx, channels, calcNeedingIndex)
 	if err != nil {
 		return err

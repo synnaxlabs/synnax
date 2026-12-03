@@ -11,6 +11,7 @@ from synnax.channel.client import Channel, Client
 from synnax.channel.payload import Key, Lookup, Params, lookups
 from synnax.channel.retrieve import Retriever
 from synnax.channel.types_gen import (
+    CommandStatePair,
     Cursor,
     Operation,
     Order,
@@ -23,6 +24,7 @@ from synnax.channel.writer import Writer
 __all__ = [
     "Channel",
     "Client",
+    "CommandStatePair",
     "Cursor",
     "Key",
     "Lookup",

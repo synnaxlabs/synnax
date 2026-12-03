@@ -36,7 +36,7 @@ var _ = Describe("MoveLegacy", func() {
 		legacyDB *gorp.DB
 		users    []userv0.User
 	)
-	login := func(
+	logIn := func(
 		ctx context.Context,
 		svc *password.Service,
 		username string,
@@ -68,10 +68,10 @@ var _ = Describe("MoveLegacy", func() {
 		Expect(versions.MoveLegacy(ctx, db, alamos.Instrumentation{})).To(Succeed())
 		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
 		for _, u := range users {
-			Expect(MustSucceed(login(ctx, svc, u.Username)).Subject).
+			Expect(MustSucceed(logIn(ctx, svc, u.Username)).Subject).
 				To(Equal(u.ResourceID()))
 		}
-		Expect(login(ctx, svc, "ghost")).Error().
+		Expect(logIn(ctx, svc, "ghost")).Error().
 			To(MatchError(auth.ErrInvalidCredentials))
 		Expect(gorp.NewRetrieve[string, authv1.SecureCredentials]().Exists(ctx, db)).
 			To(BeFalse())
@@ -89,7 +89,7 @@ var _ = Describe("MoveLegacy", func() {
 		})).To(Succeed())
 		svc := MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
 		for _, u := range users {
-			Expect(MustSucceed(login(ctx, svc, u.Username)).Subject).
+			Expect(MustSucceed(logIn(ctx, svc, u.Username)).Subject).
 				To(Equal(u.ResourceID()))
 			var migrated userversions.User
 			Expect(gorp.NewRetrieve[userversions.Key, userversions.User]().

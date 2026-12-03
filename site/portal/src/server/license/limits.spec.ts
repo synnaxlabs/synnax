@@ -21,7 +21,7 @@ import { LICENSE } from "@/server/license/testutil";
 
 describe("limits", () => {
   describe("filename", () => {
-    it("should turn the license label into a file name", () => {
+    it("should turn the license label into a filename", () => {
       expect(filename("Test rig")).toBe("Test-rig.lic");
     });
 

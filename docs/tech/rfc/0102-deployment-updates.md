@@ -337,7 +337,7 @@ manual update to a release with phase 10.
     kept. snapd also skips a revision that it reverted.
 14. **The Core and Driver reuse the Console's signing key**: A key per product was
     rejected. All the keys would live in the same CI secrets, so one leak would expose
-    all of them. The file name check in §3.5 stops one product's file from passing as
+    all of them. The filename check in §3.5 stops one product's file from passing as
     another's in the Core and Driver checks.
 15. **The Driver version is set at build time**: Reading it from the embedded binary was
     rejected; a Core built without the `driver` tag has no binary to read.

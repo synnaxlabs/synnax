@@ -272,6 +272,21 @@ describe("NI.Device read channels with typed devices", () => {
     );
     expect(target.channels).toEqual({ stateIndex, channels });
   });
+
+  it("should drop a digital output line with no command channel", async () => {
+    const dev = await createDevice();
+    const stateIndex = await createIndex();
+    const state = await createData(await createIndex());
+    await NI.Device.writeChannels(
+      client,
+      dev.key,
+      "digitalOutput",
+      { stateIndex: 0, channels: {} },
+      { stateIndex, channels: { "0l3": { command: 0, state } } },
+    );
+    const stored = await client.ni.devices.retrieve({ key: dev.key });
+    expect(stored.digitalOutput[0]?.lines ?? {}).toEqual({});
+  });
 });
 
 describe("NI.Device.useTargets with typed devices", () => {
