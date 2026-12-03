@@ -102,6 +102,7 @@ var _ = Describe("Move", func() {
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel:   node.Channel,
+			Framer:    node.Framer,
 			TS:        node.Storage.TS,
 			DB:        db,
 			HostKey:   node.Identity.HostKey,
