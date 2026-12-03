@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { Category } from "@/feature/schematic/category";
 
 const RED: color.Ref = { type: "fixed", value: [255, 0, 0, 255] };
+const BLUE: color.Ref = { type: "fixed", value: [0, 0, 255, 255] };
 
 const createValve = (): Schematic.ElementConfig => ({
   ...Schematic.Node.createConfig({
@@ -99,6 +100,30 @@ describe("Category", () => {
       expect(Category.paste(createValue(5), target, ["telemetry"])).toMatchObject({
         precision: 5,
         channel: 9,
+      });
+    });
+
+    it("should paste the main color onto a main color that the source has as a second color", () => {
+      const box = {
+        ...Schematic.Node.createConfig({ variant: "box" }),
+        strokeColor: RED,
+      };
+      const button = Schematic.Node.createConfig({ variant: "button" });
+      expect(Category.paste(box, button, ["style"])).toMatchObject({ fillColor: RED });
+    });
+
+    it("should keep a second color that has the name of the source's main color", () => {
+      const button = {
+        ...Schematic.Node.createConfig({ variant: "button" }),
+        fillColor: RED,
+      };
+      const box = {
+        ...Schematic.Node.createConfig({ variant: "box" }),
+        fillColor: BLUE,
+      };
+      expect(Category.paste(button, box, ["style"])).toMatchObject({
+        strokeColor: RED,
+        fillColor: BLUE,
       });
     });
 

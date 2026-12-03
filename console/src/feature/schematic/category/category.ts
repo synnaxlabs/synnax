@@ -107,16 +107,17 @@ const writes = (
   category: Key,
 ): Array<[string, unknown]> => {
   const out: Array<[string, unknown]> = [];
+  // The main colors pair up, so neither pastes by name onto a second color.
+  const main = category === "style" ? mainColorOf(target) : undefined;
+  const from = category === "style" ? mainColorOf(source) : undefined;
   for (const f of SHARED[category])
-    if (has(source, f) && has(target, f)) out.push([f, fieldOf(source, f)]);
+    if (has(source, f) && has(target, f) && f !== main && f !== from)
+      out.push([f, fieldOf(source, f)]);
   if (source.variant === target.variant)
     for (const f of OWN[category])
       if (has(target, f)) out.push([f, fieldOf(source, f)]);
   if (category === "style") {
-    const main = mainColorOf(target);
-    const from = mainColorOf(source);
-    if (main != null && from != null && !has(source, main))
-      out.push([main, fieldOf(source, from)]);
+    if (main != null && from != null) out.push([main, fieldOf(source, from)]);
     if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target))
       out.push(["variant", source.variant]);
   }
