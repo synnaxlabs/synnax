@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <future>
 #include <limits>
 #include <memory>
@@ -3976,6 +3977,42 @@ TEST_F(ArcExit, PipelineErrorCancelsExit) {
             if (statuses[i].details.running) return true;
         return false;
     }());
+}
+
+/// @brief it should stop in one valid final state when a stop command races an exit
+/// call. The stop command's status always comes last, and the exit status, if any,
+/// comes before it. The spec cannot force the cancel branch of a pending exit.
+TEST_F(ArcExit, StopRacingExitEndsInOneValidState) {
+    for (int i = 0; i < 50; i++) {
+        this->ctx = std::make_shared<task::MockContext>(this->client);
+        this->start(this->trig.name + " == 1 => program.exit()\n", {1});
+        std::this_thread::sleep_for(std::chrono::microseconds(i * 100));
+        const auto key = "race_stop_" + std::to_string(i);
+        auto stopped = std::async(std::launch::async, [&] {
+            synnax::task::Command cmd{.type = "stop", .key = key};
+            x::breaker::Breaker breaker;
+            this->task->exec(cmd, breaker);
+        });
+        if (stopped.wait_for(std::chrono::seconds(10)) != std::future_status::ready) {
+            ADD_FAILURE() << "stop deadlocked on iteration " << i;
+            std::abort();
+        }
+        const auto statuses = this->ctx->snapshot();
+        ASSERT_FALSE(statuses.empty()) << "iteration " << i;
+        const auto &last = statuses.back();
+        EXPECT_EQ(last.details.cmd, key) << "iteration " << i;
+        EXPECT_FALSE(last.details.running) << "iteration " << i;
+        EXPECT_EQ(last.variant, synnax::status::VARIANT_SUCCESS) << "iteration " << i;
+        EXPECT_EQ(last.message, "Stopped task") << "iteration " << i;
+        EXPECT_NE(last.description, EXIT_DESCRIPTION) << "iteration " << i;
+        size_t exits = 0;
+        for (const auto &s: statuses) {
+            EXPECT_NE(s.variant, synnax::status::VARIANT_ERROR) << "iteration " << i;
+            if (s.description == EXIT_DESCRIPTION) exits++;
+        }
+        EXPECT_LE(exits, 1) << "iteration " << i;
+        this->task.reset();
+    }
 }
 
 /// @brief it should report an unknown variant as an error.
