@@ -309,6 +309,40 @@ describe("DigitalRead ports", () => {
     });
   });
 
+  it("should add a channel on the device whose line map is clicked", async () => {
+    const a = await createNIDevice(client, {
+      properties: { hardware: createHardware() },
+    });
+    const b = await createNIDevice(client, {
+      rack: a.rack,
+      properties: { hardware: createHardware() },
+    });
+    const { draft } = await renderDigitalRead(
+      createConfig([
+        createChannel(0, 0, { device: a.key }),
+        createChannel(0, 0, { device: b.key }),
+      ]),
+    );
+    await waitFor(() =>
+      expect(screen.getAllByRole("group", { name: "port0 lines" })).toHaveLength(2),
+    );
+    const [, grid] = screen.getAllByRole("group", { name: "port0 lines" });
+    fireEvent.click(within(grid).getByRole("button", { name: "port0/line3" }));
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.DIGITAL_READ_SCHEMAS,
+      });
+      expect(
+        saved.config.channels.map(({ device, port, line }) => [device, port, line]),
+      ).toEqual([
+        [a.key, 0, 0],
+        [b.key, 0, 0],
+        [b.key, 0, 3],
+      ]);
+    });
+  });
+
   it("should show the device's location apart from its line count", async () => {
     const dev = await createNIDevice(client, {
       properties: { hardware: createHardware() },

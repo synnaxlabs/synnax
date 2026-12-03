@@ -341,6 +341,75 @@ describe("AnalogWrite", () => {
   });
 });
 
+describe("AnalogWrite devices", () => {
+  const createDevice = async (rack?: number) =>
+    await createNIDevice(client, { rack, properties: { hardware: createHardware() } });
+
+  it("should create the state index and channels of each device on deploy", async () => {
+    const a = await createDevice();
+    const b = await createDevice(a.rack);
+    const rendered = await renderAnalogWrite(
+      createConfig([
+        createChannel("ao_voltage", 0, { device: a.key }),
+        createChannel("ao_voltage", 0, { device: b.key }),
+      ]),
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      rendered.container,
+      rendered.draft.key,
+      NI.Task.ANALOG_WRITE_SCHEMAS,
+    );
+    const [onA, onB] = commanded(config.channels);
+    expect(onA.cmdChannel).not.toBe(onB.cmdChannel);
+    const targets = await NI.Device.retrieveTargets(
+      client,
+      [a.key, b.key],
+      "analogOutput",
+    );
+    const target = (key: string) => {
+      const found = targets.find((t) => t.key === key);
+      if (found == null) throw new Error(`expected the target of ${key}`);
+      return found.channels;
+    };
+    expect(target(a.key).channels["0"]).toEqual({
+      command: onA.cmdChannel,
+      state: onA.stateChannel,
+    });
+    expect(target(b.key).channels["0"]).toEqual({
+      command: onB.cmdChannel,
+      state: onB.stateChannel,
+    });
+    expect(target(a.key).stateIndex).not.toBe(target(b.key).stateIndex);
+  });
+
+  it("should add a channel on the device whose port map is clicked", async () => {
+    const a = await createDevice();
+    const b = await createDevice(a.rack);
+    const { draft } = await renderAnalogWrite(
+      createConfig([
+        createChannel("ao_voltage", 0, { device: a.key }),
+        createChannel("ao_voltage", 0, { device: b.key }),
+      ]),
+    );
+    fireEvent.click(await screen.findByText("Ports"));
+    const grid = await screen.findByRole("group", { name: `${b.name} ports` });
+    expect(screen.getByRole("group", { name: `${a.name} ports` })).toBeTruthy();
+    fireEvent.click(within(grid).getByRole("button", { name: "ao1" }));
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_WRITE_SCHEMAS,
+      });
+      expect(saved.config.channels.map(({ device, port }) => [device, port])).toEqual([
+        [a.key, 0],
+        [b.key, 0],
+        [b.key, 1],
+      ]);
+    });
+  });
+});
+
 describe("AnalogWrite channel names", () => {
   it("should show the names deploying gives each channel in the list", async () => {
     const dev = await createNIDevice(client);
