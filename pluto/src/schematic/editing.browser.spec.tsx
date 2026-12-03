@@ -909,6 +909,30 @@ describe("Schematic editing", () => {
         ).toHaveLength(3);
     });
 
+    it("should give no line the color of the symbol it leaves", async () => {
+      // A new pipe out of a colored tank takes its color. A converted line keeps none.
+      const red = { type: "fixed", value: "#ff0000" } as const;
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: xy.ZERO,
+            config: { variant: "tank", strokeColor: red },
+          },
+          valve("v1", { x: 400, y: 0 }),
+          valve("v2", { x: 400, y: 200 }),
+        ],
+        [pipe("q1", ["t", "8"], ["v1", "1"]), pipe("q2", ["t", "8"], ["v2", "1"])],
+        [],
+        false,
+      );
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+      const { edges } = await s.stored();
+      expect(edges).toHaveLength(3);
+      expect(edges.filter((e) => e.config.strokeColor != null)).toEqual([]);
+    });
+
     it("should leave the tees when a person undoes", async () => {
       const s = await convert();
       const converted = await s.stored();
