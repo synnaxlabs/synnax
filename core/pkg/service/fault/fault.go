@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/cesium"
@@ -35,6 +36,10 @@ const (
 	tornKey     = "storage_fault/torn"
 	otherKey    = "storage_fault/other"
 )
+
+// retryInterval is the wait before Run raises again the statuses of a pass whose write
+// failed.
+const retryInterval = time.Second
 
 // Config is the configuration of a Reporter.
 type Config struct {
@@ -96,15 +101,21 @@ func (r *Reporter) signal() {
 // reports a failed removal, damaged deletes, and a skipped channel again at each open
 // while they last, so in its first pass after Bind, Run also deletes each status of
 // those kinds that this start did not report. A status of any other kind, such as torn
-// domains, stays until a person deletes it. It returns nil when ctx ends.
+// domains, stays until a person deletes it. A pass whose write fails keeps its statuses
+// and runs again after retryInterval. It returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
-	cleared := false
+	var (
+		cleared bool
+		retry   <-chan time.Time
+	)
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-r.wake:
+		case <-retry:
 		}
+		retry = nil
 		r.mu.Lock()
 		db, statuses := r.mu.db, r.mu.statuses
 		pending := r.mu.pending
@@ -133,9 +144,23 @@ func (r *Reporter) Run(ctx context.Context) error {
 				"failed to raise the statuses of storage faults",
 				zap.Error(err),
 			)
+			r.requeue(pending)
+			retry = time.After(retryInterval)
 			continue
 		}
 		cleared = true
+	}
+}
+
+// requeue puts the statuses of a pass whose write failed back for the next pass, under
+// any newer status of the same key.
+func (r *Reporter) requeue(pending map[string]status.Status[any]) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, st := range pending {
+		if _, newer := r.mu.pending[key]; !newer {
+			r.mu.pending[key] = st
+		}
 	}
 }
 
