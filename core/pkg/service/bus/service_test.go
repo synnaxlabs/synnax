@@ -426,8 +426,7 @@ var _ = Describe("Service", func() {
 					}},
 				}
 			}
-			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", config(true))).
-				Error().ToNot(HaveOccurred())
+			MustSucceed(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", config(true)))
 			Expect(svc.Read.Prepare(ctx, db, uuid.New(), "Pump", config(false))).
 				Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -549,6 +548,17 @@ var _ = Describe("Service", func() {
 				"payload", "fields", unitField.Base().Key.String(),
 				"start_bit",
 			}, 16)
+			Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
+		})
+
+		It("Should change the hash when the framing of the ICD changes", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{target(nil)},
+			}))
+			before := MustSucceed(svc.Write.Hash(ctx, db, key))
+			set(ctx, []string{"framing"}, map[string]any{"type": "slip"})
 			Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
 		})
 

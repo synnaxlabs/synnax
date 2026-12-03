@@ -46,6 +46,17 @@ var _ = Describe("Service", func() {
 		Expect(svc.Stores()).To(HaveExactElements(svc.Read, svc.Write))
 	})
 
+	It("Should reference the ICD of each read entry and write target", func() {
+		Expect(db.References("icd")).To(ContainElements(
+			HaveField("ID", gorp.ReferenceID{
+				Table: "serial_read_config", Name: "entries.icd",
+			}),
+			HaveField("ID", gorp.ReferenceID{
+				Table: "serial_write_config", Name: "targets.icd",
+			}),
+		))
+	})
+
 	It("Should check each entry of a read task config against its ICD", func(
 		ctx SpecContext,
 	) {
