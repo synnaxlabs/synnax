@@ -21,8 +21,8 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// ModuleReads returns each two-segment name in the text of src that no call follows
-// and whose head names a module in the scope that a v0.62 Core gave src: an import of a
+// ModuleReads returns each two-segment name in the text of src that no call follows and
+// whose head names a module in the scope that a v0.62 Core gave src: an import of a
 // program, or each module of ambient for a graph body. It parses src and each format
 // string placeholder with cfg as a v0.62 Core parsed them. A text that does not parse
 // reads nothing, and a calculation reads no module, since a v0.62 Core imported none
