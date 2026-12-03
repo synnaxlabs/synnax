@@ -41,6 +41,8 @@ namespace driver::arc::status {
 // Reporter text. Keep in sync with core/pkg/service/arc/status/status.go.
 const std::string SET_FAILURE_MSG = "Failed to set status";
 const std::string MULTI_MATCH_MSG = "Found duplicate status names";
+/// @brief the message when the Core took a set, but the Driver cannot save its key.
+const std::string KEY_SAVE_FAILURE_MSG = "Failed to save status key";
 
 /// @brief returns the description for sets the outbox refused.
 inline std::string
@@ -149,7 +151,12 @@ inline std::pair<std::string, x::errors::Error> queue_set(
             if (err) {
                 LOG(ERROR) << "status.set failed: key_or_name=" << key_or_name
                            << " error=" << err.data();
-                if (sets != nullptr) sets->report(SET_FAILURE_MSG, err.data());
+                // Only a set that the Core took has a key.
+                if (sets != nullptr)
+                    sets->report(
+                        res.key.empty() ? SET_FAILURE_MSG : KEY_SAVE_FAILURE_MSG,
+                        err.data()
+                    );
             }
             // The Core can take a set whose key the outbox fails to save.
             if (sets != nullptr && res.multiple_matches)

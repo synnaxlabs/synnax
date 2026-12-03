@@ -645,6 +645,32 @@ TEST_F(StatusTest, ReportsARefusedSetFromTheOutboxThread) {
     EXPECT_FALSE(on_caller.load());
 }
 
+/// @brief it should report a set that the Core took but whose key the Driver cannot
+/// save apart from a failed set.
+TEST_F(StatusTest, ReportsAFailedKeySave) {
+    this->outbox.reset();
+    const auto save_err = x::errors::Error(::driver::journal::BASE_ERROR, "disk full");
+    this->outbox = ASSERT_NIL_P(
+        ::driver::outbox::Outbox::open({
+            .dir = this->dir,
+            .statuses = this->client->statuses,
+            .on_resolved = [save_err](const std::string &, const std::string &) {
+                return save_err;
+            },
+        })
+    );
+    const auto reports = std::make_shared<Reports>();
+    const auto f = set_spec().config({unique_name("set_save_"), "msg", "info"});
+    Module module(this->outbox, this->keys, recordingReporter(reports));
+    auto created = ASSERT_NIL_P(module.create(f.make_config()));
+    auto ctx = make_context();
+    ASSERT_NIL(created->next(ctx));
+    ASSERT_EVENTUALLY_FALSE(reports->snapshot().empty());
+    const auto got = reports->snapshot();
+    EXPECT_EQ(got[0].message, KEY_SAVE_FAILURE_MSG);
+    EXPECT_TRUE(got[0].description.contains("disk full"));
+}
+
 /// @brief it should send the sets it queued while the Core was unreachable once the
 /// Driver restarts and the Core is reachable again, with the last set winning.
 TEST_F(StatusTest, SendsSetsQueuedDuringAnOutageAfterARestart) {
