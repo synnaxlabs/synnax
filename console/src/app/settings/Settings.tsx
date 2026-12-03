@@ -12,11 +12,8 @@ import type { ReactElement } from "react";
 import { GROUPS } from "@/app/settings/sections";
 import { Page } from "@/platform/page";
 
-export interface SettingsProps {
-  /** Shows a back button above the sections. */
-  back?: Page.Back;
-}
+export interface SettingsProps extends Pick<Page.FrameProps, "back"> {}
 
-export const Settings = ({ back }: SettingsProps): ReactElement => (
-  <Page.Frame page="settings" name="Settings" groups={GROUPS} back={back} />
+export const Settings = (props: SettingsProps): ReactElement => (
+  <Page.Frame page="settings" name="Settings" groups={GROUPS} {...props} />
 );
