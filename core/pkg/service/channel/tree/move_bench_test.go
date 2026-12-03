@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -42,6 +43,7 @@ type moveBench struct {
 // openMoveBench opens a moveBench that closes when b ends.
 func openMoveBench(b *testing.B) moveBench {
 	b.Helper()
+	gomega.RegisterTestingT(b)
 	ctx := b.Context()
 	node := testutil.OpenNode(ctx)
 	db := gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec))
