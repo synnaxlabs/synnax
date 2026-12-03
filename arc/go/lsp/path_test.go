@@ -93,6 +93,23 @@ var _ = Describe("Bare channel paths in the LSP", func() {
 		}))
 	})
 
+	It("Should read a dotted name that a call follows as a module member", func(
+		ctx SpecContext,
+	) {
+		OpenArcDocument(
+			server,
+			ctx,
+			docURI,
+			"func f() {\n    y := stand.trig(1)\n}\nstand.trig -> f()\n",
+		)
+		all := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)
+		Expect(filterByType(all, tokenTypeChannel)).To(Equal([]decodedToken{
+			{Line: 3, StartChar: 0, Length: 5, TokenType: tokenTypeChannel},
+			{Line: 3, StartChar: 6, Length: 4, TokenType: tokenTypeChannel},
+		}))
+		Expect(HoverContents(hover(ctx, 1, 16))).ToNot(ContainSubstring("Channel"))
+	})
+
 	It("Should not color a dotted name that names no channel", func(ctx SpecContext) {
 		OpenArcDocument(server, ctx, docURI, "stand.nope -> stand.trig")
 		all := decodeSemanticTokens(SemanticTokens(server, ctx, docURI).Data)

@@ -71,7 +71,22 @@ func pathName(tokens []antlr.Token, idents []int) parser.Name {
 		}
 		tail.WriteString(tokens[idx].GetText())
 	}
-	return parser.Name{Head: tokens[idents[0]].GetText(), Tail: tail.String()}
+	return parser.Name{
+		Head:   tokens[idents[0]].GetText(),
+		Tail:   tail.String(),
+		Callee: callFollows(tokens, idents[len(idents)-1]),
+	}
+}
+
+// callFollows reports whether the next token after i that the parser reads opens a
+// call.
+func callFollows(tokens []antlr.Token, i int) bool {
+	for _, t := range tokens[i+1:] {
+		if t.GetChannel() == antlr.TokenDefaultChannel {
+			return t.GetTokenType() == parser.ArcLexerLPAREN
+		}
+	}
+	return false
 }
 
 // pathToken is a dotted name on one line and its range.
