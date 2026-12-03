@@ -1230,7 +1230,7 @@ describe("cached reads", () => {
       const keys = calcs.map(({ key }) => key);
       const local = createTestClient();
       await local.channels.retrieve(keys);
-      await waitForStreamLive(local.connection);
+      await waitForCacheCurrent(local);
       const send = spyOnSend(local);
       const stops = keys.map((key) => local.channels.watch(key).onChange(() => {}));
       try {
