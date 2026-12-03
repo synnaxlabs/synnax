@@ -23,6 +23,7 @@
 #include "absl/log/vlog_is_on.h"
 
 #include "x/cpp/telem/telem.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/ethercat/errors/errors.h"
 #include "driver/ethercat/master/master.h"
@@ -528,7 +529,7 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         }
     }
     std::vector<SlaveResource> all;
-    std::vector<std::optional<std::vector<SlaveResource>>> orders(buses.size());
+    std::vector<std::optional<Found>> orders(buses.size());
     for (std::size_t i = 0; i < buses.size(); i++) {
         const auto &bus = buses[i];
         const auto &m = bus_masters[i];
@@ -562,19 +563,45 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
             this->next_rediscoveries.erase(key);
         else if (!bus.scheduled || bus.rediscover)
             this->next_rediscoveries[key] = scan_ctx.count + PDO_REDISCOVERY_INTERVAL;
-        if (res.complete) orders[i] = res.slaves;
+        orders[i] = res;
         all.insert(all.end(), res.slaves.begin(), res.slaves.end());
     }
     const bool found_none = all.empty();
+    std::vector<std::pair<std::string, bool>> scanned_disabled;
+    scanned_disabled.reserve(all.size());
+    for (const auto &s: all)
+        scanned_disabled.emplace_back(this->slave_store.match_key(s), s.disabled);
     if (const auto err = this->slaves.sync(std::move(all))) return fail(err);
+    // A user can enable or disable a slave after the scan read it.
+    for (const auto &[match, disabled]: scanned_disabled)
+        if (const auto got = this->slaves.get(match);
+            got.has_value() && got->disabled != disabled)
+            this->set_enabled_status(*got);
     for (std::size_t i = 0; i < buses.size(); i++) {
         if (!orders[i].has_value()) continue;
-        std::vector<synnax::ethercat::slave::Key> order;
-        for (const auto &s: *orders[i])
-            if (const auto got = this->slaves.get(this->slave_store.match_key(s)))
-                order.push_back(got->key);
+        const auto &bus_slaves = orders[i]->slaves;
+        const auto &positions = orders[i]->positions;
         const auto &m = *bus_masters[i];
-        if (order.size() != orders[i]->size() || order == m.slaves) continue;
+        std::vector<synnax::ethercat::slave::Key> order;
+        for (std::size_t pos = 0; pos < positions.size(); pos++) {
+            if (const auto &index = positions[pos]; index.has_value()) {
+                const auto got = this->slaves.get(
+                    this->slave_store.match_key(bus_slaves[*index])
+                );
+                if (!got.has_value()) break;
+                order.push_back(got->key);
+                continue;
+            }
+            // A left out slave keeps its stored key, so a module that is slow to
+            // identify keeps its place.
+            const bool kept = pos < m.slaves.size() &&
+                              std::ranges::none_of(
+                                  bus_slaves,
+                                  [&](const auto &s) { return s.key == m.slaves[pos]; }
+                              );
+            order.push_back(kept ? m.slaves[pos] : x::uuid::create());
+        }
+        if (order.size() != positions.size() || order == m.slaves) continue;
         if (const auto err = this->master_store.write_bus_order(m.key, order))
             return fail(err);
     }
@@ -641,7 +668,7 @@ Scanner::Found Scanner::found_slaves(
             LOG(WARNING) << SCAN_LOG_PREFIX << "slave " << position << " on "
                          << bus.interface << " has no identity, rediscovering";
             out.rediscovery_needed = true;
-            out.complete = false;
+            out.positions.emplace_back();
             out.unidentified.emplace(
                 position,
                 "Module " + std::to_string(position) + " on " + bus.name +
@@ -660,7 +687,7 @@ Scanner::Found Scanner::found_slaves(
                              << sts.serial_error << "), rediscovering";
             out.rediscovery_needed = true;
             if (st == nullptr) {
-                out.complete = false;
+                out.positions.emplace_back();
                 if (!sts.starting)
                     out.unidentified.emplace(
                         position,
@@ -704,9 +731,11 @@ Scanner::Found Scanner::found_slaves(
         }
         const auto merged = st != nullptr ? merge_identity(*st, s) : s;
         s.status = slave_status(merged, d, bus.health, pdos_kept, settings_error);
+        s.disabled = merged.disabled;
         out.rediscovery_needed |= !merged.disabled &&
                                   (!sts.pdo_discovery_error.empty() ||
                                    !settings_error.empty());
+        out.positions.emplace_back(out.slaves.size());
         out.slaves.push_back(std::move(s));
     }
     keep_bound_pdos(out.slaves, on_master);
@@ -725,20 +754,10 @@ void Scanner::on_signal(
         each_set<SlaveResource>(series, [this](const SlaveResource &s) {
             const auto before = this->slaves.get(this->slave_store.match_key(s));
             this->slaves.on_set(s);
+            if (s.rack != this->task.rack) return;
             // A slave that a scan just created is not tracked by its key yet.
             const bool was_disabled = before.has_value() && before->disabled;
-            if (s.disabled == was_disabled) return;
-            SlaveStatus status{
-                .name = s.name,
-                .variant = s.disabled ? synnax::status::VARIANT_DISABLED
-                                      : synnax::status::VARIANT_SUCCESS,
-                .message = s.disabled ? "Device disabled" : "Device enabled",
-                .details = {.rack = s.rack, .slave = s.key},
-                .owner = synnax::ethercat::slave::resource_id(s.key),
-            };
-            if (const auto err = this->ctx->client->statuses.set(status))
-                LOG(WARNING) << SCAN_LOG_PREFIX
-                             << "failed to update slave status: " << err;
+            if (s.disabled != was_disabled) this->set_enabled_status(s);
         });
     else if (ch.name == synnax::ethercat::master::DELETE_CHANNEL)
         for (const auto &key: series.uuids())
@@ -748,6 +767,19 @@ void Scanner::on_signal(
             this->slaves.on_delete(key);
     else
         throw std::invalid_argument("unknown EtherCAT signal channel " + ch.name);
+}
+
+void Scanner::set_enabled_status(const SlaveResource &s) const {
+    SlaveStatus status{
+        .name = s.name,
+        .variant = s.disabled ? synnax::status::VARIANT_DISABLED
+                              : synnax::status::VARIANT_SUCCESS,
+        .message = s.disabled ? "Device disabled" : "Device enabled",
+        .details = {.rack = s.rack, .slave = s.key},
+        .owner = synnax::ethercat::slave::resource_id(s.key),
+    };
+    if (const auto err = this->ctx->client->statuses.set(status))
+        LOG(WARNING) << SCAN_LOG_PREFIX << "failed to update slave status: " << err;
 }
 
 bool Scanner::exec(

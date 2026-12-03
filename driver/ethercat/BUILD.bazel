@@ -127,6 +127,7 @@ cc_library(
         "//x/cpp/json",
         "//x/cpp/lib",
         "//x/cpp/telem",
+        "//x/cpp/uuid",
         "@abseil-cpp//absl/log",
         "@abseil-cpp//absl/log:vlog_is_on",
     ] + select({
