@@ -37,8 +37,9 @@ Another create adds it when all its effects commit in its transaction.
 An opted-in endpoint binds with `bind.Keyed(s, path, apply)`, beside `bind.Write`
 (`core/pkg/api/bind/write.go`). `path` is a new constant (`PathRackCreate`,
 `PathAPIKeyCreate`) in its own block in `core/pkg/api/batch.go`, outside `batchRoutes`.
-`bind.Write` panics at wiring when its request type has the field, so a key is never
-ignored. Inside the transaction of a keyed call:
+Every other write binder (`Write`, `WritePrepared`, `WriteRetrievable`,
+`RehearseRetrievable`, `WriteUnchecked`) panics at construction when its request type
+has the field, so a key is never ignored. Inside the transaction of a keyed call:
 
 1. Derive with HKDF-SHA256 from the key, salted with the subject and `path`: a record
    ID, a response key, and a request MAC key.
@@ -144,8 +145,9 @@ needs a key.
 | 4     | Send a saved enrollment key when the Driver enrolls  | `driver/rack`                                                               | 3          |
 | 5     | Take an idempotency key in the TS and Python clients | `client/ts`, `client/py`                                                    | 2          |
 
-The field is optional, so old clients work. An old Core drops the unknown field, so a
-new Driver against it behaves as today.
+The field is optional, so old clients work. An old Core drops the unknown field. A new
+Driver against it no longer deletes the rack on a transport error, so a retry can leave
+one orphan rack and API key.
 
 ## 6 What this RFC does not cover
 
