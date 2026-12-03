@@ -57,8 +57,11 @@ var (
 		apichannel.CreateRequest,
 		apichannel.CreateResponse,
 	]
-	deleteChannels freighter.UnaryHandler[apichannel.DeleteRequest, struct{}]
-	dispatch       freighter.UnaryHandler[
+	deleteChannels freighter.UnaryHandler[
+		apichannel.DeleteRequest,
+		apichannel.DeleteResponse,
+	]
+	dispatch freighter.UnaryHandler[
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]

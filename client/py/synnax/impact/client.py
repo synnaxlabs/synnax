@@ -10,13 +10,15 @@
 from pydantic import BaseModel
 
 from freighter import UnaryClient
-from synnax import resource
+from synnax import group, resource
 from synnax.channel import types_gen as channel
 from synnax.exceptions import ValidationError
 from synnax.impact.types_gen import (
     ApplyRequest,
     Change,
     DeleteChange,
+    DeleteGroupsChange,
+    DeleteGroupsResponse,
     DeleteResponse,
     Effect,
     Plan,
@@ -51,6 +53,22 @@ def delete_channels(keys: list[channel.Key]) -> DeleteChange:
     return DeleteChange(records=[channel.resource_id(key) for key in keys])
 
 
+def delete_groups(keys: list[group.Key]) -> DeleteGroupsChange:
+    """Returns the change that deletes the channel folders with keys and their
+    tombstones.
+    """
+    return DeleteGroupsChange(groups=keys)
+
+
+def _response_type(
+    change: Change,
+) -> type[DeleteResponse] | type[DeleteGroupsResponse]:
+    """Returns the type of the response to change."""
+    if isinstance(change, DeleteGroupsChange):
+        return DeleteGroupsResponse
+    return DeleteResponse
+
+
 class Client:
     """Lists every record that a delete of records touches, and carries it out."""
 
@@ -72,7 +90,7 @@ class Client:
         it. Writes nothing. Raises ValidationError when two picks name one record.
         """
         req = PlanRequest(change=change, picks=_wire_picks(picks), hidden=hidden)
-        return self._client.send("/impact/plan", req, DeleteResponse).plan
+        return self._client.send("/impact/plan", req, _response_type(change)).plan
 
     def apply(
         self,
@@ -90,4 +108,4 @@ class Client:
         req = ApplyRequest(
             change=change, token=token, picks=_wire_picks(picks), hidden=hidden
         )
-        return self._client.send("/impact/apply", req, DeleteResponse).plan
+        return self._client.send("/impact/apply", req, _response_type(change)).plan

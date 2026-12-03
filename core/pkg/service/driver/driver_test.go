@@ -82,6 +82,27 @@ func run(ctx context.Context, d *driver.Driver) running {
 }
 
 var _ = Describe("Driver", func() {
+	// Run configures every stored task of the rack, so a task that a spec leaves would
+	// race the commands of a later spec.
+	BeforeEach(func() {
+		DeferCleanup(func(ctx SpecContext) {
+			var tasks []task.Task
+			Expect(taskService.NewRetrieve().
+				Where(task.MatchRacks(coreRack)).
+				Entries(&tasks).
+				Exec(ctx, db)).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := taskService.NewWriter(tx)
+				for _, t := range tasks {
+					if err := w.Delete(ctx, t.Key, true); err != nil {
+						return err
+					}
+				}
+				return nil
+			})).To(Succeed())
+		})
+	})
+
 	embeddedRackKey := func(ctx context.Context) rack.Key {
 		GinkgoHelper()
 		var r rack.Rack
@@ -414,6 +435,65 @@ var _ = Describe("Driver", func() {
 			Expect(d.Ready()).To(BeClosed())
 		})
 
+		It("Should log once Run has configured the stored tasks", func(
+			ctx SpecContext,
+		) {
+			t := task.Task{
+				Rack: coreRack,
+				Name: "Gated Task",
+				Type: pagerduty.AlertTaskType,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return taskService.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return taskService.NewWriter(tx).Delete(ctx, t.Key, false)
+				})).To(Succeed())
+			})
+			configuring := make(chan struct{})
+			gate := make(chan struct{})
+			core, logs := observer.New(zap.InfoLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			DeferClose(run(ctx, MustSucceed(driver.Open(ctx, driver.Config{
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+				DB:              node.DB,
+				Rack:            rackService,
+				RackKey:         coreRack,
+				Task:            taskService,
+				Framer:          framerSvc,
+				Channel:         channelSvc,
+				Status:          statusSvc,
+				Factories: []driver.Factory{&mockFactory{
+					name: "test",
+					configureFunc: func(
+						_ context.Context,
+						st task.Task,
+					) (driver.Task, error) {
+						if st.Key != t.Key {
+							return nil, driver.ErrTaskNotHandled
+						}
+						close(configuring)
+						<-gate
+						return &mockTask{key: st.Key}, nil
+					},
+				}},
+				HostKey: 1,
+			}))))
+			configured := func() int {
+				return logs.FilterMessage("configured existing tasks").Len()
+			}
+			// The gate opens before Run stops, so a failed spec does not hang.
+			openGate := sync.OnceFunc(func() { close(gate) })
+			DeferCleanup(openGate)
+			Eventually(configuring).Should(BeClosed())
+			Expect(configured()).To(BeZero())
+			openGate()
+			Eventually(configured).Should(Equal(1))
+		})
+
 		It("Should return an error when called after Close", func(ctx SpecContext) {
 			d := openDriver(ctx, &mockFactory{name: "test"})
 			Expect(d.Close()).To(Succeed())
@@ -619,14 +699,6 @@ var _ = Describe("Driver", func() {
 		}
 
 		It("should create and configure a task once per rack", func(ctx SpecContext) {
-			d := openDriver(ctx, &mockFactory{name: "test"})
-			for _, t := range retrieveAlertTasks(ctx) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return taskService.NewWriter(tx).Delete(ctx, t.Key, true)
-				})).To(Succeed())
-			}
-			Expect(d.Close()).To(Succeed())
-
 			var configured sync.Map
 			factory := &mockFactory{
 				name: "test",
@@ -638,7 +710,7 @@ var _ = Describe("Driver", func() {
 					return &mockTask{key: t.Key}, nil
 				},
 			}
-			d = openDriver(ctx, factory)
+			d := openDriver(ctx, factory)
 			tasks := retrieveAlertTasks(ctx)
 			Expect(tasks).To(HaveLen(1))
 			Expect(tasks[0].Name).To(Equal("Scanner"))

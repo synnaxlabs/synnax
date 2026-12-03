@@ -72,8 +72,9 @@ export const removeEdgePayloadZ = z.object({
 export type RemoveEdgePayload = z.infer<typeof removeEdgePayloadZ>;
 
 /**
- * Set replaces the value at a path in the schematic's name, group, or project, or in
- * the config of a node or edge. No-op when no node or edge has the key.
+ * Set replaces the value at a path in the schematic's name, group, or project, in the
+ * config, parent, lock, or stacking order of a node, or in the config or stacking order
+ * of an edge. No-op when no node or edge has the key.
  */
 export const setPayloadZ = patch.setZ;
 
@@ -81,8 +82,8 @@ export type SetPayload = patch.Set;
 
 /**
  * Remove removes an entry from a list or a field from an object in the schematic's
- * group or project, or in the config of a node or edge. No-op when no node or edge has
- * the key.
+ * group or project, or in the config of a node or edge, or removes the parent of a
+ * node. No-op when no node or edge has the key.
  */
 export const removePayloadZ = patch.removeZ;
 

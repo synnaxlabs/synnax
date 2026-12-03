@@ -21,6 +21,7 @@ const pipe = (bends: xy.XY[] = []): schematic.Edge => ({
   key: "p",
   source: { node: "a", param: "2" },
   target: { node: "b", param: "1" },
+  zIndex: 0,
   config: { ...Edge.REGISTRY.pipe.defaultConfig(), bends },
 });
 
@@ -97,6 +98,35 @@ describe("tee", () => {
           margin: 14,
         }),
       ).toBeNull();
+    });
+  });
+
+  describe("nearest", () => {
+    const near = { key: "q", points: [at(0, 4), at(100, 4)] };
+
+    it("should find the tap on the nearest line", () => {
+      const q = { ...pipe(), key: "q" };
+      expect(
+        tee.nearest({
+          lines: [{ key: "p", points: L }, near],
+          pipes: [pipe(), q],
+          cursor: at(40, 5),
+          reach: 8,
+          margin: 14,
+        }),
+      ).toMatchObject({ pipe: { key: "q" }, at: at(40, 4) });
+    });
+
+    it("should leave out the line of a pipe the cursor may not join", () => {
+      expect(
+        tee.nearest({
+          lines: [{ key: "p", points: L }, near],
+          pipes: [pipe()],
+          cursor: at(40, 5),
+          reach: 8,
+          margin: 14,
+        }),
+      ).toMatchObject({ pipe: { key: "p" }, at: at(40, 0) });
     });
   });
 
@@ -236,6 +266,7 @@ describe("tee", () => {
       key,
       position: at(0, 0),
       zIndex: 0,
+      locked: false,
       config: Node.createConfig({ variant }),
     });
     const edge = (
@@ -247,12 +278,14 @@ describe("tee", () => {
       key,
       source,
       target,
+      zIndex: 0,
       config: { ...Edge.REGISTRY.pipe.defaultConfig(), bends },
     });
     const J: schematic.Node = {
       key: "j",
       position: at(84, -16),
       zIndex: 0,
+      locked: false,
       config: Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "cross_junction" },
@@ -362,6 +395,29 @@ describe("tee", () => {
     it("should leave a pipe redrawn in the same batch alone", () => {
       const actions = [remove, schematic.addEdge({ edge: branch })];
       expect(tee.heal(current([head, rest, branch]), actions)).toEqual(actions);
+    });
+
+    describe("vanishes", () => {
+      it("should be true when the junction keeps two pipes of one kind", () => {
+        expect(tee.vanishes([head, rest, branch], "j", "r")).toBe(true);
+      });
+
+      it("should be true when the junction keeps no pipe", () => {
+        expect(tee.vanishes([branch], "j", "r")).toBe(true);
+      });
+
+      it("should be false when the junction keeps three pipes", () => {
+        const fourth = edge("s", { node: "c", param: "1" }, { node: "j", param: "4" });
+        expect(tee.vanishes([head, rest, branch, fourth], "j", "r")).toBe(false);
+      });
+
+      it("should be false when the two pipes it keeps differ in kind", () => {
+        const signal: schematic.Edge = {
+          ...rest,
+          config: { ...Edge.REGISTRY.electric.defaultConfig() },
+        };
+        expect(tee.vanishes([head, signal, branch], "j", "r")).toBe(false);
+      });
     });
 
     describe("a removed symbol", () => {

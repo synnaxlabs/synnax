@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, type icd, type Synnax } from "@synnaxlabs/client";
+import { type bus, channel, type device, type Synnax } from "@synnaxlabs/client";
 
 import {
   applyMessage,
@@ -23,7 +23,7 @@ import { Stored } from "@/platform/icd/stored";
 import { Task } from "@/platform/task";
 
 /** @returns the key under which a device stores the channels of a message. */
-const storedKeyOf = ({ source, read }: BoundMessage<icd.ReadEntry>): string =>
+const storedKeyOf = ({ source, read }: BoundMessage<bus.ReadEntry>): string =>
   Stored.key(source.key, source.messages[read].message);
 
 /**
@@ -35,8 +35,8 @@ const storedKeyOf = ({ source, read }: BoundMessage<icd.ReadEntry>): string =>
 export const planEntries = (
   planner: Task.Planner,
   device: string,
-  entries: icd.ReadEntry[],
-  bound: BoundMessage<icd.ReadEntry>[],
+  entries: bus.ReadEntry[],
+  bound: BoundMessage<bus.ReadEntry>[],
   stored: Task.StoredChannels["read"],
 ): MessagePlan[] =>
   planMessages(
@@ -57,7 +57,7 @@ export const planEntries = (
  */
 export const configureEntries = async (
   client: Synnax,
-  entries: icd.ReadEntry[],
+  entries: bus.ReadEntry[],
   dev: Pick<device.Device, "name">,
   stored: Task.StoredChannels["read"],
 ): Promise<void> => {
@@ -66,7 +66,7 @@ export const configureEntries = async (
     client,
     enabled.map(({ icd }) => icd),
   );
-  const position = (entry: icd.ReadEntry): number => entries.indexOf(entry) + 1;
+  const position = (entry: bus.ReadEntry): number => entries.indexOf(entry) + 1;
   // Every message is checked before any channel is created.
   const bound = enabled.flatMap((entry) =>
     entry.messages.map((_, read) =>

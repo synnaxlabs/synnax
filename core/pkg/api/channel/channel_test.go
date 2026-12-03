@@ -369,6 +369,47 @@ var _ = Describe("Service", func() {
 
 	Describe("Delete", func() {
 		It(
+			"Should return the key of each channel that it deletes, the unused index of "+
+				"a calculated channel included",
+			func(ctx SpecContext) {
+				calc := channel.Channel{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float64T,
+					Expression: "return 1 + 1",
+					Virtual:    true,
+				}
+				named := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+				created := []channel.Channel{calc, named}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).CreateMany(ctx, &created)
+				})).To(Succeed())
+				calc, named = retrieveChannel(ctx, created[0].Key()), created[1]
+				Expect(calc.Index()).ToNot(BeZero())
+				deleter := MustSucceed(rbactestutil.CreateUser(
+					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+				))
+				grantOn(
+					ctx,
+					deleter.ResourceID(),
+					[]access.Action{access.ActionRetrieve, access.ActionDelete},
+					resource.ID{Type: resource.TypeChannel},
+				)
+				res := MustSucceed(deleteChannels(
+					AuthedCtx(ctx, deleter),
+					apichannel.DeleteRequest{
+						Keys:  channel.Keys{calc.Key()},
+						Names: []string{named.Name},
+					},
+				))
+				Expect(res.Keys).To(ConsistOf(calc.Key(), calc.Index(), named.Key()))
+			},
+		)
+
+		It(
 			"Should refuse to delete an index that a data channel uses as it did before",
 			func(
 				ctx SpecContext,

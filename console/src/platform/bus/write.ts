@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, icd } from "@synnaxlabs/client";
+import type { bus, device } from "@synnaxlabs/client";
 import type { record } from "@synnaxlabs/x";
 import type { z } from "zod";
 
@@ -18,7 +18,7 @@ import { ICD } from "@/platform/icd";
 /** The config of a task that sends ICD messages to one device. */
 export interface WriteConfig extends record.Unknown {
   device: device.Key;
-  targets: icd.WriteTarget[];
+  targets: bus.WriteTarget[];
 }
 
 /** The schemas of a write task, as createSchemas returns them. */

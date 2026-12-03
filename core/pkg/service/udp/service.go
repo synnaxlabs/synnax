@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
@@ -164,7 +165,7 @@ func (s *Service) detachRead(
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) (bool, error) {
-	return s.reads.DetachEntries(ctx, snap, cfg.Entries)
+	return bus.DetachEntries(ctx, snap, s.reads, cfg.Entries)
 }
 
 // checkRead checks each entry of cfg against its ICD and its channels, read through
@@ -174,7 +175,7 @@ func (s *Service) checkRead(
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) error {
-	return s.reads.Check(ctx, snap, read.Entries(cfg.Entries), nil, nil)
+	return s.reads.Check(ctx, snap, bus.Reads(cfg.Entries), nil, nil)
 }
 
 // checkReadStart checks cfg as checkRead does, and that each message of an entry with
@@ -187,7 +188,7 @@ func (s *Service) checkReadStart(
 	if err := s.checkRead(ctx, snap, cfg); err != nil {
 		return err
 	}
-	return s.reads.CheckBound(ctx, snap, read.Entries(cfg.Entries))
+	return s.reads.CheckBound(ctx, snap, bus.Reads(cfg.Entries))
 }
 
 // hashRead writes to h the framing and the payload of each ICD message that an entry
@@ -198,7 +199,7 @@ func (s *Service) hashRead(
 	cfg *ReadConfig,
 	h *content.Hash,
 ) error {
-	return s.reads.Hash(ctx, snap, h, read.Entries(cfg.Entries))
+	return s.reads.Hash(ctx, snap, h, bus.Reads(cfg.Entries))
 }
 
 // resolveWrite checks each target of cfg against its ICD and its channels, read
@@ -219,7 +220,7 @@ func (s *Service) detachWrite(
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 ) (bool, error) {
-	return s.writes.DetachTargets(ctx, snap, cfg.Targets)
+	return bus.DetachTargets(ctx, snap, s.writes, cfg.Targets)
 }
 
 // checkWrite checks each target of cfg against its ICD and its channels, read through
@@ -229,7 +230,7 @@ func (s *Service) checkWrite(
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
 ) error {
-	return s.writes.Check(ctx, snap, write.Targets(cfg.Targets), nil, nil)
+	return s.writes.Check(ctx, snap, bus.Writes(cfg.Targets), nil, nil)
 }
 
 // hashWrite writes to h the framing and the payload of the ICD message that each
@@ -240,7 +241,7 @@ func (s *Service) hashWrite(
 	cfg *WriteConfig,
 	h *content.Hash,
 ) error {
-	return s.writes.Hash(ctx, snap, h, write.Targets(cfg.Targets))
+	return s.writes.Hash(ctx, snap, h, bus.Writes(cfg.Targets))
 }
 
 // Close closes the service and releases the resources it holds. Close is not safe

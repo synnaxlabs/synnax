@@ -47,7 +47,6 @@ var _ = Describe("Detach", func() {
 			return icdSvc.NewWriter(tx).Create(ctx, &ic)
 		})).To(Succeed())
 	}
-	target := func() icd.WriteTarget { return icd.WriteTarget{ICD: ic.Key, Message: wm} }
 	BeforeEach(func() {
 		value, unit = uuid.New(), uuid.New()
 		ic = icd.ICD{
@@ -69,42 +68,6 @@ var _ = Describe("Detach", func() {
 			},
 		}
 		resolver = write.NewResolver(icdSvc, nil)
-	})
-
-	Describe("DetachTargets", func() {
-		It("Should leave a target that fits its ICD", func(ctx SpecContext) {
-			store(ctx)
-			targets := []icd.WriteTarget{target()}
-			Expect(resolver.DetachTargets(ctx, db, targets)).To(BeFalse())
-			Expect(targets[0].Message.Bindings).To(HaveLen(2))
-		})
-
-		It("Should drop the binding of a field that the message lacks", func(
-			ctx SpecContext,
-		) {
-			withFields(value)
-			store(ctx)
-			targets := []icd.WriteTarget{target()}
-			Expect(resolver.DetachTargets(ctx, db, targets)).To(BeTrue())
-			Expect(targets[0].Message.Bindings).To(HaveExactElements(
-				HaveField("Variant", HaveField("Field", value)),
-			))
-		})
-
-		It("Should leave a target whose message the ICD lacks", func(ctx SpecContext) {
-			store(ctx)
-			wm.Message = uuid.New()
-			targets := []icd.WriteTarget{target()}
-			Expect(resolver.DetachTargets(ctx, db, targets)).To(BeFalse())
-			Expect(targets[0].Message.Bindings).To(HaveLen(2))
-		})
-
-		It("Should skip a target whose ICD does not exist", func(ctx SpecContext) {
-			withFields(value)
-			targets := []icd.WriteTarget{target()}
-			Expect(resolver.DetachTargets(ctx, db, targets)).To(BeFalse())
-			Expect(targets[0].Message.Bindings).To(HaveLen(2))
-		})
 	})
 
 	Describe("DetachEach", func() {

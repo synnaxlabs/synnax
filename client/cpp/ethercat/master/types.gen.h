@@ -218,7 +218,8 @@ update_from_proto(const ::service::ethercat_master::pb::Update &pb);
 
 /// @brief Order is a sort of masters.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -239,7 +240,7 @@ using Status = ::synnax::status::Status<StatusDetails>;
 struct RetrieveOptions {
     /// @brief search_term keeps the masters that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the masters. An absent order sorts them by key.
+    /// @brief order sorts the masters. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the masters strictly past this position in their order.
     std::optional<Cursor> after;
@@ -256,7 +257,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the masters that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the masters. An absent order sorts them by key.
+    /// @brief order sorts the masters. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the masters strictly past this position in their order.
     std::optional<Cursor> after;
