@@ -10,6 +10,7 @@
 import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import type { policy } from "@/access/policy";
 import { channel } from "@/channel";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/index";
 import {
@@ -167,7 +168,7 @@ describe("channel", () => {
       ]);
       const r = await createEmptyRole(client);
       const [, cut] = await client.access.policies.create(
-        [kept, lost].map((ch) => ({
+        [kept, lost].map((ch): policy.New => ({
           name: ch.name,
           role: r.key,
           objects: [channel.resourceID(ch.key)],
