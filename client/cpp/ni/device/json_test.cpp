@@ -19,7 +19,7 @@ TEST(DigitalOutputChannels, RoundTripsLines) {
     Configuration config{.name = "Module"};
     config.digital_output[2] = DigitalOutputChannels{
         .state_index = 1,
-        .lines = {{7, CommandStatePair{.command = 2, .state = 3}}},
+        .lines = {{7, channel::CommandStatePair{.command = 2, .state = 3}}},
     };
     const auto j = config.to_json();
     ASSERT_EQ(j["digital_output"]["2"]["lines"]["7"]["command"], 2);
@@ -74,7 +74,10 @@ TEST(Device, RoundTripsProto) {
     };
     dev.analog_input.channels[3] = 4;
     dev.counter_input[2] = CounterInputChannels{.index = 8, .channel = 9};
-    dev.digital_output[1].lines[255] = CommandStatePair{.command = 13, .state = 14};
+    dev.digital_output[1].lines[255] = channel::CommandStatePair{
+        .command = 13,
+        .state = 14
+    };
     dev.hardware = Hardware{
         .analog_inputs = {AnalogInputPort{
             .port = 1,

@@ -480,7 +480,7 @@ var _ = Describe("References", Ordered, func() {
 				tx gorp.Tx,
 				b bindings,
 			) (string, error) {
-				outputs := map[labjack.T7DigitalPort]labjack.CommandStatePair{
+				outputs := map[labjack.T7DigitalPort]channel.CommandStatePair{
 					labjack.T7DigitalPortDio1: {Command: b.cmd},
 				}
 				d := labjack.Device{

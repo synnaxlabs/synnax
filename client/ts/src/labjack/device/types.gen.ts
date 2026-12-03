@@ -236,15 +236,6 @@ export const T_8_DIGITAL_PORTS = [
 export const t8DigitalPortZ = z.enum(T_8_DIGITAL_PORTS);
 export type T8DigitalPort = z.infer<typeof t8DigitalPortZ>;
 
-/** CommandStatePair is the pair of channels that writes to one port. */
-export const commandStatePairZ = z.object({
-  /** command is the channel that commands the port. */
-  command: channel.keyZ.refine((v) => v !== 0, "Command is required"),
-  /** state is the channel that holds the state of the port. */
-  state: channel.keyZ.optional(),
-});
-export interface CommandStatePair extends z.infer<typeof commandStatePairZ> {}
-
 /** Order is a sort of devices. */
 export const orderZ = z.object({
   /** field is the field to sort by. Records with equal values sort in storage order. */
@@ -264,12 +255,14 @@ export const t4PortsZ = z.object({
   analogInput: z.partialRecord(t4AnalogInputPortZ, channel.keyZ).default(() => ({})),
   /** analogOutput maps an analog output port to the channels that write to it. */
   analogOutput: z
-    .partialRecord(analogOutputPortZ, commandStatePairZ)
+    .partialRecord(analogOutputPortZ, channel.commandStatePairZ)
     .default(() => ({})),
   /** digitalInput maps a digital port to the channel that holds its samples. */
   digitalInput: z.partialRecord(t4DigitalPortZ, channel.keyZ).default(() => ({})),
   /** digitalOutput maps a digital port to the channels that write to it. */
-  digitalOutput: z.partialRecord(t4DigitalPortZ, commandStatePairZ).default(() => ({})),
+  digitalOutput: z
+    .partialRecord(t4DigitalPortZ, channel.commandStatePairZ)
+    .default(() => ({})),
 });
 export interface T4Ports extends z.infer<typeof t4PortsZ> {}
 
@@ -285,12 +278,14 @@ export const t7PortsZ = z.object({
   analogInput: z.partialRecord(t7AnalogInputPortZ, channel.keyZ).default(() => ({})),
   /** analogOutput maps an analog output port to the channels that write to it. */
   analogOutput: z
-    .partialRecord(analogOutputPortZ, commandStatePairZ)
+    .partialRecord(analogOutputPortZ, channel.commandStatePairZ)
     .default(() => ({})),
   /** digitalInput maps a digital port to the channel that holds its samples. */
   digitalInput: z.partialRecord(t7DigitalPortZ, channel.keyZ).default(() => ({})),
   /** digitalOutput maps a digital port to the channels that write to it. */
-  digitalOutput: z.partialRecord(t7DigitalPortZ, commandStatePairZ).default(() => ({})),
+  digitalOutput: z
+    .partialRecord(t7DigitalPortZ, channel.commandStatePairZ)
+    .default(() => ({})),
 });
 export interface T7Ports extends z.infer<typeof t7PortsZ> {}
 
@@ -301,12 +296,14 @@ export const t8PortsZ = z.object({
   analogInput: z.partialRecord(t8AnalogInputPortZ, channel.keyZ).default(() => ({})),
   /** analogOutput maps an analog output port to the channels that write to it. */
   analogOutput: z
-    .partialRecord(analogOutputPortZ, commandStatePairZ)
+    .partialRecord(analogOutputPortZ, channel.commandStatePairZ)
     .default(() => ({})),
   /** digitalInput maps a digital port to the channel that holds its samples. */
   digitalInput: z.partialRecord(t8DigitalPortZ, channel.keyZ).default(() => ({})),
   /** digitalOutput maps a digital port to the channels that write to it. */
-  digitalOutput: z.partialRecord(t8DigitalPortZ, commandStatePairZ).default(() => ({})),
+  digitalOutput: z
+    .partialRecord(t8DigitalPortZ, channel.commandStatePairZ)
+    .default(() => ({})),
 });
 export interface T8Ports extends z.infer<typeof t8PortsZ> {}
 
