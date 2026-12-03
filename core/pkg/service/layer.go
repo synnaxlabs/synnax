@@ -1299,6 +1299,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// later services have staged the legacy data these migrations consume. Table chains
 	// handle single-table format upgrades; anything that reads another service's staged
 	// data belongs here.
+	storedArcConfig := parser.Config{AllowDashedNames: !l.Channel.ShouldValidateNames()}
 	if err = gorp.Migrate(ctx, gorp.MigrateConfig{
 		Instrumentation: cfg.Child("composition"),
 		DB:              cfg.Distribution.DB,
@@ -1323,9 +1324,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 				l.Table,
 				cfg.Distribution.Channel.IssuedAtFirstOpen,
 			),
-			newArcTextMigration(parser.Config{
-				AllowDashedNames: !l.Channel.ShouldValidateNames(),
-			}),
+			newModuleClashMigration(storedArcConfig),
+			newArcTextMigration(storedArcConfig),
 			newRenameReport(l.Resource, l.Status),
 		),
 	}); !ok(err, nil) {

@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
@@ -27,12 +28,14 @@ import (
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	ontology "github.com/synnaxlabs/synnax/pkg/service/ontology/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -143,11 +146,7 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 			w := channelv1.Rewriter{
 				Renames: renames,
 				Config:  cfg,
-				Ambient: slices.Concat(
-					stl.NewSymbols(),
-					arcstatus.NewSymbols(),
-					ranges.NewSymbols(),
-				),
+				Ambient: storedArcSymbols(),
 			}
 			var arcs []arc.Arc
 			if err = gorp.NewRetrieve[arc.Key, arc.Arc]().
@@ -170,6 +169,132 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, changed...)
 		},
 	)
+}
+
+// storedArcSymbols returns the symbols that a stored Arc reads with no import.
+func storedArcSymbols() []*symbol.Symbol {
+	return slices.Concat(stl.NewSymbols(), arcstatus.NewSymbols(), ranges.NewSymbols())
+}
+
+// newModuleClashMigration returns the migration that renames each top-level channel
+// folder through which a stored Arc reads a module member: the folder is named like the
+// module and holds a channel named like the member, so the path would also name the
+// member. The folder takes the first free suffix among the top-level channels and
+// folders, and the rename is staged (StageRename). It reads each text with cfg as a
+// v0.62 Core read it, so it runs before the Arc text pass.
+func newModuleClashMigration(cfg parser.Config) gorp.Migration {
+	return migrate.New(
+		"v63_module_clashes",
+		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+			reads, err := moduleReads(ctx, tx, cfg)
+			if err != nil || len(reads) == 0 {
+				return err
+			}
+			var channels []channel.Channel
+			if err = gorp.NewRetrieve[channel.Key, channel.Channel]().
+				Entries(&channels).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			var folders []group.Group
+			if err = gorp.NewRetrieve[group.Key, group.Group]().
+				Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
+					return g.Scope == resource.TypeChannel && g.Parent == nil, nil
+				})).
+				Entries(&folders).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			slices.SortFunc(
+				folders,
+				func(a, b group.Group) int { return a.Key.Compare(b.Key) },
+			)
+			topLevel := make(set.Set[string], len(folders))
+			held := make(map[group.Key]set.Set[string], len(folders))
+			for _, ch := range channels {
+				if ch.Group == nil {
+					topLevel.Add(ch.Name)
+				} else if names, ok := held[*ch.Group]; ok {
+					names.Add(ch.Name)
+				} else {
+					held[*ch.Group] = set.New(ch.Name)
+				}
+			}
+			for _, f := range folders {
+				topLevel.Add(f.Name)
+			}
+			var renamed []group.Group
+			for _, f := range folders {
+				if !slices.ContainsFunc(reads[f.Name].Slice(), held[f.Key].Contains) {
+					continue
+				}
+				name := channelv1.FreeName(f.Name, topLevel.Contains)
+				topLevel.Add(name)
+				if err = channelv1.StageRename(
+					ctx,
+					tx,
+					f.ResourceID(),
+					f.Name,
+					channelv1.ReasonModule,
+				); err != nil {
+					return err
+				}
+				f.Name = name
+				renamed = append(renamed, f)
+			}
+			return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, renamed...)
+		},
+	)
+}
+
+// moduleReads returns the members that the stored Arcs read from each module, by the
+// name of the module.
+func moduleReads(
+	ctx context.Context,
+	tx gorp.Tx,
+	cfg parser.Config,
+) (map[string]set.Set[string], error) {
+	var arcs []arc.Arc
+	if err := gorp.NewRetrieve[arc.Key, arc.Arc]().
+		Entries(&arcs).
+		Exec(ctx, tx); err != nil {
+		return nil, err
+	}
+	ambient := storedArcSymbols()
+	reads := make(map[string]set.Set[string])
+	for _, a := range arcs {
+		for _, src := range storedTexts(a.Base().Source) {
+			names, err := channelv1.ModuleReads(src, cfg, ambient)
+			if err != nil {
+				return nil, err
+			}
+			for _, n := range names {
+				if members, ok := reads[n.Head]; ok {
+					members.Add(n.Tail)
+				} else {
+					reads[n.Head] = set.New(n.Tail)
+				}
+			}
+		}
+	}
+	return reads, nil
+}
+
+// storedTexts returns each stored text of src.
+func storedTexts(src arc.Source) []channelv1.Source {
+	switch v := src.Variant.(type) {
+	case arc.TextSource:
+		return []channelv1.Source{
+			{Text: v.Text.Materialize().Raw, Form: channelv1.FormProgram},
+		}
+	case arc.GraphSource:
+		texts := make([]channelv1.Source, len(v.Graph.Functions))
+		for i, f := range v.Graph.Functions {
+			texts[i] = channelv1.Source{Text: f.Body.Raw, Form: channelv1.FormBody}
+		}
+		return texts
+	}
+	return nil
 }
 
 // renameSource rewrites each stored text of src with w, stages each reference that the
@@ -380,7 +505,7 @@ func renameStatus(r channelv1.StagedRename, name string) (status.Status[any], er
 	if r.ID.Type == resource.TypeGroup {
 		noun = "folder"
 	}
-	reason, err := renameReason(r.Reason, noun)
+	reason, err := renameReason(r, noun)
 	if err != nil {
 		return status.Status[any]{}, errors.Wrapf(err, "staged rename of %s", r.ID)
 	}
@@ -400,9 +525,9 @@ func renameStatus(r channelv1.StagedRename, name string) (status.Status[any], er
 	}, nil
 }
 
-// renameReason returns why the upgrade renamed a noun for reason.
-func renameReason(reason channelv1.Reason, noun string) (string, error) {
-	switch reason {
+// renameReason returns why the upgrade made the rename r of a noun.
+func renameReason(r channelv1.StagedRename, noun string) (string, error) {
+	switch r.Reason {
 	case channelv1.ReasonInvalidBytes:
 		return "the old name held bytes that are not valid text", nil
 	case channelv1.ReasonSeparator:
@@ -424,8 +549,14 @@ func renameReason(reason channelv1.Reason, noun string) (string, error) {
 			"the Core keeps the top-level name %q for its metrics folder",
 			channelv1.MetricsFolder,
 		), nil
+	case channelv1.ReasonModule:
+		return fmt.Sprintf(
+			"an Arc reads a member of the module %q, and a path through the folder "+
+				"would now also name it",
+			r.From,
+		), nil
 	}
-	return "", errors.Newf("unknown reason %d", reason)
+	return "", errors.Newf("unknown reason %d", r.Reason)
 }
 
 // rangeAliasDropMigration deletes the range aliases that an upgraded store holds.
