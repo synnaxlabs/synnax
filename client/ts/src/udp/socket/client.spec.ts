@@ -217,6 +217,28 @@ describe("UDP socket", async () => {
       expect(retrieved).toMatchObject(createEndpoints());
     });
 
+    it("should set the local and remote ports", async () => {
+      const s = await create();
+      await client.udp.sockets.dispatch(s.key, [
+        udp.socket.set({ path: ["local", "port"], value: 6000 }),
+        udp.socket.set({ path: ["remote", "port"], value: 6001 }),
+      ]);
+      const retrieved = await client.udp.sockets.retrieve({ key: s.key });
+      expect(retrieved.local).toEqual({ host: "0.0.0.0", port: 6000 });
+      expect(retrieved.remote).toEqual({ host: "10.0.0.2", port: 6001 });
+    });
+
+    it("should remove the remote endpoint", async () => {
+      const s = await create();
+      await client.udp.sockets.dispatch(
+        s.key,
+        udp.socket.remove({ path: [], key: "remote" }),
+      );
+      const retrieved = await client.udp.sockets.retrieve({ key: s.key });
+      expect(retrieved.remote).toBeUndefined();
+      expect(retrieved.local).toEqual({ host: "0.0.0.0", port: 5000 });
+    });
+
     it("should throw a NotFoundError for a missing socket", async () => {
       await expect(
         client.udp.sockets.dispatch(
