@@ -13,14 +13,13 @@ from uuid import uuid4
 
 from pydantic import JsonValue
 
+from freighter import UnaryClient
 from synnax import device, rack as rack_, task
 from synnax.exceptions import PathError, ValidationError
-from synnax.modbus import server
+from synnax.modbus import bindings, server
 from synnax.modbus.types_gen import (
     ReadChannel,
     ReadConfig,
-    RegisterBit,
-    RegisterString,
     WriteChannel,
     WriteConfig,
 )
@@ -29,25 +28,6 @@ from synnax.telem import CrudeRate, Rate
 # Device identifiers - must match Console expectations
 MAKE = "Modbus"
 MODEL = "Modbus"
-
-# Device map keys keep the released type spellings, so channels created before the
-# labels were renamed keep matching.
-_READ_NAME_TYPES = {
-    "coil": "coil_input",
-    "discrete_input": "discrete_input",
-    "holding_register": "holding_register_input",
-    "input_register": "register_input",
-    "holding_register_string": "holding_register_input",
-    "input_register_string": "register_input",
-    "holding_register_bit": "holding_register_bit_input",
-    "input_register_bit": "register_bit_input",
-}
-
-_WRITE_NAME_TYPES = {
-    "coil": "coil_output",
-    "holding_register": "holding_register_output",
-    "holding_register_bit": "holding_register_bit_output",
-}
 
 # The rates libmodbus sets on Linux, macOS, and Windows. The Driver and the Console
 # accept the same list.
@@ -108,37 +88,14 @@ class ReadTask(
         task.assign_keys(self.config.channels)
 
     @override
-    def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Update device properties before task configuration.
+    def write_bindings(self, client: UnaryClient) -> None:
+        """Binds the read channels of the task to their values on the server.
 
-        The key format follows Console's readMapKey convention:
-        "{type}-{address}" for fixed-density channels, "{type}-{address}-{dataType}"
-        for register channels, "{type}-{address}-string" for string channels, and
-        "{type}-{address}-{bit}" for register bit channels, with underscores replaced
-        by hyphens.
+        :raises ValidationError: If the task has no server.
         """
         if self.config.device is None:
             raise ValidationError("Select a server for the task")
-        dev = device_client.retrieve(key=str(self.config.device))
-        props = dict(dev.properties)
-        if "read" not in props:
-            props["read"] = {"index": 0, "channels": {}}
-        channels = device.ensure_object(props, "read", "channels")
-        for ch in self.config.channels:
-            key = f"{_READ_NAME_TYPES[ch.type]}-{ch.address}"
-            if hasattr(ch, "data_type"):
-                key += f"-{ch.data_type}"
-            if isinstance(ch, RegisterString):
-                key += "-string"
-            if isinstance(ch, RegisterBit):
-                key += f"-{ch.bit}"
-            key = key.replace("_", "-")
-            channels[key] = ch.channel
-        dev.properties = props
-        device_client.dispatch(
-            dev.key, device.set(device.SetPayload(path=["properties"], value=props))
-        )
-        return dev
+        bindings.write(client, self.config.device, reads=self.config.channels)
 
 
 class WriteTask(
@@ -181,31 +138,14 @@ class WriteTask(
         task.assign_keys(self.config.channels)
 
     @override
-    def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Update device properties before task configuration.
+    def write_bindings(self, client: UnaryClient) -> None:
+        """Binds the command channels of the task to their values on the server.
 
-        The key format follows Console's writeMapKey convention: "{type}-{address}"
-        for coils, "{type}-{address}-{dataType}" for holding registers, and
-        "{type}-{address}-{bit}" for register bits, with underscores replaced by
-        hyphens.
+        :raises ValidationError: If the task has no server.
         """
         if self.config.device is None:
             raise ValidationError("Select a server for the task")
-        dev = device_client.retrieve(key=str(self.config.device))
-        props = dict(dev.properties)
-        channels = device.ensure_object(props, "write", "channels")
-        for ch in self.config.channels:
-            key = f"{_WRITE_NAME_TYPES[ch.type]}-{ch.address}"
-            if hasattr(ch, "data_type"):
-                key += f"-{ch.data_type}"
-            if isinstance(ch, RegisterBit):
-                key += f"-{ch.bit}"
-            channels[key.replace("_", "-")] = ch.channel
-        dev.properties = props
-        device_client.dispatch(
-            dev.key, device.set(device.SetPayload(path=["properties"], value=props))
-        )
-        return dev
+        bindings.write(client, self.config.device, writes=self.config.channels)
 
 
 class Device(device.Device):
