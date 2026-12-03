@@ -21,7 +21,7 @@
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http {

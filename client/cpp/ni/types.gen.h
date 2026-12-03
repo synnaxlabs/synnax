@@ -22,7 +22,8 @@
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/spatial/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
+#include "x/cpp/telem/time_span.h"
 
 namespace synnax::ni {
 
