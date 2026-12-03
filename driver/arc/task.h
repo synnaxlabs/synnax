@@ -406,6 +406,30 @@ class Task final : public task::Task {
         return !this->acquisition || this->acquisition->start();
     }
 
+    /// @brief stops the pipelines and the runtime, and clears the state of the run.
+    bool halt() {
+        auto control_stopped = true;
+        if (this->control) control_stopped = this->control->stop();
+        this->runtime->close_outputs();
+        auto acq_stopped = true;
+        if (this->acquisition) acq_stopped = this->acquisition->stop();
+        const auto runtime_stopped = this->runtime->stop();
+        if (this->rt_handle != nullptr) this->rt_handle->release();
+        std::lock_guard lock(this->state_mu);
+        // A start the streamer never answered still needs its reply.
+        for (const auto &key: this->pending_starts)
+            this->state.ack(key, false);
+        this->pending_starts.clear();
+        this->opening = false;
+        {
+            std::lock_guard scopes_lock(this->scopes_mu);
+            this->pending_scopes.reset();
+        }
+        this->scopes.reset();
+        this->state.set_data(std::nullopt);
+        return control_stopped && acq_stopped && runtime_stopped;
+    }
+
 public:
     static std::pair<std::unique_ptr<Task>, x::errors::Error> create(
         const synnax::task::Task &task_meta,
@@ -601,30 +625,6 @@ public:
         this->state.send_start(cmd_key);
         this->send_scopes();
         return started;
-    }
-
-    /// @brief stops the pipelines and the runtime, and clears the state of the run.
-    bool halt() {
-        auto control_stopped = true;
-        if (this->control) control_stopped = this->control->stop();
-        this->runtime->close_outputs();
-        auto acq_stopped = true;
-        if (this->acquisition) acq_stopped = this->acquisition->stop();
-        const auto runtime_stopped = this->runtime->stop();
-        if (this->rt_handle != nullptr) this->rt_handle->release();
-        std::lock_guard lock(this->state_mu);
-        // A start the streamer never answered still needs its reply.
-        for (const auto &key: this->pending_starts)
-            this->state.ack(key, false);
-        this->pending_starts.clear();
-        this->opening = false;
-        {
-            std::lock_guard scopes_lock(this->scopes_mu);
-            this->pending_scopes.reset();
-        }
-        this->scopes.reset();
-        this->state.set_data(std::nullopt);
-        return control_stopped && acq_stopped && runtime_stopped;
     }
 
     /// @brief stops the task and cancels a pending exit call, whose status then gives
