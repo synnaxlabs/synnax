@@ -15,7 +15,6 @@ from pydantic import ValidationError
 
 import synnax as sy
 from synnax.exceptions import PathError
-from synnax.modbus.types import _READ_NAME_TYPES, _WRITE_NAME_TYPES
 from tests.json_value import arr, obj
 from tests.task_targets import TaskTargets
 from x import net
@@ -180,12 +179,12 @@ class TestModbusReadTask:
         sy.modbus.ReadConfig.model_validate(input_data)
 
     @pytest.mark.parametrize("task", [sy.modbus.ReadTask(), sy.modbus.WriteTask()])
-    def test_update_device_properties_requires_server(
+    def test_write_bindings_requires_server(
         self, task: sy.modbus.ReadTask | sy.modbus.WriteTask
     ) -> None:
-        """Should refuse to update properties for a task that names no server."""
+        """Should refuse to bind channels for a task that names no server."""
         with pytest.raises(sy.ValidationError, match="Select a server for the task"):
-            untyped(task.update_device_properties)(None)
+            untyped(task.write_bindings)(None)
 
     def test_read_config_defaults(self) -> None:
         """Test that ReadConfig applies the shared task config defaults."""
@@ -669,174 +668,165 @@ class TestModbusWriteTask:
 
 
 @pytest.mark.modbus
-class TestModbusDevicePropertyUpdates:
-    """Tests that device properties are correctly updated with channel mappings."""
+class TestModbusBindings:
+    """Tests that configuring a task binds its channels on the typed server."""
 
-    def test_read_task_updates_device_properties(self, client: sy.Synnax) -> None:
-        """Test that configuring a ReadTask updates device properties with channel
-        mappings.
-        """
-        # Create a rack
-        rack = client.racks.retrieve_embedded_rack()
-
-        # Create a device
-        device = sy.modbus.Device(
-            host="127.0.0.1",
-            port=502,
-            name="Test Modbus Device",
-            location="127.0.0.1:502",
-            rack=rack.key,
-            swap_bytes=False,
-            swap_words=False,
-        )
-
-        client.devices.create(device)
-
-        # Create channels
+    @staticmethod
+    def _channels(
+        client: sy.Synnax, count: int, data_type: sy.DataType = sy.DataType.UINT16
+    ) -> tuple[sy.Channel, list[sy.Channel]]:
         suffix = random_name()
-        time_ch = client.channels.create(
+        index = client.channels.create(
             name=f"modbus_time_{suffix}",
             data_type=sy.DataType.TIMESTAMP,
             is_index=True,
         )
+        chs = [
+            client.channels.create(
+                name=f"modbus_{i}_{suffix}", data_type=data_type, index=index.key
+            )
+            for i in range(count)
+        ]
+        return index, chs
 
-        ch1 = client.channels.create(
-            name=f"register_0_{suffix}",
-            data_type=sy.DataType.UINT8,
-            index=time_ch.key,
-        )
-
-        ch2 = client.channels.create(
-            name=f"register_1_{suffix}",
-            data_type=sy.DataType.UINT16,
-            index=time_ch.key,
-        )
-
-        # Create task with multiple channel types
+    def test_read_task_binds_registers(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should bind each read channel to its register value and index."""
+        index, chs = self._channels(client, 2)
         task = sy.modbus.ReadTask(
-            name="Test Read Task",
-            device=UUID(device.key),
-            sample_rate=10,
-            stream_rate=10,
+            device=modbus_server,
             channels=[
                 sy.modbus.InputRegisterReadChannel(
-                    type="input_register",
-                    channel=ch1.key,
-                    address=0,
-                    data_type=sy.DataType.UINT8,
+                    channel=chs[0].key, address=0, data_type=sy.DataType.UINT8
                 ),
                 sy.modbus.HoldingRegisterReadChannel(
-                    type="holding_register",
-                    channel=ch2.key,
+                    channel=chs[1].key, address=5, data_type=sy.DataType.UINT16
+                ),
+            ],
+        )
+        task.write_bindings(client._transport.unary)
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert srv.reads == [
+            sy.modbus.server.Read(
+                location=sy.modbus.server.InputRegisterLocation(
+                    address=0,
+                    value=sy.modbus.server.WholeValue(data_type="uint8"),
+                ),
+                index=index.key,
+                channel=chs[0].key,
+            ),
+            sy.modbus.server.Read(
+                location=sy.modbus.server.HoldingRegisterLocation(
                     address=5,
-                    data_type=sy.DataType.UINT16,
+                    value=sy.modbus.server.WholeValue(data_type="uint16"),
                 ),
-            ],
-        )
+                index=index.key,
+                channel=chs[1].key,
+            ),
+        ]
 
-        # Trigger device property update
-        task.update_device_properties(client.devices)
-
-        # Retrieve device and check properties
-        updated_device = client.devices.retrieve(key=device.key)
-
-        # Verify read.channels mapping exists
-        assert "read" in updated_device.properties
-        assert "channels" in obj(updated_device.properties, "read")
-
-        # Verify channel keys match Console format:
-        # InputRegisterReadChannel: "register-input-{address}-{dataType}"
-        # HoldingRegisterReadChannel: "holding-register-input-{address}-{dataType}"
-        channels = obj(updated_device.properties, "read", "channels")
-
-        # Check InputRegisterReadChannel mapping (type-address-dataType,
-        # underscores replaced with hyphens)
-        assert "register-input-0-uint8" in channels
-        assert channels["register-input-0-uint8"] == ch1.key
-
-        # Check HoldingRegisterReadChannel mapping
-        assert "holding-register-input-5-uint16" in channels
-        assert channels["holding-register-input-5-uint16"] == ch2.key
-
-    def test_write_task_updates_device_properties(self, client: sy.Synnax) -> None:
-        """Test that configuring a WriteTask updates device properties with channel
-        mappings.
-        """
-        # Create a rack
-        rack = client.racks.retrieve_embedded_rack()
-
-        # Create a device
-        device = sy.modbus.Device(
-            host="127.0.0.1",
-            port=502,
-            name="Test Modbus Write Device",
-            location="127.0.0.1:502",
-            rack=rack.key,
-            swap_bytes=False,
-            swap_words=False,
-        )
-
-        client.devices.create(device)
-
-        # Create command channels
-        random_id = random_name()
-        cmd_time = client.channels.create(
-            name=f"cmd_time_{random_id}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-
-        coil_cmd = client.channels.create(
-            name=f"coil_command_{random_id}",
-            data_type=sy.DataType.UINT8,
-            index=cmd_time.key,
-        )
-
-        holding_cmd = client.channels.create(
-            name=f"holding_command_{random_id}",
-            data_type=sy.DataType.FLOAT32,
-            index=cmd_time.key,
-        )
-
-        # Create write task
+    def test_write_task_binds_coils_and_registers(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should bind each command channel to its coil or register value."""
+        _, chs = self._channels(client, 2, sy.DataType.FLOAT32)
         task = sy.modbus.WriteTask(
-            name="Test Write Task",
-            device=UUID(device.key),
+            device=modbus_server,
             channels=[
-                sy.modbus.CoilWriteChannel(
-                    type="coil",
-                    channel=coil_cmd.key,
-                    address=10,
-                ),
+                sy.modbus.CoilWriteChannel(channel=chs[0].key, address=10),
                 sy.modbus.HoldingRegisterWriteChannel(
-                    type="holding_register",
-                    channel=holding_cmd.key,
-                    address=20,
-                    data_type=sy.DataType.FLOAT32,
+                    channel=chs[1].key, address=20, data_type=sy.DataType.FLOAT32
                 ),
             ],
         )
+        task.write_bindings(client._transport.unary)
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert srv.writes == [
+            sy.modbus.server.Write(
+                location=sy.modbus.server.CoilWriteLocation(address=10),
+                channel=chs[0].key,
+            ),
+            sy.modbus.server.Write(
+                location=sy.modbus.server.HoldingRegisterWriteLocation(
+                    address=20,
+                    value=sy.modbus.server.WholeWriteValue(data_type="float32"),
+                ),
+                channel=chs[1].key,
+            ),
+        ]
 
-        # Trigger device property update
-        task.update_device_properties(client.devices)
+    def test_bits_and_strings(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should bind two bits of one register to two channels, and a string to its
+        length."""
+        _, chs = self._channels(client, 3)
+        sy.modbus.ReadTask(
+            device=modbus_server,
+            channels=[
+                sy.modbus.HoldingRegisterBitReadChannel(
+                    channel=chs[0].key, address=4, bit=0
+                ),
+                sy.modbus.HoldingRegisterBitReadChannel(
+                    channel=chs[1].key, address=4, bit=9
+                ),
+                sy.modbus.InputRegisterStringReadChannel(
+                    channel=chs[2].key, address=8, length=3
+                ),
+            ],
+        ).write_bindings(client._transport.unary)
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [r.location for r in srv.reads] == [
+            sy.modbus.server.HoldingRegisterLocation(
+                address=4, value=sy.modbus.server.BitValue(bit=0)
+            ),
+            sy.modbus.server.HoldingRegisterLocation(
+                address=4, value=sy.modbus.server.BitValue(bit=9)
+            ),
+            sy.modbus.server.InputRegisterLocation(
+                address=8, value=sy.modbus.server.StringValue(length=3)
+            ),
+        ]
 
-        # Retrieve device and check properties
-        updated_device = client.devices.retrieve(key=device.key)
+    def test_rebind_replaces_binding(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should replace the binding of the same channel and of the same value."""
+        _, chs = self._channels(client, 2)
 
-        # Verify write.channels mapping exists
-        assert "write" in updated_device.properties
-        assert "channels" in obj(updated_device.properties, "write")
+        def bind(ch: sy.Channel, address: int) -> None:
+            sy.modbus.WriteTask(
+                device=modbus_server,
+                channels=[
+                    sy.modbus.HoldingRegisterWriteChannel(
+                        channel=ch.key, address=address
+                    )
+                ],
+            ).write_bindings(client._transport.unary)
 
-        # Verify channel keys match Console format
-        channels = obj(updated_device.properties, "write", "channels")
+        bind(chs[0], 1)
+        bind(chs[0], 2)
+        bind(chs[1], 2)
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [(w.channel, w.location.address) for w in srv.writes] == [
+            (chs[1].key, 2)
+        ]
 
-        # Check coil output mapping (type-address, underscores replaced with hyphens)
-        assert "coil-output-10" in channels
-        assert channels["coil-output-10"] == coil_cmd.key
+    def test_skips_unset_channels(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should not bind a channel that the task has not set."""
+        sy.modbus.ReadTask(
+            device=modbus_server,
+            channels=[sy.modbus.CoilReadChannel(address=1)],
+        ).write_bindings(client._transport.unary)
+        assert client.modbus.servers.retrieve(modbus_server).reads == []
 
-        # Check holding register output mapping
-        assert "holding-register-output-20-float32" in channels
-        assert channels["holding-register-output-20-float32"] == holding_cmd.key
+
+@pytest.mark.modbus
+class TestModbusDevice:
+    """Tests the legacy Modbus device properties."""
 
     def test_device_connection_defaults(self) -> None:
         """Should store the defaults the Driver applies to absent fields."""
@@ -972,148 +962,6 @@ class TestModbusDevicePropertyUpdates:
                 serial_port="COM3",
                 baud_rate=baud_rate,
             )
-
-    def test_device_property_key_format(self) -> None:
-        """Test that map keys keep the released type spellings after the rename."""
-        # Test InputRegisterReadChannel key format
-        ch = sy.modbus.InputRegisterReadChannel(
-            type="input_register",
-            channel=123,
-            address=5,
-            data_type=sy.DataType.UINT8,
-        )
-        expected_key = "register-input-5-uint8"
-        key = f"{_READ_NAME_TYPES[ch.type]}-{ch.address}"
-        if hasattr(ch, "data_type"):
-            key += f"-{ch.data_type}"
-        key = key.replace("_", "-")
-        assert key == expected_key
-
-        # Test HoldingRegisterReadChannel key format
-        ch2 = sy.modbus.HoldingRegisterReadChannel(
-            type="holding_register",
-            channel=456,
-            address=10,
-            data_type=sy.DataType.FLOAT32,
-        )
-        expected_key2 = "holding-register-input-10-float32"
-        key2 = f"{_READ_NAME_TYPES[ch2.type]}-{ch2.address}"
-        if hasattr(ch2, "data_type"):
-            key2 += f"-{ch2.data_type}"
-        key2 = key2.replace("_", "-")
-        assert key2 == expected_key2
-
-        # Test coil output key format (no dataType)
-        ch3 = sy.modbus.CoilWriteChannel(
-            type="coil",
-            channel=789,
-            address=15,
-        )
-        expected_key3 = "coil-output-15"
-        key3 = f"{_WRITE_NAME_TYPES[ch3.type]}-{ch3.address}".replace("_", "-")
-        assert key3 == expected_key3
-
-    def test_bit_channels_update_device_properties(self, client: sy.Synnax) -> None:
-        """Test that register bit channels map by register and bit, so two bits of one
-        register bind to two channels."""
-        rack = client.racks.retrieve_embedded_rack()
-        device = sy.modbus.Device(
-            host="127.0.0.1",
-            port=502,
-            name="Test Modbus Bit Device",
-            location="127.0.0.1:502",
-            rack=rack.key,
-        )
-        client.devices.create(device)
-        suffix = random_name()
-        index = client.channels.create(
-            name=f"bit_time_{suffix}", data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        chs = [
-            client.channels.create(
-                name=f"bit_{i}_{suffix}",
-                data_type=sy.DataType.UINT8,
-                index=index.key,
-            )
-            for i in range(3)
-        ]
-        read = sy.modbus.ReadTask(
-            name="Bit read task",
-            device=UUID(device.key),
-            channels=[
-                sy.modbus.HoldingRegisterBitReadChannel(
-                    type="holding_register_bit", channel=chs[0].key, address=4, bit=0
-                ),
-                sy.modbus.InputRegisterBitReadChannel(
-                    type="input_register_bit", channel=chs[1].key, address=4, bit=9
-                ),
-            ],
-        )
-        read.update_device_properties(client.devices)
-        write = sy.modbus.WriteTask(
-            name="Bit write task",
-            device=UUID(device.key),
-            channels=[
-                sy.modbus.HoldingRegisterBitWriteChannel(
-                    type="holding_register_bit", channel=chs[2].key, address=4, bit=3
-                ),
-            ],
-        )
-        write.update_device_properties(client.devices)
-
-        updated = client.devices.retrieve(key=device.key)
-        read_channels = obj(updated.properties, "read", "channels")
-        assert read_channels["holding-register-bit-input-4-0"] == chs[0].key
-        assert read_channels["register-bit-input-4-9"] == chs[1].key
-        write_channels = obj(updated.properties, "write", "channels")
-        assert write_channels["holding-register-bit-output-4-3"] == chs[2].key
-
-    def test_string_channels_update_device_properties(self, client: sy.Synnax) -> None:
-        """Test that string channels map to the keys of released string registers."""
-        rack = client.racks.retrieve_embedded_rack()
-        device = sy.modbus.Device(
-            host="127.0.0.1",
-            port=502,
-            name="Test Modbus String Device",
-            location="127.0.0.1:502",
-            rack=rack.key,
-        )
-        client.devices.create(device)
-        suffix = random_name()
-        index = client.channels.create(
-            name=f"str_time_{suffix}", data_type=sy.DataType.TIMESTAMP, is_index=True
-        )
-        chs = [
-            client.channels.create(
-                name=f"str_{i}_{suffix}",
-                data_type=sy.DataType.STRING,
-                index=index.key,
-            )
-            for i in range(2)
-        ]
-        read = sy.modbus.ReadTask(
-            name="String read task",
-            device=UUID(device.key),
-            channels=[
-                sy.modbus.HoldingRegisterStringReadChannel(
-                    type="holding_register_string",
-                    channel=chs[0].key,
-                    address=4,
-                    length=6,
-                ),
-                sy.modbus.InputRegisterStringReadChannel(
-                    type="input_register_string",
-                    channel=chs[1].key,
-                    address=8,
-                    length=3,
-                ),
-            ],
-        )
-        read.update_device_properties(client.devices)
-        updated = client.devices.retrieve(key=device.key)
-        read_channels = obj(updated.properties, "read", "channels")
-        assert read_channels["holding-register-input-4-string"] == chs[0].key
-        assert read_channels["register-input-8-string"] == chs[1].key
 
 
 @pytest.mark.modbus
