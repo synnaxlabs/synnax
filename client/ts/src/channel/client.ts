@@ -153,6 +153,8 @@ export class Channel {
    * not cached. The payload does not carry it.
    */
   readonly path?: string;
+  /** Free text that says what the channel holds. */
+  readonly description: string;
 
   constructor(args: New & { frameClient?: framer.Client; uses?: Use[] });
 
@@ -174,6 +176,7 @@ export class Channel {
     group: groupKey,
     uses,
     path,
+    description = "",
   }: New & { frameClient?: framer.Client; uses?: Use[]; builtIn?: boolean }) {
     this.key = zod.parse(keyZ, key, { label: "channel key" });
     this.name = name;
@@ -191,6 +194,7 @@ export class Channel {
     this.group = groupKey;
     this.uses = uses;
     this.path = path;
+    this.description = description;
     if (argsStatus != null)
       this.status = zod.parse(statusZ, argsStatus, { label: "channel status" });
     this.frameClient = frameClient ?? null;
@@ -225,6 +229,7 @@ export class Channel {
         concurrency: this.concurrency,
         group: this.group,
         uses: this.uses,
+        description: this.description,
       },
       { label: "channel payload" },
     );

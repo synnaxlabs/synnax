@@ -22,11 +22,13 @@ import (
 )
 
 // The match weights rank an exact word far above a prefix, and a prefix above a word
-// within one edit.
+// within one edit. A match in secondary text scores one class lower: an exact word
+// weighs as a prefix does in primary text.
 const (
-	exactWeight  = 100
-	prefixWeight = 10
-	fuzzyWeight  = 1
+	exactWeight     = 100
+	prefixWeight    = 10
+	fuzzyWeight     = 1
+	secondaryFactor = 10
 )
 
 const (
@@ -50,10 +52,12 @@ type Index[K comparable] struct {
 	ids     map[K]uint32
 	entries []entry[K]
 	free    []uint32
+	// secondary counts the entries that hold secondary text.
+	secondary int
 }
 
-// entry holds one term for each unique token of its key, in the sorted order of the
-// tokens.
+// entry holds one term for each unique token of its key: the primary tokens in sorted
+// order, then the secondary tokens in sorted order, whose terms carry secondaryBit.
 type entry[K comparable] struct {
 	key   K
 	terms []term
@@ -93,23 +97,35 @@ func New[K comparable]() *Index[K] {
 	}
 }
 
+// Text is the text of one key: its primary text, and the secondary text whose matches
+// rank below the same matches in primary text.
+type Text struct{ Primary, Secondary []string }
+
 // Set indexes key under the tokens of text, replacing the tokens it held before.
-func (idx *Index[K]) Set(key K, text ...string) {
-	var tokens []string
-	if len(text) == 1 {
-		tokens = tokenize(text[0])
-	} else {
-		for _, t := range text {
-			tokens = append(tokens, tokenize(t)...)
-		}
+func (idx *Index[K]) Set(
+	key K,
+	text ...string,
+) {
+	idx.SetText(key, Text{Primary: text})
+}
+
+// SetText indexes key under the tokens of text, replacing the tokens it held before.
+// Ties between matches break on the count of primary tokens alone. A token in both
+// texts counts as primary.
+func (idx *Index[K]) SetText(key K, text Text) {
+	tokens := sortedTokens(text.Primary)
+	var extra []string
+	if len(text.Secondary) > 0 {
+		extra = slices.DeleteFunc(sortedTokens(text.Secondary), func(tok string) bool {
+			_, found := slices.BinarySearch(tokens, tok)
+			return found
+		})
 	}
-	slices.Sort(tokens)
-	tokens = slices.Compact(tokens)
 	idx.mu.Lock()
 	defer idx.mu.Unlock()
 	id, ok := idx.ids[key]
 	if ok {
-		if idx.holds(id, tokens) {
+		if idx.holds(id, tokens, extra) {
 			return
 		}
 		idx.unlink(id)
@@ -117,17 +133,42 @@ func (idx *Index[K]) Set(key K, text ...string) {
 		id = idx.alloc(key)
 	}
 	e := &idx.entries[id]
-	e.terms = slices.Grow(e.terms, len(tokens))
+	e.terms = slices.Grow(e.terms, len(tokens)+len(extra))
+	idx.link(id, tokens, 0)
+	if len(extra) > 0 {
+		idx.link(id, extra, secondaryBit)
+		idx.secondary++
+	}
+}
+
+// sortedTokens returns the unique tokens of texts in sorted order.
+func sortedTokens(texts []string) []string {
+	var tokens []string
+	if len(texts) == 1 {
+		tokens = tokenize(texts[0])
+	} else {
+		for _, t := range texts {
+			tokens = append(tokens, tokenize(t)...)
+		}
+	}
+	slices.Sort(tokens)
+	return slices.Compact(tokens)
+}
+
+// link appends a term and a posting for each of tokens to the entry at id. flag marks
+// the slot of each posting.
+func (idx *Index[K]) link(id uint32, tokens []string, flag uint32) {
+	e := &idx.entries[id]
 	for _, tok := range tokens {
 		n := idx.trie.insert(tok)
 		postings := &idx.trie.node(n).postings
 		e.terms = append(
 			e.terms,
-			term{node: n, pos: xmath.MustNarrow[uint32](len(*postings))},
+			term{node: n, pos: xmath.MustNarrow[uint32](len(*postings)) | flag},
 		)
 		*postings = append(
 			*postings,
-			posting{id: id, slot: xmath.MustNarrow[uint32](len(e.terms) - 1)},
+			posting{id: id, slot: xmath.MustNarrow[uint32](len(e.terms)-1) | flag},
 		)
 	}
 }
@@ -167,6 +208,9 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	}
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
+	if idx.secondary > 0 {
+		return idx.searchWeighted(q, words)
+	}
 	s := idx.scratch()
 	if n := len(idx.entries) - len(s.slots); n > 0 {
 		s.slots = append(s.slots, make([]uint32, n)...)
@@ -185,6 +229,53 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 		for _, m := range s.matches {
 			if idx.kept(m.id, q.Except) {
 				s.ranked = append(s.ranked, idx.rank(m.id, m.score))
+			}
+		}
+	}
+	slices.Sort(s.ranked)
+	kept := s.ranked[:limited(len(s.ranked), q.Limit)]
+	res := Result[K]{
+		Keys:     make([]K, len(kept)),
+		ranks:    make([]uint32, len(kept)),
+		complete: complete,
+	}
+	for i, r := range kept {
+		res.Keys[i] = idx.entries[uint32(r&math.MaxUint32)].key
+		res.ranks[i] = uint32(r >> 32)
+	}
+	for _, m := range s.matches {
+		s.slots[m.id] = 0
+	}
+	s.matches, s.ranked = s.matches[:0], s.ranked[:0]
+	select {
+	case idx.scratches <- s:
+	default:
+	}
+	return res
+}
+
+// searchWeighted is Search for an index that holds secondary text, with words already
+// read and the read lock held. Search keeps the plain loop, so that an index with no
+// secondary text pays nothing for weighting.
+func (idx *Index[K]) searchWeighted(q Query[K], words []string) Result[K] {
+	s := idx.scratch()
+	if n := len(idx.entries) - len(s.slots); n > 0 {
+		s.slots = append(s.slots, make([]uint32, n)...)
+	}
+	for i, word := range words {
+		s.matchWeighted(&idx.trie, word, uint32(i+1))
+	}
+	complete := false
+	for _, m := range s.matches {
+		if int(m.matched) == len(words) && idx.kept(m.id, q.Except) {
+			s.ranked = append(s.ranked, idx.rankWeighted(m.id, m.score))
+			complete = true
+		}
+	}
+	if !complete {
+		for _, m := range s.matches {
+			if idx.kept(m.id, q.Except) {
+				s.ranked = append(s.ranked, idx.rankWeighted(m.id, m.score))
 			}
 		}
 	}
@@ -229,6 +320,19 @@ func (idx *Index[K]) kept(id uint32, except func(K) bool) bool {
 func (idx *Index[K]) rank(id uint32, score int32) uint64 {
 	return uint64(newRank(score, len(idx.entries[id].terms)))<<32 | uint64(id)
 }
+
+// rankWeighted packs the rank of an entry as rank does, counting only its primary
+// tokens.
+func (idx *Index[K]) rankWeighted(id uint32, score int32) uint64 {
+	terms := idx.entries[id].terms
+	tokens := len(terms)
+	if i := slices.IndexFunc(terms, isSecondary); i >= 0 {
+		tokens = i
+	}
+	return uint64(newRank(score, tokens))<<32 | uint64(id)
+}
+
+func isSecondary(t term) bool { return t.pos&secondaryBit != 0 }
 
 // match adds the entries that match word, the word at index w-1 of the query. It adds
 // exact matches before prefixes, and prefixes before fuzzy matches, so the first match
@@ -275,15 +379,91 @@ func (s *scratch) add(t *trie, n uint32, weight int32, w uint32) {
 	}
 }
 
-// holds reports whether the entry at id holds exactly tokens, which are sorted and
-// unique.
-func (idx *Index[K]) holds(id uint32, tokens []string) bool {
+// matchWeighted adds the entries that match word as match does, in an index that holds
+// secondary text. A secondary match scores one class lower, so it visits the classes in
+// descending score: exact primary, then exact secondary and prefix primary, then prefix
+// secondary and fuzzy primary, then fuzzy secondary. The first visit of an entry for a
+// word is then its best.
+func (s *scratch) matchWeighted(t *trie, word string, w uint32) {
+	exact := t.find(root, word)
+	s.fuzzy = s.fuzzy[:0]
+	if utf8.RuneCountInString(word) >= minFuzzyRunes {
+		s.fuzzy = slices.DeleteFunc(t.fuzzy(root, word, s.fuzzy), func(n uint32) bool {
+			return exact != none && (n == exact || t.node(n).parent == exact)
+		})
+	}
+	const secondary, primary = true, false
+	if exact != none {
+		s.addOnly(t, exact, exactWeight, w, primary)
+		s.addOnly(t, exact, exactWeight/secondaryFactor, w, secondary)
+		for _, e := range t.node(exact).edges {
+			s.addTreeOnly(t, e.node, prefixWeight, w, primary)
+		}
+		for _, e := range t.node(exact).edges {
+			s.addTreeOnly(t, e.node, prefixWeight/secondaryFactor, w, secondary)
+		}
+	}
+	for _, n := range s.fuzzy {
+		s.addOnly(t, n, fuzzyWeight, w, primary)
+	}
+	for _, n := range s.fuzzy {
+		s.addOnly(t, n, fuzzyWeight/secondaryFactor, w, secondary)
+	}
+}
+
+// addTreeOnly adds the postings of n and of every node below it as addOnly does.
+func (s *scratch) addTreeOnly(
+	t *trie,
+	n uint32,
+	weight int32,
+	w uint32,
+	secondary bool,
+) {
+	s.addOnly(t, n, weight, w, secondary)
+	for _, e := range t.node(n).edges {
+		s.addTreeOnly(t, e.node, weight, w, secondary)
+	}
+}
+
+// addOnly adds the postings of n whose token is secondary when secondary is true, and
+// primary otherwise.
+func (s *scratch) addOnly(t *trie, n uint32, weight int32, w uint32, secondary bool) {
+	for _, p := range t.node(n).postings {
+		if (p.slot&secondaryBit != 0) != secondary {
+			continue
+		}
+		if m := s.matchOf(p.id); m.word != w {
+			m.score, m.matched, m.word = m.score+weight, m.matched+1, w
+		}
+	}
+}
+
+// matchOf returns the match of the entry at id, adding one when it has none.
+func (s *scratch) matchOf(id uint32) *match {
+	slot := s.slots[id]
+	if slot == 0 {
+		s.matches = append(s.matches, match{id: id})
+		slot = xmath.MustNarrow[uint32](len(s.matches))
+		s.slots[id] = slot
+	}
+	return &s.matches[slot-1]
+}
+
+// holds reports whether the entry at id holds exactly the primary tokens and the
+// secondary tokens extra, each sorted and unique.
+func (idx *Index[K]) holds(id uint32, tokens, extra []string) bool {
 	terms := idx.entries[id].terms
-	if len(terms) != len(tokens) {
+	if len(terms) != len(tokens)+len(extra) {
 		return false
 	}
 	for i, tok := range tokens {
-		if idx.trie.find(root, tok) != terms[i].node {
+		if isSecondary(terms[i]) || idx.trie.find(root, tok) != terms[i].node {
+			return false
+		}
+	}
+	for i, tok := range extra {
+		tm := terms[len(tokens)+i]
+		if !isSecondary(tm) || idx.trie.find(root, tok) != tm.node {
 			return false
 		}
 	}
@@ -307,12 +487,17 @@ func (idx *Index[K]) alloc(key K) uint32 {
 // of the node into the freed position, so it runs in constant time.
 func (idx *Index[K]) unlink(id uint32) {
 	e := &idx.entries[id]
+	if n := len(e.terms); n > 0 && isSecondary(e.terms[n-1]) {
+		idx.secondary--
+	}
 	for _, tm := range e.terms {
+		pos := tm.pos &^ secondaryBit
 		n := idx.trie.node(tm.node)
 		last := len(n.postings) - 1
 		moved := n.postings[last]
-		n.postings[tm.pos] = moved
-		idx.entries[moved.id].terms[moved.slot].pos = tm.pos
+		n.postings[pos] = moved
+		mt := &idx.entries[moved.id].terms[moved.slot&^secondaryBit]
+		mt.pos = pos | mt.pos&secondaryBit
 		n.postings = n.postings[:last]
 		if last == 0 {
 			n.postings = nil
