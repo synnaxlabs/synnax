@@ -22,8 +22,8 @@ Every unary request is a `POST` today. The Go router binds each unary route on `
 
 - **Retries are blind**: A transport cannot tell a safe read from a create. urllib3
   retries only the methods it knows are idempotent, and never a `POST`.
-- **Logs and proxies see one verb**: An admin who reads access logs or sets a proxy rule
-  cannot tell 45 retrieve routes from 41 create routes.
+- **Logs and proxies see one verb**: Access logs and proxy rules cannot tell a read from
+  a delete.
 - **Later work needs the verb**: The `Idempotency-Key` header of RFC 0122 (PR #9213)
   applies to `POST` and `PATCH`, and needs those methods to mean create and update.
 
@@ -43,7 +43,7 @@ Every unary request is a `POST` today. The Go router binds each unary route on `
 | Route kind                                         | Method   | Count |
 | -------------------------------------------------- | -------- | ----- |
 | Read with a request body (`retrieve`, `read`, ...) | `QUERY`  | ~50   |
-| Read with an empty request (`auth/methods`)        | `GET`    | 2     |
+| Read with an empty request (`retrieve-builtins`)   | `GET`    | 4     |
 | Create, import, upload, login, batch, other action | `POST`   | ~55   |
 | Dispatch (an action sequence on one record)        | `PATCH`  | 37    |
 | Whole-record set (`status/set`, `password/set`)    | `PUT`    | 3     |
@@ -57,10 +57,16 @@ idempotent, and an action sequence is neither. `PUT` fits only routes that repla
 whole record. A route with no better fit, such as `license/activate` or `impact/apply`,
 stays `POST`.
 
+`batch` stays `POST` too. One batch runs creates, sets, dispatches, and deletes in one
+transaction (`core/pkg/api/batch.go`), so no single method states it. A proxy rule on
+`DELETE` does not see a delete inside a batch, and RFC 0122 keys a batch as a `POST`.
+
 Reads with a body use `QUERY`, not `GET` with the request in the query string. Requests
 are structured and often MessagePack, a URL caps at about 8 kB in common servers, and a
 URL with filter values leaks into access logs. `GET` with Fiber also answers `HEAD`
-(`router.go:1654` in Fiber v3.7.0), so `HEAD` needs no separate route. File downloads
+(`router.go:1654` in Fiber v3.7.0), so `HEAD` needs no separate route. A `GET` or `HEAD`
+carries no body and no `Content-Type`: the client sends none, and the unary server skips
+its content-type check and decodes the zero value of the request. File downloads
 (`imex/export`, `frame/read`) send a body, so they are `QUERY` reads too.
 
 `connectivity/check` stays `POST` on both sides with no end date. It is the version
@@ -88,12 +94,16 @@ end that four-way drift for paths and methods together; that is its own RFC.
   `net/http` has no `QUERY` constant, but accepts any token.
 - **Go client**: `unaryClient.Send` sends the target's method. Only tests use it.
 - **TypeScript**: `send`, `upload`, and `download` send the target's method. The fetch
-  standard allows any token method and a body on all but `GET` and `HEAD`. Node,
-  Chromium (WebView2), and WebKit (the Tauri webviews on macOS and Linux) follow it.
-  Methods are sent uppercase, because fetch does not normalize `patch`.
+  standard allows any token method and a body on all but `GET` and `HEAD`, so a `GET`
+  sends no body. Node, Chromium (WebView2), and WebKit (the Tauri webviews on macOS and
+  Linux) follow it. Methods are sent uppercase, because fetch does not normalize
+  `patch`. `decodeError` decodes the error payload on any non-2xx status, not only on
+  `400` (`freighter/ts/src/http.ts:427`).
 - **Python**: `_request` sends the target's method. urllib3 2.8 accepts any method, and
-  its default retry set holds `GET`, `PUT`, and `DELETE` but not `QUERY`. Freighter adds
-  `QUERY` to the retry set, since `QUERY` is idempotent.
+  its default retry set holds `GET`, `PUT`, and `DELETE`, so it would resend those after
+  a read timeout while the Core still runs the first request. Freighter sets
+  `Retry(read=0)`: it retries only connect errors, on every method, and a read timeout
+  stays `Timeout`, as it is for `POST` today.
 - **C++ and gRPC**: No change. The C++ client and the Driver reach the Core over gRPC
   (`client/cpp/transport.h:34`), and gRPC sends every call as an HTTP/2 `POST` by
   definition.
@@ -120,8 +130,8 @@ by default.
 ### 3.4 Wrong methods
 
 The router answers an undeclared method with `405` and an `Allow` header. The body is a
-Freighter error payload, so clients decode it like any other error instead of failing on
-a plain-text body.
+Freighter error payload. The Go and Python clients decode it as they decode any non-2xx
+status, and the TypeScript client does after phase 4 (§3.2).
 
 ## 4 Compatibility
 
