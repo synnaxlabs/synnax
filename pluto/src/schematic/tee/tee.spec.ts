@@ -639,6 +639,7 @@ describe("tee", () => {
       key,
       position: at(x, y),
       zIndex: 0,
+      locked: false,
       config: symbol("valve"),
       ...(parent != null && { parent }),
     });
@@ -647,6 +648,7 @@ describe("tee", () => {
       key,
       position: xy.translate(center, at(-16, -16)),
       zIndex: 0,
+      locked: false,
       config: symbol("cross_junction"),
     });
 
@@ -674,6 +676,7 @@ describe("tee", () => {
       key,
       source: { node: sourceNode, param: sourceParam },
       target: { node: targetNode, param: targetParam },
+      zIndex: 0,
       config: { ...Edge.REGISTRY.pipe.defaultConfig(), ...config },
     });
 
