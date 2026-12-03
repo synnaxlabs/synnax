@@ -2541,7 +2541,7 @@ describe("mirror", () => {
   });
 
   describe("keys the caller cannot retrieve", () => {
-    /** @returns a table whose fetch refuses a batch that holds a key of denied. */
+    /** @returns a table whose fetch refuses a batch that holds a key in denied. */
     const newDenying = (denied: Set<string>) => {
       const table = new query.Table<string, Doc>({
         onError: noopError,
