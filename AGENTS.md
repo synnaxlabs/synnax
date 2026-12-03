@@ -11,6 +11,8 @@ Each rule in this repo uses one of three words, as requirement specifications do
   decision, the stronger the evidence must be.
 - MAY: a preference.
 
+A rule that uses none of these words is a SHOULD rule.
+
 <!-- R-4360c6 ruled Q2149 -->
 
 - When you break a SHOULD rule, you MUST write the case in the plan or PR: the rule, why
