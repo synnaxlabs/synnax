@@ -772,7 +772,9 @@ func (d *Driver) replaceKey(ctx context.Context) (apikey.APIKey, string, error) 
 		token   string
 	)
 	err := d.cfg.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		expires, err := d.cfg.Keys.Expires(apikey.Expiry{Variant: apikey.LongestExpiry{}})
+		expires, err := d.cfg.Keys.Expires(
+			apikey.Expiry{Variant: apikey.LongestExpiry{}},
+		)
 		if err != nil {
 			return err
 		}

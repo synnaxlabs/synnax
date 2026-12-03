@@ -660,7 +660,7 @@ TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
 
 /// @brief it should load the API key renewal settings from the config file.
 TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
-    const std::string config_path = "/tmp/rack-config-test/renewal-config.json";
+    const std::string config_path = DIR + "/renewal-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"api_key_renewal": {
         "renew_lead": 0.5,
@@ -670,13 +670,8 @@ TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
     x::args::Parser config_args(
-        std::vector<std::string>{
-            "program",
-            "--state-file",
-            "/tmp/rack-config-test/state.json",
-            "--config",
-            config_path
-        }
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
     );
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
     ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
