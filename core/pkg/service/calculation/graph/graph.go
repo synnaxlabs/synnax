@@ -68,7 +68,7 @@ type Graph struct {
 	// reader of a commit must not commit.
 	changed *coalesce.Worker[channel.Key, channelChange]
 	// folders reconciles the channels under each channel folder that commits update.
-	folders *coalesce.Worker[group.Key, struct{}]
+	folders *coalesce.Worker[group.Key, group.Group]
 	mu      struct {
 		nodes            map[channel.Key]node
 		dependents       map[channel.Key]set.Set[channel.Key]
@@ -164,7 +164,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 	}
 	if g.folders, err = coalesce.Open(
 		context.WithoutCancel(ctx),
-		coalesce.Config[group.Key, struct{}]{Handle: g.handleFolderChanges},
+		coalesce.Config[group.Key, group.Group]{Handle: g.handleFolderChanges},
 	); err != nil {
 		return nil, errors.Combine(err, g.changed.Close())
 	}
@@ -180,7 +180,7 @@ func Open(ctx context.Context, cfgs ...Config) (*Graph, error) {
 			for chg := range cfg.Group.Changes(c) {
 				if chg.Kind == gorp.ChangeUpdate &&
 					chg.Value.Scope == resource.TypeChannel {
-					g.folders.Add(chg.Key, struct{}{})
+					g.folders.Add(chg.Key, chg.Value)
 				}
 			}
 		},
@@ -534,7 +534,7 @@ func (g *Graph) handleChanges(
 // changes the path of each one.
 func (g *Graph) handleFolderChanges(
 	ctx context.Context,
-	latest map[group.Key]struct{},
+	latest map[group.Key]group.Group,
 ) {
 	g.reconcile(ctx, func(ctx context.Context, tx gorp.Tx) (
 		map[channel.Key]channelChange,
@@ -613,7 +613,7 @@ func (g *Graph) reconcile(
 		reconciled, valid = g.reconcileQueued(
 			ctx, tx, queued, unresolvedNames, analyzer,
 		)
-		updates = append(applied, reconciled...)
+		updates = slices.Concat(applied, reconciled)
 		return nil
 	})
 	g.mu.Unlock()
