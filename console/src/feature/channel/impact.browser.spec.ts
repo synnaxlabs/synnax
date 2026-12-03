@@ -10,6 +10,7 @@
 import {
   channel,
   DataType,
+  lineplot,
   NotFoundError,
   task as taskClient,
 } from "@synnaxlabs/client";
@@ -313,6 +314,25 @@ describe("impact dialog", () => {
   });
 
   describe("changed records", () => {
+    it("shows the current name of a listed record after a later plan", async () => {
+      const ch = await createVirtualChannel(client);
+      const plot = await createPlot(client, ch.key);
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      await screen.findByText(plot.name);
+      await waitForDelete();
+      const renamed = uniqueName("plot");
+      await client.lineplots.rename(plot.key, renamed);
+      await waitFor(async () =>
+        expect(
+          (await client.resources.retrieve(lineplot.resourceID(plot.key))).name,
+        ).toBe(renamed),
+      );
+      fireEvent.click(await findPickOf(task.name));
+      await waitForDelete();
+      await screen.findByText(renamed);
+    });
+
     it("shows the new plan when a picked blocker goes before the delete", async () => {
       const ch = await createIndex();
       const task = await createReadTask(client, [ch.key]);

@@ -206,24 +206,17 @@ interface View {
 const GROUP_EFFECTS: GroupEffect[] = ["restrict", "cascade", "detach", "delete"];
 
 /**
- * Returns the view of plan, with the records that its entries name. It retrieves only
- * the records that known does not hold. An entry with a path names a deleted channel,
- * so it names no record to retrieve. A record that previous does not list is fresh.
+ * Returns the view of plan, with the records that its entries name. An entry with a
+ * path names a deleted channel, so it names no record to retrieve. A record that
+ * previous does not list is fresh.
  */
 const createView = async (
   client: Client,
   plan: impact.Plan,
   previous: impact.Plan | null,
-  known: Map<string, resource.Resource>,
 ): Promise<View> => {
   const ids = plan.entries.filter((e) => e.path == null).map((e) => e.record);
-  const unknown = ids.filter((id) => !known.has(resource.idToString(id)));
-  const found = unknown.length === 0 ? [] : await client.resources.retrieve(unknown);
-  const resources = new Map(found.map((r) => [resource.idToString(r.id), r]));
-  for (const id of ids) {
-    const r = known.get(resource.idToString(id));
-    if (r != null) resources.set(resource.idToString(id), r);
-  }
+  const found = ids.length === 0 ? [] : await client.resources.retrieve(ids);
   const fresh = new Set<string>();
   const freshHidden = new Set<GroupEffect>();
   if (previous != null) {
@@ -233,7 +226,12 @@ const createView = async (
     for (const effect of GROUP_EFFECTS)
       if (plan.hidden[effect] > previous.hidden[effect]) freshHidden.add(effect);
   }
-  return { plan, resources, fresh, freshHidden };
+  return {
+    plan,
+    resources: new Map(found.map((r) => [resource.idToString(r.id), r])),
+    fresh,
+    freshHidden,
+  };
 };
 
 interface Row {
@@ -747,8 +745,6 @@ const Dialog = ({
   // the next plan marks its new entries against.
   const shownPlan = useRef<impact.Plan | null>(null);
   const [view, setView] = useState<View | null>(null);
-  // known holds the records of the last view, so a later plan retrieves only new ones.
-  const known = useRef(new Map<string, resource.Resource>());
   const [planning, setPlanning] = useState(true);
   /** planError is why the last plan failed. */
   const [planError, setPlanError] = useState<string | null>(null);
@@ -803,7 +799,7 @@ const Dialog = ({
           picks: picksOf(request.picks),
           hidden: request.hiddenPick,
         });
-        next = await createView(client, planned, shown, known.current);
+        next = await createView(client, planned, shown);
       } catch (e) {
         failure = e;
       }
@@ -814,7 +810,6 @@ const Dialog = ({
         return;
       }
       shownPlan.current = null;
-      known.current = next.resources;
       const planned = next;
       setPlanError(null);
       dispatch({ type: "keep", plan: planned.plan });
