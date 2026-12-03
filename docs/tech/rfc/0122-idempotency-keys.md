@@ -133,12 +133,15 @@ the API key create. The Core salts with the path, so one key serves both calls; 
 Driver needs no per-call derivation. A successful enrollment clears the key.
 
 A replay returns the first response, not the current state, so it can name a rack that
-was deleted since. One rule covers every such case: a Core error from either create,
-other than the Core being unreachable, ends the enrollment. The Driver clears the saved
-key first, then deletes the rack this enrollment made, then returns the error. A delete
-that fails leaves at most one orphan rack, which the Driver logs. The next attempt
-starts with a new key. Today `enroll` already makes a new rack when the saved one is
-gone (`driver/rack/remote.cpp:87`); this rule keeps that recovery.
+was deleted since. One rule covers every such case: an error that the Core returned for
+either create ends the enrollment. That is a typed error the Core encoded: validation,
+not found, or access denied. A transport error (unreachable, a timeout, a dropped
+connection, a cancel) does not end it, because the Core may have committed; the Driver
+retries with the same key. The Driver clears the saved key first, then deletes the rack
+this enrollment made, then returns the error. A delete that fails leaves at most one
+orphan rack, which the Driver logs. The next attempt starts with a new key. Today
+`enroll` already makes a new rack when the saved one is gone
+(`driver/rack/remote.cpp:87`); this rule keeps that recovery.
 
 | Case                        | Behavior                                                    |
 | --------------------------- | ----------------------------------------------------------- |
@@ -147,6 +150,7 @@ gone (`driver/rack/remote.cpp:87`); this rule keeps that recovery.
 | Access denied on a create   | End the enrollment; the error returns as today              |
 | Rack deleted before replay  | The API key create fails not found; end the enrollment      |
 | Any other Core error        | End the enrollment                                          |
+| Timeout or dropped call     | Keep the key and retry; the retry replays or creates once   |
 | Host name changed mid-retry | Mismatch error; end the enrollment, at most one orphan rack |
 | Damaged saved state         | Warn and start a new key; at most one orphan rack           |
 | Retry after the TTL         | A second rack, with no signal to the Driver                 |
@@ -204,8 +208,9 @@ that the general key makes optional.
 
 **5.4 Replay checks access again.** Skipping the check would let a subject whose create
 permission was revoked still get the response, an API key token included, for the whole
-TTL. The trade is real: a Driver whose user lost access mid-enrollment gets access
-denied on replay, and its rack stays until an admin deletes it.
+TTL. The trade is real: a Driver whose user lost access mid-enrollment ends the
+enrollment by the rule in §3.4. Its rack delete is likely denied too, so that rack stays
+until an admin deletes it.
 
 **5.5 Prior art.** Stripe sends `Idempotency-Key`, stores the first response for at
 least 24 hours, and errors on a changed body. The IETF draft
