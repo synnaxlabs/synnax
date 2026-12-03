@@ -98,7 +98,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 
-func login(ctx context.Context, username, pwd string) (auth.Identity, error) {
+func logIn(ctx context.Context, username, pwd string) (auth.Identity, error) {
 	return passwordSvc.Authenticate(ctx, auth.Proof{
 		Variant: auth.PasswordProof{
 			Credentials: auth.Credentials{Username: username, Password: pwd},

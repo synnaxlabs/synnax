@@ -359,10 +359,10 @@ NodeConfig union on variant extends v13.NodeConfig {
         motion_disabled bool = false {
             @doc value "is true when the node draws no motion."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value    "is the debounce delay applied to clicks."
-            @validate max 2147483647000000
-            @validate min 0
+            @validate max 2147483647ms
+            @validate min 0s
         }
         states          StateBinding[] = [] {
             @doc value "are how the node reads the states of its symbol."

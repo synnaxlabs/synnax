@@ -116,7 +116,7 @@ package or needing broader context:
 - `docs/agents/toolchains/{typescript,go,python,cpp,css}.md`: language rules
 - `scripts/AGENTS.md`: repo scripts: formatting, copyright headers, codegen checks,
   versioning (also auto-loads)
-- `docs/tech/rfc/AGENTS.md`: RFC file names, front matter, headings, definition lists,
+- `docs/tech/rfc/AGENTS.md`: RFC filenames, front matter, headings, definition lists,
   and citations (also auto-loads)
 - `core/AGENTS.md`, `console/AGENTS.md`, `driver/AGENTS.md`, `pluto/AGENTS.md`,
   `arc/AGENTS.md`, `oracle/AGENTS.md`: component deep dives (also auto-load)

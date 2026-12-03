@@ -19,11 +19,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
 	"github.com/synnaxlabs/x/defaults"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // StatusDetailsToPB converts StatusDetails to StatusDetails.
@@ -494,126 +492,6 @@ func IdentitiesFromPB(pbs []*Identity) ([]master.Identity, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = IdentityFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ConfigurationToPB converts Configuration to Configuration.
-func ConfigurationToPB(r master.Configuration) (*Configuration, error) {
-	pb := &Configuration{
-		Name: r.Name,
-	}
-	return pb, nil
-}
-
-// ConfigurationFromPB converts Configuration to Configuration.
-func ConfigurationFromPB(pb *Configuration) (master.Configuration, error) {
-	var r master.Configuration
-	if pb == nil {
-		return r, nil
-	}
-	r.Name = pb.Name
-	return r, nil
-}
-
-// ConfigurationsToPB converts a slice of Configuration to Configuration.
-func ConfigurationsToPB(rs []master.Configuration) ([]*Configuration, error) {
-	result := make([]*Configuration, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = ConfigurationToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// ConfigurationsFromPB converts a slice of Configuration to Configuration.
-func ConfigurationsFromPB(pbs []*Configuration) ([]master.Configuration, error) {
-	result := make([]master.Configuration, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = ConfigurationFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdateToPB converts Update to Update.
-func UpdateToPB(r master.Update) (*Update, error) {
-	if r.Variant == nil {
-		return nil, nil
-	}
-	pb := &Update{}
-	switch v := r.Variant.(type) {
-	case master.IdentityUpdate:
-		inner, err := IdentityToPB(v.Identity)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Identity{Identity: inner}
-	case master.ConfigurationUpdate:
-		inner, err := ConfigurationToPB(v.Configuration)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Configuration{Configuration: inner}
-	default:
-		return nil, errors.Newf("Update: unknown variant %T", r.Variant)
-	}
-	return pb, nil
-}
-
-// UpdateFromPB converts Update to Update.
-func UpdateFromPB(pb *Update) (master.Update, error) {
-	var r master.Update
-	if pb == nil {
-		return r, nil
-	}
-	switch v := pb.Variant.(type) {
-	case *Update_Identity:
-		inner, err := IdentityFromPB(v.Identity)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = master.IdentityUpdate{Identity: inner}
-	case *Update_Configuration:
-		inner, err := ConfigurationFromPB(v.Configuration)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = master.ConfigurationUpdate{Configuration: inner}
-	default:
-		return r, errors.Wrap(validate.ErrValidation, "Update: no variant set")
-	}
-	return r, nil
-}
-
-// UpdatesToPB converts a slice of Update to Update.
-func UpdatesToPB(rs []master.Update) ([]*Update, error) {
-	result := make([]*Update, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = UpdateToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdatesFromPB converts a slice of Update to Update.
-func UpdatesFromPB(pbs []*Update) ([]master.Update, error) {
-	result := make([]master.Update, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = UpdateFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

@@ -105,8 +105,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         ::x::telem::Rate(25)
     );
     result.device = parser.field<::synnax::device::Key>("device", "");
-    result.sampling = parser.has("sampling") ? parse_sampling(parser.child("sampling"))
-                                             : Sampling{UnarySampling{}};
+    result.sampling = parser.has("sampling")
+                        ? parse_sampling(parser.child("sampling"))
+                        : Sampling{std::in_place_type<UnarySampling>};
     result.channels = parser.field<std::vector<ReadChannel>>(
         "channels",
         std::vector<ReadChannel>{}

@@ -14,6 +14,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Form } from "@synnaxlabs/lyra/form";
 import type { Icon } from "@synnaxlabs/lyra/icon";
+import type { Input } from "@synnaxlabs/lyra/input";
 import { Access, Device, type Location } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import { type ComponentType, type ReactElement, useState } from "react";
@@ -64,6 +65,7 @@ export interface SelectListProps extends Pick<
   | "emptyContent"
   | "resourceName"
   | "icon"
+  | "triggerProps"
 > {}
 
 /** Where a select lists and reads devices that live outside the generic table. */
@@ -74,7 +76,10 @@ export interface SelectSource {
   retrieve: RetrieveSelected;
 }
 
-export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
+export interface SelectProps
+  extends
+    Pick<Device.SelectSingleProps, "filter">,
+    Pick<Input.ItemProps, "showLabel" | "showHelpText"> {
   onConfigure: (deviceKey: device.Key) => void;
   emptyContent?: string;
   label?: string;
@@ -92,6 +97,8 @@ export interface SelectProps extends Pick<Device.SelectSingleProps, "filter"> {
   onChange?: (key: device.Key, ctx: Form.ContextValue) => void;
   /** Lists and reads the devices from another table. Absent for the generic table. */
   source?: SelectSource;
+  /** How the trigger looks, such as "shadow" in a table cell. */
+  variant?: Input.Variant;
 }
 
 export const Select = ({
@@ -108,6 +115,9 @@ export const Select = ({
   connect,
   onChange,
   source,
+  showLabel,
+  showHelpText,
+  variant,
 }: SelectProps) => {
   const canConnect = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
   const handleChange = useHandleChange(onConfigure, source?.retrieve);
@@ -118,6 +128,8 @@ export const Select = ({
       className={CSS.B("device-select")}
       grow
       label={label}
+      showLabel={showLabel}
+      showHelpText={showHelpText}
       onChange={(key, ctx) => {
         handleChange(key, ctx);
         onChange?.(key, ctx);
@@ -139,6 +151,7 @@ export const Select = ({
           emptyContent,
           resourceName,
           icon,
+          triggerProps: { variant },
         };
         if (source != null) return <source.List {...shared} />;
         return (

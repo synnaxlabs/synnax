@@ -129,6 +129,12 @@ var _ = Describe("FS", func() {
 						)
 						Expect(f.Close()).To(Succeed())
 					})
+					It("Should fail with ErrExist when the file exists", func() {
+						f := MustSucceed(fs.Open("test_file.txt", os.O_CREATE))
+						Expect(f.Close()).To(Succeed())
+						Expect(fs.Open("test_file.txt", os.O_CREATE|os.O_EXCL)).Error().
+							To(MatchError(os.ErrExist))
+					})
 				})
 				Describe("Read file test", func() {
 					It("Should read a file in MemFS", func() {

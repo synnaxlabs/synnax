@@ -8,14 +8,31 @@ rules. Nobody watches this session, so do not ask questions.
 `AGENT_DEADLINE` holds the Unix time at which this session is stopped, and a stopped
 session loses its report. Check the time (`date +%s`) before each candidate and before
 each long check. Start a candidate only when more than 40 minutes are left, and when 20
-minutes are left, stop work and write the report, even mid-candidate. Push and open each
-PR as soon as its checks pass. One PR is not a stopping point: open as many as the list
-gives. Name any work you could not push in the report.
+minutes are left, stop work and write the report, even mid-candidate. Also write the
+report when the theme's candidate list is empty. For the slop, test-quality, and
+docs-drift themes, the list is empty only when the search below finds nothing more. Push
+and open each PR as soon as its checks pass. One PR is not a stopping point: open as
+many as the list gives. Name any work you could not push in the report.
 
 For each candidate, open the code and read it with its callers and tests. Then decide:
 fix it, or skip it with a reason that names what you read. "Did not read" and "did not
 open" are never a reason. A candidate you did not reach goes in the report as not
 reached.
+
+The slop, test-quality, and docs-drift themes start from a date range, such as the
+commits of the last 7 days. The range is where to start, not a limit, and an empty list
+is not a reason to stop before your time ends. When the list is done, search the rest of
+the repo for the same faults, first in the packages the range touched. Outside the
+range:
+
+- Skip a finding that has a PR closed without a merge
+  (`gh pr list --state closed --search "<words> is:unmerged"`).
+- Skip a file that an open PR changes:
+
+  ```sh
+  gh pr list --limit 200 --json number,files \
+    --jq '.[] | select(any(.files[]; .path == "<file>")) | .number'
+  ```
 
 ## Rules for every theme
 
