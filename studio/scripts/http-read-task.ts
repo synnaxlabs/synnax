@@ -23,7 +23,7 @@ export default serverTaskScript(HTTP, {
     await session.click(form.getByText("Add endpoint", { exact: true }).first(), {
       text: true,
     });
-    const path = form.getByPlaceholder("/api/data").first();
+    const path = form.getByLabel(/^Path/).first();
     await session.waitFor(path);
     await session.hold(500);
     await session.click(path);
