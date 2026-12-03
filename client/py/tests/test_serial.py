@@ -45,7 +45,7 @@ class TestSerialReadTask:
             device="some-port",
             data_saving_disabled=True,
             entries=[
-                sy.icd.ReadEntry(
+                sy.bus.ReadEntry(
                     icd=ic.key,
                     messages=[
                         sy.icd.ReadMessage(
@@ -55,7 +55,7 @@ class TestSerialReadTask:
                             ],
                         )
                     ],
-                    poll=sy.icd.Poll(query=b"\x01", rate=sy.Rate(5)),
+                    poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
                 )
             ],
         )
@@ -63,7 +63,7 @@ class TestSerialReadTask:
         client.tasks.configure(task)
         parsed = sy.serial.ReadTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.data_saving_disabled is True
-        assert parsed.config.entries[0].poll == sy.icd.Poll(
+        assert parsed.config.entries[0].poll == sy.bus.Poll(
             query=b"\x01", rate=sy.Rate(5)
         )
         assert parsed.config.entries == task.config.entries
@@ -95,7 +95,7 @@ class TestSerialWriteTask:
             name="Write",
             device="some-port",
             targets=[
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,
@@ -111,7 +111,7 @@ class TestSerialWriteTask:
                     ),
                     period=100 * sy.TimeSpan.MILLISECOND,
                 ),
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     disabled=True,
                     icd=ic.key,
                     message=sy.icd.WriteMessage(message=message.key),

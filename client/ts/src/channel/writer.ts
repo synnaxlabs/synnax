@@ -12,7 +12,7 @@ import type { DataType } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import type { New } from "@/channel/payload";
-import { keyZ, nameZ, type Payload, payloadZ } from "@/channel/types.gen";
+import { type Key, keyZ, nameZ, type Payload, payloadZ } from "@/channel/types.gen";
 
 const createReqZ = z.object({
   // A path is never written: the Core computes it from the folders.
@@ -25,7 +25,7 @@ const deleteReqZ = z.object({
   keys: keyZ.array().optional(),
   names: nameZ.array().optional(),
 });
-const deleteResZ = z.object({});
+const deleteResZ = z.object({ keys: keyZ.array().default(() => []) });
 
 export interface DeleteProps extends z.input<typeof deleteReqZ> {}
 
@@ -52,7 +52,18 @@ export class Writer {
     return created;
   }
 
-  async delete(props: DeleteProps): Promise<void> {
-    await this.client.send("/channel/delete", props, deleteReqZ, deleteResZ);
+  /**
+   * Deletes the channels at the keys and the paths of props, which the Core reads.
+   * @returns the key of each channel that the Core deleted, the unused index of each
+   * deleted calculated channel included.
+   */
+  async delete(props: DeleteProps): Promise<Key[]> {
+    const { keys } = await this.client.send(
+      "/channel/delete",
+      props,
+      deleteReqZ,
+      deleteResZ,
+    );
+    return keys;
   }
 }

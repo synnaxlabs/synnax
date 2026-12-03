@@ -13,7 +13,6 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strconv"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -38,24 +37,6 @@ type Write struct {
 	// Framed is true when the task frames the message on a byte stream with the framing
 	// of the ICD, so an edit to the framing changes the hash.
 	Framed bool
-}
-
-// Targets returns the framed write of each enabled target of targets, at targets.i of a
-// config.
-func Targets(targets []icd.WriteTarget) []Write {
-	var writes []Write
-	for i, t := range targets {
-		if t.Disabled {
-			continue
-		}
-		writes = append(writes, Write{
-			Path:    []string{"targets", strconv.Itoa(i)},
-			ICD:     t.ICD,
-			Message: t.Message,
-			Framed:  true,
-		})
-	}
-	return writes
 }
 
 // Resolver checks and hashes writes against the ICDs and the channels that they name.
@@ -134,7 +115,7 @@ func (r Resolver) NewChecker(
 // through snap, and the data types of the channels that the lookup finds. enumerations
 // holds the enumerations that a write has yet to create, as in NewChecker. It skips a
 // write whose ICD does not exist, which the reference check of the write reports. It
-// also skips a write with no bindings of a JSON message with no fields, because only
+// also skips a write with no bindings of a message with no fields, because only
 // deploying refuses it. It returns the validation error of the first write that does
 // not build, at the path of its message.
 func (r Resolver) Check(
@@ -194,8 +175,7 @@ func (c Checker) Payloads(
 // does not exist is absent.
 func (c Checker) Channels() map[channel.Key]icdv0.Channel { return c.channels }
 
-// unfilled reports whether wm has no bindings and sends a JSON message of ic with no
-// fields.
+// unfilled reports whether wm has no bindings and sends a message of ic with no fields.
 func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 	if len(wm.Bindings) > 0 {
 		return false
@@ -203,11 +183,7 @@ func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 	m, ok := lo.Find(ic.Messages, func(m icd.Message) bool {
 		return m.Key == wm.Message
 	})
-	if !ok {
-		return false
-	}
-	jp, ok := m.Payload.Variant.(icd.JSONPayload)
-	return ok && len(jp.Fields) == 0
+	return ok && len(fieldsOf(m.Payload)) == 0
 }
 
 // Hash writes to h the payload of each ICD message that writes send, retrieved through

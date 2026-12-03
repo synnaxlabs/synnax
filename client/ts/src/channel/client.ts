@@ -36,12 +36,12 @@ import {
 } from "@/channel/actions";
 import { Paths } from "@/channel/paths";
 import {
-  analyzeParams,
   isCalculated,
+  type Lookup,
+  lookups,
   type New,
   type Params,
   type PrimitiveParams,
-  singleWhere,
 } from "@/channel/payload";
 import { createOf, reduceAll } from "@/channel/reduce";
 import {
@@ -58,6 +58,7 @@ import {
   retrieveRequestZ,
   statusZ,
   type Use,
+  type Where,
 } from "@/channel/types.gen";
 import { createLines } from "@/channel/where";
 import {
@@ -67,10 +68,9 @@ import {
   matches,
   retrieveInputZ,
   serverComputed,
-  shortcutZ,
 } from "@/channel/where.gen";
 import type { Writer } from "@/channel/writer";
-import { ValidationError } from "@/errors";
+import { NotFoundError, ValidationError } from "@/errors";
 import type { framer } from "@/framer";
 import { group } from "@/group";
 import { query } from "@/query";
@@ -298,18 +298,24 @@ const singleParamsZ = z.union([
 ]);
 
 /**
- * @returns the names of a request whose where selects one name or a list of names and
- * nothing else, with no other field of the request set. Returns null for any other
- * request.
+ * @returns the where of a strict retrieve that looks up each of lookups, in order: a
+ * number as a key, and a string as a path that the Core reads.
  */
-const onlyNames = ({ where, ...rest }: RetrieveRequest): string[] | null => {
-  if (!Object.values(rest).every((v) => v == null) || where == null) return null;
-  const { name, ...others } = where;
-  if (name == null || Object.values(others).some((v) => v != null)) return null;
-  const { eq, in: names, ...ops } = name;
-  if (Object.values(ops).some((v) => v != null)) return null;
-  if (eq == null) return names ?? null;
-  return names == null ? [eq] : null;
+const lookupWhere = (lookups: Lookup[]): Where => ({
+  or: lookups.map((l) =>
+    typeof l === "number" ? { key: { eq: l } } : { path: { eq: l } },
+  ),
+});
+
+/**
+ * @returns the where of a retrieve of lookups that holds a string: the channels at the
+ * keys and at the paths, which the Core reads. A miss returns no channel.
+ */
+const listWhere = (lookups: Lookup[]): Where => {
+  const keys = lookups.filter((l): l is Key => typeof l === "number");
+  const paths = lookups.filter((l): l is Name => typeof l === "string");
+  if (keys.length === 0) return { path: { in: paths } };
+  return { or: [{ key: { in: keys } }, { path: { in: paths } }] };
 };
 
 /**
@@ -352,7 +358,6 @@ export class Client extends query.Retriever<
   private readonly dispatcher: actions.Controller<Key, Channel, Action>;
   /** Builds requests that move channels between groups. */
   readonly setGroupRequest: group.MoveRequest<Key>;
-  private readonly byName: query.LookupIndex<Key, Channel>;
   private readonly usesStore: query.Table<Key, Uses>;
   private readonly usesChanges: { count: number };
   private readonly refetchUses: () => void;
@@ -374,7 +379,6 @@ export class Client extends query.Retriever<
     const affectedChannelKeys = (event: query.TableEvent<status.Key, status.Status>) =>
       statuses.ownerKeys(event, "channel")?.map(Number) ?? null;
     const sugar = (payload: Payload): Channel => this.sugar(payload);
-    const byName = new query.LookupIndex<Key, Channel>((ch) => ch.name);
     const store = cache.createTable<Key, Channel>({
       name: "channels",
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -383,7 +387,6 @@ export class Client extends query.Retriever<
           sugar(stripComposed(p)),
         ),
       listen: [query.createDeleteListener(DELETE_CHANNEL_NAME, keyZ)],
-      indexes: [byName],
     });
     // Every write to a channel reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Channel, Action>({
@@ -539,7 +542,6 @@ export class Client extends query.Retriever<
     this.setGroupRequest = group.createMoveRequest((key, acts) =>
       dispatcher.request("/channel/dispatch", key, acts, dispatchResZ),
     );
-    this.byName = byName;
     this.usesStore = usesStore;
     this.usesChanges = usesChanges;
     this.refetchUses = refetchUses;
@@ -618,11 +620,14 @@ export class Client extends query.Retriever<
 
   /**
    * Retrieves a channel from the database using the given key, name, or query.
-   * @param params - The key, the name, or a query that selects one channel.
+   * @param params - The key, the path, or a query that selects one channel. The Core
+   * reads a string: one with no '.' is the channel of that name at the top level, and
+   * one that holds only digits is a key.
    * @returns The retrieved channel.
-   * @throws {NotFoundError} if the channel does not exist in the cluster.
-   * @throws {MultipleFoundError} is only thrown if the channel is retrieved by name,
-   * and multiple channels with the same name exist in the cluster.
+   * @throws {NotFoundError} if the channel does not exist in the cluster. For a path,
+   * the error names the paths of the channels of its name that the caller can see.
+   * @throws {AccessDeniedError} if params is a path to a channel that the caller cannot
+   * retrieve.
    *
    * @example
    *
@@ -637,11 +642,12 @@ export class Client extends query.Retriever<
 
   /**
    * Retrieves multiple channels from the database using the provided keys, the
-   * provided names, or a request that selects them.
-   * @param params - The keys or the names of the channels to retrieve, or a request.
-   * Note that this method does not support mixing keys and names in the same call. A
-   * name matches exactly. To match a pattern, pass `{ where: { name: { regex } } }`.
-   * An empty array retrieves no channels. To retrieve every channel, pass `{}`.
+   * provided paths, or a request that selects them.
+   * @param params - The keys or the paths of the channels to retrieve, or a request.
+   * The Core reads each path as one channel; a path matches exactly, never as a
+   * pattern. A key or a path that no channel holds returns no channel. To match a
+   * pattern, pass `{ where: { name: { regex } } }`. An empty array retrieves no
+   * channels. To retrieve every channel, pass `{}`.
    */
   override async retrieve(
     params: PrimitiveParams | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
@@ -660,48 +666,82 @@ export class Client extends query.Retriever<
       if (isOneParams(params)) return await super.retrieve(params);
       return await super.retrieve(params);
     }
-    const isSingle = !Array.isArray(params);
-    const { variant, normalized: rawNormalized } = analyzeParams(params);
-    const normalized =
-      variant === "keys" ? rawNormalized.filter((k) => k !== 0) : rawNormalized;
-    if (normalized.length === 0) {
-      if (isSingle)
-        util.checkForMultipleOrNoResults(
-          "channel",
-          { where: singleWhere(rawNormalized[0]) },
-          [],
-          true,
-        );
-      return [];
-    }
-    if (isSingle && variant === "keys")
-      return await super.retrieve({ key: normalized[0] as Key });
-    const where = isSingle
-      ? singleWhere(normalized[0])
-      : shortcutZ.parse(normalized).where;
-    const res = await super.retrieve({ where });
-    util.checkForMultipleOrNoResults("channel", { where }, res, isSingle);
-    return isSingle ? res[0] : res;
+    if (typeof params === "number") return await super.retrieve({ key: params });
+    if (typeof params === "string") return (await this.lookUp([params]))[0];
+    const refs = lookups(params);
+    if (refs.some((l) => typeof l === "string"))
+      return await super.retrieve({ where: listWhere(refs) });
+    const keys = (refs as Key[]).filter((k) => k !== 0);
+    if (keys.length === 0) return [];
+    return await super.retrieve({ where: { key: { in: keys } } });
   }
 
-  /** * Deletes channels from the database using the given keys or names. */
+  /**
+   * Looks up the channel of each lookup, in order, a repeat included. Keys alone are
+   * read as {@link retrieve} reads them, from the cache first. Otherwise, the Core
+   * reads each string: one with no '.' is the channel of that name at the top level,
+   * and one that holds only digits is a key.
+   * @param lookups - The keys and the paths of the channels.
+   * @param options.includePath - Asks for the path of each channel.
+   * @returns One channel for each lookup, at its index.
+   * @throws {NotFoundError} if a lookup finds no channel. For a path, the error names
+   * the paths of the channels of its name that the caller can see.
+   * @throws {AccessDeniedError} if lookups holds a path, and a lookup finds a channel
+   * that the caller cannot retrieve.
+   */
+  async lookUp(
+    lookups: Lookup[],
+    { includePath = false }: { includePath?: boolean } = {},
+  ): Promise<Channel[]> {
+    if (lookups.length === 0) return [];
+    const keys = lookups.filter((l): l is Key => typeof l === "number");
+    if (keys.length === lookups.length) {
+      const retrieved = await this.retrieve(
+        includePath ? { where: { key: { in: keys } }, includePath } : keys,
+      );
+      const byKey = new Map(retrieved.map((ch) => [ch.key, ch]));
+      const found: Channel[] = [];
+      const missing: Key[] = [];
+      for (const k of keys) {
+        const ch = byKey.get(k);
+        if (ch == null) missing.push(k);
+        else found.push(ch);
+      }
+      if (missing.length > 0)
+        throw new NotFoundError(
+          `channels not found matching ${JSON.stringify(missing)}`,
+        );
+      return found;
+    }
+    const payloads = await this.execRetrieve({
+      where: lookupWhere(lookups),
+      strict: true,
+      includePath,
+    });
+    return payloads.map(({ path, ...p }) =>
+      this.sugar({ ...stripComposed(p), path: includePath ? path : undefined }),
+    );
+  }
+
+  /**
+   * Deletes channels from the database using the given keys or paths. The Core reads
+   * each path, and looks up and deletes the channels in one transaction.
+   */
   async delete(params: Params, opts: query.WriteOptions = {}): Promise<void> {
-    const { normalized, variant } = analyzeParams(params);
-    if (variant === "keys") {
-      const keys = normalized;
-      const drop = () => [this.store.delete(keys)];
-      await query.optimistic({
-        rollbacks: drop(),
-        onOptimistic: opts.onOptimistic,
-        commit: async () => await this.writer.delete({ keys }),
-      });
-      drop();
+    const refs = lookups(params);
+    const keys = refs.filter((l): l is Key => typeof l === "number");
+    const names = refs.filter((l): l is Name => typeof l === "string");
+    if (names.length > 0) {
+      this.store.delete(await this.writer.delete({ keys, names }));
       return;
     }
-    const names = normalized;
-    await this.writer.delete({ names });
-    const cached = this.byName.get(names);
-    if (cached.length > 0) this.store.delete(cached.map((ch) => ch.key));
+    const drop = () => [this.store.delete(keys)];
+    const deleted = await query.optimistic({
+      rollbacks: drop(),
+      onOptimistic: opts.onOptimistic,
+      commit: async () => await this.writer.delete({ keys }),
+    });
+    this.store.delete(deleted);
   }
 
   /**
@@ -858,25 +898,8 @@ export class Client extends query.Retriever<
     return ch;
   }
 
-  /**
-   * Resolves names through the record store. Returns null when a name matches no
-   * stored channel or more than one, so the Core answers the whole request.
-   */
-  private resolveNames(names: string[]): Channel[] | null {
-    const resolved: Channel[] = [];
-    for (const name of new Set(names)) {
-      const matches = this.byName.get(name);
-      if (matches.length !== 1) return null;
-      resolved.push(matches[0]);
-    }
-    return resolved;
-  }
-
   private async fetchRequest(req: RetrieveRequest): Promise<Channel[]> {
     if (req.includeUses === true) return await this.fetchUses(req);
-    const names = onlyNames(req);
-    const resolved = names != null ? this.resolveNames(names) : null;
-    if (resolved != null) return resolved;
     const payloads = await this.execRetrieve(req);
     if (req.includePath === true) await this.paths.fill(payloads);
     return payloads.map((p) => this.sugar(stripComposed(p)));

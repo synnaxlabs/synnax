@@ -15,4 +15,8 @@ export const PREFIX = "serial";
 
 export const READ_TYPE = `${PREFIX}_read`;
 
-export const READ_SCHEMAS = Bus.createReadSchemas(READ_TYPE, serial.readConfigZ);
+export const READ_SCHEMAS = Bus.createSchemas(READ_TYPE, serial.readConfigZ);
+
+export const WRITE_TYPE = `${PREFIX}_write`;
+
+export const WRITE_SCHEMAS = Bus.createSchemas(WRITE_TYPE, serial.writeConfigZ);

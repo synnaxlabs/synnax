@@ -11,6 +11,7 @@ package wasm_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/synnaxlabs/arc"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
 )
 
 // affineBench is a WASM node computing y = a * x + b over three constant source
@@ -38,6 +40,7 @@ import (
 type affineBench struct {
 	node    node.Node
 	x, a, b *node.State
+	mem     api.Memory
 	ctx     node.Context
 }
 
@@ -113,6 +116,7 @@ func newAffineBench(b *testing.B) affineBench {
 	}
 	return affineBench{
 		node: n,
+		mem:  factory.Memory,
 		x:    s.Node("x"),
 		a:    s.Node("a"),
 		b:    s.Node("b"),
@@ -174,6 +178,7 @@ func newBenchModule(ctx context.Context, b *testing.B, guestWASM []byte) *wasm.M
 		Strings:       stringsState,
 		Channels:      channels.NewProgramState(nil),
 		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
 }
 
@@ -219,4 +224,30 @@ func BenchmarkWASMNodeZeroAlloc(b *testing.B) {
 		f.node.Next(f.ctx)
 	}
 	b.StopTimer()
+}
+
+// BenchmarkWASMNodeBatch measures the batched path over one long series and reports
+// the guest memory that the node leaves behind.
+func BenchmarkWASMNodeBatch(b *testing.B) {
+	for _, count := range []int{1_000, 100_000, 1_000_000} {
+		b.Run(fmt.Sprintf("samples=%d", count), func(b *testing.B) {
+			f := newAffineBench(b)
+			f.setConstants()
+			*f.x.Output(0) = telem.NewSeries(make([]float32, count))
+			*f.x.OutputTime(0) = telem.NewSeries(make([]telem.TimeStamp, count))
+			f.a.MarkFresh(0)
+			f.b.MarkFresh(0)
+			b.ReportAllocs()
+			for b.Loop() {
+				f.x.MarkFresh(0)
+				f.node.Next(f.ctx)
+			}
+			b.StopTimer()
+			b.ReportMetric(
+				float64(b.Elapsed().Nanoseconds())/float64(b.N*count),
+				"ns/sample",
+			)
+			b.ReportMetric(float64(f.mem.Size()), "guest-bytes")
+		})
+	}
 }

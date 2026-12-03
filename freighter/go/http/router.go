@@ -212,7 +212,6 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 ) freighter.UnaryServer[RQ, RS] {
 	us := &unaryServer[RQ, RS]{
 		unaryServerOptions: newUnaryServerOptions(opts),
-		path:               path,
 		errs:               r.cfg.Errors,
 		Instrumentation:    r.cfg.Instrumentation,
 	}

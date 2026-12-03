@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package meta reads and writes the metadata file that describes the channel in each
+// channel directory.
 package meta
 
 import (

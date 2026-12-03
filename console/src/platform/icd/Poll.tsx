@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd } from "@synnaxlabs/client";
+import { bus } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { binary, deep } from "@synnaxlabs/x";
@@ -26,7 +26,7 @@ const QUERY_ERROR = "Query must be pairs of hex digits, such as 01 03";
 const RATE_INPUT_PROPS = { endContent: "Hz" } as const;
 
 export interface PollFieldsProps {
-  path: deep.Path<icd.ReadEntry>;
+  path: deep.Path<bus.ReadEntry>;
 }
 
 /** @returns the query bytes of the text, or why it holds none. */
@@ -48,7 +48,7 @@ export const PollFields = ({ path }: PollFieldsProps): ReactElement => {
   return (
     <Flex.Box x>
       {poll == null ? (
-        <FormattedField<icd.Poll>
+        <FormattedField<bus.Poll>
           path={path.poll}
           label="Query"
           placeholder="None"
@@ -57,7 +57,7 @@ export const PollFields = ({ path }: PollFieldsProps): ReactElement => {
           parse={(text) => {
             const parsed = parseQuery(text);
             if ("error" in parsed) return parsed;
-            return { value: icd.pollZ.parse({ query: parsed.value }) };
+            return { value: bus.pollZ.parse({ query: parsed.value }) };
           }}
         />
       ) : (

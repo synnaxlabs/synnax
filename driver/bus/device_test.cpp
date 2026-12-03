@@ -60,8 +60,8 @@ Device<Properties> device(const x::json::json &stored) {
     return {.key = "oven_key", .name = "oven", .props = std::move(props)};
 }
 
-/// @brief acquires a device with stored, then again with read channels added to it,
-/// and expects both acquires to share one connection.
+/// @brief acquires a device with stored, then again with read and write channels added
+/// to it, and expects both acquires to share one connection.
 template<typename Properties>
 void expect_shared_across_read(x::json::json stored) {
     auto devices = idle_devices<Properties>();
@@ -69,6 +69,7 @@ void expect_shared_across_read(x::json::json stored) {
     stored["read"] = {
         {"entry#message", {{"index", 7}, {"channels", {{"/flow", 8}}}}},
     };
+    stored["write"] = {{"target#field", 9}};
     const auto shared = ASSERT_NIL_P(devices.acquire(device<Properties>(stored)));
     ASSERT_EQ(shared, conn);
 }

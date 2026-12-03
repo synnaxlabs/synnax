@@ -31,8 +31,6 @@ import {
   retrieveRequestZ,
   retrieveResponseZ,
   statusZ,
-  type Update,
-  updateZ,
 } from "@/ni/device/types.gen";
 import {
   compareCursors,
@@ -54,9 +52,7 @@ type Stored = Omit<Device, "status">;
 
 const createReqZ = z.object({ devices: deviceZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ devices: deviceZ.array() });
-const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const updateResZ = z.object({ device: deviceZ });
 const emptyResZ = z.object({});
 
 const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
@@ -232,27 +228,6 @@ export class Client extends query.Retriever<
     );
     this.store.set(res.devices.map(stripStatus));
     return isSingle ? res.devices[0] : res.devices;
-  }
-
-  /**
-   * Writes one field group to the device and keeps the other as stored. The update
-   * replaces the whole group, so a field it leaves out is cleared, such as the chassis
-   * of an identity update.
-   * @returns the device as the Core stored it, without its status.
-   * @throws {NotFoundError} if the device does not exist.
-   * @throws {ValidationError} if the update is invalid.
-   */
-  async update(key: Key, update: Update): Promise<Device> {
-    const { device } = await this.cfg.unary.send(
-      "/ni/device/update",
-      { key, update },
-      updateReqZ,
-      updateResZ,
-    );
-    // The reply replaces the cached device, even when older stream actions arrived
-    // during the request.
-    this.store.set([stripStatus(device)]);
-    return device;
   }
 
   /**

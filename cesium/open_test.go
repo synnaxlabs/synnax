@@ -684,6 +684,38 @@ var _ = Describe("Open after a bad read", func() {
 	})
 })
 
+var _ = Describe("Open after a torn index", func() {
+	It("Should report the domain pointers that it drops, with the key of the channel",
+		func(ctx SpecContext) {
+			disk := fs.NewMem()
+			idx, data := createIndexed(ctx, disk)
+			db := openDBOnFS(ctx, disk)
+			Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			dir := MustSucceed(disk.Sub(channelKeyToPath(data)))
+			f := MustSucceed(dir.Open("index.domain", os.O_WRONLY))
+			// The zero pointer that a torn truncate leaves after the written one.
+			MustSucceed(f.WriteAt(make([]byte, 26), 26))
+			Expect(f.Close()).To(Succeed())
+			db, errs := openReporting(ctx, disk)
+			Expect(errs).To(Receive(SatisfyAll(
+				HaveField("Key", data),
+				beMarked(cesium.ErrTornDomains),
+				MatchError(ContainSubstring("dropped 1 of 2 domain pointers")),
+			)))
+			Expect(errs).ToNot(Receive())
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(fr.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2)))
+			Expect(db.Close()).To(Succeed())
+		})
+})
+
 // badMetaRead serves bytes in place of the first read of the metadata file in the
 // directory dir, as a damaged or misdirected read does, and sets done. The files on the
 // wrapped FS do not change.

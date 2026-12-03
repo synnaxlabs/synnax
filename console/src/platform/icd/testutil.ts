@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type access, icd, type resource, type Synnax } from "@synnaxlabs/client";
+import { type access, bus, icd, type resource, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -83,6 +83,14 @@ export const pickNewMessage = async (current: string, text: string): Promise<voi
   const dialogs = await screen.findAllByRole("dialog");
   const dialog = within(dialogs[dialogs.length - 1]);
   fireEvent.click(await dialog.findByRole("option", { name: text }));
+};
+
+/** Types text in the cycle field labeled label, then leaves the field. */
+export const typeCycle = async (label: string, text: string): Promise<void> => {
+  const input = await screen.findByLabelText(label);
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.blur(input);
 };
 
 /** A message of an ICD. */
@@ -229,8 +237,8 @@ export const createICDReaderClient = async (client: Synnax): Promise<Synnax> =>
 export const createEntry = async (
   client: Synnax,
   payload: icd.Payload,
-  rest: Partial<icd.ReadEntry> = {},
-): Promise<icd.ReadEntry> => {
+  rest: Partial<bus.ReadEntry> = {},
+): Promise<bus.ReadEntry> => {
   const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
   const format = await client.icds.create({
     name: uniqueName("icd"),
@@ -239,10 +247,34 @@ export const createEntry = async (
   const bindings = payload.fields.map(({ key }) =>
     icd.readBindingZ.parse({ field: key }),
   );
-  return icd.readEntryZ.parse({
+  return bus.readEntryZ.parse({
     ...rest,
     icd: format.key,
     messages: [{ message: message.key, bindings }],
+  });
+};
+
+/**
+ * @returns a target that sends a new message of payload in a new ICD, with each field
+ * on a channel.
+ */
+export const createTarget = async (
+  client: Synnax,
+  payload: icd.Payload,
+  rest: Partial<bus.WriteTarget> = {},
+): Promise<bus.WriteTarget> => {
+  const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
+  const format = await client.icds.create({
+    name: uniqueName("icd"),
+    messages: [message],
+  });
+  const bindings = payload.fields.map(({ key }) =>
+    icd.channelWriteBindingZ.parse({ type: "channel", field: key, channel: 0 }),
+  );
+  return bus.writeTargetZ.parse({
+    ...rest,
+    icd: format.key,
+    message: { message: message.key, bindings },
   });
 };
 

@@ -16,7 +16,6 @@ import { LinePlot, Viewport } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
@@ -135,7 +134,7 @@ export const Controls = ({
             <Icon.Range />
           </Button.Toggle>
         )}
-        {FLAGS.breaks && hasBreaks && <BreaksToggle />}
+        {hasBreaks && <BreaksToggle />}
         <Button.Toggle
           value={clickMode != null}
           tooltip={`${clickMode != null ? "Close" : "Open"} measure tool`}

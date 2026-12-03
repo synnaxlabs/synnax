@@ -455,6 +455,25 @@ const Frame = ({ path, format }: FrameProps): ReactElement | null => {
   }
 };
 
+export interface MessageFrameProps {
+  /** The open form of the ICD of message. */
+  format: FormatForm;
+  message: icd.Message;
+}
+
+/**
+ * How message frames on the stream, edited in its ICD: the prefix and delimiter of a
+ * text message, or the identifier and length of a binary message.
+ */
+export const MessageFrame = ({ format, message }: MessageFrameProps): ReactElement => (
+  <PForm.Form<typeof PICD.formSchema> {...format}>
+    <Frame
+      path={PICD.formPath.messages[message.key].payload}
+      format={message.payload.format}
+    />
+  </PForm.Form>
+);
+
 /** The timestamp of a message that a source reads, and the problems of its format. */
 export const MessageSections: FC<MessageSectionsProps> = ({
   format,
@@ -472,14 +491,7 @@ export const MessageSections: FC<MessageSectionsProps> = ({
   return (
     <>
       <MessageStatus message={message} missingDescription={missingDescription} />
-      {message != null && (
-        <PForm.Form<typeof PICD.formSchema> {...format}>
-          <Frame
-            path={PICD.formPath.messages[message.key].payload}
-            format={message.payload.format}
-          />
-        </PForm.Form>
-      )}
+      {message != null && <MessageFrame format={format} message={message} />}
       <PForm.Section title="Timestamp">
         <TimestampFields
           {...rest}

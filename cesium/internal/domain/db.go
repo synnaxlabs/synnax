@@ -102,6 +102,10 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
+	// ErrorHandler receives each error that Open survives and does not return.
+	//
+	// [OPTIONAL] Default: logs the error as a warning.
+	ErrorHandler func(error)
 	// Clock times the AutoIndexPersistInterval of each writer. It must be monotonic, so
 	// that a change to the system clock does not delay a persist.
 	//
@@ -137,6 +141,7 @@ func (c Config) Override(other Config) Config {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.GCThreshold = override.Numeric(c.GCThreshold, other.GCThreshold)
 	c.OnHistoryChange = override.Nil(c.OnHistoryChange, other.OnHistoryChange)
+	c.ErrorHandler = override.Nil(c.ErrorHandler, other.ErrorHandler)
 	c.Clock = override.Nil(c.Clock, other.Clock)
 	// Store 80% of the desired maximum file size as file size since we must leave some
 	// buffer for when we stop acquiring a new writer on a file.
@@ -156,6 +161,11 @@ func Open(configs ...Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.ErrorHandler == nil {
+		cfg.ErrorHandler = func(err error) {
+			cfg.L.Warn("domain open error", zap.Error(err))
+		}
+	}
 	idx := &index{onHistoryChange: cfg.OnHistoryChange}
 	idx.mu.rewrites = make(map[uint16]uint64)
 	idxPst, err := openIndexPersist(idx, cfg.FS)
@@ -163,9 +173,21 @@ func Open(configs ...Config) (*DB, error) {
 		return nil, err
 	}
 	idx.indexPersist = idxPst
-	idx.mu.pointers, err = idxPst.load()
+	pointers, err := idxPst.load()
 	if err != nil {
 		return nil, errors.Combine(err, idxPst.Close())
+	}
+	idx.mu.pointers = wholePointers(pointers)
+	// The file holds every kept pointer, so an append stays in place when Open dropped
+	// none. After a drop, inPlace still counts the pointers of the file, so a write
+	// replaces the file unless it rewrites only the file's last pointer.
+	idx.persistHead = len(idx.mu.pointers)
+	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
+		cfg.ErrorHandler(errors.Mark(errors.Newf(
+			"dropped %d of %d domain pointers, because no write left them whole",
+			dropped,
+			len(pointers),
+		), ErrTorn))
 	}
 	var initialSize int64
 	for i := range idx.mu.pointers {

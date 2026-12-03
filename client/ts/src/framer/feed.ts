@@ -274,8 +274,6 @@ export class Feed {
     this.listening = true;
     try {
       const [payload] = await retrieveChannels([HISTORY_CHANGE_CHANNEL]);
-      if (payload == null)
-        throw new UnexpectedError(`${HISTORY_CHANGE_CHANNEL} not found`);
       if (this.closed) return;
       this.store.setSignalKey(payload.key);
       this.signals = this.streamer.demand([payload.key], (frame) => {
