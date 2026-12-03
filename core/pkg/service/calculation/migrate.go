@@ -234,8 +234,8 @@ func scanStaged(tx gorp.Tx) (out []staged, err error) {
 	return out, iter.Error()
 }
 
-// migratedCalculation returns the calculation that st stages, and whether it dropped
-// an operation of no type. Its reads stay empty until the graph's start compile.
+// migratedCalculation returns the calculation that st stages, and whether it dropped an
+// operation of no type. Its reads stay empty until the graph's start compile.
 func migratedCalculation(
 	st staged,
 	issuedAtOpen func(channel.Key) bool,

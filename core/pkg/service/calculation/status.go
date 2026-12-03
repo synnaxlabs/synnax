@@ -15,8 +15,8 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-// StatusFromError builds the error status for the calculation with key, whose output
-// is named name, when its expression fails to compile.
+// StatusFromError builds the error status for the calculation with key, whose output is
+// named name, when its expression fails to compile.
 func StatusFromError(key Key, name string, err error) *Status {
 	return &Status{
 		Owner:       new(ResourceID(key)),

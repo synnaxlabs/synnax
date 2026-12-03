@@ -196,8 +196,8 @@ func (s *Service) Channels(c Calculation) []resource.ID {
 }
 
 // Denied returns the first resource that a subject must retrieve to read c and that
-// allowed refuses, and false when allowed admits them all. The resources are c and
-// each channel that c links. The retrieve and the change channels of calculations both
+// allowed refuses, and false when allowed admits them all. The resources are c and each
+// channel that c links. The retrieve and the change channels of calculations both
 // decide by it.
 func (s *Service) Denied(
 	c Calculation,
