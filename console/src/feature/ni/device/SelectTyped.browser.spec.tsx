@@ -85,7 +85,7 @@ describe("NI.Device.TYPED_SOURCE", async () => {
     const dev = await create("dev3");
     await renderSelect(vi.fn(), "shadow");
     fireEvent.click(await findDialogTrigger());
-    fireEvent.click(await screen.findByText(dev.name));
+    await pickOption(dev.name, "Search NI devices...");
     const trigger = await findDialogTrigger();
     expect(trigger.className).toContain("--shadow");
     await waitFor(() => expect(trigger.textContent).toContain("Disconnected"));
