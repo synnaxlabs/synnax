@@ -147,7 +147,7 @@ x::args::Parser unreachable_args(const std::string &retry) {
 
 /// @brief it should stop once the startup timeout of its config file passes when it
 /// cannot reach the Core before its first run.
-TEST(RackTest, StopsAfterTheStartupTimeout) {
+TEST_F(RackTest, StopsAfterTheStartupTimeout) {
     auto args = unreachable_args(R"({"startup_timeout": 0.3})");
     std::atomic shut_down = false;
     Rack r(UNLIMITED_RETRY);
@@ -158,7 +158,7 @@ TEST(RackTest, StopsAfterTheStartupTimeout) {
 
 /// @brief it should keep waiting for the Core before its first run when the startup
 /// timeout is zero.
-TEST(RackTest, WaitsWithNoLimitForAZeroStartupTimeout) {
+TEST_F(RackTest, WaitsWithNoLimitForAZeroStartupTimeout) {
     auto args = unreachable_args(R"({"startup_timeout": 0})");
     std::atomic shut_down = false;
     Rack r(UNLIMITED_RETRY);
@@ -191,7 +191,7 @@ TEST_F(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
 }
 
 /// @brief it should keep running when the Core resets its streams.
-TEST(RackTest, KeepsRunningThroughAStreamReset) {
+TEST_F(RackTest, KeepsRunningThroughAStreamReset) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("reset rack"));
     CorePipe pipe(test_client_config().port);
@@ -256,7 +256,7 @@ TEST_F(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
 }
 
 /// @brief it should wait out an interrupted error only while it reconnects.
-TEST(RackTest, WaitsOutAnInterruptedErrorOnlyWhileReconnecting) {
+TEST_F(RackTest, WaitsOutAnInterruptedErrorOnlyWhileReconnecting) {
     ASSERT_TRUE(waits_out(freighter::UNREACHABLE, false));
     ASSERT_TRUE(waits_out(synnax::errors::INTERRUPTED, true));
     ASSERT_FALSE(waits_out(synnax::errors::INTERRUPTED, false));
