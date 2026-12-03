@@ -62,7 +62,7 @@ func expectRehomed(
 var _ = Describe("Built-in channel named like a calculation's output", func() {
 	It("Should rename the output and create the built-in", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		c := calculation.Calculation{Expression: "return 1.0"}
 		var outputs []channel.Channel
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
@@ -87,7 +87,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		held := channel.Channel{Name: "written", DataType: telem.Uint8T, Virtual: true}
 		proj := project.Project{Name: "Writers"}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -96,15 +96,15 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 			}
 			return l.Project.NewWriter(tx).Create(ctx, &proj)
 		})).To(Succeed())
-		var valve schematic.ValveNodeConfig
-		valve.SetDefaults()
-		valve.CommandChannel = held.Key()
+		var button schematic.ButtonNodeConfig
+		button.SetDefaults()
+		button.CommandChannel = held.Key()
 		sch := schematic.Schematic{
 			Name:    "pid",
 			Project: &proj.Key,
 			Nodes: []schematic.Node{{
-				Key:    "valve",
-				Config: schematic.NodeConfig{Variant: valve},
+				Key:    "button",
+				Config: schematic.NodeConfig{Variant: button},
 			}},
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -148,7 +148,7 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 			Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).
 				Set(ctx, held)).To(Succeed())
 		})
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		var builtIn channel.Channel
 		Expect(l.Channel.NewRetrieve().
 			Where(channel.MatchNames("sy_task_cmd")).

@@ -403,7 +403,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			})).To(Succeed())
 			rm := c.OpenRequestManager()
 			Expect(rm.Set(ctx, channel.Keys{output.Key()})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) { Expect(rm.Close(ctx)).To(Succeed()) })
+			DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
 			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
@@ -415,7 +415,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Keys:        channel.Keys{output.Key()},
 				SendOpenAck: new(true),
 			}))
-			_, sOutlet := confluence.Attach(streamer, 1, 1)
+			_, sOutlet := confluencetestutil.Attach(streamer, 1)
 			streamer.Flow(sCtx)
 			Eventually(sOutlet.Outlet()).Should(Receive())
 			Expect(
@@ -474,7 +474,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			})).To(Succeed())
 			rm := c.OpenRequestManager()
 			Expect(rm.Set(ctx, channel.Keys{output.Key()})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) { Expect(rm.Close(ctx)).To(Succeed()) })
+			DeferCleanup(func() { Expect(rm.Close()).To(Succeed()) })
 			sCtx, cancel := signal.Isolated()
 			DeferCleanup(cancel)
 			w := MustSucceed(dist.Framer.OpenWriter(ctx, framer.WriterConfig{
@@ -486,7 +486,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Keys:        channel.Keys{output.Key()},
 				SendOpenAck: new(true),
 			}))
-			_, sOutlet := confluence.Attach(streamer, 1, 1)
+			_, sOutlet := confluencetestutil.Attach(streamer, 1)
 			streamer.Flow(sCtx)
 			Eventually(sOutlet.Outlet()).Should(Receive())
 			record := calcsvc.Calculation{
@@ -2248,7 +2248,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			Expect(deleteErr).ToNot(HaveOccurred())
 			// The retry finds no channel, so it compiles nothing.
 			Consistently(changed, 3*retryDelay.Duration()).ShouldNot(Receive())
-			Expect(rm.Close(ctx)).To(Succeed())
+			Expect(rm.Close()).To(Succeed())
 		})
 
 		Specify("Pending Request For A Channel Deleted While A Change Waits", func(

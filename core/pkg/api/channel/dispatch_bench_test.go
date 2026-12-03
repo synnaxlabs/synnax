@@ -10,6 +10,7 @@
 package channel_test
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"testing"
@@ -50,7 +51,8 @@ func openBenchLayer(b *testing.B) (*gorp.DB, *service.Layer) {
 		b.Fatalf("failed to open the layer: %v", err)
 	}
 	b.Cleanup(func() {
-		if err := layer.Close(); err != nil {
+		// b's context ends before its cleanups.
+		if err := layer.Close(context.Background()); err != nil {
 			b.Errorf("failed to close the layer: %v", err)
 		}
 		if err := node.Close(); err != nil {
@@ -101,7 +103,7 @@ func openBenchWriter(b *testing.B, db *gorp.DB, layer *service.Layer) benchWrite
 		b.Fatalf("failed to grant: %v", err)
 	}
 	return benchWriter{
-		create:   bind.Write(binder, svc.Create),
+		create:   svc.CreateHandler(binder),
 		dispatch: bind.Write(binder, svc.Dispatch),
 		subject:  AuthedCtx(b.Context(), u),
 	}

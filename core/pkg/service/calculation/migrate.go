@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/x/kv"
 	"github.com/synnaxlabs/x/telem"
 	xuuid "github.com/synnaxlabs/x/uuid"
+	"go.uber.org/zap"
 )
 
 // migrationNamespace is the UUIDv5 namespace of the key that Migration gives the
@@ -45,17 +46,17 @@ func migratedKey(key channel.Key) Key {
 // Migration returns the migration that builds the calculation record of each channel
 // that the channel migrations staged, keyed by a UUIDv5 of the channel key, and deletes
 // the staged entry and the status of each one. A reset channel that issuedAtOpen says
-// the Core never issued
-// becomes absent. An operation of no type is dropped, with a warning status that names
-// the channel. Migration reads the channel and status tables, so it runs after both
-// open.
+// the Core never issued becomes absent. An operation of no type is dropped, with a
+// warning status that names the channel. Each output with no index gets the index that
+// a create gives a calculated channel. Migration reads the channel and status tables,
+// so it runs after both open.
 func (s *Service) Migration(
 	statuses *status.Service,
 	issuedAtOpen func(channel.Key) bool,
 ) gorp.Migration {
 	return migrate.New(
 		"v63_create_calculations",
-		func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+		func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 			staged, err := scanStaged(tx)
 			if err != nil {
 				return err
@@ -76,10 +77,12 @@ func (s *Service) Migration(
 				byKey[ch.Key()] = ch
 			}
 			owners := make([]resource.ID, len(staged))
+			outputs := make([]channel.Channel, len(staged))
 			var warnings []Status
 			for i, st := range staged {
 				owners[i] = channel.ResourceID(st.output)
 				output := byKey[st.output]
+				outputs[i] = output
 				c, dropped := migratedCalculation(st, issuedAtOpen)
 				if err = s.table.NewCreate().Entry(&c).Exec(ctx, tx); err != nil {
 					return err
@@ -91,6 +94,9 @@ func (s *Service) Migration(
 					warnings = append(warnings, droppedStatus(output.Name))
 				}
 			}
+			if err = s.indexOutputs(ctx, tx, ins, outputs); err != nil {
+				return err
+			}
 			w := statuses.NewWriter(tx)
 			if err := w.DeleteOwned(ctx, owners...); err != nil {
 				return err
@@ -98,6 +104,49 @@ func (s *Service) Migration(
 			return w.SetMany(ctx, &warnings)
 		},
 	)
+}
+
+// indexOutputs gives each output in outputs that has no index the free index of a
+// create, adopting a compatible index of that name. An output with no data type, or one
+// whose index name a channel that cannot serve as an index holds, keeps no index, as a
+// v0.62 Core ran it.
+func (s *Service) indexOutputs(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	outputs []channel.Channel,
+) error {
+	w := s.channels.NewWriter(tx)
+	for _, output := range outputs {
+		if output.LocalIndex != 0 {
+			continue
+		}
+		if output.DataType == "" {
+			ins.L.Warn(
+				"calculated channel with no data type keeps no index",
+				zap.String("channel", output.Name),
+			)
+			continue
+		}
+		err := w.Create(
+			ctx,
+			&output,
+			channel.FreeIndex(),
+			channel.RetrieveIfNameExists(),
+		)
+		if errors.Is(err, channel.ErrIndexTaken) {
+			ins.L.Warn(
+				"calculated channel keeps no index",
+				zap.String("channel", output.Name),
+				zap.Error(err),
+			)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // migratedOperations returns the record form of the staged operations ops. It drops a

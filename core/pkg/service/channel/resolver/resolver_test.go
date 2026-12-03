@@ -24,7 +24,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -180,8 +182,22 @@ var _ = Describe("New", func() {
 			ShouldNotLeakGoroutines()
 			node := testutil.NewNode(ctx)
 			db = node.DB
-			cfg, groupSvc := serviceConfig(ctx, node, node.DB)
-			svc = MustOpen(channel.OpenService(ctx, cfg))
+			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+				DB: db,
+				NameRules: map[resource.Type]group.NameRule{
+					resource.TypeChannel: channel.CheckFolderName,
+				},
+			}))
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+			statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+			svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+				Channel: node.Channel,
+				TS:      node.Storage.TS,
+				Framer:  node.Framer,
+				DB:      db,
+				HostKey: node.Identity.HostKey,
+				Status:  statusSvc,
+			}))
 			folder = MustSucceed(
 				groupSvc.CreateOrRetrieve(ctx, "Stand A", resource.TypeChannel),
 			)

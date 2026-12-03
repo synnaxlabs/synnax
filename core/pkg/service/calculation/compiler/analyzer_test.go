@@ -89,8 +89,8 @@ var _ = Describe("Analyze", func() {
 	})
 
 	It("Should reject an expression that returns no value", func(ctx SpecContext) {
-		a := channel.NewCalculationAnalyzer(StaticResolver{})
-		Expect(a.Analyze(ctx, channel.Channel{Name: "calc", Expression: "1 + 1"})).
+		a := compiler.NewAnalyzer(StaticResolver{})
+		Expect(analyze(ctx, a, formula{Name: "calc", Expression: "1 + 1"})).
 			Error().To(MatchError(
 			ContainSubstring(`calculated channel "calc" returns no value`),
 		))
@@ -99,11 +99,13 @@ var _ = Describe("Analyze", func() {
 	It("Should reject a derivative of an expression that returns no value", func(
 		ctx SpecContext,
 	) {
-		a := channel.NewCalculationAnalyzer(StaticResolver{})
-		Expect(a.Analyze(ctx, channel.Channel{
+		a := compiler.NewAnalyzer(StaticResolver{})
+		Expect(analyze(ctx, a, formula{
 			Name:       "calc",
 			Expression: "1 + 1",
-			Operations: []channel.Operation{{Type: channel.OperationTypeDerivative}},
+			Operations: []calculation.Operation{
+				{Variant: calculation.DerivativeOperation{}},
+			},
 		})).Error().To(MatchError(ContainSubstring("returns no value")))
 	})
 
@@ -440,9 +442,9 @@ var _ = Describe("Analyze", func() {
 		It("Should refuse a statement that returns no value", func(
 			ctx SpecContext,
 		) {
-			a := channel.NewCalculationAnalyzer(StaticResolver{})
-			ch := channel.Channel{Name: "calc", Expression: "x := 1.0"}
-			Expect(a.Analyze(ctx, ch)).Error().To(And(
+			a := compiler.NewAnalyzer(StaticResolver{})
+			ch := formula{Name: "calc", Expression: "x := 1.0"}
+			Expect(analyze(ctx, a, ch)).Error().To(And(
 				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
 				MatchError(ContainSubstring(`"calc" returns no value`)),
 			))

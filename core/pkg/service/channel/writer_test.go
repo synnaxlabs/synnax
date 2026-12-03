@@ -659,6 +659,7 @@ var _ = Describe("Writer", func() {
 							Create(ctx, &calcCh, channel.FreeIndex())
 					})).To(SatisfyAll(
 						MatchError(validate.ErrValidation),
+						MatchError(channel.ErrIndexTaken),
 						MatchError(
 							ContainSubstring(
 								"cannot serve as the index for a calculated channel",
@@ -735,6 +736,7 @@ var _ = Describe("Writer", func() {
 						)
 					})).To(SatisfyAll(
 						MatchError(validate.ErrValidation),
+						MatchError(channel.ErrIndexTaken),
 						MatchError(
 							ContainSubstring(
 								"cannot serve as the index for a calculated channel",
@@ -2293,10 +2295,9 @@ var _ = Describe("Writer", func() {
 			"Should return a validation error when changing the data type to none",
 			func(ctx SpecContext) {
 				base := channel.Channel{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Int64T,
-					Virtual:    true,
-					Expression: "return 1",
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
 				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).Create(ctx, &base)
@@ -2339,48 +2340,6 @@ var _ = Describe("Writer", func() {
 			))
 		})
 
-		It("Should reject a calculated channel that returns no value", func(
-			ctx SpecContext,
-		) {
-			ch := channel.Channel{
-				Name:       UniqueChannelName(),
-				Virtual:    true,
-				Expression: "x := 1",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(MatchError(ContainSubstring("returns no value")))
-		})
-
-		It("Should type a stored channel with no data type when its expression changes",
-			func(ctx SpecContext) {
-				untyped := channel.Channel{
-					Name:        UniqueChannelName(),
-					Leaseholder: node.KeyFree,
-					LocalKey:    9001,
-					Virtual:     true,
-					Expression:  "x := 1",
-				}
-				Expect(gorp.NewCreate[channel.Key, channel.Channel]().
-					Entry(&untyped).
-					Exec(ctx, db)).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := svc.NewWriter(tx).Apply(ctx, untyped.Key(),
-						channel.NewSetAction(channel.SetPayload{
-							Path:  []string{"expression"},
-							Value: "return 1",
-						}),
-					)
-					return err
-				})).To(Succeed())
-				var stored channel.Channel
-				Expect(svc.NewRetrieve().
-					Where(channel.MatchKeys(untyped.Key())).
-					Entry(&stored).
-					Exec(ctx, db)).To(Succeed())
-				Expect(stored.DataType).To(Equal(telem.Int64T))
-			},
-		)
 		It("Should refuse a rename of a stored channel with no data type",
 			func(ctx SpecContext) {
 				untyped := channel.Channel{

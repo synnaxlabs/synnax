@@ -2785,14 +2785,10 @@ var _ = Describe("StreamIterator", Ordered, func() {
 		)
 
 		It("Should reduce the time of a calculation read alone", func(ctx SpecContext) {
-			calc := &channel.Channel{
+			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "aggregate_timed",
-				DataType:   telem.Float32T,
 				Expression: "return aggregate_sensor * 4",
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, calc)
-			})).To(Succeed())
+			}))
 			fr := read(ctx, iteratorSvc, aggregated(calc.Key()))
 			Expect(fr.KeysSlice()).To(ConsistOf(calc.Key(), calc.Index()))
 			v := fr.Get(calc.Key()).Series[0]

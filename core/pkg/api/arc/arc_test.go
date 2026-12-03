@@ -722,26 +722,17 @@ var _ = Describe("Service", func() {
 			base = channel.Channel{
 				Name: prefix + "_base", DataType: telem.Int64T, Virtual: true,
 			}
-			inner = channel.Channel{
-				Name:       prefix + "_inner",
-				DataType:   telem.Int64T,
-				Virtual:    true,
-				Expression: "return " + prefix + "_base + 1",
-			}
-			outer = channel.Channel{
-				Name:       prefix + "_outer",
-				DataType:   telem.Int64T,
-				Virtual:    true,
-				Expression: "return " + prefix + "_inner * 2",
-			}
+			inner = channel.Channel{Name: prefix + "_inner"}
+			outer = channel.Channel{Name: prefix + "_outer"}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channelSvc.NewWriter(tx)
-				for _, ch := range []*channel.Channel{&base, &inner, &outer} {
-					if err := w.Create(ctx, ch); err != nil {
-						return err
-					}
+				if err := channelSvc.NewWriter(tx).Create(ctx, &base); err != nil {
+					return err
 				}
-				return nil
+				err := createOutput(ctx, tx, &inner, "return "+prefix+"_base + 1")
+				if err != nil {
+					return err
+				}
+				return createOutput(ctx, tx, &outer, "return "+prefix+"_inner * 2")
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

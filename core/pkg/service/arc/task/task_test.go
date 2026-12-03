@@ -109,6 +109,7 @@ var _ = Describe("Task", Ordered, func() {
 		db         *gorp.DB
 		statusSvc  *status.Service
 		channelSvc *channel.Service
+		calcSvc    *calculation.Service
 		framerSvc  *framer.Service
 		rangerSvc  *ranger.Service
 		taskSvc    *task.Service
@@ -151,7 +152,7 @@ var _ = Describe("Task", Ordered, func() {
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
 		}))
-		calcSvc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+		calcSvc = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:      node.DB,
 			Channel: channelSvc,
 		}))
@@ -4327,13 +4328,21 @@ var _ = Describe("Task", Ordered, func() {
 			func(ctx SpecContext) {
 				input := createVirtualCh(ctx, "oor_input", telem.Float64T)
 				output := createVirtualCh(ctx, "oor_output", telem.Int8T)
-				calc := &channel.Channel{
-					Name:       "oor_calc_" + uuid.New().String()[:8],
-					Virtual:    true,
+				record := calculation.Calculation{
 					Expression: fmt.Sprintf("return i8(%s)", input.Name),
 				}
+				var calc channel.Channel
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, calc)
+					created, err := calcSvc.NewWriter(tx).CreateOutput(
+						ctx,
+						&record,
+						"oor_calc_"+uuid.New().String()[:8],
+						nil,
+					)
+					if err == nil {
+						calc = created[0]
+					}
+					return err
 				})).To(Succeed())
 				Expect(calc.DataType).To(Equal(telem.Int8T))
 				prog := arc.Text{Raw: fmt.Sprintf("%s -> %s", calc.Name, output.Name)}
@@ -4341,10 +4350,10 @@ var _ = Describe("Task", Ordered, func() {
 				// The task compiled the channel as int8, and a channel change does not
 				// recompile it.
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, err := channelSvc.NewWriter(tx).Apply(
+					_, err := calcSvc.NewWriter(tx).Apply(
 						ctx,
-						calc.Key(),
-						channel.NewSetAction(channel.SetPayload{
+						record.Key,
+						calculation.NewSetAction(calculation.SetPayload{
 							Path:  []string{"expression"},
 							Value: "return " + input.Name,
 						}),

@@ -88,7 +88,7 @@ var _ = Describe("Calculation grants upgrade", func() {
 		stored := gorp.WrapWriter[policy.Key, policy.Policy](n.DB)
 		Expect(stored.Set(ctx, byType, byKey)).To(Succeed())
 
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 		objectsOf := func(key policy.Key) []resource.ID {
 			GinkgoHelper()
@@ -113,107 +113,110 @@ var _ = Describe("Calculation grants upgrade", func() {
 })
 
 var _ = Describe("Calculated channels of a channel-only subject after upgrade", func() {
-	It("Should let the subject create, retrieve, and edit through the channel API", func(
-		ctx SpecContext,
-	) {
-		n := testutil.NewNode(ctx)
-		keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
-			{Name: "doubled", Leaseholder: node.KeyFree, Virtual: true},
-		}))
-		doubled := channelv1.Channel{
-			Name:        keys[0].Name,
-			Leaseholder: node.KeyFree,
-			LocalKey:    keys[0].LocalKey,
-			DataType:    telem.Float32T,
-			Virtual:     true,
-			Expression:  "return 2",
-		}
-		channels := gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB)
-		Expect(channels.Set(ctx, doubled)).To(Succeed())
-		roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
-		policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
-			DB:   n.DB,
-			Role: roles,
-		}))
-		r := role.Role{Name: "Channel editors"}
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return roles.NewWriter(tx, false).Create(ctx, &r)
-		})).To(Succeed())
-		Expect(policies.Close()).To(Succeed())
-		Expect(roles.Close()).To(Succeed())
-		stored := gorp.WrapWriter[policy.Key, policy.Policy](n.DB)
-		Expect(stored.Set(ctx, policy.Policy{
-			Key:     uuid.New(),
-			Name:    "every channel",
-			Objects: []resource.ID{{Type: resource.TypeChannel}},
-			Actions: []access.Action{
-				access.ActionCreate,
-				access.ActionRetrieve,
-				access.ActionUpdate,
-			},
-			Role: r.Key,
-		})).To(Succeed())
-
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
-
-		var u user.User
-		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
-			u, err = l.User.NewWriter(tx).Create(ctx, user.User{
-				Name: "editor-" + uuid.New().String(),
-				Role: r.Key,
-			})
-			return err
-		})).To(Succeed())
-		apiChannels := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-			DB:          n.DB,
-			RBAC:        l.RBAC,
-			Channel:     l.Channel,
-			Status:      l.Status,
-			Calculation: l.Calculation,
-		}))
-		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			DB:   n.DB,
-			RBAC: l.RBAC,
-			Held: apiauth.HeldTables(),
-		}))
-		authed := AuthedCtx(ctx, u)
-
-		created := MustSucceed(bind.Write(binder, apiChannels.Create)(
-			authed,
-			apichannel.CreateRequest{Channels: []apichannel.Channel{{
-				Name:       "tripled",
-				DataType:   telem.Float32T,
-				Virtual:    true,
-				Expression: "return 3",
-			}}},
-		)).Channels[0]
-		retrieved := MustSucceed(bind.Read(binder, apiChannels.Retrieve)(
-			authed,
-			apichannel.RetrieveRequest{Where: &channel.Where{
-				Key: &filter.Set[channel.Key]{
-					In: channel.Keys{doubled.Key(), created.Key},
+	It(
+		"Should let the subject create, retrieve, and edit through the channel API",
+		func(
+			ctx SpecContext,
+		) {
+			n := testutil.NewNode(ctx)
+			keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{
+				{Name: "doubled", Leaseholder: node.KeyFree, Virtual: true},
+			}))
+			doubled := channelv1.Channel{
+				Name:        keys[0].Name,
+				Leaseholder: node.KeyFree,
+				LocalKey:    keys[0].LocalKey,
+				DataType:    telem.Float32T,
+				Virtual:     true,
+				Expression:  "return 2",
+			}
+			channels := gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB)
+			Expect(channels.Set(ctx, doubled)).To(Succeed())
+			roles := MustSucceed(role.OpenService(ctx, role.ServiceConfig{DB: n.DB}))
+			policies := MustSucceed(policy.OpenService(ctx, policy.ServiceConfig{
+				DB:   n.DB,
+				Role: roles,
+			}))
+			r := role.Role{Name: "Channel editors"}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return roles.NewWriter(tx, false).Create(ctx, &r)
+			})).To(Succeed())
+			Expect(policies.Close()).To(Succeed())
+			Expect(roles.Close()).To(Succeed())
+			stored := gorp.WrapWriter[policy.Key, policy.Policy](n.DB)
+			Expect(stored.Set(ctx, policy.Policy{
+				Key:     uuid.New(),
+				Name:    "every channel",
+				Objects: []resource.ID{{Type: resource.TypeChannel}},
+				Actions: []access.Action{
+					access.ActionCreate,
+					access.ActionRetrieve,
+					access.ActionUpdate,
 				},
-			}},
-		)).Channels
-		expressions := make([]string, len(retrieved))
-		for i, ch := range retrieved {
-			expressions[i] = ch.Expression
-		}
-		Expect(expressions).To(ConsistOf("return 2", "return 3"))
+				Role: r.Key,
+			})).To(Succeed())
 
-		Expect(bind.Write(binder, apiChannels.Dispatch)(
-			authed,
-			apichannel.DispatchRequest{
-				Key: doubled.Key(),
-				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
-					Path:  []string{"expression"},
-					Value: "return 4",
-				})},
-			},
-		)).Error().To(Succeed())
-		Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
-			To(Equal("return 4"))
-	})
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+
+			var u user.User
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				u, err = l.User.NewWriter(tx).Create(ctx, user.User{
+					Name: "editor-" + uuid.New().String(),
+					Role: r.Key,
+				})
+				return err
+			})).To(Succeed())
+			apiChannels := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
+				DB:          n.DB,
+				RBAC:        l.RBAC,
+				Channel:     l.Channel,
+				Status:      l.Status,
+				Calculation: l.Calculation,
+			}))
+			binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+				DB:   n.DB,
+				RBAC: l.RBAC,
+				Held: apiauth.HeldTables(),
+			}))
+			authed := AuthedCtx(ctx, u)
+
+			created := MustSucceed(apiChannels.CreateHandler(binder)(
+				authed,
+				apichannel.CreateRequest{Channels: []apichannel.Channel{{
+					Name:       "tripled",
+					DataType:   telem.Float32T,
+					Virtual:    true,
+					Expression: "return 3",
+				}}},
+			)).Channels[0]
+			retrieved := MustSucceed(bind.Read(binder, apiChannels.Retrieve)(
+				authed,
+				apichannel.RetrieveRequest{Where: &channel.Where{
+					Key: &filter.Set[channel.Key]{
+						In: channel.Keys{doubled.Key(), created.Key},
+					},
+				}},
+			)).Channels
+			expressions := make([]string, len(retrieved))
+			for i, ch := range retrieved {
+				expressions[i] = ch.Expression
+			}
+			Expect(expressions).To(ConsistOf("return 2", "return 3"))
+
+			Expect(bind.Write(binder, apiChannels.Dispatch)(
+				authed,
+				apichannel.DispatchRequest{
+					Key: doubled.Key(),
+					Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"expression"},
+						Value: "return 4",
+					})},
+				},
+			)).Error().To(Succeed())
+			Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
+				To(Equal("return 4"))
+		},
+	)
 })
 
 // calculationOf returns the calculation that writes the channel with key output.
@@ -257,7 +260,7 @@ var _ = Describe("Calculation records upgrade", func() {
 		n := openUpgraded(ctx, func(n testutil.Node) {
 			createV062Store(ctx, n, &plain, &doubled, &windowed)
 		})
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 		var records []calculation.Calculation
 		Expect(l.Calculation.NewRetrieve().Entries(&records).Exec(ctx, n.DB)).
@@ -293,7 +296,7 @@ var _ = Describe("Calculation records upgrade", func() {
 			n := openUpgraded(ctx, func(n testutil.Node) {
 				createV062Store(ctx, n, &plain, &doubled, &windowed)
 			})
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			c := calculationOf(ctx, n, l.Calculation, doubled.Key())
 			return doubled.Key(), c.Key
 		}
@@ -327,7 +330,7 @@ var _ = Describe("Calculation records upgrade", func() {
 				Set(ctx, untyped)).To(Succeed())
 		})
 
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 		c := calculationOf(ctx, n, l.Calculation, untyped.Key())
 		Expect(c.Operations).To(Equal([]calculation.Operation{
@@ -349,7 +352,121 @@ var _ = Describe("Calculation records upgrade", func() {
 				"Add them again to keep them.",
 		))
 	})
+
+	Describe("Indexes", func() {
+		It("Should give a calculated channel with no index a free index", func(
+			ctx SpecContext,
+		) {
+			var plain, doubled, windowed channelv1.Channel
+			n := openUpgraded(ctx, func(n testutil.Node) {
+				createV062Store(ctx, n, &plain, &doubled, &windowed)
+			})
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			output := storedChannel(ctx, n, l.Channel, doubled.Key())
+			Expect(output.LocalIndex).ToNot(BeZero())
+			index := storedChannel(ctx, n, l.Channel, output.Index())
+			Expect(index.Name).To(Equal("doubled_time"))
+			Expect(index.IsIndex).To(BeTrue())
+			Expect(index.Virtual).To(BeTrue())
+			Expect(index.Leaseholder).To(Equal(node.KeyFree))
+			Expect(index.DataType).To(Equal(telem.TimestampT))
+		})
+
+		It("Should give a calculated channel the free index of its name", func(
+			ctx SpecContext,
+		) {
+			var plain, doubled, windowed, orphan channelv1.Channel
+			n := openUpgraded(ctx, func(n testutil.Node) {
+				createV062Store(ctx, n, &plain, &doubled, &windowed)
+				orphan = createV062Channel(ctx, n, channelv1.Channel{
+					Name:     "doubled_time",
+					DataType: telem.TimestampT,
+					IsIndex:  true,
+				})
+			})
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			Expect(storedChannel(ctx, n, l.Channel, doubled.Key()).Index()).
+				To(Equal(orphan.Key()))
+		})
+
+		It("Should keep no index when a channel that is not an index holds its name",
+			func(ctx SpecContext) {
+				var plain, doubled, windowed, holder channelv1.Channel
+				n := openUpgraded(ctx, func(n testutil.Node) {
+					createV062Store(ctx, n, &plain, &doubled, &windowed)
+					holder = createV062Channel(ctx, n, channelv1.Channel{
+						Name:     "doubled_time",
+						DataType: telem.Float32T,
+					})
+				})
+				l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+				Expect(storedChannel(ctx, n, l.Channel, doubled.Key()).LocalIndex).
+					To(BeZero())
+				Expect(storedChannel(ctx, n, l.Channel, holder.Key()).IsIndex).
+					To(BeFalse())
+				Expect(storedChannel(ctx, n, l.Channel, windowed.Key()).LocalIndex).
+					ToNot(BeZero())
+			},
+		)
+
+		It("Should keep no index for a calculated channel with no data type", func(
+			ctx SpecContext,
+		) {
+			var untyped channelv1.Channel
+			n := openUpgraded(ctx, func(n testutil.Node) {
+				untyped = createV062Channel(ctx, n, channelv1.Channel{
+					Name:       "untyped",
+					Expression: "return 1",
+				})
+			})
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			Expect(storedChannel(ctx, n, l.Channel, untyped.Key()).LocalIndex).
+				To(BeZero())
+			Expect(l.Channel.NewRetrieve().
+				Where(channel.MatchNames("untyped_time")).
+				Exists(ctx, n.DB)).To(BeFalse())
+		})
+	})
 })
+
+// storedChannel returns the stored channel with key.
+func storedChannel(
+	ctx context.Context,
+	n testutil.Node,
+	channels *channel.Service,
+	key channel.Key,
+) channel.Channel {
+	GinkgoHelper()
+	var ch channel.Channel
+	Expect(channels.NewRetrieve().
+		Where(channel.MatchKeys(key)).
+		Entry(&ch).
+		Exec(ctx, n.DB)).To(Succeed())
+	return ch
+}
+
+// createV062Channel writes ch as the free virtual channel record that v0.62 stores,
+// under a key that its counter issued, and returns the record.
+func createV062Channel(
+	ctx context.Context,
+	n testutil.Node,
+	ch channelv1.Channel,
+) channelv1.Channel {
+	GinkgoHelper()
+	keys := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
+		Name:        ch.Name,
+		Leaseholder: node.KeyFree,
+		Virtual:     true,
+		IsIndex:     ch.IsIndex,
+	}}))
+	ch.Leaseholder = node.KeyFree
+	ch.Virtual = true
+	ch.LocalKey = keys[0].LocalKey
+	ch.LocalIndex = keys[0].LocalIndex
+	Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).Set(ctx, ch)).
+		To(Succeed())
+	return ch
+}
 
 // v062StatusKey is the key of the status that createV062Store gives the doubled
 // channel.

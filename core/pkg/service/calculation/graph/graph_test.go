@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -212,6 +213,27 @@ func batchWrites(r graph.Changes, name string) bool {
 // makeStale overwrites the stored DataType of an existing channel with a wrong value,
 // without analysis, so the graph has something to repair. It mirrors how a stored
 // DataType drifts from what a calculated channel's expression now infers.
+// createStoredCalc stores output and a calculation of expression that writes it
+// straight to db, past the compile of a save, as a shipped Core could leave them.
+func createStoredCalc(
+	ctx context.Context,
+	output channel.Channel,
+	expression string,
+) channel.Channel {
+	GinkgoHelper()
+	Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+		Entry(&output).
+		Exec(ctx, db)).To(Succeed())
+	Expect(gorp.NewCreate[calculation.Key, calculation.Calculation]().
+		Entry(&calculation.Calculation{
+			Key:        uuid.New(),
+			Output:     output.Key(),
+			Expression: expression,
+		}).
+		Exec(ctx, db)).To(Succeed())
+	return output
+}
+
 func makeStale(ctx context.Context, ch channel.Channel, stale telem.DataType) {
 	GinkgoHelper()
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -467,16 +489,12 @@ var _ = Describe("Graph", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return channelSvc.NewWriter(tx).Create(ctx, &base)
 					})).To(Succeed())
-					untyped := channel.Channel{
+					untyped := createStoredCalc(ctx, channel.Channel{
 						Name:        "hy_untyped_calc",
 						Leaseholder: node.KeyFree,
 						LocalKey:    9101,
 						Virtual:     true,
-						Expression:  "return hy_untyped_base + 1",
-					}
-					Expect(gorp.NewCreate[channel.Key, channel.Channel]().
-						Entry(&untyped).
-						Exec(ctx, db)).To(Succeed())
+					}, "return hy_untyped_base + 1")
 					openGraph(ctx)
 					Expect(
 						retrieveChannelDataType(ctx, untyped.Key()),
@@ -487,16 +505,12 @@ var _ = Describe("Graph", func() {
 			It(
 				"Should give an error status to a stored channel that returns no value",
 				func(ctx SpecContext) {
-					untyped := channel.Channel{
+					untyped := createStoredCalc(ctx, channel.Channel{
 						Name:        "hy_novalue_calc",
 						Leaseholder: node.KeyFree,
 						LocalKey:    9102,
 						Virtual:     true,
-						Expression:  "1 + 1",
-					}
-					Expect(gorp.NewCreate[channel.Key, channel.Channel]().
-						Entry(&untyped).
-						Exec(ctx, db)).To(Succeed())
+					}, "1 + 1")
 					openGraph(ctx)
 					Expect(expectStatus(ctx, untyped.Key()).Description).
 						To(ContainSubstring("returns no value"))
@@ -544,15 +558,10 @@ var _ = Describe("Graph", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return channelSvc.NewWriter(tx).Create(ctx, &base)
 					})).To(Succeed())
-					calc := channel.Channel{
+					calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 						Name:       "hy_missing_calc",
-						DataType:   telem.Int64T,
-						Virtual:    true,
 						Expression: "return hy_missing_base + 1",
-					}
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return channelSvc.NewWriter(tx).Create(ctx, &calc)
-					})).To(Succeed())
+					}))
 					// A shipped Core could store a calculated channel with no type.
 					calc.DataType = ""
 					Expect(gorp.NewCreate[channel.Key, channel.Channel]().

@@ -261,46 +261,6 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
 				To(Equal(control.ConcurrencyShared))
 		})
-		It(
-			"Should name a stored calculation that a create gives an index in a denial",
-			func(ctx SpecContext) {
-				creator := calctestutil.Creator{DB: db, Channel: channelSvc}
-				stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Expression: fmt.Sprintf("return %s * 2", public.Name),
-				}))
-				// The create adopts the old index and returns it unchanged, which needs
-				// retrieve, so the update of stored is the one that the subject lacks.
-				grantOn(
-					ctx,
-					u.ResourceID(),
-					[]access.Action{access.ActionRetrieve},
-					channel.ResourceID(stored.Index()),
-				)
-				stored.LocalIndex = 0
-				Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
-					Set(ctx, stored)).To(Succeed())
-				Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
-					Channels: []apichannel.Channel{{
-						Name:       stored.Name,
-						DataType:   telem.Float32T,
-						Virtual:    true,
-						Expression: stored.Expression,
-					}},
-					RetrieveIfNameExists: true,
-				})).Error().To(SatisfyAll(
-					MatchError(access.ErrDenied),
-					MatchError(ContainSubstring(
-						"%s cannot %s %s",
-						u.ResourceID(),
-						access.ActionUpdate,
-						stored.ResourceID(),
-					)),
-				))
-				Expect(retrieveChannel(ctx, stored.Key()).LocalIndex).To(BeZero())
-			},
-		)
 	})
 
 	Describe("Group", func() {
@@ -423,22 +383,23 @@ var _ = Describe("Service", func() {
 			"Should return the key of each channel that it deletes, the unused index of "+
 				"a calculated channel included",
 			func(ctx SpecContext) {
-				calc := channel.Channel{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float64T,
-					Expression: "return 1 + 1",
-					Virtual:    true,
+				creator := calctestutil.Creator{
+					DB:          db,
+					Channel:     channelSvc,
+					Calculation: layer.Calculation,
 				}
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					Expression: "return 1 + 1",
+				}))
 				named := channel.Channel{
 					Name:     UniqueChannelName(),
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}
-				created := []channel.Channel{calc, named}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &created)
+					return channelSvc.NewWriter(tx).Create(ctx, &named)
 				})).To(Succeed())
-				calc, named = retrieveChannel(ctx, created[0].Key()), created[1]
 				Expect(calc.Index()).ToNot(BeZero())
 				deleter := MustSucceed(rbactestutil.CreateUser(
 					ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},

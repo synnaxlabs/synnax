@@ -124,7 +124,7 @@ var _ = Describe("Actions", func() {
 					}
 				},
 			})).To(Succeed())
-			MustOpen(sigs.Start(ctx))
+			StartRun(sigs.Run)
 			ch = retrieveChannel(ctx, name)
 			received = openStreamer(ctx, ch.Key())
 		})

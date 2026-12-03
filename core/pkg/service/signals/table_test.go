@@ -161,7 +161,7 @@ var _ = Describe("Table", func() {
 					}
 				},
 			})).To(Succeed())
-			MustOpen(sigs.Start(ctx))
+			StartRun(sigs.Run)
 			set := retrieveChannel(ctx, setName)
 			sets := openStreamer(ctx, set.Key())
 			e := testUUIDEntry{Key: uuid.New(), Name: "published"}

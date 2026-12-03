@@ -12,6 +12,7 @@ package calculation_test
 import (
 	"context"
 	"slices"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -633,6 +634,44 @@ var _ = Describe("Writer", func() {
 			var stored channel.Channel
 			Expect(channels.NewRetrieve().
 				Where(channel.MatchKeys(out.Key())).
+				Entry(&stored).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(stored.DataType).To(Equal(telem.Int64T))
+		})
+
+		It("Should refuse an expression that returns no value", func(ctx SpecContext) {
+			out := createVirtual(ctx, "doubled")
+			Expect(create(ctx, &calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "x := 1",
+			})).To(MatchError(ContainSubstring("returns no value")))
+		})
+
+		It("Should type an output with no data type when its expression changes", func(
+			ctx SpecContext,
+		) {
+			untyped := channel.Channel{
+				Name:        "untyped",
+				Leaseholder: dnode.KeyFree,
+				LocalKey:    9001,
+				Virtual:     true,
+			}
+			Expect(gorp.NewCreate[channel.Key, channel.Channel]().
+				Entry(&untyped).
+				Exec(ctx, node.DB)).To(Succeed())
+			// A shipped Core could store an expression that returns no value.
+			c := calculation.Calculation{
+				Key:        uuid.New(),
+				Output:     untyped.Key(),
+				Expression: "x := 1",
+			}
+			Expect(gorp.NewCreate[calculation.Key, calculation.Calculation]().
+				Entry(&c).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(apply(ctx, c.Key, "expression", "return 1")).To(Succeed())
+			var stored channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(untyped.Key())).
 				Entry(&stored).
 				Exec(ctx, node.DB)).To(Succeed())
 			Expect(stored.DataType).To(Equal(telem.Int64T))
