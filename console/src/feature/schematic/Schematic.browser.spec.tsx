@@ -167,6 +167,7 @@ describe("Schematic tab content", () => {
     const NODES = [tank("a", 0), tank("b", 200), tank("c", 400)];
     const EDGES = [pipe("ab", "a", "b"), pipe("bc", "b", "c")];
     const MODES = ["Disable editing", "Take control"];
+    const ORDER = ["Bring to front", "Bring forward", "Send backward", "Send to back"];
 
     const renderMenu = async (
       selected: string[],
@@ -200,7 +201,29 @@ describe("Schematic tab content", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
       expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
         ["Rotate right", "Rotate left"],
+        ORDER,
       ]);
+    });
+
+    it("should flip one symbol that draws mirrored", async () => {
+      const valve = schematic.nodeZ.parse({
+        key: "v",
+        position: { x: 0, y: 0 },
+        config: createValveNode(),
+      });
+      const { key } = await renderMenu(["v"], { nodes: [valve], edges: [] });
+      await open(getElement("v"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
+        ["Rotate right", "Rotate left", "Flip horizontal", "Flip vertical"],
+        ORDER,
+      ]);
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: /Flip horizontal/, hidden: true }),
+      );
+      await waitFor(async () =>
+        expect((await retrieveConfigs(key)).v).toMatchObject({ mirrored: true }),
+      );
     });
 
     const createValue = async (label: string) => {
@@ -310,6 +333,7 @@ describe("Schematic tab content", () => {
       expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
         ["Align"],
         ["Rotate right", "Rotate left"],
+        ORDER,
       ]);
     });
 
@@ -364,15 +388,25 @@ describe("Schematic tab content", () => {
     });
 
     it("should act on one line", async () => {
-      await renderMenu(["ab"]);
+      const { key } = await renderMenu(["ab"]);
       await waitFor(() => getElement("ab"));
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Select connected", "Select same kind"],
+        ["Arrange", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
+      fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([ORDER]);
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: /Bring to front/, hidden: true }),
+      );
+      await waitFor(async () => {
+        const { edges } = await client.schematics.retrieve(key);
+        const rank = (k: string) => edges.find((e) => e.key === k)?.zIndex ?? 0;
+        expect(rank("ab")).toBeGreaterThan(rank("bc"));
+      });
     });
 
     it("should act on several lines", async () => {
@@ -381,7 +415,7 @@ describe("Schematic tab content", () => {
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Select connected", "Select same kind"],
+        ["Arrange", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
@@ -690,6 +724,104 @@ describe("Schematic tab content", () => {
       },
     );
 
+    // Holds each modifier, then presses and lets go of the key with the modifiers held.
+    const pressWith = async (code: string, modifiers: string[] = []): Promise<void> =>
+      await act(async () => {
+        const held = {
+          altKey: modifiers.includes("Alt"),
+          shiftKey: modifiers.includes("Shift"),
+        };
+        for (const m of modifiers)
+          fireEvent.keyDown(getCanvas(), { code: `${m}Left`, ...held });
+        fireEvent.keyDown(getCanvas(), { code, ...held });
+        fireEvent.keyUp(getCanvas(), { code, ...held });
+        for (const m of [...modifiers].reverse())
+          fireEvent.keyUp(getCanvas(), { code: `${m}Left` });
+      });
+
+    it("should flip the selection on Shift+H while the canvas has the focus", async () => {
+      const { key } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [{ key: "v", position: { x: 0, y: 0 }, config: createValveNode() }],
+        },
+        sessionState: { editable: true, selected: ["v"] },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("v"));
+      getCanvas().focus();
+      await pressWith("KeyH", ["Shift"]);
+      await waitFor(async () =>
+        expect((await retrieveConfigs(key)).v).toMatchObject({ mirrored: true }),
+      );
+    });
+
+    it("should space the selection on Alt+Shift+H without a flip", async () => {
+      const at = (x: number) => ({ x, y: 0 });
+      const { key } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [
+            { key: "a", position: at(0), config: createValveNode() },
+            { key: "b", position: at(100), config: createValveNode() },
+            { key: "c", position: at(400), config: createValveNode() },
+          ],
+        },
+        sessionState: { editable: true, selected: ["a", "b", "c"] },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("c"));
+      getCanvas().focus();
+      await pressWith("KeyH", ["Alt", "Shift"]);
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        expect(nodes.find((n) => n.key === "b")?.position).toEqual(at(200));
+      });
+      const configs = await retrieveConfigs(key);
+      expect(["a", "b", "c"].map((k) => configs[k])).toEqual(
+        ["a", "b", "c"].map(() => expect.objectContaining({ mirrored: false })),
+      );
+    });
+
+    it.each([
+      { trigger: "]", code: "BracketRight", modifiers: [], selected: "a" },
+      { trigger: "[", code: "BracketLeft", modifiers: [], selected: "b" },
+      { trigger: "Alt+]", code: "BracketRight", modifiers: ["Alt"], selected: "a" },
+      { trigger: "Alt+[", code: "BracketLeft", modifiers: ["Alt"], selected: "b" },
+    ])(
+      "should move the selection in the order on $trigger",
+      async ({ trigger, code, modifiers, selected }) => {
+        // a and b overlap, so a one-step move passes the other, over the lines.
+        const { key } = await renderSchematic(Content, {
+          schematic: {
+            nodes: [
+              { key: "a", position: { x: 0, y: 0 }, config: createValveNode() },
+              { key: "b", position: { x: 10, y: 0 }, config: createValveNode() },
+            ],
+          },
+          sessionState: { editable: true, selected: [selected] },
+          additionalRegistry: REGISTRY,
+          visible: true,
+        });
+        // React Flow shows a symbol once it measures it, and a step reads that size.
+        await waitFor(() =>
+          ["a", "b"].forEach((k) =>
+            expect(getElement(k).style.visibility).toBe("visible"),
+          ),
+        );
+        getCanvas().focus();
+        await pressWith(code, modifiers);
+        await waitFor(async () => {
+          const { nodes } = await client.schematics.retrieve(key);
+          const z = (k: string) => nodes.find((n) => n.key === k)?.zIndex ?? 0;
+          expect(z("a")).toBeGreaterThan(z("b"));
+          // Send to back puts the symbol under the lines, and a step does not.
+          if (trigger === "[") expect(z("b")).toBeLessThanOrEqual(-2);
+          else expect(z("b")).toBeGreaterThanOrEqual(0);
+        });
+      },
+    );
+
     it("should rotate the selection as it is when R fires", async () => {
       const { key, store } = await renderSchematic(Content, {
         schematic: {
@@ -722,17 +854,28 @@ describe("Schematic tab content", () => {
     // would drop and add that listener on each frame.
     it("should not re-render the arrange keys when a symbol moves", async () => {
       const { Counted, counts, reset } = createRenderCounter();
+      // The keys mount inside the canvas, since an order change and a flip read where
+      // the symbols draw.
       const Bench = (): ReactElement => {
         const { key } = PPanel.useTabResource();
         return (
-          <>
-            <Content />
-            <PSchematic.Suspended schematicKey={key}>
+          <PSchematic.Suspended schematicKey={key}>
+            <PSchematic.Schematic
+              editable
+              visible
+              viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
+              onViewportChange={() => {}}
+              onEditableChange={() => {}}
+              fitViewOnResize={false}
+              setFitViewOnResize={() => {}}
+              viewportMode="select"
+              onViewportModeChange={() => {}}
+            >
               <Counted id="keys">
                 <ArrangeKeys />
               </Counted>
-            </PSchematic.Suspended>
-          </>
+            </PSchematic.Schematic>
+          </PSchematic.Suspended>
         );
       };
       const { key } = await renderSchematic(Bench, {

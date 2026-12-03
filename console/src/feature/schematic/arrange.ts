@@ -32,6 +32,15 @@ export type Command =
   | "rotateTogetherRight"
   | "rotateTogetherLeft";
 
+/** A command that moves a selection up or down in the order things draw in. */
+type OrderCommand = "bringToFront" | "bringForward" | "sendBackward" | "sendToBack";
+
+/** A command that flips a selection. */
+type FlipCommand = "flipHorizontal" | "flipVertical";
+
+/** A command that the canvas runs: an arrange command, an order change, or a flip. */
+export type CanvasCommand = Command | OrderCommand | FlipCommand;
+
 /** The keys of the arrange commands. The canvas binds them, and the menu shows them. */
 export const TRIGGERS = {
   rotateRight: ["R"],
@@ -44,7 +53,13 @@ export const TRIGGERS = {
   alignBottom: ["Alt", "S"],
   spaceAcross: ["Alt", "Shift", "H"],
   spaceDown: ["Alt", "Shift", "V"],
-} satisfies Partial<Record<Command, Triggers.Trigger>>;
+  flipHorizontal: ["Shift", "H"],
+  flipVertical: ["Shift", "V"],
+  bringToFront: ["BracketRight"],
+  bringForward: ["Alt", "BracketRight"],
+  sendBackward: ["Alt", "BracketLeft"],
+  sendToBack: ["BracketLeft"],
+} satisfies Partial<Record<CanvasCommand, Triggers.Trigger>>;
 
 /** @returns the configs without the members of locked groups. */
 export const removeShielded = (
@@ -65,6 +80,10 @@ export interface Arrangeable {
   movable: string[];
   /** Whether a selected symbol has an orientation to rotate. */
   rotatable: boolean;
+  /** Whether a selected symbol can flip. */
+  flippable: boolean;
+  /** Whether a selected symbol or line can move up or down in the order. */
+  orderable: boolean;
 }
 
 /**
@@ -87,7 +106,13 @@ export const arrangeableOf = (
     (cfg) =>
       Schematic.Node.isConfig(cfg) && "orientation" in cfg && cfg.orientation != null,
   );
-  return { movable, rotatable };
+  // Order changes and flips skip a locked symbol.
+  const free = [...removeShielded(configs, parentOf, locked)]
+    .filter(([k]) => !locked.has(k))
+    .map(([, cfg]) => cfg);
+  const flippable = free.some(Schematic.Mirror.appliesTo);
+  const orderable = free.some(Schematic.Order.appliesTo);
+  return { movable, rotatable, flippable, orderable };
 };
 
 interface Operations {
@@ -330,5 +355,42 @@ export const useArrange = (): ((command: Command, keys: string[]) => void) => {
         handleError,
       }),
     );
+  };
+};
+
+const ORDER_STEPS: Record<OrderCommand, Schematic.Order.Step> = {
+  bringToFront: "front",
+  bringForward: "forward",
+  sendBackward: "backward",
+  sendToBack: "back",
+};
+
+const FLIP_DIRECTIONS: Record<FlipCommand, direction.Direction> = {
+  flipHorizontal: "x",
+  flipVertical: "y",
+};
+
+const isOrder = (command: CanvasCommand): command is OrderCommand =>
+  command in ORDER_STEPS;
+
+const isFlip = (command: CanvasCommand): command is FlipCommand =>
+  command in FLIP_DIRECTIONS;
+
+/**
+ * @returns a function that runs a canvas command on the given keys of the schematic in
+ * scope. Render inside the schematic, since an order change and a flip read where the
+ * symbols draw.
+ */
+export const useCanvasArrange = (): ((
+  command: CanvasCommand,
+  keys: string[],
+) => void) => {
+  const arrange = useArrange();
+  const order = Schematic.useOrder();
+  const flip = Schematic.useFlip();
+  return (command, keys) => {
+    if (isOrder(command)) order(keys, ORDER_STEPS[command]);
+    else if (isFlip(command)) flip(keys, FLIP_DIRECTIONS[command]);
+    else arrange(command, keys);
   };
 };
