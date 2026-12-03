@@ -555,12 +555,12 @@ bound, a log precision, or the line plot X channel.
   start, joined to the lines from outside the drag, and the dragged symbols move free.
   The copy and the move are one undo step.
 - A dropped channel picks its symbol by data type, with no prompt: a number makes a
-  value and text makes a text display. A `<base>_cmd` and `<base>_state` pair of one
-  numeric type dragged together makes one valve for uint8, else a setpoint, labeled
-  `<base>`. Index and UUID channels make none. Symbols stack in a column from the
-  pointer, are selected, and undo in one step. A drop on a symbol fills its state or
-  command slot, by the `_cmd` name, and never changes its type. A misfit falls through
-  to the canvas. A drop gives the canvas the focus.
+  value and text makes a text display. Built-in channels drop the same way. A
+  `<base>_cmd` and `<base>_state` pair of one numeric type dragged together makes one
+  valve for uint8, else a setpoint, labeled `<base>`. Index and UUID channels make none.
+  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
+  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  type. A misfit falls through to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
   to its command.

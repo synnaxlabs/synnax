@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, framer, panel, project, schematic } from "@synnaxlabs/client";
+import {
+  channel,
+  DataType,
+  framer,
+  panel,
+  project,
+  schematic,
+} from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -20,6 +28,7 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
 import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
 import {
@@ -39,10 +48,16 @@ import {
   testProjectKey,
 } from "@/feature/schematic/testutil";
 import { Nav } from "@/platform/nav";
+import { createResource } from "@/platform/tree/testutil";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { createTestClientWithGrants, type Grants, installMissingGPU } from "@/testutil";
+import {
+  createTestClientWithGrants,
+  type Grants,
+  HaulProvider,
+  installMissingGPU,
+} from "@/testutil";
 
 const stateZ = z.looseObject({});
 
@@ -802,6 +817,66 @@ describe("Schematic tab content", () => {
       await waitFor(async () =>
         expect((await client.schematics.retrieve(key)).nodes).toHaveLength(3),
       );
+    });
+  });
+
+  describe("drop from the channel tree", () => {
+    interface SourceProps {
+      items: Haul.Item[];
+    }
+
+    const Source = ({ items }: SourceProps): ReactElement => {
+      const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
+      return (
+        <div
+          draggable
+          aria-label="Channel"
+          onDragStart={(event) => startDrag({ event, items, preview: null })}
+          onDragEnd={onDragEnd}
+        />
+      );
+    };
+
+    it("should make a text display for a built-in JSON channel", async () => {
+      const builtIns = await client.channels.retrieve({ builtIn: true });
+      const ch = builtIns.find((c) => c.dataType.equals(DataType.JSON));
+      assertDefined(ch, "the Core has no built-in JSON channel");
+      const items = Channel.TREE_ITEMS.channel.haulItems(
+        createResource(channel.resourceID(ch.key), ch.name),
+        client,
+      );
+      const WithTree = (): ReactElement => (
+        <HaulProvider>
+          <Content />
+          <Source items={items} />
+        </HaulProvider>
+      );
+      const { key } = await renderSchematic(WithTree, {
+        sessionState: { editable: true },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      const pane = await waitFor(getPane);
+      const { left, top, width, height } = pane.getBoundingClientRect();
+      const dataTransfer = new DataTransfer();
+      const pointer = {
+        clientX: left + width / 2,
+        clientY: top + height / 2,
+        dataTransfer,
+      };
+      await act(async () => {
+        fireEvent.dragStart(screen.getByLabelText("Channel"), { dataTransfer });
+        fireEvent.dragOver(pane, pointer);
+        fireEvent.drop(pane, pointer);
+      });
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        expect(nodes).toHaveLength(1);
+        expect(nodes[0].config).toMatchObject({
+          variant: "string_display",
+          channel: ch.key,
+        });
+      });
     });
   });
 });
