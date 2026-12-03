@@ -275,10 +275,14 @@ describe("Embedded.Guard API key for scripts", () => {
       name: "Scripts on this computer",
       expiry: { type: "lifetime", value: TimeSpan.hours(1) },
     });
-    const { file, handlers } = createDiscoveryFile(first);
+    // The Guard saves the key again once it checks it, before the clock jumps.
+    let checked = false;
+    const { file, handlers } = createDiscoveryFile(first, () => {
+      checked = true;
+    });
     mockSupervisor(() => live, handlers);
     await renderGuard();
-    await waitFor(() => expect(file.apiKey).toBe(first));
+    await waitFor(() => expect(checked).toBe(true));
     // A computer that slept past the renewal: the timer has not fired.
     const real = TimeStamp.now.bind(TimeStamp);
     const now = vi
@@ -289,6 +293,7 @@ describe("Embedded.Guard API key for scripts", () => {
     await waitFor(() => {
       if (file.apiKey === first) throw new Error("key not renewed on wake");
     });
+    now.mockRestore();
   });
 
   it("should delete the expired keys for scripts", async () => {

@@ -254,6 +254,7 @@ describe("useModal", () => {
 
     it("should refuse a custom date past the limit", async () => {
       await openCreate(TimeSpan.days(7));
+      fireEvent.click(await screen.findByText("Custom"));
       await setExpiryDate(localTime(TimeStamp.now().add(TimeSpan.days(8)).date()));
       await screen.findByText("Expiry must be at most 7d from now");
     });
