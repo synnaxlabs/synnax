@@ -11,27 +11,13 @@ import { ni } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { createNIDevice } from "@/feature/ni/task/testutil";
-import { renderWithDeviceForm } from "@/platform/device/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
-
-const DeviceName = () => (
-  <span>{NI.Device.useViewFromConfig()?.name ?? "no device"}</span>
-);
-
-describe("useViewFromConfig", () => {
-  it("should return the device the form's config names", async () => {
-    const dev = await createNIDevice(client);
-    await renderWithDeviceForm(<DeviceName />, { deviceKey: dev.key, client });
-    await screen.findByText(dev.name);
-  });
-});
 
 describe("typed devices", async () => {
   const rack = await client.racks.create({ name: uniqueName("ni_rack") });

@@ -11,7 +11,7 @@ import { type channel, type device, ni, type Synnax } from "@synnaxlabs/client";
 import { deep, patch, primitive } from "@synnaxlabs/x";
 
 import { useTypedByKeys } from "@/feature/ni/device/queries";
-import { fromTyped, useConfigDeviceKeys, type View } from "@/feature/ni/device/view";
+import { fromTyped, type View } from "@/feature/ni/device/view";
 import type { Device as PlatformDevice } from "@/platform/device";
 
 /** The key the channel of the built-in temperature sensor is stored under. */
@@ -294,8 +294,3 @@ export const useTargets = <K extends ChannelKind>(
   keys: device.Key[],
   kind: K,
 ): Target<K>[] | undefined => useTypedByKeys(keys)?.map((d) => typedTarget(d, kind));
-
-/** The device the form's config names, with its channels of the kind. */
-export const useTargetFromConfig = <K extends ChannelKind>(
-  kind: K,
-): Target<K> | undefined => useTargets(useConfigDeviceKeys(), kind)?.[0];
