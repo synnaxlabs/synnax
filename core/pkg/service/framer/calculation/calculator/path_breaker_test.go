@@ -55,6 +55,7 @@ var _ = Describe(
 			)
 			psvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 				Channel: node.Channel,
+				Framer:  node.Framer,
 				TS:      node.Storage.TS,
 				DB:      pdb,
 				HostKey: node.Identity.HostKey,
