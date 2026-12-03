@@ -52,6 +52,8 @@ interface RenderPropertiesParams {
   createConfig?: (key: string) => Record<string, unknown>;
   /** The group of each grouped node, by node key. */
   parents?: Record<string, string>;
+  /** The keys of the locked nodes. */
+  locked?: string[];
 }
 
 const renderProperties = async ({
@@ -60,6 +62,7 @@ const renderProperties = async ({
   onStatuses = () => {},
   createConfig = createValveConfig,
   parents = {},
+  locked = [],
 }: RenderPropertiesParams) => {
   const Harness = (): ReactElement => (
     <>
@@ -74,6 +77,7 @@ const renderProperties = async ({
         position: { x: 0, y: 0 },
         config: schematic.nodeConfigZ.parse(createConfig(key)),
         parent: parents[key],
+        locked: locked.includes(key),
       })),
     },
     sessionState: {
@@ -304,15 +308,11 @@ describe("Schematic toolbar Properties", () => {
       expect((await retrieveConfig(key, "n2")).orientation).toEqual(turned);
     });
 
-    const createLockedConfig = (key: string): Record<string, unknown> =>
-      key === "g1"
-        ? { ...createGroupedConfig(key), locked: true }
-        : createGroupedConfig(key);
-
     it("skips a locked group's members when rotating", async () => {
       const { key, result } = await renderProperties({
         nodeKeys,
-        createConfig: createLockedConfig,
+        createConfig: createGroupedConfig,
+        locked: ["g1"],
         parents,
         sessionState: { selected: nodeKeys },
       });
@@ -327,7 +327,8 @@ describe("Schematic toolbar Properties", () => {
     it("skips a locked group's members when applying label props", async () => {
       const { key, result } = await renderProperties({
         nodeKeys,
-        createConfig: createLockedConfig,
+        createConfig: createGroupedConfig,
+        locked: ["g1"],
         parents,
         sessionState: { selected: nodeKeys },
       });
@@ -346,7 +347,8 @@ describe("Schematic toolbar Properties", () => {
     it("asks to unlock a locked group selected with its members", async () => {
       await renderProperties({
         nodeKeys,
-        createConfig: createLockedConfig,
+        createConfig: createGroupedConfig,
+        locked: ["g1"],
         parents,
         sessionState: { selected: ["g1", "n1", "n2"] },
       });
@@ -358,7 +360,8 @@ describe("Schematic toolbar Properties", () => {
       await renderProperties({
         nodeKeys,
         createConfig: (key) =>
-          key === "n3" ? createLineNodeConfig() : createLockedConfig(key),
+          key === "n3" ? createLineNodeConfig() : createGroupedConfig(key),
+        locked: ["g1"],
         parents,
         sessionState: { selected: nodeKeys },
       });
@@ -370,7 +373,8 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderProperties({
         nodeKeys,
         createConfig: (key) =>
-          key === "g1" ? createLockedConfig(key) : createValveNodeConfig(),
+          key === "g1" ? createGroupedConfig(key) : createValveNodeConfig(),
+        locked: ["g1"],
         parents,
         sessionState: { selected: nodeKeys },
       });

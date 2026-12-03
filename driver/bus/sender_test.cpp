@@ -19,6 +19,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
@@ -28,13 +29,13 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/sender.h"
 #include "driver/codec/json.h"
 #include "driver/errors/errors.h"
-#include "driver/icd/sender.h"
 #include "driver/transport/errors.h"
 #include "driver/transport/transport.h"
 
-namespace driver::icd {
+namespace driver::bus {
 namespace {
 using Writes = std::vector<std::string>;
 
@@ -90,7 +91,7 @@ struct Steady {
 /// of its fields, and the enumerations that they link.
 struct Config {
     synnax::icd::ICD ic;
-    synnax::icd::WriteTarget target;
+    synnax::bus::WriteTarget target;
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
     codec::Enumerations enumerations;
 

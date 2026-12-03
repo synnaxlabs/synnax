@@ -39,11 +39,12 @@ from pathlib import Path
 from typing import Any
 
 # Of 999 merge groups from 2026-11-18 to 2026-12-02, the slowest got its first Actions
-# check suite 12 minutes after its first check suite. The queue waits 90 minutes.
+# check suite 12 minutes after its first check suite. The queue waits 120 minutes.
 STALL = timedelta(minutes=20)
 ADD_ATTEMPTS = 3
 ADD_DELAY = 10
-ACTIONS = "github-actions"
+# 15368 is the id of the GitHub Actions app. The query reads no app of a check suite:
+# the app of an organization with an IP allow list fails the whole query.
 QUERY = """query($owner: String!, $name: String!) {
   repository(owner: $owner, name: $name) {
     mergeQueue(branch: "main") {
@@ -54,7 +55,8 @@ QUERY = """query($owner: String!, $name: String!) {
           pullRequest { id number headRefOid }
           headCommit {
             oid
-            checkSuites(first: 50) { nodes { createdAt app { slug } } }
+            checkSuites(first: 50) { nodes { createdAt } }
+            actions: checkSuites(filterBy: {appId: 15368}) { totalCount }
           }
         }
       }
@@ -78,11 +80,6 @@ Api = Callable[..., str]
 Entry = dict[str, Any]
 
 
-def _actions(suite: dict[str, Any]) -> bool:
-    # The app of a suite is null when the token cannot see the app.
-    return (suite["app"] or {}).get("slug") == ACTIONS
-
-
 def stalled(entries: list[Entry], now: datetime) -> Entry | None:
     """Returns the entry with the lowest position whose merge group waits for checks,
     has a check suite created before now - STALL, and has no GitHub Actions check
@@ -93,7 +90,7 @@ def stalled(entries: list[Entry], now: datetime) -> Entry | None:
         if entry["state"] != "AWAITING_CHECKS" or commit is None:
             continue
         suites = commit["checkSuites"]["nodes"]
-        if not suites or any(_actions(s) for s in suites):
+        if not suites or commit["actions"]["totalCount"]:
             continue
         created = min(datetime.fromisoformat(s["createdAt"]) for s in suites)
         if created <= now - STALL:

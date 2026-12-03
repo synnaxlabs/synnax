@@ -133,6 +133,26 @@ describe("Page.Frame", () => {
     expect(nav.classList.contains(RAIL)).toBe(false);
   });
 
+  it("should draw a divider in the icon list only between groups", async () => {
+    const groups: Page.Group[] = [
+      { key: "first", name: "First", sections: [createSection("Alpha")] },
+      { key: "second", name: "Second", sections: [createSection("Beta")] },
+    ];
+    await renderWithConsole(
+      <Page.Frame page="settings" name="Settings" groups={groups} />,
+    );
+    width.set(600);
+    const divider = (section: string): string => {
+      const group = screen
+        .getByRole("menuitem", { name: section })
+        .closest(".console-page__nav-group");
+      if (group == null) throw new Error(`expected a group around ${section}`);
+      return getComputedStyle(group, "::before").borderTopStyle;
+    };
+    expect(divider("Alpha")).toEqual("none");
+    expect(divider("Beta")).toEqual("solid");
+  });
+
   it("should keep the names of the sections while its tab is hidden", async () => {
     const groups: Page.Group[] = [
       { key: "first", name: "First", sections: [createSection("Alpha")] },

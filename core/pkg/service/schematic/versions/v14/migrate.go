@@ -27,7 +27,7 @@ import (
 // level, and axis color of an edge, shape, or readout as a color reference. Each such
 // color becomes a fixed color, and an absent color stays absent. It drops the staleness
 // color. It turns a switch upright; see uprightSwitches. A secondary edge becomes a
-// pipe; see MigrateEdgeConfig.
+// pipe; see MigrateEdgeConfig. A group box lock moves to its node; see MigrateNode.
 func MigrateSchematic(ctx context.Context, old v13.Schematic) (Schematic, error) {
 	s, err := autoMigrateSchematic(ctx, old)
 	if err != nil {
@@ -81,9 +81,17 @@ func swapSwitchHandle(h *Handle, turned set.Set[string]) {
 	}
 }
 
-// MigrateNode lifts a v13 node to v14.
+// MigrateNode lifts a v13 node to v14. The lock of a group box moves from its config
+// onto the node.
 func MigrateNode(ctx context.Context, old v13.Node) (Node, error) {
-	return autoMigrateNode(ctx, old)
+	n, err := autoMigrateNode(ctx, old)
+	if err != nil {
+		return Node{}, err
+	}
+	if box, ok := old.Config.Variant.(v13.GroupBoxNodeConfig); ok {
+		n.Locked = box.Locked
+	}
+	return n, nil
 }
 
 // MigrateEdge lifts a v13 edge to v14.

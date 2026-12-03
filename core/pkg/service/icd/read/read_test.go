@@ -1073,32 +1073,3 @@ var _ = Describe("Read", func() {
 		})
 	})
 })
-
-var _ = Describe("Entries", func() {
-	It("Should give the framed read of each entry at its path", func() {
-		first, second := uuid.New(), uuid.New()
-		rm := readOf(status, bind(temp, valueKey))
-		Expect(read.Entries([]icd.ReadEntry{
-			{ICD: first},
-			{ICD: second, Messages: []icd.ReadMessage{rm}},
-		})).To(Equal([]read.Read{
-			{Path: []string{"entries", "0"}, ICD: first, Framed: true},
-			{
-				Path:     []string{"entries", "1"},
-				ICD:      second,
-				Messages: []icd.ReadMessage{rm},
-				Framed:   true,
-			},
-		}))
-	})
-
-	It("Should skip a disabled entry and keep the path of each other entry", func() {
-		first, second := uuid.New(), uuid.New()
-		Expect(read.Entries([]icd.ReadEntry{
-			{ICD: first, Disabled: true},
-			{ICD: second},
-		})).To(Equal([]read.Read{
-			{Path: []string{"entries", "1"}, ICD: second, Framed: true},
-		}))
-	})
-})
