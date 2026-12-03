@@ -182,8 +182,8 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 					Expect(stream.Send(testutil.Request{ID: i})).To(Succeed())
 				}
 			}()
-			for range n {
-				Expect(stream.Receive()).Error().ToNot(HaveOccurred())
+			for i := range n {
+				Expect(MustSucceed(stream.Receive()).ID).To(Equal(i))
 			}
 			Eventually(sent).Should(BeClosed())
 			Expect(stream.CloseSend()).To(Succeed())
