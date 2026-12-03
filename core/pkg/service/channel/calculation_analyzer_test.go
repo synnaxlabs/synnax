@@ -41,6 +41,16 @@ func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error)
 	return nil, context.Canceled
 }
 
+var _ = Describe("NewCalculationRoot", func() {
+	It("Should hold no module that a program can import and keep the internal ones",
+		func(ctx SpecContext) {
+			root := channel.NewCalculationRoot(StaticResolver{})
+			Expect(root.IsAmbientModule("math")).To(BeFalse())
+			Expect(root.Resolve(ctx, "series", symbol.IncludeInternal)).
+				To(HaveField("Kind", symbol.KindModule))
+		})
+})
+
 var _ = Describe("Analyze", func() {
 	It("Should return the error of a failed read instead of diagnostics", func(
 		ctx SpecContext,
