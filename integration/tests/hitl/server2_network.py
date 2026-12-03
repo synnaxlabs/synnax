@@ -25,8 +25,8 @@ COUNT_CHANNEL = "hitl_server2_count"
 """The channel that the count of each line of the Arduino goes to."""
 
 _COMMENT = "hitl-network-drop"
-# The rule ends on its own after this long, so a run that dies cannot leave server-2
-# cut off from the Core.
+# The rule ends on its own after this long, so a run that dies cannot leave server-2 cut
+# off from the Core.
 _RULE_LIFETIME_S = 180
 _COUNTS = 20
 _COUNT_TIMEOUT = 30 * sy.TimeSpan.SECOND

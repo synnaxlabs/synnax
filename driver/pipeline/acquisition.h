@@ -192,8 +192,8 @@ class Acquisition final : public Base {
     /// to remain open to accept authority handoff.
     bool err_on_unauthorized;
     /// @brief how long the pipeline reopens a writer that the Core refuses because
-    /// another writer holds its control subject. The Core holds the subject of a
-    /// writer whose connection broke until it drops that connection.
+    /// another writer holds its control subject. The Core holds the subject of a writer
+    /// whose connection broke until it drops that connection.
     x::telem::TimeSpan subject_wait;
 
     void run() override;
@@ -213,8 +213,8 @@ class Acquisition final : public Base {
         Authorities authorities;
         /// @brief true when a write of fr already failed.
         bool rewrite = false;
-        /// @brief when the Core first refused the writer for its control subject,
-        /// with no other open result since.
+        /// @brief when the Core first refused the writer for its control subject, with
+        /// no other open result since.
         std::optional<std::chrono::steady_clock::time_point> refused_since;
     };
 

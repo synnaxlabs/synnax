@@ -24,8 +24,8 @@ import (
 const (
 	defaultMaxConcurrentStreams = 1000
 	// A silent connection closes 35 s after its last frame. Until then, the Core holds
-	// the control subjects of its writers, so a Driver that lost its network waits
-	// that long to write again.
+	// the control subjects of its writers, so a Driver that lost its network waits that
+	// long to write again.
 	defaultKeepaliveTime    = 15 * time.Second
 	defaultKeepaliveTimeout = 20 * time.Second
 	// keepaliveMinTime is the shortest ping interval a client may use. A Driver pings

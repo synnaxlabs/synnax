@@ -1297,8 +1297,8 @@ TEST(AcquisitionPipeline, StopsOnLicenseErrorPastLimit) {
 }
 
 namespace {
-/// @brief opens writers through another factory, and records when each open ended
-/// and with what error.
+/// @brief opens writers through another factory, and records when each open ended and
+/// with what error.
 class TimedWriterFactory final : public WriterFactory {
     const std::shared_ptr<WriterFactory> internal;
     mutable std::mutex mu;
@@ -1323,8 +1323,8 @@ public:
         return this->opens.size();
     }
 
-    /// @brief the time from the first open refused for its control subject to the
-    /// last one.
+    /// @brief the time from the first open refused for its control subject to the last
+    /// one.
     [[nodiscard]] std::chrono::steady_clock::duration refusal_span() const {
         std::lock_guard lock(this->mu);
         std::optional<std::chrono::steady_clock::time_point> first, last;
@@ -1337,8 +1337,8 @@ public:
         return *last - *first;
     }
 
-    /// @brief the time from the first open refused for its control subject to the
-    /// open after it.
+    /// @brief the time from the first open refused for its control subject to the open
+    /// after it.
     [[nodiscard]] std::chrono::steady_clock::duration first_refusal_wait() const {
         std::lock_guard lock(this->mu);
         for (size_t i = 0; i + 1 < this->opens.size(); i++)
@@ -1383,8 +1383,8 @@ TEST(AcquisitionPipeline, RetriesOpenWhileSubjectTaken) {
     ASSERT_EQ(source->stops.load(), 0);
 }
 
-/// @brief it should stop with the refusal once the Core has refused the writer for
-/// its control subject for longer than the subject wait, and not before.
+/// @brief it should stop with the refusal once the Core has refused the writer for its
+/// control subject for longer than the subject wait, and not before.
 TEST(AcquisitionPipeline, StopsWhenSubjectStaysTaken) {
     const auto subject_wait = x::telem::MILLISECOND * 300;
     const auto factory = std::make_shared<TimedWriterFactory>(
@@ -1443,8 +1443,8 @@ TEST(AcquisitionPipeline, StopEndsSubjectWait) {
 /// @brief expects the subject wait to start again after each open that the Core does
 /// not refuse for its control subject: three streaks of refusals that each stay within
 /// the subject wait, and together last longer than it, keep the pipeline running.
-/// @param through_write whether each streak ends with an open writer whose write
-/// fails, instead of an unreachable Core.
+/// @param through_write whether each streak ends with an open writer whose write fails,
+/// instead of an unreachable Core.
 void expect_refusal_streaks_clear(const bool through_write) {
     const auto subject_wait = x::telem::MILLISECOND * 400;
     std::vector<x::errors::Error> open_errors;
