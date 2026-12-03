@@ -19,9 +19,11 @@ import { box, TimeSpan, xy } from "@synnaxlabs/x";
 import type { IsValidConnection } from "@xyflow/react";
 import { type MouseEvent, type ReactElement, useRef, useState } from "react";
 
+import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { useClipboard } from "@/schematic/clipboard";
 import { Diagram } from "@/schematic/Diagram";
+import { Drop } from "@/schematic/drop";
 import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
@@ -163,18 +165,31 @@ export const Schematic = ({
     );
   };
 
+  const dropChannels = Drop.use({ onSelectionChange });
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
     const valid = filterHaulItems(items);
-    if (event == null) return valid;
+    const channels = Channel.filterHaulItems(items);
+    if (event == null) return [...valid, ...channels];
     const position = xy.truncate(calculateCursorPosition(event), 0);
     valid.forEach(({ data }) => handleAddNode({ ...data, position }));
-    return valid;
+    if (channels.length > 0) {
+      const target =
+        event.target instanceof Element
+          ? event.target.closest(NODE_SELECTOR)?.getAttribute("data-id")
+          : null;
+      dropChannels(
+        channels.map((c) => c.key),
+        position,
+        target ?? undefined,
+      );
+    }
+    return [...valid, ...channels];
   };
 
   const dropProps = Haul.useDrop({
     type: "Schematic",
     key,
-    canDrop: canDropHaulItem,
+    canDrop: (props) => canDropHaulItem(props) || Channel.canDropHaulItem(props),
     onDrop: handleDrop,
   });
 

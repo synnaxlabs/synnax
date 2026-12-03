@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import { type channel, DataType, type schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, type location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -16,16 +17,20 @@ import { type ReactElement, useState } from "react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
+import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import { Placement } from "@/schematic/placement";
 import { PartsMenu } from "@/schematic/testutil";
+import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
+import { stringValue } from "@/vis/stringValue/aether";
 import { symbolNode } from "@/vis/symbolNode/aether";
+import { value } from "@/vis/value/aether";
 
 const client = createTestClient();
 
@@ -198,6 +203,8 @@ interface Rendered {
   undo: () => void;
   /** Adds a valve with no position, as a click in the symbol list does. */
   add: () => Promise<void>;
+  /** Drags the channels from outside the schematic and drops them at a point. */
+  drop: (channels: number[], at: xy.XY) => Promise<void>;
   onSelectionChange: ReturnType<
     typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
   >;
@@ -218,7 +225,13 @@ const renderSchematic = async (
   });
   const wrapper = await createAsyncSynnaxWrapper({
     client,
-    additionalRegistry: { ...diagram.REGISTRY, ...symbolNode.REGISTRY },
+    additionalRegistry: {
+      ...diagram.REGISTRY,
+      ...symbolNode.REGISTRY,
+      ...value.REGISTRY,
+      ...stringValue.REGISTRY,
+      ...controlTest.createRegistry(),
+    },
     renderContext: canvasTest.record(),
     telemFactories: [],
   });
@@ -247,11 +260,30 @@ const renderSchematic = async (
       </button>
     );
   };
+  // The source reads the channels to haul when the drag starts.
+  let hauled: Haul.Item[] = [];
+  const Source = (): ReactElement => {
+    const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
+    return (
+      <div
+        draggable
+        aria-label="Channels"
+        onDragStart={(event) => startDrag({ event, items: hauled, preview: null })}
+        onDragEnd={onDragEnd}
+        style={{ position: "fixed", bottom: 0, left: 100, width: 10, height: 10 }}
+      />
+    );
+  };
   const onSelectionChange =
     vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>();
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
     const [snapState, setSnapState] = useState(snap);
+    // The schematic places a drop by the viewport it last reported.
+    const [viewport, setViewport] = useState<Schematic.SchematicProps["viewport"]>({
+      position: xy.ZERO,
+      zoom: 1,
+    });
     const handleSelectionChange: NonNullable<
       Schematic.SchematicProps["onSelectionChange"]
     > = (next, options) => {
@@ -267,8 +299,8 @@ const renderSchematic = async (
             <Schematic.Schematic
               editable
               visible
-              viewport={{ position: xy.ZERO, zoom: 1 }}
-              onViewportChange={() => {}}
+              viewport={viewport}
+              onViewportChange={setViewport}
               onEditableChange={() => {}}
               fitViewOnResize={false}
               setFitViewOnResize={() => {}}
@@ -291,9 +323,12 @@ const renderSchematic = async (
   document.body.appendChild(container);
   await act(async () => {
     render(
-      <Placement.Provider>
-        <View />
-      </Placement.Provider>,
+      <Haul.Provider>
+        <Placement.Provider>
+          <Source />
+          <View />
+        </Placement.Provider>
+      </Haul.Provider>,
       { wrapper, container },
     );
   });
@@ -315,6 +350,18 @@ const renderSchematic = async (
         fireEvent.click(screen.getByText("Add valve"));
         await frame();
       }),
+    drop: async (channels, at) => {
+      hauled = channels.map((key) => Channel.createHaulItem(key));
+      const target = document.elementFromPoint(at.x, at.y) ?? document.body;
+      const dataTransfer = new DataTransfer();
+      const pointer = { clientX: at.x, clientY: at.y, dataTransfer };
+      await act(async () => {
+        fireEvent.dragStart(screen.getByLabelText("Channels"), { dataTransfer });
+        fireEvent.dragOver(target, pointer);
+        fireEvent.drop(target, pointer);
+        await frame();
+      });
+    },
     onSelectionChange,
   };
 };
@@ -1163,6 +1210,148 @@ describe("Schematic editing", () => {
         expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(100);
       });
       expect((await s.stored()).nodes).toHaveLength(2);
+    });
+  });
+
+  describe("channel drop", () => {
+    const FAR = [valve("y", { x: 0, y: 0 }), valve("z", { x: 600, y: 402 })];
+    const KEYS = new Set(FAR.map((n) => n.key));
+
+    const createChannels = async (
+      ...specs: Array<[suffix: string, dataType: DataType]>
+    ): Promise<channel.Channel[]> => {
+      const base = `drop_${uuid.create().slice(0, 8)}`;
+      return await client.channels.create(
+        specs.map(([suffix, dataType]) => ({
+          name: `${base}${suffix}`,
+          dataType,
+          virtual: true,
+        })),
+      );
+    };
+
+    // made returns the nodes the drop made, from the top of the column down.
+    const made = async (s: Rendered, count: number): Promise<schematic.Node[]> => {
+      let nodes: schematic.Node[] = [];
+      await waitFor(async () => {
+        nodes = (await s.stored()).nodes.filter((n) => !KEYS.has(n.key));
+        expect(nodes).toHaveLength(count);
+      });
+      return nodes.sort((a, b) => a.position.y - b.position.y);
+    };
+
+    const pane = (): xy.XY => center(query(".react-flow"));
+
+    it("should make a value at the pointer for a numeric channel, and select it", async () => {
+      const [ch] = await createChannels(["", DataType.FLOAT32]);
+      const s = await renderSchematic(FAR);
+      const at = toFlow(pane());
+      await s.drop([ch.key], pane());
+      const [node] = await made(s, 1);
+      expect(xy.distance(node.position, at)).toBeLessThan(1);
+      expect(node.config).toMatchObject({
+        variant: "value",
+        channel: ch.key,
+        label: { label: ch.name },
+      });
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
+      );
+    });
+
+    it("should make one valve for a uint8 command and state pair", async () => {
+      const [cmd, state] = await createChannels(
+        ["_cmd", DataType.UINT8],
+        ["_state", DataType.UINT8],
+      );
+      const s = await renderSchematic(FAR);
+      await s.drop([cmd.key, state.key], pane());
+      const [node] = await made(s, 1);
+      expect(node.config).toMatchObject({
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+        label: { label: state.name.replace(/_state$/, "") },
+        states: [
+          {
+            key: "active",
+            source: { type: "channel", key: state.key, command: cmd.key },
+          },
+        ],
+      });
+    });
+
+    it("should stack several channels in one column, in their order", async () => {
+      const channels = await createChannels(
+        ["_a", DataType.FLOAT32],
+        ["_b", DataType.STRING],
+        ["_c", DataType.FLOAT32],
+      );
+      const s = await renderSchematic(FAR);
+      await s.drop(
+        channels.map((c) => c.key),
+        pane(),
+      );
+      const nodes = await made(s, 3);
+      expect(nodes.map((n) => n.config.variant)).toEqual([
+        "value",
+        "string_display",
+        "value",
+      ]);
+      expect(new Set(nodes.map((n) => n.position.x)).size).toBe(1);
+      await waitFor(() => {
+        const boxes = nodes.map((n) => boxOf(n.key));
+        for (let i = 1; i < boxes.length; i++)
+          expect(box.top(boxes[i])).toBeGreaterThan(box.bottom(boxes[i - 1]));
+      });
+    });
+
+    it("should take back a drop of several channels in one undo step", async () => {
+      const channels = await createChannels(
+        ["_a", DataType.FLOAT32],
+        ["_b", DataType.FLOAT32],
+      );
+      const s = await renderSchematic(FAR);
+      await s.drop(
+        channels.map((c) => c.key),
+        pane(),
+      );
+      await made(s, 2);
+      s.undo();
+      await made(s, 0);
+    });
+
+    it("should bind a symbol that the channels drop on, and select it", async () => {
+      const [cmd, state] = await createChannels(
+        ["_cmd", DataType.UINT8],
+        ["_state", DataType.UINT8],
+      );
+      const s = await renderSchematic(FAR);
+      await s.drop([state.key, cmd.key], body("y"));
+      await waitFor(async () => {
+        const node = (await s.stored()).nodes.find((n) => n.key === "y");
+        expect(node?.config).toMatchObject({
+          states: [
+            {
+              key: "active",
+              source: { type: "channel", key: state.key, command: cmd.key },
+            },
+          ],
+        });
+      });
+      expect((await s.stored()).nodes).toHaveLength(FAR.length);
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual(["y"]),
+      );
+    });
+
+    it("should make a symbol when the channel does not fit the symbol under it", async () => {
+      const [ch] = await createChannels(["", DataType.STRING]);
+      const s = await renderSchematic(FAR);
+      await s.drop([ch.key], body("y"));
+      const [node] = await made(s, 1);
+      expect(node.config).toMatchObject({ variant: "string_display", channel: ch.key });
+      const y = (await s.stored()).nodes.find((n) => n.key === "y");
+      expect(y?.config).toMatchObject({ states: [] });
     });
   });
 
