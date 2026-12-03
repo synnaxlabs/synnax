@@ -310,6 +310,21 @@ export const drillIn = (
   return withMembers([key], parentOf);
 };
 
+/**
+ * lockHolderOf returns the item whose lock holds the key in place: the outermost locked
+ * group around it, or else the key.
+ */
+export const lockHolderOf = (
+  key: string,
+  parentOf: Map<string, string>,
+  locked: ReadonlySet<string>,
+): string => {
+  let holder = key;
+  for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
+    if (locked.has(p)) holder = p;
+  return holder;
+};
+
 /** lockedOf returns the keys of the locked nodes. */
 export const lockedOf = (nodes: readonly schematic.Node[]): Set<string> =>
   new Set(nodes.filter((n) => n.locked).map((n) => n.key));
@@ -383,8 +398,9 @@ export interface RetargetParams {
 /**
  * retargetMoves moves what a dragged member belongs to in place of the member: the
  * outermost selected group around it, or else its outermost group below the focus. A
- * member selected alone moves alone. The change of a group that moves by itself wins
- * over the changes of its members.
+ * symbol moves alone only when the focus holds it directly, and a selected group counts
+ * as a group around itself. The change of a group that moves by itself wins over the
+ * changes of its members.
  */
 export const retargetMoves = ({
   changes,
@@ -394,6 +410,7 @@ export const retargetMoves = ({
   focus,
 }: RetargetParams): Diagram.NodeChange[] => {
   if (parentOf.size === 0) return changes;
+  const groups = new Set(parentOf.values());
   const at = new Map(nodes.map((n) => [n.key, n.position]));
   const direct = new Set(
     changes.flatMap((c) => (c.type === "position" ? [c.key] : [])),
@@ -408,7 +425,7 @@ export const retargetMoves = ({
       p = parentOf.get(p)
     )
       chain.push(p);
-    const picked = chain.filter((k) => selected.has(k));
+    const picked = chain.filter((k, i) => selected.has(k) && (i > 0 || groups.has(k)));
     const target = picked.at(-1) ?? chain[chain.length - 1];
     if (target === change.key) return [change];
     if (direct.has(target) || retargeted.has(target)) return [];

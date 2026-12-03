@@ -1169,6 +1169,35 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should move the whole group on a drag of a member selected without it", async () => {
+      const s = await renderSchematic(NODES, EDGES, ["a"]);
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 60, y: 40 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        const by = xy.sub(at.a, { x: 100, y: 100 });
+        expect(by.x).toBeGreaterThan(0);
+        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
+        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
+      });
+    });
+
+    it("should move a locked member with its group on a drag of the group", async () => {
+      const s = await renderSchematic(
+        NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n)),
+        EDGES,
+      );
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 60, y: 40 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        const by = xy.sub(at.a, { x: 100, y: 100 });
+        expect(by.x).toBeGreaterThan(0);
+        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
+        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
+      });
+    });
+
     it("should move a member alone after a double-click, and fit the box to it", async () => {
       const s = await renderSchematic(NODES, EDGES);
       fireEvent.dblClick(query('.react-flow__node[data-id="a"]'));

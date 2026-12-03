@@ -243,9 +243,12 @@ export const Schematic = ({
   const group = useGroup();
   const ungroup = useUngroup();
   // The new group holds every line between its members, though parentOf does not list
-  // it yet.
+  // it yet. A locked selection does not group, as its menu offers no Group.
   const handleGroup = () => {
-    const selection = group(selectedRef.current ?? []);
+    const current = selectedRef.current ?? [];
+    const units = lockUnitsOf(current, parentOfRef.current, edgesRef.current);
+    if (isLocked(units, pinnedRef.current)) return;
+    const selection = group(current);
     if (selection == null) return;
     const held = new Set(selection);
     const lines = edgesRef.current
@@ -453,9 +456,22 @@ export const Schematic = ({
     } else {
       const current = selectedRef.current ?? [];
       let keys = current;
-      if (key != null && !current.includes(key))
-        keys = Group.withLines(closureOf([key]), parentOfRef.current, edgesRef.current);
-      else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
+      if (key != null && !current.includes(key)) {
+        // A locked item is what its lock holds, even inside a group that is not locked.
+        const unit = pinnedRef.current.has(key)
+          ? Group.withMembers(
+              [
+                Group.lockHolderOf(
+                  key,
+                  parentOfRef.current,
+                  Group.lockedOf(nodesRef.current),
+                ),
+              ],
+              parentOfRef.current,
+            )
+          : closureOf([key]);
+        keys = Group.withLines(unit, parentOfRef.current, edgesRef.current);
+      } else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
       if (keys !== current && (keys.length > 0 || current.length > 0)) select(keys);
       setOpened({ target: targetOfSelection(keys), keys, pointed });
     }
