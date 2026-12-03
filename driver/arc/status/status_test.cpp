@@ -660,6 +660,30 @@ TEST_F(StatusTest, ReportsAFailedKeySave) {
     EXPECT_TRUE(got[0].description.contains("disk full"));
 }
 
+/// @brief it should report a set whose name several statuses share.
+TEST_F(StatusTest, ReportsDuplicateStatusNames) {
+    const auto name = unique_name("set_dup_");
+    for (const auto *suffix: {"_a", "_b"}) {
+        synnax::status::Status<> s;
+        s.key = name + suffix;
+        s.name = name;
+        s.variant = "info";
+        s.message = "first";
+        s.time = x::telem::TimeStamp::now();
+        ASSERT_NIL(this->client->statuses.set(s));
+    }
+    const auto reports = std::make_shared<Reports>();
+    const auto f = set_spec().config({name, "msg", "info"});
+    Module module(this->outbox, this->keys, recordingReporter(reports));
+    auto created = ASSERT_NIL_P(module.create(f.make_config()));
+    auto ctx = make_context();
+    ASSERT_NIL(created->next(ctx));
+    ASSERT_EVENTUALLY_FALSE(reports->snapshot().empty());
+    const auto got = reports->snapshot();
+    EXPECT_EQ(got[0].message, MULTI_MATCH_MSG);
+    EXPECT_TRUE(got[0].description.contains(name));
+}
+
 /// @brief it should send the sets it queued while the Core was unreachable once the
 /// Driver restarts and the Core is reachable again, with the last set winning.
 TEST_F(StatusTest, SendsSetsQueuedDuringAnOutageAfterARestart) {
