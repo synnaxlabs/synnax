@@ -162,6 +162,18 @@ describe("Read", () => {
     vi.restoreAllMocks();
   });
 
+  it("should offer the server select when a typed server exists", async () => {
+    const rack = await client.racks.create({ name: uniqueName("rack") });
+    await client.opcua.servers.create({
+      rack: rack.key,
+      name: uniqueName("opc_server"),
+      connection: { endpoint: "opc.tcp://localhost:4840" },
+    });
+    const draft = await createDraft(client, createReadConfig("", []));
+    await renderRead({ client, taskKey: draft.key });
+    expect(await screen.findByText("No device selected")).toBeTruthy();
+  });
+
   it("should tare a float channel from its button while the task runs", async () => {
     const dev = await createOPCDevice(client);
     const float = await client.channels.create({
