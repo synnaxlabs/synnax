@@ -110,6 +110,38 @@ var _ = Describe("Purge on Linux", func() {
 		}
 	})
 
+	DescribeTable(
+		"Should give the owner of the data directory a root-owned file of the Core's "+
+			"layout that a killed root command left",
+		func(ctx SpecContext, name string) {
+			if os.Geteuid() != 0 {
+				Skip("only root writes files that another user must get back")
+			}
+			const nobody = 65534
+			dir := createKept(ctx)
+			Expect(
+				filepath.WalkDir(
+					dir,
+					func(path string, _ fs.DirEntry, err error) error {
+						if err != nil {
+							return err
+						}
+						return os.Lchown(path, nobody, nobody)
+					},
+				),
+			).To(Succeed())
+			left := filepath.Join(dir, name)
+			Expect(os.WriteFile(left, nil, 0o755)).To(Succeed())
+			MustSucceed(runPurge(dir))
+			Expect(owners(left)).To(HaveEach(BeEquivalentTo(nobody)))
+		},
+		Entry("in the key-value directory", filepath.Join("kv", "leftover")),
+		Entry("in the Cesium directory", filepath.Join("cesium", "leftover")),
+		// xfs.WriteFile writes each marker to name.tmp, then renames it to name.
+		Entry("as the temporary file of the version", "VERSION.tmp"),
+		Entry("as the temporary file of the update marker", "UPDATING.tmp"),
+	)
+
 	It("Should leave root the owner of a file in the data directory that a root purge "+
 		"did not write", func(ctx SpecContext) {
 		if os.Geteuid() != 0 {
