@@ -525,7 +525,6 @@ func (t *impl) newTicker(drt dataRuntime) (*tickerRuntime, error) {
 		overrun: func(ctx context.Context, err error) {
 			t.setStatus(
 				ctx,
-				driver.NoCommand,
 				status.VariantError,
 				false,
 				"Program ran too long",
@@ -646,7 +645,6 @@ func (t *impl) handleWriterResponse(
 		)
 		t.setStatus(
 			ctx,
-			driver.NoCommand,
 			status.VariantError,
 			false,
 			"Failed to write channel data",
@@ -721,7 +719,6 @@ func (t *impl) exit(run int, e program.Exit) {
 	if err := t.release(); err != nil {
 		t.setStatus(
 			ctx,
-			driver.NoCommand,
 			status.VariantError,
 			false,
 			"Failed to stop task",
@@ -744,7 +741,7 @@ func (t *impl) exit(run int, e program.Exit) {
 		)
 		variant = status.VariantError
 	}
-	t.setStatus(ctx, driver.NoCommand, variant, false, message, description)
+	t.setStatus(ctx, variant, false, message, description)
 }
 
 // describe returns the text of err for a status, with the channels of err named.
@@ -765,7 +762,6 @@ func (t *impl) reporter() taskreporter.Reporter {
 		}
 		t.setStatus(
 			ctx,
-			driver.NoCommand,
 			variant,
 			t.isRunning(),
 			message,
@@ -791,7 +787,6 @@ func (t *impl) warn(ctx context.Context, message, description string) {
 
 func (t *impl) setStatus(
 	ctx context.Context,
-	cmdKey string,
 	variant status.Variant,
 	running bool,
 	message string,
@@ -799,7 +794,7 @@ func (t *impl) setStatus(
 ) {
 	if err := t.status.Send(
 		ctx,
-		cmdKey,
+		driver.NoCommand,
 		variant,
 		running,
 		message,
