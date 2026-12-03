@@ -158,7 +158,7 @@ var _ = Describe("PublishReferenceChanges", Ordered, func() {
 			Framer:  nodeFramer,
 		}))
 		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 		ch := retrieveChannel(ctx, "sy_reference_change")
 		Expect(ch.DataType).To(Equal(telem.StringT))
 		hook := make(chan []signals.ReferenceChange, 16)
@@ -398,7 +398,7 @@ var _ = Describe("PublishReferenceChanges beside a table", func() {
 			DeleteName: nextName(),
 		})).To(Succeed())
 		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 		set := retrieveChannel(ctx, setName)
 		ref := retrieveChannel(ctx, "sy_reference_change")
 		responses := openStreamer(ctx, set.Key(), ref.Key())
