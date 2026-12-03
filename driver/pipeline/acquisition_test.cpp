@@ -1327,14 +1327,15 @@ public:
     /// one.
     [[nodiscard]] std::chrono::steady_clock::duration refusal_span() const {
         std::lock_guard lock(this->mu);
-        std::optional<std::chrono::steady_clock::time_point> first, last;
+        std::optional<std::chrono::steady_clock::time_point> first;
+        std::chrono::steady_clock::time_point last;
         for (const auto &[at, err]: this->opens) {
             if (!err.matches(x::errors::SUBJECT_TAKEN)) continue;
             if (!first) first = at;
             last = at;
         }
         if (!first) return {};
-        return *last - *first;
+        return last - *first;
     }
 
     /// @brief the time from the first open refused for its control subject to the open
