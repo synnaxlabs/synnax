@@ -64,10 +64,12 @@ on:
         default: false
       posthog:
         description:
-          "Whether the agent gets the read-only PostHog key as POSTHOG_PERSONAL_API_KEY.
-          Recordings are private, so the job then fails when recipient is empty."
-        type: boolean
-        default: false
+          "Repository Python script that reads PostHog into the directory in its first
+          argument, with the read-only key as POSTHOG_PERSONAL_API_KEY. The agent gets
+          the directory as POSTHOG_DIR, never the key. Recordings are private, so the
+          job then fails when recipient is empty."
+        type: string
+        default: ""
     outputs:
       pr-url:
         description: "URL of the PR the agent opened, pushed to, or commented on"
@@ -155,6 +157,17 @@ jobs:
           npm ci --prefix "$RUNNER_TEMP/cli"
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
 
+      # Only this step holds the key, since the agent reads text that users typed. It
+      # comes before the PR checkout, so a PR cannot change the script.
+      - name: Read PostHog
+        if: inputs.posthog != '' && inputs.recipient != ''
+        env:
+          SCRIPT: ${{ inputs.posthog }}
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+        run: |
+          echo "POSTHOG_DIR=$RUNNER_TEMP/posthog" >> "$GITHUB_ENV"
+          python3 "$SCRIPT" "$RUNNER_TEMP/posthog"
+
       # The setup script must come from the PR the agent works on.
       - name: Check out the pull request
         if: inputs.pr
@@ -201,8 +214,6 @@ jobs:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SYNNAX_LICENSE_KEY:
             ${{ inputs.licensed && secrets.SYNNAX_LICENSE_TOKEN || '' }}
-          POSTHOG_PERSONAL_API_KEY:
-            ${{ inputs.posthog && secrets.POSTHOG_PERSONAL_API_KEY || '' }}
           AGENT_GIT_NAME: ${{ steps.bot.outputs.name }}
           AGENT_GIT_EMAIL: ${{ steps.bot.outputs.email }}
           PROMPT: ${{ inputs.prompt }}
@@ -212,7 +223,7 @@ jobs:
           LABELS: ${{ inputs.labels }}
           BUDGET: ${{ inputs.timeout-minutes }}
           RECIPIENT: ${{ inputs.recipient }}
-          PRIVATE: ${{ inputs.private || inputs.posthog }}
+          PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
         run: |
           # With no recipient, the report would reach the public log.
           if [ "$PRIVATE" = true ] && [ -z "$RECIPIENT" ]; then

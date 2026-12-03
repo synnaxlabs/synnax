@@ -22,22 +22,30 @@ that links a source is the problem's issue:
   An agent-ready issue also gets its cause under `## Agent`, which starts an agent on it
   (see dispatch_agents.py).
 
+A failed problem does not stop the others. A rerun of the job retries it: the pass
+skips an issue that this run already changed, and files each issue under an ID that the
+run and the sources set, so it finds an issue that a failed attempt left unlinked.
+
 --dry-run changes nothing in Linear but files one issue, with no labels, that lists
-what a real pass would do. Posts the counts and the issue links to Slack. Prints counts
-and fixed reasons only, because logs on a public repository are public. Exits non-zero
-when the report does not decrypt or parse.
+what a real pass would do. Posts the counts, the issue links, and the failures to
+Slack. Prints counts and fixed reasons only, because logs on a public repository are
+public. Exits non-zero when the report does not decrypt or parse, or a problem failed.
 
 Environment: REPORT, REPORT_PRIVATE_KEY, LINEAR_CLIENT_ID, LINEAR_CLIENT_SECRET,
 SLACK_WEBHOOK_URL, and RUN_URL.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
+import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -56,19 +64,34 @@ from linear_app import (
 POSTHOG = "https://us.posthog.com"
 PROJECT = 621680
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+# The last label needs letters, so a package version such as pkg@0.46.2 passes.
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)*\.[A-Za-z]{2,}\b")
 CAUSE = re.compile(r"[\w.-]+(/[\w.-]+)*:\d+")
 SECTIONS = ("## Problem", "## Reproduce", "## Done when")
 RECORDINGS = 5
+# Tries to file an issue with all its links. Each step is safe to repeat.
+TRIES = 3
 # Workflow state types. The rest are open.
 CLOSED = {"completed", "canceled", "duplicate"}
 DECLINED = {"canceled", "duplicate"}
+ACTIONS = ("file", "update", "skip", "done")
 
 LINKED_QUERY = """
-query($url: String!) {
+query($url: String!, $run: String!) {
   attachmentsForURL(url: $url, first: 50, includeArchived: true) {
-    nodes { issue { id identifier url state { type } } }
+    nodes {
+      issue {
+        id identifier url description state { type }
+        comments(filter: {body: {contains: $run}}) { nodes { id } }
+      }
+    }
   }
+}
+"""
+
+FIND_QUERY = """
+query($id: ID!) {
+  issues(filter: {id: {eq: $id}}, includeArchived: true) { nodes { id url } }
 }
 """
 
@@ -99,6 +122,15 @@ class Invalid(ValueError):
     """The report breaks the format. The message never quotes the report."""
 
 
+class Failed(Exception):
+    """Linear failed on a problem. The reason quotes nothing. issue is the URL of an
+    issue that the problem left half done."""
+
+    def __init__(self, reason: str, issue: str | None = None) -> None:
+        super().__init__(reason)
+        self.issue = issue
+
+
 @dataclass(frozen=True)
 class Source:
     url: str
@@ -125,11 +157,14 @@ class Report:
     checked: int
     problems: list[Problem]
     rejected: list[str] = field(default_factory=list)
+    # The number of each problem that Linear failed on, with its error.
+    failed: list[tuple[int, Failed]] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class Plan:
-    """What a pass does with one problem: file, update, or skip."""
+    """What a pass does with one problem: file, update, skip, or nothing ("done") when
+    an earlier attempt of this run changed its issue."""
 
     action: str
     problem: Problem
@@ -293,22 +328,32 @@ def label_ids(problem: Problem, labels: Labels) -> tuple[str, ...]:
     return tuple(ids)
 
 
-def linked(send: Send, token: str, problem: Problem) -> list[dict[str, Any]]:
-    """Returns the issues that link any of the problem's sources, archived included."""
+def linked(
+    send: Send, token: str, problem: Problem, run_url: str
+) -> list[dict[str, Any]]:
+    """Returns the issues that link any of the problem's sources, archived included,
+    each with its comments that name the run."""
     issues: dict[str, dict[str, Any]] = {}
     for source in problem.sources:
-        nodes = linear(send, token, LINKED_QUERY, {"url": source.url})
+        variables = {"url": source.url, "run": run_url}
+        nodes = linear(send, token, LINKED_QUERY, variables)
         for node in nodes["attachmentsForURL"]["nodes"]:
             issues[node["issue"]["id"]] = node["issue"]
     return list(issues.values())
 
 
 def plan(
-    problem: Problem, labels: tuple[str, ...], issues: list[dict[str, Any]]
+    problem: Problem,
+    labels: tuple[str, ...],
+    issues: list[dict[str, Any]],
+    run_url: str,
 ) -> Plan:
     """Decides what to do with a problem from the issues that link its sources."""
     states = [(i, i["state"]["type"]) for i in issues]
     if open_ := [i for i, s in states if s not in CLOSED]:
+        for i in open_:
+            if run_url in (i["description"] or "") or i["comments"]["nodes"]:
+                return Plan("done", problem, labels, i)
         return Plan("update", problem, labels, open_[0])
     if declined := [i for i, s in states if s in DECLINED]:
         return Plan("skip", problem, labels, declined[0])
@@ -339,21 +384,61 @@ def comment(p: Plan, run_url: str) -> str:
 
 
 def attach(send: Send, token: str, issue_id: str, sources: tuple[Source, ...]) -> None:
+    """Links each source. Linear updates an attachment with the same URL in place."""
     for source in sources:
         attachment = {"issueId": issue_id, "url": source.url, "title": source.title}
         linear(send, token, ATTACH, {"input": attachment})
 
 
-def apply(send: Send, token: str, p: Plan, run_url: str) -> str | None:
-    """Files or updates the problem's issue and returns the URL of a new one."""
+def issue_key(p: Plan, run_url: str) -> str:
+    """Returns the ID of the problem's new issue, the same on each attempt of a run."""
+    sources = sorted(s.url for s in p.problem.sources)
+    digest = hashlib.sha256("\n".join([run_url, *sources]).encode()).digest()
+    return str(uuid.UUID(bytes=digest[:16], version=4))
+
+
+def file_linked(
+    send: Send, token: str, p: Plan, run_url: str, sleep: Callable[[float], None]
+) -> str:
+    """Files the problem's issue with all its links and returns its URL. Raises Failed
+    after TRIES tries."""
+    key = issue_key(p, run_url)
+    url = None
+    for attempt in range(TRIES):
+        if attempt:
+            sleep(2**attempt)
+        try:
+            # A create that timed out can still have filed the issue.
+            found = linear(send, token, FIND_QUERY, {"id": key})["issues"]["nodes"]
+            if found:
+                url = found[0]["url"]
+            else:
+                text = body(p, run_url)
+                filed = file_issue(send, token, p.problem.title, text, p.labels, key)
+                url = filed["url"]
+            attach(send, token, key, p.problem.sources)
+            return url
+        except (OSError, RuntimeError):
+            continue
+    if url is None:
+        raise Failed("Linear failed to file it")
+    raise Failed("Linear filed it without all its links", url)
+
+
+def apply(
+    send: Send, token: str, p: Plan, run_url: str, sleep: Callable[[float], None]
+) -> str | None:
+    """Files or updates the problem's issue and returns the URL of a new one. Raises
+    Failed when Linear fails."""
     if p.action == "file":
-        filed = file_issue(send, token, p.problem.title, body(p, run_url), p.labels)
-        attach(send, token, filed["id"], p.problem.sources)
-        return filed["url"]
+        return file_linked(send, token, p, run_url, sleep)
     if p.action == "update" and p.issue is not None:
-        attach(send, token, p.issue["id"], p.problem.sources)
-        note = {"issueId": p.issue["id"], "body": comment(p, run_url)}
-        linear(send, token, COMMENT, {"input": note})
+        try:
+            attach(send, token, p.issue["id"], p.problem.sources)
+            note = {"issueId": p.issue["id"], "body": comment(p, run_url)}
+            linear(send, token, COMMENT, {"input": note})
+        except (OSError, RuntimeError):
+            raise Failed("Linear failed to update its issue", p.issue["url"]) from None
     return None
 
 
@@ -371,6 +456,8 @@ def summary(plans: list[Plan], report: Report, run_url: str) -> str:
             lines += [f"# File: {p.problem.title}", "", body(p, run_url)]
         elif p.action == "update" and p.issue is not None:
             lines += [f"# Update {p.issue['identifier']}", "", comment(p, run_url)]
+        elif p.action == "done" and p.issue is not None:
+            lines += [f"# Done in {p.issue['identifier']} by an earlier attempt"]
         elif p.issue is not None:
             lines += [f"# Skip: declined in {p.issue['identifier']}"]
     return "\n".join(lines)
@@ -383,10 +470,12 @@ def publish(
     env: dict[str, str],
     *,
     dry_run: bool,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> list[Plan]:
     """Files, updates, or skips each problem, or files the dry run issue, and posts
-    the counts to Slack. Returns the plans."""
-    run_url = env.get("RUN_URL", "")
+    the counts, the new issues, and the failures to Slack. Returns the plans that did
+    not fail."""
+    run_url = env["RUN_URL"]
     plans: list[Plan] = []
     urls: list[str] = []
     try:
@@ -398,31 +487,57 @@ def publish(
                 except Invalid as e:
                     report.rejected.append(f"problem {problem.number}: {e}")
                     continue
-                plans.append(plan(problem, ids, linked(send, token, problem)))
+                try:
+                    issues = linked(send, token, problem, run_url)
+                except (OSError, RuntimeError):
+                    failed = Failed("Linear failed to find its issue")
+                    report.failed.append((problem.number, failed))
+                    continue
+                plans.append(plan(problem, ids, issues, run_url))
             if dry_run:
                 date = datetime.now(UTC).date().isoformat()
                 title = f"Recording triage dry run {date}: {len(plans)} problems"
                 issue = file_issue(send, token, title, summary(plans, report, run_url))
                 urls.append(issue["url"])
             else:
-                new = [apply(send, token, p, run_url) for p in plans]
-                urls += [url for url in new if url]
+                for p in plans:
+                    try:
+                        if url := apply(send, token, p, run_url, sleep):
+                            urls.append(url)
+                    except Failed as e:
+                        report.failed.append((p.problem.number, e))
     except (OSError, RuntimeError):
         text = f"Weekly recording triage failed to update Linear: {run_url}"
         send(env["SLACK_WEBHOOK_URL"], {"text": text}, {})
         raise
-    count = {a: sum(p.action == a for p in plans) for a in ("file", "update", "skip")}
-    text = (
+    numbers = {number for number, _ in report.failed}
+    plans = [p for p in plans if p.problem.number not in numbers]
+    count = {a: sum(p.action == a for p in plans) for a in ACTIONS}
+    lines = [
         f"Weekly recording triage{' dry run' if dry_run else ''}: "
         f"{report.checked} checked, {count['file']} new, {count['update']} seen again, "
-        f"{count['skip']} declined, {len(report.rejected)} rejected."
-    )
-    send(env["SLACK_WEBHOOK_URL"], {"text": "\n".join([text, *urls])}, {})
+        f"{count['skip']} declined, {len(report.rejected)} rejected, "
+        f"{len(report.failed)} failed.",
+        *urls,
+    ]
+    if count["done"]:
+        lines.append(f"Done by an earlier attempt of this run: {count['done']}.")
+    for number, failure in report.failed:
+        lines.append(
+            f"Problem {number}: {failure}."
+            + (f" {failure.issue}" if failure.issue else "")
+        )
+    if report.failed:
+        lines.append(f"Rerun the failed job to try them again: {run_url}")
+    send(env["SLACK_WEBHOOK_URL"], {"text": "\n".join(lines)}, {})
     return plans
 
 
 def main(
-    argv: list[str], send: Send = post, open_token: OpenToken = linear_token
+    argv: list[str],
+    send: Send = post,
+    open_token: OpenToken = linear_token,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--dry-run", action="store_true")
@@ -435,13 +550,19 @@ def main(
         text = f"Weekly recording triage failed: {e}. {env.get('RUN_URL', '')}"
         send(env["SLACK_WEBHOOK_URL"], {"text": text}, {})
         return 1
-    plans = publish(send, open_token, report, env, dry_run=args.dry_run)
+    plans = publish(send, open_token, report, env, dry_run=args.dry_run, sleep=sleep)
     for reason in report.rejected:
         print(f"Rejected {reason}")
-    for action in ("file", "update", "skip"):
+    # An issue URL holds its title, so the log gives the reason alone.
+    for number, failure in report.failed:
+        print(f"Failed problem {number}: {failure}")
+    for action in ACTIONS:
         print(f"{action}: {sum(p.action == action for p in plans)}")
-    print(f"checked: {report.checked}, rejected: {len(report.rejected)}")
-    return 0
+    print(
+        f"checked: {report.checked}, rejected: {len(report.rejected)}, "
+        f"failed: {len(report.failed)}"
+    )
+    return 1 if report.failed else 0
 
 
 if __name__ == "__main__":

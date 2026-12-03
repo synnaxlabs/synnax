@@ -24,7 +24,9 @@ from replays_report import Invalid, main, parse
 GROUP = "0190a000-0000-7000-8000-000000000001"
 ERROR = "0190a000-0000-7000-8000-000000000002"
 SESSION = "0190a000-0000-7000-8000-000000000003"
+OTHER = "0190a000-0000-7000-8000-000000000005"
 GROUP_URL = f"https://us.posthog.com/api/projects/621680/vision/groups/{GROUP}/"
+OTHER_URL = f"https://us.posthog.com/api/projects/621680/vision/groups/{OTHER}/"
 ERROR_URL = f"https://us.posthog.com/project/621680/error-tracking/{ERROR}"
 RECORDING_URL = f"https://us.posthog.com/project/621680/replay/{SESSION}?t=132"
 CAUSE = "console/src/task/Dialog.tsx:132"
@@ -117,6 +119,22 @@ class TestParse:
         assert reason in parsed.rejected[0]
         assert "a@b.com" not in parsed.rejected[0]
 
+    def test_should_accept_a_package_version_and_reject_an_email_address(
+        self,
+    ) -> None:
+        """Should tell a version such as pkg@0.46.2 from an address."""
+        versions = "Seen on @synnaxlabs/pluto@0.46.2 and console@0.47.0."
+        description = DESCRIPTION.replace("a task starts.", versions)
+        address = DESCRIPTION.replace("a task starts.", "pat@mail.example.com")
+        parsed = parse(
+            report(
+                problem(description=description),
+                problem(groups=[OTHER], error_issues=[], description=address),
+            )
+        )
+        assert [p.description for p in parsed.problems] == [description]
+        assert parsed.rejected == ["problem 2: description holds an email address"]
+
     def test_should_reject_a_problem_that_reuses_a_source(self) -> None:
         """Should keep one problem per source, so a pass files one issue for it."""
         parsed = parse(report(problem(), problem(error_issues=[])))
@@ -130,17 +148,33 @@ class TestParse:
             parse(text)
 
 
+# The Linear requests of a pass, by a word in each query.
+KINDS = (
+    "issueLabels",
+    "attachmentsForURL",
+    "issues(",
+    "teams",
+    "issueCreate",
+    "attachmentCreate",
+    "commentCreate",
+)
+
+
 class FakeLinear:
     """Answers the Linear requests of a pass and records the mutations."""
 
     def __init__(self, linked: dict[str, list[dict[str, Any]]] | None = None) -> None:
         self.linked = linked or {}
         self.sent: list[tuple[str, dict[str, Any]]] = []
+        self.issues: dict[str, dict[str, str]] = {}
         self.created: list[dict[str, Any]] = []
         self.attached: list[dict[str, Any]] = []
         self.comments: list[dict[str, Any]] = []
         self.labels = LABELS
         self.fail = False
+        # For each kind of request, how its next calls time out: "before" Linear acts
+        # on the call, or "after".
+        self.timeouts: dict[str, list[str]] = {}
 
     def __call__(
         self, url: str, payload: dict[str, Any], headers: dict[str, str]
@@ -152,39 +186,57 @@ class FakeLinear:
             raise OSError("HTTP Error 401: Unauthorized")
         assert headers == {"Authorization": "Bearer tok"}
         query, variables = payload["query"], payload["variables"]
-        data: dict[str, Any]
-        if "issueLabels" in query:
-            data = {"issueLabels": {"nodes": self.labels}}
-        elif "attachmentsForURL" in query:
-            issues = self.linked.get(variables["url"], [])
-            nodes = [{"issue": i} for i in issues]
-            data = {"attachmentsForURL": {"nodes": nodes}}
-        elif "teams" in query:
-            data = {"teams": {"nodes": [{"id": "team"}]}}
-        elif "issueCreate" in query:
-            self.created.append(variables["input"])
-            n = len(self.created)
-            issue = {"id": f"new-{n}", "url": f"https://linear.app/x/issue/SY-{n}"}
-            data = {"issueCreate": {"issue": issue}}
-        elif "attachmentCreate" in query:
+        kind = next(k for k in KINDS if k in query)
+        timeouts = self.timeouts.get(kind)
+        timeout = timeouts.pop(0) if timeouts else None
+        if timeout == "before":
+            raise TimeoutError("timed out")
+        answer = self.answer(kind, variables)
+        if timeout == "after":
+            raise TimeoutError("timed out")
+        return json.dumps(answer).encode()
+
+    def answer(self, kind: str, variables: dict[str, Any]) -> dict[str, Any]:
+        if kind == "issueLabels":
+            return {"data": {"issueLabels": {"nodes": self.labels}}}
+        if kind == "attachmentsForURL":
+            nodes = [{"issue": i} for i in self.linked.get(variables["url"], [])]
+            return {"data": {"attachmentsForURL": {"nodes": nodes}}}
+        if kind == "issues(":
+            found = self.issues.get(variables["id"])
+            return {"data": {"issues": {"nodes": [found] if found else []}}}
+        if kind == "teams":
+            return {"data": {"teams": {"nodes": [{"id": "team"}]}}}
+        if kind == "issueCreate":
+            new = variables["input"]
+            key = new.get("id", f"new-{len(self.created) + 1}")
+            if key in self.issues:
+                return {"errors": [{"extensions": {"code": "INVALID_INPUT"}}]}
+            self.created.append(new)
+            url = f"https://linear.app/x/issue/SY-{len(self.created)}"
+            self.issues[key] = {"id": key, "url": url}
+            return {"data": {"issueCreate": {"issue": self.issues[key]}}}
+        if kind == "attachmentCreate":
             self.attached.append(variables["input"])
-            data = {"attachmentCreate": {"success": True}}
-        else:
-            self.comments.append(variables["input"])
-            data = {"commentCreate": {"success": True}}
-        return json.dumps({"data": data}).encode()
+            return {"data": {"attachmentCreate": {"success": True}}}
+        self.comments.append(variables["input"])
+        return {"data": {"commentCreate": {"success": True}}}
 
     def slack(self) -> list[str]:
         return [p["text"] for url, p in self.sent if url == "https://slack"]
 
 
-def issue(identifier: str, state: str) -> dict[str, Any]:
+def issue(
+    identifier: str, state: str, description: str = "", comments: int = 0
+) -> dict[str, Any]:
     url = f"https://linear.app/x/issue/{identifier}"
     return {
         "id": identifier,
         "identifier": identifier,
         "url": url,
+        "description": description,
         "state": {"type": state},
+        "comments": {"nodes": [{"id": f"c{i}"} for i in range(comments)]},
     }
 
 
@@ -230,10 +282,10 @@ class TestMain:
         assert f"- {RECORDING_URL}" in created["description"]
         assert agent_fields(created["description"]) == {"Cause": CAUSE}
         assert [a["url"] for a in linear.attached] == [GROUP_URL, ERROR_URL]
-        assert {a["issueId"] for a in linear.attached} == {"new-1"}
+        assert {a["issueId"] for a in linear.attached} == {created["id"]}
         assert linear.slack() == [
             "Weekly recording triage: 3 checked, 1 new, 0 seen again, 0 declined, "
-            "0 rejected.\nhttps://linear.app/x/issue/SY-1"
+            "0 rejected, 0 failed.\nhttps://linear.app/x/issue/SY-1"
         ]
         out = capsys.readouterr().out
         assert "Core" not in out
@@ -350,3 +402,110 @@ class TestMain:
         assert linear.slack() == [
             "Weekly recording triage failed to update Linear: https://run"
         ]
+
+    def test_should_find_the_issue_when_its_create_times_out(
+        self, encrypt: Encrypt
+    ) -> None:
+        """Should link the issue that Linear filed, and file no copy."""
+        encrypt(report(problem()))
+        linear = FakeLinear()
+        linear.timeouts = {"issueCreate": ["after"], "attachmentCreate": ["before"]}
+        slept: list[float] = []
+        assert main([], linear, open_token, slept.append) == 0
+        [created] = linear.created
+        assert {a["issueId"] for a in linear.attached} == {created["id"]}
+        assert {a["url"] for a in linear.attached} == {GROUP_URL, ERROR_URL}
+        assert slept == [2, 4]
+        assert "1 new" in linear.slack()[0]
+
+    def test_should_go_on_and_name_an_issue_left_without_links(
+        self, encrypt: Encrypt, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Should file the other problems, and keep the issue URL out of the log."""
+        encrypt(report(problem(), problem(groups=[OTHER], error_issues=[])))
+        linear = FakeLinear()
+        linear.timeouts = {"attachmentCreate": ["before"] * 3}
+        assert main([], linear, open_token, lambda _: None) == 1
+        assert len(linear.created) == 2
+        assert linear.slack() == [
+            "Weekly recording triage: 3 checked, 1 new, 0 seen again, 0 declined, "
+            "0 rejected, 1 failed.\n"
+            "https://linear.app/x/issue/SY-2\n"
+            "Problem 1: Linear filed it without all its links. "
+            "https://linear.app/x/issue/SY-1\n"
+            "Rerun the failed job to try them again: https://run"
+        ]
+        out = capsys.readouterr().out
+        assert "Failed problem 1: Linear filed it without all its links" in out
+        assert "linear.app" not in out
+
+    def test_should_link_the_issue_a_failed_attempt_left_on_a_rerun(
+        self, encrypt: Encrypt
+    ) -> None:
+        """Should find the issue by its ID, since no link leads to it."""
+        encrypt(report(problem()))
+        linear = FakeLinear()
+        linear.timeouts = {"attachmentCreate": ["before"] * 3}
+        assert main([], linear, open_token, lambda _: None) == 1
+        assert main([], linear, open_token, lambda _: None) == 0
+        [created] = linear.created
+        assert {a["issueId"] for a in linear.attached} == {created["id"]}
+        assert "https://linear.app/x/issue/SY-1" in linear.slack()[1]
+
+    @pytest.mark.parametrize(
+        "done",
+        [
+            issue("SY-7", "started", description="Filed by: https://run"),
+            issue("SY-7", "started", comments=1),
+        ],
+    )
+    def test_should_leave_an_issue_that_an_earlier_attempt_changed(
+        self, encrypt: Encrypt, done: dict[str, Any]
+    ) -> None:
+        """Should not comment again on a rerun of the job."""
+        encrypt(report(problem()))
+        linear = FakeLinear({GROUP_URL: [done]})
+        assert main([], linear, open_token) == 0
+        assert linear.created == linear.attached == linear.comments == []
+        assert "Done by an earlier attempt of this run: 1." in linear.slack()[0]
+        _, query = linear.sent[1]
+        assert query["variables"]["run"] == "https://run"
+
+    @pytest.mark.parametrize(
+        ("timeouts", "linked", "line"),
+        [
+            (
+                {"attachmentsForURL": ["before"]},
+                {},
+                "Problem 1: Linear failed to find its issue.",
+            ),
+            (
+                {"issueCreate": ["before"] * 3},
+                {},
+                "Problem 1: Linear failed to file it.",
+            ),
+            (
+                {"commentCreate": ["before"]},
+                {GROUP_URL: [issue("SY-7", "started")]},
+                "Problem 1: Linear failed to update its issue. "
+                "https://linear.app/x/issue/SY-7",
+            ),
+        ],
+    )
+    def test_should_report_each_failure_and_go_on(
+        self,
+        encrypt: Encrypt,
+        timeouts: dict[str, list[str]],
+        linked: dict[str, list[dict[str, Any]]],
+        line: str,
+    ) -> None:
+        """Should file the next problem and tell Slack what failed."""
+        encrypt(report(problem(), problem(groups=[OTHER], error_issues=[])))
+        linear = FakeLinear(linked)
+        linear.timeouts = timeouts
+        assert main([], linear, open_token, lambda _: None) == 1
+        lines = linear.slack()[0].split("\n")
+        assert line in lines
+        assert lines[-1] == "Rerun the failed job to try them again: https://run"
+        assert linear.created[-1]["title"] == "Fix the Core stopping when a task starts"
+        assert {a["url"] for a in linear.attached} >= {OTHER_URL}

@@ -7,11 +7,12 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Each week an agent reads the problems that PostHog found in Synnax Desktop recordings,
-# confirms each one in the recording and the code, and files the new ones in Linear.
-# Recordings show what users typed, and the repository is public, so its logs and
-# artifacts are too. The agent encrypts its report to the SECURITY_REPORT_PUBLIC_KEY
-# variable, no step prints a problem, and Slack gets the counts and the issue links.
+# Each week a script reads the problems that PostHog found in Synnax Desktop recordings,
+# an agent confirms each one in the recording and the code, and the report job files the
+# new ones in Linear. Recordings show what users typed, so the agent never holds the
+# PostHog key. The repository is public, so its logs and artifacts are too. The agent
+# encrypts its report to the SECURITY_REPORT_PUBLIC_KEY variable, no step prints a
+# problem, and Slack gets the counts, the issue links, and the failures.
 
 name: Agent - Recording triage
 
@@ -45,7 +46,7 @@ jobs:
       prompt: Follow `.github/agents/replays.md`.
       output: report
       recipient: ${{ vars.SECURITY_REPORT_PUBLIC_KEY }}
-      posthog: true
+      posthog: .github/scripts/replays_fetch.py
       timeout-minutes: 120
 
   report:

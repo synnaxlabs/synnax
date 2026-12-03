@@ -95,8 +95,10 @@ def file_issue(
     title: str,
     description: str,
     labels: Sequence[str] = (),
+    issue_id: str | None = None,
 ) -> dict[str, str]:
-    """Files an issue in the SY team with the label IDs, and returns its id and url."""
+    """Files an issue in the SY team with the label IDs, and returns its id and url.
+    An issue_id, a UUID v4, lets a caller find the issue when the create times out."""
     teams = linear(
         send,
         token,
@@ -109,6 +111,8 @@ def file_issue(
         "description": description,
         "labelIds": list(labels),
     }
+    if issue_id is not None:
+        issue["id"] = issue_id
     created = linear(
         send,
         token,
