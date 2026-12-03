@@ -247,6 +247,10 @@ func (db *DB) Close() error {
 	db.creates.Wait()
 	db.mu.Lock()
 	defer db.mu.Unlock()
+	// A running removal can free its index and start that index's removal, which this
+	// wait covers too. The releases below then find no removal running, so each keeps
+	// the files of its index for the next Open.
+	db.removals.Wait()
 	// A data channel releases its retain on its index once it closes, so the data
 	// channels close before the indexes.
 	for key, u := range db.mu.dbs.unary {
@@ -280,9 +284,7 @@ func (db *DB) Close() error {
 		}
 	}
 	db.drops.Unlock()
-	// A failed removal keeps its retain on its index, so the indexes close after the
-	// removals end.
-	db.removals.Wait()
+	// A failed removal keeps its retain on its index until here.
 	db.drops.Lock()
 	kept := db.drops.kept
 	db.drops.kept = nil
