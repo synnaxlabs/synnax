@@ -923,7 +923,7 @@ var _ = Describe("Go PB Plugin", func() {
 				`
 				resp := MustGenerate(source, "test", loader, pbPlugin)
 				ExpectContent(resp, "translator.gen.go").
-					ToContain("Parity_PARITY_NONE_", "Parity_PARITY_EVEN_")
+					ToContain("Parity_PARITY_NONE_VALUE", "Parity_PARITY_EVEN_VALUE")
 			})
 
 			It(

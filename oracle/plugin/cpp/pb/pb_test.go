@@ -649,7 +649,7 @@ var _ = Describe("C++ PB Plugin", func() {
 				`
 				resp := MustGenerate(source, "serial", loader, pbPlugin)
 				ExpectContent(resp, "proto.gen.h").ToContain(
-					"{PARITY_NONE_, pb::PARITY_NONE_}",
+					"{PARITY_NONE_, pb::PARITY_NONE_VALUE}",
 					"case BaudRate::B9600_: return {pb::BAUD_RATE_B_9600",
 				)
 			})

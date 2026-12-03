@@ -889,6 +889,6 @@ var _ = Describe("PBValueName", func() {
 	})
 
 	It("Should escape a name that a Windows SDK macro holds", func() {
-		Expect(enum.PBValueName("Parity", "none")).To(Equal("PARITY_NONE_"))
+		Expect(enum.PBValueName("Parity", "none")).To(Equal("PARITY_NONE_VALUE"))
 	})
 })

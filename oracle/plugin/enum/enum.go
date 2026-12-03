@@ -195,10 +195,12 @@ func CollectOutputEnums(
 }
 
 // PBValueName returns the protobuf name of the value of an enum. A name that a platform
-// macro holds takes an underscore suffix, since protoc writes C++ enumerators with the
-// protobuf names.
+// macro holds takes a _VALUE suffix, since protoc writes C++ enumerators with the
+// protobuf names, and buf lint refuses a trailing underscore.
 func PBValueName(enum, value string) string {
-	return keywords.Escape(
-		strings.ToUpper(lo.SnakeCase(enum) + "_" + lo.SnakeCase(value)),
-	)
+	name := strings.ToUpper(lo.SnakeCase(enum) + "_" + lo.SnakeCase(value))
+	if keywords.Escape(name) != name {
+		return name + "_VALUE"
+	}
+	return name
 }

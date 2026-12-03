@@ -435,8 +435,8 @@ var _ = Describe("Plugin", func() {
 				`, "test", loader, p)
 				ExpectContent(resp, ".proto").ToContain(
 					"PARITY_UNSPECIFIED = 0;",
-					"PARITY_NONE_ = 1;",
-					"PARITY_EVEN_ = 2;",
+					"PARITY_NONE_VALUE = 1;",
+					"PARITY_EVEN_VALUE = 2;",
 				)
 			})
 
