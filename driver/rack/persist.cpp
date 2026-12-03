@@ -33,7 +33,7 @@ const std::string STATE_FILE = "persisted-state.json";
 std::pair<std::string, x::errors::Error>
 get_persisted_state_path(x::args::Parser &parser) {
     auto p_path = parser.field<std::string>("--state-file", "");
-    // A bare file name has no parent directory to open.
+    // A bare filename has no parent directory to open.
     if (!p_path.empty()) return {fs::absolute(p_path).string(), x::errors::NIL};
     const auto dir = state::user_dir();
     if (dir.empty() || parser.flag(MACHINE_STATE_FLAG))
