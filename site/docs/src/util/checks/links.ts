@@ -64,16 +64,17 @@ const checkRef = async (
     return { reason: `unparseable href "${href}"`, external: false };
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.host === SELF_HOST)
+    url = new URL(`${url.pathname}${url.search}${url.hash}`, INTERNAL);
+  const external = url.host !== "internal.invalid";
+  if (external && IGNORED_HOSTS.includes(url.host)) return null;
   let fragment: string;
   try {
     fragment = decodeURIComponent(url.hash).replace(/^#/, "");
   } catch {
-    return { reason: `malformed anchor ${href}`, external: false };
+    return { reason: `malformed anchor ${href}`, external };
   }
-  if (url.host === SELF_HOST)
-    url = new URL(`${url.pathname}${url.search}${url.hash}`, INTERNAL);
-  if (url.host !== "internal.invalid") {
-    if (IGNORED_HOSTS.includes(url.host)) return null;
+  if (external) {
     const reason = await ctx.fetchOk(externalURL(url));
     return reason == null ? null : { reason, external: true };
   }
