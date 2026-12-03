@@ -7,11 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, lineplot, log, panel, type resource } from "@synnaxlabs/client";
+import { type channel, log, panel, type resource } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Synnax } from "@synnaxlabs/pluto";
 
-import { Analytics } from "@/platform/analytics";
 import { LinePlot } from "@/platform/lineplot";
 import { Log } from "@/platform/log";
 import { Panel } from "@/platform/panel";
@@ -33,7 +32,7 @@ export const use = (): ((resource: resource.Resource) => void) => {
   const getSelectedProject = Session.Project.useGetSelected();
   const store = Session.useStore();
   const handleError = Status.useErrorHandler();
-  const { capture } = Analytics.use();
+  const createPlot = LinePlot.useCreate();
   return (item) => {
     if (client == null) return;
     const channelKey = Number(item.id.key);
@@ -66,15 +65,7 @@ export const use = (): ((resource: resource.Resource) => void) => {
         openTab({ variant: "resource", resource: log.resourceID(key) });
         return;
       }
-      const { key } = await client.lineplots.create({
-        project,
-        name: "Line plot",
-        channels: { y1: [channelKey] },
-        ranges: [Session.Range.RECENT_REF],
-      });
-      capture("plot_created", {});
-      store.dispatch(Session.LinePlot.create({ key }));
-      openTab({ variant: "resource", resource: lineplot.resourceID(key) });
+      createPlot({ channels: { y1: [channelKey] } });
     }, "Failed to open channel");
   };
 };

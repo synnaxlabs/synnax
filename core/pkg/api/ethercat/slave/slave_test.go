@@ -48,7 +48,7 @@ var _ = Describe("Service", func() {
 		serial uint32
 	)
 	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
+		u = testutil.CreateUser(ctx, db, svc)
 		m = master.Master{
 			Key:       uuid.New(),
 			Rack:      svc.Rack.EmbeddedKey,
@@ -85,9 +85,11 @@ var _ = Describe("Service", func() {
 	// master that the slave sits under.
 	grantWrites := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, slaveType, statusType)
-		grant(
+		testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
+		testutil.Grant(
 			ctx,
+			db,
+			svc,
 			u,
 			[]access.Action{access.ActionUpdate},
 			m.Rack.ResourceID(),
@@ -118,7 +120,14 @@ var _ = Describe("Service", func() {
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, slaveType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			slaveType,
+		)
 	}
 	createSlave := func(ctx SpecContext, overrides ...func(*slave.Slave)) slave.Slave {
 		GinkgoHelper()
@@ -211,8 +220,15 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its rack", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, slaveType, statusType)
-			grant(ctx, u, []access.Action{access.ActionUpdate}, m.ResourceID())
+			testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				m.ResourceID(),
+			)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},
@@ -222,8 +238,15 @@ var _ = Describe("Service", func() {
 		It("Should not create a slave without update access on its master", func(
 			ctx SpecContext,
 		) {
-			grant(ctx, u, allWrites, slaveType, statusType)
-			grant(ctx, u, []access.Action{access.ActionUpdate}, m.Rack.ResourceID())
+			testutil.Grant(ctx, db, svc, u, allWrites, slaveType, statusType)
+			testutil.Grant(
+				ctx,
+				db,
+				svc,
+				u,
+				[]access.Action{access.ActionUpdate},
+				m.Rack.ResourceID(),
+			)
 			Expect(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{Slaves: []slave.Slave{newSlave()}},

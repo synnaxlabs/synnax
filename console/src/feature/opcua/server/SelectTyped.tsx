@@ -18,6 +18,7 @@ import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { NETWORK } from "@/feature/opcua/server/Connect";
+import { useMultiple } from "@/feature/opcua/server/queries";
 import { CSS } from "@/platform/css";
 import type { Device } from "@/platform/device";
 
@@ -103,4 +104,13 @@ export const TYPED_SOURCE: Device.SelectSource = {
     const { rack } = await client.opcua.servers.retrieve({ key });
     return { rack, configured: true };
   },
+};
+
+const TypedAny = ({ children }: Device.AnyProps): ReactElement =>
+  children(useMultiple({ limit: 1 }).length > 0);
+
+/** Reads the typed OPC UA servers for a task form with no server. */
+export const TYPED_NONE_SELECTED_SOURCE: Device.NoneSelectedSource = {
+  retrieve: TYPED_SOURCE.retrieve,
+  Any: TypedAny,
 };

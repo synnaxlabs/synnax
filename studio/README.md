@@ -33,7 +33,7 @@ import { capture, fixtures } from "@/index";
 
 export default async (session: capture.CaptureSession) => {
   await fixtures.createRanges(["Hotfire 09"]);
-  await capture.login(session);
+  await capture.logIn(session);
 };
 ```
 

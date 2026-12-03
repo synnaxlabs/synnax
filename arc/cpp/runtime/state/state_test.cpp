@@ -64,8 +64,9 @@ TEST(StateTest, OpenRejectsAnOutputWithNoDataType) {
     EXPECT_EQ(s, nullptr);
 }
 
-/// @brief Test basic input alignment with two connected nodes
-TEST(StateTest, RefreshInputs_BasicAlignment) {
+/// @brief builds an IR with a producer node that feeds a consumer node over one F32
+/// edge.
+arc::ir::IR producer_consumer_ir() {
     arc::types::Param output_param;
     output_param.name = "output";
     output_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
@@ -97,6 +98,12 @@ TEST(StateTest, RefreshInputs_BasicAlignment) {
     ir.nodes.push_back(consumer);
     ir.edges.push_back(edge);
     ir.functions.push_back(fn);
+    return ir;
+}
+
+/// @brief Test basic input alignment with two connected nodes
+TEST(StateTest, RefreshInputs_BasicAlignment) {
+    const auto ir = producer_consumer_ir();
 
     Config cfg{.ir = ir, .channels = {}};
     const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
@@ -128,37 +135,7 @@ TEST(StateTest, RefreshInputs_BasicAlignment) {
 
 /// @brief Test that refresh_inputs returns false when upstream output is empty
 TEST(StateTest, RefreshInputs_NoTriggerOnEmpty) {
-    arc::types::Param output_param;
-    output_param.name = "output";
-    output_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param input_param;
-    input_param.name = "input";
-    input_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::ir::Node producer;
-    producer.key = "producer";
-    producer.type = "producer";
-    producer.outputs.push_back(output_param);
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input_param);
-
-    arc::ir::Edge edge(
-        arc::ir::Handle("producer", "output"),
-        arc::ir::Handle("consumer", "input")
-    );
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(producer);
-    ir.nodes.push_back(consumer);
-    ir.edges.push_back(edge);
-    ir.functions.push_back(fn);
+    const auto ir = producer_consumer_ir();
 
     Config cfg{.ir = ir, .channels = {}};
     const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
@@ -169,37 +146,7 @@ TEST(StateTest, RefreshInputs_NoTriggerOnEmpty) {
 
 /// @brief Test that watermark tracking prevents reprocessing the same data
 TEST(StateTest, RefreshInputs_WatermarkTracking) {
-    arc::types::Param output_param;
-    output_param.name = "output";
-    output_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param input_param;
-    input_param.name = "input";
-    input_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::ir::Node producer;
-    producer.key = "producer";
-    producer.type = "producer";
-    producer.outputs.push_back(output_param);
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input_param);
-
-    arc::ir::Edge edge(
-        arc::ir::Handle("producer", "output"),
-        arc::ir::Handle("consumer", "input")
-    );
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(producer);
-    ir.nodes.push_back(consumer);
-    ir.edges.push_back(edge);
-    ir.functions.push_back(fn);
+    const auto ir = producer_consumer_ir();
 
     Config cfg{.ir = ir, .channels = {}};
     const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));
@@ -795,37 +742,7 @@ TEST(ChannelStateTest, ResetClearsReadsAndWrites) {
 /// @brief Test that Node::reset leaves an edge-fed input consumed, so a re-entered
 /// stage does not re-emit a value it already emitted.
 TEST(StateTest, NodeReset_KeepsAnEdgeFedInputConsumed) {
-    arc::types::Param output_param;
-    output_param.name = "output";
-    output_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::types::Param input_param;
-    input_param.name = "input";
-    input_param.type = arc::types::Type{.kind = arc::types::Kind::F32};
-
-    arc::ir::Node producer;
-    producer.key = "producer";
-    producer.type = "producer";
-    producer.outputs.push_back(output_param);
-
-    arc::ir::Node consumer;
-    consumer.key = "consumer";
-    consumer.type = "consumer";
-    consumer.inputs.push_back(input_param);
-
-    arc::ir::Edge edge(
-        arc::ir::Handle("producer", "output"),
-        arc::ir::Handle("consumer", "input")
-    );
-
-    arc::ir::Function fn;
-    fn.key = "test";
-
-    arc::ir::IR ir;
-    ir.nodes.push_back(producer);
-    ir.nodes.push_back(consumer);
-    ir.edges.push_back(edge);
-    ir.functions.push_back(fn);
+    const auto ir = producer_consumer_ir();
 
     Config cfg{.ir = ir, .channels = {}};
     const auto s = ASSERT_NIL_P(State::open(cfg, arc::runtime::errors::noop_handler));

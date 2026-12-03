@@ -57,10 +57,15 @@ type SettingsControlProps =
       onSettingsOpenChange: (open: boolean) => void;
     };
 
-export type GuardProps = PropsWithChildren & SettingsControlProps;
+type UnselectedProps = SettingsControlProps & {
+  /** The menu that the splash's Core island opens. */
+  connectionMenu?: ReactNode;
+};
 
-const Unselected = (props: SettingsControlProps): ReactNode => {
-  if (props.Settings == null) return <Splash />;
+export type GuardProps = PropsWithChildren & UnselectedProps;
+
+const Unselected = ({ connectionMenu, ...props }: UnselectedProps): ReactNode => {
+  if (props.Settings == null) return <Splash connectionMenu={connectionMenu} />;
   const { Settings, settingsOpen, onSettingsOpenChange } = props;
   if (settingsOpen) return <Settings onBack={() => onSettingsOpenChange(false)} />;
   const gear = (
@@ -75,7 +80,7 @@ const Unselected = (props: SettingsControlProps): ReactNode => {
       <Icon.Settings />
     </Button.Button>
   );
-  return <Splash actions={gear} />;
+  return <Splash actions={gear} connectionMenu={connectionMenu} />;
 };
 
 export const Guard = ({ children, ...rest }: GuardProps): ReactNode => {

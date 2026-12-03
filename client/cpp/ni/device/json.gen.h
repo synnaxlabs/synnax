@@ -149,20 +149,6 @@ inline x::json::json Where::to_json() const {
     return j;
 }
 
-inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
-    return CommandStatePair{
-        .command = parser.field<std::optional<::synnax::channel::Key>>("command"),
-        .state = parser.field<std::optional<::synnax::channel::Key>>("state"),
-    };
-}
-
-inline x::json::json CommandStatePair::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (this->command.has_value()) j["command"] = *this->command;
-    if (this->state.has_value()) j["state"] = *this->state;
-    return j;
-}
-
 inline AnalogInputPorts AnalogInputPorts::parse(x::json::Parser parser) {
     return AnalogInputPorts{
         .index = parser.field<std::optional<::synnax::channel::Key>>("index"),
@@ -249,9 +235,10 @@ inline DigitalOutputChannels DigitalOutputChannels::parse(x::json::Parser parser
         .state_index = parser.field<std::optional<::synnax::channel::Key>>(
             "state_index"
         ),
-        .lines = parser.field<std::unordered_map<std::uint8_t, CommandStatePair>>(
+        .lines = parser.field<
+            std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair>>(
             "lines",
-            std::unordered_map<std::uint8_t, CommandStatePair>{}
+            std::unordered_map<std::uint8_t, ::synnax::channel::CommandStatePair>{}
         ),
     };
 }

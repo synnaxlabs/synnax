@@ -72,6 +72,18 @@ class Operation(BaseModel):
     )
 
 
+class CommandStatePair(BaseModel):
+    """Is the pair of channels that writes to one port.
+
+    Attributes:
+        command: Is the channel that commands the port.
+        state: Is the channel that holds the state of the port.
+    """
+
+    command: Key = Field(gt=0, le=4294967295)
+    state: Key | None = Field(default=None, ge=0, le=4294967295)
+
+
 class Use(BaseModel):
     """Is a record that reads or writes a channel.
 

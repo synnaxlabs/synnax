@@ -52,7 +52,7 @@ type FS interface {
 	// Sub returns a new FS rooted at the given directory. It creates the directory and
 	// its parents when they do not exist.
 	Sub(name string) (FS, error)
-	// List returns a list of files in the directory SORTED by file name.
+	// List returns a list of files in the directory SORTED by filename.
 	List(name string) ([]FileInfo, error)
 	// Exists returns true if the file exists, false otherwise.
 	Exists(name string) (bool, error)

@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, schematic } from "@synnaxlabs/client";
-import { deep, record } from "@synnaxlabs/x";
+import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
+import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { NAMES } from "@/schematic/node/builtIns";
@@ -76,6 +76,20 @@ export const createConfig = <V extends Variant>(input: Input<V>): ConfigOf<V> =>
 export const symbolKey = (config: Config): string => {
   if (config.variant !== SYMBOL_VARIANT) return config.variant;
   return config.spec.type === "builtin" ? config.spec.name : config.spec.key;
+};
+
+/**
+ * @returns the channels that the symbol the config draws reads its values from, with no
+ * duplicates. The channels it only writes commands to are left out.
+ */
+export const channelsOf = (config: Config): channel.Key[] => {
+  const keys: channel.Key[] = [];
+  if ("channel" in config) keys.push(config.channel);
+  if ("stateChannel" in config) keys.push(config.stateChannel);
+  if (config.variant === SYMBOL_VARIANT)
+    for (const { source } of config.states)
+      if (source?.type === "channel" && source.key != null) keys.push(source.key);
+  return unique.unique(keys.filter((key) => key !== 0));
 };
 
 /**

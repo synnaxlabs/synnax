@@ -78,9 +78,9 @@ var _ = Describe("Parse", func() {
 				IdentValue: "key",
 			}}},
 			{Name: "multiple_of", Values: []resolution.ExpressionValue{{
-				Kind:     resolution.ValueKindInt,
-				IntValue: 1_000_000_000,
-				Duration: "1s",
+				Kind:        resolution.ValueKindInt,
+				IntValue:    1_000_000_000,
+				UnitLiteral: "1s",
 			}}},
 		}}
 		rules := validation.Parse(domain)

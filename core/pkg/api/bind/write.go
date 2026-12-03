@@ -180,6 +180,21 @@ func RehearseRetrievable[RQ, RS freighter.Payload](
 	}
 }
 
+// Redact returns err, or for a denial on a record that visible hides, a denial that
+// names no record.
+func Redact(err error, visible Retrievable) error {
+	denied, ok := errors.AsType[access.DeniedError](err)
+	if !ok || visible == nil || visible(denied.Object) {
+		return err
+	}
+	return errors.Wrapf(
+		access.ErrDenied,
+		"%s cannot %s a record that it cannot retrieve",
+		denied.Subject,
+		denied.Action,
+	)
+}
+
 // withRetrievable returns apply with what the subject can retrieve, by the committed
 // policies that Write checks.
 func withRetrievable[RQ, RS freighter.Payload](

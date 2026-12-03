@@ -14,6 +14,7 @@ import (
 	"context"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
@@ -175,8 +176,45 @@ func (r CreateResponse) Returned() []resource.ID {
 	})
 }
 
-// Create creates a Channel based on the parameters given in the request.
-func (s *Service) Create(
+// CreateHandler returns the create route on binder, which runs create as bind.Write
+// does. A create at the path of a deleted channel moves the links of displays to the
+// new channel, so it needs update on each display. A denial on a record that the heal
+// changes and the subject cannot retrieve names no record.
+func (s *Service) CreateHandler(
+	binder *bind.Service,
+) freighter.UnaryHandler[CreateRequest, CreateResponse] {
+	return func(ctx context.Context, req CreateRequest) (CreateResponse, error) {
+		var visible bind.Retrievable
+		res, err := bind.WriteRetrievable(binder, func(
+			ctx context.Context,
+			tx gorp.Tx,
+			retrievable bind.Retrievable,
+			req CreateRequest,
+		) (CreateResponse, error) {
+			res, err := s.create(ctx, tx, req)
+			healed := make(set.Set[resource.ID])
+			for _, c := range gorp.ChangesOf(tx) {
+				if c.Kind == gorp.ChangeUpdate && c.Derived {
+					healed.Add(resource.ID{
+						Type: resource.Type(c.Record.Table),
+						Key:  c.Record.Key,
+					})
+				}
+			}
+			visible = func(id resource.ID) bool {
+				return retrievable(id) || !healed.Contains(id)
+			}
+			return res, err
+		})(ctx, req)
+		if err != nil {
+			return CreateResponse{}, bind.Redact(err, visible)
+		}
+		return res, nil
+	}
+}
+
+// create creates a Channel based on the parameters given in the request.
+func (s *Service) create(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateRequest,
@@ -218,8 +256,8 @@ func (r RetrieveRequest) Named() []resource.ID {
 }
 
 // Retrieve retrieves the channels that the request selects and that the subject can
-// retrieve. A channel that the top level of Where names by exact name or path needs
-// retrieve, as a named key does.
+// retrieve. A channel that the top level of Where names by exact name or path, or that
+// an or of key, name, and path lookups names, needs retrieve, as a named key does.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -495,7 +533,7 @@ func strictLookups(where *channel.Where) ([]string, error) {
 // appendBranchLookups appends to lookups each key, name, and path that one branch of a
 // strict where looks up, and returns false when the branch holds any other match.
 func appendBranchLookups(lookups []string, b channel.Where) ([]string, bool) {
-	if !lookupsOnly(b) || len(b.Or) > 0 || !looksUp(b) {
+	if !isLookup(b) {
 		return nil, false
 	}
 	if k := b.Key; k != nil {
@@ -507,10 +545,6 @@ func appendBranchLookups(lookups []string, b channel.Where) ([]string, bool) {
 		}
 	}
 	if n := b.Name; n != nil {
-		if n.Contains != nil || n.StartsWith != nil || n.Regex != nil ||
-			n.CaseInsensitive {
-			return nil, false
-		}
 		lookups = append(lookups, n.In...)
 		if n.Eq != nil {
 			lookups = append(lookups, *n.Eq)
@@ -523,6 +557,15 @@ func appendBranchLookups(lookups []string, b channel.Where) ([]string, bool) {
 		}
 	}
 	return lookups, true
+}
+
+// isLookup reports whether b looks up keys, names, or paths and holds no other match.
+func isLookup(b channel.Where) bool {
+	if n := b.Name; n != nil && (n.Contains != nil || n.StartsWith != nil ||
+		n.Regex != nil || n.CaseInsensitive) {
+		return false
+	}
+	return lookupsOnly(b) && len(b.Or) == 0 && looksUp(b)
 }
 
 // looksUp reports whether w holds a key, name, or path to look up.
@@ -540,14 +583,15 @@ func lookupsOnly(w channel.Where) bool {
 }
 
 // namedExactly reports whether the top level of where names channels by exact name or
-// path. Clients name channels by name or path as they do by key, so each match needs
-// retrieve.
+// path, or holds an or whose every branch looks up keys, names, or paths. Clients name
+// channels by name or path as they do by key, so each match needs retrieve.
 func namedExactly(where *channel.Where) bool {
 	if where == nil {
 		return false
 	}
 	return where.Name != nil && (where.Name.Eq != nil || len(where.Name.In) > 0) ||
-		where.Path != nil && (where.Path.Eq != nil || len(where.Path.In) > 0)
+		where.Path != nil && (where.Path.Eq != nil || len(where.Path.In) > 0) ||
+		len(where.Or) > 0 && lo.EveryBy(where.Or, isLookup)
 }
 
 func translateChannelsForward(

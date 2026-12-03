@@ -36,6 +36,23 @@ def _write_two_domains(client: sy.Synnax, idx: sy.Channel, sensor: sy.Channel) -
             )
 
 
+def _create_indexed_float32(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
+    """Creates an index channel and a float32 channel that uses it."""
+    index = client.channels.create(
+        name=random_name(),
+        is_index=True,
+        data_type=sy.DataType.TIMESTAMP,
+    )
+    data = client.channels.create(
+        sy.Channel(
+            name=random_name(),
+            index=index.key,
+            data_type=sy.DataType.FLOAT32,
+        ),
+    )
+    return index, data
+
+
 @pytest.mark.framer
 @pytest.mark.calculations
 class TestCalculatedChannelStreaming:
@@ -175,18 +192,7 @@ class TestCalculatedChannelIteration:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channel = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, src_channel = _create_indexed_float32(client)
         calc_channel = client.channels.create(
             name=random_name(),
             expression=f"return {src_channel.name}",
@@ -273,18 +279,7 @@ class TestCalculatedChannelIteration:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channel = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, src_channel = _create_indexed_float32(client)
         calc_channel = client.channels.create(
             name=random_name(),
             expression=f"""
@@ -325,18 +320,7 @@ class TestCalculatedChannelIteration:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channel = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, src_channel = _create_indexed_float32(client)
         calc_channel = client.channels.create(
             name=random_name(),
             expression=f"""
@@ -384,18 +368,7 @@ class TestCalculatedChannelIteration:
     def test_nested_calculated_channels_2_level(self, client: sy.Synnax) -> None:
         """Should correctly handle 2-level nested calculated channels (C → B → A)"""
         # Create index and base concrete channel
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create B: calculated channel that depends on concrete channel A (sensor_1)
         calc_b = client.channels.create(
@@ -446,18 +419,7 @@ class TestCalculatedChannelIteration:
     def test_nested_calculated_channels_3_level(self, client: sy.Synnax) -> None:
         """Should correctly handle 3-level nested calculated channels (D → C → B → A)"""
         # Create index and base concrete channel
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create B: depends on sensor_1 (concrete)
         calc_b = client.channels.create(
@@ -513,18 +475,7 @@ class TestCalculatedChannelIteration:
     def test_nested_calculated_channels_diamond(self, client: sy.Synnax) -> None:
         """Should correctly handle diamond dependency pattern (E → C & D → A)"""
         # Create index and base concrete channel
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create C: depends on sensor_1 (concrete)
         calc_c = client.channels.create(
@@ -595,18 +546,7 @@ class TestCalculatedChannelIteration:
         together
         """
         # Create index and base concrete channels
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
         sensor_2 = client.channels.create(
             sy.Channel(
                 name=random_name(),

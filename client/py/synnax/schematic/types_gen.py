@@ -28,6 +28,7 @@ from synnax.schematic import symbol
 from x import (
     border,
     color as color__,
+    control as control_,
     filter,
     notation as notation_,
     spatial,
@@ -147,7 +148,7 @@ class ControlStateConfig(BaseModel):
             symbol.
     """
 
-    authority: int | None = Field(default=None, ge=0, le=255)
+    authority: control_.Authority | None = Field(default=None, ge=0, le=255)
     hidden: bool = False
     chip_hidden: bool = False
     indicator_hidden: bool = False

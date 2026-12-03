@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/diagnostics"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -1320,8 +1321,10 @@ func multipleOfProblem(
 	case !step.IsInt:
 		return "its step is not a whole number"
 	}
-	if limit, ok := integerMax[base]; ok && uint64(step.Int) > limit {
-		return "its step does not fit in a " + base
+	if limit, ok := integerMax[base]; ok {
+		if u, err := xmath.Narrow[uint64](step.Int); err != nil || u > limit {
+			return "its step does not fit in a " + base
+		}
 	}
 	return ""
 }
@@ -1338,22 +1341,23 @@ var integerMax = map[string]uint64{
 	"uint64": math.MaxUint64,
 }
 
-// validateDurationRules errors on a @validate value written as a duration, such as 1s,
-// on a field or a type that is not a telem.TimeSpan.
-func validateDurationRules(table *resolution.Table, diag *diagnostics.Files) {
+// validateUnitRules errors on a @validate value written with a unit, such as 1s or 1Hz,
+// on a field or a type that is not the unit's telem type.
+func validateUnitRules(table *resolution.Table, diag *diagnostics.Files) {
 	report := func(t resolution.Type, name string, ref resolution.TypeRef, d resolution.Domain) {
-		if isTimeSpan(ref, table) {
-			return
-		}
 		for _, expr := range d.Expressions {
 			for _, v := range expr.Values {
-				if v.Duration == "" {
+				if v.UnitLiteral == "" {
+					continue
+				}
+				u := unitOf(v.UnitLiteral)
+				if isTelemType(ref, table, u.typ) {
 					continue
 				}
 				diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
-					"%s has a %s rule of %s, but its type is not telem.TimeSpan. "+
+					"%s has a %s rule of %s, but its type is not telem.%s. "+
 						"Write the value without a unit.",
-					name, expr.Name, v.Duration,
+					name, expr.Name, v.UnitLiteral, u.typ,
 				))
 			}
 		}

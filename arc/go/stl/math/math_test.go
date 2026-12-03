@@ -424,6 +424,24 @@ var _ = Describe("Math", func() {
 			},
 		)
 		It(
+			"Should create node for the deprecated bare avg via CompoundFactory",
+			func(ctx SpecContext) {
+				g := makeMathGraph("avg", types.F64(), nil)
+				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+				Expect(diagnostics.Ok()).To(BeTrue())
+				s := MustSucceed(node.New(analyzed))
+				m := MustSucceed(stlmath.NewHost(ctx, nil))
+				compound := node.CompoundFactory{m}
+				cfg := node.Config{
+					Node:    ir.Node{Key: "math", Type: "avg"},
+					State:   s.Node("math"),
+					Program: program.Program{IR: analyzed},
+				}
+				n := MustSucceed(compound.Create(cfg))
+				Expect(n).ToNot(BeNil())
+			},
+		)
+		It(
 			"Should create node for math.derivative via CompoundFactory",
 			func(ctx SpecContext) {
 				g := makeMathGraph("derivative", types.F64(), nil)

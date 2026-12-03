@@ -19,6 +19,7 @@ import {
   expectDeleted,
   expectLive,
   FAST_RETRY,
+  holdRequests,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -939,15 +940,66 @@ describe("cached reads", () => {
       await expect(client.channels.lookUp([ch.key])).rejects.toThrow(NotFoundError);
     });
 
-    it("sends names to the Core and never answers them from the record store", async () => {
+    it("sends a cached name to the Core while the change stream is down", async () => {
       const { proxy, client: local } = await createProxiedTestClient({
         retry: FAST_RETRY,
         onRetry: quiet,
       });
       const ch = await createVirtual(local);
+      await waitForStreamLive(local.connection);
+      expect((await local.channels.lookUp([ch.name]))[0].key).toEqual(ch.key);
       await proxy.sever();
-      await expect(local.channels.retrieve([ch.name])).rejects.toThrow();
+      // A change made while the stream is down never arrives, so the path can name
+      // another channel by now.
+      await expect.poll(() => local.connection.status.details.streamLive).toBe(false);
       await expect(local.channels.retrieve(ch.name)).rejects.toThrow();
+      await expect(local.channels.retrieve([ch.name])).rejects.toThrow();
+    }, 30000);
+
+    it("sends an old path to the Core while the cache reconciles after the stream comes back", async () => {
+      const folder = await client.groups.create({
+        name: id.create(),
+        scope: "channel",
+      });
+      const ch = await client.channels.create({
+        name: `ch_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        group: folder.key,
+      });
+      const path = `${folder.name}.${ch.name}`;
+      const { proxy, client: local } = await createProxiedTestClient({
+        retry: FAST_RETRY,
+        onRetry: quiet,
+      });
+      await waitForStreamLive(local.connection);
+      await local.channels.lookUp([path]);
+      await expect.poll(() => local.groups.getCachedPath(folder.key)).toBeDefined();
+      await proxy.sever();
+      await expect.poll(() => local.connection.status.details.streamLive).toBe(false);
+      // A change made while the stream is down never arrives.
+      const renamed = id.create();
+      await client.groups.rename(folder.key, renamed);
+      // The client holds the old folder name until its reconcile reads the folder.
+      const hold = holdRequests(local, "/group/retrieve");
+      await proxy.restore();
+      await waitForStreamLive(local.connection);
+      expect(local.groups.store.get(folder.key)?.name).toEqual(folder.name);
+      const send = spyOnSend(local);
+      const keys = local.channels
+        .lookUp([path])
+        .then((chs) => chs.map(({ key }) => key));
+      await expect(keys).rejects.toThrow(
+        new NotFoundError(
+          `${path} does not exist. Did you mean ${renamed}.${ch.name}?`,
+        ),
+      );
+      expect(requestsTo(send, "/channel/retrieve")).toContainEqual({
+        where: { or: [{ path: { eq: path } }] },
+        strict: true,
+        includePath: true,
+      });
+      hold.release();
     }, 30000);
 
     it("goes to the cluster for a request narrowed beyond names", async () => {
@@ -1041,6 +1093,17 @@ describe("cached reads", () => {
     const REFETCH_WINDOW = 150;
     const countOf = (send: ReturnType<typeof spyOnSend>, target: string) =>
       send.mock.calls.filter(([t]) => t === target).length;
+
+    /**
+     * @returns the channel retrieves of the spied client that can name one of keys. The
+     * client fetches a channel that another spec file renames, so a retrieve of other
+     * keys alone does not count.
+     */
+    const retrievesOf = (send: ReturnType<typeof spyOnSend>, keys: channel.Key[]) =>
+      requestsTo(send, "/channel/retrieve").filter((req) => {
+        const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
+        return named == null || named.some((key) => keys.includes(key));
+      });
 
     const createCalculated = async () => {
       const source = await createVirtual();
@@ -1151,7 +1214,7 @@ describe("cached reads", () => {
         expect(cached.status).toBeUndefined();
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
         expect(countOf(send, "/status/retrieve")).toBe(1);
-        expect(countOf(send, "/channel/retrieve")).toBe(0);
+        expect(retrievesOf(send, [calc.key])).toEqual([]);
       } finally {
         stop();
       }
@@ -1212,7 +1275,7 @@ describe("cached reads", () => {
         }
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
         expect(countOf(send, "/status/retrieve")).toBe(0);
-        expect(countOf(send, "/channel/retrieve")).toBe(0);
+        expect(retrievesOf(send, keys)).toEqual([]);
       } finally {
         stops.forEach((stop) => stop());
       }
