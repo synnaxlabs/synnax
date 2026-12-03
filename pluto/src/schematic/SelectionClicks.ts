@@ -18,7 +18,10 @@ import { Diagram } from "@/vis/diagram";
 /** CLICK_SLOP is how far, in screen pixels, a press may move and still be a click. */
 const CLICK_SLOP = 3;
 
-/** LINE_REACH is how near, in screen pixels, a click must be to take a line. */
+/**
+ * LINE_REACH is how near, in screen pixels, a click must be to take a line: half the
+ * press zone that `Segmented.css` gives a line, so the box takes the same clicks.
+ */
 const LINE_REACH = 9;
 
 const BOX_SELECTOR = ".react-flow__nodesselection";

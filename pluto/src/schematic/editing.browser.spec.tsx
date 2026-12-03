@@ -1290,6 +1290,23 @@ describe("Schematic editing", () => {
         screen.queryByRole("menuitem", { name: /^Delete/, hidden: true }),
       ).toBeNull();
     });
+
+    it("should start and end a line on the ports of a locked symbol", async () => {
+      const s = await renderSchematic(NODES);
+      const into = port("a", "2");
+      const bend = xy.translate(into, { x: 150, y: 0 });
+      await drag(into, bend);
+      await glide(bend, port("c", "1"), 0);
+      await click(port("c", "1"));
+      const out = port("c", "2");
+      const next = xy.translate(out, { x: 60, y: 0 });
+      await drag(out, next);
+      await glide(next, port("a", "1"), 0);
+      await click(port("a", "1"));
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>c:1", "c:2>a:1"]),
+      );
+    });
   });
 
   describe("junction", () => {
