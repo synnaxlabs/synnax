@@ -23,7 +23,6 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { useClipboard } from "@/schematic/clipboard";
 import { Diagram } from "@/schematic/Diagram";
-import { Drop } from "@/schematic/drop";
 import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
@@ -50,6 +49,7 @@ import {
 import { Select } from "@/schematic/select";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
+import { useDropChannels } from "@/schematic/useDropChannels";
 import { useDuplicate } from "@/schematic/useDuplicate";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
@@ -165,7 +165,7 @@ export const Schematic = ({
     );
   };
 
-  const dropChannels = Drop.use({ onSelectionChange });
+  const dropChannels = useDropChannels({ onSelectionChange });
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
     const valid = filterHaulItems(items);
     const channels = Channel.filterHaulItems(items);

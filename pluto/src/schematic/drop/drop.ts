@@ -7,26 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type channel,
-  DisconnectedError,
-  query,
-  schematic,
-  type Synnax as Client,
-} from "@synnaxlabs/client";
-import { DataType, uuid, xy } from "@synnaxlabs/x";
+import type { channel, schematic } from "@synnaxlabs/client";
+import { DataType } from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
-import { useSingleDispatch } from "@/schematic/queries";
-import { Scope } from "@/schematic/scope";
-import { Status } from "@synnaxlabs/lyra/status";
-import { Synnax } from "@/synnax";
 
 /** Channel is what a drop reads from each channel it takes. */
 export type Channel = Pick<channel.Channel, "key" | "name" | "dataType" | "isIndex">;
-
-// The space, in diagram pixels, between the tops of the symbols in a column.
-const STEP = 90;
 
 const COMMAND = "_cmd";
 const STATE = "_state";
@@ -152,77 +139,4 @@ export const bind = (
     if (!room.has(slot) || kindOf(ch) !== kind) return null;
   }
   return Node.bind(config, slots, spec);
-};
-
-const specOf = async (
-  client: Client,
-  config: Node.Config,
-): Promise<schematic.symbol.Spec | undefined> => {
-  if (config.variant !== "symbol") return undefined;
-  switch (config.spec.type) {
-    case "builtin":
-      return Node.BUILT_INS.get(config.spec.name);
-    case "custom":
-      return (await client.schematics.symbols.retrieve({ key: config.spec.key })).data;
-    case "missing":
-      return undefined;
-  }
-};
-
-export interface UseProps {
-  /** Called with the keys of the symbols that a drop makes or binds. */
-  onSelectionChange?: (keys: string[]) => void;
-}
-
-/**
- * Drop drops the channels with the given keys on the schematic. On a symbol that they
- * fit, they bind it. Elsewhere, they make the symbols that {@link configsOf} gives, in
- * a column whose top left corner is at position. The drop is one undo step, and it
- * selects what it made or bound.
- * @param target - The key of the node under the pointer, if any.
- */
-export type Drop = (keys: channel.Key[], position: xy.XY, target?: string) => void;
-
-/** use returns a function that drops channels on the schematic in scope. */
-export const use = ({ onSelectionChange }: UseProps): Drop => {
-  const key = Scope.use();
-  const client = Synnax.use();
-  const dispatch = useSingleDispatch();
-  const handleError = Status.useErrorHandler();
-
-  const bindTarget = async (
-    c: Client,
-    target: string,
-    channels: Channel[],
-  ): Promise<boolean> => {
-    const s = c.schematics.watch({ key }).getCached();
-    const base = query.isLive(s)
-      ? s.nodes.find((n) => n.key === target)?.config
-      : undefined;
-    if (base == null || !Node.isConfig(base)) return false;
-    const next = bind(base, channels, await specOf(c, base));
-    if (next == null) return false;
-    dispatch(schematic.setChanged({ key: target, base, next }));
-    onSelectionChange?.([target]);
-    return true;
-  };
-
-  return (keys, position, target) =>
-    handleError(async () => {
-      if (client == null)
-        throw new DisconnectedError("Cannot drop channels: no Core connected.");
-      const retrieved = new Map(
-        (await client.channels.retrieve(keys)).map((ch) => [ch.key, ch]),
-      );
-      const channels = keys.flatMap((k) => retrieved.get(k) ?? []);
-      if (target != null && (await bindTarget(client, target, channels))) return;
-      const nodes = configsOf(channels).map((config, i) => ({
-        key: uuid.create(),
-        position: xy.translate(position, { x: 0, y: i * STEP }),
-        config,
-      }));
-      if (nodes.length === 0) return;
-      dispatch(nodes.map((node) => schematic.setNode({ node })));
-      onSelectionChange?.(nodes.map((n) => n.key));
-    }, "Failed to drop channels");
 };
