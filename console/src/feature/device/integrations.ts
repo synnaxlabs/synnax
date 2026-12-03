@@ -57,13 +57,9 @@ export const NETWORK: Network[] = [
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
   { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
-  ...(FLAGS.bus
-    ? [
-        { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
-        { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
-        { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
-      ]
-    : []),
+  { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
+  { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
+  { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
 ];
 
 const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
