@@ -86,6 +86,22 @@ func TestMQTT(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
+// brokers holds the brokers that the current spec started.
+var brokers []*testBroker
+
+// Each spec registers the cleanup that stops its brokers first, so it runs last: a
+// broker outlives every task of the spec, also a task configured before the broker
+// started. A broker that stops while a task stops can strand a Paho call of the task
+// for the write timeout of its client.
+var _ = BeforeEach(func() {
+	brokers = nil
+	DeferCleanup(func() {
+		for _, b := range slices.Backward(brokers) {
+			b.stop()
+		}
+	})
+})
+
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	core := testutil.NewNode(ctx)
@@ -507,7 +523,7 @@ func startSilentServer() int {
 }
 
 // startBroker starts an open broker on port, or on a free port when port is zero. It
-// stops the broker at the end of the spec.
+// stops the broker after the tasks of the spec.
 func startBroker(port int) *testBroker {
 	GinkgoHelper()
 	return startBrokerWith(brokerOptions{port: port})
@@ -548,7 +564,7 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 	Expect(b.server.Serve()).To(Succeed())
 	_, portText := MustSucceed2(net.SplitHostPort(tcp.Address()))
 	b.port = MustSucceed(strconv.Atoi(portText))
-	DeferCleanup(b.stop)
+	brokers = append(brokers, b)
 	return b
 }
 
