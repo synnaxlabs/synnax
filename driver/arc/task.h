@@ -199,8 +199,9 @@ class Task final : public task::Task {
     /// thread touches it while the runtime runs.
     std::shared_ptr<program::ExitState>
         exit_state = std::make_shared<program::ExitState>();
-    /// @brief true from an exit call until its stop ends or a stop command cancels it.
-    /// Requires state_mu.
+    /// @brief true from an exit call, or from a failure of the acquisition pipeline,
+    /// until its stop ends or a stop command cancels it. Only the owner of the pending
+    /// stop runs halt() for it. Requires state_mu.
     bool exiting = false;
     /// @brief true once the source reads every output of a closed runtime. Requires
     /// state_mu.
@@ -295,9 +296,19 @@ class Task final : public task::Task {
         }
 
         void stopped_with_err(const x::errors::Error &err) override {
+            bool exiting = false;
             {
                 std::lock_guard lock(this->task.state_mu);
                 this->task.state.error(err, "Failed to run Arc program");
+                this->task.drained = true;
+                exiting = std::exchange(this->task.exiting, true);
+            }
+            // The source writes no more outputs, so a pending exit stops the task and
+            // reports err. This thread cannot take lifecycle_mu, so it must not halt
+            // beside the exit.
+            if (exiting) {
+                this->task.exit_cv.notify_all();
+                return;
             }
             this->task.stop("", true);
         }
@@ -349,11 +360,11 @@ class Task final : public task::Task {
     bool exited() {
         const auto &e = this->exit_state->requested();
         if (!e.has_value()) return false;
-        {
-            std::lock_guard lock(this->state_mu);
-            this->exiting = true;
-            if (!this->acquisition) this->drained = true;
-        }
+        std::lock_guard lock(this->state_mu);
+        // A failed acquisition pipeline already stops the task.
+        if (this->exiting) return true;
+        this->exiting = true;
+        if (!this->acquisition) this->drained = true;
         this->exit_thread = std::thread([this, e = *e] { this->exit(e); });
         return true;
     }
@@ -376,9 +387,6 @@ class Task final : public task::Task {
         }
         this->halt();
         std::lock_guard lock(this->state_mu);
-        // A pipeline that failed while the stop wrote the last outputs cancels the
-        // exit.
-        if (!this->exiting) return;
         this->exiting = false;
         const auto [variant, message, description] = exit_status(e);
         this->state.send_stopped(variant, message, description);

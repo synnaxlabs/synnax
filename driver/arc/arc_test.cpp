@@ -3805,10 +3805,12 @@ protected:
     }
 
     /// @brief starts a task that runs src and reads values from the trigger channel.
+    /// A read_err fails the command streamer after the last value.
     void start(
         const std::string &src,
         const std::vector<uint8_t> &values,
-        std::shared_ptr<pipeline::WriterFactory> writers = nullptr
+        std::shared_ptr<pipeline::WriterFactory> writers = nullptr,
+        const x::errors::Error &read_err = x::errors::NIL
     ) {
         if (writers == nullptr)
             writers = std::make_shared<pipeline::SynnaxWriterFactory>(this->client);
@@ -3836,13 +3838,29 @@ protected:
             series.alignment = x::telem::Alignment(1, i);
             frames->emplace_back(this->trig.key, std::move(series));
         }
+        // The streamer ends after the values, and its close returns read_err.
+        std::shared_ptr<std::vector<x::errors::Error>> read_errs;
+        if (read_err) {
+            read_errs = std::make_shared<std::vector<x::errors::Error>>(values.size());
+            read_errs->push_back(read_err);
+            frames->emplace_back();
+        }
         this->task = ASSERT_NIL_P(
             arc::Task::create(
                 meta,
                 this->ctx,
                 cfg,
                 writers,
-                pipeline::testutil::simple_streamer_factory({this->trig.key}, frames)
+                std::make_shared<pipeline::testutil::StreamerFactory>(
+                    std::vector<x::errors::Error>{},
+                    std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>(
+                        std::vector{pipeline::testutil::StreamerConfig{
+                            frames,
+                            read_errs,
+                            read_err,
+                        }}
+                    )
+                )
             )
         );
         this->task->start("test_start");
@@ -3982,6 +4000,76 @@ TEST_F(ArcExit, PipelineErrorCancelsExit) {
             if (statuses[i].details.running) return true;
         return false;
     }());
+}
+
+/// @brief it should keep an error of the command streamer as the final status of a
+/// later exit.
+TEST_F(ArcExit, KeepsStreamerErrorAfterExit) {
+    const std::string message = "Failed to stream commands to the Arc program";
+    this->start(
+        "import time\n"
+        "sequence main {\n"
+        "    stage hold {\n"
+        "        time.wait(duration=500ms) => next\n"
+        "    }\n"
+        "    program.exit(message=\"Done\", variant=\"info\")\n"
+        "}\n" +
+            this->trig.name + " == 1 => main\n",
+        {1},
+        nullptr,
+        x::errors::Error(x::errors::VALIDATION, "stream lost")
+    );
+    const auto stream_errors = [&] {
+        size_t n = 0;
+        for (const auto &s: this->ctx->snapshot())
+            if (s.variant == synnax::status::VARIANT_ERROR && s.message == message) n++;
+        return n;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        this->exited() != nullptr || stream_errors() >= 2,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(this->exited(), nullptr);
+    const auto last = this->ctx->snapshot().back();
+    EXPECT_EQ(last.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_FALSE(last.details.running);
+    EXPECT_EQ(last.message, message);
+    EXPECT_EQ(last.description, "stream lost");
+}
+
+/// @brief it should stop once, with the writer error as the final status, when the
+/// writer fails to close after an exit drains the outputs.
+TEST_F(ArcExit, WriterCloseErrorDuringExitStopsOnce) {
+    for (int i = 0; i < 30; i++) {
+        this->ctx = std::make_shared<task::MockContext>(this->client);
+        auto writers = std::make_shared<pipeline::testutil::WriterFactory>(
+            std::make_shared<x::sync::List<x::telem::Frame>>(),
+            std::vector<x::errors::Error>{},
+            std::vector<x::errors::Error>{
+                x::errors::Error(x::errors::VALIDATION, "close rejected")
+            }
+        );
+        this->start(
+            this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+                " == 1 => program.exit()\n",
+            {1},
+            writers
+        );
+        ASSERT_EVENTUALLY_TRUE(
+            find_status_by_variant(
+                this->ctx->snapshot(),
+                synnax::status::VARIANT_ERROR
+            ) != nullptr
+        ) << "iteration "
+          << i;
+        EXPECT_FALSE(this->task->stop("test_stop", false)) << "iteration " << i;
+        const auto last = this->ctx->snapshot().back();
+        EXPECT_EQ(last.variant, synnax::status::VARIANT_ERROR) << "iteration " << i;
+        EXPECT_FALSE(last.details.running) << "iteration " << i;
+        EXPECT_EQ(last.description, "close rejected") << "iteration " << i;
+        this->task.reset();
+    }
 }
 
 /// @brief it should stop in one valid final state when a stop command races an exit
