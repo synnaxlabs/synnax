@@ -537,7 +537,7 @@ jobs:
 
   relay-failure:
     name: Relay the failure
-    needs: [start, review, unwatch, end, restore]
+    needs: [start, review, unwatch, end, gate, restore]
     if: always() && contains(needs.*.result, 'failure')
     permissions:
       actions: write

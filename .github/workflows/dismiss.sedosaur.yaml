@@ -296,7 +296,7 @@ jobs:
 
   relay-failure:
     name: Relay the failure
-    needs: [record, dismiss, judge]
+    needs: [record, dismiss, judge, gate]
     if: always() && contains(needs.*.result, 'failure')
     permissions:
       actions: write
