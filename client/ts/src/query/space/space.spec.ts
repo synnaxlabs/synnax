@@ -2275,6 +2275,31 @@ describe("Answers", () => {
         .toEqual([rec("c", 3)]);
     });
 
+    it("refetches once more after a failed refetch that a change raced", async () => {
+      const table = newTable();
+      table.set([rec("a", 1)]);
+      const fetch = vi.fn(async (): Promise<string[]> => {
+        throw new Error("unavailable");
+      });
+      const answers = searchSpace(table, fetch);
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      await expect(answers.retrieve({ searchTerm: "x" })).rejects.toThrow(
+        "unavailable",
+      );
+      const failed = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await failed.promise)
+        .mockImplementationOnce(async () => ["a"]);
+      table.set("z", rec("z", 9));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      table.set("z", rec("z", 10));
+      failed.reject(new Error("unavailable"));
+      await expect
+        .poll(() => answers.getCached({ searchTerm: "x" }))
+        .toEqual([rec("a", 1)]);
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
     it("refetches once more after a refetch that a change raced", async () => {
       const table = newTable();
       table.set([rec("a", 1), rec("b", 2), rec("c", 3)]);
@@ -2505,7 +2530,8 @@ describe("Answers", () => {
     it("refetches within one debounce of a change while changes keep coming", async () => {
       const table = newTable();
       table.set("a", rec("a", 1));
-      const fetch = vi.fn(async () => ["a"]);
+      let members = ["a"];
+      const fetch = vi.fn(async () => [...members]);
       const answers = searchSpace(table, fetch);
       answers.onChange({ searchTerm: "x" }, vi.fn());
       await answers.retrieve({ searchTerm: "x" });
@@ -2516,10 +2542,13 @@ describe("Answers", () => {
       const debounces = 5;
       const gap = space.DEFAULT_DEBOUNCE.milliseconds / 2;
       for (let i = 0; i < debounces * 2; i++) {
+        members = [`z${i}`];
         table.set(`z${i}`, rec(`z${i}`, i));
         await vi.advanceTimersByTimeAsync(gap);
       }
-      expect(fetch.mock.calls.length).toBeGreaterThanOrEqual(1 + debounces);
+      expect(fetch).toHaveBeenCalledTimes(1 + debounces);
+      const last = debounces * 2 - 1;
+      expect(answers.getCached({ searchTerm: "x" })).toEqual([rec(`z${last}`, last)]);
     });
 
     it("publishes a refetch slower than the gap between changes", async () => {

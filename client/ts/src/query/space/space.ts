@@ -49,7 +49,7 @@ import type { Data, FetchOptions, Params } from "@/query/types";
  *    full answer that loses a member refetches to fill the slot.
  * 3. server-computed — any other field named in `serverFields` is set on the
  *    query, `serverComputed` holds, or neither `keyOf` nor `matches` applies:
- *    debounced wholesale refetch.
+ *    throttled wholesale refetch.
  */
 export interface Config<
   P extends Params,
@@ -829,6 +829,7 @@ export class Space<
         return;
       }
       query.state = { variant: "error", error: errors.fromUnknown(reason) };
+      this.refetchDeferred(query);
       return;
     }
     if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
@@ -898,8 +899,7 @@ export class Space<
       query.refetchOnSettle = true;
       return;
     }
-    // The first change sets the timer, and later changes keep it, so changes that come
-    // faster than the debounce cannot hold the refetch off.
+    // A set timer stays, so a steady stream of changes cannot hold the refetch off.
     if (query.refetchTimer != null) return;
     query.refetchTimer = setTimeout(() => {
       query.refetchTimer = undefined;
@@ -967,7 +967,7 @@ export class Space<
     }
 
     if (this.isServerComputed(params) || (key == null && matches == null)) {
-      // Rule 3: server-computed. Any change triggers a debounced wholesale refetch, and
+      // Rule 3: server-computed. Any change triggers a throttled wholesale refetch, and
       // membership is never patched locally. A change to a current member's entry
       // notifies immediately, so optimistic writes render without waiting on the
       // refetch.
