@@ -152,6 +152,23 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 					Should(BeTrue(), "no status after the move of the folder on its path")
 			})
 
+		It("Should mark a calculation that reads a path through a folder under a "+
+			"renamed folder", func(ctx SpecContext) {
+			outer := folder(ctx, "nest_outer")
+			inner := folder(ctx, "nest_inner")
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groups.NewWriter(tx).
+					SetParent(ctx, new(outer.ResourceID()), inner.Key)
+			})).To(Succeed())
+			create(ctx, "nest_y", &inner.Key)
+			c := calc(ctx, "nest_y_calc", "return nest_outer.nest_inner.nest_y + 1")
+			Consistently(hasStatus(ctx, c.Key()), 200*time.Millisecond).
+				Should(BeFalse())
+			renameFolder(ctx, outer.Key, "nest_outer2")
+			Eventually(hasStatus(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
+				Should(BeTrue(), "no status after the rename of a folder above its folder")
+		})
+
 		It("Should heal a calculation when a folder rename makes its path name a "+
 			"channel", func(ctx SpecContext) {
 			p := folder(ctx, "heal_p")
