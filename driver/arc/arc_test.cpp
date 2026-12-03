@@ -3804,7 +3804,13 @@ protected:
     }
 
     /// @brief starts a task that runs src and reads values from the trigger channel.
-    void start(const std::string &src, const std::vector<uint8_t> &values) {
+    void start(
+        const std::string &src,
+        const std::vector<uint8_t> &values,
+        std::shared_ptr<pipeline::WriterFactory> writers = nullptr
+    ) {
+        if (writers == nullptr)
+            writers = std::make_shared<pipeline::SynnaxWriterFactory>(this->client);
         synnax::arc::AutomationArc prog{{.name = make_unique_channel_name("exit")}};
         prog.source = synnax::arc::TextSource{
             .text = ::arc::text::Text{.raw = "import program\n" + src}
@@ -3829,7 +3835,7 @@ protected:
                 meta,
                 this->ctx,
                 cfg,
-                std::make_shared<pipeline::SynnaxWriterFactory>(this->client),
+                writers,
                 pipeline::testutil::simple_streamer_factory({this->trig.key}, frames)
             )
         );
@@ -3930,9 +3936,46 @@ TEST_F(ArcExit, StartsAgainAfterExit) {
     synnax::task::Command start_cmd{.type = "start", .key = "exit_restart"};
     x::breaker::Breaker breaker;
     this->task->exec(start_cmd, breaker);
-    const auto statuses = this->ctx->snapshot();
-    ASSERT_GT(statuses.size(), exits);
-    EXPECT_TRUE(statuses[exits].details.running);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto statuses = this->ctx->snapshot();
+        for (size_t i = exits; i < statuses.size(); i++)
+            if (statuses[i].details.running) return true;
+        return false;
+    }());
+}
+
+/// @brief it should keep the error of a pipeline that fails while it writes the
+/// exiting cycle, and start again without a wait on the cancelled exit.
+TEST_F(ArcExit, PipelineErrorCancelsExit) {
+    auto writers = std::make_shared<pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{},
+        std::vector<x::errors::Error>{
+            x::errors::Error(x::errors::VALIDATION, "rejected")
+        },
+        std::vector<int>{0}
+    );
+    this->start(
+        this->trig.name + " -> " + this->out.name + "\n" + this->trig.name +
+            " == 1 => program.exit()\n",
+        {1},
+        writers
+    );
+    ASSERT_EVENTUALLY_TRUE(
+        find_status_by_variant(this->ctx->snapshot(), synnax::status::VARIANT_ERROR) !=
+        nullptr
+    );
+    const auto exits = this->ctx->snapshot().size();
+    synnax::task::Command start_cmd{.type = "start", .key = "exit_error_restart"};
+    x::breaker::Breaker breaker;
+    this->task->exec(start_cmd, breaker);
+    EXPECT_EQ(this->exited(), nullptr);
+    ASSERT_EVENTUALLY_TRUE([&] {
+        const auto statuses = this->ctx->snapshot();
+        for (size_t i = exits; i < statuses.size(); i++)
+            if (statuses[i].details.running) return true;
+        return false;
+    }());
 }
 
 /// @brief it should report an unknown variant as an error.
