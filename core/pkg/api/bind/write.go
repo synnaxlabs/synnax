@@ -63,7 +63,7 @@ type Returns interface {
 // (ServiceConfig.Mirrors), whose changes need nothing. A write that changes only
 // mirrors fails. Policies are read from committed state, so a policy or role that apply
 // stages grants nothing. A denial wraps access.ErrDenied and names the record, unless
-// only Gorp's derived updates changed the record, as a heal or a detach does, and the
+// Gorp made every write to the record, as a heal, a detach, or a cascade does, and the
 // subject cannot retrieve it.
 func Write[RQ, RS freighter.Payload](
 	s *Service,
@@ -263,7 +263,8 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 	for _, c := range changes {
 		if c.Kind != gorp.ChangeUpdate {
 			createdOrDeleted.Add(c.Record)
-		} else if id, ok := resourceOf(c.Record); ok && c.Derived {
+		}
+		if id, ok := resourceOf(c.Record); ok && c.Derived {
 			derived.Add(id)
 		}
 	}

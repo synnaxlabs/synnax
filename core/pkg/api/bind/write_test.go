@@ -370,8 +370,11 @@ var _ = Describe("Write", func() {
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Ranger.NewWriter(tx).Delete(ctx, parent.Key)
 				},
-				granted: []need{{access.ActionDelete, parent.ResourceID()}},
-				needed:  need{access.ActionDelete, child.ResourceID()},
+				granted: []need{
+					{access.ActionDelete, parent.ResourceID()},
+					{access.ActionRetrieve, child.ResourceID()},
+				},
+				needed: need{access.ActionDelete, child.ResourceID()},
 			}
 		}),
 		Entry(
@@ -821,25 +824,45 @@ var _ = Describe("Write", func() {
 		},
 	)
 
-	It(
-		"Should name no record in a denial on a detached record that the subject cannot retrieve",
-		func(ctx SpecContext) {
-			l := createLabel(ctx)
-			createRange(ctx, nil, l.Key)
+	DescribeTable(
+		"Should name no record in a denial on a record that only Gorp changed and the subject cannot retrieve",
+		func(
+			ctx SpecContext,
+			setup func(ctx context.Context) (apply, resource.ID, access.Action),
+		) {
 			u := newUser(ctx)
-			grant(ctx, u, access.ActionDelete, l.ResourceID())
-			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
-				return svc.Label.NewWriter(tx).Delete(ctx, l.Key)
-			})).To(SatisfyAll(
+			f, named, action := setup(ctx)
+			grant(ctx, u, access.ActionDelete, named)
+			Expect(write(ctx, u, f)).To(SatisfyAll(
 				MatchError(access.ErrDenied),
 				MatchError(fmt.Sprintf(
-					"%s cannot update a record that it cannot retrieve: %s",
+					"%s cannot %s a record that it cannot retrieve: %s",
 					u.ResourceID(),
+					action,
 					access.ErrDenied,
 				)),
 			))
-			Expect(labelExists(ctx, l.Key)).To(BeTrue())
 		},
+		Entry(
+			"a detached holder",
+			func(ctx context.Context) (apply, resource.ID, access.Action) {
+				l := createLabel(ctx)
+				createRange(ctx, nil, l.Key)
+				return func(ctx context.Context, tx gorp.Tx) error {
+					return svc.Label.NewWriter(tx).Delete(ctx, l.Key)
+				}, l.ResourceID(), access.ActionUpdate
+			},
+		),
+		Entry(
+			"a cascaded child",
+			func(ctx context.Context) (apply, resource.ID, access.Action) {
+				parent := createRange(ctx, nil)
+				createRange(ctx, &parent.Key)
+				return func(ctx context.Context, tx gorp.Tx) error {
+					return svc.Ranger.NewWriter(tx).Delete(ctx, parent.Key)
+				}, parent.ResourceID(), access.ActionDelete
+			},
+		),
 	)
 
 	It("Should roll back every write when access is denied", func(ctx SpecContext) {
