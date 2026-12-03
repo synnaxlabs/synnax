@@ -86,3 +86,63 @@ class TestServerClient:
         client.tcp.servers.delete(created.key)
         with pytest.raises(sy.NotFoundError):
             client.tcp.servers.retrieve(created.key)
+
+    def test_create_existing_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should refuse a server whose key exists and keep the stored server."""
+        created = client.tcp.servers.create(new_server(rack))
+        name = created.name
+        created.name = "Replaced"
+        with pytest.raises(sy.ValidationError, match="already exists"):
+            client.tcp.servers.create(created)
+        assert client.tcp.servers.retrieve(created.key).name == name
+
+    def test_create_missing_rack(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise a ValidationError for a rack that does not exist."""
+        server = new_server(rack)
+        server.rack = 999_999
+        with pytest.raises(sy.ValidationError):
+            client.tcp.servers.create(server)
+
+    def test_retrieve_by_name(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should return one server for a plain name."""
+        name = f"server {uuid4()}"
+        created = client.tcp.servers.create(new_server(rack, name))
+        assert client.tcp.servers.retrieve(name=name).key == created.key
+
+    def test_retrieve_by_keys(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the servers with one of the keys."""
+        a, b = client.tcp.servers.create([new_server(rack, "A"), new_server(rack, "B")])
+        found = client.tcp.servers.retrieve(keys=[a.key, b.key])
+        assert {x.key for x in found} == {a.key, b.key}
+
+    def test_retrieve_or(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the servers that match any filter."""
+        a, b = client.tcp.servers.create([new_server(rack, "A"), new_server(rack, "B")])
+        found = client.tcp.servers.retrieve(or_=[{"key": [a.key]}, {"key": [b.key]}])
+        assert {x.key for x in found} == {a.key, b.key}
+
+    def test_retrieve_one_of_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise a MultipleFoundError when one server is wanted and two match."""
+        client.tcp.servers.create([new_server(rack, "A"), new_server(rack, "B")])
+        with pytest.raises(sy.MultipleFoundError):
+            client.tcp.servers.retrieve(rack=rack.key, one=True)
+
+    def test_retrieve_pages(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should page through the servers with a limit and a cursor."""
+        client.tcp.servers.create([new_server(rack, "A"), new_server(rack, "B")])
+        first = client.tcp.servers.retrieve(rack=rack.key, limit=1)
+        assert len(first) == 1
+        rest = client.tcp.servers.retrieve(
+            rack=rack.key, limit=1, after=tcp.server.Cursor(key=first[0].key)
+        )
+        assert len(rest) == 1
+        assert rest[0].key != first[0].key
+
+    def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise a ValidationError for an invalid result."""
+        created = client.tcp.servers.create(new_server(rack))
+        with pytest.raises(sy.ValidationError):
+            client.tcp.servers.dispatch(
+                created.key,
+                tcp.server.set(tcp.server.SetPayload(path=["name"], value="")),
+            )
