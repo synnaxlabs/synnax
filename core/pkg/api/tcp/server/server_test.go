@@ -111,7 +111,7 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.TCP.Servers.NewWriter(tx).Delete(ctx, res.Servers[0].Key)
 			})).To(Succeed())
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Servers[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should mint a key when writes are granted", func(ctx SpecContext) {
@@ -170,7 +170,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Servers).To(HaveLen(1))
-			Expect(res.Servers[0].Status.Message).To(Equal("Status unknown"))
+			Expect(res.Servers[0].Status.Message).To(Equal("Waiting for the Driver"))
 		})
 
 		It("Should leave out the servers the subject cannot retrieve", func(
