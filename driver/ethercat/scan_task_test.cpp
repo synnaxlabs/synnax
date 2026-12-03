@@ -953,13 +953,13 @@ TEST_F(EtherCATScanStatusTest, ShowsASlaveBelowPreOpAsStartingUp) {
     EXPECT_EQ(read.status.value().message, "Discovered (1 inputs, 0 outputs)");
 }
 
-/// @brief it should save no new slave for a slave below PRE-OP, and write no bus
-/// order without it.
+/// @brief it should save no new slave for a slave below PRE-OP, and keep its place in
+/// the bus order.
 TEST_F(EtherCATScanStatusTest, SkipsANewSlaveBelowPreOp) {
     this->master->set_starting(1, true);
     ASSERT_NIL_P(this->scanner->scan({.count = 0}));
     EXPECT_TRUE(this->slaves().empty());
-    EXPECT_TRUE(this->master_on().slaves.empty());
+    EXPECT_EQ(this->master_on().slaves.size(), 1);
 }
 
 /// @brief it should show a failed PDO discovery as a warning that says the Driver tries
@@ -1135,6 +1135,25 @@ TEST_F(EtherCATScanStatusTest, SkipsASlaveWithNoIdentity) {
     EXPECT_EQ(this->master->call_count("deactivate"), 3);
 }
 
+/// @brief it should write the bus order of the slaves around a slave with no identity.
+TEST_F(EtherCATScanStatusTest, OrdersTheSlavesAroundASlaveWithNoIdentity) {
+    this->master->add_slave(slave::Properties{.network = "eth0", .position = 2});
+    this->master->add_slave(
+        slave::Properties{
+            .network = "eth0",
+            .position = 3,
+            .vendor_id = 0x1,
+            .product_code = 0x2,
+            .serial = 6789,
+            .name = "Added Module",
+        }
+    );
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    EXPECT_EQ(this->master_on().slaves.size(), 3);
+    EXPECT_EQ(this->slave_at(1).serial, 12345U);
+    EXPECT_EQ(this->slave_at(3).serial, 6789U);
+}
+
 /// @brief it should not report a slave that first has no identity at a rediscovery,
 /// while it reports a slave that had none at the rediscovery before.
 TEST_F(EtherCATScanStatusTest, ReportsOnlyASlaveWithNoIdentityAtTwoRediscoveries) {
@@ -1150,7 +1169,7 @@ TEST_F(EtherCATScanStatusTest, ReportsOnlyASlaveWithNoIdentityAtTwoRediscoveries
 }
 
 /// @brief it should stop reporting a slave with no identity once a rediscovery finds
-/// its identity, and then write the bus order.
+/// its identity.
 TEST_F(EtherCATScanStatusTest, StopsReportingASlaveOnceItHasAnIdentity) {
     this->master->add_slave(slave::Properties{.network = "eth0", .position = 2});
     for (size_t i = 0; i < 12; ++i)
@@ -1159,7 +1178,7 @@ TEST_F(EtherCATScanStatusTest, StopsReportingASlaveOnceItHasAnIdentity) {
         this->scanner->scan({.count = 12}),
         common::PARTIAL_SCAN_ERROR
     );
-    EXPECT_TRUE(this->master_on().slaves.empty());
+    EXPECT_EQ(this->master_on().slaves.size(), 2);
     this->master->replace_slave(
         2,
         slave::Properties{
@@ -1630,6 +1649,18 @@ protected:
         );
     }
 
+    /// @brief deletes the slave with key from the Core, and sends the delete signal to
+    /// the scanner.
+    void del(const synnax::ethercat::slave::Key &key) const {
+        ASSERT_NIL(this->client->ethercat.slaves.del({key}));
+        x::telem::Series series(x::telem::UUID_T, 1);
+        series.write(key.data(), 1);
+        this->scanner->on_signal(
+            synnax::channel::Channel{.name = synnax::ethercat::slave::DELETE_CHANNEL},
+            series
+        );
+    }
+
     /// @brief returns the status of the slave with key in the Core.
     [[nodiscard]] SlaveStatus status(const synnax::ethercat::slave::Key &key) const {
         return ASSERT_NIL_P(
@@ -1664,6 +1695,46 @@ TEST_F(EtherCATScanSignalTest, ReportsASlaveThatAUserEnables) {
     const auto status = this->status(s.key);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Device enabled");
+}
+
+/// @brief it should keep the disabled status of a slave that a user disables while a
+/// scan discovers the bus.
+TEST_F(EtherCATScanSignalTest, KeepsTheStatusOfASlaveDisabledDuringAScan) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    auto s = this->slave_at(1);
+    s.disabled = true;
+    this->master->on_scan([this, s] {
+        this->set(s.key, "disabled", true);
+        this->signal_set(s);
+        this->master->on_scan(nullptr);
+    });
+    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    EXPECT_EQ(this->status(s.key).message, "Device disabled");
+}
+
+/// @brief it should write no status for a slave of another rack that a user disables.
+TEST_F(EtherCATScanSignalTest, IgnoresASlaveOfAnotherRack) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    auto s = this->slave_at(1);
+    s.rack = ASSERT_NIL_P(this->client->racks.create("other_rack")).key;
+    s.disabled = true;
+    this->signal_set(s);
+    EXPECT_EQ(this->status(s.key).message, "Discovered (1 inputs, 0 outputs)");
+}
+
+/// @brief it should not create again under its key a slave that a user deletes while
+/// a scan discovers the bus.
+TEST_F(EtherCATScanSignalTest, GivesANewKeyToASlaveDeletedDuringAScan) {
+    ASSERT_NIL_P(this->scanner->scan({.count = 1}));
+    const auto key = this->slave_at(1).key;
+    this->master->on_scan([this, key] {
+        this->del(key);
+        this->master->on_scan(nullptr);
+    });
+    ASSERT_NIL_P(this->scanner->scan({.count = 2}));
+    EXPECT_TRUE(this->slaves().empty());
+    ASSERT_NIL_P(this->scanner->scan({.count = 3}));
+    EXPECT_NE(this->slave_at(1).key, key);
 }
 
 /// @brief it should keep the status of an enabled slave that a user edits.
