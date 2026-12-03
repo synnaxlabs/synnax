@@ -48,7 +48,7 @@ func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
 	}
 	defer db.creates.Done()
 	defer db.releaseNewChannels(valid)
-	written, writeErr := db.writeMeta(ctx, valid)
+	written, writeErr := db.writeMeta(valid)
 	syncErr := db.keepDirs(valid, len(written))
 	opened, openErr := db.openNewChannels(ctx, written)
 	if len(opened) < len(written) {
@@ -188,11 +188,11 @@ func (db *DB) validateNewChannels(ch []Channel) ([]Channel, error) {
 // writes the indexes that other channels of ch name first and syncs the root, so a
 // crash cannot keep a channel whose index has no metadata. It returns the channels
 // before the first whose write failed, and that failure.
-func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
+func (db *DB) writeMeta(ch []Channel) ([]Channel, error) {
 	errs := make([]error, len(ch))
 	indexes, rest := namedIndexes(ch)
 	if len(indexes) > 0 {
-		db.writeMetaAt(ctx, ch, indexes, errs)
+		db.writeMetaAt(ch, indexes, errs)
 		if err := db.fs.SyncDir(""); err != nil {
 			errs[indexes[0]] = errors.Combine(errs[indexes[0]], err)
 		}
@@ -204,7 +204,7 @@ func (db *DB) writeMeta(ctx context.Context, ch []Channel) ([]Channel, error) {
 			rest = rest[:n]
 		}
 	}
-	db.writeMetaAt(ctx, ch, rest, errs)
+	db.writeMetaAt(ch, rest, errs)
 	for i, err := range errs {
 		if err != nil {
 			db.logCreate(ch[i], err)
@@ -235,7 +235,7 @@ func namedIndexes(ch []Channel) (indexes, rest []int) {
 
 // writeMetaAt writes the metadata file of each channel of ch at the positions of at,
 // metaWrites at a time, and sets the error of each in errs.
-func (db *DB) writeMetaAt(ctx context.Context, ch []Channel, at []int, errs []error) {
+func (db *DB) writeMetaAt(ch []Channel, at []int, errs []error) {
 	var (
 		slots = make(chan struct{}, metaWrites)
 		wg    sync.WaitGroup
@@ -246,7 +246,7 @@ func (db *DB) writeMetaAt(ctx context.Context, ch []Channel, at []int, errs []er
 			defer func() { <-slots }()
 			fs, err := db.fs.Sub(keyToDirName(ch[i].Key))
 			if err == nil {
-				_, err = meta.Open(ctx, fs, ch[i], db.metaCodec)
+				err = meta.Write(fs, ch[i], db.metaCodec)
 			}
 			errs[i] = err
 		})
