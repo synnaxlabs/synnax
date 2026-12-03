@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package read_test
+package bus_test
 
 import (
 	"context"
@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
@@ -38,7 +39,7 @@ type taskFixture struct {
 	Path        string          `json:"path"`
 	ICDs        []icd.ICD       `json:"icds"`
 	Channels    []taskChannel   `json:"channels"`
-	Entries     []icd.ReadEntry `json:"entries"`
+	Entries     []bus.ReadEntry `json:"entries"`
 }
 
 // taskChannel is a channel of a task fixture, in the form that the Driver parses.
@@ -50,7 +51,7 @@ type taskChannel struct {
 	Index    channel.Key    `json:"index"`
 }
 
-var taskFixtures = os.DirFS("../testdata/task")
+var taskFixtures = os.DirFS("testdata/task")
 
 func taskFixtureEntries(kind string) []TableEntry {
 	GinkgoHelper()
@@ -94,7 +95,7 @@ func checkTask(ctx context.Context, f taskFixture) error {
 	icds := lo.SliceToMap(f.ICDs, func(ic icd.ICD) (icd.Key, icd.ICD) {
 		return ic.Key, ic
 	})
-	return resolver.Check(ctx, db, read.Entries(f.Entries), icds, nil)
+	return resolver.Check(ctx, db, bus.Reads(f.Entries), icds, nil)
 }
 
 var _ = Describe("Task fixtures", func() {

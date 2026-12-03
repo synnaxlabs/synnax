@@ -77,6 +77,9 @@
         pointer-events: none !important;
         outline: none !important;
 
+        /* No border, so the box is exactly the junction's size. */
+        border-width: 0 !important;
+
         .react-flow__handle,
         .react-flow__handle::before {
             pointer-events: none !important;
@@ -120,6 +123,26 @@
     &.lyra--editable .react-flow__node.selected .pluto-tee::after {
         background: var(--pluto-primary-z);
         border: 1px solid var(--pluto-primary-z);
+    }
+
+    /* While a person draws or pulls a line, every tee shows. The tee the line ends on,
+       or that forms on release, fills, and a tee that goes away on release hides. */
+    &.lyra--editable .pluto-tee.pluto-tee--shown::after {
+        background: var(--pluto-gray-l0);
+        border: 1px solid var(--pluto-primary-z);
+    }
+
+    &.lyra--editable .pluto-tee.pluto-tee--forming {
+        pointer-events: none;
+
+        &::after {
+            background: var(--pluto-primary-z);
+            border: 1px solid var(--pluto-primary-z);
+        }
+    }
+
+    &.lyra--editable .pluto-tee.pluto-tee--heals {
+        visibility: hidden;
     }
 
     &.lyra--editable {

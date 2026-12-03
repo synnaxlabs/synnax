@@ -18,6 +18,8 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/bus/json.gen.h"
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
@@ -26,15 +28,15 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/bus/receiver.h"
 #include "driver/codec/testutil/fixture.h"
 #include "driver/errors/errors.h"
-#include "driver/icd/receiver.h"
 
-namespace driver::icd {
+namespace driver::bus {
 namespace {
 /// @brief the Core's task fixtures. Each holds the entries of a bus read task, with
 /// their ICDs and channels, and an invalid one holds the error that refuses it.
-const std::filesystem::path FIXTURES = "core/pkg/service/icd/testdata/task";
+const std::filesystem::path FIXTURES = "core/pkg/service/bus/testdata/task";
 
 /// @brief returns each value of values, parsed as a T.
 template<typename T>
@@ -53,7 +55,7 @@ x::errors::Error create(const nlohmann::json &doc) {
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
     for (auto &ch: parse_all<synnax::channel::Channel>(doc.at("channels")))
         channels.emplace(ch.key, std::move(ch));
-    const auto entries = parse_all<synnax::icd::ReadEntry>(doc.at("entries"));
+    const auto entries = parse_all<synnax::bus::ReadEntry>(doc.at("entries"));
     std::vector<std::size_t> positions(entries.size());
     std::ranges::copy(
         std::views::iota(std::size_t{0}, entries.size()),

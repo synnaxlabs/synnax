@@ -707,6 +707,24 @@
       "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
       "name": "Analyzer",
       "caller": "golangci-lint custom build (.custom-gcl.yaml)"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/math",
+      "name": "ErrOverflow",
+      "caller": "sy-5707-g115-codecs"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/math",
+      "name": "MustNarrow",
+      "caller": "sy-5707-g115-codecs"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/math",
+      "name": "Reinterpret",
+      "caller": "sy-5707-g115-codecs"
     }
   ]
 }

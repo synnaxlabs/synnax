@@ -198,7 +198,7 @@ export interface EdgeLabelPosition extends z.infer<typeof edgeLabelPositionZ> {}
 
 /** Order is a sort of schematics. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -364,7 +364,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the schematics that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the schematics. An absent order sorts them by key. */
+  /** order sorts the schematics. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the schematics strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -798,8 +798,8 @@ export interface TankNodeConfig extends z.infer<typeof tankNodeConfigZ> {}
  */
 export const groupBoxNodeConfigZ = z.object({
   variant: z.literal("group_box"),
-  /** locked pins the group and its members in place. */
-  locked: z.boolean().default(false),
+  /** name is the name of the group. Empty shows the default name. */
+  name: z.string().default(""),
 });
 export interface GroupBoxNodeConfig extends z.infer<typeof groupBoxNodeConfigZ> {}
 
@@ -827,6 +827,11 @@ export const symbolNodeConfigZ = labeledConfigZ
     commands: commandBindingZ.array().default(() => []),
     /** control is the control state display configuration. */
     control: controlStateConfigZ.optional(),
+    /**
+     * mirrored is true when the symbol draws flipped across its vertical axis, before its
+     * orientation turns it.
+     */
+    mirrored: z.boolean().default(false),
   });
 export interface SymbolNodeConfig extends z.infer<typeof symbolNodeConfigZ> {}
 
@@ -1047,8 +1052,9 @@ export const nodeZ = z.object({
   /** position is the top-left position of the node. */
   position: spatial.xyZ,
   /**
-   * zIndex is the stacking order of the node within the schematic. Higher values render
-   * above lower values. Set by the user via send-to-back / bring-to-front actions.
+   * zIndex is the level the node draws at. Nodes at 0 and above draw over the edges,
+   * group boxes draw at -1, and nodes at -2 and below draw under the edges. Higher
+   * values draw above lower values.
    */
   zIndex: zod.int16.default(0),
   /** config is the symbol the node draws and its settings. */
@@ -1058,6 +1064,11 @@ export const nodeZ = z.object({
    * node is at the top level.
    */
   parent: z.string().optional(),
+  /**
+   * locked is true when the node stays in place. A locked group box also holds its
+   * members in place.
+   */
+  locked: z.boolean().default(false),
 });
 export interface Node extends z.infer<typeof nodeZ> {}
 
@@ -1069,6 +1080,12 @@ export const edgeZ = z.object({
   source: handleZ,
   /** target is the target endpoint of the edge. */
   target: handleZ,
+  /**
+   * zIndex is the stacking rank of the edge among the other edges. Where two edges
+   * cross, the edge of higher rank passes over. Between edges of equal rank, the wider
+   * edge passes over, then the flatter one.
+   */
+  zIndex: zod.int16.default(0),
   /** config is the style of the connection and the path it traces. */
   config: edgeConfigZ,
 });

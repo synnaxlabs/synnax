@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
@@ -25,15 +26,15 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/bus/receiver.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/errors/errors.h"
 #include "driver/icd/reader.h"
-#include "driver/icd/receiver.h"
 #include "driver/transport/transport.h"
 
-namespace driver::icd {
+namespace driver::bus {
 namespace {
 common::Warning dropped(const x::errors::Error &err) {
     return {.message = "Dropped invalid data", .description = err.data()};
@@ -66,7 +67,7 @@ x::json::json framing_of(const synnax::icd::ICD &ic) {
 }
 
 std::pair<Receiver, x::errors::Error> Receiver::create(
-    const std::vector<synnax::icd::ReadEntry> &entries,
+    const std::vector<synnax::bus::ReadEntry> &entries,
     const std::vector<std::size_t> &positions,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
@@ -77,7 +78,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
     Receiver r;
     r.datagram = datagram;
     r.now = std::move(now);
-    std::vector<Reader::Source> sources;
+    std::vector<icd::Reader::Source> sources;
     sources.reserve(entries.size());
     for (std::size_t i = 0; i < entries.size(); i++) {
         const auto ic = std::ranges::find(icds, entries[i].icd, &synnax::icd::ICD::key);
@@ -105,7 +106,7 @@ std::pair<Receiver, x::errors::Error> Receiver::create(
         sources.push_back({.ic = *ic, .reads = entries[i].messages});
         r.owners.insert(r.owners.end(), entries[i].messages.size(), i);
     }
-    auto [reader, reader_err] = Reader::create(sources, channels, enumerations);
+    auto [reader, reader_err] = icd::Reader::create(sources, channels, enumerations);
     if (reader_err) return {Receiver{}, reader_err};
     r.reader = std::move(reader);
     if (!sources.empty())

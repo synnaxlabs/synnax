@@ -33,7 +33,7 @@ const node = (
   key: string,
   config: schematic.NodeConfig = nodeCfg({ variant: "box" }),
   position = { x: 0, y: 0 },
-): schematic.Node => ({ key, position, zIndex: 0, config });
+): schematic.Node => ({ key, position, zIndex: 0, locked: false, config });
 
 const edge = (
   key: string,
@@ -45,6 +45,7 @@ const edge = (
   key,
   source: { node: srcNode, param: srcParam },
   target: { node: tgtNode, param: tgtParam },
+  zIndex: 0,
   config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
 });
 

@@ -408,7 +408,7 @@ class Client:
             group when False.
         :param search_term: A fuzzy search term matched against device names.
         :param limit: The maximum number of devices to retrieve.
-        :param order: The order of the devices. Defaults to key order.
+        :param order: The order of the devices. Defaults to no set order.
         :param after: Retrieves the devices past this position in the order: the key of
             the last device of the page before, and its value of the order field.
         :param include_status: Whether to populate each device's status.

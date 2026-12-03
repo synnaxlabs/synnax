@@ -418,7 +418,8 @@ struct CounterPort {
 
 /// @brief Order is a sort of devices.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -515,7 +516,7 @@ struct Hardware {
 struct RetrieveOptions {
     /// @brief search_term keeps the devices that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the devices. An absent order sorts them by key.
+    /// @brief order sorts the devices. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the devices strictly past this position in their order.
     std::optional<Cursor> after;
@@ -532,7 +533,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the devices that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the devices. An absent order sorts them by key.
+    /// @brief order sorts the devices. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the devices strictly past this position in their order.
     std::optional<Cursor> after;

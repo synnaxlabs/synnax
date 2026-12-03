@@ -43,7 +43,7 @@ class TestUDPReadTask:
             device="some-socket",
             data_saving_disabled=True,
             entries=[
-                sy.icd.ReadEntry(
+                sy.bus.ReadEntry(
                     icd=ic.key,
                     messages=[
                         sy.icd.ReadMessage(
@@ -53,7 +53,7 @@ class TestUDPReadTask:
                             ],
                         )
                     ],
-                    poll=sy.icd.Poll(query=b"\x01", rate=sy.Rate(5)),
+                    poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
                 )
             ],
         )
@@ -61,7 +61,7 @@ class TestUDPReadTask:
         client.tasks.configure(task)
         parsed = sy.udp.ReadTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.data_saving_disabled is True
-        assert parsed.config.entries[0].poll == sy.icd.Poll(
+        assert parsed.config.entries[0].poll == sy.bus.Poll(
             query=b"\x01", rate=sy.Rate(5)
         )
         assert parsed.config.entries == task.config.entries
@@ -90,7 +90,7 @@ class TestUDPWriteTask:
             name="Write",
             device="some-socket",
             targets=[
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,

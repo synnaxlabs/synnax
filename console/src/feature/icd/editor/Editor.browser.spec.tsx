@@ -19,7 +19,7 @@ import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { ICD } from "@/feature/icd";
@@ -52,20 +52,6 @@ import {
   renderSuspended,
   resolveFocusedTab,
 } from "@/testutil";
-
-const flags = vi.hoisted((): { bus: boolean } => ({ bus: true }));
-
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return {
-    FLAGS: {
-      ...FLAGS,
-      get bus() {
-        return flags.bus;
-      },
-    },
-  };
-});
 
 const { Content } = ICD.TABS[icd.TYPE_RESOURCE_ID.type];
 
@@ -2209,17 +2195,6 @@ describe("ICD editor", () => {
   });
 
   describe("framing", () => {
-    afterEach(() => {
-      flags.bus = true;
-    });
-
-    it("should hide the framing while the bus flag is off", async () => {
-      flags.bus = false;
-      await renderEditor(await createFramedICD());
-      expect(screen.queryByText("Framing")).toBeNull();
-      expect(screen.queryByRole("button", { name: /^Framing/ })).toBeNull();
-    });
-
     it.each<[string, icd.Framing]>([
       ["Delimited", { type: "delimited", delimiter: "\n" }],
       ["Fixed length", { type: "fixed", length: 1 }],

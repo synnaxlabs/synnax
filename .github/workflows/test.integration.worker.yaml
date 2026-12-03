@@ -91,10 +91,7 @@ jobs:
         run: integration/scripts/download_artifacts.sh
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       # The Kafka simulator runs a real Apache Kafka broker, which needs Java. The Kafka
       # cases run in the Driver suite or in a run of custom flags, and skip on Windows.

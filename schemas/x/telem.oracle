@@ -34,7 +34,7 @@ TimeSpan int64 {
         telemetry system.
     """
     @py hand
-    @py include  "x/py/x/telem/quantity"
+    @py include  "x/py/x/telem/time_span"
     @ts hand
 }
 
@@ -55,7 +55,7 @@ TimeRange struct {
     """
     @go marshal
     @py hand
-    @py include  "x/py/x/telem/quantity"
+    @py include  "x/py/x/telem/time_range"
     @ts hand
 }
 
@@ -130,7 +130,7 @@ Rate float64 {
 
 Size int64 {
     @cpp hand
-    @cpp include "x/cpp/telem/telem.h"
+    @cpp include "x/cpp/telem/size.h"
     @doc value   """
         is a byte measurement used for storage capacity and data volume representation.
         Supports conversion to human-readable formats (B, kB, MB, GB, TB).
