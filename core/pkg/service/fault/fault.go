@@ -29,7 +29,6 @@ import (
 // The status keys of the kinds of storage fault. A repeat of a kind updates its status
 // in place. The keys of a metadata and a torn fault end in the key of the channel.
 const (
-	keyPrefix   = "storage_fault/"
 	removeKey   = "storage_fault/remove"
 	deletesKey  = "storage_fault/deletes"
 	metadataKey = "storage_fault/metadata"
@@ -94,9 +93,10 @@ func (r *Reporter) signal() {
 }
 
 // Run raises the status of each queued error once r is bound, until ctx ends. Storage
-// reports each fault that is still there when it opens, so in its first pass after
-// Bind, Run also deletes each storage fault status that this start did not report. It
-// returns nil when ctx ends.
+// reports a failed removal, damaged deletes, and a skipped channel again at each open
+// while they last, so in its first pass after Bind, Run also deletes each status of
+// those kinds that this start did not report. A status of any other kind, such as torn
+// domains, stays until a person deletes it. It returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	cleared := false
 	for {
@@ -154,7 +154,7 @@ func clearStale(
 	}
 	var stale []status.Key
 	for _, st := range raised {
-		if _, ok := pending[st.Key]; !ok && strings.HasPrefix(st.Key, keyPrefix) {
+		if _, ok := pending[st.Key]; !ok && isCondition(st.Key) {
 			stale = append(stale, st.Key)
 		}
 	}
@@ -202,6 +202,14 @@ func build(err error) status.Status[any] {
 		)
 	}
 	return st
+}
+
+// isCondition reports whether key is the status of a fault that storage reports again
+// at each open while it lasts.
+func isCondition(key string) bool {
+	return key == removeKey ||
+		key == deletesKey ||
+		strings.HasPrefix(key, metadataKey+"/")
 }
 
 // channelKey returns the key of the channel that Cesium names in err.
