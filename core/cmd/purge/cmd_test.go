@@ -140,6 +140,23 @@ var _ = Describe("Purge", func() {
 		}
 	})
 
+	It("Should remove a channel whose torn domains the open drops, and print the "+
+		"drop", func() {
+		f := MustSucceed(os.OpenFile(
+			filepath.Join(dir, "cesium", "12", "index.domain"),
+			os.O_WRONLY,
+			0,
+		))
+		// The zero pointer that a torn truncate leaves after the written one.
+		MustSucceed(f.WriteAt(make([]byte, 26), 26))
+		Expect(f.Close()).To(Succeed())
+		Expect(MustSucceed(run("12"))).To(SatisfyAll(
+			HavePrefix("Removed the data of channel 12.\n"),
+			ContainSubstring("Storage reported: channel <12>: dropped 1 of 2 domain"),
+		))
+		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
+	})
+
 	It("Should name a key given twice once", func() {
 		Expect(MustSucceed(run("12", "12"))).
 			To(Equal("Removed the data of channel 12.\n"))
