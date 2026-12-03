@@ -15,6 +15,7 @@ import { useContext } from "@/vis/diagram/Context";
 type Mode =
   | "copy"
   | "paste"
+  | "duplicate"
   | "clear"
   | "all"
   | "kind"
@@ -29,6 +30,8 @@ type Mode =
 export const SELECT_ALL_TRIGGER: Triggers.Trigger = ["Control", "A"];
 /** The shortcut that adds every node and edge of a kind in the selection. */
 export const SELECT_KIND_TRIGGER: Triggers.Trigger = ["Control", "Alt", "A"];
+/** The shortcut that duplicates the selection. */
+export const DUPLICATE_TRIGGER: Triggers.Trigger = ["Control", "D"];
 /** The shortcut that turns snapping on or off. */
 export const SNAP_TRIGGER: Triggers.Trigger = ["Control", "Quote"];
 
@@ -39,6 +42,7 @@ const CONFIG: Triggers.ModeConfig<Mode> = {
     kind: [SELECT_KIND_TRIGGER],
     copy: [["Control", "C"]],
     paste: [["Control", "V"]],
+    duplicate: [DUPLICATE_TRIGGER],
     clear: [Triggers.ESCAPE],
     undo: [Triggers.UNDO],
     redo: [Triggers.REDO],
@@ -51,13 +55,22 @@ const CONFIG: Triggers.ModeConfig<Mode> = {
 
 const FLATTENED_CONFIG = Triggers.flattenConfig(CONFIG);
 
-const MUTATING_MODES = new Set<Mode>(["undo", "redo", "paste", "group", "ungroup"]);
+const MUTATING_MODES = new Set<Mode>([
+  "undo",
+  "redo",
+  "paste",
+  "duplicate",
+  "group",
+  "ungroup",
+]);
 
 export interface UseTriggersProps {
   onUndo?: () => void;
   onRedo?: () => void;
   onCopy?: (cursor: xy.XY) => void;
   onPaste?: (cursor: xy.XY) => void;
+  /** Called only while the diagram has the focus, so call the hook inside it. */
+  onDuplicate?: () => void;
   onClearSelection?: () => void;
   onSelectAll?: () => void;
   /** Called only while the diagram has the focus, so call the hook inside it. */
@@ -74,6 +87,7 @@ export interface UseTriggersProps {
 export const useTriggers = ({
   onCopy,
   onPaste,
+  onDuplicate,
   onClearSelection: onClear,
   onSelectAll,
   onSelectKind,
@@ -97,6 +111,7 @@ export const useTriggers = ({
       if (mode == "redo") return onRedo?.();
       if (mode == "copy") return onCopy?.(cursor);
       if (mode == "paste") return onPaste?.(cursor);
+      if (mode == "duplicate") return hasFocus() ? onDuplicate?.() : undefined;
       if (mode == "clear") return onClear?.();
       if (mode == "all") return onSelectAll?.();
       if (mode == "kind") return hasFocus() ? onSelectKind?.() : undefined;
