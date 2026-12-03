@@ -112,6 +112,27 @@ var _ = Describe("DB Metadata Operations", func() {
 		})
 	}
 
+	Describe("Open", func() {
+		It("Should refuse to open a virtual channel", func(ctx SpecContext) {
+			key := GenerateChannelKey()
+			Expect(unary.Open(ctx, unary.Config{
+				FS:        xfs.NewMem(),
+				MetaCodec: json.Codec,
+				Channel: channel.Channel{
+					Key:      key,
+					DataType: telem.Int64T,
+					Virtual:  true,
+				},
+			})).Error().To(SatisfyAll(
+				MatchError(unary.ErrVirtual),
+				MatchError(ContainSubstring(
+					"channel <%d>: cannot open a unary database on a virtual channel",
+					key,
+				)),
+			))
+		})
+	})
+
 	Describe("Close", func() {
 		var db *unary.DB
 		BeforeEach(func(ctx SpecContext) {

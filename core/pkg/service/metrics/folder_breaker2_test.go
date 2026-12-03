@@ -55,6 +55,7 @@ var _ = Describe("Folder breaker 2", func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Framer:  node.Framer,
 		}))
 		graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:      node.DB,

@@ -151,6 +151,24 @@ var _ = Describe("Channel", func() {
 			Expect(c.String()).To(Equal("<5>"))
 		})
 	})
+	DescribeTable(
+		"LeasedVirtual",
+		func(c channel.Channel, expected bool) {
+			Expect(c.LeasedVirtual()).To(Equal(expected))
+		},
+		Entry(
+			"a virtual channel that a node leases",
+			channel.Channel{Leaseholder: 1, LocalKey: 2, Virtual: true},
+			true,
+		),
+		Entry(
+			"a free virtual channel",
+			channel.Channel{Leaseholder: node.KeyFree, LocalKey: 2, Virtual: true},
+			false,
+		),
+		Entry("a stored channel", channel.Channel{Leaseholder: 1, LocalKey: 2}, false),
+	)
+
 	Describe("ToStorage", func() {
 		It("Should map each channel to its storage representation", func() {
 			c := channel.Channel{
@@ -159,7 +177,6 @@ var _ = Describe("Channel", func() {
 				LocalIndex:  3,
 				DataType:    telem.Float32T,
 				IsIndex:     true,
-				Virtual:     true,
 				Concurrency: control.ConcurrencyShared,
 			}
 			Expect(channel.ToStorage([]channel.Channel{c})).To(Equal([]cesium.Channel{{
@@ -167,9 +184,18 @@ var _ = Describe("Channel", func() {
 				IsIndex:     true,
 				DataType:    telem.Float32T,
 				Index:       cesium.ChannelKey(3),
-				Virtual:     true,
 				Concurrency: cesium.Concurrency(control.ConcurrencyShared),
 			}}))
+		})
+		It("Should leave out a virtual channel", func() {
+			virtual := channel.Channel{
+				Name:        "command",
+				LocalKey:    3,
+				Leaseholder: 1,
+				DataType:    telem.Int64T,
+				Virtual:     true,
+			}
+			Expect(channel.ToStorage([]channel.Channel{virtual})).To(BeEmpty())
 		})
 		It("Should leave out a free channel", func() {
 			free := channel.Channel{

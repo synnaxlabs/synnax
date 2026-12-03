@@ -78,6 +78,7 @@ var _ = Describe("Cutover", func() {
 			DB:      cdb,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Framer:  node.Framer,
 		}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
