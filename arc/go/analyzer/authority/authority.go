@@ -16,6 +16,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -23,6 +24,8 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
+
+const removeTitle = "Remove authority"
 
 // Analyze validates authority blocks in a program and returns the Authorities.
 // It checks:
@@ -64,7 +67,7 @@ func Analyze(
 				ctx.Diagnostics.Add(codes.AuthorityDefault.Atf(
 					authBlock,
 					"multiple default authority values",
-				))
+				).WithEdits(removeTitle, formatter.RemoveStatement(authBlock)))
 				continue
 			}
 			v, ok := parseAuthorityValue(ctx.Diagnostics, authBlock, lit.GetText())
@@ -98,7 +101,7 @@ func analyzeEntry(
 		ctx.Diagnostics.Add(codes.AuthorityDefault.Atf(
 			entry,
 			"multiple default authority values",
-		))
+		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
 		return
 	}
 	v, ok := parseAuthorityValue(
@@ -126,7 +129,7 @@ func analyzeChannelEntry(
 			entry,
 			"duplicate authority: '%s'",
 			name,
-		))
+		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
 		return
 	}
 	sym, err := ctx.ResolveName(n)

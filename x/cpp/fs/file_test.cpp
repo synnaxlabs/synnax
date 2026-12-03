@@ -12,6 +12,15 @@
 #include <iterator>
 #include <random>
 #include <string>
+#include <vector>
+
+#ifndef _WIN32
+#include <csignal>
+
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "gtest/gtest.h"
 
@@ -20,6 +29,17 @@
 
 namespace x::fs {
 namespace {
+using std::filesystem::perms;
+
+const auto MODE = perms::owner_read | perms::owner_write | perms::group_read |
+                  perms::others_read;
+
+#ifndef _WIN32
+perms mode_of(const std::filesystem::path &path) {
+    return std::filesystem::status(path).permissions() & perms::all;
+}
+#endif
+
 std::string read_file(const std::filesystem::path &path) {
     std::ifstream f(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
@@ -59,7 +79,7 @@ TEST_F(FileTest, AppendsAndSyncs) {
 /// @brief it should create a file that holds the data and leave no temp file.
 TEST_F(FileTest, CreatesFile) {
     const auto path = this->dir / "a";
-    ASSERT_NIL(create(path, "first"));
+    ASSERT_NIL(create(path, "first", MODE));
     EXPECT_EQ(read_file(path), "first");
     EXPECT_EQ(
         std::distance(
@@ -73,8 +93,8 @@ TEST_F(FileTest, CreatesFile) {
 /// @brief it should replace the data of an existing file.
 TEST_F(FileTest, CreateReplacesFile) {
     const auto path = this->dir / "a";
-    ASSERT_NIL(create(path, "first"));
-    ASSERT_NIL(create(path, "second"));
+    ASSERT_NIL(create(path, "first", MODE));
+    ASSERT_NIL(create(path, "second", MODE));
     EXPECT_EQ(read_file(path), "second");
 }
 
@@ -82,7 +102,7 @@ TEST_F(FileTest, CreateReplacesFile) {
 TEST_F(FileTest, CreatesFileInWorkingDirectory) {
     const auto cwd = std::filesystem::current_path();
     std::filesystem::current_path(this->dir);
-    const auto err = create("a", "data");
+    const auto err = create("a", "data", MODE);
     std::filesystem::current_path(cwd);
     ASSERT_NIL(err);
     EXPECT_EQ(read_file(this->dir / "a"), "data");
@@ -101,8 +121,8 @@ TEST_F(FileTest, TruncatesAndAppendsAtNewEnd) {
 
 /// @brief it should rename a file over an existing file.
 TEST_F(FileTest, ReplaceOverwritesTarget) {
-    ASSERT_NIL(create(this->dir / "a", "a"));
-    ASSERT_NIL(create(this->dir / "b", "b"));
+    ASSERT_NIL(create(this->dir / "a", "a", MODE));
+    ASSERT_NIL(create(this->dir / "b", "b", MODE));
     ASSERT_NIL(replace(this->dir / "a", this->dir / "b"));
     EXPECT_FALSE(std::filesystem::exists(this->dir / "a"));
     EXPECT_EQ(read_file(this->dir / "b"), "a");
@@ -137,7 +157,7 @@ TEST_F(FileTest, LockDoesNotBlockReads) {
 TEST_F(FileTest, CreateRemovesTempFileOnFailure) {
     const auto path = this->dir / "a";
     std::filesystem::create_directories(path / "child");
-    ASSERT_OCCURRED_AS(create(path, "data"), FS_ERROR);
+    ASSERT_OCCURRED_AS(create(path, "data", MODE), FS_ERROR);
     EXPECT_EQ(
         std::distance(
             std::filesystem::directory_iterator(this->dir),
@@ -145,5 +165,214 @@ TEST_F(FileTest, CreateRemovesTempFileOnFailure) {
         ),
         1
     );
+}
+
+#ifndef _WIN32
+/// @brief it should give a new file the mode that the caller asks for.
+TEST_F(FileTest, CreateSetsModeOfNewFile) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "data", perms::owner_read | perms::owner_write));
+    EXPECT_EQ(mode_of(path), perms::owner_read | perms::owner_write);
+}
+
+/// @brief it should keep the mode of the file that it replaces.
+TEST_F(FileTest, CreateKeepsModeOfReplacedFile) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "first", perms::owner_read | perms::owner_write));
+    const auto mode = perms::owner_read | perms::owner_write | perms::group_read;
+    std::filesystem::permissions(path, mode);
+    ASSERT_NIL(create(path, "second", perms::owner_read | perms::owner_write));
+    EXPECT_EQ(mode_of(path), mode);
+    EXPECT_EQ(read_file(path), "second");
+}
+
+/// @brief it should keep the group of the file that it replaces.
+TEST_F(FileTest, CreateKeepsGroupOfReplacedFile) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "first", MODE));
+    struct stat st{};
+    ASSERT_EQ(stat(path.c_str(), &st), 0);
+    gid_t groups[64];
+    const int n = getgroups(64, groups);
+    gid_t other = st.st_gid;
+    for (int i = 0; i < n; i++)
+        if (groups[i] != st.st_gid) other = groups[i];
+    if (other == st.st_gid) GTEST_SKIP() << "the process is in only one group";
+    ASSERT_EQ(chown(path.c_str(), static_cast<uid_t>(-1), other), 0);
+    ASSERT_NIL(create(path, "second", MODE));
+    ASSERT_EQ(stat(path.c_str(), &st), 0);
+    EXPECT_EQ(st.st_gid, other);
+}
+
+/// @brief it should replace a link at the path without writing through it.
+TEST_F(FileTest, CreateReplacesLinkWithoutFollowingIt) {
+    const auto target = this->dir / "target";
+    ASSERT_NIL(create(target, "target", MODE));
+    const auto path = this->dir / "a";
+    std::filesystem::create_symlink(target, path);
+    ASSERT_NIL(create(path, "data", MODE));
+    EXPECT_FALSE(std::filesystem::is_symlink(path));
+    EXPECT_EQ(read_file(path), "data");
+    EXPECT_EQ(read_file(target), "target");
+}
+
+/// @brief it should keep the old file and remove its temp file when a write fails
+/// part of the way through.
+TEST_F(FileTest, CreateKeepsOldFileWhenWriteFails) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "first", MODE));
+    rlimit previous{};
+    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &previous), 0);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit limit = previous;
+    limit.rlim_cur = 4;
+    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &limit), 0);
+    const auto err = create(path, "second", MODE);
+    setrlimit(RLIMIT_FSIZE, &previous);
+    std::signal(SIGXFSZ, handler);
+    ASSERT_OCCURRED_AS(err, FS_ERROR);
+    EXPECT_EQ(read_file(path), "first");
+    EXPECT_EQ(
+        std::distance(
+            std::filesystem::directory_iterator(this->dir),
+            std::filesystem::directory_iterator()
+        ),
+        1
+    );
+}
+
+/// @brief it should keep the old file when it cannot create the temp file.
+TEST_F(FileTest, CreateKeepsOldFileInReadOnlyDirectory) {
+    if (geteuid() == 0) GTEST_SKIP() << "root writes in any directory";
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "first", MODE));
+    std::filesystem::permissions(this->dir, perms::owner_read | perms::owner_exec);
+    const auto err = create(path, "second", MODE);
+    std::filesystem::permissions(this->dir, perms::owner_all);
+    ASSERT_OCCURRED_AS(err, FS_ERROR);
+    EXPECT_EQ(read_file(path), "first");
+}
+#endif
+
+/// @brief it should read bytes at a position, and fewer at the end of the file.
+TEST_F(FileTest, ReadsAtPosition) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "abcdef", MODE));
+    const auto file = ASSERT_NIL_P(File::open_read(path));
+    std::string buf(4, '\0');
+    EXPECT_EQ(ASSERT_NIL_P(file->read(2, buf.data(), buf.size())), 4);
+    EXPECT_EQ(buf, "cdef");
+    EXPECT_EQ(ASSERT_NIL_P(file->read(4, buf.data(), buf.size())), 2);
+    EXPECT_EQ(ASSERT_NIL_P(file->size()), 6);
+}
+
+/// @brief it should let other handles replace and remove a file open for reading.
+TEST_F(FileTest, ReadDoesNotBlockReplaceOrRemove) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "old", MODE));
+    const auto file = ASSERT_NIL_P(File::open_read(path));
+    ASSERT_NIL(create(path, "new", MODE));
+    const auto second = ASSERT_NIL_P(File::open_read(path));
+    std::filesystem::remove(path);
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+/// @brief it should create a file only when no file is at the path.
+TEST_F(FileTest, CreatesOnlyNewFile) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create_new(path, "first", MODE));
+    ASSERT_OCCURRED_AS(create_new(path, "second", MODE), EXISTS);
+    EXPECT_EQ(read_file(path), "first");
+    EXPECT_EQ(
+        std::distance(
+            std::filesystem::directory_iterator(this->dir),
+            std::filesystem::directory_iterator()
+        ),
+        1
+    );
+}
+
+/// @brief it should report a file that a replace took the name of.
+TEST_F(FileTest, ReportsReplacedFile) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "old", MODE));
+    const auto file = ASSERT_NIL_P(File::open_read(path));
+    EXPECT_FALSE(ASSERT_NIL_P(file->removed()));
+    ASSERT_NIL(create(path, "new", MODE));
+    EXPECT_TRUE(ASSERT_NIL_P(file->removed()));
+}
+
+/// @brief it should remove only the temp files of the path.
+TEST_F(FileTest, RemovesTempFiles) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "data", MODE));
+    std::ofstream(this->dir / "a.tmp.1") << "x";
+    std::ofstream(this->dir / "b.tmp.1") << "x";
+    ASSERT_NIL(remove_temps(path));
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "a.tmp.1"));
+    EXPECT_TRUE(std::filesystem::exists(this->dir / "b.tmp.1"));
+    EXPECT_TRUE(std::filesystem::exists(path));
+}
+
+/// @brief it should remove a file.
+TEST_F(FileTest, RemovesFile) {
+    const auto path = this->dir / "file";
+    std::ofstream(path) << "x";
+    ASSERT_NIL(x::fs::remove(path));
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+/// @brief it should fail to remove a directory that holds a file.
+TEST_F(FileTest, RemoveFailsForANonEmptyDirectory) {
+    const auto sub = this->dir / "sub";
+    std::filesystem::create_directories(sub);
+    std::ofstream(sub / "file") << "x";
+    ASSERT_OCCURRED_AS(x::fs::remove(sub), FS_ERROR);
+    EXPECT_TRUE(std::filesystem::exists(sub / "file"));
+}
+
+/// @brief it should fail to lock a directory that does not exist.
+TEST_F(FileTest, DirectoryLockFailsWithoutTheDirectory) {
+    ASSERT_OCCURRED_AS_P(Lock::open(this->dir / "missing"), FS_ERROR);
+}
+
+/// @brief it should refuse a second lock on a directory until the first releases.
+TEST_F(FileTest, DirectoryLockIsExclusive) {
+    auto lock = ASSERT_NIL_P(Lock::open(this->dir));
+    ASSERT_OCCURRED_AS_P(Lock::open(this->dir), LOCKED);
+    lock.reset();
+    ASSERT_NIL_P(Lock::open(this->dir));
+}
+
+/// @brief it should call on_create with a new lock file.
+TEST_F(FileTest, DirectoryLockCallsOnCreateForANewFile) {
+    std::vector<std::filesystem::path> created;
+    const auto lock = ASSERT_NIL_P(Lock::open(this->dir, [&](const auto &p) {
+        created.push_back(p);
+        return x::errors::NIL;
+    }));
+    ASSERT_EQ(created.size(), 1);
+    EXPECT_EQ(created[0], this->dir / "LOCK");
+}
+
+/// @brief it should not call on_create with a lock file that already exists.
+TEST_F(FileTest, DirectoryLockSkipsOnCreateForAnExistingFile) {
+    ASSERT_NIL_P(Lock::open(this->dir));
+    bool called = false;
+    const auto lock = ASSERT_NIL_P(Lock::open(this->dir, [&](const auto &) {
+        called = true;
+        return x::errors::NIL;
+    }));
+    EXPECT_FALSE(called);
+}
+
+/// @brief it should fail and remove a new lock file when on_create fails.
+TEST_F(FileTest, DirectoryLockRemovesFileWhenOnCreateFails) {
+    const auto failed = x::errors::Error(FS_ERROR, "chown failed");
+    ASSERT_OCCURRED_AS_P(
+        Lock::open(this->dir, [&](const auto &) { return failed; }),
+        FS_ERROR
+    );
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "LOCK"));
 }
 }

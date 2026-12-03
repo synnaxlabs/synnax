@@ -47,7 +47,7 @@ var _ = Describe("Kept name upgrade", func() {
 				[]string{decomposed},
 				func([]channelv1.Channel) {},
 			)
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			// The upgrade writes the name in NFC.
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("caf\u00E9"))
 			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
@@ -68,13 +68,13 @@ var _ = Describe("Kept name upgrade", func() {
 				[]string{decomposed},
 				func([]channelv1.Channel) {},
 			)
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			ch := MustSucceed(createIfExists(ctx, n, l.Channel, "café"))
 			Expect(ch.Key()).To(Equal(stored[0].Key()))
 		})
 
 	It(
-		"Should refuse a name that channels in two folders kept from a v0.62 store",
+		"Should retrieve the channel that v0.62 retrieved for a name kept in two folders",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			rigs := folder("Rigs")
@@ -91,19 +91,15 @@ var _ = Describe("Kept name upgrade", func() {
 			// which is also the channel that Arc binds the name to.
 			bound := stored[1].Key()
 			Expect(bound).To(BeNumerically(">", stored[0].Key()))
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			// The upgrade renames no name that its channels hold in two folders.
 			names := namesOf(ctx, n, stored)
 			Expect(names[stored[0].Key()]).To(Equal("pt"))
 			Expect(names[bound]).To(Equal("pt"))
-			// The flip rewrites a bare name to the path of the channel that v0.62
-			// bound,
-			// so a lookup of the bare name is refused until then.
-			ambiguous := MatchError(ContainSubstring("2 channels are named 'pt'"))
-			Expect(l.Channel.NewArcSymbolResolver(n.DB).Resolve(ctx, "pt")).Error().
-				To(ambiguous)
-			_, err := createIfExists(ctx, n, l.Channel, "pt")
-			Expect(err).To(ambiguous)
+			sym := MustSucceed(l.Channel.NewArcSymbolResolver(n.DB).Resolve(ctx, "pt"))
+			Expect(channel.Key(sym.ID)).To(Equal(bound))
+			ch := MustSucceed(createIfExists(ctx, n, l.Channel, "pt"))
+			Expect(ch.Key()).To(Equal(bound))
 		},
 	)
 })

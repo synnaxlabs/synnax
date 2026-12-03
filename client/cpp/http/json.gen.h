@@ -11,87 +11,20 @@
 
 #pragma once
 
+#include <cmath>
 #include <string>
 #include <vector>
 
-#include "client/cpp/channel/json.gen.h"
 #include "client/cpp/device/key.h"
 #include "client/cpp/http/types.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/task/json.gen.h"
+#include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/payload/json.gen.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http {
-
-inline Header Header::parse(x::json::Parser parser) {
-    return Header{
-        .name = parser.field<std::string>("name", ""),
-        .value = parser.field<std::string>("value", ""),
-    };
-}
-
-inline x::json::json Header::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["name"] = this->name;
-    j["value"] = this->value;
-    return j;
-}
-
-inline QueryParam QueryParam::parse(x::json::Parser parser) {
-    return QueryParam{
-        .parameter = parser.field<std::string>("parameter", ""),
-        .value = parser.field<std::string>("value", ""),
-    };
-}
-
-inline x::json::json QueryParam::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["parameter"] = this->parameter;
-    j["value"] = this->value;
-    return j;
-}
-
-inline ReadField ReadField::parse(x::json::Parser parser) {
-    return ReadField{
-        .key = parser.field<std::string>("key", x::uuid::create().to_string()),
-        .name = parser.field<std::string>("name", ""),
-        .disabled = parser.field<bool>("disabled", false),
-        .optional = parser.field<bool>("optional", false),
-        .fill_value = parser.field<std::optional<x::json::json>>("fill_value"),
-        .channel = parser.field<::synnax::channel::Key>(
-            "channel",
-            ::synnax::channel::Key(0)
-        ),
-        .pointer = parser.field<std::string>("pointer", ""),
-        .data_type = parser.field<::x::telem::DataType>(
-            "data_type",
-            ::x::telem::DataType("float64")
-        ),
-        .time_format = parser.field<std::optional<std::string>>("time_format"),
-        .enum_values = parser.field<std::vector<::x::payload::EnumEntry>>(
-            "enum_values",
-            std::vector<::x::payload::EnumEntry>{}
-        ),
-    };
-}
-
-inline x::json::json ReadField::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["key"] = this->key;
-    j["name"] = this->name;
-    j["disabled"] = this->disabled;
-    j["optional"] = this->optional;
-    if (this->fill_value.has_value()) j["fill_value"] = *this->fill_value;
-    j["channel"] = this->channel;
-    j["pointer"] = this->pointer;
-    j["data_type"] = this->data_type;
-    if (this->time_format.has_value()) j["time_format"] = *this->time_format;
-    j["enum_values"] = x::json::to_array(this->enum_values);
-    return j;
-}
 
 inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
     return ReadEndpoint{
@@ -99,10 +32,13 @@ inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "GET"),
         .path = parser.field<std::string>("path", ""),
-        .headers = parser.field<std::vector<Header>>("headers", std::vector<Header>{}),
-        .query_params = parser.field<std::vector<QueryParam>>(
+        .headers = parser.field<std::vector<::x::http::Header>>(
+            "headers",
+            std::vector<::x::http::Header>{}
+        ),
+        .query_params = parser.field<std::vector<::x::http::QueryParam>>(
             "query_params",
-            std::vector<QueryParam>{}
+            std::vector<::x::http::QueryParam>{}
         ),
         .body = parser.field<std::string>("body", ""),
         .icd = parser.field<std::optional<::synnax::icd::Key>>("icd"),
@@ -110,11 +46,6 @@ inline ReadEndpoint ReadEndpoint::parse(x::json::Parser parser) {
             "messages",
             std::vector<::synnax::icd::ReadMessage>{}
         ),
-        .fields = parser.field<std::vector<ReadField>>(
-            "fields",
-            std::vector<ReadField>{}
-        ),
-        .index = parser.field<std::string>("index", ""),
     };
 }
 
@@ -129,8 +60,6 @@ inline x::json::json ReadEndpoint::to_json() const {
     j["body"] = this->body;
     if (this->icd.has_value()) j["icd"] = this->icd->to_json();
     j["messages"] = x::json::to_array(this->messages);
-    j["fields"] = x::json::to_array(this->fields);
-    j["index"] = this->index;
     return j;
 }
 
@@ -146,6 +75,12 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         std::vector<ReadEndpoint>{}
     );
     result.nan_fill_enabled = parser.field<bool>("nan_fill_enabled", false);
+    if (!parser.field_has_err("rate") && result.rate.hz() <= 0)
+        parser.field_err("rate", "must be greater than 0");
+    if (!parser.field_has_err("rate") && result.rate.hz() > 10000)
+        parser.field_err("rate", "must be less than or equal to 10000");
+    if (!parser.field_has_err("rate") && !std::isfinite(result.rate.hz()))
+        parser.field_err("rate", "must be finite");
     return result;
 }
 
@@ -167,10 +102,13 @@ inline WriteEndpoint WriteEndpoint::parse(x::json::Parser parser) {
         .disabled = parser.field<bool>("disabled", false),
         .method = parser.field<std::string>("method", "POST"),
         .path = parser.field<std::string>("path", ""),
-        .headers = parser.field<std::vector<Header>>("headers", std::vector<Header>{}),
-        .query_params = parser.field<std::vector<QueryParam>>(
+        .headers = parser.field<std::vector<::x::http::Header>>(
+            "headers",
+            std::vector<::x::http::Header>{}
+        ),
+        .query_params = parser.field<std::vector<::x::http::QueryParam>>(
             "query_params",
-            std::vector<QueryParam>{}
+            std::vector<::x::http::QueryParam>{}
         ),
         .icd = parser.field<std::optional<::synnax::icd::Key>>("icd"),
         .message = parser.field<std::optional<::synnax::icd::WriteMessage>>("message"),

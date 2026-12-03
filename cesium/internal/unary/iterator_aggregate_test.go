@@ -41,7 +41,6 @@ var _ = Describe("Aggregated Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      indexKey,
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 						Index:    indexKey,
@@ -52,7 +51,6 @@ var _ = Describe("Aggregated Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
@@ -63,7 +61,6 @@ var _ = Describe("Aggregated Iteration", func() {
 					MetaCodec: json.Codec,
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "string",
 						DataType: telem.StringT,
 						Index:    indexKey,
 					},
@@ -134,7 +131,7 @@ var _ = Describe("Aggregated Iteration", func() {
 					chunks = append(chunks, iter.Value().Len())
 					series = append(series, iter.Value().SeriesSlice()...)
 				}
-				Expect(iter.Error()).ToNot(HaveOccurred())
+				Expect(iter.Error()).To(Succeed())
 				return series, chunks
 			}
 
@@ -550,7 +547,7 @@ var _ = Describe("Aggregated Iteration", func() {
 						}
 						chunks = append(chunks, values)
 					}
-					Expect(iter.Error()).ToNot(HaveOccurred())
+					Expect(iter.Error()).To(Succeed())
 					Expect(chunks).To(Equal([][]int64{
 						{7, 10, 11, 16, 17, 20},
 						{1, 6},
@@ -588,7 +585,6 @@ var _ = Describe("Aggregated Iteration", func() {
 							MetaCodec: json.Codec,
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     name,
 								DataType: telem.Float64T,
 								Index:    indexDB.Channel().Key,
 							},
@@ -642,7 +638,7 @@ var _ = Describe("Aggregated Iteration", func() {
 							series = append(series, iter.Value().SeriesSlice()...)
 						}
 					}
-					Expect(iter.Error()).ToNot(HaveOccurred())
+					Expect(iter.Error()).To(Succeed())
 					return series
 				}
 

@@ -13,6 +13,7 @@ import { binary, filter, payload, telem, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
+import { enumeration } from "@/enumeration";
 import { resource } from "@/resource";
 
 export const CHECKSUM_ALGORITHMS = [
@@ -26,6 +27,10 @@ export type ChecksumAlgorithm = z.infer<typeof checksumAlgorithmZ>;
 export const BYTE_ORDERS = ["little_endian", "big_endian"] as const;
 export const byteOrderZ = z.enum(BYTE_ORDERS);
 export type ByteOrder = z.infer<typeof byteOrderZ>;
+
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
 
 export const IMPORT_FORMATS = ["dbc", "csv", "xlsx"] as const;
 export const importFormatZ = z.enum(IMPORT_FORMATS);
@@ -51,6 +56,24 @@ export const checksumZ = z.object({
 });
 export interface Checksum extends z.infer<typeof checksumZ> {}
 
+/** Word maps one device word to one entry of an enumeration. */
+export const wordZ = z.object({
+  /** text is the word that the device sends or receives. */
+  text: z.string(),
+  /** entry is the key of the entry of the enumeration that the word stands for. */
+  entry: z.string(),
+});
+export interface Word extends z.infer<typeof wordZ> {}
+
+/** Order is a sort of icds. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort in storage order. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
+
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
@@ -70,7 +93,7 @@ export interface ConstantTimestampDefault extends z.infer<
   typeof constantTimestampDefaultZ
 > {}
 
-/** NowTimestampDefault is the time of each read or write. */
+/** NowTimestampDefault is the time of each write. A read ignores it. */
 export const nowTimestampDefaultZ = z.object({
   type: z.literal("now"),
 });
@@ -102,7 +125,7 @@ export const constantUUIDDefaultZ = z.object({
 });
 export interface ConstantUUIDDefault extends z.infer<typeof constantUUIDDefaultZ> {}
 
-/** RandomUUIDDefault is a new random UUID for each read or write. */
+/** RandomUUIDDefault is a new random UUID for each write. A read ignores it. */
 export const randomUUIDDefaultZ = z.object({
   type: z.literal("random"),
 });
@@ -182,13 +205,13 @@ export const jsonWriteValueZ = z.object({
 });
 export interface JSONWriteValue extends z.infer<typeof jsonWriteValueZ> {}
 
-/** UuidWriteValue is a fixed UUID. */
+/** UUIDWriteValue is a fixed UUID. */
 export const uuidWriteValueZ = z.object({
   type: z.literal("uuid"),
   /** value is the UUID. */
   value: z.uuid(),
 });
-export interface UuidWriteValue extends z.infer<typeof uuidWriteValueZ> {}
+export interface UUIDWriteValue extends z.infer<typeof uuidWriteValueZ> {}
 
 /** BytesWriteValue is fixed bytes. */
 export const bytesWriteValueZ = z.object({
@@ -221,7 +244,7 @@ export type WriteValue =
   | BooleanWriteValue
   | TimestampWriteValue
   | JSONWriteValue
-  | UuidWriteValue
+  | UUIDWriteValue
   | BytesWriteValue;
 
 export const WRITE_VALUE_SCHEMAS: {
@@ -236,6 +259,43 @@ export const WRITE_VALUE_SCHEMAS: {
   json: jsonWriteValueZ,
   uuid: uuidWriteValueZ,
   bytes: bytesWriteValueZ,
+};
+
+/** IntegerRawValue is a signed integer. */
+export const integerRawValueZ = z.object({
+  type: z.literal("integer"),
+  /** value is the signed value. */
+  value: payload.integerZ,
+});
+export interface IntegerRawValue extends z.infer<typeof integerRawValueZ> {}
+
+/** UnsignedRawValue is an unsigned integer. */
+export const unsignedRawValueZ = z.object({
+  type: z.literal("unsigned"),
+  /** value is the unsigned value. */
+  value: payload.unsignedZ,
+});
+export interface UnsignedRawValue extends z.infer<typeof unsignedRawValueZ> {}
+
+export const RAW_VALUE_TYPES = ["integer", "unsigned"] as const;
+export const rawValueTypeZ = z.enum(RAW_VALUE_TYPES);
+export type RawValueType = z.infer<typeof rawValueTypeZ>;
+
+/**
+ * RawValue is a raw value of an integer binary field. It matches a decoded value that
+ * is the same number, whatever its variant.
+ */
+export const rawValueZ = z.discriminatedUnion("type", [
+  integerRawValueZ,
+  unsignedRawValueZ,
+]);
+export type RawValue = IntegerRawValue | UnsignedRawValue;
+
+export const RAW_VALUE_SCHEMAS: {
+  [K in RawValueType]: z.ZodType<Extract<RawValue, { type: K }>>;
+} = {
+  integer: integerRawValueZ,
+  unsigned: unsignedRawValueZ,
 };
 
 /** FloatJSONMatch matches a JSON number equal to a float. */
@@ -415,6 +475,21 @@ export const FRAMING_SCHEMAS: {
   slip: slipFramingZ,
 };
 
+/** States links a field to an enumeration and spells its entries for a device. */
+export const statesZ = z.object({
+  /** enumeration is the enumeration whose entries the field holds. */
+  enumeration: enumeration.keyZ,
+  /**
+   * words are the words of the device. A read takes each word as the value of its
+   * entry. A write sends the first word of the entry whose value it writes.
+   */
+  words: wordZ
+    .array()
+    .check(zod.uniqueBy<Word, "text">("text", () => "must be unique"))
+    .default(() => []),
+});
+export interface States extends z.infer<typeof statesZ> {}
+
 /** Where is a filter that selects ICDs. */
 export type Where = {
   and?: Where[];
@@ -443,6 +518,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the icd at the position. */
   key: keyZ,
+  /** name is the name of the icd at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -478,10 +555,11 @@ export const readBindingZ = z.object({
   /** channel is the channel the value of the field is written to. */
   channel: channel.keyZ.default(0),
   /**
-   * dataType is the data type of the channel that a client creates for the field. Empty
-   * takes the default of the field's kind. The Core ignores it once the channel exists.
+   * dataType is the data type of the channel that a client creates for the field.
+   * Absent takes the default of the field's kind. The Core ignores it once the channel
+   * exists.
    */
-  dataType: z.string().default(""),
+  dataType: z.string().optional(),
 });
 export interface ReadBinding extends z.infer<typeof readBindingZ> {}
 
@@ -492,7 +570,7 @@ export const writeBaseBindingZ = z.object({
 });
 export interface WriteBaseBinding extends z.infer<typeof writeBaseBindingZ> {}
 
-/** CanIdentifier matches a CAN frame by arbitration identifier. */
+/** CANIdentifier matches a CAN frame by arbitration identifier. */
 export const canIdentifierZ = z.object({
   type: z.literal("can"),
   /** id is the CAN arbitration identifier. */
@@ -509,7 +587,7 @@ export const canIdentifierZ = z.object({
    */
   mask: z.uint32().optional(),
 });
-export interface CanIdentifier extends z.infer<typeof canIdentifierZ> {}
+export interface CANIdentifier extends z.infer<typeof canIdentifierZ> {}
 
 /** FieldIdentifier matches a binary frame by the raw value of one of its fields. */
 export const fieldIdentifierZ = z.object({
@@ -517,7 +595,7 @@ export const fieldIdentifierZ = z.object({
   /** field is the key of the message field that holds the identifier. */
   field: fieldKeyZ,
   /** value is the raw value the field must hold. */
-  value: z.int32().default(0),
+  value: rawValueZ,
 });
 export interface FieldIdentifier extends z.infer<typeof fieldIdentifierZ> {}
 
@@ -530,7 +608,7 @@ export const identifierZ = z.discriminatedUnion("type", [
   canIdentifierZ,
   fieldIdentifierZ,
 ]);
-export type Identifier = CanIdentifier | FieldIdentifier;
+export type Identifier = CANIdentifier | FieldIdentifier;
 
 export const IDENTIFIER_SCHEMAS: {
   [K in IdentifierType]: z.ZodType<Extract<Identifier, { type: K }>>;
@@ -545,6 +623,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the icds that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the icds. An absent order returns them in no set order. */
+  order: orderZ.optional(),
   /** after starts the icds strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most icds to return. */
@@ -670,11 +750,12 @@ export const TEXT_FIELD_SCHEMAS: {
 /** FloatJSONField is a JSON number read as a float. */
 export const floatJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("float"),
-  /** enumValues maps text labels in the document to values. */
-  enumValues: payload.floatEntryZ.array().default(() => []),
+  /** states links the field to an enumeration. */
+  states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
-   * channel is bound.
+   * channel is bound. On a field with words, it is an entry value, which takes no scale
+   * or offset.
    */
   default: payload.floatZ.optional(),
 });
@@ -683,11 +764,12 @@ export interface FloatJSONField extends z.infer<typeof floatJSONFieldZ> {}
 /** IntegerJSONField is a JSON number read as a signed integer. */
 export const integerJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("integer"),
-  /** enumValues maps text labels in the document to values. */
-  enumValues: payload.integerEntryZ.array().default(() => []),
+  /** states links the field to an enumeration. */
+  states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
-   * channel is bound.
+   * channel is bound. On a field with words, it is an entry value, which takes no scale
+   * or offset.
    */
   default: payload.integerZ.optional(),
 });
@@ -696,11 +778,12 @@ export interface IntegerJSONField extends z.infer<typeof integerJSONFieldZ> {}
 /** UnsignedJSONField is a JSON number read as an unsigned integer. */
 export const unsignedJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("unsigned"),
-  /** enumValues maps text labels in the document to values. */
-  enumValues: payload.unsignedEntryZ.array().default(() => []),
+  /** states links the field to an enumeration. */
+  states: statesZ.optional(),
   /**
    * default is the raw value, before scale and offset, when a read finds none or no
-   * channel is bound.
+   * channel is bound. On a field with words, it is an entry value, which takes no scale
+   * or offset.
    */
   default: payload.unsignedZ.optional(),
 });
@@ -719,8 +802,8 @@ export interface StringJSONField extends z.infer<typeof stringJSONFieldZ> {}
 /** BooleanJSONField is a JSON boolean. */
 export const booleanJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("boolean"),
-  /** enumValues maps text labels in the document to values. */
-  enumValues: payload.booleanEntryZ.array().default(() => []),
+  /** states links the field to an enumeration. */
+  states: statesZ.optional(),
   /** default is the value when a read finds none or no channel is bound. */
   default: z.boolean().optional(),
 });
@@ -747,13 +830,13 @@ export const jsonJSONFieldZ = jsonBaseFieldZ.extend({
 });
 export interface JSONJSONField extends z.infer<typeof jsonJSONFieldZ> {}
 
-/** UuidJSONField is a UUID held in a JSON string. */
+/** UUIDJSONField is a UUID held in a JSON string. */
 export const uuidJSONFieldZ = jsonBaseFieldZ.extend({
   type: z.literal("uuid"),
   /** default is the value when a read finds none or no channel is bound. */
   default: zod.nullToUndefined(uuidDefaultZ),
 });
-export interface UuidJSONField extends z.infer<typeof uuidJSONFieldZ> {}
+export interface UUIDJSONField extends z.infer<typeof uuidJSONFieldZ> {}
 
 /** BytesJSONField is base64 text held in a JSON string. */
 export const bytesJSONFieldZ = jsonBaseFieldZ.extend({
@@ -767,8 +850,8 @@ export const bytesJSONFieldZ = jsonBaseFieldZ.extend({
 export interface BytesJSONField extends z.infer<typeof bytesJSONFieldZ> {}
 
 /**
- * JSONField is a field read from a JSON document. With no default, a read needs its
- * value and a write needs a channel.
+ * JSONField is a field read from a JSON document. With no default, or a now or random
+ * default, a read needs its value. With no default, a write needs a channel.
  */
 export const jsonFieldZ = z.discriminatedUnion("type", [
   floatJSONFieldZ,
@@ -789,7 +872,7 @@ export type JSONField =
   | BooleanJSONField
   | TimestampJSONField
   | JSONJSONField
-  | UuidJSONField
+  | UUIDJSONField
   | BytesJSONField;
 
 export const JSON_FIELD_SCHEMAS: {

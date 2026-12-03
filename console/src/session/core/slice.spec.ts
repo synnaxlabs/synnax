@@ -318,6 +318,18 @@ describe("coreZ", () => {
     expect(parsed.port).toBe(9090);
   });
 
+  it("should read a stored record with no secure as insecure", () => {
+    const parsed = Core.coreZ.parse({
+      key: "k",
+      name: "Alpha",
+      host: "localhost",
+      port: 9090,
+      username: "synnax",
+      password: "seldon",
+    });
+    expect(parsed.secure).toBe(false);
+  });
+
   // The client's params carry behavioral fields; only the address may reach the disk.
   it("should store no field beyond the address and its cluster", () => {
     expect(Object.keys(Core.coreZ.shape).sort()).toEqual([
@@ -325,6 +337,7 @@ describe("coreZ", () => {
       "host",
       "key",
       "lastLogin",
+      "lastTokenSave",
       "name",
       "oidc",
       "password",
@@ -425,5 +438,29 @@ describe("recordLogin", () => {
     );
     expect(state.cores[ALPHA.key]).toBeUndefined();
     expect(state.selected).toBeUndefined();
+  });
+});
+
+describe("recordTokenSave", () => {
+  it("should stamp the save and keep the credentials and selection", () => {
+    const state = reduce(
+      withCores({ ...ALPHA, username: "ada", password: "pw" }, BRAVO),
+      Core.recordTokenSave({ key: ALPHA.key, at: 42 }),
+    );
+    expect(state.cores[ALPHA.key]).toMatchObject({
+      username: "ada",
+      password: "pw",
+      lastTokenSave: 42,
+    });
+    expect(state.cores[BRAVO.key].lastTokenSave).toBeUndefined();
+    expect(state.selected).toBeUndefined();
+  });
+
+  it("should not restore a Core removed before the save finished", () => {
+    const state = reduce(
+      withCores(BRAVO),
+      Core.recordTokenSave({ key: ALPHA.key, at: 42 }),
+    );
+    expect(state.cores[ALPHA.key]).toBeUndefined();
   });
 });

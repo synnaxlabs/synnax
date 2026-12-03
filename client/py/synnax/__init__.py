@@ -45,11 +45,13 @@ __lazy_modules__ = [
 ]
 
 from synnax import (
+    bus,
     color,
     enumeration,
     ethercat,
     group,
     http,
+    impact,
     kafka,
     label,
     labjack,
@@ -63,8 +65,12 @@ from synnax import (
     opcua,
     pagerduty,
     resource,
+    serial,
     sift,
     status,
+    tcp,
+    tls,
+    udp,
 )
 from synnax.access.policy import Policy
 from synnax.access.role import Role
@@ -260,6 +266,7 @@ __all__ = [
     "Writer",
     "WriterClosed",
     "WriterMode",
+    "bus",
     "color",
     "convert_time_units",
     "elapsed_seconds",
@@ -267,6 +274,7 @@ __all__ = [
     "ethercat",
     "group",
     "http",
+    "impact",
     "kafka",
     "label",
     "labjack",
@@ -281,7 +289,11 @@ __all__ = [
     "pagerduty",
     "poll",
     "resource",
+    "serial",
     "sift",
     "sleep",
     "status",
+    "tcp",
+    "tls",
+    "udp",
 ]

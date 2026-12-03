@@ -19,22 +19,26 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
-	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
 
+// MetricsFolder is the name of the top-level channel folder in which a v0.62 Core
+// stored its metrics channels. The metrics service keeps its own copy of the name.
+const MetricsFolder = "Metrics"
+
 // NewClashMigration returns the migration that renames one side of each channel and
 // channel folder that hold one name in NFC in one folder, and stages each rename
-// (resource.StageRename). The folder yields, unless a name pass renamed the channel and
-// not the folder, or the channel is top-level and holds group.MetricsFolder. Of several
-// top-level metrics folders, the one that holds the metrics index channel of host keeps
-// the name, or else the first by key. A folder takes the first suffix (_2, _3) that no
-// sibling holds, and a channel the first that also no other channel holds. It runs
-// after the name passes.
+// (StageRename). The folder yields, unless a name pass renamed the channel and not the
+// folder, or the channel is top-level and holds MetricsFolder. Of several top-level
+// metrics folders, the one that holds the metrics index channel of host keeps the name,
+// or else the first by key. A folder takes the first suffix (_2, _3) that no sibling
+// holds, and a channel the first that also no other channel holds. It runs after the
+// name passes.
 func NewClashMigration(host node.Key) gorp.Migration {
-	// A v0.62 Core made its metrics index channel in its metrics folder.
+	// The metrics index channel that a v0.62 Core made in its metrics folder.
 	index := fmt.Sprintf("sy_node_%s_metrics_time", host)
 	return migrate.New(
 		"v63_name_clashes",
@@ -63,7 +67,7 @@ type clash struct {
 }
 
 func openClash(ctx context.Context, tx gorp.Tx) (*clash, error) {
-	staged, err := resource.StagedRenames(tx)
+	staged, err := StagedRenames(tx)
 	if err != nil {
 		return nil, err
 	}
@@ -76,6 +80,8 @@ func openClash(ctx context.Context, tx gorp.Tx) (*clash, error) {
 		Exec(ctx, tx); err != nil {
 		return nil, err
 	}
+	// The group table opens first and migrates its folders, so they are in the current
+	// group version.
 	if err = gorp.NewRetrieve[group.Key, group.Group]().
 		Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
 			return g.Scope == resource.TypeChannel, nil
@@ -92,7 +98,7 @@ func openClash(ctx context.Context, tx gorp.Tx) (*clash, error) {
 	c.siblings = make(set.Set[sibling], len(c.channels)+len(c.folders))
 	c.holders = make(map[sibling]int, len(c.channels))
 	for i, ch := range c.channels {
-		at := sibling{name: resource.NormalizeName(ch.Name)}
+		at := sibling{name: normalizeName(ch.Name)}
 		if ch.Group != nil {
 			at.group = *ch.Group
 		}
@@ -105,7 +111,7 @@ func openClash(ctx context.Context, tx gorp.Tx) (*clash, error) {
 		if c.at[i].group, err = parentKey(f); err != nil {
 			return nil, err
 		}
-		c.at[i].name = resource.NormalizeName(f.Name)
+		c.at[i].name = normalizeName(f.Name)
 		c.siblings.Add(c.at[i])
 	}
 	return c, nil
@@ -128,11 +134,11 @@ func parentKey(f group.Group) (group.Key, error) {
 }
 
 func (c *clash) resolve(ctx context.Context, index string) error {
-	metrics := sibling{name: group.MetricsFolder}
+	metrics := sibling{name: MetricsFolder}
 	kept := c.metricsFolder(index)
 	for i := range c.folders {
 		if i != kept && c.at[i] == metrics {
-			if err := c.moveFolder(ctx, i); err != nil {
+			if err := c.moveFolder(ctx, i, ReasonRepeat); err != nil {
 				return err
 			}
 		}
@@ -147,9 +153,9 @@ func (c *clash) resolve(ctx context.Context, index string) error {
 		_, folderRenamed := c.from[f.ResourceID()]
 		var err error
 		if i == kept || channelRenamed && !folderRenamed {
-			err = c.moveChannel(ctx, ch, c.at[i].group)
+			err = c.moveChannel(ctx, ch, c.at[i].group, ReasonClash)
 		} else {
-			err = c.moveFolder(ctx, i)
+			err = c.moveFolder(ctx, i, ReasonClash)
 		}
 		if err != nil {
 			return err
@@ -157,7 +163,12 @@ func (c *clash) resolve(ctx context.Context, index string) error {
 	}
 	// The metrics service makes the folder later when the store holds none.
 	if h, ok := c.holders[metrics]; ok && kept < 0 {
-		return c.moveChannel(ctx, c.channels[h], group.Key{})
+		return c.moveChannel(
+			ctx,
+			c.channels[h],
+			group.Key{},
+			ReasonMetricsFolder,
+		)
 	}
 	return nil
 }
@@ -174,7 +185,7 @@ func (c *clash) metricsFolder(index string) int {
 	}
 	kept := -1
 	for i, f := range c.folders {
-		if c.at[i] == (sibling{name: group.MetricsFolder}) &&
+		if c.at[i] == (sibling{name: MetricsFolder}) &&
 			(kept < 0 || holder != nil && *holder == f.Key) {
 			kept = i
 		}
@@ -187,28 +198,33 @@ func (c *clash) metricsFolder(index string) int {
 func (c *clash) base(id resource.ID, name, empty string) string {
 	old, ok := c.from[id]
 	if !ok {
-		return resource.NormalizeName(name)
+		return normalizeName(name)
 	}
-	if rewritten := resource.SanitizeName(old); rewritten != "" {
+	if rewritten := sanitizeName(old); rewritten != "" {
 		return rewritten
 	}
 	return empty
 }
 
-func (c *clash) moveChannel(ctx context.Context, ch Channel, parent group.Key) error {
+func (c *clash) moveChannel(
+	ctx context.Context,
+	ch Channel,
+	parent group.Key,
+	reason Reason,
+) error {
 	first := c.base(ch.ResourceID(), ch.Name, "channel_"+ch.Key().String())
-	name := resource.FreeName(first, func(name string) bool {
+	name := freeName(first, func(name string) bool {
 		return c.names.Contains(name) ||
 			c.siblings.Contains(sibling{group: parent, name: name})
 	})
 	c.names.Add(name)
 	c.siblings.Add(sibling{group: parent, name: name})
-	if err := resource.StageRename(
+	if err := StageRename(
 		ctx,
 		c.tx,
 		ch.ResourceID(),
 		ch.Name,
-		resource.ReasonClash,
+		reason,
 	); err != nil {
 		return err
 	}
@@ -216,9 +232,9 @@ func (c *clash) moveChannel(ctx context.Context, ch Channel, parent group.Key) e
 	return gorp.WrapWriter[Key, Channel](c.tx).Set(ctx, ch)
 }
 
-func (c *clash) moveFolder(ctx context.Context, i int) error {
+func (c *clash) moveFolder(ctx context.Context, i int, reason Reason) error {
 	f, parent := c.folders[i], c.at[i].group
-	name := resource.FreeName(
+	name := freeName(
 		c.base(f.ResourceID(), f.Name, "folder"),
 		func(name string) bool {
 			return c.siblings.Contains(sibling{group: parent, name: name})
@@ -226,12 +242,12 @@ func (c *clash) moveFolder(ctx context.Context, i int) error {
 	)
 	c.siblings.Add(sibling{group: parent, name: name})
 	c.at[i].name = name
-	if err := resource.StageRename(
+	if err := StageRename(
 		ctx,
 		c.tx,
 		f.ResourceID(),
 		f.Name,
-		resource.ReasonClash,
+		reason,
 	); err != nil {
 		return err
 	}

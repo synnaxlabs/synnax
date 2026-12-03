@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package fs defines a file system interface with an OS implementation and an in-memory
+// implementation. Storage code such as Cesium takes an FS, so tests can run in memory.
 package fs
 
 import (
@@ -50,7 +52,7 @@ type FS interface {
 	// Sub returns a new FS rooted at the given directory. It creates the directory and
 	// its parents when they do not exist.
 	Sub(name string) (FS, error)
-	// List returns a list of files in the directory SORTED by file name.
+	// List returns a list of files in the directory SORTED by filename.
 	List(name string) ([]FileInfo, error)
 	// Exists returns true if the file exists, false otherwise.
 	Exists(name string) (bool, error)
@@ -165,17 +167,34 @@ func ReadFile(fsys FS, name string) (data []byte, err error) {
 // rename, so a crash of the process never leaves part of the file. It does not sync,
 // so a power loss can lose the write.
 func WriteFile(fsys FS, name string, data []byte) error {
+	return writeFile(fsys, name, data, false)
+}
+
+// WriteFileSynced is WriteFile that also syncs the temporary file before the rename and
+// the directory of name after it. A power loss then leaves the old file or the whole
+// new one, and keeps the new one once WriteFileSynced returns.
+func WriteFileSynced(fsys FS, name string, data []byte) error {
+	return writeFile(fsys, name, data, true)
+}
+
+func writeFile(fsys FS, name string, data []byte, synced bool) error {
 	tmp := name + ".tmp"
 	f, err := fsys.Open(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
 	if err != nil {
 		return err
 	}
 	_, err = f.Write(data)
+	if err == nil && synced {
+		err = f.Sync()
+	}
 	if err = errors.Combine(err, f.Close()); err == nil {
 		err = fsys.Rename(tmp, name)
 	}
 	if err != nil {
 		return errors.Combine(err, fsys.Remove(tmp))
+	}
+	if synced {
+		return fsys.SyncDir(path.Dir(name))
 	}
 	return nil
 }

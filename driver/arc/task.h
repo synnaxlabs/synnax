@@ -9,18 +9,24 @@
 
 #pragma once
 
+#include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "absl/log/log.h"
 
 #include "client/cpp/arc/arc.h"
+#include "client/cpp/arc/task/json.gen.h"
 #include "client/cpp/synnax.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/strings/strings.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "arc/cpp/runtime/errors/errors.h"
@@ -38,6 +44,22 @@
 #include "driver/task/task.h"
 
 namespace driver::arc {
+/// @brief the separator between the keys of a scope path in a status message.
+inline const std::string PATH_SEPARATOR = " › ";
+
+/// @brief returns the status message and description that show the active top-level
+/// scopes of a program.
+inline std::pair<std::string, std::string>
+scope_text(const synnax::arc::task::StatusData &data) {
+    if (data.scopes.empty())
+        return {"Idle", "No sequence or stage runs. A trigger can start one."};
+    std::vector<std::string> paths;
+    paths.reserve(data.scopes.size());
+    for (const auto &sc: data.scopes)
+        paths.push_back(x::strings::join(sc.path, PATH_SEPARATOR));
+    return {"Running " + x::strings::join(paths, ", "), ""};
+}
+
 /// @brief configuration for an arc runtime task.
 struct TaskConfig : ::synnax::task::PersistConfig {
     x::uuid::UUID arc_key;
@@ -46,13 +68,17 @@ struct TaskConfig : ::synnax::task::PersistConfig {
     /// @brief loop iterations and function calls that the program can run in one
     /// cycle. Not read from the task's JSON config.
     std::int64_t loop_budget = ::arc::runtime::wasm::DEFAULT_LOOP_BUDGET;
+    /// @brief bytes of guest memory that each node's batch call can take. Not read from
+    /// the task's JSON config.
+    std::uint32_t batch_capacity = ::arc::runtime::wasm::DEFAULT_BATCH_CAPACITY;
 
     TaskConfig(TaskConfig &&other) noexcept:
         ::synnax::task::PersistConfig(std::move(other)),
         arc_key(other.arc_key),
         program(std::move(other.program)),
         loop(other.loop),
-        loop_budget(other.loop_budget) {}
+        loop_budget(other.loop_budget),
+        batch_capacity(other.batch_capacity) {}
 
     TaskConfig(const TaskConfig &) = delete;
     const TaskConfig &operator=(const TaskConfig &) = delete;
@@ -98,6 +124,13 @@ struct TaskConfig : ::synnax::task::PersistConfig {
 /// @brief arc runtime task that manages both read and write pipelines.
 class Task final : public task::Task {
     std::shared_ptr<::arc::runtime::Runtime> runtime;
+    /// @brief allocates the RT core of each run. Null for a loop that runs unpinned.
+    std::shared_ptr<x::thread::rt::Manager> rt_manager;
+    x::thread::rt::Config rt_config;
+    /// @brief the RT core of the run. The loop holds the handle from load, and the task
+    /// fills it at each start and releases it at each stop, so a task built beside a
+    /// running one takes no core.
+    std::shared_ptr<x::thread::rt::Handle> rt_handle;
     std::unique_ptr<pipeline::Acquisition> acquisition;
     std::unique_ptr<pipeline::Control> control;
     /// @brief guards state, opening, and pending_starts, which the command, pipeline,
@@ -108,6 +141,21 @@ class Task final : public task::Task {
     bool opening = false;
     /// @brief the start commands to answer once the command streamer opens.
     std::vector<std::string> pending_starts;
+    /// @brief the active top-level scopes of the program, or nullopt before its first
+    /// cycle in this run. Requires state_mu.
+    std::optional<synnax::arc::task::StatusData> scopes;
+    /// @brief guards pending_scopes and scopes_closed.
+    std::mutex scopes_mu;
+    /// @brief wakes scopes_thread when scopes wait or the task closes.
+    std::condition_variable scopes_cv;
+    /// @brief the latest scopes that the runtime reported, until scopes_thread takes
+    /// them.
+    std::optional<synnax::arc::task::StatusData> pending_scopes;
+    /// @brief true once the task closes, which ends scopes_thread.
+    bool scopes_closed = false;
+    /// @brief shows the scopes that the runtime reports, so the runtime thread never
+    /// waits on a status lock.
+    std::thread scopes_thread;
 
     /// @brief answers every pending start with the current status. Requires state_mu.
     void answer_pending_starts() {
@@ -115,6 +163,51 @@ class Task final : public task::Task {
             this->state.send_start(key);
         this->pending_starts.clear();
         this->opening = false;
+        this->send_scopes();
+    }
+
+    /// @brief shows the active scopes in the status of a task that runs. Requires
+    /// state_mu.
+    void send_scopes() {
+        if (!this->scopes.has_value()) return;
+        const auto [message, description] = scope_text(*this->scopes);
+        this->state.send_running(
+            message,
+            description,
+            this->scopes->to_json().get<x::json::json::object_t>()
+        );
+    }
+
+    /// @brief hands the active paths of the program to scopes_thread. Runs on the
+    /// runtime thread, and never blocks on a status write.
+    void set_scopes(const std::vector<::arc::runtime::scheduler::Path> &paths) {
+        synnax::arc::task::StatusData data;
+        for (const auto &p: paths)
+            data.scopes.push_back({.path = p});
+        {
+            std::lock_guard lock(this->scopes_mu);
+            this->pending_scopes = std::move(data);
+        }
+        this->scopes_cv.notify_one();
+    }
+
+    /// @brief shows each pending set of scopes until the task closes.
+    void run_scopes() {
+        std::unique_lock lock(this->scopes_mu);
+        while (true) {
+            this->scopes_cv.wait(lock, [this] {
+                return this->scopes_closed || this->pending_scopes.has_value();
+            });
+            if (this->scopes_closed) return;
+            auto data = std::exchange(this->pending_scopes, std::nullopt);
+            lock.unlock();
+            if (data.has_value()) {
+                std::lock_guard state_lock(this->state_mu);
+                this->scopes = std::move(*data);
+                this->send_scopes();
+            }
+            lock.lock();
+        }
     }
 
     /// @brief source that reads output data from the arc runtime.
@@ -193,6 +286,9 @@ class Task final : public task::Task {
     /// @brief starts the runtime and the pipeline that writes its outputs.
     /// @returns false if the runtime already runs.
     bool start_runtime() {
+        if (this->runtime->running()) return false;
+        if (this->rt_manager != nullptr)
+            *this->rt_handle = this->rt_manager->allocate(this->rt_config);
         if (!this->runtime->start()) return false;
         return !this->acquisition || this->acquisition->start();
     }
@@ -208,13 +304,14 @@ public:
     ) {
         auto task = std::unique_ptr<Task>(new Task(task_meta, ctx));
 
-        std::shared_ptr<x::thread::rt::Handle> rt_handle;
         if (rt_manager != nullptr) {
-            x::thread::rt::Config base_rt;
-            base_rt.enabled = true;
-            base_rt.priority = ::arc::runtime::loop::DEFAULT_RT_PRIORITY;
-            rt_handle = std::make_shared<x::thread::rt::Handle>(
-                rt_manager->allocate(base_rt)
+            task->rt_manager = rt_manager;
+            task->rt_config.enabled = true;
+            task->rt_config.priority = ::arc::runtime::loop::DEFAULT_RT_PRIORITY;
+            task->rt_handle = std::make_shared<x::thread::rt::Handle>(
+                x::thread::rt::CPU_AFFINITY_NONE,
+                task->rt_config,
+                nullptr
             );
         }
 
@@ -258,7 +355,7 @@ public:
                         }
                     ),
                 },
-            .rt_handle = rt_handle,
+            .rt_handle = task->rt_handle,
             .report =
                 [task_ptr = task.get()](
                     const std::string &message,
@@ -268,6 +365,10 @@ public:
                     task_ptr->state.send_warning(message, description);
                 },
             .loop_budget = cfg.loop_budget,
+            .on_scopes = [task_ptr = task.get()](
+                             const std::vector<::arc::runtime::scheduler::Path> &paths
+                         ) { task_ptr->set_scopes(paths); },
+            .batch_capacity = cfg.batch_capacity,
         };
 
         const auto fail = [task_ptr = task.get()](const x::errors::Error &err) {
@@ -286,7 +387,7 @@ public:
             [task_ptr = task.get(),
              fail](const ::arc::ir::Node &node, const x::errors::Error &err) {
                 const auto description = "The " + node.type +
-                                         " node failed: " + err.data;
+                                         " node failed: " + err.data();
                 if (err.matches(::arc::runtime::errors::LOOP_BUDGET)) {
                     fail(x::errors::Error(err, description));
                     return;
@@ -298,6 +399,9 @@ public:
         if (err) return {nullptr, err};
 
         task->runtime = std::move(rt);
+        task->scopes_thread = std::thread([task_ptr = task.get()] {
+            task_ptr->run_scopes();
+        });
 
         if (!writer_factory)
             writer_factory = bypass::pipeline::create_writer_factory(ctx);
@@ -359,6 +463,7 @@ public:
                 this->state.ack(cmd_key, true);
                 return false;
             }
+            this->scopes.reset();
             if (this->control) {
                 this->opening = true;
                 this->pending_starts = {cmd_key};
@@ -377,6 +482,7 @@ public:
         const auto started = this->start_runtime();
         std::lock_guard lock(this->state_mu);
         this->state.send_start(cmd_key);
+        this->send_scopes();
         return started;
     }
 
@@ -387,12 +493,19 @@ public:
         auto acq_stopped = true;
         if (this->acquisition) acq_stopped = this->acquisition->stop();
         const auto runtime_stopped = this->runtime->stop();
+        if (this->rt_handle != nullptr) this->rt_handle->release();
         std::lock_guard lock(this->state_mu);
         // A start the streamer never answered still needs its reply.
         for (const auto &key: this->pending_starts)
             this->state.ack(key, false);
         this->pending_starts.clear();
         this->opening = false;
+        {
+            std::lock_guard scopes_lock(this->scopes_mu);
+            this->pending_scopes.reset();
+        }
+        this->scopes.reset();
+        this->state.set_data(std::nullopt);
         if (propagate_state) this->state.send_stop(cmd_key);
         return control_stopped && acq_stopped && runtime_stopped;
     }
@@ -412,5 +525,14 @@ public:
     }
 
     [[nodiscard]] std::string name() const override { return "Arc Runtime Task"; }
+
+    ~Task() override {
+        {
+            std::lock_guard lock(this->scopes_mu);
+            this->scopes_closed = true;
+        }
+        this->scopes_cv.notify_one();
+        if (this->scopes_thread.joinable()) this->scopes_thread.join();
+    }
 };
 }

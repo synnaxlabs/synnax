@@ -14,6 +14,7 @@ package v5
 import (
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
@@ -33,7 +34,7 @@ func (rc ReadConfig) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	w.Bool(rc.NanFillEnabled)
+	w.Bool(rc.NaNFillEnabled)
 	return nil
 }
 
@@ -77,7 +78,7 @@ func (rc *ReadConfig) DecodeOrc(r *orc.Reader) error {
 			}
 		}
 	}
-	if rc.NanFillEnabled, err = r.Bool(); err != nil {
+	if rc.NaNFillEnabled, err = r.Bool(); err != nil {
 		return err
 	}
 	return nil
@@ -123,16 +124,6 @@ func (re ReadEndpoint) EncodeOrc(w *orc.Writer) error {
 			}
 		}
 	}
-	w.Bool(re.Fields != nil)
-	if re.Fields != nil {
-		w.Uint32(uint32(len(re.Fields)))
-		for i := range re.Fields {
-			if err := re.Fields[i].EncodeOrc(w); err != nil {
-				return err
-			}
-		}
-	}
-	w.String(re.Index)
 	return nil
 }
 
@@ -150,7 +141,7 @@ func (re *ReadEndpoint) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
-		re.Method = Method(rawV)
+		re.Method = http.Method(rawV)
 	}
 	if re.Path, err = r.String(); err != nil {
 		return err
@@ -165,7 +156,7 @@ func (re *ReadEndpoint) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			re.Headers = make([]Header, n)
+			re.Headers = make([]http.Header, n)
 			for i := range re.Headers {
 				if err = re.Headers[i].DecodeOrc(r); err != nil {
 					return err
@@ -183,7 +174,7 @@ func (re *ReadEndpoint) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			re.QueryParams = make([]QueryParam, n)
+			re.QueryParams = make([]http.QueryParam, n)
 			for i := range re.QueryParams {
 				if err = re.QueryParams[i].DecodeOrc(r); err != nil {
 					return err
@@ -224,27 +215,6 @@ func (re *ReadEndpoint) DecodeOrc(r *orc.Reader) error {
 				}
 			}
 		}
-	}
-	{
-		present, err := r.Bool()
-		if err != nil {
-			return err
-		}
-		if present {
-			n, err := r.CollectionLen()
-			if err != nil {
-				return err
-			}
-			re.Fields = make([]ReadField, n)
-			for i := range re.Fields {
-				if err = re.Fields[i].DecodeOrc(r); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	if re.Index, err = r.String(); err != nil {
-		return err
 	}
 	return nil
 }
@@ -354,7 +324,7 @@ func (we *WriteEndpoint) DecodeOrc(r *orc.Reader) error {
 		if err != nil {
 			return err
 		}
-		we.Method = Method(rawV)
+		we.Method = http.Method(rawV)
 	}
 	if we.Path, err = r.String(); err != nil {
 		return err
@@ -369,7 +339,7 @@ func (we *WriteEndpoint) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			we.Headers = make([]Header, n)
+			we.Headers = make([]http.Header, n)
 			for i := range we.Headers {
 				if err = we.Headers[i].DecodeOrc(r); err != nil {
 					return err
@@ -387,7 +357,7 @@ func (we *WriteEndpoint) DecodeOrc(r *orc.Reader) error {
 			if err != nil {
 				return err
 			}
-			we.QueryParams = make([]QueryParam, n)
+			we.QueryParams = make([]http.QueryParam, n)
 			for i := range we.QueryParams {
 				if err = we.QueryParams[i].DecodeOrc(r); err != nil {
 					return err

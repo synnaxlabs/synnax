@@ -14,6 +14,7 @@ from pydantic import BaseModel, JsonValue
 from freighter import Empty, UnaryClient
 from synnax import label
 from synnax.resource import ID, CrudeID
+from synnax.status import actions_gen
 from synnax.status.types_gen import (
     Cursor,
     Key,
@@ -39,9 +40,10 @@ class _SetResponse(BaseModel):
     statuses: list[Status[JsonValue]]
 
 
-class _RenameRequest(BaseModel):
+class _DispatchRequest(BaseModel):
     key: Key
-    name: str
+    dispatch_key: str = ""
+    actions: list[actions_gen.Action]
 
 
 class _DeleteRequest(BaseModel):
@@ -85,7 +87,7 @@ class Client:
         """Creates or updates one or more statuses. A status with an owner updates the
         status that owner already holds, whatever its key. A create stores the labels a
         status carries. An update keeps the stored labels: change them with
-        ``client.labels.label`` and ``client.labels.remove``.
+        ``edit_labels``.
 
         :param status: A single status or a list of statuses to set.
         :returns: Each status as stored, with its key and labels resolved. A single
@@ -208,7 +210,7 @@ class Client:
         :param search_term: A fuzzy search term matched against status names and
             messages.
         :param limit: The maximum number of statuses to retrieve.
-        :param order: The order of the statuses. Defaults to key order.
+        :param order: The order of the statuses. Defaults to no set order.
         :param after: Retrieves the statuses past this position in the order: the key of
             the last status of the page before, and its value of the order field.
         :param one: Returns one status for any filter.
@@ -240,6 +242,20 @@ class Client:
         res = self.client.send(_RETRIEVE_ENDPOINT, req, RetrieveResponse).statuses
         return sole("status", req, res) if single else res
 
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a status, in order, in one transaction.
+
+        :param key: The key of the status.
+        :param actions: The actions to apply, such as ``status.set`` on the name or
+            labels of the status.
+        :raises NotFoundError: If no status has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = _DispatchRequest(key=key, actions=normalize(actions))
+        self.client.send("/status/dispatch", req, Empty)
+
     def rename(self, key: Key, name: str) -> None:
         """Renames a status.
 
@@ -247,7 +263,35 @@ class Client:
         :param name: The new name for the status.
         :raises NotFoundError: If no status has the given key.
         """
-        self.client.send("/status/rename", _RenameRequest(key=key, name=name), Empty)
+        self.dispatch(
+            key, actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
+        )
+
+    def edit_labels(
+        self,
+        key: Key,
+        *,
+        added: list[label.Key] | None = None,
+        removed: list[label.Key] | None = None,
+    ) -> None:
+        """Adds and removes labels on a status in one transaction. The labels it holds
+        that the edit does not name stay in place.
+
+        :param key: The key of the status.
+        :param added: The keys of the labels to add.
+        :param removed: The keys of the labels to remove.
+        :raises NotFoundError: If no status has the given key.
+        """
+        actions: list[actions_gen.Action] = [
+            actions_gen.insert(actions_gen.InsertPayload(path=["labels"], value=str(k)))
+            for k in added or []
+        ]
+        actions += [
+            actions_gen.remove(actions_gen.RemovePayload(path=["labels"], key=str(k)))
+            for k in removed or []
+        ]
+        if actions:
+            self.dispatch(key, actions)
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Delete statuses by their keys.

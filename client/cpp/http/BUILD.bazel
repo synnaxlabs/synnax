@@ -21,9 +21,17 @@ cc_library(
         "//client/cpp/device",
         "//client/cpp/icd",
         "//client/cpp/task",
+        "//x/cpp/http",
         "//x/cpp/json",
         "//x/cpp/payload",
         "//x/cpp/telem",
         "//x/cpp/uuid",
     ],
+)
+
+cc_library(
+    name = "client",
+    hdrs = ["client.h"],
+    visibility = ["//visibility:public"],
+    deps = ["//client/cpp/http/server"],
 )

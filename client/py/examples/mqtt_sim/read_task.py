@@ -28,7 +28,6 @@ import numpy as np
 
 import synnax as sy
 from synnax import mqtt
-from x import payload
 
 client = sy.Synnax()
 
@@ -52,12 +51,21 @@ pressure = client.channels.create(
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
-# An enum field turns a string in the payload into a number.
+# A field with words turns a word in the payload into the value of its entry.
 running = client.channels.create(
     name="mqtt_running",
     index=mqtt_time.key,
     data_type=sy.DataType.UINT8,
     retrieve_if_name_exists=True,
+)
+
+# The enumeration names the states of the plant.
+plant_state = client.enumerations.create(
+    name="Plant State",
+    entries=[
+        sy.enumeration.Entry(key="idle", value=0, name="Idle"),
+        sy.enumeration.Entry(key="running", value=1, name="Running"),
+    ],
 )
 
 # The ICD describes the payload. The read task binds its fields to channels.
@@ -66,10 +74,13 @@ pressure_field = sy.icd.FloatJSONField(name="Pressure", pointer="/pressure")
 state_field = sy.icd.UnsignedJSONField(
     name="Running",
     pointer="/state",
-    enum_values=[
-        payload.UnsignedEntry(label="idle", value=payload.Unsigned(0)),
-        payload.UnsignedEntry(label="running", value=payload.Unsigned(1)),
-    ],
+    states=sy.icd.States(
+        enumeration=plant_state.key,
+        words=[
+            sy.icd.Word(text="idle", entry="idle"),
+            sy.icd.Word(text="running", entry="running"),
+        ],
+    ),
 )
 sensors = sy.icd.Message(
     name="Sensors",

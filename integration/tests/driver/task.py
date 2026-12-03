@@ -26,6 +26,7 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import hold
+from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
 from x.telem import to_float
 
@@ -67,6 +68,8 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
         self, device_client: sy.device.Client
     ) -> sy.Device | None: ...
 
+    def write_bindings(self, client: UnaryClient) -> None: ...
+
 
 Task: TypeAlias = DriverTask[sy.task.StartConfig]
 """The bound of the task that a TaskCase tests."""
@@ -101,6 +104,21 @@ def create_channel(
             index=index,
             retrieve_if_name_exists=True,
         ).key
+    )
+
+
+def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.States:
+    """Create an enumeration named name whose entry i has the key words[i] and the
+    value i, and return states that link it with each of words."""
+    created = client.enumerations.create(
+        name=name,
+        entries=[
+            sy.enumeration.Entry(key=w, value=i, name=w) for i, w in enumerate(words)
+        ],
+    )
+    return sy.icd.States(
+        enumeration=created.key,
+        words=[sy.icd.Word(text=w, entry=w) for w in words],
     )
 
 

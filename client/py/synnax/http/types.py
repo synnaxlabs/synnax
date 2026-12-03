@@ -10,18 +10,17 @@
 from typing import Any, override
 from uuid import uuid4
 
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel, field_validator
 
 from synnax import device, icd, rack as rack_, task
 from synnax.http.types_gen import (
-    Header,
-    QueryParam,
     ReadConfig,
     ReadEndpoint,
     WriteConfig,
     WriteEndpoint,
 )
 from synnax.telem import CrudeRate, Rate
+from x.http import Header, QueryParam
 
 MAKE = "http"
 MODEL = "HTTP server"
@@ -61,6 +60,21 @@ class HealthCheck(BaseModel):
     query_params: list[QueryParam] | None = None
     body: str | None = None
     response: ExpectedResponse | None = None
+
+    @field_validator("headers", "query_params", mode="before")
+    @classmethod
+    def _drop_blank_rows(cls, rows: Any) -> Any:
+        """Drop the stored rows with no name, which the Driver skipped."""
+        if not isinstance(rows, list):
+            return rows
+        return [
+            r
+            for r in rows
+            if not (
+                isinstance(r, dict)
+                and (r.get("name") == "" or r.get("parameter") == "")
+            )
+        ]
 
 
 class ReadTask(
@@ -109,31 +123,6 @@ class ReadTask(
             nan_fill_enabled=nan_fill_enabled,
         )
         task.assign_keys(self.config.endpoints)
-        for ep in self.config.endpoints:
-            task.assign_keys(ep.fields)
-
-    @override
-    def update_device_properties(self, device_client: device.Client) -> device.Device:
-        """Sync channel mappings to device properties."""
-        dev = device_client.retrieve(key=self.config.device)
-        props = dict(dev.properties)
-        read = device.ensure_object(props, "read")
-        for ep in self.config.endpoints:
-            # An endpoint that reads ICD messages binds its channels in the messages.
-            if len(ep.fields) == 0:
-                continue
-            channels: dict[str, JsonValue] = {}
-            index_key = 0
-            for field in ep.fields:
-                channels[field.pointer] = field.channel
-                if ep.index != "" and field.key == ep.index:
-                    index_key = field.channel
-            read[ep.path] = {"index": index_key, "channels": channels}
-        dev.properties = props
-        device_client.dispatch(
-            dev.key, device.set(device.SetPayload(path=["properties"], value=props))
-        )
-        return dev
 
 
 class WriteTask(

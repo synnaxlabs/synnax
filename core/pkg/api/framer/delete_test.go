@@ -10,14 +10,19 @@
 package framer_test
 
 import (
+	"uuid"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -37,8 +42,9 @@ var _ = Describe("Delete by keys and names", func() {
 		})).To(Succeed())
 		keys := channel.Keys{ch.Key()}
 		w := MustSucceed(framerSvc.OpenWriter(ctx, svcframer.WriterConfig{
-			Start: telem.SecondTS,
-			Keys:  keys,
+			Start:          telem.SecondTS,
+			Keys:           keys,
+			ControlSubject: testSubject,
 		}))
 		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 			telem.NewSeriesSecondsTSV(1, 2, 3),
@@ -85,28 +91,54 @@ var _ = Describe("Delete by keys and names", func() {
 		Expect(otherHasData()).To(BeTrue())
 	})
 
-	It("Should delete nothing when no key or name gives a channel", func(
+	It("Should delete nothing when the request names no channel", func(
 		ctx SpecContext,
 	) {
 		_, otherHasData := written(ctx)
 		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
 			Bounds: telem.TimeRangeMax,
 		})).Error().ToNot(HaveOccurred())
-		Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
-			Names:  []string{UniqueChannelName()},
-			Bounds: telem.TimeRangeMax,
-		})).Error().ToNot(HaveOccurred())
 		Expect(otherHasData()).To(BeTrue())
 	})
 
-	It("Should delete the data of the keys when a name beside them holds no channel",
+	It("Should delete by name the data that the subject can delete but not retrieve",
+		func(ctx SpecContext) {
+			ch, hasData := written(ctx)
+			u := MustSucceed(rbactestutil.CreateUser(
+				ctx, db, rbacSvc, userSvc, user.User{Name: uuid.New().String()},
+			))
+			MustSucceed(rbactestutil.Grant(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				u.Key,
+				[]access.Action{access.ActionDelete},
+				svcframer.ResourceIDs(channel.Keys{ch.Key()})...,
+			))
+			Expect(apiSvc.Delete(
+				subjectCtx(ctx, u.ResourceID()),
+				db,
+				apiframer.DeleteRequest{
+					Names:  []string{ch.Name},
+					Bounds: telem.TimeRangeMax,
+				},
+			)).Error().ToNot(HaveOccurred())
+			Expect(hasData()).To(BeFalse())
+		})
+
+	It(
+		"Should refuse the request and keep the data of its keys when a name beside them "+
+			"holds no channel",
 		func(ctx SpecContext) {
 			byKey, keyHasData := written(ctx)
+			missing := UniqueChannelName()
 			Expect(apiSvc.Delete(rootCtx(ctx), db, apiframer.DeleteRequest{
 				Keys:   channel.Keys{byKey.Key()},
-				Names:  []string{UniqueChannelName()},
+				Names:  []string{missing},
 				Bounds: telem.TimeRangeMax,
-			})).Error().ToNot(HaveOccurred())
-			Expect(keyHasData()).To(BeFalse())
-		})
+			})).Error().To(MatchError(missing + " does not exist"))
+			Expect(keyHasData()).To(BeTrue())
+		},
+	)
 })

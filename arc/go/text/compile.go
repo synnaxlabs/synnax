@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package text turns Arc source text into programs. It parses and analyzes the text
+// into IR and compiles the IR to WebAssembly.
 package text
 
 import (

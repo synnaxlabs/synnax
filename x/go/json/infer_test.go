@@ -51,7 +51,7 @@ func documents(source string, n int, data func(i int) string) []xjson.Document {
 func fieldAt(shape xjson.Shape, pointer string) xjson.InferredField {
 	GinkgoHelper()
 	for _, f := range shape.Fields {
-		if f.Pointer.String() == pointer {
+		if f.Pointer == pointer {
 			return f
 		}
 	}
@@ -59,20 +59,29 @@ func fieldAt(shape xjson.Shape, pointer string) xjson.InferredField {
 	return xjson.InferredField{}
 }
 
+// samplesOf returns the sample of each field of shape.
+func samplesOf(shape xjson.Shape) []string {
+	samples := make([]string, len(shape.Fields))
+	for i, f := range shape.Fields {
+		samples[i] = f.Sample
+	}
+	return samples
+}
+
 // indexPointer returns the pointer of the index of shape, or "none".
 func indexPointer(shape xjson.Shape) string {
-	if shape.Index < 0 {
+	if shape.Index == nil {
 		return "none"
 	}
-	return shape.Fields[shape.Index].Pointer.String()
+	return *shape.Index
 }
 
 // presentPointer returns the pointer of the present field of shape, or "none".
 func presentPointer(shape xjson.Shape) string {
-	if shape.Present < 0 {
+	if shape.Present == nil {
 		return "none"
 	}
-	return shape.Fields[shape.Present].Pointer.String()
+	return *shape.Present
 }
 
 // narrow and wide return a document with a seconds timestamp offset s from t0, where
@@ -102,7 +111,7 @@ func stamped(source string, n int, fields func(i int) string) []xjson.Document {
 var _ = Describe("Infer", func() {
 	It("Should find an ISO 8601 index and an enum", func() {
 		states := []string{"open", "closed", "open", "open"}
-		shapes := xjson.Infer(documents("valves", 4, func(i int) string {
+		shapes, _ := xjson.Infer(documents("valves", 4, func(i int) string {
 			return fmt.Sprintf(
 				`{"time":"2026-01-02T03:04:%02dZ","state":%q,"position":%d.5}`,
 				i, states[i], i,
@@ -110,21 +119,20 @@ var _ = Describe("Infer", func() {
 		}))
 		Expect(shapes).To(HaveLen(1))
 		Expect(shapes[0].Sources).To(Equal([]string{"valves"}))
-		Expect(shapes[0].Count).To(Equal(4))
+		Expect(shapes[0].Count).To(BeEquivalentTo(4))
 		Expect(indexPointer(shapes[0])).To(Equal("/time"))
 		Expect(fieldAt(shapes[0], "/time")).To(Equal(xjson.InferredField{
-			Pointer:    xjson.Pointer{"time"},
-			DataType:   telem.TimestampT,
+			Pointer:    "/time",
 			Kind:       payload.KindTimestamp,
-			Type:       xjson.String,
-			TimeFormat: new(xjson.ISO8601),
-			Count:      4,
+			Type:       payload.JSONTypeString,
+			TimeFormat: new(payload.TimeFormatISO8601),
+			Sample:     `"2026-01-02T03:04:03Z"`,
 		}))
 		state := fieldAt(shapes[0], "/state")
-		Expect(state.DataType).To(Equal(telem.StringT))
-		Expect(state.Enum).To(Equal([]string{"closed", "open"}))
+		Expect(state.Kind).To(Equal(payload.KindString))
+		Expect(state.EnumLabels).To(Equal([]string{"closed", "open"}))
 		position := fieldAt(shapes[0], "/position")
-		Expect(position.DataType).To(Equal(telem.Float64T))
+		Expect(position.Kind).To(Equal(payload.KindFloat))
 		Expect(position.TimeFormat).To(BeNil())
 	})
 
@@ -141,15 +149,15 @@ var _ = Describe("Infer", func() {
 			)
 		})...)
 		docs = append(docs, documents("tank-2", 3, pressure)...)
-		shapes := xjson.Infer(docs)
+		shapes, _ := xjson.Infer(docs)
 		Expect(shapes).To(HaveLen(2))
 		Expect(shapes[0].Sources).To(Equal([]string{"tank-1", "tank-2"}))
-		Expect(shapes[0].Count).To(Equal(6))
+		Expect(shapes[0].Count).To(BeEquivalentTo(6))
 		Expect(fieldAt(shapes[0], "/ts").TimeFormat).
-			To(HaveValue(Equal(xjson.UnixMillisecond)))
-		Expect(fieldAt(shapes[0], "/pressure").DataType).To(Equal(telem.Int64T))
+			To(HaveValue(Equal(payload.TimeFormatUnixMs)))
+		Expect(fieldAt(shapes[0], "/pressure").Kind).To(Equal(payload.KindInteger))
 		Expect(shapes[1].Sources).To(Equal([]string{"pump-1"}))
-		Expect(fieldAt(shapes[1], "/running").DataType).To(Equal(telem.Uint8T))
+		Expect(fieldAt(shapes[1], "/running").Kind).To(Equal(payload.KindBoolean))
 	})
 
 	It("Should give one shape to many sources of one value and one time", func() {
@@ -165,13 +173,13 @@ var _ = Describe("Infer", func() {
 				},
 			)...)
 		}
-		shapes := xjson.Infer(docs)
+		shapes, _ := xjson.Infer(docs)
 		Expect(shapes).To(HaveLen(1))
 		Expect(shapes[0].Sources).To(HaveLen(5))
 		Expect(shapes[0].Fields).To(HaveLen(2))
 		Expect(indexPointer(shapes[0])).To(Equal("/time"))
 		Expect(fieldAt(shapes[0], "/time").TimeFormat).
-			To(HaveValue(Equal(xjson.UnixSecond)))
+			To(HaveValue(Equal(payload.TimeFormatUnixSec)))
 	})
 
 	It("Should give a shape to each cluster of documents of one source", func() {
@@ -186,21 +194,21 @@ var _ = Describe("Infer", func() {
 		docs = append(docs, documents("line-2", 2, func(i int) string {
 			return clusters(i * 2)
 		})...)
-		shapes := xjson.Infer(docs)
+		shapes, _ := xjson.Infer(docs)
 		Expect(shapes).To(HaveLen(2))
 		Expect(shapes[0].Sources).To(Equal([]string{"line-1", "line-2"}))
-		Expect(shapes[0].Count).To(Equal(5))
+		Expect(shapes[0].Count).To(BeEquivalentTo(5))
 		Expect(shapes[0].Fields).To(HaveLen(3))
-		Expect(fieldAt(shapes[0], "/pressure").DataType).To(Equal(telem.Float64T))
+		Expect(fieldAt(shapes[0], "/pressure").Kind).To(Equal(payload.KindFloat))
 		Expect(indexPointer(shapes[0])).To(Equal("/time"))
 		Expect(shapes[1].Sources).To(Equal([]string{"line-1"}))
-		Expect(shapes[1].Count).To(Equal(3))
-		Expect(fieldAt(shapes[1], "/state").Type).To(Equal(xjson.String))
+		Expect(shapes[1].Count).To(BeEquivalentTo(3))
+		Expect(fieldAt(shapes[1], "/state").Type).To(Equal(payload.JSONTypeString))
 		Expect(indexPointer(shapes[1])).To(Equal("/time"))
 	})
 
 	It("Should join a cluster whose fields are all in one wider cluster", func() {
-		shapes := xjson.Infer(documents("tank", 4, func(i int) string {
+		shapes, _ := xjson.Infer(documents("tank", 4, func(i int) string {
 			flow := "2"
 			if i%2 == 1 {
 				flow = "null"
@@ -210,13 +218,13 @@ var _ = Describe("Infer", func() {
 			)
 		}))
 		Expect(shapes).To(HaveLen(1))
-		Expect(shapes[0].Count).To(Equal(4))
-		Expect(fieldAt(shapes[0], "/flow").Count).To(Equal(2))
+		Expect(shapes[0].Count).To(BeEquivalentTo(4))
+		Expect(shapes[0].Fields).To(HaveLen(3))
 		Expect(indexPointer(shapes[0])).To(Equal("/ts"))
 	})
 
 	It("Should keep apart a cluster whose fields are in two wider clusters", func() {
-		shapes := xjson.Infer(documents("line", 3, func(i int) string {
+		shapes, _ := xjson.Infer(documents("line", 3, func(i int) string {
 			return [...]string{
 				`{"t":1,"pressure":1}`,
 				`{"t":2,"state":"run"}`,
@@ -225,11 +233,11 @@ var _ = Describe("Infer", func() {
 		}))
 		Expect(shapes).To(HaveLen(3))
 		Expect(shapes[2].Fields).To(HaveLen(1))
-		Expect(shapes[2].Count).To(Equal(1))
+		Expect(shapes[2].Count).To(BeEquivalentTo(1))
 	})
 
 	It("Should give documents with no fields to no cluster of two", func() {
-		shapes := xjson.Infer(documents("line", 4, func(i int) string {
+		shapes, _ := xjson.Infer(documents("line", 4, func(i int) string {
 			return [...]string{
 				`{"t":1,"pressure":1}`,
 				`{"t":2,"state":"run"}`,
@@ -238,30 +246,74 @@ var _ = Describe("Infer", func() {
 			}[i]
 		}))
 		Expect(shapes).To(HaveLen(2))
-		Expect(shapes[0].Count).To(Equal(1))
-		Expect(shapes[1].Count).To(Equal(1))
+		Expect(shapes[0].Count).To(BeEquivalentTo(1))
+		Expect(shapes[1].Count).To(BeEquivalentTo(1))
 	})
 
 	It(
 		"Should give documents with no fields to the one cluster of their source",
 		func() {
-			shapes := xjson.Infer(documents("tank", 2, func(i int) string {
+			shapes, _ := xjson.Infer(documents("tank", 2, func(i int) string {
 				return [...]string{`{"pressure":1}`, `{}`}[i]
 			}))
 			Expect(shapes).To(HaveLen(1))
-			Expect(shapes[0].Count).To(Equal(2))
-			Expect(fieldAt(shapes[0], "/pressure").Count).To(Equal(1))
+			Expect(shapes[0].Count).To(BeEquivalentTo(2))
+			Expect(shapes[0].Fields).To(HaveLen(1))
 		},
 	)
 
+	It("Should give a document with containers and no fields to the one cluster of "+
+		"its source", func() {
+		shapes, _ := xjson.Infer(documents("tank", 2, func(i int) string {
+			return [...]string{`{"pressure":1}`, `{"faults":[3]}`}[i]
+		}))
+		Expect(shapes).To(HaveLen(1))
+		Expect(shapes[0].Count).To(BeEquivalentTo(2))
+		Expect(shapes[0].Containers).To(Equal([]string{"/faults"}))
+	})
+
+	It("Should give a shape to each set of containers of a source", func() {
+		shapes, _ := xjson.Infer(stamped("pump", 4, func(i int) string {
+			return [...]string{`"rpm":1,"faults":[1]`, `"rpm":2,"alarms":{}`}[i%2]
+		}))
+		Expect(shapes).To(HaveLen(2))
+		Expect(shapes[0].Count).To(BeEquivalentTo(2))
+		Expect(shapes[0].Containers).To(Equal([]string{"/faults"}))
+		Expect(presentPointer(shapes[0])).To(Equal("/faults"))
+		Expect(shapes[1].Containers).To(Equal([]string{"/alarms"}))
+		Expect(presentPointer(shapes[1])).To(Equal("/alarms"))
+	})
+
+	It("Should join a cluster whose fields and containers are all in a wider cluster",
+		func() {
+			shapes, _ := xjson.Infer(stamped("pump", 2, func(i int) string {
+				return [...]string{`"rpm":1`, `"rpm":2,"faults":[1]`}[i]
+			}))
+			Expect(shapes).To(HaveLen(1))
+			Expect(shapes[0].Count).To(BeEquivalentTo(2))
+			Expect(shapes[0].Containers).To(Equal([]string{"/faults"}))
+		},
+	)
+
+	It("Should keep apart a field and a container at one pointer", func() {
+		shapes, _ := xjson.Infer(stamped("pump", 2, func(i int) string {
+			return [...]string{`"status":1`, `"status":[1],"rpm":2`}[i]
+		}))
+		Expect(shapes).To(HaveLen(2))
+		Expect(shapes[0].Containers).To(BeEmpty())
+		Expect(presentPointer(shapes[0])).To(Equal("none"))
+		Expect(shapes[1].Containers).To(Equal([]string{"/status"}))
+		Expect(presentPointer(shapes[1])).To(Equal("/rpm"))
+	})
+
 	DescribeTable("Should split a source into clusters only up to 16 clusters",
 		func(sets, shapes, fields int) {
-			inferred := xjson.Infer(documents("devices", sets, func(i int) string {
+			inferred, _ := xjson.Infer(documents("devices", sets, func(i int) string {
 				return fmt.Sprintf(`{"device-%d":1}`, i)
 			}))
 			Expect(inferred).To(HaveLen(shapes))
 			Expect(inferred[0].Fields).To(HaveLen(fields))
-			Expect(inferred[0].Count).To(Equal(fields))
+			Expect(inferred[0].Count).To(BeEquivalentTo(fields))
 		},
 		Entry("16 clusters", 16, 16, 1),
 		Entry("17 clusters", 17, 1, 17),
@@ -281,7 +333,8 @@ var _ = Describe("Infer", func() {
 			docs = append(docs, documents("line", 1, func(int) string {
 				return `{"t":1,"state":"run"}`
 			})...)
-			Expect(xjson.Infer(docs)).To(HaveLen(shapes))
+			inferred, _ := xjson.Infer(docs)
+			Expect(inferred).To(HaveLen(shapes))
 		},
 		Entry("256 sets", 256, 2),
 		Entry("257 sets", 257, 1),
@@ -290,7 +343,7 @@ var _ = Describe("Infer", func() {
 	It(
 		"Should mark a shape by its first field that only its documents all hold",
 		func() {
-			shapes := xjson.Infer(stamped("pump", 3, func(i int) string {
+			shapes, _ := xjson.Infer(stamped("pump", 3, func(i int) string {
 				return [...]string{`"note":"x","rpm":1`, `"fault":3`, `"rpm":2`}[i]
 			}))
 			Expect(shapes).To(HaveLen(2))
@@ -300,9 +353,10 @@ var _ = Describe("Infer", func() {
 	)
 
 	DescribeTable(
-		"Should not mark a shape by a field that nests with a field of another",
+		"Should not mark a shape by a field that nests with a field or container of "+
+			"another",
 		func(kinds, present []string) {
-			shapes := xjson.Infer(documents("pump", len(kinds), func(i int) string {
+			shapes, _ := xjson.Infer(documents("pump", len(kinds), func(i int) string {
 				return kinds[i]
 			}))
 			pointers := make([]string, len(shapes))
@@ -323,10 +377,33 @@ var _ = Describe("Infer", func() {
 			[]string{`{"status":{"code":1},"fault":2}`, `{"status":"ok","rpm":3}`},
 			[]string{"/fault", "/rpm"},
 		),
+		Entry("an object and an empty object at one pointer",
+			[]string{`{"t":1,"status":{"code":1}}`, `{"t":2,"status":{}}`},
+			[]string{"none"},
+		),
 	)
 
+	It("Should mark a shape by a field before a container", func() {
+		shapes, _ := xjson.Infer(stamped("pump", 2, func(i int) string {
+			return [...]string{`"faults":[1],"code":3`, `"rpm":1`}[i]
+		}))
+		Expect(shapes).To(HaveLen(2))
+		Expect(presentPointer(shapes[0])).To(Equal("/code"))
+	})
+
+	It("Should not mark a shape by a container at a field of another shape", func() {
+		shapes, _ := xjson.Infer(stamped("pump", 2, func(i int) string {
+			return [...]string{`"status":"ok"`, `"status":{}`}[i]
+		}))
+		Expect(shapes).To(HaveLen(1))
+		Expect(shapes[0].Count).To(BeEquivalentTo(2))
+		Expect(presentPointer(shapes[0])).To(Equal("none"))
+		Expect(fieldAt(shapes[0], "/status").Optional).To(BeTrue())
+		Expect(shapes[0].Containers).To(Equal([]string{"/status"}))
+	})
+
 	It("Should mark a shape by a value field before its timestamp", func() {
-		shapes := xjson.Infer(documents("pump", 4, func(i int) string {
+		shapes, _ := xjson.Infer(documents("pump", 4, func(i int) string {
 			if i%2 == 0 {
 				return fmt.Sprintf(`{"ts":%d,"rpm":%d}`, t0Seconds+int64(i), i)
 			}
@@ -340,7 +417,7 @@ var _ = Describe("Infer", func() {
 	It(
 		"Should mark a shape by its timestamp when no value field sets it apart",
 		func() {
-			shapes := xjson.Infer(documents("pump", 4, func(i int) string {
+			shapes, _ := xjson.Infer(documents("pump", 4, func(i int) string {
 				if i%2 == 0 {
 					return fmt.Sprintf(`{"ts":%d,"v":%d}`, t0Seconds+int64(i), i)
 				}
@@ -353,7 +430,7 @@ var _ = Describe("Infer", func() {
 	)
 
 	It("Should not mark a shape by the whole document", func() {
-		shapes := xjson.Infer(documents("pump", 2, func(i int) string {
+		shapes, _ := xjson.Infer(documents("pump", 2, func(i int) string {
 			return [...]string{`1.5`, `{"rpm":1}`}[i]
 		}))
 		Expect(shapes).To(HaveLen(2))
@@ -362,7 +439,7 @@ var _ = Describe("Infer", func() {
 	})
 
 	It("Should give no present field to the only shape of its source", func() {
-		shapes := xjson.Infer(stamped("pump", 2, func(i int) string {
+		shapes, _ := xjson.Infer(stamped("pump", 2, func(i int) string {
 			return fmt.Sprintf(`"rpm":%d`, i)
 		}))
 		Expect(shapes).To(HaveLen(1))
@@ -370,13 +447,13 @@ var _ = Describe("Infer", func() {
 	})
 
 	It("Should merge the clusters of a source that no field tells apart", func() {
-		shapes := xjson.Infer(stamped("line", 5, func(i int) string {
+		shapes, _ := xjson.Infer(stamped("line", 5, func(i int) string {
 			return [...]string{
 				`"a":1,"b":1`, `"b":1,"c":1`, `"a":1,"b":1`, `"a":1,"c":1`, `"d":1`,
 			}[i]
 		}))
 		Expect(shapes).To(HaveLen(2))
-		Expect(shapes[0].Count).To(Equal(4))
+		Expect(shapes[0].Count).To(BeEquivalentTo(4))
 		Expect(shapes[0].Fields).To(HaveLen(4))
 		Expect(presentPointer(shapes[0])).To(Equal("none"))
 		Expect(indexPointer(shapes[0])).To(Equal("/ts"))
@@ -391,7 +468,7 @@ var _ = Describe("Infer", func() {
 			docs = append(docs, stamped("pump-2", 2, func(i int) string {
 				return [...]string{`"a":1,"b":1`, `"b":1,"d":1`}[i]
 			})...)
-			shapes := xjson.Infer(docs)
+			shapes, _ := xjson.Infer(docs)
 			Expect(shapes).To(HaveLen(3))
 			Expect(shapes[0].Sources).To(Equal([]string{"pump-1", "pump-2"}))
 			Expect(presentPointer(shapes[0])).To(Equal("none"))
@@ -401,109 +478,133 @@ var _ = Describe("Infer", func() {
 	)
 
 	It("Should keep every digit of a nanosecond index and read a boolean", func() {
-		shapes := xjson.Infer(documents("valve", 3, func(i int) string {
+		shapes, _ := xjson.Infer(documents("valve", 3, func(i int) string {
 			return fmt.Sprintf(`{"timestamp":%d,"open":%t}`, int64(t0)+int64(i), i == 1)
 		}))
 		Expect(indexPointer(shapes[0])).To(Equal("/timestamp"))
 		Expect(fieldAt(shapes[0], "/timestamp").TimeFormat).
-			To(HaveValue(Equal(xjson.UnixNanosecond)))
+			To(HaveValue(Equal(payload.TimeFormatUnixNs)))
 		Expect(fieldAt(shapes[0], "/open")).To(Equal(xjson.InferredField{
-			Pointer:  xjson.Pointer{"open"},
-			DataType: telem.Uint8T,
-			Kind:     payload.KindBoolean,
-			Type:     xjson.Boolean,
-			Count:    3,
+			Pointer: "/open",
+			Kind:    payload.KindBoolean,
+			Type:    payload.JSONTypeBoolean,
+			Sample:  "false",
 		}))
 	})
 
-	It("Should count the values that are not of the type of most values", func() {
+	It("Should take the type of most values", func() {
 		readings := []string{"1", "2", `"N/A"`, "4"}
-		shapes := xjson.Infer(documents("meter", 4, func(i int) string {
+		shapes, _ := xjson.Infer(documents("meter", 4, func(i int) string {
 			return fmt.Sprintf(
 				`{"t":%d,"reading":%s}`, t0Microseconds+int64(i), readings[i],
 			)
 		}))
 		reading := fieldAt(shapes[0], "/reading")
-		Expect(reading.DataType).To(Equal(telem.Int64T))
-		Expect(reading.Type).To(Equal(xjson.Number))
-		Expect(reading.Mismatched).To(Equal(1))
+		Expect(reading.Kind).To(Equal(payload.KindInteger))
+		Expect(reading.Type).To(Equal(payload.JSONTypeNumber))
 		Expect(fieldAt(shapes[0], "/t").TimeFormat).
-			To(HaveValue(Equal(xjson.UnixMicrosecond)))
+			To(HaveValue(Equal(payload.TimeFormatUnixUs)))
 	})
 
-	It("Should count the numbers that do not fit a float64", func() {
+	It("Should keep the kind of a field with a number too big for a float64", func() {
 		values := []string{"1.5", "1e400", "2.5"}
-		shapes := xjson.Infer(documents("meter", 3, func(i int) string {
+		shapes, _ := xjson.Infer(documents("meter", 3, func(i int) string {
 			return fmt.Sprintf(`{"v":%s}`, values[i])
 		}))
 		v := fieldAt(shapes[0], "/v")
-		Expect(v.DataType).To(Equal(telem.Float64T))
-		Expect(v.Mismatched).To(Equal(1))
+		Expect(v.Kind).To(Equal(payload.KindFloat))
 	})
 
-	DescribeTable("Should widen the type of a field across documents",
-		func(values []string, expected telem.DataType) {
-			shapes := xjson.Infer(documents("a", len(values), func(i int) string {
+	DescribeTable("Should widen the kind of a field across documents",
+		func(values []string, expected payload.Kind) {
+			shapes, _ := xjson.Infer(documents("a", len(values), func(i int) string {
 				return `{"v":` + values[i] + `}`
 			}))
-			Expect(fieldAt(shapes[0], "/v").DataType).To(Equal(expected))
+			Expect(fieldAt(shapes[0], "/v").Kind).To(Equal(expected))
 		},
-		Entry("integers", []string{"1", "-2"}, telem.Int64T),
-		Entry("an integer and a fraction", []string{"1", "2.5"}, telem.Float64T),
+		Entry("integers", []string{"1", "-2"}, payload.KindInteger),
+		Entry("an integer and a fraction", []string{"1", "2.5"}, payload.KindFloat),
 		Entry("an integer beyond int64", []string{"1", "18446744073709551615"},
-			telem.Uint64T),
+			payload.KindUnsigned),
 		Entry("a negative and an integer beyond int64",
-			[]string{"-1", "18446744073709551615"}, telem.Float64T),
-		Entry("booleans and numbers", []string{"true", "3"}, telem.Int64T),
-		Entry("strings with no repeat", []string{`"a"`, `"b"`}, telem.StringT),
+			[]string{"-1", "18446744073709551615"}, payload.KindFloat),
+		Entry("booleans and numbers", []string{"true", "3"}, payload.KindInteger),
+		Entry("booleans", []string{"true", "false"}, payload.KindBoolean),
+		Entry("strings with no repeat", []string{`"a"`, `"b"`}, payload.KindString),
 	)
 
 	It("Should not give an enum to a string field that repeats no value", func() {
-		shapes := xjson.Infer(documents("a", 3, func(i int) string {
+		shapes, _ := xjson.Infer(documents("a", 3, func(i int) string {
 			return fmt.Sprintf(`{"name":"pump-%d"}`, i)
 		}))
-		Expect(fieldAt(shapes[0], "/name").Enum).To(BeNil())
+		Expect(fieldAt(shapes[0], "/name").EnumLabels).To(BeNil())
 	})
 
 	It("Should give an enum label of 64 bytes", func() {
 		label := strings.Repeat("x", 64)
-		shapes := xjson.Infer(documents("a", 2, func(int) string {
+		shapes, _ := xjson.Infer(documents("a", 3, func(i int) string {
+			if i == 0 {
+				return `{"state":"a"}`
+			}
 			return fmt.Sprintf(`{"state":%q}`, label)
 		}))
-		Expect(fieldAt(shapes[0], "/state").Enum).To(Equal([]string{label}))
+		Expect(fieldAt(shapes[0], "/state").EnumLabels).To(Equal([]string{"a", label}))
 	})
 
+	It("Should not give an enum to a string field that holds one value", func() {
+		shapes, _ := xjson.Infer(documents("a", 3, func(int) string {
+			return `{"state":"ok"}`
+		}))
+		Expect(fieldAt(shapes[0], "/state").EnumLabels).To(BeNil())
+	})
+
+	DescribeTable("Should not give an enum to a string field that holds other types",
+		func(other string) {
+			shapes, _ := xjson.Infer(documents("a", 5, func(i int) string {
+				if i == 4 {
+					return fmt.Sprintf(`{"state":%s}`, other)
+				}
+				return fmt.Sprintf(`{"state":%q}`, []string{"on", "off"}[i%2])
+			}))
+			state := fieldAt(shapes[0], "/state")
+			Expect(state.Kind).To(Equal(payload.KindString))
+			Expect(state.EnumLabels).To(BeNil())
+		},
+		Entry("a number", "1"),
+		Entry("a boolean", "true"),
+	)
+
 	It("Should not give an enum to a string field with a value over 64 bytes", func() {
-		shapes := xjson.Infer(documents("a", 3, func(i int) string {
+		shapes, _ := xjson.Infer(documents("a", 3, func(i int) string {
 			if i == 2 {
 				return fmt.Sprintf(`{"state":%q}`, strings.Repeat("x", 65))
 			}
 			return `{"state":"open"}`
 		}))
-		Expect(fieldAt(shapes[0], "/state").Enum).To(BeNil())
+		Expect(fieldAt(shapes[0], "/state").EnumLabels).To(BeNil())
 	})
 
 	It("Should pick the rising timestamp nearest the write time as the index", func() {
-		shapes := xjson.Infer(documents("a", 3, func(i int) string {
+		shapes, _ := xjson.Infer(documents("a", 3, func(i int) string {
 			return fmt.Sprintf(
 				`{"created_at":"2025-06-01T00:00:00Z","ts":%d}`, t0Seconds+int64(i),
 			)
 		}))
-		Expect(fieldAt(shapes[0], "/created_at").DataType).To(Equal(telem.TimestampT))
+		Expect(fieldAt(shapes[0], "/created_at").Kind).To(Equal(payload.KindTimestamp))
 		Expect(indexPointer(shapes[0])).To(Equal("/ts"))
 	})
 
 	It("Should not index on a timestamp that falls", func() {
-		shapes := xjson.Infer(documents("a", 3, func(i int) string {
+		shapes, _ := xjson.Infer(documents("a", 3, func(i int) string {
 			return fmt.Sprintf(`{"ts":%d}`, t0Seconds-int64(i))
 		}))
-		Expect(fieldAt(shapes[0], "/ts").DataType).To(Equal(telem.TimestampT))
-		Expect(shapes[0].Index).To(Equal(-1))
+		Expect(fieldAt(shapes[0], "/ts").Kind).To(Equal(payload.KindTimestamp))
+		Expect(shapes[0].Index).To(BeNil())
 	})
 
 	DescribeTable("Should index on a timestamp that rises across the sets of a cluster",
 		func(index string, docs ...string) {
-			shapes := xjson.Infer(documents("pump", len(docs), func(i int) string {
+			shapes, _ := xjson.Infer(documents("pump", len(docs), func(i int) string {
 				return docs[i]
 			}))
 			Expect(shapes).To(HaveLen(1))
@@ -527,7 +628,7 @@ var _ = Describe("Infer", func() {
 	It(
 		"Should index each cluster on a timestamp that is out of order across them",
 		func() {
-			shapes := xjson.Infer(documents("pump", 4, func(i int) string {
+			shapes, _ := xjson.Infer(documents("pump", 4, func(i int) string {
 				s := [...]int64{10, 5, 20, 15}[i]
 				return fmt.Sprintf(
 					`{"ts":%d,"%s":1}`,
@@ -543,7 +644,7 @@ var _ = Describe("Infer", func() {
 
 	DescribeTable("Should index on a timestamp after the sets of a source pass 256",
 		func(index string, docs []string) {
-			shapes := xjson.Infer(documents("pump", len(docs), func(i int) string {
+			shapes, _ := xjson.Infer(documents("pump", len(docs), func(i int) string {
 				return docs[i]
 			}))
 			Expect(shapes).To(HaveLen(1))
@@ -562,56 +663,124 @@ var _ = Describe("Infer", func() {
 		),
 	)
 
+	DescribeTable("Should mark a field optional when some documents lack it",
+		func(docs []string, pointer string, optional bool) {
+			shapes, _ := xjson.Infer(documents("tank", len(docs), func(i int) string {
+				return docs[i]
+			}))
+			Expect(shapes).To(HaveLen(1))
+			Expect(fieldAt(shapes[0], pointer).Optional).To(Equal(optional))
+		},
+		Entry("a field of every document", []string{narrow(0), narrow(1)}, "/v", false),
+		Entry("a field that a document lacks",
+			[]string{wide(0), narrow(1), wide(2)}, "/w", true),
+		Entry("a field of every document of a joined cluster",
+			[]string{wide(0), narrow(1), wide(2)}, "/v", false),
+		Entry("a field that a document holds as null",
+			[]string{`{"v":1,"w":2}`, `{"v":1,"w":null}`}, "/w", true),
+	)
+
 	It("Should not index on a timestamp that some documents lack", func() {
 		docs := documents("a", 2, func(i int) string {
 			return fmt.Sprintf(`{"ts":%d,"v":1}`, t0Seconds+int64(i))
 		})
 		docs = append(docs, documents("a", 1, func(int) string { return `{"v":2}` })...)
-		Expect(xjson.Infer(docs)[0].Index).To(Equal(-1))
+		shapes, _ := xjson.Infer(docs)
+		Expect(shapes[0].Index).To(BeNil())
 	})
 
 	It("Should not take a number far from the write time as a timestamp", func() {
-		shapes := xjson.Infer(documents("a", 2, func(i int) string {
+		shapes, _ := xjson.Infer(documents("a", 2, func(i int) string {
 			return fmt.Sprintf(`{"uptime":%d}`, 3600+i)
 		}))
-		Expect(fieldAt(shapes[0], "/uptime").DataType).To(Equal(telem.Int64T))
-		Expect(shapes[0].Index).To(Equal(-1))
+		Expect(fieldAt(shapes[0], "/uptime").Kind).To(Equal(payload.KindInteger))
+		Expect(shapes[0].Index).To(BeNil())
 	})
 
 	It("Should not take a time-named field that mixes formats as a timestamp", func() {
 		times := []string{`"2026-01-02T03:04:05Z"`, strconv.FormatInt(t0Seconds, 10)}
-		shapes := xjson.Infer(documents("a", 2, func(i int) string {
+		shapes, _ := xjson.Infer(documents("a", 2, func(i int) string {
 			return `{"time":` + times[i] + `}`
 		}))
 		time := fieldAt(shapes[0], "/time")
-		Expect(time.DataType).To(Equal(telem.Int64T))
-		Expect(time.Mismatched).To(Equal(1))
+		Expect(time.Kind).To(Equal(payload.KindInteger))
 	})
 
 	It("Should read a Unix time in a string", func() {
-		shapes := xjson.Infer(documents("a", 2, func(i int) string {
+		shapes, _ := xjson.Infer(documents("a", 2, func(i int) string {
 			return fmt.Sprintf(`{"ts":"%d"}`, t0Milliseconds+int64(i))
 		}))
 		ts := fieldAt(shapes[0], "/ts")
-		Expect(ts.Type).To(Equal(xjson.String))
-		Expect(ts.TimeFormat).To(HaveValue(Equal(xjson.UnixMillisecond)))
+		Expect(ts.Type).To(Equal(payload.JSONTypeString))
+		Expect(
+			ts.TimeFormat,
+		).To(HaveValue(Equal(payload.TimeFormatUnixMs)))
 	})
 
 	It("Should take a scalar document as a field at the root", func() {
-		shapes := xjson.Infer(documents("temp", 2, func(i int) string {
+		shapes, _ := xjson.Infer(documents("temp", 2, func(i int) string {
 			return fmt.Sprintf("%d.5", i)
 		}))
 		Expect(shapes[0].Fields).To(HaveLen(1))
 		Expect(shapes[0].Fields[0].Pointer).To(BeEmpty())
-		Expect(shapes[0].Fields[0].DataType).To(Equal(telem.Float64T))
+		Expect(shapes[0].Fields[0].Kind).To(Equal(payload.KindFloat))
 	})
 
 	It("Should give no field to arrays and nulls", func() {
-		shapes := xjson.Infer(documents("a", 1, func(int) string {
+		shapes, _ := xjson.Infer(documents("a", 1, func(int) string {
 			return `{"list":[1,2],"none":null,"nested":{"v":1}}`
 		}))
 		Expect(shapes[0].Fields).To(HaveLen(1))
-		Expect(shapes[0].Fields[0].Pointer).To(Equal(xjson.Pointer{"nested", "v"}))
+		Expect(shapes[0].Fields[0].Pointer).To(Equal("/nested/v"))
+	})
+
+	It("Should give the arrays and empty objects as containers, in document order",
+		func() {
+			shapes, _ := xjson.Infer(documents("a", 1, func(int) string {
+				return `{"list":[{"v":1},[]],"none":null,"empty":{},` +
+					`"nested":{"v":1,"items":[]}}`
+			}))
+			Expect(shapes[0].Containers).To(Equal(
+				[]string{"/list", "/empty", "/nested/items"},
+			))
+		},
+	)
+
+	It("Should give an object that holds no field or container as a container",
+		func() {
+			shapes, _ := xjson.Infer(documents("a", 1, func(int) string {
+				return `{"t":1,"fault":{"code":null},"alarm":{"list":[]}}`
+			}))
+			Expect(shapes[0].Containers).To(Equal([]string{"/fault", "/alarm/list"}))
+		},
+	)
+
+	DescribeTable("Should not give the whole document as a container",
+		func(doc string) {
+			shapes, _ := xjson.Infer(documents("a", 2, func(i int) string {
+				return [...]string{doc, `{"v":1}`}[i]
+			}))
+			Expect(shapes).To(HaveLen(1))
+			Expect(shapes[0].Containers).To(BeEmpty())
+		},
+		Entry("an array", `[1,2]`),
+		Entry("an empty object", `{}`),
+		Entry("an object of only null members", `{"v":null}`),
+	)
+
+	It("Should hold at most 1,024 fields and containers in a shape", func() {
+		members := make([]string, 0, 1030)
+		for i := range 1020 {
+			members = append(members, fmt.Sprintf(`"f%d":1`, i))
+		}
+		for i := range 10 {
+			members = append(members, fmt.Sprintf(`"c%d":[]`, i))
+		}
+		shapes, _ := xjson.Infer(documents("a", 1, func(int) string {
+			return "{" + strings.Join(members, ",") + "}"
+		}))
+		Expect(shapes[0].Fields).To(HaveLen(1020))
+		Expect(shapes[0].Containers).To(HaveLen(4))
 	})
 
 	It("Should skip documents that are not JSON", func() {
@@ -624,63 +793,48 @@ var _ = Describe("Infer", func() {
 			docs,
 			documents("b", 1, func(int) string { return "\x00\x01" })...,
 		)
-		shapes := xjson.Infer(docs)
+		shapes, _ := xjson.Infer(docs)
 		Expect(shapes).To(HaveLen(1))
 		Expect(shapes[0].Sources).To(Equal([]string{"a"}))
-		Expect(shapes[0].Count).To(Equal(1))
+		Expect(shapes[0].Count).To(BeEquivalentTo(1))
+	})
+
+	It("Should report which documents are one JSON value", func() {
+		texts := []string{`{"v":1}`, "{", `{"v":1} {"v":2}`, `{"v":1,"v":2}`, "", "[1]"}
+		_, isJSON := xjson.Infer(
+			documents("a", len(texts), func(i int) string { return texts[i] }),
+		)
+		Expect(isJSON).To(Equal([]bool{true, false, false, false, false, true}))
 	})
 
 	It("Should write fields in their config form", func() {
-		shapes := xjson.Infer(documents("a", 2, func(i int) string {
+		shapes, _ := xjson.Infer(documents("a", 2, func(i int) string {
 			return fmt.Sprintf(`{"a/b":{"ts":%d}}`, int64(t0)+int64(i))
 		}))
 		text := MustSucceed(json.Marshal(shapes[0].Fields[0]))
-		Expect(string(text)).To(Equal(
-			`{"pointer":"/a~1b/ts","data_type":"timestamp","kind":"timestamp",` +
-				`"type":"number","time_format":"unix_ns","enum":[],"count":2,` +
-				`"mismatched":0}`,
-		))
+		Expect(string(text)).To(Equal(fmt.Sprintf(
+			`{"pointer":"/a~1b/ts","kind":"timestamp","type":"number",`+
+				`"time_format":"unix_ns","enum_labels":[],"optional":false,"sample":"%d"}`,
+			int64(t0)+1,
+		)))
 		var decoded xjson.InferredField
 		Expect(json.Unmarshal(text, &decoded)).To(Succeed())
-		Expect(decoded.Pointer).To(Equal(xjson.Pointer{"a/b", "ts"}))
-		Expect(decoded.Type).To(Equal(xjson.Number))
-		Expect(decoded.TimeFormat).To(HaveValue(Equal(xjson.UnixNanosecond)))
+		Expect(decoded.Pointer).To(Equal("/a~1b/ts"))
+		Expect(decoded.Type).To(Equal(payload.JSONTypeNumber))
+		Expect(
+			decoded.TimeFormat,
+		).To(HaveValue(Equal(payload.TimeFormatUnixNs)))
 	})
 
 	It("Should omit the time format of a field that is not a timestamp", func() {
-		shapes := xjson.Infer(documents("a", 1, func(int) string { return `{"v":1}` }))
+		shapes, _ := xjson.Infer(
+			documents("a", 1, func(int) string { return `{"v":1}` }),
+		)
 		Expect(string(MustSucceed(json.Marshal(shapes[0].Fields[0])))).To(Equal(
-			`{"pointer":"/v","data_type":"int64","kind":"integer","type":"number",` +
-				`"enum":[],"count":1,"mismatched":0}`,
+			`{"pointer":"/v","kind":"integer","type":"number","enum_labels":[],` +
+				`"optional":false,"sample":"1"}`,
 		))
 	})
-
-	DescribeTable(
-		"Should give each field the kind of a payload field that holds its values",
-		func(values []string, dataType telem.DataType, kind payload.Kind) {
-			shapes := xjson.Infer(documents("a", len(values), func(i int) string {
-				return fmt.Sprintf(`{"v":%s}`, values[i])
-			}))
-			v := fieldAt(shapes[0], "/v")
-			Expect(v.DataType).To(Equal(dataType))
-			Expect(v.Kind).To(Equal(kind))
-		},
-		Entry(
-			"signed integers",
-			[]string{"1", "-2"},
-			telem.Int64T,
-			payload.KindInteger,
-		),
-		Entry(
-			"an integer above the int64 range",
-			[]string{"1", "18446744073709551615"},
-			telem.Uint64T,
-			payload.KindUnsigned,
-		),
-		Entry("a fraction", []string{"1", "2.5"}, telem.Float64T, payload.KindFloat),
-		Entry("booleans", []string{"true", "false"}, telem.Uint8T, payload.KindBoolean),
-		Entry("strings", []string{`"a"`, `"b"`}, telem.StringT, payload.KindString),
-	)
 })
 
 var _ = Describe("Inferrer", func() {
@@ -699,22 +853,30 @@ var _ = Describe("Inferrer", func() {
 		)
 		shapes := inf.Shapes()
 		Expect(shapes).To(HaveLen(1))
-		shape := shapes[0].Shape
+		shape := shapes[0]
 		Expect(shape.Sources).To(BeEmpty())
-		Expect(shape.Count).To(Equal(4))
+		Expect(shape.Count).To(BeEquivalentTo(4))
 		Expect(presentPointer(shape)).To(Equal("none"))
 		Expect(indexPointer(shape)).To(Equal("/ts"))
 		ts := fieldAt(shape, "/ts")
 		Expect(ts.Kind).To(Equal(payload.KindTimestamp))
-		Expect(ts.TimeFormat).To(HaveValue(Equal(xjson.UnixMillisecond)))
+		Expect(
+			ts.TimeFormat,
+		).To(HaveValue(Equal(payload.TimeFormatUnixMs)))
 		Expect(fieldAt(shape, "/v").Kind).To(Equal(payload.KindFloat))
 	})
 
 	It("Should add nothing for data that is not JSON", func() {
 		inf := xjson.NewInferrer()
-		inf.Add([]byte("not json"), t0)
-		inf.Add([]byte(`{"v":1} {"v":2}`), t0)
+		Expect(inf.Add([]byte("not json"), t0)).To(BeFalse())
+		Expect(inf.Add([]byte(`{"v":1} {"v":2}`), t0)).To(BeFalse())
 		Expect(inf.Shapes()).To(BeEmpty())
+	})
+
+	It("Should report that it added a JSON value", func() {
+		inf := xjson.NewInferrer()
+		Expect(inf.Add([]byte(`{"v":1}`), t0)).To(BeTrue())
+		Expect(inf.Add([]byte(`42`), t0)).To(BeTrue())
 	})
 
 	DescribeTable("Should sample the newest value of each field of a shape",
@@ -725,7 +887,7 @@ var _ = Describe("Inferrer", func() {
 			}
 			shapes := inf.Shapes()
 			Expect(shapes).To(HaveLen(1))
-			Expect(shapes[0].Samples).To(Equal([]string{a, b}))
+			Expect(samplesOf(shapes[0])).To(Equal([]string{a, b}))
 		},
 		Entry("from a later set", []string{`{"a":1,"b":1}`, `{"a":2}`}, "2", "1"),
 		Entry(
@@ -740,7 +902,7 @@ var _ = Describe("Inferrer", func() {
 		inf := xjson.NewInferrer()
 		inf.Add([]byte(`{"v":"`+strings.Repeat("a", 62)+`éé"}`), t0)
 		shapes := inf.Shapes()
-		Expect(shapes[0].Samples).To(Equal([]string{`"` + strings.Repeat("a", 62)}))
+		Expect(samplesOf(shapes[0])).To(Equal([]string{`"` + strings.Repeat("a", 62)}))
 	})
 
 	It("Should give no index when a timestamp falls", func() {
@@ -749,8 +911,8 @@ var _ = Describe("Inferrer", func() {
 		inf.Add(fmt.Appendf(nil, `{"ts":%d}`, t0Milliseconds), t0+telem.SecondTS)
 		shapes := inf.Shapes()
 		Expect(shapes).To(HaveLen(1))
-		Expect(fieldAt(shapes[0].Shape, "/ts").Kind).To(Equal(payload.KindTimestamp))
-		Expect(shapes[0].Index).To(Equal(-1))
+		Expect(fieldAt(shapes[0], "/ts").Kind).To(Equal(payload.KindTimestamp))
+		Expect(shapes[0].Index).To(BeNil())
 	})
 
 	DescribeTable("Should give one shape past 1,024 fields across its sets of fields",
@@ -775,19 +937,16 @@ var _ = Describe("Inferrer", func() {
 		"Should infer the shapes that Infer gives the same documents",
 		func(docs []xjson.Document) {
 			inf := xjson.NewInferrer()
-			for _, doc := range docs {
-				inf.Add(doc.Data, doc.Time)
+			added := make([]bool, len(docs))
+			for i, doc := range docs {
+				added[i] = inf.Add(doc.Data, doc.Time)
 			}
-			expected := xjson.Infer(docs)
+			expected, isJSON := xjson.Infer(docs)
+			Expect(isJSON).To(Equal(added))
 			for i := range expected {
 				expected[i].Sources = nil
 			}
-			inferred := inf.Shapes()
-			shapes := make([]xjson.Shape, len(inferred))
-			for i, s := range inferred {
-				shapes[i] = s.Shape
-			}
-			Expect(shapes).To(Equal(expected))
+			Expect(inf.Shapes()).To(Equal(expected))
 		},
 		Entry("two record kinds", stamped("", 4, func(i int) string {
 			return [...]string{`"rpm":1`, `"fault":"x"`, `"rpm":2.5`, `"fault":"y"`}[i]

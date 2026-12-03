@@ -18,28 +18,34 @@
 #include "x/cpp/url/url.h"
 
 namespace freighter {
-const std::string ERR_TYPE_UNREACHABLE = "freighter.unreachable";
-const std::string ERR_TYPE_NIL = "nil";
-const std::string ERR_TYPE_UNKNOWN = "unknown";
+inline const std::string ERR_TYPE_UNREACHABLE = "freighter.unreachable";
+inline const std::string ERR_TYPE_NIL = "nil";
+inline const std::string ERR_TYPE_UNKNOWN = "unknown";
 
-const x::errors::Error STREAM_CLOSED = {"freighter.stream_closed", "Stream closed"};
-const x::errors::Error ERR_EOF = {"freighter.eof", "EOF"};
-const x::errors::Error UNREACHABLE = {ERR_TYPE_UNREACHABLE, "Unreachable"};
+inline const x::errors::Error STREAM_CLOSED = {
+    "freighter.stream_closed",
+    "Stream closed"
+};
+inline const x::errors::Error ERR_EOF = {"freighter.eof", "EOF"};
+inline const x::errors::Error UNREACHABLE = {ERR_TYPE_UNREACHABLE, "Unreachable"};
 /// @brief the target sent no response before the deadline of the request.
-const x::errors::Error TIMEOUT = {"freighter.timeout", "Timeout"};
+inline const x::errors::Error TIMEOUT = {"freighter.timeout", "Timeout"};
 /// @brief the transport broke the request off, such as with a stream reset.
-const x::errors::Error TRANSPORT = {"freighter.transport", "Transport error"};
+inline const x::errors::Error TRANSPORT = {"freighter.transport", "Transport error"};
 /// @brief the target or the transport ran out of a resource, such as memory or a
 /// message size limit.
-const x::errors::Error RESOURCE_EXHAUSTED = {
+inline const x::errors::Error RESOURCE_EXHAUSTED = {
     "freighter.resource_exhausted",
     "Resource exhausted"
 };
 /// @brief the target or the transport cancelled the request. A cancel from the caller
 /// is x::errors::CANCELLED instead.
-const x::errors::Error CANCELLED = {"freighter.cancelled", "Cancelled"};
+inline const x::errors::Error CANCELLED = {"freighter.cancelled", "Cancelled"};
 /// @brief the request failed for a reason that the transport does not name.
-const x::errors::Error UNKNOWN = {"freighter.unknown", "Unknown"};
+inline const x::errors::Error UNKNOWN = {"freighter.unknown", "Unknown"};
+/// @brief the target stopped while it handled the request. The request may or may not
+/// have taken effect, so it is not safe to resend it.
+inline const x::errors::Error INTERRUPTED = {"freighter.interrupted", "Interrupted"};
 
 enum TransportVariant { UNARY, STREAM };
 

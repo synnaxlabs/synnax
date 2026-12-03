@@ -33,7 +33,7 @@ export interface TimestampConfig extends z.infer<typeof timestampConfigZ> {}
 
 /** Order is a sort of logs. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -125,8 +125,8 @@ export const logZ = z.object({
   name: z.string().min(1, "Name is required"),
   /** channels are the channels displayed in this log. */
   channels: channelEntryZ.array().default(() => []),
-  /** timestampPrecision is the precision of displayed timestamps (0-3). */
-  timestampPrecision: zod.uint8.max(3).default(0),
+  /** timestampPrecision is the precision of displayed timestamps (0-9). */
+  timestampPrecision: zod.uint8.max(9).default(0),
   /** channelNamesHidden is true when channel names are hidden. */
   channelNamesHidden: z.boolean().default(false),
   /** timestampsHidden is true when entry timestamps are hidden. */
@@ -146,7 +146,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the logs that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the logs. An absent order sorts them by key. */
+  /** order sorts the logs. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the logs strictly past this position in their order. */
   after: cursorZ.optional(),

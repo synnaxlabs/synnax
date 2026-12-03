@@ -12,7 +12,6 @@ package mqtt
 import (
 	"context"
 	"time"
-	"unicode/utf8"
 	"uuid"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
@@ -50,20 +49,6 @@ const (
 
 var errReconnecting = errors.New("the connection is down and tries again on its own")
 
-// browsedField is one scalar field of a shape of browsed JSON payloads.
-type browsedField struct {
-	Pointer string `json:"pointer"`
-	// Type is the JSON type of most values heard at Pointer: "number", "string", or
-	// "boolean".
-	Type string `json:"type"`
-	// Sample is the start of the JSON text of the last value heard at Pointer.
-	Sample string `json:"sample"`
-	// Kind is the kind of a payload field that holds most values heard at Pointer.
-	Kind payload.Kind `json:"kind"`
-	// TimeFormat is the format of a timestamp field. Nil for any other field.
-	TimeFormat *xjson.TimeFormat `json:"time_format,omitempty"`
-}
-
 // browsedTopic is one topic that a browse heard, with its last payload and the shapes
 // of its JSON messages.
 type browsedTopic struct {
@@ -80,22 +65,7 @@ type browsedTopic struct {
 	Format   payload.Format `json:"format"`
 	Retained bool           `json:"retained"`
 	// Shapes are the shapes of the JSON messages heard, in the order first heard.
-	Shapes []browsedShape `json:"shapes"`
-}
-
-// browsedShape is one shape of the JSON messages that a browse heard on a topic.
-type browsedShape struct {
-	// Fields are the scalars of the shape, each with the start of the last value heard
-	// at its pointer in a message of the shape.
-	Fields []browsedField `json:"fields"`
-	// Index is the pointer of the field that indexes the messages of the shape. Absent
-	// when no field can.
-	Index string `json:"index,omitempty"`
-	// Present is the pointer of the field that every message of the shape holds and no
-	// other shape holds. Absent when no field does.
-	Present string `json:"present,omitempty"`
-	// Count is the number of messages of the shape heard.
-	Count int `json:"count"`
+	Shapes []xjson.Shape `json:"shapes"`
 }
 
 type browseResult struct {
@@ -113,7 +83,7 @@ type scanner struct {
 	device *device.Service
 }
 
-var _ driver.Scanner = (*scanner)(nil)
+var _ driver.Scanner[device.Device] = (*scanner)(nil)
 
 // Check implements driver.Scanner. A broker with running tasks reports the state of
 // their shared connection, and the error of the last edit of its properties that the
@@ -227,9 +197,10 @@ func browseDuration(ms int) time.Duration {
 	return min(duration, maxBrowseDuration)
 }
 
-// browseConfig returns the properties of a browse's broker device and the config of
-// its client. A browse has its own client and client ID. A wildcard subscription
-// on the shared connection would overlap the subscriptions of the tasks.
+// browseConfig returns the properties of a browse's broker device and the config of its
+// client. A browse has its own client and client ID. A wildcard subscription on the
+// shared connection would overlap the subscriptions of the tasks. It returns a
+// driver.Failure when the properties of the device are not valid.
 func (s *scanner) browseConfig(
 	ctx context.Context,
 	key device.Key,
@@ -245,11 +216,11 @@ func (s *scanner) browseConfig(
 	}
 	props, err := parseProperties(dev)
 	if err != nil {
-		return properties{}, clientConfig{}, err
+		return properties{}, clientConfig{}, settingsFailure(err)
 	}
 	cfg, err := newClientConfigOf(dev, props)
 	if err != nil {
-		return properties{}, clientConfig{}, err
+		return properties{}, clientConfig{}, settingsFailure(err)
 	}
 	// A broker drops the older of two sessions with one client ID, so each browse and
 	// sample derives an ID of its own.
@@ -257,12 +228,4 @@ func (s *scanner) browseConfig(
 	// A browse is never the host application, so it sets no STATE last will.
 	cfg.hostID = ""
 	return props, cfg, nil
-}
-
-// payloadSample returns the start of a text payload.
-func payloadSample(payload []byte) string {
-	if !utf8.Valid(payload) {
-		return ""
-	}
-	return driver.CutText(payload, browsePayloadLimit)
 }

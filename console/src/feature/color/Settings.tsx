@@ -25,8 +25,14 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color as PColor, Flux, Group } from "@synnaxlabs/pluto";
-import { array, color as xcolor, compare, type record, uuid } from "@synnaxlabs/x";
-import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
+import {
+  array,
+  color as xcolor,
+  compare,
+  fractional,
+  type record,
+  uuid,
+} from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import {
   createContext,
@@ -264,10 +270,10 @@ const placeBefore = (
   const next = others[i].position;
   const prev = i > 0 ? others[i - 1].position : undefined;
   if (next != null && (prev == null || prev < next))
-    return [{ key: dragged, position: generateKeyBetween(prev ?? null, next) }];
+    return [{ key: dragged, position: fractional.keyBetween(prev ?? null, next) }];
   const order = others.map((c) => c.key);
   order.splice(i, 0, dragged);
-  const positions = generateNKeysBetween(null, null, order.length);
+  const positions = fractional.keysBetween(null, null, order.length);
   const current = new Map(palette.map((c) => [c.key, c.position]));
   return order.flatMap((key, j) =>
     current.get(key) === positions[j] ? [] : [{ key, position: positions[j] }],
@@ -444,7 +450,7 @@ const NewColorForm = ({
             </List.Cell>
             <List.Cell>
               <Flex.Box x align="center" justify="between">
-                <Text.Text level="small" variant="code" color={8}>
+                <Text.Text level="small" color={8}>
                   Auto
                 </Text.Text>
                 <Collection.CreateActions onSave={handleSave} status={variant} />
@@ -468,7 +474,7 @@ const NewColor = ({ colors, ...rest }: NewColorProps): ReactElement => {
     const next = colors.find(
       (c) => c.position != null && (after == null || c.position > after),
     );
-    return generateKeyBetween(after, next?.position ?? null);
+    return fractional.keyBetween(after, next?.position ?? null);
   };
   return <NewColorForm key={last} position={position} onCreated={setLast} {...rest} />;
 };

@@ -168,6 +168,7 @@ void expect_writes_after_long_outage(const bool on_open) {
         }
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
         factory->writes->size(),
         1,
@@ -209,6 +210,7 @@ TEST(AcquisitionPipeline, RetriesWriterOpenOnUnreachable) {
         }
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipeline.stop());
 }
@@ -232,6 +234,7 @@ TEST(AcquisitionPipeline, DoesNotRetryWriterOpenOnUnauthorized) {
         }
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_TRUE(!pipeline.running());
     pipeline.stop();
     ASSERT_EQ(writes->size(), 0);
@@ -260,6 +263,7 @@ TEST(AcquisitionPipeline, ReopensWriterOnUnreachableWrite) {
         }
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 3);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_EQ(mock_factory->writer_opens.load(std::memory_order_acquire), 2);
@@ -305,6 +309,7 @@ TEST(AcquisitionPipeline, ReopensWriterWithLastSetAuthorities) {
         fast_breaker(1)
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 2);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
@@ -325,6 +330,7 @@ TEST(AcquisitionPipeline, RestartOpensWriterWithConfiguredAuthorities) {
         fast_breaker(1)
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(factory->writes->size(), 1);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_TRUE(pipeline.start());
@@ -350,6 +356,7 @@ TEST(AcquisitionPipeline, WritesFailedFrameToReopenedWriter) {
         fast_breaker(1)
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 3);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
@@ -375,6 +382,7 @@ TEST(AcquisitionPipeline, SetsFailedAuthoritiesOnReopenedWriter) {
         fast_breaker(1)
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_EQ(factory->writer_opens.load(std::memory_order_acquire), 2);
@@ -406,6 +414,7 @@ TEST(AcquisitionPipeline, DoesNotReopenWriterOnUnauthorizedWrite) {
         }
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     ASSERT_FALSE(pipeline.stop());
     ASSERT_EQ(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
@@ -424,6 +433,7 @@ TEST(AcquisitionPipeline, DoesNotRestartStartedPipeline) {
         x::breaker::Config()
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_FALSE(pipeline.start());
     ASSERT_EVENTUALLY_GE(writes->size(), 5);
     ASSERT_TRUE(pipeline.stop());
@@ -441,7 +451,8 @@ TEST(AcquisitionPipeline, DoesNotStopStoppedPipeline) {
         x::breaker::Config()
     );
     ASSERT_TRUE(pipeline.start());
-    ASSERT_EVENTUALLY_EQ(writes->size(), 0);
+    x::defer::defer stop([&] { pipeline.stop(); });
+    ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_FALSE(pipeline.stop());
 }
@@ -464,6 +475,7 @@ TEST(AcquisitionPipeline, StopsAndReportsCriticalReadError) {
     );
 
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     ASSERT_FALSE(pipeline.stop());
     ASSERT_OCCURRED_AS(source->stopped_err, critical_error);
@@ -485,6 +497,7 @@ TEST(AcquisitionPipeline, ResumesAfterTemporaryReadError) {
         fast_breaker(3)
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_NIL(source->stopped_err);
@@ -505,6 +518,7 @@ TEST(AcquisitionPipeline, EmptyReadResetsRetries) {
         fast_breaker(1)
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_NIL(source->stopped_err);
@@ -558,6 +572,7 @@ TEST(AcquisitionPipeline, NominalShutdownDoesNotReportError) {
         x::breaker::Config()
     );
     pipeline.start();
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_TRUE(source->read_called.load());
     pipeline.stop();
     ASSERT_NIL(source->stopped_err);
@@ -612,6 +627,7 @@ TEST(AcquisitionPipeline, StopInterruptsBlockedRead) {
         x::breaker::Config()
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_TRUE(source->reading.load());
     ASSERT_TRUE(pipeline.stop());
     EXPECT_TRUE(source->woken.load());
@@ -642,6 +658,7 @@ TEST(AcquisitionPipeline, StopSkipsInterruptAfterPipelineStopsItself) {
         x::breaker::Config()
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     ASSERT_FALSE(pipeline.stop());
     EXPECT_EQ(source->interrupts.load(), 0);
@@ -695,6 +712,7 @@ TEST(AcquisitionPipeline, ForwardsAuthorityChanges) {
     );
 
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(mock_factory->authority_changes->size(), 1);
     ASSERT_TRUE(pipe.stop());
 
@@ -740,6 +758,7 @@ TEST(AcquisitionPipeline, ReportsInvalidAuthorities) {
         x::breaker::Config()
     );
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipe.running());
     pipe.stop();
     ASSERT_OCCURRED_AS(source->stopped_err, x::errors::VALIDATION);
@@ -795,6 +814,7 @@ TEST(AcquisitionPipeline, ForwardsSequentialAuthorityChanges) {
     );
 
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(mock_factory->authority_changes->size(), 3);
     ASSERT_TRUE(pipe.stop());
 
@@ -828,6 +848,7 @@ TEST(AcquisitionPipeline, ForwardsGlobalAuthorityChanges) {
     );
 
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(mock_factory->authority_changes->size(), 1);
     ASSERT_TRUE(pipe.stop());
 
@@ -889,6 +910,7 @@ TEST(AcquisitionPipeline, ForwardsAuthorityWithEmptyFrame) {
     );
 
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(mock_factory->authority_changes->size(), 1);
     ASSERT_TRUE(pipe.stop());
 
@@ -949,6 +971,7 @@ TEST(AcquisitionPipeline, ForwardsAuthorityBeforeFirstFrame) {
         x::breaker::Config()
     );
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipe.stop());
     ASSERT_EQ(mock_factory->authority_changes->size(), 2);
@@ -984,6 +1007,7 @@ TEST(AcquisitionPipeline, SetsAuthorityBeforeWrite) {
     );
 
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(mock_factory->authority_changes->size(), 1);
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipe.stop());
@@ -1020,6 +1044,7 @@ TEST(AcquisitionPipeline, ErrOnUnauthorizedDefaultsToTrue) {
         x::breaker::Config()
     );
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipe.stop());
     ASSERT_TRUE(mock_factory->config.err_on_unauthorized);
@@ -1041,6 +1066,7 @@ TEST(AcquisitionPipeline, ErrOnUnauthorizedCanBeDisabled) {
         false
     );
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipe.stop());
     ASSERT_FALSE(mock_factory->config.err_on_unauthorized);
@@ -1078,6 +1104,7 @@ TEST(AcquisitionPipeline, OpensWriterBeforeFirstFrame) {
         x::breaker::Config()
     );
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(source->reads().load(), 3);
     ASSERT_TRUE(pipe.stop());
     ASSERT_EQ(mock_factory->writer_opens.load(std::memory_order_acquire), 1);
@@ -1097,6 +1124,7 @@ TEST(AcquisitionPipeline, ReopensWriterOnRestart) {
         x::breaker::Config()
     );
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 3);
     ASSERT_TRUE(pipe.stop());
     ASSERT_TRUE(pipe.start());
@@ -1128,6 +1156,7 @@ TEST(AcquisitionPipeline, InvalidAuthoritiesStopPipeline) {
     );
 
     ASSERT_TRUE(pipe.start());
+    x::defer::defer stop([&] { pipe.stop(); });
     ASSERT_EVENTUALLY_TRUE(!pipe.running());
     pipe.stop();
     EXPECT_TRUE(mock_factory->authority_changes->empty());
@@ -1207,7 +1236,29 @@ TEST(AcquisitionPipeline, RetriesOpenWhileCoreUnreachable) {
         }
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_EQ(factory->opens.load(), 4);
+    pipeline.stop();
+    ASSERT_MATCHES(source->stopped_err, x::errors::UNKNOWN);
+}
+
+/// @brief it should open the writer again after a stream reset, past the retry limit
+/// of the breaker.
+TEST(AcquisitionPipeline, RetriesOpenAfterTransportError) {
+    const auto factory = std::make_shared<ScriptedWriterFactory>(std::vector{
+        freighter::TRANSPORT,
+        freighter::TRANSPORT,
+        x::errors::UNKNOWN,
+    });
+    const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_EQ(factory->opens.load(), 3);
     pipeline.stop();
     ASSERT_MATCHES(source->stopped_err, x::errors::UNKNOWN);
 }
@@ -1233,14 +1284,15 @@ TEST(AcquisitionPipeline, RetriesHardwareErrorAfterCoreOutage) {
         fast_breaker(1)
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_NIL(source->stopped_err);
 }
 
-/// @brief it should stop with the license error when the Core stays unlicensed past
-/// the retry limit of the breaker.
-TEST(AcquisitionPipeline, StopsOnLicenseErrorPastLimit) {
+/// @brief it should wait for an unlicensed Core past the retry limit of the breaker,
+/// and stop on the first error that is not transient.
+TEST(AcquisitionPipeline, WaitsForLicensePastLimit) {
     const auto factory = std::make_shared<ScriptedWriterFactory>(std::vector{
         synnax::errors::LICENSE_MISSING,
         synnax::errors::LICENSE_MISSING,
@@ -1254,9 +1306,29 @@ TEST(AcquisitionPipeline, StopsOnLicenseErrorPastLimit) {
         fast_breaker(1)
     );
     ASSERT_TRUE(pipeline.start());
+    x::defer::defer stop([&] { pipeline.stop(); });
     ASSERT_EVENTUALLY_FALSE(pipeline.running());
     pipeline.stop();
-    ASSERT_EQ(factory->opens.load(), 2);
-    ASSERT_MATCHES(source->stopped_err, synnax::errors::LICENSE_MISSING);
+    ASSERT_EQ(factory->opens.load(), 3);
+    ASSERT_MATCHES(source->stopped_err, x::errors::UNKNOWN);
+}
+
+/// @brief it should stop on an interrupted error, since a write is unsafe to resend.
+TEST(AcquisitionPipeline, StopsOnInterruptedError) {
+    const auto factory = std::make_shared<ScriptedWriterFactory>(std::vector{
+        synnax::errors::INTERRUPTED,
+    });
+    const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
+    auto pipeline = Acquisition(
+        factory,
+        synnax::framer::WriterConfig(),
+        source,
+        fast_breaker(1)
+    );
+    ASSERT_TRUE(pipeline.start());
+    ASSERT_EVENTUALLY_FALSE(pipeline.running());
+    pipeline.stop();
+    ASSERT_EQ(factory->opens.load(), 1);
+    ASSERT_MATCHES(source->stopped_err, synnax::errors::INTERRUPTED);
 }
 }

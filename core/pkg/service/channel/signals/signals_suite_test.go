@@ -23,11 +23,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	svcsignals "github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestSignals(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Channel Signals Suite", SuiteConfig())
 }
 
@@ -71,7 +73,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Framer:  node.Framer,
 	}))
 	Expect(sigs.PublishTable(ctx, signals.TableConfig(channelSvc))).To(Succeed())
-	MustOpen(sigs.Start(ctx))
+	StartRun(sigs.Run)
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()

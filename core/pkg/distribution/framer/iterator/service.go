@@ -47,6 +47,13 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	Reduction telem.Reduction
+	// UntimedKeys are the keys among Keys that the iterator sends with no time. Each
+	// series of another data channel comes with the stamps of its index for the same
+	// alignments, unless Keys holds the index. A requested index sends each of its
+	// samples once, and they can come in another frame than the series that they time.
+	//
+	// [OPTIONAL]
+	UntimedKeys channel.Keys
 }
 
 // Validate ensures that Keys is non-empty and contains no free channels, which cannot
@@ -128,7 +135,8 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 		signal.WithInstrumentation(s.cfg.Instrumentation),
 	)
 	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
+	// One slot lets the stream read its next chunk while the caller takes the last.
+	res := confluence.NewStream[Response](1)
 	stream.InFrom(req)
 	stream.OutTo(res)
 	stream.Flow(
@@ -149,10 +157,10 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 // StreamIterator is a confluence.Segment that uses a channel-based interface, where
 // requests are sent through an input stream, and responses are received through an
 // output stream.
-func (s *Service) NewStream(_ context.Context, cfg Config) (StreamIterator, error) {
+func (s *Service) NewStream(ctx context.Context, cfg Config) (StreamIterator, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	cfg.Keys = cfg.Keys.Unique()
-	return s.newStorage(cfg)
+	return s.newStorage(ctx, cfg)
 }

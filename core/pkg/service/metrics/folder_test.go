@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -38,7 +39,12 @@ var _ = Describe("Folder", func() {
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: node.DB}))
+		groups = MustOpen(
+			group.OpenService(ctx, group.ServiceConfig{
+				DB:        node.DB,
+				NameRules: channeltestutil.NameRules(),
+			}),
+		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
@@ -60,6 +66,7 @@ var _ = Describe("Folder", func() {
 			ChannelGraph: graph,
 		}))
 		cfg = metrics.ServiceConfig{
+			Status:             statuses,
 			Channel:            channels,
 			Group:              groups,
 			Framer:             framers,
@@ -89,6 +96,39 @@ var _ = Describe("Folder", func() {
 				return channels.NewWriter(tx).Create(ctx, &ch)
 			})).To(Succeed())
 			Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+		},
+	)
+
+	It("Should rename a root channel named Metrics past a name another channel holds",
+		func(ctx SpecContext) {
+			folder := MustSucceed(
+				groups.CreateOrRetrieve(ctx, "Metrics", resource.TypeChannel),
+			)
+			chs := []channel.Channel{
+				{Name: "Metrics", DataType: telem.Float32T, Virtual: true},
+				{Name: "Metrics_2", DataType: telem.Float32T, Virtual: true},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := groups.NewWriter(tx).
+					Rename(ctx, folder.Key, "Host metrics"); err != nil {
+					return err
+				}
+				return channels.NewWriter(tx).CreateMany(ctx, &chs)
+			})).To(Succeed())
+			Expect(MustSucceed(metrics.OpenService(ctx, cfg)).Close()).To(Succeed())
+			var renamed []channel.Channel
+			Expect(channels.NewRetrieve().
+				Where(channel.MatchKeys(channel.KeysFromChannels(chs)...)).
+				Entries(&renamed).
+				Exec(ctx, db)).To(Succeed())
+			names := make(map[channel.Key]string, len(renamed))
+			for _, ch := range renamed {
+				names[ch.Key()] = ch.Name
+			}
+			Expect(names).To(Equal(map[channel.Key]string{
+				chs[0].Key(): "Metrics_3",
+				chs[1].Key(): "Metrics_2",
+			}))
 		},
 	)
 

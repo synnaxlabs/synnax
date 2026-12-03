@@ -143,11 +143,16 @@ var _ = Describe("Name breaker", Ordered, ContinueOnFailure, func() {
 			Expect(bsvc.NewRetrieve().Where(lookup).Exists(ctx, db)).To(BeTrue())
 		})
 
-	It("Should find a channel by the name the create sent", func(ctx SpecContext) {
-		ch := virtual("n\u0303_brk_find")
+	It("Should delete a channel by the name the create sent", func(ctx SpecContext) {
+		ch := virtual("n\u0303_brk_delete")
 		Expect(create(ctx, &ch)).To(Succeed())
-		Expect(bsvc.KeysByNames(ctx, db, []string{"n\u0303_brk_find"})).
-			To(Equal(channel.Keys{ch.Key()}))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return bsvc.NewWriter(tx).
+				DeleteManyByNames(ctx, []string{"n\u0303_brk_delete"}, false)
+		})).To(Succeed())
+		Expect(bsvc.NewRetrieve().
+			Where(channel.MatchKeys(ch.Key())).
+			Exists(ctx, db)).To(BeFalse())
 	})
 
 	It("Should name the position of a clashing channel in a create of many",
@@ -159,12 +164,9 @@ var _ = Describe("Name breaker", Ordered, ContinueOnFailure, func() {
 				return bsvc.NewWriter(tx).CreateMany(ctx, &chs)
 			})
 			Expect(err).To(MatchError(validate.ErrValidation))
-			pathErr, ok := errors.AsType[validate.PathError](err)
-			Expect(ok).To(BeTrue())
+			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 		})
-
-	// The cases below pass. They pin what the breaker checked.
 
 	It("Should refuse two names in one request that are equal after NFC",
 		func(ctx SpecContext) {

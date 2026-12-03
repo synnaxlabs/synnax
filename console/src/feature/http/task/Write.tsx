@@ -16,10 +16,9 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, id, unique } from "@synnaxlabs/x";
+import { deep, type http as xhttp, id, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { Device } from "@/feature/http/device";
@@ -34,6 +33,7 @@ import {
 } from "@/feature/http/task/types";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Empty } from "@/platform/empty";
 import { Form as PlatformForm } from "@/platform/form";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
@@ -43,8 +43,8 @@ const root = deep.path<Task.Values<WriteSchemas>>();
 const Properties = () => <Device.Select />;
 
 interface MethodSelectProps {
-  path: deep.Target<http.Method>;
-  onChange: (method: http.Method) => void;
+  path: deep.Target<xhttp.Method>;
+  onChange: (method: xhttp.Method) => void;
 }
 
 const MethodSelect = ({ path, onChange }: MethodSelectProps) => (
@@ -53,11 +53,11 @@ const MethodSelect = ({ path, onChange }: MethodSelectProps) => (
   </PForm.Field>
 );
 
-const SelectMethod = (p: Select.ButtonsProps<http.Method>) => (
-  <Select.Buttons<http.Method> {...p}>
-    <Select.Item<http.Method> itemKey="POST">POST</Select.Item>
-    <Select.Item<http.Method> itemKey="PUT">PUT</Select.Item>
-    <Select.Item<http.Method> itemKey="PATCH">PATCH</Select.Item>
+const SelectMethod = (p: Select.ButtonsProps<xhttp.Method>) => (
+  <Select.Buttons<xhttp.Method> {...p}>
+    <Select.Item<xhttp.Method> itemKey="POST">POST</Select.Item>
+    <Select.Item<xhttp.Method> itemKey="PUT">PUT</Select.Item>
+    <Select.Item<xhttp.Method> itemKey="PATCH">PATCH</Select.Item>
   </Select.Buttons>
 );
 
@@ -134,19 +134,29 @@ const namingOf = (
 const messageName = ({ method, path }: RequestLine): string =>
   `${method} ${path}`.trim();
 
-/** @returns whether name is the message name of request, with or without a number. */
-const namedBy = (name: string, request: RequestLine): boolean => {
-  const base = messageName(request);
-  if (name === base) return true;
-  return name.startsWith(`${base} `) && /^\d+$/.test(name.slice(base.length + 1));
-};
-
 /** @returns the name of the ICD of a task named name. */
 const icdName = (name: string): string =>
   name.trim() === "" ? DEFAULT_WRITE_NAME : name;
 
+const MessageMark = ({ itemKey }: { itemKey: string }) => {
+  const path = icdPath(itemKey);
+  const icdKey = PForm.useFieldValue(path.icd, { optional: true });
+  const message = PForm.useFieldValue(path.message.message, { optional: true });
+  if (icdKey == null || message == null) return null;
+  return (
+    <ICD.MessageMark
+      icdKey={icdKey}
+      messages={[message]}
+      missingDescription={() => ICD.Write.MISSING_DESCRIPTION}
+      written
+    />
+  );
+};
+
 const TargetItem = (props: Tree.ItemRenderProps<string>) => (
-  <EndpointItem {...props} path={root.config.endpoints[props.itemKey]} />
+  <EndpointItem {...props} path={root.config.endpoints[props.itemKey]}>
+    <MessageMark itemKey={props.itemKey} />
+  </EndpointItem>
 );
 
 const duplicate = (ep: WriteEndpoint): WriteEndpoint => ({
@@ -167,27 +177,25 @@ const MessageDetails = ({ epKey, onAddField }: DetailsProps) => {
   const isPreview = Task.useIsPreview();
   const ep = PForm.useFieldValue(path);
   const message = ICD.useMessage(ep.icd, ep.message.message);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...ep, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) => set(path, { ...ep, icd: icdKey, message: sent }));
   return (
     <PForm.Section
       title="Message"
-      actions={
-        <ICD.AddField
-          onClick={onAddField}
-          disabled={message?.payload.format !== "json"}
-        />
-      }
+      actions={<ICD.AddField onClick={onAddField} disabled={message == null} />}
     >
       <ICD.MessageFormatField
         icdKey={ep.icd}
         message={ep.message.message}
         onChange={handleFormatChange}
+        formats={payload.FORMATS}
         preview={isPreview}
       />
       <ICD.MessageWarning
         message={message}
         missingDescription={ICD.Write.MISSING_DESCRIPTION}
+        written
       />
     </PForm.Section>
   );
@@ -199,11 +207,16 @@ const MessagePick = ({ epKey }: { epKey: string }) => {
   const { set } = PForm.useContext();
   const isPreview = Task.useIsPreview();
   const ep = PForm.useFieldValue(path);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...ep, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) => set(path, { ...ep, icd: icdKey, message: sent }));
   return (
     <PForm.Section title="Message">
-      <ICD.MessageFormatField onChange={handleFormatChange} preview={isPreview} />
+      <ICD.MessageFormatField
+        onChange={handleFormatChange}
+        formats={payload.FORMATS}
+        preview={isPreview}
+      />
     </PForm.Section>
   );
 };
@@ -237,7 +250,7 @@ const EndpointDetails = ({ epKey, onAddField, created }: EndpointDetailsProps) =
     const format = ICD.formatOf(formats, ep.icd);
     const { messages } = format.value();
     const message = messages.find(({ key }) => key === ep.message.message);
-    if (message == null || !namedBy(message.name, ep)) return;
+    if (message == null || !ICD.namedBy(message.name, messageName(ep))) return;
     format.set(
       PICD.formPath.messages[message.key].name,
       ICD.availableName(
@@ -288,6 +301,7 @@ const Endpoints = ({
   const list = PForm.useFieldListUtils(root.config.endpoints);
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const sending = endpoints.filter(sendsICD);
+  const addDisabledReason = ICD.useAddDisabledReason(sending);
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const specs = sending
     .filter(({ disabled }) => !disabled)
@@ -353,6 +367,7 @@ const Endpoints = ({
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
   const handleAdd = () => handleError(addExclusive, "Failed to add endpoint");
+  const isPreview = Task.useIsPreview();
 
   return (
     <Task.Views.Panes
@@ -365,6 +380,7 @@ const Endpoints = ({
           emptyMessage="No endpoints"
           addLabel="Add endpoint"
           onAdd={handleAdd}
+          addDisabledReason={addDisabledReason}
         >
           {renderItem}
         </Task.Views.TreeList>
@@ -373,9 +389,12 @@ const Endpoints = ({
       title={pane?.title}
     >
       {pane?.details ?? (
-        <Flex.Box y grow align="center" justify="center">
-          <Text.Text status="disabled">Add an endpoint to send requests to</Text.Text>
-        </Flex.Box>
+        <Empty.Action
+          grow
+          message="No endpoint selected"
+          action={isPreview ? undefined : "Add endpoint"}
+          onClick={handleAdd}
+        />
       )}
       {sending.map(({ key, icd: icdKey }) => (
         <ICD.Write.Suit key={key} icdKey={icdKey} path={icdPath(key).message} />

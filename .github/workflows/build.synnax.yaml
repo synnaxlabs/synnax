@@ -413,6 +413,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # Other jobs on the bots clean only to 25 GB free. A Driver and Core build can
+      # need more.
+      - name: Free disk space (Ubuntu)
+        if: matrix.os == 'ubuntu-build-bot'
+        run: integration/scripts/clean_build_caches.sh 40
+
       # Only the Bazel Driver build reads the vendored submodules.
       - name: Update submodules
         if: inputs.driver && (env.DRIVER_REF_RUN_ID == '' || inputs.nilinuxrt)
@@ -420,13 +426,9 @@ jobs:
         run: .github/scripts/update_submodules.sh
 
       - name: Install deps on Ubuntu
-        # Dependencies should already be installed on the machine.
-        # This is nominally a no-op, but exists as a fallback and for documentation.
         if: matrix.os == 'ubuntu-build-bot'
         timeout-minutes: 10
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsystemd-dev autoconf automake libtool
+        run: .github/scripts/apt_install.sh autoconf automake libtool
 
       - name: Install deps on macOS
         if: startsWith(matrix.os, 'macos')
@@ -436,7 +438,7 @@ jobs:
         if: inputs.driver && (env.DRIVER_REF_RUN_ID == '' || inputs.nilinuxrt)
         uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
         with:
-          # Use S3 cache instead of github cache.
+          # Use S3 cache instead of GitHub cache.
           bazelisk-cache: false
           disk-cache: false
           repository-cache: false
@@ -469,12 +471,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # On cancel, the runner signals only the step's shell, so the step execs Bazel.
       - name: Build Driver (macOS)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
-          bazel build "${flags[@]}" --config=opt-unix //driver
+          exec bazel build "${flags[@]}" --config=opt-unix //driver
 
       - name: Extract debug symbols (macOS)
         if:
@@ -497,12 +500,18 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # The runner signals only the step's shell on cancel, so the shell becomes the
+      # script through exec. The script's trap then stops its container.
       - name: Build Driver (NI Linux Real-Time)
         if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
-          .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" --config=opt-unix \
-            --define=platform=nilinuxrt //driver
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+            --config=opt-unix --define=platform=nilinuxrt //driver
+
+      - name: Check the glibc floor (NI Linux Real-Time)
+        if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
+        run: |
           python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
           mv bazel-bin/driver/driver "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt"
 
@@ -575,9 +584,14 @@ jobs:
           OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-unix-test' || 'opt-unix' }}
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
-          .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
             --config="$OPT_CONFIG" //driver
-          python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
+
+      - name: Check the glibc floor (Linux)
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
+          'ubuntu-build-bot'
+        run: python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (Linux)
         if:
@@ -832,7 +846,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: core/go.mod
-          # Don't use github cache. Local cache is faster.
+          # Don't use GitHub cache. Local cache is faster.
           cache: false
 
       # Merge queue caches are unreachable from later runs, so the queue never saves.
@@ -907,10 +921,6 @@ jobs:
           command:
             gh release upload --clobber "$RELEASE_TAG"
             "core/synnax-v$VERSION-$OS_NAME$EXE"
-
-      - name: Clean build caches (Ubuntu)
-        if: always() && matrix.os == 'ubuntu-build-bot'
-        run: integration/scripts/clean_build_caches.sh 25
 
       - name: Clean build caches (Windows)
         if: always() && matrix.os == 'windows-build-bot'

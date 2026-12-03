@@ -11,7 +11,10 @@ package testutil_test
 
 import (
 	"context"
+	"runtime/pprof"
+	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -84,7 +87,7 @@ var _ = Describe("StartRun", func() {
 		})
 
 		It("keeps the run going after the setup node ends", func() {
-			Expect(runCtx.Err()).ToNot(HaveOccurred())
+			Expect(runCtx.Err()).To(Succeed())
 		})
 	})
 })
@@ -121,5 +124,63 @@ var _ = Describe("GoRun", func() {
 		})
 		Expect(nestedStarted.Load()).To(BeTrue())
 		Expect(stop()).To(Succeed())
+	})
+
+	It("waits for a run that waits for a lock before it starts a goroutine", func(
+		ctx SpecContext,
+	) {
+		var (
+			mu           sync.Mutex
+			childStarted atomic.Bool
+		)
+		mu.Lock()
+		time.AfterFunc(50*time.Millisecond, mu.Unlock)
+		stop := GoRun(ctx, func(ctx context.Context) error {
+			mu.Lock()
+			defer mu.Unlock()
+			var g errgroup.Group
+			g.Go(func() error {
+				childStarted.Store(true)
+				<-ctx.Done()
+				return nil
+			})
+			return g.Wait()
+		})
+		Expect(childStarted.Load()).To(BeTrue())
+		Expect(stop()).To(Succeed())
+	})
+
+	It("returns once a goroutine with pprof labels is blocked", func(ctx SpecContext) {
+		stop := GoRun(ctx, func(ctx context.Context) error {
+			pprof.Do(
+				ctx,
+				pprof.Labels("routine", "labeled"),
+				func(ctx context.Context) {
+					<-ctx.Done()
+				},
+			)
+			return nil
+		})
+		Expect(stop()).To(Succeed())
+	})
+
+	It("panics with the states of a run that has not settled by its deadline", func(
+		ctx SpecContext,
+	) {
+		var mu sync.Mutex
+		mu.Lock()
+		DeferCleanup(mu.Unlock)
+		runCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		defer cancel()
+		Expect(func() {
+			GoRun(runCtx, func(context.Context) error {
+				mu.Lock()
+				defer mu.Unlock()
+				return nil
+			})
+		}).To(PanicWith(MatchError(SatisfyAll(
+			MatchRegexp(`did not settle within \d+ms`),
+			ContainSubstring("[sync.Mutex.Lock]"),
+		))))
 	})
 })

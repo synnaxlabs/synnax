@@ -40,8 +40,15 @@ var _ = Describe("Router", func() {
 					Instrumentation:     alamos.New("test"),
 					Errors:              errorCodec(),
 					StreamWriteDeadline: 100 * time.Millisecond,
+					StreamPartSize:      1024,
 				}
 				Expect(cfg.Validate()).To(Succeed())
+			})
+
+			It("should reject a config without a positive part size", func() {
+				cfg := fhttp.RouterConfig{Errors: errorCodec(), StreamPartSize: -1}
+				Expect(cfg.Validate()).
+					To(MatchError(ContainSubstring("stream_part_size")))
 			})
 		})
 
@@ -194,7 +201,7 @@ var _ = Describe("Router", func() {
 			app := newFiberApp(fiber.Config{})
 			router.BindTo(app)
 			ctx := router.Context()
-			Expect(ctx.Err()).ToNot(HaveOccurred())
+			Expect(ctx.Err()).To(Succeed())
 			Expect(app.Shutdown()).To(Succeed())
 			Expect(ctx.Done()).To(BeClosed())
 		})

@@ -10,7 +10,9 @@
 package channel
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"sync"
 
@@ -23,8 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // symbolResolver resolves cluster channels into Arc symbols by path, name, or key. It
@@ -41,13 +41,13 @@ type symbolResolver struct {
 
 var _ symbol.Resolver = (*symbolResolver)(nil)
 
-func toSymbol(ch Channel) *symbol.Symbol {
+func (r *symbolResolver) toSymbol(ch Channel) *symbol.Symbol {
 	return &symbol.Symbol{
 		Name:       ch.Name,
 		Kind:       symbol.KindChannel,
 		Type:       types.Chan(types.FromTelem(ch.DataType)),
 		ID:         int(ch.Key()),
-		Renameable: !ch.Internal,
+		Renameable: !r.svc.IsBuiltIn(ch.Key()),
 	}
 }
 
@@ -59,7 +59,7 @@ func (r *symbolResolver) retrieve(ctx context.Context) (Retrieve, error) {
 	}
 	allowed, err := r.access(ctx)
 	if err != nil {
-		return q, err
+		return Retrieve{}, err
 	}
 	return q.AllowFolders(allowed).Where(Match(func(
 		_ gorp.Context,
@@ -70,11 +70,10 @@ func (r *symbolResolver) retrieve(ctx context.Context) (Retrieve, error) {
 	})), nil
 }
 
-// Resolve resolves a single cluster channel by path when name holds
-// validate.PathSeparator, or else by name in NFC. Digits are a name, never a key. A
-// resolved path is the name of its symbol. A name that several channels hold returns an
-// AmbiguousNameError, described for the subject of r. Every holder of a bare name
-// counts, and the one holder binds only when the subject can retrieve it.
+// Resolve resolves a single cluster channel by path when name holds a '.', or else by
+// name in NFC. Digits are a name, never a key. A resolved path is the name of its
+// symbol. Of channels in two folders with a bare name, it resolves the one with the
+// highest key, as a v0.62 Core did.
 func (r *symbolResolver) Resolve(
 	ctx context.Context,
 	name string,
@@ -83,38 +82,25 @@ func (r *symbolResolver) Resolve(
 	if err != nil {
 		return nil, err
 	}
-	path := strings.IndexByte(name, validate.PathSeparator) >= 0
-	match := MatchPaths(name)
-	if !path {
-		// Every holder of a bare name counts, as a compile with no subject counts them.
-		// Access decides only whether one holder binds.
-		q, match = r.svc.NewRetrieve(), MatchNames(validate.NormalizeName(name))
+	path := strings.IndexByte(name, pathSeparator) >= 0
+	match := MatchNames(normalizeName(name))
+	if path {
+		match = MatchPaths(name)
 	}
-	var chs []Channel
-	if err = q.Where(match).Entries(&chs).Exec(ctx, r.snap); err != nil {
+	var matches []Channel
+	if err = q.Where(match).Entries(&matches).Exec(ctx, r.snap); err != nil {
 		return nil, err
 	}
-	if len(chs) == 1 && !path {
-		if chs, err = r.visible(ctx, chs); err != nil {
-			return nil, err
-		}
+	if len(matches) == 0 {
+		return nil, errors.Wrapf(query.ErrNotFound, "no channel named %q", name)
 	}
-	switch len(chs) {
-	case 0:
-		return nil, errors.Wrapf(query.ErrNotFound, "channel '%s'", name)
-	case 1:
-		sym := toSymbol(chs[0])
-		if path {
-			sym.Name = name
-		}
-		return sym, nil
-	default:
-		ambiguous := AmbiguousName(name, KeysFromChannels(chs))
-		if r.access == nil {
-			return nil, ambiguous
-		}
-		return nil, r.svc.DescribeAmbiguity(ctx, r.snap, ambiguous, r.access)
+	sym := r.toSymbol(slices.MaxFunc(matches, func(a, b Channel) int {
+		return cmp.Compare(a.Key(), b.Key())
+	}))
+	if path {
+		sym.Name = name
 	}
+	return sym, nil
 }
 
 // ResolveKey resolves the cluster channel with key.
@@ -130,29 +116,12 @@ func (r *symbolResolver) ResolveKey(
 	if err = q.Where(MatchKeys(Key(key))).Entry(&ch).Exec(ctx, r.snap); err != nil {
 		return nil, err
 	}
-	return toSymbol(ch), nil
+	return r.toSymbol(ch), nil
 }
 
-// visible returns the channels of chs that the subject of r can retrieve.
-func (r *symbolResolver) visible(
-	ctx context.Context,
-	chs []Channel,
-) ([]Channel, error) {
-	if r.access == nil {
-		return chs, nil
-	}
-	allowed, err := r.access(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return lo.Filter(chs, func(ch Channel, _ int) bool {
-		return allowed(ch.ResourceID())
-	}), nil
-}
-
-// Search fuzzy-searches non-internal cluster channels by name. The name of each symbol
-// is the path of its channel. A channel in a folder that the subject of r cannot
-// retrieve is left out, since its path names that folder.
+// Search fuzzy-searches the cluster channels that are not built-in by name. The name of
+// each symbol is the path of its channel. A channel in a folder that the subject of r
+// cannot retrieve is left out, since its path names that folder.
 func (r *symbolResolver) Search(
 	ctx context.Context,
 	name string,
@@ -163,7 +132,7 @@ func (r *symbolResolver) Search(
 	}
 	var results []Channel
 	if err = q.
-		Where(MatchInternal(false)).
+		Where(MatchBuiltIn(false)).
 		Search(name).
 		Entries(&results).Exec(ctx, r.snap); err != nil {
 		return nil, err
@@ -186,7 +155,7 @@ func (r *symbolResolver) Search(
 		if !lo.EveryBy(paths[i].Folders, folderAllowed) {
 			continue
 		}
-		sym := toSymbol(ch)
+		sym := r.toSymbol(ch)
 		sym.Name = texts[i]
 		symbols = append(symbols, sym)
 	}
@@ -241,17 +210,9 @@ type resolution struct {
 }
 
 // same reports whether a second lookup, which returned sym and err, gives the answer of
-// res: the same symbol ID, type, and name, not found both times, or the same holders of
-// an ambiguous name. It returns err when the second lookup fails for another reason.
+// res: the same symbol ID, type, and name, or not found both times. It returns err when
+// the second lookup fails for another reason.
 func (res resolution) same(sym *symbol.Symbol, err error) (bool, error) {
-	// A name that several channels hold is an answer, the same only for the same
-	// holders.
-	ambiguous, isAmbiguous := errors.AsType[AmbiguousNameError](err)
-	first, wasAmbiguous := errors.AsType[AmbiguousNameError](res.err)
-	if isAmbiguous || wasAmbiguous {
-		return isAmbiguous && wasAmbiguous &&
-			set.New(ambiguous.Holders...).Equal(set.New(first.Holders...)), nil
-	}
 	notFound := errors.Is(err, query.ErrNotFound)
 	if err != nil && !notFound {
 		return false, err

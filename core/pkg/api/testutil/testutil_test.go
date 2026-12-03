@@ -14,9 +14,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 )
 
@@ -32,4 +37,32 @@ var _ = Describe("SubjectCtx", func() {
 		subject := rack.NewKey(1, 2).ResourceID()
 		Expect(auth.GetSubject(SubjectCtx(ctx, subject))).To(Equal(subject))
 	})
+})
+
+var _ = Describe("StreamDispatchKeys", func() {
+	It(
+		"Should return the dispatch key of the batch for the given entry",
+		func(ctx SpecContext) {
+			node := testutil.NewNode(ctx)
+			svc := svctestutil.StartLayer(ctx, node)
+			next := StreamDispatchKeys(ctx, node.DB, svc, "sy_label_action_set")
+			other := label.Label{
+				Name:  "Other",
+				Color: color.Ref{Variant: color.FixedRef{}},
+			}
+			streamed := label.Label{
+				Name:  "Streamed",
+				Color: color.Ref{Variant: color.FixedRef{}},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).
+					WithDispatchKey("dk-stream").
+					Create(ctx, &streamed)
+			})).To(Succeed())
+			Expect(next(streamed.Key)).To(Equal("dk-stream"))
+		},
+	)
 })

@@ -97,6 +97,14 @@ describe("framer.Frame", () => {
           expect(f.series.length).toEqual(1);
         });
 
+        it("should keep the clock of each series", () => {
+          const f = new framer.Frame({
+            keys: [12],
+            series: [{ dataType: "float32", data: new ArrayBuffer(4), clock: 7 }],
+          });
+          expect(f.series[0].clock).toEqual(7);
+        });
+
         it("should correctly parse a series with null data", () => {
           const f = new framer.Frame({
             keys: [12],
@@ -123,6 +131,14 @@ describe("framer.Frame", () => {
         expect(f.length.valueOf()).toEqual(3);
         expect(f.columns.length).toEqual(1);
         expect(f.series.length).toEqual(1);
+      });
+
+      test("from a record, keying a column only by text that holds only digits", () => {
+        const data = new Series({ data: new Float32Array([1]) });
+        expect(new framer.Frame({ 12: data }).columns).toEqual([12]);
+        expect(new framer.Frame({ "2024_run.pressure": data }).columns).toEqual([
+          "2024_run.pressure",
+        ]);
       });
 
       test("from map", () => {
@@ -365,6 +381,16 @@ describe("framer.Frame", () => {
       const data = new Float32Array([1, 2, 3, 4]).subarray(1, 3);
       const pld = new framer.Frame(12, new Series({ data })).toPayload();
       expect(Array.from(new Float32Array(pld.series[0].data))).toEqual([2, 3]);
+    });
+
+    it("should keep the clock of each series", () => {
+      const s = new Series({ data: new Float32Array([1]), clock: 7 });
+      expect(new framer.Frame(12, s).toPayload().series[0].clock).toEqual(7);
+    });
+
+    it("should leave out the clock of a series that has none", () => {
+      const s = new Series({ data: new Float32Array([1]) });
+      expect(new framer.Frame(12, s).toPayload().series[0].clock).toBeUndefined();
     });
   });
 

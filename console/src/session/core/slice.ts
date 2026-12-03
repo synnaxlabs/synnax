@@ -14,7 +14,9 @@ import { z } from "zod";
 
 // Picked rather than omitted: the client's params carry behavioral fields a session
 // has no business storing, and a new one must not reach the disk by default.
-export const coreZ = synnaxParamsZ.pick({ host: true, secure: true }).extend({
+export const coreZ = synnaxParamsZ.pick({ host: true }).extend({
+  // Not picked: a stored record must not change when the client default does.
+  secure: z.boolean().default(false),
   // A record holds no credentials until its first login, so the stored shape
   // accepts them empty where the login form does not.
   username: z.string(),
@@ -25,10 +27,15 @@ export const coreZ = synnaxParamsZ.pick({ host: true, secure: true }).extend({
    */
   oidc: synnaxParamsZ.shape.oidc,
   /**
-   * When a login on this machine last saved a session for the Core in the keychain.
-   * Each window reads the keychain again when it changes.
+   * When a person last logged in to the Core on this machine. Each window connects
+   * again, and on desktop reads the keychain again, when it changes.
    */
   lastLogin: z.number().optional(),
+  /**
+   * When a window last saved a session token for the Core. A window whose session
+   * ended reads the saved token again when it changes.
+   */
+  lastTokenSave: z.number().optional(),
   key: z.string(),
   name: z.string().min(1, { message: "Name is required" }),
   // Coerced because the connect form's port field yields a string. One type reaches
@@ -142,6 +149,12 @@ export interface RecordLoginPayload {
   at: number;
 }
 
+export interface RecordTokenSavePayload {
+  key: string;
+  /** When the save finished, in milliseconds since the Unix epoch. */
+  at: number;
+}
+
 export interface SetClusterKeyPayload {
   key: string;
   clusterKey: string;
@@ -205,6 +218,13 @@ const { actions, reducer } = createSlice({
       core.lastLogin = at;
       state.selected = key;
     },
+    recordTokenSave: (
+      state,
+      { payload: { key, at } }: PayloadAction<RecordTokenSavePayload>,
+    ) => {
+      const core = state.cores[key];
+      if (core != null) core.lastTokenSave = at;
+    },
     setUser: (state, { payload: { key, user } }: PayloadAction<SetUserPayload>) => {
       const core = state.cores[key];
       if (core != null) core.user = user;
@@ -227,6 +247,7 @@ export const {
   rename,
   reorder,
   recordLogin,
+  recordTokenSave,
   setClusterKey,
   setUser,
 } = actions;

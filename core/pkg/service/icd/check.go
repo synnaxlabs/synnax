@@ -16,11 +16,13 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/types"
+	xstrconv "github.com/synnaxlabs/x/strconv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -34,36 +36,72 @@ const (
 
 // Check returns every problem in the ICD as an error at the path of the bad value: the
 // rules its schema declares and the rules that span messages and fields, such as unique
-// names, references between fields, and the limits of each bus. Each error wraps
-// validate.ErrValidation. Problems do not stop a save. Messages and fields with no key
-// do not count as duplicates, as a save assigns their keys.
-func Check(ic ICD) []validate.PathError {
-	c := checker{problems: []validate.PathError{}}
+// names, references between fields, the limits of each bus, and the entry values that a
+// field cannot hold. enumerations holds the enumerations that the fields link. Each
+// error wraps validate.ErrValidation. Problems do not stop a save. Messages and fields
+// with no key do not count as duplicates, as a save assigns their keys.
+func Check(
+	ic ICD,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) []validate.PathError {
+	c := checker{problems: []validate.PathError{}, enumerations: enumerations}
 	c.addSchema(ic.Validate())
-	keys := make(set.Set[MessageKey], len(ic.Messages))
-	names := make(set.Set[string], len(ic.Messages))
+	messages := newUniques("message", len(ic.Messages))
 	for i, m := range ic.Messages {
 		path := []string{"messages", strconv.Itoa(i)}
-		if m.Key != uuid.Nil() && keys.Contains(m.Key) {
-			c.addf(pathOf(path, "key"), "duplicate message key %s", m.Key)
-		}
-		keys.Add(m.Key)
-		if m.Name != "" && names.Contains(m.Name) {
-			c.addf(pathOf(path, "name"), "duplicate message name %q", m.Name)
-		}
-		names.Add(m.Name)
+		c.checkUnique(path, messages, m.Key, m.Name)
 		c.checkMessage(path, m, ic.Framing)
+	}
+	if ic.Framing != nil {
+		c.checkSync(*ic.Framing)
 	}
 	return c.problems
 }
 
-type checker struct{ problems []validate.PathError }
+type checker struct {
+	problems     []validate.PathError
+	enumerations map[enumeration.Key]enumeration.Enumeration
+}
+
+func (c *checker) add(path []string, err error) {
+	c.problems = append(
+		c.problems,
+		validate.PathError{Path: slices.Clone(path), Err: err},
+	)
+}
 
 func (c *checker) addf(path []string, format string, args ...any) {
-	c.problems = append(c.problems, validate.PathError{
-		Path: slices.Clone(path),
-		Err:  validate.Errorf(format, args...),
-	})
+	c.add(path, validate.Errorf(format, args...))
+}
+
+// uniques holds the keys and names of the messages, or of the fields of one message,
+// checked so far.
+type uniques struct {
+	noun  string
+	keys  set.Set[uuid.UUID]
+	names set.Set[string]
+}
+
+func newUniques(noun string, size int) uniques {
+	return uniques{
+		noun:  noun,
+		keys:  make(set.Set[uuid.UUID], size),
+		names: make(set.Set[string], size),
+	}
+}
+
+// checkUnique adds a problem for a key or name that an earlier entry of u holds, then
+// adds key and name to u. A nil key and an empty name never count, as a save assigns
+// keys.
+func (c *checker) checkUnique(path []string, u uniques, key uuid.UUID, name string) {
+	if key != uuid.Nil() && u.keys.Contains(key) {
+		c.addf(pathOf(path, "key"), "duplicate %s key %s", u.noun, key)
+	}
+	u.keys.Add(key)
+	if name != "" && u.names.Contains(name) {
+		c.addf(pathOf(path, "name"), "duplicate %s name %q", u.noun, name)
+	}
+	u.names.Add(name)
 }
 
 // addSchema adds each problem that err holds as a sentence that names its field, such
@@ -109,43 +147,43 @@ func (c *checker) checkMessage(path []string, m Message, framing *Framing) {
 		c.addf(pathOf(path, "cycle_time"), "cycle time must be positive")
 	}
 	path = pathOf(path, "payload")
-	var (
-		bases = m.Payload.FieldBases()
-		// untyped holds the indices of fields with no encoding or type, whose bases are
-		// zero values, and unscaled the indices of fields that hold no number.
-		untyped  = make(set.Set[int])
-		unscaled = make(set.Set[int])
-	)
 	switch p := m.Payload.Variant.(type) {
 	case BinaryPayload:
-		c.checkBinaryPayload(path, p, untyped)
+		c.checkBinaryPayload(path, p)
 		if framing != nil && p.Length != nil {
 			c.checkFrameLength(pathOf(path, "length"), *p.Length, *framing)
 		}
 	case TextPayload:
-		c.checkTextFields(path, p, untyped)
+		c.checkTextFields(path, p)
 	case JSONPayload:
 		if p.Match != nil {
 			c.checkMatch(pathOf(path, "match"), *p.Match)
 		}
-		c.checkJSONFields(pathOf(path, "fields"), p, untyped, unscaled)
-	case nil:
-		return
+		c.checkJSONFields(pathOf(path, "fields"), p)
 	}
-	c.checkFieldBases(path, bases, untyped, unscaled)
 }
 
-// checkBinaryPayload adds the indices of fields with no encoding to untyped.
-func (c *checker) checkBinaryPayload(
-	path []string, p BinaryPayload, untyped set.Set[int],
-) {
+// checkBase checks the key, name, and scaling of a field with a variant. Only a number
+// field can scale.
+func (c *checker) checkBase(path []string, b BaseField, number bool, fields uniques) {
+	c.checkUnique(path, fields, b.Key, b.Name)
+	if number {
+		c.checkScaling(path, b)
+	} else {
+		c.checkUnscaled(path, b)
+	}
+}
+
+func (c *checker) checkBinaryPayload(path []string, p BinaryPayload) {
 	binary := make(map[FieldKey]BinaryField, len(p.Fields))
+	fields := newUniques("field", len(p.Fields))
 	for i, f := range p.Fields {
 		if f.Variant == nil {
-			untyped.Add(i)
 			continue
 		}
-		c.checkBinaryField(pathOf(path, "fields", strconv.Itoa(i)), p, f)
+		fieldPath := pathOf(path, "fields", strconv.Itoa(i))
+		c.checkBinaryField(fieldPath, p, f)
+		c.checkBase(fieldPath, f.Base().BaseField, true, fields)
 		binary[f.Base().Key] = f
 	}
 	for i, f := range p.Fields {
@@ -173,28 +211,58 @@ func (c *checker) checkFrameLength(path []string, length uint16, framing Framing
 	}
 }
 
-// checkTextFields adds the indices of fields with no type to untyped.
-func (c *checker) checkTextFields(path []string, p TextPayload, untyped set.Set[int]) {
+// checkSync finds the problems in a sync frame header that span two fields, which the
+// schema cannot state.
+func (c *checker) checkSync(framing Framing) {
+	f, ok := framing.Variant.(SyncFraming)
+	if !ok {
+		return
+	}
+	if int(f.LengthOffset) < len(f.Sync) {
+		c.addf(
+			[]string{"framing", "length_offset"},
+			"the length field overlaps the sync sequence",
+		)
+	}
+	size, ok := lengthBytes[f.LengthSize]
+	if header := uint64(f.LengthOffset) + size; ok && uint64(f.MaxLength) < header {
+		c.addf(
+			[]string{"framing", "max_length"},
+			"the maximum length of %d is less than the %d bytes of the header",
+			f.MaxLength,
+			header,
+		)
+	}
+}
+
+// lengthBytes is the number of bytes in a length field of each size.
+var lengthBytes = map[LengthSize]uint64{
+	LengthSizeOne:  1,
+	LengthSizeTwo:  2,
+	LengthSizeFour: 4,
+}
+
+func (c *checker) checkTextFields(path []string, p TextPayload) {
+	fields := newUniques("field", len(p.Fields))
 	for i, f := range p.Fields {
+		if f.Variant == nil {
+			continue
+		}
 		fieldPath := pathOf(path, "fields", strconv.Itoa(i))
-		switch v := f.Variant.(type) {
-		case nil:
-			untyped.Add(i)
-		case TaggedTextField:
+		if v, ok := f.Variant.(TaggedTextField); ok {
 			c.checkTag(pathOf(fieldPath, "tag"), v.Tag, p.Delimiter)
 		}
-		b := f.Base()
-		if d := b.Default; d != nil && math.IsInf(float64(*d), 0) {
-			c.addf(pathOf(fieldPath, "default"), "default cannot be infinite")
+		if message, found := textDefaultProblem(f); found {
+			c.addf(pathOf(fieldPath, "default"), "default %s", message)
 		}
-		checkDefaultRange(c, fieldPath, b.BaseField, b.Default)
+		c.checkBase(fieldPath, f.Base().BaseField, true, fields)
 	}
 	c.checkTagOverlaps(pathOf(path, "fields"), p.Fields)
 }
 
-// checkTagOverlaps refuses a tag that equals the tag of another field, or that is the
-// other tag and then text that can start a value. The Driver gives such a value to the
-// longer tag. A field gets at most one such problem.
+// checkTagOverlaps refuses a tag that equals the tag of an earlier field, or that is
+// the tag of another field and then text that can start a value. The Driver gives such
+// a value to the longer tag. A field gets at most one such problem.
 func (c *checker) checkTagOverlaps(path []string, fields []TextField) {
 	for j, f := range fields {
 		long, ok := f.Variant.(TaggedTextField)
@@ -202,32 +270,34 @@ func (c *checker) checkTagOverlaps(path []string, fields []TextField) {
 			continue
 		}
 		for i, g := range fields {
-			short, ok := g.Variant.(TaggedTextField)
-			if i == j || !ok || short.Tag == "" ||
-				!strings.HasPrefix(long.Tag, short.Tag) {
-				continue
+			if err := tagConflict(long, g, i < j); err != nil {
+				c.add(pathOf(path, strconv.Itoa(j), "tag"), err)
+				break
 			}
-			tagPath := pathOf(path, strconv.Itoa(j), "tag")
-			switch rest := long.Tag[len(short.Tag):]; {
-			case rest == "" && i < j:
-				c.addf(
-					tagPath,
-					"the tag %q is also the tag of field %s",
-					long.Tag,
-					short.Name,
-				)
-			case rest != "" && startsValue(rest):
-				c.addf(
-					tagPath,
-					"a value of field %s after its tag %q reads as this tag",
-					short.Name, short.Tag,
-				)
-			default:
-				continue
-			}
-			break
 		}
 	}
+}
+
+// tagConflict returns an error when long has the tag of g and g is earlier, or when the
+// tag of g and then a value of g read as the tag of long.
+func tagConflict(long TaggedTextField, g TextField, earlier bool) error {
+	short, ok := g.Variant.(TaggedTextField)
+	if !ok || short.Tag == "" || !strings.HasPrefix(long.Tag, short.Tag) {
+		return nil
+	}
+	switch rest := long.Tag[len(short.Tag):]; {
+	case rest == "" && earlier:
+		return validate.Errorf(
+			"the tag %q is also the tag of field %s", long.Tag, short.Name,
+		)
+	case rest != "" && startsValue(rest):
+		return validate.Errorf(
+			"a value of field %s after its tag %q reads as this tag",
+			short.Name,
+			short.Tag,
+		)
+	}
+	return nil
 }
 
 // startsValue reports whether rest, once the Driver trims textSpace from it, is empty
@@ -263,16 +333,6 @@ func startsValue(rest string) bool {
 	return i == len(s)
 }
 
-// checkDefaultRange adds a problem when the finite default d of a number field with
-// base b decodes outside its min and max.
-func checkDefaultRange[N types.Numeric](
-	c *checker, path []string, b BaseField, d *N,
-) {
-	if message, out := defaultRangeProblem(b, d); out {
-		c.addf(pathOf(path, "default"), "default %s", message)
-	}
-}
-
 // textSpace is the text that the Driver trims from around each item of a line.
 const textSpace = " \t\r"
 
@@ -289,130 +349,138 @@ func (c *checker) checkTag(path []string, tag, delimiter string) {
 	}
 }
 
-// checkFieldBases checks the keys, names, and scaling of every typed field in bases.
-func (c *checker) checkFieldBases(
-	path []string, bases []BaseField, untyped, unscaled set.Set[int],
-) {
-	keys := make(set.Set[FieldKey], len(bases))
-	names := make(set.Set[string], len(bases))
-	for i, b := range bases {
-		if untyped.Contains(i) {
-			continue
-		}
-		p := pathOf(path, "fields", strconv.Itoa(i))
-		if b.Key != uuid.Nil() && keys.Contains(b.Key) {
-			c.addf(pathOf(p, "key"), "duplicate field key %s", b.Key)
-		}
-		keys.Add(b.Key)
-		if b.Name != "" && names.Contains(b.Name) {
-			c.addf(pathOf(p, "name"), "duplicate field name %q", b.Name)
-		}
-		names.Add(b.Name)
-		if unscaled.Contains(i) {
-			c.checkUnscaled(p, b)
-		} else {
-			c.checkScaling(p, b)
-		}
-	}
-}
-
-// checkJSONFields adds the indices of fields with no type to untyped, and of fields
-// that hold no number to unscaled.
-func (c *checker) checkJSONFields(
-	path []string,
-	p JSONPayload,
-	untyped, unscaled set.Set[int],
-) {
+func (c *checker) checkJSONFields(path []string, p JSONPayload) {
 	type read struct {
 		name    string
 		pointer xjson.Pointer
 	}
 	reads := make([]read, 0, len(p.Fields))
+	fields := newUniques("field", len(p.Fields))
 	for i, f := range p.Fields {
-		fieldPath := pathOf(path, strconv.Itoa(i))
-		switch f.Variant.(type) {
-		case nil:
-			untyped.Add(i)
+		if f.Variant == nil {
 			continue
-		case FloatJSONField, IntegerJSONField, UnsignedJSONField:
-		default:
-			unscaled.Add(i)
 		}
+		fieldPath := pathOf(path, strconv.Itoa(i))
 		c.checkEnums(fieldPath, f)
+		c.checkStates(fieldPath, f)
 		if message, bad := defaultProblem(f); bad {
 			c.addf(pathOf(fieldPath, "default"), "default %s", message)
 		}
 		b := f.Base()
-		pointer, err := xjson.ParsePointer(b.Pointer)
-		if err != nil {
+		if pointer, err := xjson.ParsePointer(b.Pointer); err != nil {
 			c.addf(pathOf(fieldPath, "pointer"), "invalid JSON Pointer %q", b.Pointer)
-			continue
-		}
-		for _, r := range reads {
-			if msg, ok := nested(pointer, r.pointer); ok {
-				c.addf(pathOf(fieldPath, "pointer"), msg, b.Pointer, r.name)
-				break
+		} else {
+			for _, r := range reads {
+				if msg, ok := nested(pointer, r.pointer); ok {
+					c.addf(pathOf(fieldPath, "pointer"), msg, b.Pointer, r.name)
+					break
+				}
 			}
+			reads = append(reads, read{name: b.Name, pointer: pointer})
 		}
-		reads = append(reads, read{name: b.Name, pointer: pointer})
+		var number bool
+		switch f.Variant.(type) {
+		case FloatJSONField, IntegerJSONField, UnsignedJSONField:
+			number = true
+		}
+		c.checkBase(fieldPath, b.BaseField, number, fields)
 	}
 }
 
-// checkEnums finds each enum label that is empty or that an earlier entry of the field
-// uses, and each number value outside the min and max of the field. The scale and
-// offset do not apply to an enum value.
+// checkEnums finds each enum label of a string field f that is empty or that an earlier
+// entry of f uses.
 func (c *checker) checkEnums(path []string, f JSONField) {
-	var (
-		labels []string
-		values []float64
-	)
-	switch v := f.Variant.(type) {
-	case FloatJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-			values = append(values, float64(e.Value))
-		}
-	case IntegerJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-			values = append(values, float64(e.Value))
-		}
-	case UnsignedJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-			values = append(values, float64(e.Value))
-		}
-	case StringJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-		}
-	case BooleanJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-		}
+	v, ok := f.Variant.(StringJSONField)
+	if !ok {
+		return
 	}
-	seen := make(set.Set[string], len(labels))
-	for i, label := range labels {
+	seen := make(set.Set[string], len(v.EnumValues))
+	for i, e := range v.EnumValues {
 		labelPath := pathOf(path, "enum_values", strconv.Itoa(i), "label")
-		if label == "" {
+		if e.Label == "" {
 			c.addf(labelPath, "enum label is required")
 			continue
 		}
-		if seen.Contains(label) {
-			c.addf(labelPath, "duplicate enum label %q", label)
+		if seen.Contains(e.Label) {
+			c.addf(labelPath, "duplicate enum label %q", e.Label)
 		}
-		seen.Add(label)
+		seen.Add(e.Label)
 	}
-	b := f.Base().BaseField
-	for i, v := range values {
-		if message, out := outOfRange(b, v, v, 0); out {
+}
+
+// checkStates finds each empty word of f, a default of f that no word has, and each
+// entry of a word whose value f cannot hold: a fraction for an integer, a fraction or a
+// negative value for an unsigned, a value other than 0 or 1 for a boolean, or a value
+// outside the min and max of a number. It skips a missing enumeration or entry, which a
+// save refuses.
+func (c *checker) checkStates(path []string, f JSONField) {
+	st := StatesOf(f)
+	if st == nil {
+		return
+	}
+	words := pathOf(path, "states", "words")
+	for i, w := range st.Words {
+		if w.Text == "" {
+			c.addf(pathOf(words, strconv.Itoa(i), "text"), "word is required")
+		}
+	}
+	en, ok := c.enumerations[st.Enumeration]
+	if !ok {
+		return
+	}
+	entries := lo.KeyBy(en.Entries, func(e enumeration.Entry) string { return e.Key })
+	checked := make(set.Set[string], len(st.Words))
+	for i, w := range st.Words {
+		e, ok := entries[w.Entry]
+		if !ok || checked.Contains(e.Key) {
+			continue
+		}
+		checked.Add(e.Key)
+		if message, bad := entryProblem(f, e.Value); bad {
 			c.addf(
-				pathOf(path, "enum_values", strconv.Itoa(i), "value"),
-				"enum value %s",
+				pathOf(words, strconv.Itoa(i), "entry"),
+				"entry %q value %s",
+				e.Name,
 				message,
 			)
 		}
 	}
+	if v, ok := NumberDefault(f); ok && len(st.Words) > 0 &&
+		!slices.ContainsFunc(st.Words, func(w Word) bool {
+			e, ok := entries[w.Entry]
+			return ok && e.Value == v
+		}) {
+		c.addf(
+			pathOf(path, "default"),
+			"default %s has no word",
+			xstrconv.FormatFloat(v, 64),
+		)
+	}
+}
+
+// entryProblem describes why f cannot hold the entry value v. bad is false when it can.
+func entryProblem(f JSONField, v float64) (message string, bad bool) {
+	text := xstrconv.FormatFloat(v, 64)
+	b := f.Base().BaseField
+	switch f.Variant.(type) {
+	case BooleanJSONField:
+		if v != 0 && v != 1 {
+			return text + " is not 0 or 1", true
+		}
+		return "", false
+	case IntegerJSONField, UnsignedJSONField:
+		// A scaled field binds a float channel, which holds any entry value.
+		if b.Scale != 1 || b.Offset != 0 {
+			break
+		}
+		if v != math.Trunc(v) {
+			return text + " is not a whole number", true
+		}
+		if _, unsigned := f.Variant.(UnsignedJSONField); unsigned && v < 0 {
+			return text + " is negative", true
+		}
+	}
+	return outOfRange(b, v, v, 0)
 }
 
 func (c *checker) checkMatch(path []string, m JSONMatch) {
@@ -459,22 +527,25 @@ func (c *checker) checkUnscaled(path []string, b BaseField) {
 	}
 }
 
+// CheckScale returns an error wrapping validate.ErrValidation when scale is zero. A
+// field with a zero scale reads and writes every value as its offset.
+func CheckScale(scale float64) error {
+	if scale == 0 {
+		return validate.Errorf("scale must be non-zero")
+	}
+	return nil
+}
+
+// checkScaling finds the problems in the scale and limits of a number field. The schema
+// reports a value that is not finite.
 func (c *checker) checkScaling(path []string, b BaseField) {
-	if !xmath.Finite(b.Scale) || b.Scale == 0 {
-		c.addf(pathOf(path, "scale"), "scale must be finite and non-zero")
+	if err := CheckScale(b.Scale); err != nil {
+		c.add(pathOf(path, "scale"), err)
 	}
-	if !xmath.Finite(b.Offset) {
-		c.addf(pathOf(path, "offset"), "offset must be finite")
+	if b.Min == nil || b.Max == nil || !xmath.Finite(*b.Min) || !xmath.Finite(*b.Max) {
+		return
 	}
-	finite := func(name string, v *float64) bool {
-		if v != nil && !xmath.Finite(*v) {
-			c.addf(pathOf(path, name), "%s must be finite", name)
-			return false
-		}
-		return v != nil
-	}
-	if minOK, maxOK := finite("min", b.Min), finite("max", b.Max); minOK && maxOK &&
-		*b.Min > *b.Max {
+	if *b.Min > *b.Max {
 		c.addf(pathOf(path, "max"), "max must be greater than or equal to min")
 	}
 }
@@ -543,7 +614,7 @@ func (c *checker) checkIdentifier(
 	}
 	idPath := pathOf(path, "identifier")
 	switch id := p.Identifier.Variant.(type) {
-	case CanIdentifier:
+	case CANIdentifier:
 		limit := uint32(maxStandardCANID)
 		if id.Extended {
 			limit = maxExtendedCANID
@@ -580,13 +651,15 @@ func (c *checker) checkIdentifier(
 			)
 		case !integral(f):
 			c.addf(pathOf(idPath, "field"), "the identifier must be an integer field")
-		case validBitLength(f.Base().BitLength) && !fits(int64(id.Value), f):
-			c.addf(
-				pathOf(idPath, "value"),
-				"value %d does not fit the field %q",
-				id.Value,
-				f.Base().Name,
-			)
+		case validBitLength(f.Base().BitLength) && id.Value.Variant != nil:
+			if _, fit := RawBits(f, id.Value); !fit {
+				c.addf(
+					pathOf(idPath, "value"),
+					"value %s does not fit the field %q",
+					id.Value,
+					f.Base().Name,
+				)
+			}
 		}
 	}
 }
@@ -610,7 +683,7 @@ func (c *checker) checkBinaryField(path []string, p BinaryPayload, f BinaryField
 	if p.Identifier == nil {
 		return
 	}
-	if id, ok := p.Identifier.Variant.(CanIdentifier); ok &&
+	if id, ok := p.Identifier.Variant.(CANIdentifier); ok &&
 		lastByte(base) >= int(canLength(id)) {
 		c.addf(
 			pathOf(path, "start_bit"),
@@ -620,37 +693,16 @@ func (c *checker) checkBinaryField(path []string, p BinaryPayload, f BinaryField
 	}
 }
 
-// checkBinaryDefault adds a problem when f is a float of the wrong width, or when the
-// bits of f cannot hold its default.
+// checkBinaryDefault adds a problem when f is a float of the wrong width, or when f
+// cannot hold its default.
 func (c *checker) checkBinaryDefault(path []string, f BinaryField) {
-	n := f.Base().BitLength
-	defaultPath := pathOf(path, "default")
-	switch v := f.Variant.(type) {
-	case FloatBinaryField:
-		if n != 32 && n != 64 {
+	if _, ok := f.Variant.(FloatBinaryField); ok {
+		if n := f.Base().BitLength; n != 32 && n != 64 {
 			c.addf(pathOf(path, "bit_length"), "a float field must be 32 or 64 bits")
 		}
-		if v.Default == nil {
-			return
-		}
-		d := float64(*v.Default)
-		switch {
-		case math.IsInf(d, 0):
-			c.addf(defaultPath, "default cannot be infinite")
-		case n == 32 && math.Abs(d) > math.MaxFloat32:
-			c.addf(defaultPath, "default %g does not fit a 32-bit float", d)
-		}
-		checkDefaultRange(c, path, v.BaseField, v.Default)
-	case IntegerBinaryField:
-		if v.Default != nil && !fits(int64(*v.Default), f) {
-			c.addf(defaultPath, "default %d does not fit the field", *v.Default)
-		}
-		checkDefaultRange(c, path, v.BaseField, v.Default)
-	case UnsignedBinaryField:
-		if v.Default != nil && n < 64 && uint64(*v.Default) >= 1<<n {
-			c.addf(defaultPath, "default %d does not fit the field", *v.Default)
-		}
-		checkDefaultRange(c, path, v.BaseField, v.Default)
+	}
+	if message, found := binaryDefaultProblem(f); found {
+		c.addf(pathOf(path, "default"), "default %s", message)
 	}
 }
 
@@ -780,7 +832,7 @@ func coveredBits(f BinaryBaseField) []int {
 func validBitLength(n uint8) bool { return n >= 1 && n <= maxBitLength }
 
 // canLength returns the most bytes a frame with the given identifier carries.
-func canLength(id CanIdentifier) uint16 {
+func canLength(id CANIdentifier) uint16 {
 	if id.Fd {
 		return maxCANFDLength
 	}
@@ -801,19 +853,37 @@ func integral(f BinaryField) bool {
 func fits(v int64, f BinaryField) bool {
 	n := f.Base().BitLength
 	if _, ok := f.Variant.(UnsignedBinaryField); ok {
-		return v >= 0 && (n == 64 || v < int64(1)<<n)
+		return v >= 0 && (n >= 63 || v < int64(1)<<n)
 	}
 	return n == 64 || (v >= -(int64(1)<<(n-1)) && v < int64(1)<<(n-1))
 }
 
-// lastByte returns the index of the last payload byte a binary field touches. A
-// little-endian start bit is the field's least significant bit; a big-endian start bit
-// is its most significant bit, and the field continues toward higher byte indices.
-func lastByte(f BinaryBaseField) int {
-	start, length := int(f.StartBit), int(f.BitLength)
-	if f.ByteOrder == ByteOrderBigEndian {
-		msb := 8*(start/8) + 7 - start%8
-		return (msb + length - 1) / 8
+// RawBits returns v as 64-bit two's complement bits, and false when f, an integer field
+// of a valid bit length, cannot hold v.
+func RawBits(f BinaryField, v RawValue) (uint64, bool) {
+	n := f.Base().BitLength
+	var raw uint64
+	switch x := v.Variant.(type) {
+	case IntegerRawValue:
+		if !fits(int64(x.Value), f) {
+			return 0, false
+		}
+		raw = uint64(x.Value)
+	case UnsignedRawValue:
+		raw = uint64(x.Value)
+		width := n
+		if _, signed := f.Variant.(IntegerBinaryField); signed {
+			width--
+		}
+		if width < 64 && raw >= 1<<width {
+			return 0, false
+		}
+	default:
+		panic(errors.Newf("icd: unknown raw value %T", x))
 	}
-	return (start + length - 1) / 8
+	return raw, true
 }
+
+// lastByte returns the index of the last payload byte that f, of a valid bit length,
+// reads.
+func lastByte(f BinaryBaseField) int { return slices.Max(coveredBits(f)) / 8 }

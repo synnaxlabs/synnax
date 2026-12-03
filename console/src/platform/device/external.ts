@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/device/adapter";
+export * from "@/platform/device/address";
 export * from "@/platform/device/ChangeIdentifierMenuItem";
 export * from "@/platform/device/checkConfigured";
 export * from "@/platform/device/checkFound";
@@ -22,10 +23,10 @@ export * from "@/platform/device/Find";
 export * from "@/platform/device/integration";
 export * from "@/platform/device/LocationBadge";
 export * from "@/platform/device/RackField";
-export * from "@/platform/device/racks";
 export * from "@/platform/device/Select";
 export * from "@/platform/device/setProperties";
 export * from "@/platform/device/TaskContextMenuItems";
+export * from "@/platform/device/TreeItemContent";
 export * from "@/platform/device/types";
 export * from "@/platform/device/useFromConfig";
 export * from "@/platform/device/wrapTaskForm";

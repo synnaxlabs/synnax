@@ -786,11 +786,14 @@ var _ = Describe("Diagnostics", func() {
 		})
 
 		Describe("Kind", func() {
-			kind := diagnostics.Kind{
-				Code:     "TEST004",
-				Severity: protocol.DiagnosticSeverityWarning,
-				Message:  "deprecated symbol",
-			}
+			var kind diagnostics.Kind
+			BeforeEach(func() {
+				kind = diagnostics.Kind{
+					Code:     "TEST004",
+					Severity: protocol.DiagnosticSeverityWarning,
+					Message:  "deprecated symbol",
+				}
+			})
 
 			It("Should make a diagnostic of the kind at the context", func() {
 				d := kind.At(
@@ -874,10 +877,13 @@ var _ = Describe("Diagnostics", func() {
 		})
 
 		Describe("Kind.Mark", func() {
-			kind := diagnostics.Kind{
-				Code:     "TEST008",
-				Severity: protocol.DiagnosticSeverityWarning,
-			}
+			var kind diagnostics.Kind
+			BeforeEach(func() {
+				kind = diagnostics.Kind{
+					Code:     "TEST008",
+					Severity: protocol.DiagnosticSeverityWarning,
+				}
+			})
 
 			It("Should give the diagnostic of a marked error the kind", func() {
 				d := diagnostics.Error(kind.Errorf("value %d out of range", 300), nil)
@@ -949,6 +955,11 @@ var _ = Describe("Diagnostics", func() {
 		Describe("WithFix", func() {
 			const source = "if x + 1 { }"
 			var (
+				first *fakeToken
+				last  *fakeToken
+				at    protocol.Range
+			)
+			BeforeEach(func() {
 				first = &fakeToken{
 					line:   1,
 					column: 3,
@@ -963,7 +974,7 @@ var _ = Describe("Diagnostics", func() {
 					Start: protocol.Position{Character: 3},
 					End:   protocol.Position{Character: 8},
 				}
-			)
+			})
 
 			It("Should add a fix and a hint at the range of the diagnostic", func() {
 				ctx := ruleCtxAt(first, last)
@@ -1012,6 +1023,12 @@ var _ = Describe("Diagnostics", func() {
 		Describe("WithReplacements", func() {
 			const source = "if x + 1 { }"
 			var (
+				x     *fakeToken
+				one   *fakeToken
+				atX   protocol.Range
+				atOne protocol.Range
+			)
+			BeforeEach(func() {
 				x = &fakeToken{
 					line: 1, column: 3, text: "x", source: source, start: 3, stop: 3,
 				}
@@ -1026,7 +1043,7 @@ var _ = Describe("Diagnostics", func() {
 					Start: protocol.Position{Character: 7},
 					End:   protocol.Position{Character: 8},
 				}
-			)
+			})
 
 			It("Should add one fix and one hint for the replacements", func() {
 				d := diagnostics.Warningf(ruleCtxAt(x, one), "numeric").

@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, schematic } from "@synnaxlabs/client";
-import { deep, record } from "@synnaxlabs/x";
+import { type channel, NotFoundError, schematic } from "@synnaxlabs/client";
+import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { NAMES } from "@/schematic/node/builtIns";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
-import type { Spec } from "@/schematic/node/spec";
+import type { Routing, Spec } from "@/schematic/node/spec";
 import { SYMBOL_VARIANT, symbolSpec } from "@/schematic/node/symbol/spec";
 import { Vessels } from "@/schematic/node/vessels";
 
@@ -79,6 +79,20 @@ export const symbolKey = (config: Config): string => {
 };
 
 /**
+ * @returns the channels that the symbol the config draws reads its values from, with no
+ * duplicates. The channels it only writes commands to are left out.
+ */
+export const channelsOf = (config: Config): channel.Key[] => {
+  const keys: channel.Key[] = [];
+  if ("channel" in config) keys.push(config.channel);
+  if ("stateChannel" in config) keys.push(config.stateChannel);
+  if (config.variant === SYMBOL_VARIANT)
+    for (const { source } of config.states)
+      if (source?.type === "channel" && source.key != null) keys.push(source.key);
+  return unique.unique(keys.filter((key) => key !== 0));
+};
+
+/**
  * @returns the label that a node of the built-in symbol takes on creation, or undefined
  * if no built-in has the name.
  */
@@ -107,3 +121,13 @@ export const changeConfig = <V extends Variant>(
     record.omit(config as record.Unknown, "spec"),
     schematic.NODE_CONFIG_SCHEMAS[input.variant],
   );
+
+/** @returns whether the config draws a junction, where lines meet at the center. */
+export const isJunction = (config: Config): config is schematic.SymbolNodeConfig =>
+  config.variant === SYMBOL_VARIANT &&
+  config.spec.type === "builtin" &&
+  Vessels.JUNCTIONS.has(config.spec.name);
+
+/** @returns how lines treat the symbol that the config draws. */
+export const routingOf = (config: Config): Routing =>
+  isJunction(config) ? "center" : (resolveSpec(config.variant).routing ?? "around");

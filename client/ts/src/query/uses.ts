@@ -192,14 +192,15 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
   /**
    * Records that the records with the keys have no uses, since this client is creating
    * them. A query that asks for uses then lists them with no fetch. The uses stay held
-   * until the table holds the records.
+   * until the table holds the records. It skips a key that the table already holds.
    * @returns a destructor that restores the uses that the client held before.
    */
   created(keys: K[]): destructor.Destructor {
-    keys.forEach((key) => this.creating.add(key));
-    const restore = this.store.set(keys.map((key) => ({ key, uses: [] })));
+    const fresh = keys.filter((key) => this.cfg.table.get(key) == null);
+    fresh.forEach((key) => this.creating.add(key));
+    const restore = this.store.set(fresh.map((key) => ({ key, uses: [] })));
     return () => {
-      keys.forEach((key) => this.creating.delete(key));
+      fresh.forEach((key) => this.creating.delete(key));
       restore();
     };
   }
@@ -212,7 +213,10 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     if (request.includeUses !== true) return await this.cfg.retrieve(request);
     const changes = this.changes.count;
     const records = await this.retrieve(request);
-    this.store.set(records.map(({ key, uses }) => ({ key, uses })));
+    this.store.relay(
+      records.map(({ key, uses }) => ({ key, uses })),
+      "fetch",
+    );
     // A refetch that a change started can miss these keys or land first.
     if (this.changes.count !== changes) this.refetch();
     return records.map((r) => {
@@ -237,7 +241,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     const keys = store.keys();
     if (keys.length === 0) return;
     await store.track(async (since) => {
-      const records = await fetchSurvivors(
+      const { found, denied } = await fetchSurvivors(
         async (keys: K[]) =>
           (await this.retrieve(cfg.request({ in: keys }))).map(({ key, uses }) => ({
             key,
@@ -245,7 +249,8 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
           })),
         keys,
       );
-      store.ingest(records, { mode: "set", since });
+      if (denied.length > 0) store.evict(denied);
+      store.ingest(found, { mode: "set", since });
     });
   }
 

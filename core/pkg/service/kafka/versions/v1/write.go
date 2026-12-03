@@ -28,32 +28,19 @@ import (
 
 // MigrateWriteConfig lifts a v0 write config to v1. When old has channels, it moves
 // them into Inline with the topic, record key, and record of old, for
-// ResolveWriteConfig to add back as targets with an ICD. Those fields of the config
-// then take their defaults.
+// ResolveWriteConfig to add as targets with an ICD.
 func MigrateWriteConfig(ctx context.Context, old v0.WriteConfig) (WriteConfig, error) {
 	cfg, err := autoMigrateWriteConfig(ctx, old)
-	if err != nil {
+	if err != nil || len(old.Channels) == 0 {
 		return cfg, err
 	}
-	stage(&cfg)
-	return cfg, nil
-}
-
-// stage moves the channels of cfg into Inline with its topic, record key, and record,
-// and gives those fields their defaults. It does nothing when cfg has no channels.
-func stage(cfg *WriteConfig) {
-	if len(cfg.Channels) == 0 {
-		return
-	}
 	cfg.Inline = &InlineWrite{
-		Topic:     cfg.Topic,
-		RecordKey: cfg.RecordKey,
-		Record:    cfg.Record,
-		Channels:  cfg.Channels,
+		Topic:     old.Topic,
+		RecordKey: old.RecordKey,
+		Record:    old.Record,
+		Channels:  old.Channels,
 	}
-	cfg.Topic, cfg.RecordKey, cfg.Channels = "", RecordKeyChannelName, []WriteChannel{}
-	cfg.Record = Record{Fields: []http.WriteField{}}
-	cfg.Record.SetDefaults()
+	return cfg, nil
 }
 
 // ResolveWriteConfig moves the inline channels of cfg into a new ICD named name, with
@@ -62,13 +49,16 @@ func stage(cfg *WriteConfig) {
 // ICD, which the caller must create, and false when cfg holds no inline channels. The
 // value field of a message takes the kind of its channel, read through snap with
 // channels. When that channel does not exist, its binding holds no channel and the
-// float64 data type of a new one. note receives the path and each change of a field.
+// float64 data type of a new one. A value field with enum values gets states through
+// intern, as icd.LiftWrite gives them. note receives the path and each change of a
+// field.
 func ResolveWriteConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channels icdv0.Channels,
 	name string,
 	cfg *WriteConfig,
+	intern icd.Intern,
 	note func(path, change string),
 ) (icd.ICD, bool, error) {
 	if cfg.Inline == nil {
@@ -108,7 +98,7 @@ func ResolveWriteConfig(
 				}
 			}
 		}
-		msg, t, err := liftTarget(ctx, in, wc, found, path, chNote)
+		msg, t, err := liftTarget(ctx, in, wc, found, path, name, intern, chNote)
 		if err != nil {
 			return icd.ICD{}, false, err
 		}
@@ -126,19 +116,22 @@ func ResolveWriteConfig(
 
 // liftTarget returns the message that sends wc in the shape of the record of in, with
 // no name, and the target that sends it, with no ICD. found holds the channel of wc
-// when it exists, and path is the path of wc. note receives the path and each change of
-// a field.
+// when it exists, and path is the path of wc. The message belongs to the ICD named
+// icdName, and intern gives its value field states. note receives the path and each
+// change of a field.
 func liftTarget(
 	ctx context.Context,
 	in *InlineWrite,
 	wc WriteChannel,
 	found map[channel.Key]icdv0.Channel,
 	path string,
+	icdName string,
+	intern icd.Intern,
 	note func(path, change string),
 ) (icd.Message, WriteTarget, error) {
 	name := found[wc.Channel].Name
 	msg, write, err := icd.LiftWrite(
-		ctx, inlineWrite(in, wc, name, path, note), found, note,
+		ctx, inlineWrite(in, wc, name, path, note), found, icdName, intern, note,
 	)
 	if err != nil {
 		return icd.Message{}, WriteTarget{}, err

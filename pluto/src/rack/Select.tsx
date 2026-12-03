@@ -31,7 +31,7 @@ export interface SelectSingleProps
     Pick<Select.ItemsProps<rack.Key>, "emptyContent">,
     Pick<
       Select.SingleProps<rack.Key, rack.Payload | undefined>,
-      "preview" | "triggerProps" | "dialogProps"
+      "preview" | "triggerProps" | "dialogProps" | "disabled"
     > {}
 
 const ListItem = (props: List.ItemRenderProps<rack.Key>) => {

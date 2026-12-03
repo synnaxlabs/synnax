@@ -50,9 +50,17 @@ func autoMigratePayload(ctx context.Context, old v0.Payload) (Payload, error) {
 	case nil:
 		return Payload{}, nil
 	case v0.BinaryPayload:
+		var identifier *Identifier
+		if variant.Identifier != nil {
+			v, err := MigrateIdentifier(ctx, *variant.Identifier)
+			if err != nil {
+				return Payload{}, err
+			}
+			identifier = &v
+		}
 		return Payload{Variant: BinaryPayload{
 			Length:     variant.Length,
-			Identifier: variant.Identifier,
+			Identifier: identifier,
 		}}, nil
 	case v0.TextPayload:
 		fields, err := lo.MapErr(variant.Fields, func(v v0.TextField, _ int) (TextField, error) {
@@ -87,6 +95,27 @@ func autoMigratePayload(ctx context.Context, old v0.Payload) (Payload, error) {
 		}}, nil
 	default:
 		return Payload{}, errors.Newf("unknown Payload variant %T", variant)
+	}
+}
+
+func autoMigrateIdentifier(_ context.Context, old v0.Identifier) (Identifier, error) {
+	switch variant := old.Variant.(type) {
+	case nil:
+		return Identifier{}, nil
+	case v0.CANIdentifier:
+		return Identifier{Variant: CANIdentifier{
+			ID:              variant.ID,
+			Extended:        variant.Extended,
+			Fd:              variant.Fd,
+			BitrateSwitched: variant.BitrateSwitched,
+			Mask:            variant.Mask,
+		}}, nil
+	case v0.FieldIdentifier:
+		return Identifier{Variant: FieldIdentifier{
+			Field: variant.Field,
+		}}, nil
+	default:
+		return Identifier{}, errors.Newf("unknown Identifier variant %T", variant)
 	}
 }
 
@@ -148,19 +177,16 @@ func autoMigrateJSONField(_ context.Context, old v0.JSONField) (JSONField, error
 	case v0.FloatJSONField:
 		return JSONField{Variant: FloatJSONField{
 			JSONBaseField: variant.JSONBaseField,
-			EnumValues:    variant.EnumValues,
 			Default:       variant.Default,
 		}}, nil
 	case v0.IntegerJSONField:
 		return JSONField{Variant: IntegerJSONField{
 			JSONBaseField: variant.JSONBaseField,
-			EnumValues:    variant.EnumValues,
 			Default:       variant.Default,
 		}}, nil
 	case v0.UnsignedJSONField:
 		return JSONField{Variant: UnsignedJSONField{
 			JSONBaseField: variant.JSONBaseField,
-			EnumValues:    variant.EnumValues,
 			Default:       variant.Default,
 		}}, nil
 	case v0.StringJSONField:
@@ -172,7 +198,6 @@ func autoMigrateJSONField(_ context.Context, old v0.JSONField) (JSONField, error
 	case v0.BooleanJSONField:
 		return JSONField{Variant: BooleanJSONField{
 			JSONBaseField: variant.JSONBaseField,
-			EnumValues:    variant.EnumValues,
 			Default:       variant.Default,
 		}}, nil
 	case v0.TimestampJSONField:
@@ -184,8 +209,8 @@ func autoMigrateJSONField(_ context.Context, old v0.JSONField) (JSONField, error
 		return JSONField{Variant: JSONJSONField{
 			JSONBaseField: variant.JSONBaseField,
 		}}, nil
-	case v0.UuidJSONField:
-		return JSONField{Variant: UuidJSONField{
+	case v0.UUIDJSONField:
+		return JSONField{Variant: UUIDJSONField{
 			JSONBaseField: variant.JSONBaseField,
 		}}, nil
 	case v0.BytesJSONField:

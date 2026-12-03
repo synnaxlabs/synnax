@@ -204,7 +204,7 @@ func readLeaf(src cert.Source) (*x509.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	return x509.ParseCertificate(c.Certificate[0])
+	return cert.Leaf(c)
 }
 
 // writeOwnExpiry writes the expiry status of each certificate that the node presents

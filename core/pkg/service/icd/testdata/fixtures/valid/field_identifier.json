@@ -39,7 +39,10 @@
           "identifier": {
             "type": "field",
             "field": "00000000-0000-4000-8000-00000000000a",
-            "value": -1
+            "value": {
+              "type": "integer",
+              "value": "-1"
+            }
           }
         }
       },
@@ -78,7 +81,10 @@
           "identifier": {
             "type": "field",
             "field": "00000000-0000-4000-8000-000000000014",
-            "value": 127
+            "value": {
+              "type": "integer",
+              "value": "127"
+            }
           }
         }
       }

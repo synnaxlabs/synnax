@@ -14,6 +14,7 @@ import (
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 )
 
 // ChangeKind is what a transaction did to a record. The zero value is invalid.
@@ -65,6 +66,8 @@ func ChangesOf(tx Tx) Changes {
 
 // changeList merges the writes of one transaction into one entry per record.
 type changeList struct {
+	// seq is the number of writes the transaction made.
+	seq uint64
 	// at maps each record the transaction wrote to its position in entries.
 	at      map[Target]int
 	entries []changeEntry
@@ -84,6 +87,8 @@ type changeEntry struct {
 	before []Link
 	// after holds the links of the record at the last set.
 	after []Link
+	// seq is the changeList.seq of the last write to the record.
+	seq uint64
 }
 
 // slot is the place of one write in a changeList. at is -1 on the first write to
@@ -177,6 +182,8 @@ func (l *changeList) entry(s slot, derived bool) *changeEntry {
 	}
 	e := &l.entries[s.at]
 	e.derived = e.derived && derived
+	l.seq++
+	e.seq = l.seq
 	return e
 }
 
@@ -225,13 +232,36 @@ func (e changeEntry) kind() ChangeKind {
 	return 0
 }
 
-// subtract returns the distinct links in links that are not in minus.
+// linearSubtractLimit is the most comparisons for which subtract scans instead of
+// building a set. A scan of a small record allocates nothing.
+const linearSubtractLimit = 1024
+
+// subtract returns the distinct links in links that are not in minus, in the order of
+// links.
 func subtract(links, minus []Link) []Link {
 	var out []Link
+	if len(links)*(len(links)+len(minus)) <= linearSubtractLimit {
+		for _, l := range links {
+			if !slices.Contains(minus, l) && !slices.Contains(out, l) {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	seen := make(set.Set[Link], len(links)+len(minus))
+	seen.Add(minus...)
 	for _, l := range links {
-		if !slices.Contains(minus, l) && !slices.Contains(out, l) {
+		if !seen.Contains(l) {
+			seen.Add(l)
 			out = append(out, l)
 		}
 	}
 	return out
+}
+
+// deletedIn reports whether the last write of tx to target deleted it.
+func deletedIn(tx Tx, target Target) bool {
+	changes := &tx.txIdentity().changes
+	at, written := changes.at[target]
+	return written && !changes.entries[at].present
 }

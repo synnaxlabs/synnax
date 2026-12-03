@@ -75,7 +75,7 @@ export interface BaseInteraction extends z.infer<typeof baseInteractionZ> {}
 
 /** Order is a sort of symbols. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -85,13 +85,13 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** SvgDrawing is a drawing stored as SVG markup. */
+/** SVGDrawing is a drawing stored as SVG markup. */
 export const svgDrawingZ = z.object({
   type: z.literal("svg"),
   /** markup is the SVG markup of the drawing. */
   markup: z.string().min(1),
 });
-export interface SvgDrawing extends z.infer<typeof svgDrawingZ> {}
+export interface SVGDrawing extends z.infer<typeof svgDrawingZ> {}
 
 export const DRAWING_TYPES = ["svg"] as const;
 export const drawingTypeZ = z.enum(DRAWING_TYPES);
@@ -99,7 +99,7 @@ export type DrawingType = z.infer<typeof drawingTypeZ>;
 
 /** Drawing is the picture of a symbol. */
 export const drawingZ = z.discriminatedUnion("type", [svgDrawingZ]);
-export type Drawing = SvgDrawing;
+export type Drawing = SVGDrawing;
 
 export const DRAWING_SCHEMAS: {
   [K in DrawingType]: z.ZodType<Extract<Drawing, { type: K }>>;
@@ -537,7 +537,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the symbols that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the symbols. An absent order sorts them by key. */
+  /** order sorts the symbols. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the symbols strictly past this position in their order. */
   after: cursorZ.optional(),

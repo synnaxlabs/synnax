@@ -1147,7 +1147,7 @@ var _ = Describe("TS Types Plugin", func() {
 		)
 
 		It(
-			"Should wrap type parameter field with caseconv.preserveCase when @ts preserve_case is specified",
+			"Should wrap only the fallback of a type parameter field with caseconv.preserveCase",
 			func() {
 				source := `
 				@ts output "out"
@@ -1169,12 +1169,36 @@ var _ = Describe("TS Types Plugin", func() {
 				resp := MustSucceed(typesPlugin.Generate(req))
 
 				content := string(resp.Files[0].Content)
-				// Type parameter fields with preserve_case wrap with
-				// caseconv.preserveCase
+				// A caller's schema carries its own case markers.
 				Expect(
 					content,
-				).To(ContainSubstring(`config: caseconv.preserveCase(config ?? record.unknownZ().default(() => ({})))`))
+				).To(ContainSubstring(`config: config ?? caseconv.preserveCase(record.unknownZ().default(() => ({})))`))
 				Expect(content).To(ContainSubstring(`import { caseconv`))
+			},
+		)
+
+		It(
+			"Should keep an optional type parameter field optional for a caller's schema",
+			func() {
+				source := `
+				@ts output "out"
+
+				Task struct<Config extends record = record> {
+					name string
+					config Config? {
+						@ts preserve_case
+					}
+				}
+			`
+				table, diag := Analyze(source, "task", loader)
+				Expect(diag.Ok()).To(BeTrue())
+				resp := MustSucceed(
+					typesPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				Expect(string(resp.Files[0].Content)).To(ContainSubstring(
+					"config: (config ?? caseconv.preserveCase(" +
+						"record.unknownZ().default(() => ({})))).optional()",
+				))
 			},
 		)
 
@@ -2858,7 +2882,73 @@ var _ = Describe("TS Types Plugin", func() {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas that share an output", func() {
+			It("Should declare the enums of each schema that no field names", func() {
+				loader.Add("schemas/synnax/thing", `
+					Shade enum {
+						light = "light"
+					}
+
+					Plan struct {
+						key string
+
+						@ts output "client/ts/src/thing"
+					}
+				`)
+				loader.Add("schemas/synnax/thing_api", `
+					Mode enum {
+						fast = "fast"
+					}
+
+					Request struct {
+						name string
+
+						@ts output "client/ts/src/thing"
+					}
+				`)
+				resp := MustGenerateMulti(loader, typesPlugin)
+				ExpectContent(resp, "client/ts/src/thing/types.gen.ts").ToContain(
+					"export const shadeZ = z.enum(SHADES);",
+					"export const modeZ = z.enum(MODES);",
+				)
+			})
+
+			It("Should reference each type of the output with no import", func() {
+				loader.Add("schemas/synnax/thing", `
+					@ts output "client/ts/src/thing"
+
+					Kind enum {
+						solid = "solid"
+						empty = "empty"
+					}
+
+					Plan struct {
+						kind Kind
+					}
+				`)
+				loader.Add("schemas/synnax/thing_api", `
+					import "schemas/synnax/thing"
+
+					@ts output "client/ts/src/thing"
+
+					Change struct {
+						name string
+					}
+
+					Request struct {
+						change Change
+						plan   thing.Plan
+						kind   thing.Kind
+					}
+				`)
+				resp := MustGenerateMulti(loader, typesPlugin)
+				ExpectContent(resp, "client/ts/src/thing/types.gen.ts").
+					ToContain("change: changeZ,", "plan: planZ,", "kind: kindZ,").
+					ToNotContain(`from "@/thing"`, "thingAPI.", "thing.")
+			})
+		})
+
+		Context("schemas with the same filename", func() {
 			It("Should alias a name that two modules export", func() {
 				loader.Add("schemas/x/color", `
 					@ts output "x/ts/src/color"
@@ -2935,7 +3025,7 @@ var _ = Describe("TS Types Plugin", func() {
 					)
 			})
 
-			It("Should import types from a schema with the same file name", func() {
+			It("Should import types from a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@ts output "x/ts/src/color"
 

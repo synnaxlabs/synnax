@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import re
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -118,7 +120,11 @@ class TestDeleter:
             },
         )
 
-        with pytest.raises(Exception, match="cannot delete index channel"):
+        with pytest.raises(
+            sy.Error,
+            match=rf'channel "{re.escape(ch1.name)}": cannot delete the index'
+            rf'.*channel "{re.escape(ch2.name)}": depends on the index',
+        ):
             client.delete(
                 [ch1.key],
                 sy.TimeRange(

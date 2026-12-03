@@ -11,6 +11,7 @@ package lsp
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -566,6 +567,8 @@ func allowedCategories(
 		if statementStart {
 			allowed |= categoryStageKeyword
 		}
+	default:
+		panic(fmt.Sprintf("unknown nesting kind %d", nesting))
 	}
 	return allowed
 }
@@ -707,6 +710,8 @@ func getAllowedCategories(ctx CompletionContext) completionCategory {
 		return categoryValue | categoryFunction
 	case ContextUnknown, ContextComment, ContextInputParamName, ContextInputParamValue,
 		contextAuthorityEntry, contextImportPath, ContextNone:
+	default:
+		panic(fmt.Sprintf("unknown completion context %d", ctx))
 	}
 	return categoryFunction | categoryUnit | categoryValue
 }

@@ -21,6 +21,7 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v5"
 	v13 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v13"
 	v14 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -67,7 +68,7 @@ var _ = Describe("SymbolNode", func() {
 		in.StateChannel, in.CommandChannel = 1, 2
 		in.StalenessTimeout, in.StalenessColor = 10*telem.Second, shade(3)
 		in.OnClickDelay = 500 * telem.Millisecond
-		in.Control.Authority = new(uint8(200))
+		in.Control.Authority = new(control.Authority(200))
 		in.StrokeColor = shade(2)
 		want := expected("pump")
 		want.StalenessTimeout = 10 * telem.Second
@@ -212,9 +213,9 @@ var _ = Describe("InternLights", func() {
 		_ context.Context,
 		name string,
 		entries []enumerationv0.Entry,
-	) (enumerationv0.Key, error) {
+	) (enumerationv0.Enumeration, error) {
 		calls = append(calls, interned{name: name, entries: entries})
-		return uuid.New(), nil
+		return enumerationv0.Enumeration{Key: uuid.New()}, nil
 	}
 	// lift returns a schematic named Panel with a light for each config, lifted to v14.
 	lift := func(ctx SpecContext, lights ...v13.LightNodeConfig) (v14.Schematic, v13.Schematic) {
@@ -264,8 +265,8 @@ var _ = Describe("InternLights", func() {
 				context.Context,
 				string,
 				[]enumerationv0.Entry,
-			) (enumerationv0.Key, error) {
-				return enumerationv0.Key{}, refused
+			) (enumerationv0.Enumeration, error) {
+				return enumerationv0.Enumeration{}, refused
 			})).To(And(
 				MatchError(refused),
 				MatchError(ContainSubstring("node pump")),

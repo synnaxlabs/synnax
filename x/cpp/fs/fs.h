@@ -12,11 +12,11 @@
 #include "x/cpp/errors/errors.h"
 
 namespace x::fs {
-const auto FS_ERROR = errors::Error("fs", "");
-const errors::Error NOT_FOUND = FS_ERROR.sub("not_found");
-const errors::Error INVALID_PATH = FS_ERROR.sub("invalid_path");
-const errors::Error PERMISSION_DENIED = FS_ERROR.sub("permission_denied");
-const errors::Error READ_ERROR = FS_ERROR.sub("read_error");
+inline const auto FS_ERROR = errors::Error("fs", "");
+inline const errors::Error NOT_FOUND = FS_ERROR.sub("not_found");
+inline const errors::Error INVALID_PATH = FS_ERROR.sub("invalid_path");
+inline const errors::Error PERMISSION_DENIED = FS_ERROR.sub("permission_denied");
+inline const errors::Error READ_ERROR = FS_ERROR.sub("read_error");
 
 /// @brief an internal method for reading the entire contents of certificate files
 /// into a string.

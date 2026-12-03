@@ -23,6 +23,7 @@ run the "Connect device" command. Then select the integration and follow its set
 | Integration                                                                                                                                                       | Next step                                                                                                |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | [OPC UA](/reference/hardware/opc-ua/connect-server), [Modbus](/reference/hardware/modbus/connect-server), [HTTP](/reference/hardware/http/connect-server)         | Enter the address or serial port of the server. Select a Driver in **Connect from**.                     |
+| [Serial](/reference/hardware/serial/connect-port), [TCP](/reference/hardware/tcp/connect-server), [UDP](/reference/hardware/udp/connect-socket)                   | Enter the serial port or the address of the device. Select a Driver in **Connect from**.                 |
 | [NI](/reference/hardware/ni/configure-device), [LabJack](/reference/hardware/labjack/configure-device), [EtherCAT](/reference/hardware/ethercat/configure-device) | The Driver finds the hardware. Click **Configure**, then enter a name and an [identifier](#identifiers). |
 | [MQTT](/reference/hardware/mqtt/connect-broker), [Kafka](/reference/hardware/kafka/connect-cluster)                                                               | Enter the address of the broker, or the brokers of the cluster. The tasks run inside the Core.           |
 
@@ -116,7 +117,7 @@ Right-click a device in the devices toolbar to open its menu.
 | Group selection                     | Puts the selected devices in a new group.                                                      |
 | Configure                           | Names a new NI, LabJack, or EtherCAT device and sets its identifier.                           |
 | Change identifier                   | Changes the identifier of a configured NI, LabJack, or EtherCAT device.                        |
-| Edit connection                     | Changes the address and settings of a Modbus, OPC UA, or HTTP server.                          |
+| Edit connection                     | Changes the address and settings of a Modbus, OPC UA, HTTP, serial, TCP, or UDP device.        |
 | Disable, Enable                     | Turns an [EtherCAT module](/reference/hardware/ethercat/configure-device) off or on for tasks. |
 | Create read task, Create write task | Creates a task for the device. NI devices have one item for each NI task type.                 |
 | Copy link                           | Copies a link to the device. Not in Synnax Desktop.                                            |

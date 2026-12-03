@@ -19,6 +19,7 @@ from console.page import ConsolePage, PageType
 from console.schematic.symbol import (
     Properties,
     Symbol,
+    edit_toggle,
 )
 from x.control import Authority
 from x.spatial import AngularDirection, OuterLocation
@@ -308,8 +309,8 @@ class Schematic(ConsolePage):
         """Select the edge between two symbol handles by clicking its midpoint.
 
         The orthogonal edge routed between two handles passes through the midpoint
-        of their coordinates, and the edge exposes a wide (30px) interaction path,
-        so a click at that midpoint reliably selects it.
+        of their coordinates. The press zone of an edge is 18 px wide, so a click at
+        that midpoint selects the edge when the route passes within 9 px of it.
         """
         source_x, source_y = self.find_symbol_handle(source_symbol, source_handle)
         target_x, target_y = self.find_symbol_handle(target_symbol, target_handle)
@@ -320,7 +321,7 @@ class Schematic(ConsolePage):
 
         An edge must be selected first (see select_edge).
         """
-        return self.layout.get_dropdown_value("Variant")
+        return self.layout.get_dropdown_value("Type")
 
     def set_edge_variant(self, variant: str) -> None:
         """Set the variant of the currently selected edge via the properties panel.
@@ -331,7 +332,7 @@ class Schematic(ConsolePage):
         """
         self.layout.show_visualization_toolbar()
         self.page.get_by_text("Properties", exact=True).first.click()
-        self.layout.click_btn("Variant")
+        self.layout.click_btn("Type")
         self.layout.select_from_dropdown(variant, exact=True)
 
     def get_edge_count(self) -> int:
@@ -344,7 +345,7 @@ class Schematic(ConsolePage):
 
         Symbols must be selected first (see select).
         """
-        return self.page.locator(".console-schematic__symbol .lyra-text").first
+        return self.page.locator(".console-schematic__symbol-name")
 
     def change_symbol(self, name: str) -> None:
         """Change the selected symbols to the named symbol from the symbols tab.
@@ -460,7 +461,7 @@ class Schematic(ConsolePage):
 
     def enable_edit(self) -> None:
         """Enable edit for the schematic if not already enabled."""
-        enable = self.page.get_by_role("button", name="Enable editing", exact=True)
+        enable = edit_toggle(self.page, "Enable editing")
         if enable.count() > 0:
             enable.click()
             self.page.get_by_role(
@@ -473,7 +474,7 @@ class Schematic(ConsolePage):
         disable = self.page.get_by_role("button", name="Disable editing", exact=True)
         if disable.count() > 0:
             disable.click()
-            self.page.get_by_role("button", name="Enable editing", exact=True).wait_for(
+            edit_toggle(self.page, "Enable editing").wait_for(
                 state="visible", timeout=2000
             )
         sy.sleep(0.1)

@@ -18,10 +18,12 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v1"
-	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -37,7 +39,7 @@ var _ = Describe("ICDMigration", func() {
 		names map[uuid.UUID]string
 		// asked holds the keys of each lookup call.
 		asked  [][]uuid.UUID
-		lookup kafka.TaskNames
+		lookup config.TaskNames
 	)
 	BeforeEach(func() {
 		names, asked = map[uuid.UUID]string{}, nil
@@ -52,8 +54,8 @@ var _ = Describe("ICDMigration", func() {
 	})
 
 	// stage stores a config that the task named name owns, with its records staged as
-	// v1.ReadMigration stages them.
-	stage := func(ctx SpecContext, name string) uuid.UUID {
+	// v1.ReadMigration stages them. Its field has enums as its enum values.
+	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
 		Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(
@@ -70,10 +72,11 @@ var _ = Describe("ICDMigration", func() {
 				Key:       "r1",
 				RecordKey: "pump",
 				Fields: []v1.ReadField{{
-					Key:      "level",
-					Name:     "level",
-					Pointer:  "/level",
-					DataType: telem.Float64T,
+					Key:        "level",
+					Name:       "level",
+					Pointer:    "/level",
+					DataType:   telem.Float64T,
+					EnumValues: enums,
 				}},
 			}},
 		}))
@@ -85,17 +88,6 @@ var _ = Describe("ICDMigration", func() {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return kafkaSvc.ICDMigration(lookup).Run(ctx, tx, alamos.Instrumentation{})
 		})
-	}
-	// expectStaged asserts whether the records of the config are staged.
-	expectStaged := func(key uuid.UUID, staged bool) {
-		GinkgoHelper()
-		if !staged {
-			Expect(db.Get(v1.StagedRecordsKVKey(key))).Error().
-				To(MatchError(query.ErrNotFound))
-			return
-		}
-		_, closer := MustSucceed2(db.Get(v1.StagedRecordsKVKey(key)))
-		Expect(closer.Close()).To(Succeed())
 	}
 	read := func(ctx SpecContext, key uuid.UUID) kafka.ReadConfig {
 		GinkgoHelper()
@@ -112,7 +104,8 @@ var _ = Describe("ICDMigration", func() {
 			key := stage(ctx, "Pump station")
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
-			expectStaged(key, false)
+			Expect(db.Get(v1.StagedRecordsKVKey(key))).Error().
+				To(MatchError(query.ErrNotFound))
 			cfg := read(ctx, key)
 			Expect(cfg.Inline).To(BeNil())
 			Expect(cfg.Topics).To(HaveLen(1))
@@ -130,40 +123,30 @@ var _ = Describe("ICDMigration", func() {
 		},
 	)
 
-	It("Should do nothing without staged records", func(ctx SpecContext) {
+	It("Should give a staged field with enum values states", func(ctx SpecContext) {
+		key := stage(
+			ctx,
+			"Tank",
+			payload.EnumEntry{Label: "LOW", Value: 1},
+			payload.EnumEntry{Label: "HIGH", Value: 2},
+		)
 		Expect(run(ctx)).To(Succeed())
-		Expect(asked).To(BeEmpty())
-	})
-
-	It("Should delete the staged records of a config that no longer exists", func(
-		ctx SpecContext,
-	) {
-		key := stage(ctx, "Snapshot")
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return kafkaSvc.Read.Delete(ctx, tx, key)
-		})).To(Succeed())
-		Expect(run(ctx)).To(Succeed())
-		Expect(asked).To(BeEmpty())
-		expectStaged(key, false)
-	})
-
-	It("Should keep the staged records when the task name lookup fails", func(
-		ctx SpecContext,
-	) {
-		key := stage(ctx, "Pump station")
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.Delete(ctx, v1.StagedRecordsKVKey(key))).To(Succeed())
-		})
-		lookup = func(
-			context.Context,
-			gorp.Tx,
-			[]uuid.UUID,
-		) (map[uuid.UUID]string, error) {
-			return nil, errors.New("no task")
-		}
-		Expect(run(ctx)).To(MatchError("tasks of Kafka read configs: no task"))
-		expectStaged(key, true)
-		Expect(read(ctx, key).Topics[0].Records).To(BeEmpty())
+		var ic icd.ICD
+		Expect(icdSvc.NewRetrieve().
+			Where(icd.MatchKeys(read(ctx, key).Topics[0].Records[0].ICD)).
+			Entry(&ic).
+			Exec(ctx, db)).To(Succeed())
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		level := MustBeOk(p, ok).Fields[0]
+		icdtestutil.ExpectStates(
+			ctx,
+			db,
+			enumerationSvc,
+			level,
+			"Tank: level",
+			enumeration.Entry{Value: 1, Name: "LOW"},
+			enumeration.Entry{Value: 2, Name: "HIGH"},
+		)
 	})
 })
 
@@ -173,7 +156,7 @@ var _ = Describe("WriteICDMigration", func() {
 		names map[uuid.UUID]string
 		// asked holds the keys of each lookup call.
 		asked  [][]uuid.UUID
-		lookup kafka.TaskNames
+		lookup config.TaskNames
 		ins    alamos.Instrumentation
 		// logs holds the warnings that the migration logs.
 		logs *observer.ObservedLogs
@@ -196,8 +179,9 @@ var _ = Describe("WriteICDMigration", func() {
 	})
 
 	// stage stores a config that the task named name owns, with one channel that does
-	// not exist, staged as v1.WriteStageMigration stages it.
-	stage := func(ctx SpecContext, name string) uuid.UUID {
+	// not exist, staged as v1.WriteMigration stages it. The channel has enums as its
+	// enum values.
+	stage := func(ctx SpecContext, name string, enums ...payload.EnumEntry) uuid.UUID {
 		GinkgoHelper()
 		key := uuid.New()
 		Expect(gorp.WrapWriter[uuid.UUID, kafka.WriteConfig](db).Set(
@@ -213,9 +197,10 @@ var _ = Describe("WriteICDMigration", func() {
 				TimeFormat:       payload.TimeFormatUnixMs,
 			},
 			Channels: []v1.WriteChannel{{
-				Key:      "c1",
-				Channel:  7,
-				JSONType: payload.JSONTypeNumber,
+				Key:        "c1",
+				Channel:    7,
+				JSONType:   payload.JSONTypeNumber,
+				EnumValues: enums,
 			}},
 		}))
 		Expect(db.Set(ctx, v1.StagedChannelsKVKey(key), b)).To(Succeed())
@@ -226,17 +211,6 @@ var _ = Describe("WriteICDMigration", func() {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return kafkaSvc.WriteICDMigration(lookup).Run(ctx, tx, ins)
 		})
-	}
-	// expectStaged asserts whether the channels of the config are staged.
-	expectStaged := func(key uuid.UUID, staged bool) {
-		GinkgoHelper()
-		if !staged {
-			Expect(db.Get(v1.StagedChannelsKVKey(key))).Error().
-				To(MatchError(query.ErrNotFound))
-			return
-		}
-		_, closer := MustSucceed2(db.Get(v1.StagedChannelsKVKey(key)))
-		Expect(closer.Close()).To(Succeed())
 	}
 	read := func(ctx SpecContext, key uuid.UUID) kafka.WriteConfig {
 		GinkgoHelper()
@@ -253,7 +227,8 @@ var _ = Describe("WriteICDMigration", func() {
 			key := stage(ctx, "Valves")
 			Expect(run(ctx)).To(Succeed())
 			Expect(asked).To(Equal([][]uuid.UUID{{key}}))
-			expectStaged(key, false)
+			Expect(db.Get(v1.StagedChannelsKVKey(key))).Error().
+				To(MatchError(query.ErrNotFound))
 			cfg := read(ctx, key)
 			Expect(cfg.Inline).To(BeNil())
 			Expect(cfg.Targets).To(HaveLen(1))
@@ -284,39 +259,29 @@ var _ = Describe("WriteICDMigration", func() {
 		},
 	)
 
-	It("Should do nothing without staged channels", func(ctx SpecContext) {
+	It("Should give a staged channel with enum values states", func(ctx SpecContext) {
+		key := stage(
+			ctx,
+			"Valves",
+			payload.EnumEntry{Label: "OPEN", Value: 1},
+			payload.EnumEntry{Label: "SHUT", Value: 0},
+		)
 		Expect(run(ctx)).To(Succeed())
-		Expect(asked).To(BeEmpty())
-	})
-
-	It("Should delete the staged channels of a config that no longer exists", func(
-		ctx SpecContext,
-	) {
-		key := stage(ctx, "Removed")
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return kafkaSvc.Write.Delete(ctx, tx, key)
-		})).To(Succeed())
-		Expect(run(ctx)).To(Succeed())
-		Expect(asked).To(BeEmpty())
-		expectStaged(key, false)
-	})
-
-	It("Should keep the staged channels when the task name lookup fails", func(
-		ctx SpecContext,
-	) {
-		key := stage(ctx, "Valves")
-		DeferCleanup(func(ctx SpecContext) {
-			Expect(db.Delete(ctx, v1.StagedChannelsKVKey(key))).To(Succeed())
-		})
-		lookup = func(
-			context.Context,
-			gorp.Tx,
-			[]uuid.UUID,
-		) (map[uuid.UUID]string, error) {
-			return nil, errors.New("no task")
-		}
-		Expect(run(ctx)).To(MatchError("tasks of Kafka write configs: no task"))
-		expectStaged(key, true)
-		Expect(read(ctx, key).Targets).To(BeEmpty())
+		var ic icd.ICD
+		Expect(icdSvc.NewRetrieve().
+			Where(icd.MatchKeys(read(ctx, key).Targets[0].ICD)).
+			Entry(&ic).
+			Exec(ctx, db)).To(Succeed())
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		value := MustBeOk(p, ok).Fields[0]
+		icdtestutil.ExpectStates(
+			ctx,
+			db,
+			enumerationSvc,
+			value,
+			"Valves: value",
+			enumeration.Entry{Value: 1, Name: "OPEN"},
+			enumeration.Entry{Value: 0, Name: "SHUT"},
+		)
 	})
 })

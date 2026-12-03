@@ -33,11 +33,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIControl(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Control Suite", SuiteConfig())
 }
 
@@ -115,7 +117,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
-// authedCtx returns a freighter context carrying u as the authenticated subject.
+// authedCtx returns a Freighter context carrying u as the authenticated subject.
 func authedCtx(ctx SpecContext, u user.User) freighter.Context {
 	fctx := freighter.Context{Context: ctx, Params: freighter.Params{}}
 	fctx.Set("Subject", u.ResourceID())

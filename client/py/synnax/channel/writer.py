@@ -14,19 +14,14 @@ from pydantic import BaseModel
 from alamos import Instrumentation, trace
 from freighter import Empty, UnaryClient
 from synnax import group as group_
-from synnax.channel.payload import (
-    Key,
-    NormalizedNameResult,
-    Params,
-    Payload,
-    normalize_params,
-)
+from synnax.channel.payload import Key, Params, Payload, lookups
+from synnax.channel.types_gen import New
 from synnax.transport import send_batch
 from x import patch
 
 
 class _CreateRequest(BaseModel):
-    channels: list[Payload]
+    channels: list[New]
     retrieve_if_name_exists: bool
 
 
@@ -75,7 +70,7 @@ class Writer:
     @trace("debug")
     def create(
         self,
-        channels: list[Payload],
+        channels: list[New],
         retrieve_if_name_exists: bool,
     ) -> list[Payload]:
         req = _CreateRequest(
@@ -85,11 +80,11 @@ class Writer:
 
     @trace("debug")
     def delete(self, channels: Params) -> None:
-        normal = normalize_params(channels)
-        if isinstance(normal, NormalizedNameResult):
-            req = _DeleteRequest(names=normal.channels)
-        else:
-            req = _DeleteRequest(keys=normal.channels)
+        refs = lookups(channels)
+        req = _DeleteRequest(
+            keys=[r for r in refs if not isinstance(r, str)],
+            names=[r for r in refs if isinstance(r, str)],
+        )
         self._client.send("/channel/delete", req, Empty)
 
     @trace("debug")
