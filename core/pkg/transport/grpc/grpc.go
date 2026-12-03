@@ -160,7 +160,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]{}
-	t.ChannelDelete = noop.UnaryServer[apichannel.DeleteRequest, struct{}]{}
+	t.ChannelDelete = noop.UnaryServer[apichannel.DeleteRequest, apichannel.DeleteResponse]{}
 
 	// FRAME
 	t.FrameRead = noop.UnaryServer[apiframer.ReadRequest, apiframer.ReadResponse]{}

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, icd, type Synnax, type task } from "@synnaxlabs/client";
+import { type bus, type device, icd, type Synnax, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -98,7 +98,7 @@ describe.each(MAKES)(
     /** Renders, as the user of as, the form of a draft read task on device. */
     const renderDraft = async (
       device: string,
-      entries: icd.ReadEntry[] = [],
+      entries: bus.ReadEntry[] = [],
       as: Synnax = client,
     ) => {
       const draft = await client.tasks.create(
@@ -120,7 +120,7 @@ describe.each(MAKES)(
      * Renders, as the user of as, the form of a draft task that reads entries from a
      * new device.
      */
-    const renderRead = async (entries: icd.ReadEntry[] = [], as: Synnax = client) => {
+    const renderRead = async (entries: bus.ReadEntry[] = [], as: Synnax = client) => {
       const dev = await createDevice(client);
       const rendered = await renderDraft(dev.key, entries, as);
       await awaitEditableForm();
@@ -207,7 +207,7 @@ const createValve = (): icd.Payload =>
 const PERIOD = Number(TimeSpan.milliseconds(250).valueOf());
 
 /** @returns the channel of each channel binding of target. */
-const boundChannels = ({ message }: icd.WriteTarget): number[] =>
+const boundChannels = ({ message }: bus.WriteTarget): number[] =>
   message.bindings.flatMap((b) => (b.type === "channel" ? [b.channel] : []));
 
 describe.each(MAKES)(
@@ -223,7 +223,7 @@ describe.each(MAKES)(
      * device.
      */
     const renderWrite = async (
-      targets: icd.WriteTarget[] = [],
+      targets: bus.WriteTarget[] = [],
       as: Synnax = client,
     ) => {
       const dev = await createDevice(client);

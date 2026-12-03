@@ -133,6 +133,14 @@ describe("framer.Frame", () => {
         expect(f.series.length).toEqual(1);
       });
 
+      test("from a record, keying a column only by text that holds only digits", () => {
+        const data = new Series({ data: new Float32Array([1]) });
+        expect(new framer.Frame({ 12: data }).columns).toEqual([12]);
+        expect(new framer.Frame({ "2024_run.pressure": data }).columns).toEqual([
+          "2024_run.pressure",
+        ]);
+      });
+
       test("from map", () => {
         const f = new framer.Frame(
           new Map([[12, new Series({ data: new Float32Array([1, 2, 3]) })]]),

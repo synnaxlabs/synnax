@@ -14,6 +14,7 @@ import (
 	"compress/gzip"
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -580,7 +581,11 @@ var _ = Describe("Unary", func() {
 				},
 			)
 		}
-		post := func(ctx context.Context, query string) testutil.Response {
+		post := func(
+			ctx context.Context,
+			query string,
+			headers http.Header,
+		) testutil.Response {
 			GinkgoHelper()
 			body := MustSucceed(json.Codec.Encode(testutil.Request{}))
 			httpReq := MustSucceed(http.NewRequestWithContext(
@@ -588,6 +593,7 @@ var _ = Describe("Unary", func() {
 				"http://"+unaryAddr.String()+"/?"+query,
 				bytes.NewReader(body),
 			))
+			maps.Copy(httpReq.Header, headers)
 			httpReq.Header.Set(fiber.HeaderContentType, "application/json")
 			httpRes := MustSucceed((&http.Client{}).Do(httpReq))
 			DeferCleanup(func() { Expect(httpRes.Body.Close()).To(Succeed()) })
@@ -622,6 +628,7 @@ var _ = Describe("Unary", func() {
 				res := post(
 					ctx,
 					"freighterctxfile_name=Metrics%20Log.json&freighterctxproject=project:abc",
+					nil,
 				)
 				Expect(res.Message).To(Equal("Metrics Log.json|project:abc"))
 			},
@@ -631,8 +638,38 @@ var _ = Describe("Unary", func() {
 			"should not expose unprefixed query params to the handler",
 			func(ctx context.Context) {
 				bindParamEcho("file_name", "project")
-				res := post(ctx, "file_name=Metrics%20Log.json&project=project:abc")
+				res := post(
+					ctx,
+					"file_name=Metrics%20Log.json&project=project:abc",
+					nil,
+				)
 				Expect(res.Message).To(Equal("|"))
+			},
+		)
+
+		DescribeTable(
+			"should not let a query param replace a header the request carries",
+			func(ctx context.Context, header string) {
+				bindParamEcho(header)
+				res := post(
+					ctx,
+					"freighterctx"+strings.ToLower(
+						header,
+					)+"=b&freighterctx"+header+"=b",
+					http.Header{header: {"a"}},
+				)
+				Expect(res.Message).To(Equal("a"))
+			},
+			Entry("Origin", fiber.HeaderOrigin),
+			Entry("an arbitrary header", fiber.HeaderXForwardedHost),
+		)
+
+		It(
+			"should let a query param set a header the request does not carry",
+			func(ctx context.Context) {
+				bindParamEcho(fiber.HeaderXForwardedHost)
+				res := post(ctx, "freighterctxX-Forwarded-Host=b", nil)
+				Expect(res.Message).To(Equal("b"))
 			},
 		)
 	})

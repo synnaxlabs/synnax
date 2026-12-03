@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type access, icd, type resource, type Synnax } from "@synnaxlabs/client";
+import { type access, bus, icd, type resource, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -237,8 +237,8 @@ export const createICDReaderClient = async (client: Synnax): Promise<Synnax> =>
 export const createEntry = async (
   client: Synnax,
   payload: icd.Payload,
-  rest: Partial<icd.ReadEntry> = {},
-): Promise<icd.ReadEntry> => {
+  rest: Partial<bus.ReadEntry> = {},
+): Promise<bus.ReadEntry> => {
   const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
   const format = await client.icds.create({
     name: uniqueName("icd"),
@@ -247,7 +247,7 @@ export const createEntry = async (
   const bindings = payload.fields.map(({ key }) =>
     icd.readBindingZ.parse({ field: key }),
   );
-  return icd.readEntryZ.parse({
+  return bus.readEntryZ.parse({
     ...rest,
     icd: format.key,
     messages: [{ message: message.key, bindings }],
@@ -261,8 +261,8 @@ export const createEntry = async (
 export const createTarget = async (
   client: Synnax,
   payload: icd.Payload,
-  rest: Partial<icd.WriteTarget> = {},
-): Promise<icd.WriteTarget> => {
+  rest: Partial<bus.WriteTarget> = {},
+): Promise<bus.WriteTarget> => {
   const message: icd.Message = { key: uuid.create(), name: "Message 1", payload };
   const format = await client.icds.create({
     name: uniqueName("icd"),
@@ -271,7 +271,7 @@ export const createTarget = async (
   const bindings = payload.fields.map(({ key }) =>
     icd.channelWriteBindingZ.parse({ type: "channel", field: key, channel: 0 }),
   );
-  return icd.writeTargetZ.parse({
+  return bus.writeTargetZ.parse({
     ...rest,
     icd: format.key,
     message: { message: message.key, bindings },

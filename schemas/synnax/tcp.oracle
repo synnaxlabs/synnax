@@ -10,7 +10,6 @@
 import "schemas/synnax/bus"
 import "schemas/synnax/channel"
 import "schemas/synnax/device"
-import "schemas/synnax/icd"
 import "schemas/synnax/task"
 
 @cpp output "client/cpp/tcp"
@@ -55,7 +54,7 @@ ReadConfig struct extends task.PersistConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    entries icd.ReadEntry[] {
+    entries bus.ReadEntry[] {
         @doc value "contains the devices on the connection and the messages they send."
     }
 
@@ -77,7 +76,7 @@ WriteConfig struct extends task.StartConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    targets icd.WriteTarget[] {
+    targets bus.WriteTarget[] {
         @doc value "contains the messages the task sends on the connection."
     }
 

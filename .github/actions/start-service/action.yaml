@@ -77,7 +77,10 @@ runs:
               <<< "$TOKEN" && docker pull --quiet "$IMAGE"; then
               break
             fi
-            if [ "$attempt" = 6 ]; then exit 1; fi
+            if [ "$attempt" = 6 ]; then
+              echo "Could not pull $IMAGE after 6 attempts" >&2
+              exit 1
+            fi
             sleep $((attempt * 15))
           done
         fi

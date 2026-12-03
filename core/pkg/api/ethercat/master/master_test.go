@@ -162,7 +162,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			deleteMaster(ctx, res.Masters[0].Key)
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Masters[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
