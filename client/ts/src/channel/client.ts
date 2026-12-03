@@ -680,10 +680,11 @@ export class Client extends query.Retriever<
   /**
    * Looks up the channel of each lookup, in order, a repeat included. Keys alone are
    * read as {@link retrieve} reads them, from the cache first. Otherwise, while the
-   * change stream is live and no reconcile runs, the cache answers when each lookup
-   * finds exactly one cached channel: a string that holds only digits is a key, and any
-   * other string is a path, compared in NFC. If not, the Core reads each string: one
-   * with no '.' is the channel of that name at the top level.
+   * change stream is live and a reconcile succeeded after the stream last went live or
+   * missed changes, the cache answers when each lookup finds exactly one cached
+   * channel: a string that holds only digits is a key, and any other string is a path,
+   * compared in NFC. If not, the Core reads each string: one with no '.' is the channel
+   * of that name at the top level.
    * @param lookups - The keys and the paths of the channels.
    * @param options.includePath - Asks for the path of each channel.
    * @returns One channel for each lookup, at its index.
@@ -743,7 +744,7 @@ export class Client extends query.Retriever<
    * for the path of a key whose path the client does not know.
    */
   private lookUpCached(lookups: Lookup[], includePath: boolean): Channel[] | null {
-    // A change made while the stream is down, or one that it drops, reaches the cache
+    // A change made while the stream is down, or that the Core drops, reaches the cache
     // only through the reconcile that follows, so a path can name another channel.
     if (!this.cfg.cache.current) return null;
     const found: Channel[] = [];

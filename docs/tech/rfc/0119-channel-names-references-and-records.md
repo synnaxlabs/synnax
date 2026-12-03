@@ -283,19 +283,19 @@ Rewire struct {
   name in any folder: a delete, a data delete, a rename, a retrieve that acts, a writer,
   a streamer, and `RetrieveIfNameExists` with no folder take keys or paths (§4.1 has its
   order). So no lookup is ambiguous.
-- **Clients**: While its change stream is live and no reconcile runs, the TypeScript
-  client answers a lookup from its cache when each lookup of the request finds exactly
-  one cached channel: a key, or a path in NFC that the client builds from the folders it
-  holds, for a channel whose path the Core sent while it sat in its current folder. No
-  edit on the channel or its folders may wait for the Core. Change events keep the
-  folders and channels current, so a rename or a move makes the old path miss. Otherwise
-  the client sends the whole request to the Core. A folder that the caller can no longer
-  retrieve stays in the cache until a fetch with paths finds the path absent. The Core's
-  path spec and the client's lookup spec run one set of cases. No other client splits,
-  resolves, or normalizes the channels of a request. A delete and a data delete look up
-  and act in one transaction. A stream does one lookup before it opens, since the client
-  needs the data type of each channel for the frame codec, and that lookup takes the
-  same input.
+- **Clients**: While its change stream is live and a reconcile succeeded after it last
+  went live or missed changes, the TypeScript client answers a lookup from its cache
+  when each lookup of the request finds exactly one cached channel: a key, or a path in
+  NFC that the client builds from the folders it holds, for a channel whose path the
+  Core sent while it sat in its current folder. No edit on the channel or its folders
+  may wait for the Core. Change events keep the folders and channels current, so a
+  rename or a move makes the old path miss. Otherwise the client sends the whole request
+  to the Core. A folder that the caller can no longer retrieve stays in the cache until
+  a fetch with paths finds the path absent. The Core's path spec and the client's lookup
+  spec run one set of cases. No other client splits, resolves, or normalizes the
+  channels of a request. A delete and a data delete look up and act in one transaction.
+  A stream does one lookup before it opens, since the client needs the data type of each
+  channel for the frame codec, and that lookup takes the same input.
 - **Not found**: The error names the fix: "pt_01 does not exist. Did you mean
   stand_a.pt_01?" It lists only channels that the caller can retrieve.
 - **Search**: The explorer's search filter, `names` (`MatchNames`,

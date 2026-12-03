@@ -183,8 +183,9 @@ export const holdRequests = (
 };
 
 /**
- * Waits until the client's cache is current: its change stream is live and no reconcile
- * runs, so a lookup that the cache can answer sends no request.
+ * Waits until the client's cache is current: its change stream is live and a reconcile
+ * succeeded after the stream last went live or missed changes, so a lookup that the
+ * cache can answer sends no request.
  */
 export const waitForCacheCurrent = async (
   client: Synnax,

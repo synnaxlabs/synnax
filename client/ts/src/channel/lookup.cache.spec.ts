@@ -33,7 +33,7 @@ import {
 const remote = createTestClient();
 
 /** @returns a client whose cache is current. */
-const createLiveClient = async (
+const createCurrentClient = async (
   params?: Parameters<typeof createTestClient>[0],
 ): Promise<Synnax> => {
   const c = createTestClient(params);
@@ -75,7 +75,7 @@ describe("channel lookup cache", () => {
   beforeAll(async () => await waitForStreamLive(remote.connection));
 
   it("should look up a top-level channel that the client created with no request", async () => {
-    const local = await createLiveClient();
+    const local = await createCurrentClient();
     const ch = await createChannel(local);
     const send = spyOnSend(local);
     const found = await local.channels.lookUp([ch.name, ch.key, String(ch.key)]);
@@ -85,7 +85,7 @@ describe("channel lookup cache", () => {
   });
 
   it("should look up text of digits with zeros before them as a cached key", async () => {
-    const local = await createLiveClient();
+    const local = await createCurrentClient();
     const ch = await createChannel(local);
     const send = spyOnSend(local);
     const [found] = await local.channels.lookUp([`00${ch.key}`]);
@@ -94,7 +94,7 @@ describe("channel lookup cache", () => {
   });
 
   it("should send text of digits past the key range to the Core, which reads it as a path", async () => {
-    const local = await createLiveClient();
+    const local = await createCurrentClient();
     const send = spyOnSend(local);
     await expect(local.channels.lookUp(["4294967296"])).rejects.toThrow(
       new NotFoundError("4294967296 does not exist"),
@@ -103,7 +103,7 @@ describe("channel lookup cache", () => {
   });
 
   it("should look up text in another normal form from the cache", async () => {
-    const local = await createLiveClient();
+    const local = await createCurrentClient();
     const suffix = id.create();
     const folder = await local.groups.create({
       name: `Caf\u00E9_${suffix}`,
@@ -124,7 +124,7 @@ describe("channel lookup cache", () => {
     const ch = await createChannel(remote, undefined, folder);
     const path = `${folder.name}.${ch.name}`;
     // This client holds the channel, but not its folder.
-    const local = await createLiveClient();
+    const local = await createCurrentClient();
     await local.channels.retrieve(ch.key);
     const send = spyOnSend(local);
     await local.channels.lookUp([path]);
@@ -140,7 +140,7 @@ describe("channel lookup cache", () => {
     const folder = await createFolder(remote);
     const ch = await createChannel(remote, undefined, folder);
     // This client holds the channel, but no path that the Core sent for it.
-    const local = await createLiveClient();
+    const local = await createCurrentClient();
     await local.channels.retrieve(ch.key);
     const top = await createChannel(local);
     const send = spyOnSend(local);
@@ -157,7 +157,7 @@ describe("channel lookup cache", () => {
     const ch = await createChannel(remote, undefined, folder);
     const path = `${folder.name}.${ch.name}`;
     const onInternalError = vi.fn();
-    const local = await createLiveClient({ onInternalError });
+    const local = await createCurrentClient({ onInternalError });
     let offline = true;
     let failed = 0;
     failRequests(
@@ -192,7 +192,7 @@ describe("channel lookup cache", () => {
     const folder = await createFolder(remote);
     const first = await createChannel(remote, undefined, folder);
     const second = await createChannel(remote, undefined, folder);
-    const local = await createLiveClient();
+    const local = await createCurrentClient();
     await local.channels.lookUp([`${folder.name}.${first.name}`]);
     await waitForFolders(local, folder);
     // The client holds the folder, and holds the second channel only by its key.
@@ -212,7 +212,7 @@ describe("channel lookup cache", () => {
     const ch = await createChannel(remote, undefined, folder);
     const path = `${folder.name}.${ch.name}`;
     const onInternalError = vi.fn();
-    const local = await createLiveClient({ onInternalError });
+    const local = await createCurrentClient({ onInternalError });
     const refused = new Error("refused");
     failRequests(local, "/group/retrieve", refused);
     const [found] = await local.channels.lookUp([path], { includePath: true });
@@ -226,7 +226,7 @@ describe("channel lookup cache", () => {
   });
 
   it("should send a lookup to the Core when two cached channels match it", async () => {
-    const local = await createLiveClient();
+    const local = await createCurrentClient();
     const ch = await createChannel(local);
     const other = await createChannel(local);
     // A Core with no name rule can hold two channels of one name, and a cache that lags
@@ -243,7 +243,7 @@ describe("channel lookup cache", () => {
   it("should send every lookup in order to the Core when one lookup misses", async () => {
     // The change stream never tells the client of a channel made before it connects.
     const missed = await createChannel(remote);
-    const local = await createLiveClient();
+    const local = await createCurrentClient();
     const cached = await createChannel(local);
     const send = spyOnSend(local);
     const lookups = [cached.name, missed.name, cached.key];
@@ -268,7 +268,7 @@ describe("channel lookup cache", () => {
     it("should send a name that a pending rename gives to the Core", async () => {
       // The change stream never tells the client of a channel made before it connects.
       const other = await createChannel(remote);
-      const local = await createLiveClient();
+      const local = await createCurrentClient();
       const ch = await createChannel(local);
       const hold = holdRequests(local, "/channel/dispatch");
       const renaming = local.channels.rename(ch.key, other.name);
@@ -292,7 +292,7 @@ describe("channel lookup cache", () => {
       const folder = await createFolder(remote);
       const ch = await createChannel(remote, undefined, folder);
       const path = `${folder.name}.${ch.name}`;
-      const local = await createLiveClient();
+      const local = await createCurrentClient();
       await local.channels.lookUp([path]);
       await waitForFolders(local, folder);
       const hold = holdRequests(local, "/group/dispatch");
@@ -320,7 +320,7 @@ describe("channel lookup cache", () => {
     const createLookedUp = async () => {
       const folder = await createFolder(remote);
       const ch = await createChannel(remote, undefined, folder);
-      const local = await createLiveClient();
+      const local = await createCurrentClient();
       const path = `${folder.name}.${ch.name}`;
       expect((await local.channels.lookUp([path]))[0].key).toEqual(ch.key);
       await waitForFolders(local, folder);
@@ -418,7 +418,7 @@ describe("channel lookup cache", () => {
 
   describe("streams", () => {
     it("should open a writer to the task command channel again with no lookup", async () => {
-      const local = await createLiveClient();
+      const local = await createCurrentClient();
       await (await local.openWriter(task.COMMAND_CHANNEL_NAME)).close();
       const send = spyOnSend(local);
       await (await local.openWriter(task.COMMAND_CHANNEL_NAME)).close();
@@ -429,7 +429,7 @@ describe("channel lookup cache", () => {
       const folder = await createFolder(remote);
       const ch = await createChannel(remote, undefined, folder);
       const path = `${folder.name}.${ch.name}`;
-      const local = await createLiveClient();
+      const local = await createCurrentClient();
       (await local.openStreamer([path])).close();
       await waitForFolders(local, folder);
       const send = spyOnSend(local);

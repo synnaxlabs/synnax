@@ -749,6 +749,15 @@ describe("Cache", () => {
       await cache.close();
     });
 
+    it("should not be current while epoch listeners run", async () => {
+      const cache = makeEngine();
+      const seen: boolean[] = [];
+      cache.onEpoch(() => seen.push(cache.current));
+      await cache.ensureStreaming();
+      expect(seen).toEqual([false]);
+      await cache.close();
+    });
+
     it("runs one more reconcile for misses during a reconcile", async () => {
       const { state, opener } = missingOpener();
       const cache = makeEngine(opener);
