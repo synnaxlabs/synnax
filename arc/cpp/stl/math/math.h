@@ -627,6 +627,11 @@ public:
                node_type == "divide" || node_type == "mod" || node_type == "neg";
     }
 
+    /// @brief handles the operators and the deprecated bare reductions.
+    [[nodiscard]] bool handles_bare(const std::string &node_type) const override {
+        return this->handles(node_type);
+    }
+
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>
     create(runtime::node::Config &&cfg) override {
         if (!this->handles(cfg.node.type)) return {nullptr, x::errors::NOT_FOUND};
