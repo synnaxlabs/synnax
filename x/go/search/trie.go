@@ -23,9 +23,6 @@ type trie struct {
 	// small. Every later page is allocated full and never moves.
 	pages [][]node
 	len   uint32
-	// secondary counts the entries whose terms hold secondary tokens. It fills the
-	// padding after len, so a plain index pays nothing for it.
-	secondary uint32
 	// free holds the indexes of pruned nodes, for reuse.
 	free []uint32
 }

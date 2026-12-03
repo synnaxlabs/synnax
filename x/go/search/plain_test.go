@@ -31,8 +31,9 @@ var _ = Describe("Plain index", func() {
 				idx.Search(search.Query[int]{Term: "node 1", Limit: 100})
 			}
 		})
-		// BenchmarkSmallIndex at 5831318722: 2,192 bytes and 44 allocs per op.
+		// The pin catches a cost per search, per word, or per entry. The count of
+		// entries with secondary text adds 16 bytes over main's 2,192, once per index.
 		Expect(res.AllocsPerOp()).To(BeNumerically("<=", 44))
-		Expect(res.AllocedBytesPerOp()).To(BeNumerically("<=", 2192))
+		Expect(res.AllocedBytesPerOp()).To(BeNumerically("<=", 2208))
 	})
 })

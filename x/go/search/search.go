@@ -52,6 +52,8 @@ type Index[K comparable] struct {
 	ids     map[K]uint32
 	entries []entry[K]
 	free    []uint32
+	// secondary counts the entries that hold secondary text.
+	secondary int
 }
 
 // entry holds one term for each unique token of its key: the primary tokens in sorted
@@ -135,7 +137,7 @@ func (idx *Index[K]) SetText(key K, text Text) {
 	idx.link(id, tokens, 0)
 	if len(extra) > 0 {
 		idx.link(id, extra, secondaryBit)
-		idx.trie.secondary++
+		idx.secondary++
 	}
 }
 
@@ -206,7 +208,7 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	}
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
-	weighted := idx.trie.secondary > 0
+	weighted := idx.secondary > 0
 	s := idx.scratch()
 	if n := len(idx.entries) - len(s.slots); n > 0 {
 		s.slots = append(s.slots, make([]uint32, n)...)
@@ -438,7 +440,7 @@ func (idx *Index[K]) alloc(key K) uint32 {
 func (idx *Index[K]) unlink(id uint32) {
 	e := &idx.entries[id]
 	if n := len(e.terms); n > 0 && isSecondary(e.terms[n-1]) {
-		idx.trie.secondary--
+		idx.secondary--
 	}
 	for _, tm := range e.terms {
 		pos := tm.pos &^ secondaryBit
