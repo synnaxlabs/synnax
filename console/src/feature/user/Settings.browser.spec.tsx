@@ -109,7 +109,7 @@ describe("User.ProfileSettings", () => {
   });
 
   it("should log out of the selected Core", async () => {
-    const { as } = await loginAs("Engineer");
+    const { as } = await logInAs("Engineer");
     const core = createCore("Local");
     const { wrapper, store } = await createConsoleWrapper({
       client: as,
