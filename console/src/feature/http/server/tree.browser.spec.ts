@@ -9,8 +9,9 @@
 
 import { http } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { HTTP } from "@/feature/http";
@@ -18,6 +19,7 @@ import { Tree } from "@/platform/tree";
 import {
   createHostItems,
   createResource,
+  findTreeRow,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
@@ -71,5 +73,68 @@ describe("HTTP server tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+});
+
+describe("HTTP server tree item", async () => {
+  const rack = await client.racks.create({ name: uniqueName("http_rack") });
+  const renderServerTree = async (): Promise<http.server.Server> => {
+    const server = await client.http.servers.create({
+      rack: rack.key,
+      name: uniqueName("http_server"),
+      address: { host: "api.example.com" },
+    });
+    await renderLiveTree({
+      client,
+      root: HOST_ID,
+      items: {
+        ...createHostItems((c) => [
+          Tree.createSource(
+            c.http.servers,
+            { where: { rack: { eq: rack.key } } },
+            Tree.toResource("http_server"),
+          ),
+        ]),
+        ...HTTP.Server.TREE_ITEMS,
+      },
+    });
+    return server;
+  };
+
+  it("should list the server on the rack", async () => {
+    const { name } = await renderServerTree();
+    expect(await findTreeRow(name)).not.toBeNull();
+  });
+
+  it("should show a rename from another client", async () => {
+    const server = await renderServerTree();
+    await findTreeRow(server.name);
+    const renamed = uniqueName("renamed");
+    await createTestClient().http.servers.dispatch(
+      server.key,
+      http.server.set({ path: ["name"], value: renamed }),
+    );
+    await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
+  });
+
+  it("should offer read and write tasks from the context menu", async () => {
+    const { name } = await renderServerTree();
+    await openTreeRowContextMenu(name);
+    await screen.findByText("Create read task");
+    expect(screen.getByText("Create write task")).toBeTruthy();
+  });
+
+  it("should preview a dragged server with its type name", () => {
+    const key = uuid.create();
+    render(
+      HTTP.Server.TREE_ITEMS.http_server.haulPreview({
+        resource: createResource(http.server.resourceID(key), "Server A"),
+        client,
+        count: 1,
+        resolveColor: () => undefined,
+      }),
+    );
+    expect(screen.getByText("Server A")).toBeTruthy();
+    expect(screen.getByText("HTTP server")).toBeTruthy();
   });
 });
