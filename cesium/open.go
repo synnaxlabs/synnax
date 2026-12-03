@@ -144,9 +144,8 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 
 // retainSkippedIndexes takes a retain on the index that the metadata of each skipped
 // directory names, as an open data channel does, so the index of a deleted channel
-// stays
-// while a skipped directory still names it. A delete of the skipped directory releases
-// it.
+// stays while a skipped directory names it. A delete of the skipped directory, or
+// Close, releases the retain.
 func (db *DB) retainSkippedIndexes(ctx context.Context) error {
 	for _, key := range lo.Keys(db.mu.skippedDirs) {
 		dir, err := db.fs.Sub(keyToDirName(key))
