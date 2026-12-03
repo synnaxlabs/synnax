@@ -1282,8 +1282,7 @@ func (f fieldParser) union(union resolution.Type) string {
 		f.field.Type,
 		f.data.table,
 	); ok {
-		fallback = fmt.Sprintf(
-			"%s{%s{}}",
+		fallback = defaults.InPlaceVariant(
 			f.cppType,
 			cppnaming.QualifiedVariantTypeName(unionType, uv.Variant.Name),
 		)
