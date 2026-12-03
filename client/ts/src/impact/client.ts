@@ -136,6 +136,16 @@ export const ungroupGroups = (keys: group.Key[]): Change => ({
   groups: keys,
 });
 
+/**
+ * Returns the change that moves the channels with keys to the channel folder to, or out
+ * of any folder when to is absent, and heals each tombstone at a new path.
+ */
+export const moveChannels = (keys: channel.Key[], to?: group.Key): Change => ({
+  type: "move_channels",
+  channels: keys,
+  group: to,
+});
+
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>
   planZ.parse(caseconv.snakeToCamel(JSON.parse(error.plan), { schema: planZ }));
