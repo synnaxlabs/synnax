@@ -1418,9 +1418,7 @@ func newIndexes() indexes {
 		search: gorp.NewSearchIndex[{{$ret.KeyType}}, {{$ret.GoName}}](
 			"search",
 			func(e *{{$ret.GoName}}) []string {
-				return []string{
-{{- range $i, $f := $ret.Search}}{{if $i}}, {{end}}{{if $f.IsString}}e.{{$f.Access}}{{else}}string(e.{{$f.Access}}){{end}}{{end -}}
-				}
+				return []string{ {{- template "searchTexts" $ret.Search -}} }
 			},
 		),
 {{- end}}

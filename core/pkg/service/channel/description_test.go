@@ -56,7 +56,7 @@ var _ = Describe("Description", func() {
 			To(Equal("Pressure at the inlet of the main tank"))
 	})
 
-	It("Should take a description of 1,024 bytes and refuse one of 1,025", func(
+	It("Should take a description of 1,024 characters and refuse one of 1,025", func(
 		ctx SpecContext,
 	) {
 		longest := described(strings.Repeat("d", 1024))

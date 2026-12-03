@@ -27,8 +27,8 @@ type Search[S Scope, K comparable] struct {
 	overlay    overlay[S, *texts[K]]
 }
 
-// texts is the text that one scope has staged for each key. A nil primary text marks
-// a deleted key.
+// texts is the text that one scope has staged for each key. A nil primary text marks a
+// deleted key.
 type texts[K comparable] struct {
 	// keys holds each staged key once, in the order it was first staged, so equal
 	// matches rank in the same order on every search.

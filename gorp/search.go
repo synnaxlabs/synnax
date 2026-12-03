@@ -46,10 +46,10 @@ func NewSearchIndex[K Key, E Entry[K]](
 	}
 }
 
-// NewWeightedSearchIndex constructs a SearchIndex as NewSearchIndex does, over the
-// text that text returns and the secondary text that secondary returns for each entry.
-// A match in secondary text ranks below the same match in text, and ties between
-// matches break on the words of text alone.
+// NewWeightedSearchIndex constructs a SearchIndex as NewSearchIndex does, over the text
+// that text returns and the secondary text that secondary returns for each entry. A
+// match in secondary text ranks below the same match in text, and ties between matches
+// break on the words of text alone.
 func NewWeightedSearchIndex[K Key, E Entry[K]](
 	name string,
 	text, secondary func(e *E) []string,

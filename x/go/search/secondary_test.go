@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/x/search"
 )
 
-// weightedOracle ranks entries as D-247 states: per word, the best match over the
+// weightedOracle ranks entries by brute force: per word, the best match over the
 // primary tokens (100, 10, 1) and the secondary tokens (10, 1, 0); a fuzzy secondary
 // match still counts; ties break on the count of primary tokens.
 type weightedOracle map[int][2][]string
@@ -132,13 +132,13 @@ var _ = Describe("Secondary text", func() {
 		Expect(find("tank")).To(Equal([]int{1, 2, 3}))
 	})
 
-	seeds := make([]TableEntry, 0, 32)
-	for seed := range 32 {
-		seeds = append(seeds, Entry(fmt.Sprintf("seed %d", seed), int64(seed)))
+	states := make([]TableEntry, 0, 32)
+	for state := range 32 {
+		states = append(states, Entry(fmt.Sprintf("state %d", state), int64(state)))
 	}
 	DescribeTable("Agreeing with a brute-force weighted search",
-		func(seed int64) {
-			rng := rand.New(rand.NewPCG(uint64(seed), 0))
+		func(state int64) {
+			rng := rand.New(rand.NewPCG(uint64(state), 0))
 			o := weightedOracle{}
 			for range 400 {
 				key := rng.IntN(40)
@@ -163,6 +163,6 @@ var _ = Describe("Secondary text", func() {
 				o.expectRanked(find(term), term)
 			}
 		},
-		seeds,
+		states,
 	)
 })
