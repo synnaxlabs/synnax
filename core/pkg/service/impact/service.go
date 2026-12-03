@@ -59,6 +59,9 @@ type Deleter struct {
 	) (shown, hidden []Entry, err error)
 }
 
+// deleteChange names a delete of records in its token, as its API arm does.
+const deleteChange = "delete"
+
 // ServiceConfig is the configuration for opening an impact service.
 type ServiceConfig struct {
 	// Deleters plans and deletes each type of record that a delete may remove: the
@@ -146,7 +149,7 @@ func (s *Service) Plan(
 	if err != nil {
 		return Plan{}, err
 	}
-	r.plan.Token = Token(records, r.plan)
+	r.plan.Token = Token(deleteChange, records, r.plan)
 	return r.plan, nil
 }
 
@@ -269,7 +272,7 @@ func (s *Service) Apply(
 		return Plan{}, err
 	}
 	if opts.Token != "" {
-		if t := Token(records, r.plan); t != opts.Token {
+		if t := Token(deleteChange, records, r.plan); t != opts.Token {
 			r.plan.Token = t
 			return Plan{}, PlanChangedError{Plan: r.plan}
 		}
@@ -311,7 +314,7 @@ func (s *Service) Stopping(
 	if err != nil || r.cancel != nil {
 		return nil, err
 	}
-	if opts.Token != "" && Token(records, r.plan) != opts.Token {
+	if opts.Token != "" && Token(deleteChange, records, r.plan) != opts.Token {
 		return nil, nil
 	}
 	var stopping []resource.ID

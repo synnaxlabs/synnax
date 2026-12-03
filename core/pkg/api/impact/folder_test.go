@@ -258,7 +258,7 @@ var _ = Describe("Folder deletes", Ordered, func() {
 				Picks:  picks,
 				Hidden: hidden,
 			})).Error().To(MatchError(
-				ContainSubstring("a folder delete takes no picks"),
+				ContainSubstring("a folder delete or ungroup takes no picks"),
 			))
 			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 				Change: deleteGroups(g.Key),

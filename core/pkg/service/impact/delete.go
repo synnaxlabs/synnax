@@ -270,10 +270,11 @@ func compareRecords(a, b resource.ID) int {
 }
 
 // Token returns the token of p, the plan of a change to records as the caller sees it:
-// a hash of the records in sorted order, each visible entry's record, effect, and path,
-// and the hidden counts. The token detects a stale view, not a forged one, so it needs
-// no cryptographic hash.
-func Token(records []resource.ID, p Plan) string {
+// a hash of change, the records in sorted order, each visible entry's record, effect,
+// and path, and the hidden counts. change names the kind of change as its API arm does,
+// so two kinds of change never share a token. The token detects a stale view, not a
+// forged one, so it needs no cryptographic hash.
+func Token(change string, records []resource.ID, p Plan) string {
 	sorted := records
 	if !slices.IsSortedFunc(records, compareRecords) {
 		sorted = slices.SortedFunc(slices.Values(records), compareRecords)
@@ -282,6 +283,7 @@ func Token(records []resource.ID, p Plan) string {
 		return compareRecords(a, b) == 0
 	})
 	h := content.NewHash()
+	h.String(change)
 	h.Len(len(sorted))
 	for _, r := range sorted {
 		h.String(string(r.Type))
