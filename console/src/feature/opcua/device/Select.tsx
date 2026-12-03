@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { opcua } from "@synnaxlabs/client";
+
 import { NETWORK } from "@/feature/opcua/device/network";
 import { MAKE } from "@/feature/opcua/device/types";
 import { Server } from "@/feature/opcua/server";
@@ -19,7 +21,11 @@ export const useConfigure = Server.useConnectModal;
 
 const useConnect = (): PlatformDevice.SelectConnect => {
   const openConnect = useConfigure();
-  return { title: NETWORK.title, open: () => openConnect() };
+  return {
+    title: NETWORK.title,
+    open: () => openConnect(),
+    resource: opcua.server.TYPE_RESOURCE_ID,
+  };
 };
 
 export const useNoneSelected = (): PlatformDevice.NoneSelectedParams => ({
