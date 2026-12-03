@@ -89,8 +89,8 @@ type channelError struct {
 	msg   string
 }
 
-// findChannelError returns the first channel error in err, of either kind, in the order
-// that errors.As walks err.
+// findChannelError returns the first channel error in err, of either kind, in Unwrap
+// order. It does not follow As methods.
 func findChannelError(err error) (channelError, bool) {
 	switch e := err.(type) {
 	case cesium.ChannelError:
