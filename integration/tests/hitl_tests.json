@@ -51,6 +51,10 @@
       "tests": [{ "case": "hitl/server2_driver" }, { "case": "hitl/server2_service" }]
     },
     {
+      "sequence_name": "Several Drivers",
+      "tests": [{ "case": "hitl/fan_out" }]
+    },
+    {
       "sequence_name": "EtherCAT Driver restarts",
       "isolated": true,
       "tests": [{ "case": "hitl/ethercat_restarts" }]

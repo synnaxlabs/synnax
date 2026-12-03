@@ -18,6 +18,7 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -79,7 +80,7 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 			Detach: func(e *ReadConfig, t icd.Key) {
-				e.Entries = slices.DeleteFunc(e.Entries, func(v2 icd.ReadEntry) bool {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v2 bus.ReadEntry) bool {
 					if v2.ICD == t {
 						return true
 					}
@@ -222,7 +223,7 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 			Detach: func(e *WriteConfig, t icd.Key) {
-				e.Targets = slices.DeleteFunc(e.Targets, func(v2 icd.WriteTarget) bool {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v2 bus.WriteTarget) bool {
 					if v2.ICD == t {
 						return true
 					}

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd } from "@synnaxlabs/client";
+import { bus, icd } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { array } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -28,7 +28,7 @@ const text = (...names: string[]): icd.TextPayload =>
     ),
   });
 
-const channelOf = ({ messages }: icd.ReadEntry) => messages[0].bindings[0].channel;
+const channelOf = ({ messages }: bus.ReadEntry) => messages[0].bindings[0].channel;
 
 describe("ICD.configureEntries", () => {
   it("should create and bind a channel named after the device and the entry for each field", async () => {
@@ -48,7 +48,7 @@ describe("ICD.configureEntries", () => {
   it("should tell apart the channels of two entries that read one ICD", async () => {
     const name = uniqueName("port");
     const first = await createEntry(client, text("pressure"));
-    const entries = [first, icd.readEntryZ.parse({ ...first, key: undefined })];
+    const entries = [first, bus.readEntryZ.parse({ ...first, key: undefined })];
     await ICD.configureEntries(client, entries, { name }, {});
     const channels = await client.channels.retrieve(entries.map(channelOf));
     expect(channels.map((ch) => ch.name)).toEqual([
@@ -116,7 +116,7 @@ describe("ICD.configureEntries", () => {
     await ICD.configureEntries(client, [first], dev, stored);
     const bound = channelOf(first);
     const disabled = { ...first, disabled: true };
-    const entry = icd.readEntryZ.parse({
+    const entry = bus.readEntryZ.parse({
       ...first,
       key: undefined,
       messages: first.messages.map((read) => ({

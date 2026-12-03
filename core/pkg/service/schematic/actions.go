@@ -97,14 +97,15 @@ func hasEdge(state Schematic, key string) bool {
 	return slices.ContainsFunc(state.Edges, func(e Edge) bool { return e.Key == key })
 }
 
-// Handle applies the set to the schematic's name, group, or project, or to the config
-// of a node or edge.
+// Handle applies the set to the schematic's name, group, or project, to the config,
+// parent, lock, or stacking order of a node, or to the config or stacking order of an
+// edge.
 func (p SetPayload) Handle(state Schematic) (Schematic, error) {
 	return apply(state, patch.Set(p))
 }
 
-// Handle applies the remove to the schematic's group or project, or to the config of a
-// node or edge.
+// Handle applies the remove to the schematic's group or project, to the config of a
+// node or edge, or to the parent of a node.
 func (p RemovePayload) Handle(state Schematic) (Schematic, error) {
 	return apply(state, patch.Remove(p))
 }
@@ -119,9 +120,10 @@ func (p MovePayload) Handle(state Schematic) (Schematic, error) {
 	return apply(state, patch.Move(p))
 }
 
-// apply applies a path action to the schematic's name, group, or project, to the config
-// or parent of a node, or to the config of an edge. Any other path fails, except that a
-// path through a node or edge that does not exist does nothing.
+// apply applies a path action to the schematic's name, group, or project, to the
+// config, parent, lock, or stacking order of a node, or to the config or stacking order
+// of an edge. Any other path fails, except that a path through a node or edge that does
+// not exist does nothing.
 func apply[A patch.Action](state Schematic, a A) (Schematic, error) {
 	c, err := patch.Begin(a)
 	if err != nil {

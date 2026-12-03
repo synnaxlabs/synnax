@@ -21,6 +21,7 @@ const pipe = (bends: xy.XY[] = []): schematic.Edge => ({
   key: "p",
   source: { node: "a", param: "2" },
   target: { node: "b", param: "1" },
+  zIndex: 0,
   config: { ...Edge.REGISTRY.pipe.defaultConfig(), bends },
 });
 
@@ -236,6 +237,7 @@ describe("tee", () => {
       key,
       position: at(0, 0),
       zIndex: 0,
+      locked: false,
       config: Node.createConfig({ variant }),
     });
     const edge = (
@@ -247,12 +249,14 @@ describe("tee", () => {
       key,
       source,
       target,
+      zIndex: 0,
       config: { ...Edge.REGISTRY.pipe.defaultConfig(), bends },
     });
     const J: schematic.Node = {
       key: "j",
       position: at(84, -16),
       zIndex: 0,
+      locked: false,
       config: Node.createConfig({
         variant: "symbol",
         spec: { type: "builtin", name: "cross_junction" },

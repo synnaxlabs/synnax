@@ -14,7 +14,7 @@ package v0
 import (
 	"strconv"
 
-	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v1"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/validate"
@@ -27,7 +27,7 @@ type ReadConfig struct {
 	// Device is the key of the UDP device to read from.
 	Device device.Key `json:"device" msgpack:"device"`
 	// Entries contains the devices on the socket and the messages each one sends.
-	Entries []icd.ReadEntry `json:"entries" msgpack:"entries"`
+	Entries []bus.ReadEntry `json:"entries" msgpack:"entries"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -47,7 +47,7 @@ type WriteConfig struct {
 	// Device is the key of the UDP device to write to.
 	Device device.Key `json:"device" msgpack:"device"`
 	// Targets contains the messages the task sends to the remote.
-	Targets []icd.WriteTarget `json:"targets" msgpack:"targets"`
+	Targets []bus.WriteTarget `json:"targets" msgpack:"targets"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
