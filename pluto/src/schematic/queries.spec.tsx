@@ -608,6 +608,37 @@ describe("schematic queries", () => {
       await waitFor(() => expect(at("n2")?.position).toEqual({ x: 110, y: 10 }));
       expect(at("n1")?.position).toEqual({ x: 0, y: 0 });
     });
+
+    it("should land a new symbol over the symbols of its kind and write only it", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      await act(async () => {
+        await result.current.dispatch.dispatchAsync({
+          key: schem.key,
+          actions: [
+            schematic.setNode({
+              node: {
+                key: "n3",
+                position: { x: 20, y: 20 },
+                zIndex: -40,
+                config: { variant: "tank" },
+              },
+            }),
+          ],
+        });
+      });
+      const z = (key: string) =>
+        result.current.nodes.find((n) => n.key === key)?.zIndex;
+      await waitFor(() => expect(z("n3")).toBeGreaterThan(0));
+      expect([z("n1"), z("n2")]).toEqual([0, 0]);
+    });
   });
 
   describe("useDispatch — edge stroke preprocess", () => {
