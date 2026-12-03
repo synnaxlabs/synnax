@@ -470,6 +470,16 @@ describe("Button", () => {
         expect(onClick).not.toHaveBeenCalled();
       });
 
+      it("should not call onClick when the window loses focus during the hold", () => {
+        const onClick = vi.fn();
+        const c = renderHeld(onClick);
+        fireEvent.keyDown(c.container, { code: "T" });
+        advance(500);
+        fireEvent.blur(window);
+        advance(2000);
+        expect(onClick).not.toHaveBeenCalled();
+      });
+
       it("should not restart the hold on a repeated keydown", () => {
         const onClick = vi.fn();
         const c = renderHeld(onClick);

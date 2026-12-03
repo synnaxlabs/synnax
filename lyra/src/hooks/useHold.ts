@@ -41,8 +41,8 @@ export interface UseHoldReturn<E extends Element> {
   onKeyUp: KeyboardEventHandler<E>;
   /**
    * Starts a hold for a press the element does not receive, such as a shortcut. When
-   * the hold completes, it calls click, which must click the element; onClick gets
-   * that click. Does nothing without a delay.
+   * the hold completes, it calls click, which must click the element; onClick gets that
+   * click. Does nothing without a delay.
    */
   press: (click: () => void) => void;
   /** Ends the hold in progress without firing it. */
