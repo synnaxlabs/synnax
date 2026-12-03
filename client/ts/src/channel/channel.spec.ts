@@ -939,14 +939,19 @@ describe("cached reads", () => {
       await expect(client.channels.lookUp([ch.key])).rejects.toThrow(NotFoundError);
     });
 
-    it("answers one cached name from the record store and sends a list of names to the Core", async () => {
+    it("sends a cached name to the Core while the change stream is down", async () => {
       const { proxy, client: local } = await createProxiedTestClient({
         retry: FAST_RETRY,
         onRetry: quiet,
       });
       const ch = await createVirtual(local);
+      await waitForStreamLive(local.connection);
+      expect((await local.channels.lookUp([ch.name]))[0].key).toEqual(ch.key);
       await proxy.sever();
-      expect((await local.channels.retrieve(ch.name)).key).toEqual(ch.key);
+      // A change made while the stream is down never arrives, so the path can name
+      // another channel by now.
+      await expect.poll(() => local.connection.status.details.streamLive).toBe(false);
+      await expect(local.channels.retrieve(ch.name)).rejects.toThrow();
       await expect(local.channels.retrieve([ch.name])).rejects.toThrow();
     }, 30000);
 

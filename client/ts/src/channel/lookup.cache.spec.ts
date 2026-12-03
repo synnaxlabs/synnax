@@ -15,11 +15,18 @@ import { z } from "zod";
 
 import { channel } from "@/channel";
 import { group } from "@/group";
-import { NotFoundError, type Synnax } from "@/index";
+import {
+  DisconnectedError,
+  NotFoundError,
+  PathError,
+  type Synnax,
+  ValidationError,
+} from "@/index";
 import { task } from "@/task";
 import {
   createTestClient,
   failRequests,
+  holdRequests,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -151,8 +158,8 @@ describe("channel lookup cache", () => {
       name: `Caf\u00E9_${suffix}`,
       scope: "channel",
     });
-    // A channel name holds only letters, digits, and underscores, so only a folder
-    // name can hold a letter with a mark.
+    // A channel name holds only letters, digits, and underscores, so only a folder name
+    // can hold a letter with a mark.
     const ch = await createChannel(local, undefined, folder);
     await local.channels.lookUp([`Caf\u00E9_${suffix}.${ch.name}`]);
     const send = spyOnSend(local);
@@ -178,6 +185,58 @@ describe("channel lookup cache", () => {
     expect(retrieves(send)).toEqual(0);
   });
 
+  it("should send a cached key with no known path to the Core when the lookup asks for paths", async () => {
+    const folder = await createFolder(remote);
+    const ch = await createChannel(remote, undefined, folder);
+    // This client holds the channel, but no path that the Core sent for it.
+    const local = await createLiveClient();
+    await local.channels.retrieve(ch.key);
+    const top = await createChannel(local);
+    const send = spyOnSend(local);
+    const [, found] = await local.channels.lookUp([top.name, ch.key], {
+      includePath: true,
+    });
+    expect(found.path).toEqual(`${folder.name}.${ch.name}`);
+    expect(retrieves(send)).toEqual(1);
+    await waitForFolders(local, folder);
+  });
+
+  it("should report no failed read of the folders while the client is offline", async () => {
+    const folder = await createFolder(remote);
+    const ch = await createChannel(remote, undefined, folder);
+    const path = `${folder.name}.${ch.name}`;
+    const onInternalError = vi.fn();
+    const local = await createLiveClient({ onInternalError });
+    let offline = true;
+    let failed = 0;
+    failRequests(
+      local,
+      (target) => {
+        if (!offline || target !== "/group/retrieve") return false;
+        failed++;
+        return true;
+      },
+      new DisconnectedError("offline"),
+    );
+    await local.channels.lookUp([path]);
+    await expect.poll(() => failed).toBeGreaterThan(0);
+    offline = false;
+    // The client holds no folder, so this lookup goes to the Core, and the failed read
+    // settles during that request.
+    await local.channels.lookUp([path]);
+    await waitForFolders(local, folder);
+    expect(onInternalError).not.toHaveBeenCalled();
+  });
+
+  it("should send each lookup to the Core when the client has no change stream", async () => {
+    const local = createTestClient({ cache: false });
+    const ch = await createChannel(local);
+    const send = spyOnSend(local);
+    await local.channels.lookUp([ch.name]);
+    await local.channels.lookUp([ch.name]);
+    expect(retrieves(send)).toEqual(2);
+  });
+
   it("should keep the answer of the Core when the read of the folders fails", async () => {
     const folder = await createFolder(remote);
     const ch = await createChannel(remote, undefined, folder);
@@ -200,8 +259,8 @@ describe("channel lookup cache", () => {
     const local = await createLiveClient();
     const ch = await createChannel(local);
     const other = await createChannel(local);
-    // A Core with no name rule can hold two channels of one name, and a cache that
-    // lags can too.
+    // A Core with no name rule can hold two channels of one name, and a cache that lags
+    // can too.
     local.channels.store.set([
       new channel.Channel({ ...other.payload, name: ch.name }),
     ]);
@@ -233,6 +292,54 @@ describe("channel lookup cache", () => {
         includePath: true,
       },
     ]);
+  });
+
+  describe("edits that the Core has not applied", () => {
+    it("should send a name that a pending rename gives to the Core", async () => {
+      // The change stream never tells the client of a channel made before it connects.
+      const other = await createChannel(remote);
+      const local = await createLiveClient();
+      const ch = await createChannel(local);
+      const hold = holdRequests(local, "/channel/dispatch");
+      const renaming = local.channels.rename(ch.key, other.name);
+      await expect
+        .poll(() => local.channels.store.get(ch.key)?.name)
+        .toEqual(other.name);
+      const send = spyOnSend(local);
+      const [found] = await local.channels.lookUp([other.name]);
+      expect(found.key).toEqual(other.key);
+      expect(retrieves(send)).toEqual(1);
+      hold.release();
+      await expect(renaming).rejects.toThrow(
+        new PathError(
+          ["0", "name"],
+          new ValidationError(`channel with name '${other.name}' already exists`),
+        ),
+      );
+    });
+
+    it("should send a path that a pending folder rename gives to the Core", async () => {
+      const folder = await createFolder(remote);
+      const ch = await createChannel(remote, undefined, folder);
+      const path = `${folder.name}.${ch.name}`;
+      const local = await createLiveClient();
+      await local.channels.lookUp([path]);
+      await waitForFolders(local, folder);
+      const hold = holdRequests(local, "/group/dispatch");
+      const renamed = id.create();
+      const renaming = local.groups.rename(folder.key, renamed);
+      await expect
+        .poll(() => local.groups.store.get(folder.key)?.name)
+        .toEqual(renamed);
+      const send = spyOnSend(local);
+      const moved = `${renamed}.${ch.name}`;
+      await expect(local.channels.lookUp([moved])).rejects.toThrow(
+        new NotFoundError(`${moved} does not exist. Did you mean ${path}?`),
+      );
+      expect(retrieves(send)).toEqual(1);
+      hold.release();
+      await renaming;
+    });
   });
 
   describe("change events", () => {

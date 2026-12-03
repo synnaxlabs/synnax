@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, zod } from "@synnaxlabs/x";
+import { array, math, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import {
@@ -68,11 +68,14 @@ export const isCalculated = ({ virtual, expression }: Payload): boolean =>
 export type Lookup = Key | Name;
 
 /**
- * @returns the lookup that the text names: a key when the text holds only digits, as
- * the Core reads it, and a path otherwise.
+ * @returns the lookup that the text names: a key when the text holds only digits and
+ * the number fits a key, as the Core reads it, and a path otherwise.
  */
-export const lookupOf = (text: string): Lookup =>
-  /^\d+$/.test(text) ? Number(text) : text;
+export const lookupOf = (text: string): Lookup => {
+  if (!/^\d+$/.test(text)) return text;
+  const key = Number(text);
+  return key <= math.MAX_UINT32 ? key : text;
+};
 
 /** @returns the lookup of each channel of params, in order. A payload gives its key. */
 export const lookups = (params: Params): Lookup[] =>

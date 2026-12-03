@@ -239,7 +239,8 @@ export class Paths {
 
   /**
    * @returns the one cached channel whose path is the text in NFC, or undefined when no
-   * cached channel or more than one has that path.
+   * cached channel or more than one has that path, or when the path holds an edit that
+   * the Core has not applied.
    */
   at(text: string): Channel | undefined {
     const path = text.normalize("NFC");
@@ -249,7 +250,21 @@ export class Paths {
       if (found != null) return undefined;
       found = ch;
     }
-    return found;
+    // The Core can still refuse the edit.
+    return found == null || this.edited(found) ? undefined : found;
+  }
+
+  /**
+   * @returns whether the channel, or a folder on its path, shows an edit that the Core
+   * has not applied.
+   */
+  private edited(ch: Channel): boolean {
+    for (const key of this.cfg.channels.overlaid()) if (key === ch.key) return true;
+    const folders = new Set(this.cfg.groups.store.overlaid());
+    if (ch.group == null || folders.size === 0) return false;
+    return this.cfg.groups
+      .getCachedChain(ch.group)
+      .groups.some(({ key }) => folders.has(key));
   }
 
   /** Runs {@link fill} with no caller waiting, and reports a failed read. */
@@ -358,6 +373,8 @@ export class Paths {
   }
 
   private reportRead(exc: unknown): void {
+    // A later lookup or answer reads the folders again.
+    if (query.isOffline(exc)) return;
     this.cfg.onError(
       new Error("failed to read the folders of channel paths", { cause: exc }),
     );
