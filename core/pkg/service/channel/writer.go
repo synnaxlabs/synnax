@@ -37,11 +37,12 @@ import (
 const calculatedIndexNameSuffix = "_time"
 
 // Writer creates, deletes, and renames channels within a single transaction. It infers
-// DataTypes for calculated channels before persisting. It changes storage channels when
+// DataTypes for calculated channels before persisting. It creates storage channels when
 // the transaction commits, before the channel records reach the store, and a storage
-// error aborts the commit. A failed commit does not undo the storage changes that ran
-// before the failure. Obtain one from Service.NewWriter. A Writer is not safe for
-// concurrent use.
+// error aborts the commit. A failed commit does not undo the storage creates that ran
+// before the failure. It deletes the storage of deleted channels after the commit, and
+// a failed storage delete raises a status. Obtain one from Service.NewWriter. A Writer
+// is not safe for concurrent use.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
