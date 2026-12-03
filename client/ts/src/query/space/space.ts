@@ -216,12 +216,12 @@ interface Query<
   /** Counts fetches and resets. A refetch applies only while it is the newest. */
   generation: number;
   /** Keys rechecked while a refetch is in flight, replayed over its answer. Set only
-   *  while a refetch is in flight. */
+   *  while the refetch of the current generation is in flight. */
   refetchRechecks?: Set<K>;
   /** Set when a full limited answer lost a member: it may leave out matches until a
    *  server answer replaces it. */
   vacated?: boolean;
-  /** Set when a fetch in flight deferred a refetch; honored on settle. */
+  /** Set when a fetch or refetch in flight deferred a refetch; honored when it ends. */
   refetchOnSettle?: boolean;
   /** Set when the stream reconnected during a fetch in flight. The fetch may predate
    *  the reconnect, so the query refetches on settle, even when the fetch failed. */
@@ -473,6 +473,8 @@ export class Space<
         clearTimeout(query.refetchTimer);
         query.refetchTimer = undefined;
       }
+      query.refetchOnSettle = false;
+      query.refetchRechecks = undefined;
       query.state = { variant: "unfetched" };
       query.generation++;
       query.handlers.forEach((handler) => {
@@ -745,6 +747,8 @@ export class Space<
       clearTimeout(query.refetchTimer);
       query.refetchTimer = undefined;
     }
+    query.refetchOnSettle = false;
+    query.refetchRechecks = undefined;
     const basis = this.basis();
     query.generation++;
     const promise = this.config.fetch(query.params, options).then(

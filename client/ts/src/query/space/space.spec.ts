@@ -2300,6 +2300,38 @@ describe("Answers", () => {
       expect(fetch).toHaveBeenCalledTimes(3);
     });
 
+    it("refetches after a read supersedes a refetch in flight", async () => {
+      const table = newTable();
+      table.set([rec("a", 1), rec("b", 2)]);
+      const fetch = vi.fn(async () => ["a"]);
+      const answers = searchSpace(table, fetch);
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      await answers.retrieve({ searchTerm: "x" });
+      // A failed refetch marks the answer stale, so the next read fetches.
+      fetch.mockImplementationOnce(async () => {
+        throw new Error("unavailable");
+      });
+      table.set("z", rec("z", 9));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      const inFlight = Promise.withResolvers<string[]>();
+      const read = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await inFlight.promise)
+        .mockImplementationOnce(async () => await read.promise)
+        .mockImplementationOnce(async () => ["b"]);
+      table.set("z", rec("z", 10));
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      const reading = answers.retrieve({ searchTerm: "x" });
+      expect(fetch).toHaveBeenCalledTimes(4);
+      table.set("z", rec("z", 11));
+      read.resolve(["a"]);
+      expect(await reading).toEqual([rec("a", 1)]);
+      inFlight.resolve(["a"]);
+      await expect
+        .poll(() => answers.getCached({ searchTerm: "x" }))
+        .toEqual([rec("b", 2)]);
+    });
+
     it("refetches once more after a refetch that a change raced", async () => {
       const table = newTable();
       table.set([rec("a", 1), rec("b", 2), rec("c", 3)]);
