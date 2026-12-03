@@ -52,8 +52,6 @@ type Index[K comparable] struct {
 	ids     map[K]uint32
 	entries []entry[K]
 	free    []uint32
-	// secondary counts the entries that hold secondary text.
-	secondary int
 }
 
 // entry holds one term for each unique token of its key: the primary tokens in sorted
@@ -137,7 +135,7 @@ func (idx *Index[K]) SetText(key K, text Text) {
 	idx.link(id, tokens, 0)
 	if len(extra) > 0 {
 		idx.link(id, extra, secondaryBit)
-		idx.secondary++
+		idx.trie.secondary++
 	}
 }
 
@@ -208,74 +206,29 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	}
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
-	if idx.secondary > 0 {
-		return idx.searchWeighted(q, words)
-	}
+	weighted := idx.trie.secondary > 0
 	s := idx.scratch()
 	if n := len(idx.entries) - len(s.slots); n > 0 {
 		s.slots = append(s.slots, make([]uint32, n)...)
 	}
 	for i, word := range words {
-		s.match(&idx.trie, word, uint32(i+1))
+		if weighted {
+			s.matchWeighted(&idx.trie, word, uint32(i+1))
+		} else {
+			s.match(&idx.trie, word, uint32(i+1))
+		}
 	}
 	complete := false
 	for _, m := range s.matches {
 		if int(m.matched) == len(words) && idx.kept(m.id, q.Except) {
-			s.ranked = append(s.ranked, idx.rank(m.id, m.score))
+			s.ranked = append(s.ranked, idx.rank(m.id, m.score, weighted))
 			complete = true
 		}
 	}
 	if !complete {
 		for _, m := range s.matches {
 			if idx.kept(m.id, q.Except) {
-				s.ranked = append(s.ranked, idx.rank(m.id, m.score))
-			}
-		}
-	}
-	slices.Sort(s.ranked)
-	kept := s.ranked[:limited(len(s.ranked), q.Limit)]
-	res := Result[K]{
-		Keys:     make([]K, len(kept)),
-		ranks:    make([]uint32, len(kept)),
-		complete: complete,
-	}
-	for i, r := range kept {
-		res.Keys[i] = idx.entries[uint32(r&math.MaxUint32)].key
-		res.ranks[i] = uint32(r >> 32)
-	}
-	for _, m := range s.matches {
-		s.slots[m.id] = 0
-	}
-	s.matches, s.ranked = s.matches[:0], s.ranked[:0]
-	select {
-	case idx.scratches <- s:
-	default:
-	}
-	return res
-}
-
-// searchWeighted is Search for an index that holds secondary text, with words already
-// read and the read lock held. Search keeps the plain loop, so that an index with no
-// secondary text pays nothing for weighting.
-func (idx *Index[K]) searchWeighted(q Query[K], words []string) Result[K] {
-	s := idx.scratch()
-	if n := len(idx.entries) - len(s.slots); n > 0 {
-		s.slots = append(s.slots, make([]uint32, n)...)
-	}
-	for i, word := range words {
-		s.matchWeighted(&idx.trie, word, uint32(i+1))
-	}
-	complete := false
-	for _, m := range s.matches {
-		if int(m.matched) == len(words) && idx.kept(m.id, q.Except) {
-			s.ranked = append(s.ranked, idx.rankWeighted(m.id, m.score))
-			complete = true
-		}
-	}
-	if !complete {
-		for _, m := range s.matches {
-			if idx.kept(m.id, q.Except) {
-				s.ranked = append(s.ranked, idx.rankWeighted(m.id, m.score))
+				s.ranked = append(s.ranked, idx.rank(m.id, m.score, weighted))
 			}
 		}
 	}
@@ -316,18 +269,15 @@ func (idx *Index[K]) kept(id uint32, except func(K) bool) bool {
 }
 
 // rank packs the rank of an entry in its high 32 bits and its id in its low 32 bits,
-// so the packed values sort by rank, then by id.
-func (idx *Index[K]) rank(id uint32, score int32) uint64 {
-	return uint64(newRank(score, len(idx.entries[id].terms)))<<32 | uint64(id)
-}
-
-// rankWeighted packs the rank of an entry as rank does, counting only its primary
-// tokens.
-func (idx *Index[K]) rankWeighted(id uint32, score int32) uint64 {
+// so the packed values sort by rank, then by id. A weighted rank counts only the
+// primary tokens of the entry.
+func (idx *Index[K]) rank(id uint32, score int32, weighted bool) uint64 {
 	terms := idx.entries[id].terms
 	tokens := len(terms)
-	if i := slices.IndexFunc(terms, isSecondary); i >= 0 {
-		tokens = i
+	if weighted {
+		if i := slices.IndexFunc(terms, isSecondary); i >= 0 {
+			tokens = i
+		}
 	}
 	return uint64(newRank(score, tokens))<<32 | uint64(id)
 }
@@ -488,7 +438,7 @@ func (idx *Index[K]) alloc(key K) uint32 {
 func (idx *Index[K]) unlink(id uint32) {
 	e := &idx.entries[id]
 	if n := len(e.terms); n > 0 && isSecondary(e.terms[n-1]) {
-		idx.secondary--
+		idx.trie.secondary--
 	}
 	for _, tm := range e.terms {
 		pos := tm.pos &^ secondaryBit

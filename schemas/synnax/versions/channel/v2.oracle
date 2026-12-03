@@ -40,7 +40,7 @@ Rewire struct {
 
 Channel struct extends v1.Channel {
     -internal
-    rewires Rewire[]? {
+    rewires     Rewire[]? {
         @doc value "are the channels that held the path before this one, oldest first."
     }
     description string = "" {
