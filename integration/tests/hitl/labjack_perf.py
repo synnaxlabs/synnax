@@ -24,7 +24,8 @@ _WARMUP = 20
 _INPUT_TIMEOUT_S = 5
 _LOW_V = 0.5
 _HIGH_V = 3.5
-# About three times what the station measures: 4 ms at the median and 7 ms at p99.
+# About three times the 4 ms median and 7 ms p99 of the T4, and twice the 5.6 ms and
+# 10.2 ms that the T7 of server-2 measures across the office network.
 _MAX_MEDIAN_MS = 12
 _MAX_P99_MS = 20
 
