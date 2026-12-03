@@ -105,7 +105,11 @@ const SOURCE: Device.SelectSource = {
 
 const useConnect = (): Device.SelectConnect => {
   const openConnect = useConnectModal();
-  return { title: NETWORK.title, open: () => openConnect() };
+  return {
+    title: NETWORK.title,
+    open: () => openConnect(),
+    resource: http.server.TYPE_RESOURCE_ID,
+  };
 };
 
 const Any = ({ children }: Device.AnyProps): ReactElement =>
