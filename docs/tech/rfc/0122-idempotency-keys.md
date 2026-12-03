@@ -52,16 +52,16 @@ without `dispatch_key`. In the create's transaction:
 1. A miss: the create runs as today and writes the index entry.
 2. A hit with another hash: `idempotency.ErrMismatch`.
 3. A hit with the same hash: the replay retrieves the stored keys from its own table and
-   returns them, with no write. A deleted entity is a not-found error, as with any read.
-   Each converted response implements `bind.Returns`, so `bind.Write` checks retrieve
-   access on them.
+   returns them, with no write; the API key replay (1.4) is the one exception. A deleted
+   entity is a not-found error, as with any read. Each converted response implements
+   `bind.Returns`, so `bind.Write` checks retrieve access on them.
 
 A replay returns current state, not a stored response; AIP-155 allows this when the
 first response cannot be given again. Stripe stores responses, but here the entities are
 already stored, and a stored API key response would hold a token in plain text.
 
-A failed or invalid create rolls back whole and leaves no entry. A replay sends no
-action broadcast, so a client settles a keyed create on its response.
+A failed or invalid create rolls back whole and leaves no entry. Other than in 1.4, a
+replay sends no action broadcast, so a client settles a keyed create on its response.
 
 **In progress.** `bind.Create` keeps an in-memory set of the scope, request type, and
 key of each call in flight, and removes it when the call ends. A second call with a key
@@ -86,14 +86,17 @@ decodes any non-2xx. gRPC carries the typed error as today.
 
 The Core stores only the hash of an API key secret. The replay of an API key create
 rotates the secret of the same key and returns the new token. The first token never
-reached the client, so nothing that holds it breaks.
+reached the client, so nothing that holds it breaks. The rotation is a write:
+`bind.Write` checks update access on the key, as for any change, and the Core broadcasts
+it as an update.
 
 ### 1.5 Expiry
 
 `--idempotency-ttl`, default 14 days, the top of Adyen's 7 to 14 days. Every TTL / 24,
 14 hours by default, a Core routine calls a Gorp sweep that deletes older entries from
 each table's index. 14 days covers most Driver offline periods; a retry after that can
-still create a second rack. The docs publish the TTL.
+still create a second rack. The flag has a 14-day floor, since the Driver drops its keys
+at that age. The docs publish the TTL.
 
 ### 1.6 The Driver
 
@@ -149,5 +152,5 @@ idempotency keys in Postgres", EC2 `ClientToken`, Google AIP-155, Adyen, and Pay
 
 ## 4 Open questions
 
-- Whether a replay of an API key create needs update access on that key, or only the
-  create access of the first call.
+- Whether the API key replay should need only the create access of the first call, in
+  place of update access on the key.
