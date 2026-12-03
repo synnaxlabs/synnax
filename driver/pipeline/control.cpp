@@ -99,7 +99,7 @@ bool Control::run_once() {
             this->streamer = nullptr;
         }
         const auto err = close_err ? close_err : set_err;
-        if (this->wait_for_core(err)) return true;
+        if (this->wait_for_core(err, true)) return true;
         this->sink->stopped_with_err(err);
         return false;
     }
