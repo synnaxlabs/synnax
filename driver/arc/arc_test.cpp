@@ -37,6 +37,17 @@
 #include "driver/task/task.h"
 
 namespace driver::arc {
+/// @brief points the task at the Arc program and parses the resulting task config.
+arc::TaskConfig configure_task(
+    const std::shared_ptr<synnax::Synnax> &client,
+    synnax::task::Task &task_meta,
+    const synnax::arc::AutomationArc &arc_prog
+) {
+    task_meta.config = nlohmann::json{{"arc_key", arc_prog.key.to_string()}};
+    auto parser = x::json::Parser(task_meta.config);
+    return ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+}
+
 /// @brief creates automation in the cluster and assigns its key.
 x::errors::Error create_automation(
     const std::shared_ptr<synnax::Synnax> &client,
@@ -186,11 +197,7 @@ TEST(ArcTests, testCalcDoubling) {
         .name = "arc_calc_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
 
@@ -371,11 +378,7 @@ TEST(ArcTests, testBasicSequence) {
         .name = "arc_sequence_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Setup mock writer to capture outputs
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
@@ -591,11 +594,7 @@ TEST(ArcTests, testOneShotTruthiness) {
         .name = "arc_truthiness_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Setup mock writer to capture outputs
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
@@ -769,11 +768,7 @@ TEST(ArcTests, testTwoStageSequenceWithTransition) {
         .name = "arc_two_stage_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Setup mock writer to capture outputs
     auto mock_writer = std::make_shared<driver::pipeline::testutil::WriterFactory>();
@@ -934,11 +929,7 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
         .name = "arc_trap_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -1380,11 +1371,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
         .name = "arc_restart_trap_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1481,11 +1468,7 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
         .name = "arc_multi_cycle_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1567,11 +1550,7 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
         .name = "arc_status_verify_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1757,11 +1736,7 @@ TEST(ArcEdgeCases, RapidStartStop) {
         .name = "arc_rapid_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1824,11 +1799,7 @@ TEST(ArcEdgeCases, StopWithoutStart) {
         .name = "arc_nostart_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1938,11 +1909,7 @@ TEST(ArcTests, testChannelConfigParam) {
         .name = "arc_cfg_ch_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2094,11 +2061,7 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
         .name = "arc_crw_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2189,11 +2152,7 @@ TEST(ArcEdgeCases, DoubleStart) {
         .name = "arc_double_start_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -2262,11 +2221,7 @@ TEST(ArcTests, testRestartResetsState) {
         .name = "arc_restart_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2388,11 +2343,7 @@ TEST(ArcTests, testStaticAuthorityConfig) {
         .name = "arc_auth_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2508,11 +2459,7 @@ TEST(ArcTests, testPerChannelAuthorityConfig) {
         .name = "arc_pca_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     ASSERT_TRUE(task_cfg.program.authorities.default_.has_value());
     EXPECT_EQ(task_cfg.program.authorities.default_.value(), 100);
@@ -2626,11 +2573,7 @@ TEST(ArcTests, testDynamicSetAuthorityInSequence) {
         .name = "arc_dyn_auth_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2733,11 +2676,7 @@ TEST(ArcTests, testDynamicPerChannelSetAuthority) {
         .name = "arc_dpc_auth_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2835,11 +2774,7 @@ TEST(ArcTests, testSetAuthorityWithCalcInTopLevelFlow) {
         .name = "arc_auth_calc_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -2945,11 +2880,7 @@ TEST(ArcTests, testWriterOpensWithErrOnUnauthorizedFalse) {
         .name = "arc_eou_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3039,11 +2970,7 @@ TEST(ArcErrorHandling, WriterFailurePropagatesErrorStatus) {
         .name = "arc_writer_fail_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     // Configure mock writer factory to fail when opening the writer.
     // Writer open errors are propagated through stopped_with_err.
@@ -3146,11 +3073,7 @@ TEST(ArcTests, testWriterOpensEagerlyBeforeFirstFrame) {
         .name = "arc_eager_open_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3337,11 +3260,7 @@ TEST(ArcTests, testReadOnlyNoWriteChannels) {
         .name = "arc_read_only_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
 
@@ -3420,11 +3339,7 @@ TEST(ArcTests, testWriteOnlyNoReadChannels) {
         .name = "arc_write_only_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto empty_frames = std::make_shared<std::vector<x::telem::Frame>>();
@@ -3482,11 +3397,7 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
         .name = "arc_own_write_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
@@ -3602,11 +3513,7 @@ TEST(ArcTests, AnswersStartWhileFailedStartExits) {
         .name = "arc_failed_start_test",
         .type = "arc_runtime",
     };
-    nlohmann::json cfg{{"arc_key", arc_prog.key.to_string()}};
-    task_meta.config = cfg;
-
-    auto parser = x::json::Parser(task_meta.config);
-    auto task_cfg = ASSERT_NIL_P(arc::TaskConfig::parse(client, parser));
+    auto task_cfg = configure_task(client, task_meta, arc_prog);
 
     auto hold = std::make_shared<Hold>();
     auto ctx = std::make_shared<task::MockContext>(client);
