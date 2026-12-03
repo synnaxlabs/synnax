@@ -55,6 +55,7 @@ export {
   keyedZ,
   type ListenerSpec,
   partialUpdate,
+  type SetOrigin,
   type Stamp,
   Table,
   type TableEvent,

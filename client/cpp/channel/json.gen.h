@@ -20,7 +20,7 @@
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 
 namespace synnax::channel {
 
@@ -43,6 +43,20 @@ inline x::json::json Operation::to_json() const {
     return j;
 }
 
+inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
+    return CommandStatePair{
+        .command = parser.required_field<Key>("command"),
+        .state = parser.field<std::optional<Key>>("state"),
+    };
+}
+
+inline x::json::json CommandStatePair::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["command"] = this->command;
+    if (this->state.has_value()) j["state"] = *this->state;
+    return j;
+}
+
 inline Channel Channel::parse(x::json::Parser parser) {
     return Channel{
         .key = parser.field<Key>("key", Key(0)),
@@ -55,7 +69,7 @@ inline Channel Channel::parse(x::json::Parser parser) {
         .is_index = parser.field<bool>("is_index", false),
         .index = parser.field<Key>("index", Key(0)),
         .is_virtual = parser.field<bool>("virtual", false),
-        .internal = parser.field<bool>("internal", false),
+        .built_in = parser.field<bool>("built_in", false),
         .expression = parser.field<std::string>("expression", ""),
         .operations = parser.field<std::vector<Operation>>(
             "operations",
@@ -66,6 +80,7 @@ inline Channel Channel::parse(x::json::Parser parser) {
             ::x::control::Concurrency::Exclusive
         ),
         .status = parser.field<std::optional<Status>>("status"),
+        .path = parser.field<std::optional<std::string>>("path"),
     };
 }
 
@@ -78,11 +93,12 @@ inline x::json::json Channel::to_json() const {
     j["is_index"] = this->is_index;
     j["index"] = this->index;
     j["virtual"] = this->is_virtual;
-    j["internal"] = this->internal;
+    j["built_in"] = this->built_in;
     j["expression"] = this->expression;
     j["operations"] = x::json::to_array(this->operations);
     j["concurrency"] = this->concurrency;
     if (this->status.has_value()) j["status"] = this->status->to_json();
+    if (this->path.has_value()) j["path"] = *this->path;
     return j;
 }
 
@@ -102,8 +118,9 @@ inline Where Where::parse(x::json::Parser parser) {
                              "data_type"
                          ),
         .is_index = parser.field<std::optional<::x::filter::Bool>>("is_index"),
-        .internal = parser.field<std::optional<::x::filter::Bool>>("internal"),
+        .built_in = parser.field<std::optional<::x::filter::Bool>>("built_in"),
         .virtual_ = parser.field<std::optional<bool>>("virtual"),
+        .path = parser.field<std::optional<::x::filter::Set<std::string>>>("path"),
     };
 }
 
@@ -117,8 +134,9 @@ inline x::json::json Where::to_json() const {
     if (this->leaseholder.has_value()) j["leaseholder"] = this->leaseholder->to_json();
     if (this->data_type.has_value()) j["data_type"] = this->data_type->to_json();
     if (this->is_index.has_value()) j["is_index"] = this->is_index->to_json();
-    if (this->internal.has_value()) j["internal"] = this->internal->to_json();
+    if (this->built_in.has_value()) j["built_in"] = this->built_in->to_json();
     if (this->virtual_.has_value()) j["virtual"] = *this->virtual_;
+    if (this->path.has_value()) j["path"] = this->path->to_json();
     return j;
 }
 
@@ -158,6 +176,8 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
+        .include_path = parser.field<bool>("include_path", false),
+        .strict = parser.field<bool>("strict", false),
     };
 }
 
@@ -169,6 +189,8 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;
+    j["include_path"] = this->include_path;
+    j["strict"] = this->strict;
     return j;
 }
 

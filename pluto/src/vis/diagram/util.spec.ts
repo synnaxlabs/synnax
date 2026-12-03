@@ -204,4 +204,46 @@ describe("selectNodesScreenBounds", () => {
   it("returns null when no node is rendered", () => {
     expect(Diagram.selectNodesScreenBounds(document.createElement("div"))).toBeNull();
   });
+
+  describe("selected", () => {
+    const appendEdge = (root: HTMLElement, selected: boolean): SVGPathElement => {
+      const edge = root.appendChild(
+        document.createElementNS("http://www.w3.org/2000/svg", "g"),
+      );
+      edge.classList.add("react-flow__edge");
+      if (selected) edge.classList.add("selected");
+      return edge.appendChild(
+        document.createElementNS("http://www.w3.org/2000/svg", "path"),
+      );
+    };
+
+    it("spans only the selected nodes and their content", () => {
+      const root = document.createElement("div");
+      const a = appendNode(root);
+      a.classList.add("selected");
+      rect(a, 100, 100, 50, 50);
+      const label = a.appendChild(document.createElement("span"));
+      rect(label, 80, 110, 30, 20);
+      rect(appendNode(root), 300, 40, 50, 50);
+      expect(Diagram.selectNodesScreenBounds(root, true)).toEqual(
+        box.construct({ x: 80, y: 100 }, { x: 150, y: 150 }),
+      );
+    });
+
+    it("spans the selected edges", () => {
+      const root = document.createElement("div");
+      rect(appendNode(root), 100, 100, 50, 50);
+      rect(appendEdge(root, true), 150, 120, 200, 10);
+      rect(appendEdge(root, false), 0, 0, 10, 10);
+      expect(Diagram.selectNodesScreenBounds(root, true)).toEqual(
+        box.construct({ x: 150, y: 120 }, { x: 350, y: 130 }),
+      );
+    });
+
+    it("returns null when nothing is selected", () => {
+      const root = document.createElement("div");
+      rect(appendNode(root), 100, 100, 50, 50);
+      expect(Diagram.selectNodesScreenBounds(root, true)).toBeNull();
+    });
+  });
 });

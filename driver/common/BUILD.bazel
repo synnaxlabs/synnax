@@ -39,21 +39,11 @@ cc_library(
         "//x/cpp/filter",
         "//x/cpp/json",
         "//x/cpp/loop",
+        "//x/cpp/patch",
         "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/thread",
         "@abseil-cpp//absl/log",
-    ],
-)
-
-cc_binary(
-    name = "sample_clock_bench",
-    srcs = ["sample_clock_bench.cpp"],
-    deps = [
-        "//driver/common",
-        "//x/cpp/bench",
-        "//x/cpp/telem",
-        "@google_benchmark//:benchmark_main",
     ],
 )
 
@@ -102,6 +92,7 @@ cc_test(
         "//client/cpp/testutil",
         "//driver/common",
         "//driver/task",
+        "//x/cpp/defer",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",

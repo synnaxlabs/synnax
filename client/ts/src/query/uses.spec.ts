@@ -13,7 +13,14 @@ import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { framer } from "@/framer";
-import { MissingCredentialsError } from "@/index";
+import {
+  AccessDeniedError,
+  ExpiredTokenError,
+  InvalidCredentialsError,
+  InvalidTokenError,
+  MissingCredentialsError,
+  SessionEndedError,
+} from "@/index";
 import { query } from "@/query";
 import { PushStreamer } from "@/testutil";
 
@@ -25,9 +32,56 @@ interface Rec {
 type Request = { keys: string[]; includeUses?: boolean };
 
 describe("Uses", () => {
+  it("should give fetched uses the fetch origin", async () => {
+    const cache = new query.Cache({ openStreamer: null });
+    const createTable = vi.spyOn(cache, "createTable");
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table: cache.createTable<string, Rec>({ name: "recs" }),
+      key: z.string(),
+      retrieve: async () => [{ key: "a", uses: [] }],
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      type: "recs",
+    });
+    const i = createTable.mock.calls.findIndex(([p]) => p.name === "recs.uses");
+    const store = createTable.mock.results[i].value;
+    const listener = vi.fn();
+    store.subscribe(listener);
+    await uses.fetch({ keys: ["a"], includeUses: true });
+    expect(listener).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ variant: "set", key: "a", origin: "fetch" }),
+    );
+    await cache.close();
+  });
+
+  it("should hold no uses for a record that the table already holds", async () => {
+    const cache = new query.Cache({ openStreamer: null });
+    const table = cache.createTable<string, Rec>({ name: "recs" });
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table,
+      key: z.string(),
+      retrieve: async () => [],
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      type: "recs",
+    });
+    table.set([{ key: "a" }]);
+    uses.created(["a", "b"]);
+    const q = { keys: ["a", "b"], includeUses: true };
+    expect(uses.lacks({ key: "a" }, q)).toBe(true);
+    expect(uses.lacks({ key: "b" }, q)).toBe(false);
+    await cache.close();
+  });
+
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
+    ["runs with an invalid token", () => new InvalidTokenError()],
+    ["runs with an expired token", () => new ExpiredTokenError()],
+    ["runs after its session ended", () => new SessionEndedError()],
+    ["runs with rejected credentials", () => new InvalidCredentialsError()],
   ])("should not report a refetch that %s", async (_, offline) => {
     const onError = vi.fn();
     const stream = new PushStreamer();
@@ -66,6 +120,41 @@ describe("Uses", () => {
         cause: expect.objectContaining({ message: "boom" }),
       }),
     );
+    await cache.close();
+  });
+
+  it("should refetch the other uses and drop the uses of a record the caller cannot retrieve", async () => {
+    const onError = vi.fn();
+    const cache = new query.Cache({
+      openStreamer: async () => new PushStreamer(),
+      onError,
+    });
+    const createTable = vi.spyOn(cache, "createTable");
+    const retrieve = vi.fn(async ({ keys }: Request): Promise<Rec[]> => {
+      if (keys.includes("b")) throw new AccessDeniedError("denied");
+      return keys.map((key) => ({ key, uses: [key] }));
+    });
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table: cache.createTable<string, Rec>({ name: "recs" }),
+      key: z.string(),
+      retrieve,
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      type: "recs",
+    });
+    const i = createTable.mock.calls.findIndex(([p]) => p.name === "recs.uses");
+    const store = createTable.mock.results[i].value;
+    uses.created(["a", "b"]);
+    uses.trigger.attach(
+      { keys: ["a", "b"], includeUses: true },
+      () => {},
+      () => ["a", "b"],
+    );
+    await cache.ensureStreaming();
+    await expect.poll(() => store.get("a")).toEqual({ key: "a", uses: ["a"] });
+    expect(store.status("b")).toBe("unknown");
+    expect(onError).not.toHaveBeenCalled();
     await cache.close();
   });
 });

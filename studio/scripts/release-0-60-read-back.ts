@@ -109,7 +109,11 @@ const feed = (ch: Channels): schematic.New => ({
     {
       key: "reg",
       position: { x: 230, y: 160 },
-      config: { variant: "electric_regulator", scale: 1.6 },
+      config: {
+        variant: "symbol",
+        spec: { type: "builtin", name: "electric_regulator" },
+        scale: 1.6,
+      },
     },
     {
       key: "setpoint",
@@ -332,7 +336,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   let reporting = true;
   let report: Promise<void> | undefined;
   try {
-    await capture.login(session);
+    await capture.logIn(session);
     await renamePanel(session, NEW_PANEL, PANEL);
 
     const ch = await createChannels(client);

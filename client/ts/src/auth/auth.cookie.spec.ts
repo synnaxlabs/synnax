@@ -29,6 +29,7 @@ const createTransport = () =>
       host: testClientParams().host,
       port: Number(testClientParams().port),
     }),
+    secure: false,
   });
 
 const makeClient = () => {
@@ -38,14 +39,14 @@ const makeClient = () => {
   return client;
 };
 
-const login = async (client: auth.Client) => {
+const logIn = async (client: auth.Client) => {
   await client.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
 };
 
 describe("auth cookie sessions", () => {
   it("should end a cookie session once the browser drops its cookie", async () => {
     const owner = makeClient();
-    await login(owner);
+    await logIn(owner);
     let cookie: string | undefined =
       `synnax-session-${testClientParams().port}=${owner.token}`;
     const transport = createTransport();
@@ -69,7 +70,7 @@ describe("auth cookie sessions", () => {
 
   it("should log in again instead of ending a cookie session with credentials", async () => {
     const owner = makeClient();
-    await login(owner);
+    await logIn(owner);
     let cookie: string | undefined =
       `synnax-session-${testClientParams().port}=${owner.token}`;
     let logins = 0;

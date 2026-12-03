@@ -29,12 +29,11 @@ Range struct {
         @key
     }
     name         string          {
-        @doc value           "is a human-readable name for the range."
+        @doc value    "is a human-readable name for the range."
         @filter
         @index sorted
         @patch
         @search
-        @validate min_length 1
     }
     has_children bool = false {
         @doc value  """
@@ -60,6 +59,7 @@ Range struct {
     }
     labels       label.Key[] = [] {
         @doc value     "are the keys of the labels attached to the range."
+        @patch
         @ref kind      use
         @ref on_delete detach
     }
@@ -91,13 +91,12 @@ Range struct {
 
     action Move = patch.Move
 
-    @cpp includes    "client/cpp/ranger/kv/kv.h"
-    @cpp methods     "ranger::kv::Client kv"
     @cpp name        "Range"
     @doc value       """
         is a user-defined region of time in the Synnax cluster. Ranges act as a method
         for labeling and categorizing telemetry data within specific time periods.
     """
+    @go entry
     @go marshal
     @go migrate
     @pb
@@ -150,6 +149,7 @@ Where filter Range {
 Stage enum {
     to_do       = "to_do" {
         @doc value "is a range that has not started."
+        @go name   "ToDo"
     }
     in_progress = "in_progress" {
         @doc value "is a range that has started and not ended."

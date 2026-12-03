@@ -30,11 +30,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIChannel(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Channel Suite", SuiteConfig())
 }
 
@@ -55,8 +57,11 @@ var (
 		apichannel.CreateRequest,
 		apichannel.CreateResponse,
 	]
-	deleteChannels freighter.UnaryHandler[apichannel.DeleteRequest, struct{}]
-	dispatch       freighter.UnaryHandler[
+	deleteChannels freighter.UnaryHandler[
+		apichannel.DeleteRequest,
+		apichannel.DeleteResponse,
+	]
+	dispatch freighter.UnaryHandler[
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]
@@ -75,7 +80,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	dist = testutil.NewNode(ctx)
 	db = dist.DB
-	layer = MustOpen(svctestutil.OpenLayer(ctx, dist))
+	layer = MustOpenContext(svctestutil.OpenLayer(ctx, dist))
 	channelSvc, groupSvc, statusSvc, rbacSvc = layer.Channel, layer.Group, layer.Status,
 		layer.RBAC
 	userSvc = layer.User
@@ -84,15 +89,17 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:    rbacSvc,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Impact:  layer.Impact,
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
-			DB:   db,
-			RBAC: rbacSvc,
-			Held: apiauth.HeldTables(),
+			DB:      db,
+			RBAC:    rbacSvc,
+			Held:    apiauth.HeldTables(),
+			Mirrors: channel.MirrorTables(),
 		}),
 	)
-	createChannels = bind.Write(binder, apiSvc.Create)
+	createChannels = apiSvc.CreateHandler(binder)
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)

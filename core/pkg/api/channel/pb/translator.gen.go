@@ -44,7 +44,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		IsIndex:     r.IsIndex,
 		Index:       uint32(r.Index),
 		Virtual:     r.Virtual,
-		Internal:    r.Internal,
+		BuiltIn:     r.BuiltIn,
 		Expression:  r.Expression,
 		Operations:  operationsVal,
 		Concurrency: concurrencyVal,
@@ -59,6 +59,9 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 	if r.Group != nil {
 		v := r.Group.String()
 		pb.Group = &v
+	}
+	if r.Path != nil {
+		pb.Path = r.Path
 	}
 	return pb, nil
 }
@@ -89,7 +92,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.IsIndex = pb.IsIndex
 	r.Index = servicechannel.Key(pb.Index)
 	r.Virtual = pb.Virtual
-	r.Internal = pb.Internal
+	r.BuiltIn = pb.BuiltIn
 	r.Expression = pb.Expression
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.NilFromPBAny)
@@ -104,6 +107,9 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 			return channel.Channel{}, err
 		}
 		r.Group = &v
+	}
+	if pb.Path != nil {
+		r.Path = pb.Path
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -249,6 +255,8 @@ func RetrieveRequestToPB(r channel.RetrieveRequest) (*RetrieveRequest, error) {
 	pb := &RetrieveRequest{
 		SearchTerm:    r.SearchTerm,
 		IncludeStatus: r.IncludeStatus,
+		IncludePath:   r.IncludePath,
+		Strict:        r.Strict,
 	}
 	if r.Where != nil {
 		var err error
@@ -289,6 +297,8 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (channel.RetrieveRequest, error)
 	defaults.Prefill(&r)
 	r.SearchTerm = pb.SearchTerm
 	r.IncludeStatus = pb.IncludeStatus
+	r.IncludePath = pb.IncludePath
+	r.Strict = pb.Strict
 	if pb.Where != nil {
 		val, err := channelpb.WhereFromPB(pb.Where)
 		if err != nil {

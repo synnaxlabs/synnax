@@ -94,7 +94,7 @@ class ChannelClient(ResourceClient):
         self,
         *,
         name: str,
-        data_type: sy.telem.CrudeDataType = sy.DataType.UNKNOWN,
+        data_type: sy.telem.CrudeDataType | None = None,
         is_index: bool = False,
         index: str = "",
         virtual: bool = False,
@@ -117,6 +117,8 @@ class ChannelClient(ResourceClient):
                 self._select_kind("Virtual")
             elif not index:
                 raise ValueError("Index must be provided if is_index is False")
+            if data_type is None:
+                raise ValueError("Data type must be provided if is_index is False")
             data_type_str = str(sy.DataType(data_type))
             self.layout.click_btn("Data type")
             self.layout.select_from_dropdown(
@@ -149,7 +151,7 @@ class ChannelClient(ResourceClient):
 
         for i, ch_config in enumerate(channels):
             name = ch_config["name"]
-            data_type = ch_config.get("data_type", sy.DataType.UNKNOWN)
+            data_type = ch_config.get("data_type")
             is_index = ch_config.get("is_index", False)
             index = ch_config.get("index", "")
             virtual = ch_config.get("virtual", False)
@@ -174,6 +176,10 @@ class ChannelClient(ResourceClient):
                 elif not index:
                     raise ValueError(
                         f"Index must be provided for non-index channel: {name}"
+                    )
+                if data_type is None:
+                    raise ValueError(
+                        f"Data type must be provided for non-index channel: {name}"
                     )
                 data_type_str = str(sy.DataType(data_type))
                 self.layout.click_btn("Data type")
@@ -229,20 +235,17 @@ class ChannelClient(ResourceClient):
         sy.sleep(0.2)
         self.layout.type_text(expression)
 
-        save_btn = self.layout.locator("button").filter(has_text="Save").first
-        if save_btn.count() == 0:
-            save_btn = self.layout.locator("button").filter(has_text="Create").first
-        click_past(save_btn)
+        modal = self.layout.locator(self.layout.MODAL_SELECTOR)
+        click_past(modal.locator("button").filter(has_text="Create"))
 
         try:
             name_input.wait_for(state="hidden", timeout=3000)
             return None
         except PlaywrightTimeoutError:
-            modal = self.layout.locator(self.layout.MODAL_SELECTOR)
             if modal.count() > 0:
                 modal_text = modal.inner_text()
-                if "Failed to update calculated channel" in modal_text:
-                    error_start = modal_text.find("Failed to update calculated channel")
+                if "Failed to create calculated channel" in modal_text:
+                    error_start = modal_text.find("Failed to create calculated channel")
                     error_section = modal_text[error_start:]
                     for delimiter in ["\n\nCreate more", "\n\nSave"]:
                         if delimiter in error_section:
@@ -271,7 +274,8 @@ class ChannelClient(ResourceClient):
         self.layout.sleep(50)
         self.layout.select_all_and_type(new_expression)
 
-        self.layout.locator("button").filter(has_text="Save").first.click()
+        modal = self.layout.locator(self.layout.MODAL_SELECTOR)
+        modal.locator("button").filter(has_text="Save").click()
         self.layout.wait_for_hidden(editor)
 
         self.hide_channels()
@@ -443,12 +447,12 @@ class ChannelClient(ResourceClient):
         :param timeout: Maximum time to wait.
         :returns: True if all channels exist, False if timeout reached.
         """
-        normalized_names = sy.channel.normalize_params(names)
+        name_list = [names] if isinstance(names, str) else list(names)
         timeout_ms = int(sy.TimeSpan.from_seconds(timeout) / sy.TimeSpan.MILLISECOND)
 
         self.show_channels()
         try:
-            for name in normalized_names.channels:
+            for name in name_list:
                 self.tree.wait_for_name(self.ITEM_PREFIX, str(name), timeout=timeout_ms)
             return True
         except PlaywrightTimeoutError:
@@ -469,13 +473,11 @@ class ChannelClient(ResourceClient):
         :returns: True if successful, False otherwise.
         """
         try:
-            normalized_names = sy.channel.normalize_params(names)
-            normalized_new_names = sy.channel.normalize_params(new_names)
-            if len(normalized_names.channels) != len(normalized_new_names.channels):
+            old_list = [names] if isinstance(names, str) else list(names)
+            new_list = [new_names] if isinstance(new_names, str) else list(new_names)
+            if len(old_list) != len(new_list):
                 return False
-            for old_name, new_name in zip(
-                normalized_names.channels, normalized_new_names.channels, strict=True
-            ):
+            for old_name, new_name in zip(old_list, new_list, strict=True):
                 self._rename_single_channel(
                     old_name=str(old_name), new_name=str(new_name)
                 )
@@ -494,8 +496,7 @@ class ChannelClient(ResourceClient):
 
     def delete(self, names: str | list[str] | tuple[str]) -> None:
         """Deletes one or more channels via console UI."""
-        normalized_names = sy.channel.normalize_params(names)
-        for name in normalized_names.channels:
+        for name in [names] if isinstance(names, str) else list(names):
             self._delete_single_channel(str(name))
 
     def _delete_single_channel(self, name: str) -> None:

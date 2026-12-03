@@ -7,30 +7,37 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package arc serves the Arc API routes over gRPC. It translates requests and responses
+// between protobuf and API types.
 package arc
 
 import (
 	"context"
-	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
 	"github.com/synnaxlabs/synnax/pkg/api/arc/pb"
 	arcpb "github.com/synnaxlabs/synnax/pkg/service/arc/pb"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
-	createServer               = grpc.UnaryServer[
+	createRequestTranslator        struct{}
+	createResponseTranslator       struct{}
+	retrieveRequestTranslator      struct{}
+	retrieveResponseTranslator     struct{}
+	calculationsRequestTranslator  struct{}
+	calculationsResponseTranslator struct{}
+	calculationsServer             = grpc.UnaryServer[
+		arc.CalculationsRequest,
+		*CalculationsRequest,
+		arc.CalculationsResponse,
+		*CalculationsResponse,
+	]
+	createServer = grpc.UnaryServer[
 		arc.CreateRequest,
 		*CreateRequest,
 		arc.CreateResponse,
@@ -41,12 +48,6 @@ type (
 		*RetrieveRequest,
 		arc.RetrieveResponse,
 		*pb.RetrieveResponse,
-	]
-	deleteServer = grpc.UnaryServer[
-		arc.DeleteRequest,
-		*DeleteRequest,
-		struct{},
-		*emptypb.Empty,
 	]
 )
 
@@ -63,9 +64,8 @@ var (
 	_ grpc.Translator[arc.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
 		nil,
 	)
-	_ grpc.Translator[arc.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
-		nil,
-	)
+	_ grpc.BackwardTranslator[arc.CalculationsRequest, *CalculationsRequest]  = calculationsRequestTranslator{}
+	_ grpc.ForwardTranslator[arc.CalculationsResponse, *CalculationsResponse] = calculationsResponseTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -149,25 +149,28 @@ func (retrieveResponseTranslator) Backward(
 	return pb.RetrieveResponseFromPB(res)
 }
 
-func (deleteRequestTranslator) Forward(
+func (calculationsRequestTranslator) Backward(
 	_ context.Context,
-	msg arc.DeleteRequest,
-) (*DeleteRequest, error) {
-	keys := lo.Map(msg.Keys, func(k arc.Key, _ int) string { return k.String() })
-	return &DeleteRequest{Keys: keys}, nil
+	msg *CalculationsRequest,
+) (arc.CalculationsRequest, error) {
+	return arc.CalculationsRequest{
+		Channels: channel.KeysFromUint32(msg.Channels),
+	}, nil
 }
 
-func (deleteRequestTranslator) Backward(
+func (calculationsResponseTranslator) Forward(
 	_ context.Context,
-	msg *DeleteRequest,
-) (arc.DeleteRequest, error) {
-	keys, err := lo.MapErr(msg.Keys, func(keyStr string, _ int) (arc.Key, error) {
-		return uuid.Parse(keyStr)
-	})
+	msg arc.CalculationsResponse,
+) (*CalculationsResponse, error) {
+	calculations, err := arcpb.CalculationsToPB(msg.Calculations)
 	if err != nil {
-		return arc.DeleteRequest{}, err
+		return nil, err
 	}
-	return arc.DeleteRequest{Keys: keys}, nil
+	return &CalculationsResponse{
+		Calculations: calculations,
+		Channels:     msg.Channels.Uint32(),
+		Omitted:      msg.Omitted.Uint32(),
+	}, nil
 }
 
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
@@ -183,14 +186,14 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		ServiceDesc:        &ArcRetrieveService_ServiceDesc,
 		Errors:             errs,
 	}
-	d := &deleteServer{
-		RequestTranslator:  deleteRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
-		ServiceDesc:        &ArcDeleteService_ServiceDesc,
+	calc := &calculationsServer{
+		RequestTranslator:  calculationsRequestTranslator{},
+		ResponseTranslator: calculationsResponseTranslator{},
+		ServiceDesc:        &ArcCalculationsService_ServiceDesc,
 		Errors:             errs,
 	}
 	t.ArcCreate = c
 	t.ArcRetrieve = r
-	t.ArcDelete = d
-	return grpc.CompoundBindableTransport{c, r, d}
+	t.ArcCalculations = calc
+	return grpc.CompoundBindableTransport{c, r, calc}
 }

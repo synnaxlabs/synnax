@@ -72,6 +72,12 @@ struct Config {
     std::optional<x::x509::Certificate> server_certificate;
     /// @brief whether the connection accepts any server certificate.
     bool certificate_validation_disabled = false;
+    /// @brief the key of the user certificate to log in with. Nil for no certificate
+    /// login.
+    x::uuid::UUID login_certificate_item;
+    /// @brief the certificate and private key of login_certificate_item, which
+    /// read_certificates fills in.
+    std::optional<certificate::Identity> login_identity;
     /// @brief the SecureChannel lifetime in milliseconds. 0 selects 10 minutes.
     uint32_t secure_channel_lifetime_ms = 0;
     /// @brief the Session timeout in milliseconds. 0 selects 20 minutes.
@@ -79,6 +85,8 @@ struct Config {
     /// @brief the timeout of each request and connection attempt in milliseconds. 0
     /// selects 5 seconds.
     uint32_t client_timeout_ms = 0;
+    /// @brief how long a read node command may run, from receipt, before it fails.
+    x::telem::TimeSpan read_node_timeout = 20 * x::telem::SECOND;
 
     Config() = default;
 
@@ -94,7 +102,12 @@ struct Config {
             parser.field<uint32_t>("secure_channel_lifetime_ms", 0)
         ),
         session_timeout_ms(parser.field<uint32_t>("session_timeout_ms", 0)),
-        client_timeout_ms(parser.field<uint32_t>("client_timeout_ms", 0)) {
+        client_timeout_ms(parser.field<uint32_t>("client_timeout_ms", 0)),
+        read_node_timeout(
+            parser.field<x::telem::TimeSpan>("read_node_timeout", 20 * x::telem::SECOND)
+        ) {
+        if (this->read_node_timeout <= x::telem::TimeSpan{})
+            parser.field_err("read_node_timeout", "must be greater than zero");
         this->password_secret = parse_item(parser, "password", "secret");
         this->client_certificate_item = parse_item(
             parser,
@@ -141,12 +154,13 @@ private:
     const std::optional<synnax::secret::Grant> &grant = std::nullopt
 );
 
-/// @brief reads the client and server certificates of cfg from the items that it
-/// names, when it names them. It reads no private key of the server certificate.
+/// @brief reads the client, login, and server certificates of cfg from the items that
+/// it names, when it names them. It reads no private key of the server certificate.
 /// @param grant a spent grant, as for secret::Reader::read_certificate. It applies to
-/// the client certificate only, since the server certificate is public.
-/// @returns errors::CLIENT_CERTIFICATE_INVALID if the client certificate cannot be
-/// parsed, has no private key, or its key does not match it, or the error of a read.
+/// the client and login certificates only, since the server certificate is public.
+/// @returns errors::CLIENT_CERTIFICATE_INVALID or errors::LOGIN_CERTIFICATE_INVALID if
+/// the client or login certificate cannot be parsed, has no private key, or its key
+/// does not match it, or the error of a read.
 [[nodiscard]] x::errors::Error read_certificates(
     Config &cfg,
     const secret::Reader &reader,
@@ -294,12 +308,17 @@ public:
         [[nodiscard]] const Server &server() const { return *server_info; }
 
         /// @brief reads the attributes that req names, in as many requests as the
-        /// server's limit needs.
+        /// server's limit needs. Sends no request once deadline passes, so a request
+        /// sent before it can still run for the client timeout.
         /// @returns errors::NO_CONNECTION without sending req when the connection is
-        /// lost, the error of the service result, or errors::CRITICAL when the server
-        /// returns a result count that does not match req.
-        [[nodiscard]] std::pair<types::ReadResponse, x::errors::Error>
-        read(const UA_ReadRequest &req) const;
+        /// lost, errors::DEADLINE_EXCEEDED when deadline stops the read, the error of
+        /// the service result, or errors::CRITICAL when the server returns a result
+        /// count that does not match req.
+        [[nodiscard]] std::pair<types::ReadResponse, x::errors::Error> read(
+            const UA_ReadRequest &req,
+            std::chrono::steady_clock::time_point deadline =
+                std::chrono::steady_clock::time_point::max()
+        ) const;
 
         /// @brief writes the values in req, in as many requests as the server's limit
         /// needs.
@@ -388,8 +407,16 @@ public:
     /// failures in a row, it refuses attempts for a cooldown that starts at
     /// Timing::min_cooldown and doubles up to Timing::max_cooldown. A connection that
     /// no one uses for Timing::idle_timeout closes.
-    std::pair<Connection, x::errors::Error>
-    acquire(const Config &cfg, const std::string &log_prefix);
+    ///
+    /// Does not start to connect once deadline passes, and keeps a connection that
+    /// opens after it. A deadline does not count as a failure.
+    /// @returns errors::DEADLINE_EXCEEDED when deadline stops the attempt.
+    std::pair<Connection, x::errors::Error> acquire(
+        const Config &cfg,
+        const std::string &log_prefix,
+        std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::time_point::max()
+    );
 
     /// @brief connects again when the configuration now resolves to another client
     /// certificate than conn uses, such as after the Driver certificate changes. The

@@ -106,7 +106,7 @@ var _ = Describe("Pool", func() {
 			go func() {
 				defer GinkgoRecover()
 				if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
-					Expect(err).To(Succeed())
+					Expect(err).ToNot(HaveOccurred())
 				}
 			}()
 			DeferCleanup(srv.GracefulStop)

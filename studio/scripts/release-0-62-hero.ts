@@ -114,10 +114,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       })),
     );
     const label = async (range: ranger.Range, labels: Label[]): Promise<void> =>
-      await client.labels.label(
-        range.resourceID,
-        labels.map((l) => LABELS[l].key),
-      );
+      await range.addLabel(...labels.map((l) => LABELS[l].key));
     const tests = await Promise.all(
       TESTS.map(async ([name, labels]) => {
         const range = await client.ranges.retrieve(name);
@@ -152,7 +149,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await layout.resize((await layout.path("Operator")) >> 1, 0.66);
 
     await pinClock(session);
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await dropTemporal(page);
     const diagram = page.locator(".pluto-diagram:visible").first();
     await openOperator(session);

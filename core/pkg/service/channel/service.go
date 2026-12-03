@@ -11,7 +11,6 @@ package channel
 
 import (
 	"context"
-	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -21,10 +20,11 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -55,6 +55,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// Framer claims the leased virtual channels of a delete, so that no writer holds
+	// them while they go. OpenService registers the Service as its channel resolver.
+	//
+	// [REQUIRED]
+	Framer *framer.Service
 	// DB is the metadata database backing the channel table.
 	//
 	// [REQUIRED]
@@ -63,7 +68,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	HostKey node.Key
-	// Limit enforces the cap on external (non-internal, non-virtual) channels.
+	// Limit enforces the cap on external (not built-in, not virtual) channels.
 	//
 	// [OPTIONAL] - Defaults to no cap.
 	Limit LimitChecker
@@ -72,10 +77,16 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Status *status.Service
 	// ValidateNames sets whether to validate channel names during creation and
-	// renaming.
+	// renaming. A Core that does not still refuses a name that holds a '.' or invalid
+	// UTF-8.
 	//
 	// [OPTIONAL] - Defaults to true.
 	ValidateNames *bool
+	// Retargets reports whether a heal moves the links of a reference to a channel
+	// from the deleted channel of a tombstone onto the channel that takes its path.
+	//
+	// [OPTIONAL] - Defaults to moving no link.
+	Retargets func(gorp.ReferenceID) bool
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -85,6 +96,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("service.channel")
 	v.NotNil("channel", c.Channel)
 	v.NotNil("ts", c.TS)
+	v.NotNil("framer", c.Framer)
 	v.NotNil("db", c.DB)
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("limit", c.Limit)
@@ -98,35 +110,39 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.TS = override.Nil(c.TS, other.TS)
+	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.Limit = override.Nil(c.Limit, other.Limit)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
+	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	return c
 }
 
 // Service is the top-level channel service. It owns the channel metadata table,
 // retrieval, search integration, and the create/delete/rename orchestration. It takes
-// keys from the distribution-layer allocator and creates, renames, and deletes the
-// storage channels. It also infers DataTypes for calculated channels on write.
+// keys from the distribution-layer allocator and creates and deletes the storage
+// channels. It also infers DataTypes for calculated channels on write.
 type Service struct {
 	cfg     ServiceConfig
 	db      *gorp.DB
 	closer  io.MultiCloser
 	table   *gorp.Table[Key, Channel]
 	indexes indexes
+	names   *gorp.UniqueIndex[Key, Channel, string]
 	index   *gorp.KeyReference[Key, Channel, Key]
 	state   *actions.State[Key, Action]
-	// renames holds the renames of each transaction. The hook of the last one sends all
-	// of them to storage in one call.
-	renames *gorp.Attachment[rename]
 	// builtIns holds the keys that Writer.Declare declared. A commit replaces the set
 	// under mu, so a read takes no lock.
 	builtIns atomic.Pointer[builtInSet]
-	// builtInFilters holds the filters of MatchInternal.
+	// builtInFilters holds the filters of MatchBuiltIn.
 	builtInFilters builtInFilters
-	mu             struct {
+	// tombstones holds the paths of deleted channels that a display still holds.
+	tombstones *tombstones
+	// healing is true once Heal runs, so each create heals at once.
+	healing atomic.Bool
+	mu      struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit.
@@ -134,7 +150,9 @@ type Service struct {
 	}
 }
 
-// OpenService opens a channel service using the provided configuration(s).
+// OpenService opens a channel service using the provided configuration(s). It registers
+// the service as the channel resolver of cfg.Framer, which uses it for the records of
+// free and virtual channels.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{
 		ValidateNames: new(true),
@@ -147,9 +165,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		db:      cfg.DB,
 		indexes: newIndexes(),
+		names:   newNameIndex(),
 		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
-		renames: gorp.NewAttachment[rename](),
 	}
 	s.builtIns.Store(&builtInSet{})
 	s.builtInFilters = newBuiltInFilters(&s.builtIns)
@@ -159,14 +177,29 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:   cfg.DB,
 		Name: tableName,
 		Migrations: append(
-			slices.Clone(versions.Migrations),
+			versions.NewMigrations(
+				cfg.HostKey,
+				parser.Config{AllowDashedNames: !*cfg.ValidateNames},
+			),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		Indexes:         s.indexes.all(),
+		// The name index runs first, so a clash of two channels names the rule that
+		// holds across the Core.
+		Indexes: append(
+			[]gorp.Index[Key, Channel]{s.names},
+			s.indexes.all()...,
+		),
 		References:      append(s.indexes.references(), s.index),
 		Issued:          cfg.Channel.Issued,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
+		return nil, err
+	}
+	if s.tombstones, err = openTombstones(
+		ctx,
+		cfg.DB,
+		cfg.Instrumentation,
+	); err != nil || !ok(nil, s.tombstones.table) {
 		return nil, err
 	}
 	// The channel limit counts each non-virtual channel. Declare takes the built-ins
@@ -181,6 +214,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
+	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	return s, nil
 }
 
@@ -191,6 +225,7 @@ func (s *Service) newRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
+		folders: &folderAccess{},
 		builtIn: &s.builtInFilters,
 	}
 }
@@ -244,13 +279,19 @@ func (s *Service) validateChannels(_ gorp.Context, channels []Channel) error {
 
 // NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by name or
 // numeric key, for analyzing and compiling Arc expressions such as calculated channels.
-// The resolver looks up channels in snap and sees only the channels that every filter
-// matches.
-func (s *Service) NewArcSymbolResolver(
+// The resolver looks up channels in snap.
+func (s *Service) NewArcSymbolResolver(snap gorp.Snapshot) arc.SymbolResolver {
+	return &symbolResolver{svc: s, snap: snap}
+}
+
+// NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only the
+// channels that a subject can retrieve, in any folder. access returns whether the
+// subject can retrieve a record, and the resolver calls it at each lookup.
+func (s *Service) NewSubjectResolver(
 	snap gorp.Snapshot,
-	filters ...Filter,
+	access func(context.Context) (func(resource.ID) bool, error),
 ) arc.SymbolResolver {
-	return &symbolResolver{svc: s, snap: snap, filters: filters}
+	return &symbolResolver{svc: s, snap: snap, access: access}
 }
 
 // CalculationInputs returns the stored channels that the calculated channels among
@@ -335,36 +376,28 @@ func calculationReads(
 	return reads, nil
 }
 
-// freeIndexResolver adapts the Service to the distribution framer writer's
-// FreeIndexResolver interface without exposing resolution on the Service itself.
-type freeIndexResolver struct{ svc *Service }
+// distributionResolver adapts the Service to the distribution channel.Resolver
+// interface without exposing resolution on the Service itself.
+type distributionResolver struct{ svc *Service }
 
-func (r freeIndexResolver) ResolveFreeIndexes(
+// Resolve implements channel.Resolver.
+func (r distributionResolver) Resolve(
 	ctx context.Context,
 	keys Keys,
-) (map[Key]Key, error) {
+) (map[Key]channel.Channel, error) {
+	// The read takes no lock of the DB, since a caller can hold a transaction.
 	var channels []Channel
-	if err := r.svc.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return r.svc.NewRetrieve().
-			Where(MatchKeys(keys...)).
-			Entries(&channels).
-			Exec(ctx, snap)
-	}); err != nil {
+	if err := r.svc.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, r.svc.db); err != nil {
 		return nil, err
 	}
-	indexes := make(map[Key]Key)
+	records := make(map[Key]channel.Channel, len(channels))
 	for _, ch := range channels {
-		if ch.Free() && ch.Index() != 0 {
-			indexes[ch.Key()] = ch.Index()
-		}
+		records[ch.Key()] = ch.Distribution()
 	}
-	return indexes, nil
-}
-
-// FreeIndexResolver returns the resolver the distribution framer writer uses to stamp
-// free frames with per-index alignments.
-func (s *Service) FreeIndexResolver() writer.FreeIndexResolver {
-	return freeIndexResolver{svc: s}
+	return records, nil
 }
 
 // NewWriter returns a Writer scoped to tx.

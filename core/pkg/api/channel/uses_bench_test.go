@@ -45,7 +45,7 @@ func BenchmarkRetrieveUses(b *testing.B) {
 		b.Fatalf("failed to open the layer: %v", err)
 	}
 	defer func() {
-		if err := layer.Close(); err != nil {
+		if err := layer.Close(b.Context()); err != nil {
 			b.Errorf("failed to close the layer: %v", err)
 		}
 		if err := node.Close(); err != nil {
@@ -87,6 +87,7 @@ func benchRetrieve(
 		RBAC:    layer.RBAC,
 		Channel: layer.Channel,
 		Status:  layer.Status,
+		Impact:  layer.Impact,
 	})
 	if err != nil {
 		b.Fatalf("failed to open the API service: %v", err)

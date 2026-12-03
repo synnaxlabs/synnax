@@ -11,14 +11,17 @@ package write
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -31,6 +34,9 @@ type Write struct {
 	ICD icd.Key
 	// Message is the message to send and the binding of each field.
 	Message icd.WriteMessage
+	// Framed is true when the task frames the message on a byte stream with the framing
+	// of the ICD, so an edit to the framing changes the hash.
+	Framed bool
 }
 
 // Resolver checks and hashes writes against the ICDs and the channels that they name.
@@ -45,10 +51,71 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 	return Resolver{icds: icds, channels: channels}
 }
 
+// NewChecker returns the Checker of writes and of tags, the channels that a task takes
+// beyond the bindings of writes. It holds each ICD from icds or else retrieved through
+// snap, the enumerations that their fields link from enumerations or else retrieved
+// through snap, and the channels of the bindings and the tags. icds and enumerations
+// hold what a write has yet to create. An ICD, an enumeration, or a channel that does
+// not exist is absent.
+func (r Resolver) NewChecker(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	writes []Write,
+	tags []channel.Key,
+	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
+) (Checker, error) {
+	c := Checker{icds: make(map[icd.Key]icd.ICD, len(icds))}
+	maps.Copy(c.icds, icds)
+	var (
+		icdKeys     []icd.Key
+		channelKeys = slices.Clone(tags)
+	)
+	for _, w := range writes {
+		if _, ok := c.icds[w.ICD]; !ok {
+			icdKeys = append(icdKeys, w.ICD)
+		}
+		for _, b := range ChannelBindings(w.Message) {
+			if b.Channel != 0 {
+				channelKeys = append(channelKeys, b.Channel)
+			}
+		}
+	}
+	if len(icdKeys) > 0 {
+		found, err := r.icds.NewRetrieve().
+			Where(icd.MatchKeys(lo.Uniq(icdKeys)...)).
+			SkipMissingKeys().
+			ByKey(ctx, snap)
+		if err != nil {
+			return Checker{}, err
+		}
+		maps.Copy(c.icds, found)
+	}
+	var err error
+	if len(channelKeys) > 0 {
+		if c.channels, err = r.channels(ctx, snap, lo.Uniq(channelKeys)); err != nil {
+			return Checker{}, err
+		}
+	}
+	held := slices.Collect(maps.Values(c.icds))
+	found, err := r.icds.Enumerations(ctx, snap, held...)
+	if err != nil {
+		return Checker{}, err
+	}
+	c.enumerations = lo.Assign(
+		found,
+		lo.KeyBy(enumerations, func(en enumeration.Enumeration) enumeration.Key {
+			return en.Key
+		}),
+	)
+	return c, nil
+}
+
 // Check builds the encoder of each of writes from its ICD, from icds or else retrieved
-// through snap, and the data types of the channels that the lookup finds. It skips a
+// through snap, and the data types of the channels that the lookup finds. enumerations
+// holds the enumerations that a write has yet to create, as in NewChecker. It skips a
 // write whose ICD does not exist, which the reference check of the write reports. It
-// also skips a write with no bindings of a JSON message with no fields, because only
+// also skips a write with no bindings of a message with no fields, because only
 // deploying refuses it. It returns the validation error of the first write that does
 // not build, at the path of its message.
 func (r Resolver) Check(
@@ -56,49 +123,22 @@ func (r Resolver) Check(
 	snap gorp.Snapshot,
 	writes []Write,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
 ) error {
-	if len(writes) == 0 {
-		return nil
-	}
-	missing := lo.Uniq(lo.FilterMap(writes, func(w Write, _ int) (icd.Key, bool) {
-		_, ok := icds[w.ICD]
-		return w.ICD, !ok
-	}))
-	if len(missing) > 0 {
-		found, err := r.icds.NewRetrieve().
-			Where(icd.MatchKeys(missing...)).
-			SkipMissingKeys().
-			ByKey(ctx, snap)
-		if err != nil {
-			return err
-		}
-		icds = lo.Assign(icds, found)
-	}
-	var keys []channel.Key
-	for _, w := range writes {
-		for _, b := range ChannelBindings(w.Message) {
-			if b.Channel != 0 {
-				keys = append(keys, b.Channel)
-			}
-		}
-	}
-	var channels map[channel.Key]icdv0.Channel
-	if len(keys) > 0 {
-		var err error
-		if channels, err = r.channels(ctx, snap, lo.Uniq(keys)); err != nil {
-			return err
-		}
+	c, err := r.NewChecker(ctx, snap, writes, nil, icds, enumerations)
+	if err != nil {
+		return err
 	}
 	dataTypes := lo.MapValues(
-		channels,
+		c.channels,
 		func(ch icdv0.Channel, _ channel.Key) telem.DataType { return ch.DataType },
 	)
 	for _, w := range writes {
-		ic, ok := icds[w.ICD]
+		ic, ok := c.icds[w.ICD]
 		if !ok || unfilled(ic, w.Message) {
 			continue
 		}
-		if _, err := newEncoder(w.Message, ic, dataTypes); err != nil {
+		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
 			path := slices.Concat(w.Path, []string{"message"})
 			return validate.PathedError(err, path...)
 		}
@@ -106,8 +146,36 @@ func (r Resolver) Check(
 	return nil
 }
 
-// unfilled reports whether wm has no bindings and sends a JSON message of ic with no
-// fields.
+// Checker holds the ICDs, the enumerations, and the channels of the writes of one task
+// config, read from one snapshot.
+type Checker struct {
+	icds         map[icd.Key]icd.ICD
+	enumerations map[enumeration.Key]enumeration.Enumeration
+	channels     map[channel.Key]icdv0.Channel
+}
+
+// Payloads returns the Payloads of wm, a message of the ICD with key that a task sends.
+// name names the sender in each skip description. It returns a validation error when
+// the ICD or a command channel does not exist, or when wm does not build from the ICD.
+func (c Checker) Payloads(
+	wm icd.WriteMessage,
+	key icd.Key,
+	name string,
+) (*Payloads, error) {
+	ic, ok := c.icds[key]
+	if !ok {
+		return nil, errors.Wrapf(
+			validate.ErrValidation, "icd: ICD %s does not exist", key,
+		)
+	}
+	return newPayloads(wm, ic, c.channels, c.enumerations, name)
+}
+
+// Channels returns the channels of the bindings and the tags, by key. A channel that
+// does not exist is absent.
+func (c Checker) Channels() map[channel.Key]icdv0.Channel { return c.channels }
+
+// unfilled reports whether wm has no bindings and sends a message of ic with no fields.
 func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 	if len(wm.Bindings) > 0 {
 		return false
@@ -115,11 +183,7 @@ func unfilled(ic icd.ICD, wm icd.WriteMessage) bool {
 	m, ok := lo.Find(ic.Messages, func(m icd.Message) bool {
 		return m.Key == wm.Message
 	})
-	if !ok {
-		return false
-	}
-	jp, ok := m.Payload.Variant.(icd.JSONPayload)
-	return ok && len(jp.Fields) == 0
+	return ok && len(fieldsOf(m.Payload)) == 0
 }
 
 // Hash writes to h the payload of each ICD message that writes send, retrieved through
@@ -140,8 +204,20 @@ func (r Resolver) Hash(
 	if err != nil {
 		return err
 	}
+	enumerations, err := r.icds.Enumerations(
+		ctx, snap, slices.Collect(maps.Values(icds))...,
+	)
+	if err != nil {
+		return err
+	}
 	for _, w := range writes {
-		if err = icd.HashMessage(h, icds[w.ICD], w.Message.Message); err != nil {
+		if w.Framed {
+			if err = icd.HashFraming(h, icds[w.ICD]); err != nil {
+				return err
+			}
+		}
+		err = icd.HashMessage(h, icds[w.ICD], w.Message.Message, enumerations)
+		if err != nil {
 			return err
 		}
 	}

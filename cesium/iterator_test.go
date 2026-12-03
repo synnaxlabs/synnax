@@ -13,72 +13,24 @@ import (
 	"context"
 	"slices"
 	"strconv"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/confluence"
+	xerrors "github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
-
-// sendFailContext cancels once for the first send that finds full true, and cancels
-// nothing before or after that send. failed closes when the next send starts.
-type sendFailContext struct {
-	context.Context
-	full     func() bool
-	canceled atomic.Bool
-	failed   chan struct{}
-	report   sync.Once
-}
-
-// sendFailSignal runs each routine under a sendFailContext that wraps the routine's
-// context.
-type sendFailSignal struct {
-	signal.Context
-	full   func() bool
-	failed chan struct{}
-}
-
-func (s sendFailSignal) Go(
-	f func(ctx context.Context) error,
-	opts ...signal.RoutineOption,
-) {
-	s.Context.Go(func(ctx context.Context) error {
-		return f(&sendFailContext{Context: ctx, full: s.full, failed: s.failed})
-	}, opts...)
-}
-
-func (c *sendFailContext) Done() <-chan struct{} {
-	if c.canceled.Load() {
-		c.report.Do(func() { close(c.failed) })
-		return nil
-	}
-	if !c.full() {
-		return nil
-	}
-	c.canceled.Store(true)
-	done := make(chan struct{})
-	close(done)
-	return done
-}
-
-func (c *sendFailContext) Err() error {
-	if c.canceled.Load() {
-		return context.Canceled
-	}
-	return nil
-}
 
 var _ = Describe("Iterator Behavior", func() {
 	for fsName, openFS := range FileSystems {
@@ -97,6 +49,7 @@ var _ = Describe("Iterator Behavior", func() {
 				var (
 					data1Key, index1Key, data2Key, index2Key cesium.ChannelKey
 					data1, index1, data2, index2             cesium.Channel
+					i                                        *cesium.Iterator
 				)
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
@@ -104,25 +57,21 @@ var _ = Describe("Iterator Behavior", func() {
 						GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 					index1 = cesium.Channel{
 						Key:      index1Key,
-						Name:     "Magellan",
 						IsIndex:  true,
 						DataType: telem.TimestampT,
 					}
 					data1 = cesium.Channel{
 						Key:      data1Key,
-						Name:     "Columbus",
 						Index:    index1Key,
 						DataType: telem.Uint16T,
 					}
 					index2 = cesium.Channel{
 						Key:      index2Key,
-						Name:     "DaGama",
 						IsIndex:  true,
 						DataType: telem.TimestampT,
 					}
 					data2 = cesium.Channel{
 						Key:      data2Key,
-						Name:     "Vespucci",
 						Index:    index2Key,
 						DataType: telem.Uint16T,
 					}
@@ -173,6 +122,24 @@ var _ = Describe("Iterator Behavior", func() {
 				})
 
 				Context("Basic", func() {
+					It(
+						"Should stamp each series with the clock of its channel",
+						func() {
+							i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+								Bounds:   telem.TimeRangeMax,
+								Channels: []cesium.ChannelKey{index1Key, data1Key},
+							}))
+							Expect(i.SeekFirst()).To(BeTrue())
+							Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
+							f := i.Value()
+							for _, key := range []cesium.ChannelKey{index1Key, data1Key} {
+								for _, s := range f.Get(key).Series {
+									Expect(s.Clock).To(Equal(index1Key))
+								}
+							}
+							Expect(i.Close()).To(Succeed())
+						},
+					)
 					Specify("SeekLast", func() {
 						i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 							Bounds:   telem.TimeRangeMax,
@@ -237,7 +204,7 @@ var _ = Describe("Iterator Behavior", func() {
 						Expect(i.Next(3 * telem.Second)).To(BeTrue())
 						i.SetBounds((6 * telem.SecondTS).Range(9 * telem.SecondTS))
 						Expect(i.Valid()).To(BeFalse())
-						Expect(i.Error()).ToNot(HaveOccurred())
+						Expect(i.Error()).To(Succeed())
 						Expect(i.Close()).To(Succeed())
 						Expect(i.SeekFirst()).To(BeFalse())
 						Expect(i.Error()).To(MatchError(ContainSubstring("closed")))
@@ -245,7 +212,7 @@ var _ = Describe("Iterator Behavior", func() {
 				})
 
 				Specify("With bound", func() {
-					i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+					i = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 						Bounds:   (1 * telem.SecondTS).Range(13 * telem.SecondTS),
 						Channels: []cesium.ChannelKey{data1Key, data2Key},
 					}))
@@ -327,7 +294,7 @@ var _ = Describe("Iterator Behavior", func() {
 				})
 
 				Specify("No bound", func() {
-					i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+					i = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
 						Channels: []cesium.ChannelKey{data1Key, data2Key},
 					}))
@@ -385,7 +352,7 @@ var _ = Describe("Iterator Behavior", func() {
 					// Data1:  [10 11 12 / _ 14]  _  _ [17  _ 19 / 20  _  22]  _  _  25
 					// Index2: _  _ [2  3  _  _  6  _  8]  _  /  _  [11  12  13  _]  15
 					// Data2:  _  _ [2  3  _  _  6  _  8]  _  /  _  [11  12  13  _]  15
-					i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+					i = MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 						Bounds:        telem.TimeRangeMax,
 						Channels:      []cesium.ChannelKey{data1Key, data2Key},
 						AutoChunkSize: 4,
@@ -438,13 +405,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Amundsen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Scott",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -453,14 +418,14 @@ var _ = Describe("Iterator Behavior", func() {
 						Channels: []cesium.ChannelKey{idxKey, dataKey},
 						Start:    1 * telem.SecondTS,
 					}))
-					MustSucceed(w.Write(telem.MultiFrame(
+					mustWrite(ctx, w, telem.MultiFrame(
 						[]cesium.ChannelKey{idxKey, dataKey},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12),
 							telem.NewSeriesV[int64](0, 1, 2, 3, 4),
 						},
-					)))
-					MustCommit(w)
+					))
+					mustCommit(ctx, w)
 					Expect(w.Close()).To(Succeed())
 				})
 
@@ -672,13 +637,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Shackleton",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Crean",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -689,11 +652,11 @@ var _ = Describe("Iterator Behavior", func() {
 							Channels: []cesium.ChannelKey{idxKey, dataKey},
 							Start:    start,
 						}))
-						MustSucceed(w.Write(telem.MultiFrame(
+						mustWrite(ctx, w, telem.MultiFrame(
 							[]cesium.ChannelKey{idxKey, dataKey},
 							[]telem.Series{ts, vals},
-						)))
-						MustCommit(w)
+						))
+						mustCommit(ctx, w)
 						Expect(w.Close()).To(Succeed())
 					}
 					write(
@@ -814,13 +777,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Nansen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Johansen",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -831,11 +792,11 @@ var _ = Describe("Iterator Behavior", func() {
 							Channels: []cesium.ChannelKey{idxKey, dataKey},
 							Start:    start,
 						}))
-						MustSucceed(w.Write(telem.MultiFrame(
+						mustWrite(ctx, w, telem.MultiFrame(
 							[]cesium.ChannelKey{idxKey, dataKey},
 							[]telem.Series{ts, vals},
-						)))
-						MustCommit(w)
+						))
+						mustCommit(ctx, w)
 						Expect(w.Close()).To(Succeed())
 					}
 					write(
@@ -891,13 +852,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      varIdxKey,
-							Name:     "var-iter-idx",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      varDataKey,
-							Name:     "var-iter-data",
 							Index:    varIdxKey,
 							DataType: telem.StringT,
 						},
@@ -994,19 +953,16 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      mixIdx,
-							Name:     "mix-iter-idx",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      fixedKey,
-							Name:     "mix-iter-fixed",
 							Index:    mixIdx,
 							DataType: telem.Int64T,
 						},
 						cesium.Channel{
 							Key:      varKey,
-							Name:     "mix-iter-var",
 							Index:    mixIdx,
 							DataType: telem.StringT,
 						},
@@ -1081,25 +1037,21 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxA,
-							Name:     "Amundsen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataA,
-							Name:     "Scott",
 							Index:    idxA,
 							DataType: telem.Int64T,
 						},
 						cesium.Channel{
 							Key:      idxB,
-							Name:     "Mawson",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataB,
-							Name:     "Byrd",
 							Index:    idxB,
 							DataType: telem.Int64T,
 						},
@@ -1121,50 +1073,44 @@ var _ = Describe("Iterator Behavior", func() {
 					return pdb
 				}
 
-				// chunks sends seek and then cmd with span, and returns the samples of
-				// the data channels in each data response to cmd.
+				// chunks runs seek, then a Next of span, or a Prev when prev is true,
+				// and returns the samples of the data channels in each chunk of the
+				// read.
 				chunks := func(
 					pdb *cesium.DB,
 					cfg cesium.IteratorConfig,
-					seek cesium.IteratorCommand,
-					cmd cesium.IteratorCommand,
+					seek func(*cesium.Iterator) bool,
+					prev bool,
 					span telem.TimeSpan,
 					data ...cesium.ChannelKey,
 				) [][]int64 {
 					GinkgoHelper()
-					it := MustSucceed(pdb.NewStreamIterator(cfg))
-					sCtx, cancel := signal.Isolated()
-					defer cancel()
-					requests, responses := confluence.Attach(it, 1)
-					it.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-					requests.Inlet() <- cesium.IteratorRequest{Command: seek}
-					Eventually(responses.Outlet()).Should(Receive())
-					requests.Inlet() <- cesium.IteratorRequest{Command: cmd, Span: span}
+					it := MustSucceed(pdb.OpenIterator(cfg))
+					Expect(seek(it)).To(BeTrue())
 					var chunks [][]int64
-					for {
-						var res cesium.IteratorResponse
-						Eventually(responses.Outlet()).Should(Receive(&res))
-						if res.Variant == cesium.IteratorResponseVariantAck {
-							Expect(res.Ack).To(BeTrue())
-							break
-						}
+					emit := func(fr cesium.Frame) error {
 						var chunk []int64
-						for key, series := range res.Frame.Entries() {
+						for key, series := range fr.Entries() {
 							if slices.Contains(data, key) {
 								chunk = append(chunk, series.Unmarshal[int64]()...)
 							}
 						}
 						chunks = append(chunks, chunk)
+						return nil
 					}
-					requests.Close()
-					Expect(sCtx.Wait()).To(Succeed())
+					read := it.NextChunks
+					if prev {
+						read = it.PrevChunks
+					}
+					Expect(read(context.Background(), span, emit)).To(BeTrue())
+					Expect(it.Close()).To(Succeed())
 					return chunks
 				}
 
 				DescribeTable(
 					"Should send a fixed span as one response per chunk of at most "+
 						"the chunk size, summed over the channels, in time order",
-					func(ctx SpecContext, seek, cmd cesium.IteratorCommand) {
+					func(ctx SpecContext, seek func(*cesium.Iterator) bool, prev bool) {
 						pdb := openAB(ctx, cesium.WithChunkSize(8))
 						Expect(chunks(
 							pdb,
@@ -1178,7 +1124,7 @@ var _ = Describe("Iterator Behavior", func() {
 								},
 							},
 							seek,
-							cmd,
+							prev,
 							10*telem.Second,
 							dataA,
 							dataB,
@@ -1190,20 +1136,80 @@ var _ = Describe("Iterator Behavior", func() {
 					},
 					Entry(
 						"Next",
-						cesium.IteratorCommandSeekFirst,
-						cesium.IteratorCommandNext,
+						(*cesium.Iterator).SeekFirst,
+						false,
 					),
 					Entry(
 						"Prev",
-						cesium.IteratorCommandSeekLast,
-						cesium.IteratorCommandPrev,
+						(*cesium.Iterator).SeekLast,
+						true,
+					),
+				)
+
+				DescribeTable(
+					"Should return false and the error of emit, and emit nothing after it",
+					func(
+						ctx SpecContext,
+						seek func(*cesium.Iterator) bool,
+						prev bool,
+						span telem.TimeSpan,
+					) {
+						pdb := openAB(ctx, cesium.WithChunkSize(8))
+						it := MustSucceed(pdb.OpenIterator(cesium.IteratorConfig{
+							Bounds: telem.TimeRangeMax,
+							Channels: []cesium.ChannelKey{
+								idxA,
+								dataA,
+								idxB,
+								dataB,
+							},
+						}))
+						Expect(seek(it)).To(BeTrue())
+						errEmit := xerrors.New("emit failed")
+						emitted := 0
+						read := it.NextChunks
+						if prev {
+							read = it.PrevChunks
+						}
+						ok, err := read(ctx, span, func(cesium.Frame) error {
+							emitted++
+							return errEmit
+						})
+						Expect(ok).To(BeFalse())
+						Expect(err).To(MatchError(errEmit))
+						Expect(emitted).To(Equal(1))
+						Expect(it.Close()).To(Succeed())
+					},
+					Entry(
+						"Next of a fixed span",
+						(*cesium.Iterator).SeekFirst,
+						false,
+						10*telem.Second,
+					),
+					Entry(
+						"Prev of a fixed span",
+						(*cesium.Iterator).SeekLast,
+						true,
+						10*telem.Second,
+					),
+					Entry(
+						"Next of AutoSpan",
+						(*cesium.Iterator).SeekFirst,
+						false,
+						cesium.AutoSpan,
+					),
+					Entry(
+						"Prev of AutoSpan",
+						(*cesium.Iterator).SeekLast,
+						true,
+						cesium.AutoSpan,
 					),
 				)
 
 				DescribeTable(
 					"Should split a strided fixed span into chunks that keep the samples "+
 						"of one read",
-					func(ctx SpecContext, seek, cmd cesium.IteratorCommand) {
+					func(ctx SpecContext, seek func(*cesium.Iterator) bool, prev bool) {
 						read := func(opts ...cesium.Option) [][]int64 {
 							GinkgoHelper()
 							pdb := openAB(ctx, opts...)
@@ -1214,7 +1220,7 @@ var _ = Describe("Iterator Behavior", func() {
 									Variant: telem.StrideReduction{Factor: 2},
 								},
 							}
-							return chunks(pdb, cfg, seek, cmd, 10*telem.Second, dataA)
+							return chunks(pdb, cfg, seek, prev, 10*telem.Second, dataA)
 						}
 						Expect(read()).To(Equal([][]int64{{10, 30, 50}}))
 						Expect(read(cesium.WithChunkSize(4))).
@@ -1222,32 +1228,30 @@ var _ = Describe("Iterator Behavior", func() {
 					},
 					Entry(
 						"Next",
-						cesium.IteratorCommandSeekFirst,
-						cesium.IteratorCommandNext,
+						(*cesium.Iterator).SeekFirst,
+						false,
 					),
 					Entry(
 						"Prev",
-						cesium.IteratorCommandSeekLast,
-						cesium.IteratorCommandPrev,
+						(*cesium.Iterator).SeekLast,
+						true,
 					),
 				)
 
 				DescribeTable(
 					"Should end each chunk after a run of equal timestamps",
-					func(ctx SpecContext, seek, cmd cesium.IteratorCommand) {
+					func(ctx SpecContext, seek func(*cesium.Iterator) bool, prev bool) {
 						pdb := open(ctx, cesium.WithChunkSize(2))
 						idx, data := GenerateChannelKey(), GenerateChannelKey()
 						Expect(pdb.CreateChannel(
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Nansen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Peary",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
@@ -1266,7 +1270,7 @@ var _ = Describe("Iterator Behavior", func() {
 								Channels: []cesium.ChannelKey{idx, data},
 							},
 							seek,
-							cmd,
+							prev,
 							10*telem.Second,
 							data,
 						)
@@ -1275,15 +1279,45 @@ var _ = Describe("Iterator Behavior", func() {
 					},
 					Entry(
 						"Next",
-						cesium.IteratorCommandSeekFirst,
-						cesium.IteratorCommandNext,
+						(*cesium.Iterator).SeekFirst,
+						false,
 						SpecTimeout(10*time.Second),
 					),
 					Entry(
 						"Prev",
-						cesium.IteratorCommandSeekLast,
-						cesium.IteratorCommandPrev,
+						(*cesium.Iterator).SeekLast,
+						true,
 						SpecTimeout(10*time.Second),
+					),
+				)
+
+				DescribeTable(
+					"Should keep reading a channel after a chunk that holds none of "+
+						"its samples",
+					func(ctx SpecContext, seek func(*cesium.Iterator) bool, prev bool) {
+						pdb := openAB(ctx, cesium.WithChunkSize(4))
+						cfg := cesium.IteratorConfig{
+							Bounds:   telem.TimeRangeMax,
+							Channels: []cesium.ChannelKey{idxA, dataA, idxB, dataB},
+						}
+						read := func(data cesium.ChannelKey) []int64 {
+							GinkgoHelper()
+							return slices.Concat(
+								chunks(pdb, cfg, seek, prev, 10*telem.Second, data)...,
+							)
+						}
+						Expect(read(dataA)).To(Equal([]int64{10, 20, 30, 40, 50, 60}))
+						Expect(read(dataB)).To(Equal([]int64{100, 200, 300}))
+					},
+					Entry(
+						"Next",
+						(*cesium.Iterator).SeekFirst,
+						false,
+					),
+					Entry(
+						"Prev",
+						(*cesium.Iterator).SeekLast,
+						true,
 					),
 				)
 
@@ -1296,13 +1330,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "Amundsen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "Scott",
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
@@ -1333,13 +1365,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "Nansen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "Mawson",
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
@@ -1370,13 +1400,11 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Peary",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Henson",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
@@ -1433,13 +1461,11 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Shackleton",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Wild",
 								Index:    idx,
 								DataType: telem.Float64T,
 							},
@@ -1496,13 +1522,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "Shackleton",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "Bancroft",
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
@@ -1580,13 +1604,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Shackleton",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Cook",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -1628,25 +1650,21 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      fastIdx,
-								Name:     "Amundsen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      fastData,
-								Name:     "Scott",
 								Index:    fastIdx,
 								DataType: telem.Float32T,
 							},
 							cesium.Channel{
 								Key:      slowIdx,
-								Name:     "Nansen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      slowData,
-								Name:     "Peary",
 								Index:    slowIdx,
 								DataType: telem.Float32T,
 							},
@@ -1706,33 +1724,10 @@ var _ = Describe("Iterator Behavior", func() {
 			})
 
 			Describe("Open", func() {
-				It(
-					"Should return an error when attempting to open an iterator on a virtual channel",
-					func(ctx SpecContext) {
-						key := GenerateChannelKey()
-						Expect(db.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							Name:     "Marco",
-							DataType: telem.Float32T,
-							Virtual:  true,
-						})).To(Succeed())
-						_, err := db.OpenIterator(
-							cesium.IteratorConfig{
-								Bounds:   telem.TimeRangeMax,
-								Channels: []cesium.ChannelKey{key},
-							},
-						)
-						Expect(err).To(MatchError(query.ErrUnsupported))
-						Expect(err).To(MatchError(ContainSubstring(
-							"cannot open iterator on virtual channel",
-						)))
-					},
-				)
 				It("Should reject a negative auto chunk size", func(ctx SpecContext) {
 					key := GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      key,
-						Name:     "Magellan",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
@@ -1755,7 +1750,6 @@ var _ = Describe("Iterator Behavior", func() {
 						key := GenerateChannelKey()
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Cook",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						})).To(Succeed())
@@ -1782,13 +1776,11 @@ var _ = Describe("Iterator Behavior", func() {
 					indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      indexKey,
-						Name:     "Scott",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      dataKey,
-						Name:     "Amundsen",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					})).To(Succeed())
@@ -1818,144 +1810,88 @@ var _ = Describe("Iterator Behavior", func() {
 				})
 
 				It(
-					"Should release its channels when it flows in a canceled context",
+					"Should read a data channel after the iterator refuses a Close",
 					func(ctx SpecContext) {
-						subDB := openDBOnFS(ctx, openFS())
-						key := GenerateChannelKey()
-						Expect(subDB.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							Name:     "Nansen",
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						})).To(Succeed())
-						iter := MustSucceed(
-							subDB.NewStreamIterator(cesium.IteratorConfig{
-								Bounds:   telem.TimeRangeMax,
-								Channels: []channel.Key{key},
-							}),
-						)
-						sCtx, cancel := signal.Isolated()
-						cancel()
-						iter.InFrom(confluence.NewStream[cesium.IteratorRequest]())
-						iter.OutTo(confluence.NewStream[cesium.IteratorResponse]())
-						iter.Flow(sCtx)
-						Expect(sCtx.Wait()).To(MatchError(context.Canceled))
-						Expect(subDB.Close()).To(Succeed())
+						faulty := WrapFaultyFS(MustSucceed(fs.Sub("refused-close")))
+						refusing := openDBOnFS(ctx, faulty)
+						indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
+						Expect(refusing.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      indexKey,
+								DataType: telem.TimestampT,
+								IsIndex:  true,
+							},
+							cesium.Channel{
+								Key:      dataKey,
+								DataType: telem.Int64T,
+								Index:    indexKey,
+							},
+						)).To(Succeed())
+						Expect(refusing.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+							[]cesium.ChannelKey{indexKey, dataKey},
+							[]telem.Series{
+								telem.NewSeriesSecondsTSV(10, 11, 12),
+								telem.NewSeriesV[int64](1, 2, 3),
+							},
+						))).To(Succeed())
+						i := MustSucceed(refusing.OpenIterator(cesium.IteratorConfig{
+							Bounds:   telem.TimeRangeMax,
+							Channels: []cesium.ChannelKey{dataKey},
+						}))
+						Expect(refusing.Close()).To(MatchError(cesium.ErrOpen))
+						Expect(i.SeekFirst()).To(BeTrue())
+						Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+						Expect(
+							i.Value().Get(dataKey).Series[0],
+						).To(MatchSeriesDataV[int64](1, 2, 3))
+						Expect(i.Close()).To(Succeed())
+						Expect(refusing.Close()).To(Succeed())
+						Expect(faulty.OpenFiles()).To(BeZero())
 					},
 				)
 
 				It(
-					"Should exit on cancel when nothing reads its responses",
+					"Should let the index of a data channel close after a failed open",
 					func(ctx SpecContext) {
-						subDB := openDBOnFS(ctx, openFS())
-						key := GenerateChannelKey()
-						Expect(subDB.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							Name:     "Shackleton",
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						})).To(Succeed())
-						Expect(subDB.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
-							[]cesium.ChannelKey{key},
-							[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
-						))).To(Succeed())
-						iter := MustSucceed(
-							subDB.NewStreamIterator(cesium.IteratorConfig{
-								Bounds:   telem.TimeRangeMax,
-								Channels: []channel.Key{key},
-							}),
-						)
+						sub := MustSucceed(fs.Sub("failed-open"))
+						closing := openDBOnFS(ctx, sub)
 						var (
-							sCtx, cancel = signal.Isolated()
-							requests     = confluence.NewStream[cesium.IteratorRequest]()
+							indexKey   = GenerateChannelKey()
+							dataKey    = GenerateChannelKey()
+							missingKey = GenerateChannelKey()
 						)
-						iter.InFrom(requests)
-						iter.OutTo(confluence.NewStream[cesium.IteratorResponse]())
-						iter.Flow(sCtx)
-						requests.Inlet() <- cesium.IteratorRequest{
-							Command: cesium.IteratorCommandSeekFirst,
-						}
-						// The ack of the seek has no reader.
-						cancel()
-						Eventually(sCtx.Stopped()).Should(BeClosed())
-						Expect(sCtx.Wait()).To(MatchError(context.Canceled))
-						Expect(subDB.Close()).To(Succeed())
-					},
-				)
-
-				DescribeTable(
-					"Should not acknowledge a read whose data it failed to send",
-					func(ctx SpecContext, span telem.TimeSpan) {
-						subDB := openDBOnFS(ctx, openFS())
-						key := GenerateChannelKey()
-						Expect(subDB.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							Name:     "Scott",
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						})).To(Succeed())
-						Expect(subDB.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
-							[]cesium.ChannelKey{key},
-							[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
-						))).To(Succeed())
-						iter := MustSucceed(
-							subDB.NewStreamIterator(cesium.IteratorConfig{
-								Bounds:   telem.TimeRangeMax,
-								Channels: []channel.Key{key},
-							}),
-						)
-						var (
-							requests  = confluence.NewStream[cesium.IteratorRequest](2)
-							responses = confluence.NewStream[cesium.IteratorResponse](1)
-						)
-						requests.Inlet() <- cesium.IteratorRequest{
-							Command: cesium.IteratorCommandSeekFirst,
-						}
-						requests.Inlet() <- cesium.IteratorRequest{
-							Command: cesium.IteratorCommandNext,
-							Span:    span,
-						}
-						// The ack of the seek fills responses for the data of the read.
-						sCtx, cancel := signal.WithCancel(ctx)
-						defer cancel()
-						failed := make(chan struct{})
-						iter.InFrom(requests)
-						iter.OutTo(responses)
-						iter.Flow(sendFailSignal{
-							Context: sCtx,
-							full: func() bool {
-								return len(requests.Outlet()) == 0 &&
-									len(responses.Outlet()) == cap(responses.Outlet())
+						Expect(closing.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      indexKey,
+								DataType: telem.TimestampT,
+								IsIndex:  true,
 							},
-							failed: failed,
-						}, confluence.CloseOutputInletsOnExit())
-						Eventually(failed).Should(BeClosed())
-						Eventually(responses.Outlet()).Should(Receive(
-							HaveField("Command", cesium.IteratorCommandSeekFirst),
-						))
-						var ack cesium.IteratorResponse
-						Eventually(responses.Outlet()).Should(Receive(&ack))
-						Expect(ack.Variant).To(Equal(cesium.IteratorResponseVariantAck))
-						Expect(ack.Err).To(MatchError(context.Canceled))
-						Expect(ack.Ack).To(BeFalse())
-						requests.Close()
-						Eventually(sCtx.Stopped()).Should(BeClosed())
-						Expect(sCtx.Wait()).To(Succeed())
-						Expect(subDB.Close()).To(Succeed())
+							cesium.Channel{
+								Key:      dataKey,
+								DataType: telem.Int64T,
+								Index:    indexKey,
+							},
+						)).To(Succeed())
+						Expect(closing.OpenIterator(cesium.IteratorConfig{
+							Bounds:   telem.TimeRangeMax,
+							Channels: []cesium.ChannelKey{dataKey, missingKey},
+						})).Error().To(MatchError(cesium.ErrChannelNotFound))
+						Expect(closing.Close()).To(Succeed())
 					},
-					Entry("automatic span", cesium.AutoSpan),
-					Entry("fixed span", telem.Second),
 				)
 
 				// openFaulty writes five samples to an index and a data channel through
 				// a fault-injecting file system and returns the keys of both.
 				openFaulty := func(
 					ctx SpecContext,
+					opts ...cesium.Option,
 				) (*FaultyFS, *cesium.DB, []cesium.ChannelKey) {
 					GinkgoHelper()
 					var (
 						faulty   = WrapFaultyFS(openFS())
-						faultyDB = mustOpenDBOnFS(ctx, faulty)
+						faultyDB = mustOpenDBOnFS(ctx, faulty, opts...)
 						indexKey = GenerateChannelKey()
 						dataKey  = GenerateChannelKey()
 					)
@@ -1963,13 +1899,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      indexKey,
-							Name:     "Mawson",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Wilkins",
 							DataType: telem.Int64T,
 							Index:    indexKey,
 						},
@@ -2000,6 +1934,104 @@ var _ = Describe("Iterator Behavior", func() {
 					Expect(i.Close()).To(Succeed())
 				})
 
+				It("Should return no read error from a chunked read, and return it "+
+					"on Close", func(ctx SpecContext) {
+					faulty, faultyDB, keys := openFaulty(ctx)
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: keys,
+					}))
+					Expect(i.SeekFirst()).To(BeTrue())
+					faulty.SetOptions(WithFailReadAt())
+					emitted := 0
+					Expect(i.NextChunks(ctx, 10*telem.Second, func(cesium.Frame) error {
+						emitted++
+						return nil
+					})).To(BeFalse())
+					Expect(emitted).To(BeZero())
+					Expect(i.Close()).To(MatchError(ErrFault))
+				})
+
+				It("Should return no read error from a chunked Prev, and return it "+
+					"on Close", func(ctx SpecContext) {
+					faulty, faultyDB, keys := openFaulty(ctx)
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: keys,
+					}))
+					Expect(i.SeekLast()).To(BeTrue())
+					faulty.SetOptions(WithFailReadAt())
+					emitted := 0
+					Expect(i.PrevChunks(ctx, 10*telem.Second, func(cesium.Frame) error {
+						emitted++
+						return nil
+					})).To(BeFalse())
+					Expect(emitted).To(BeZero())
+					Expect(i.Close()).To(MatchError(ErrFault))
+				})
+
+				It("Should fail a chunked read whose index lookup fails after its "+
+					"first chunk", func(ctx SpecContext) {
+					faulty, faultyDB, keys := openFaulty(ctx, cesium.WithChunkSize(4))
+					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: keys,
+					}))
+					Expect(i.SeekFirst()).To(BeTrue())
+					emitted := 0
+					ok, err := i.NextChunks(
+						ctx,
+						10*telem.Second,
+						func(cesium.Frame) error {
+							emitted++
+							faulty.SetOptions(WithFailReadAt())
+							return nil
+						},
+					)
+					Expect(ok).To(BeFalse())
+					Expect(err).To(MatchError(ErrFault))
+					Expect(emitted).To(Equal(1))
+					faulty.SetOptions()
+					Expect(i.Close()).To(Succeed())
+				})
+
+				It("Should read a channel whose read failed no more until a seek", func(
+					ctx SpecContext,
+				) {
+					var reads atomic.Int64
+					faulty := WrapFaultyFS(openFS())
+					countedDB := mustOpenDBOnFS(
+						ctx,
+						readCountFS{FS: faulty, reads: &reads},
+					)
+					key := GenerateChannelKey()
+					Expect(countedDB.CreateChannel(ctx, cesium.Channel{
+						Key:      key,
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					})).To(Succeed())
+					Expect(countedDB.WriteSeries(
+						ctx,
+						key,
+						10*telem.SecondTS,
+						telem.NewSeriesSecondsTSV(10, 11, 12),
+					)).To(Succeed())
+					i := MustSucceed(countedDB.OpenIterator(cesium.IteratorConfig{
+						Bounds:   telem.TimeRangeMax,
+						Channels: []cesium.ChannelKey{key},
+					}))
+					Expect(i.SeekFirst()).To(BeTrue())
+					faulty.SetOptions(WithFailReadAt())
+					Expect(i.Next(telem.Second)).To(BeFalse())
+					failed := reads.Load()
+					Expect(i.Next(telem.Second)).To(BeFalse())
+					Expect(reads.Load()).To(Equal(failed))
+					faulty.SetOptions()
+					Expect(i.SeekFirst()).To(BeTrue())
+					Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
+					Expect(i.Close()).To(Succeed())
+				})
+
 				It("Should close cleanly once a seek clears the read error", func(
 					ctx SpecContext,
 				) {
@@ -2017,39 +2049,6 @@ var _ = Describe("Iterator Behavior", func() {
 					Expect(i.Close()).To(Succeed())
 				})
 
-				It(
-					"Should end a stream iterator with the read error that stopped it",
-					func(
-						ctx SpecContext,
-					) {
-						faulty, faultyDB, keys := openFaulty(ctx)
-						it := MustSucceed(
-							faultyDB.NewStreamIterator(cesium.IteratorConfig{
-								Bounds:   telem.TimeRangeMax,
-								Channels: keys,
-							}),
-						)
-						sCtx, cancel := signal.Isolated()
-						defer cancel()
-						requests, responses := confluence.Attach(it, 1)
-						it.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-						requests.Inlet() <- cesium.IteratorRequest{
-							Command: cesium.IteratorCommandSeekFirst,
-						}
-						Eventually(responses.Outlet()).Should(Receive())
-						faulty.SetOptions(WithFailReadAt())
-						requests.Inlet() <- cesium.IteratorRequest{
-							Command: cesium.IteratorCommandNext,
-							Span:    cesium.AutoSpan,
-						}
-						var res cesium.IteratorResponse
-						Eventually(responses.Outlet()).Should(Receive(&res))
-						Expect(res.Ack).To(BeFalse())
-						requests.Close()
-						Expect(sCtx.Wait()).To(MatchError(ErrFault))
-					},
-				)
-
 				It("Should return a read error from Read", func(ctx SpecContext) {
 					faulty, faultyDB, keys := openFaulty(ctx)
 					faulty.SetOptions(WithFailReadAt())
@@ -2065,36 +2064,11 @@ var _ = Describe("Iterator Behavior", func() {
 						subDB := openDBOnFS(ctx, sub)
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Drake",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						})).To(Succeed())
 						Expect(subDB.Close()).To(Succeed())
 						Expect(subDB.OpenIterator(
-							cesium.IteratorConfig{
-								Bounds:   telem.TimeRangeMax,
-								Channels: []cesium.ChannelKey{key},
-							},
-						)).Error().To(MatchError(cesium.ErrDBClosed))
-
-						Expect(fs.Remove("closed-fs")).To(Succeed())
-					},
-				)
-
-				It(
-					"Should not allow opening a stream iterator on a closed db",
-					func(ctx SpecContext) {
-						sub := MustSucceed(fs.Sub("closed-fs"))
-						key := cesium.ChannelKey(1)
-						subDB := openDBOnFS(ctx, sub)
-						Expect(subDB.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							Name:     "Polo",
-							DataType: telem.TimestampT,
-							IsIndex:  true,
-						})).To(Succeed())
-						Expect(subDB.Close()).To(Succeed())
-						Expect(subDB.NewStreamIterator(
 							cesium.IteratorConfig{
 								Bounds:   telem.TimeRangeMax,
 								Channels: []cesium.ChannelKey{key},
@@ -2111,7 +2085,6 @@ var _ = Describe("Iterator Behavior", func() {
 					subDB := openDBOnFS(ctx, sub)
 					Expect(subDB.CreateChannel(ctx, cesium.Channel{
 						Key:      key,
-						Name:     "Zheng",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
@@ -2135,7 +2108,6 @@ var _ = Describe("Iterator index lookups", func() {
 		idxKey := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      idxKey,
-			Name:     "Lovelace",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
@@ -2145,11 +2117,10 @@ var _ = Describe("Iterator index lookups", func() {
 		}
 		keys := append(make([]cesium.ChannelKey, 0, 5), idxKey)
 		series := append(make([]telem.Series, 0, 5), telem.NewSeries(stamps))
-		for i := range 4 {
+		for range 4 {
 			key := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key:      key,
-				Name:     "Babbage" + strconv.Itoa(i),
 				Index:    idxKey,
 				DataType: telem.Float32T,
 			})).To(Succeed())
@@ -2178,13 +2149,11 @@ var _ = Describe("Iterator index lookups", func() {
 			ctx,
 			cesium.Channel{
 				Key:      idxKey,
-				Name:     "Hopper",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      dataKey,
-				Name:     "Turing",
 				Index:    idxKey,
 				DataType: telem.Int64T,
 			},
@@ -2235,3 +2204,104 @@ var _ = Describe("Iterator index lookups", func() {
 		))
 	})
 })
+
+var _ = Describe("Iterator read failures", func() {
+	var (
+		db             *cesium.DB
+		logs           *observer.ObservedLogs
+		idx, good, bad cesium.ChannelKey
+	)
+	BeforeEach(func(ctx SpecContext) {
+		mem := fs.NewMem()
+		ins, observed := ObservedInstrumentation(zapcore.ErrorLevel)
+		logs = observed
+		db = mustOpenDBOnFS(ctx, mem, cesium.WithInstrumentation(ins))
+		idx = GenerateChannelKey()
+		good, bad = GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{Key: good, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: bad, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, good, bad},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](1, 2, 3),
+				telem.NewSeriesV[int64](4, 5, 6),
+			},
+		))).To(Succeed())
+		Expect(mem.Remove(channelKeyToPath(bad) + "/1.domain")).To(Succeed())
+	})
+	DescribeTable("Should read the other channels when the read of one fails, and "+
+		"log the failure once until a seek",
+		func(span telem.TimeSpan) {
+			i := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{good, bad},
+				Bounds:   telem.TimeRangeMax,
+			}))
+			gone := "open " + channelKeyToPath(bad) + "/1.domain: file does not exist"
+			failures := func() []observer.LoggedEntry {
+				return logs.FilterMessage("read of a channel failed").All()
+			}
+			Expect(i.SeekFirst()).To(BeTrue())
+			Expect(i.Next(span)).To(BeTrue())
+			Expect(i.Value().Get(bad).Series).To(BeEmpty())
+			Expect(i.Value().Get(good).Series).To(HaveLen(1))
+			Expect(i.Value().Get(good).Series[0]).To(MatchSeriesDataV[int64](1, 2, 3))
+			Expect(failures()).To(HaveLen(1))
+			fields := failures()[0].ContextMap()
+			Expect(fields).To(HaveKeyWithValue(
+				"channel",
+				ContainSubstring(channelKeyToPath(bad)),
+			))
+			Expect(fields).To(HaveKeyWithValue("time_range", ContainSubstring(
+				"1970-01-01T00:00:10Z",
+			)))
+			Expect(fields).To(HaveKeyWithValue("error", ContainSubstring(gone)))
+			Expect(i.Next(span)).To(BeFalse())
+			Expect(failures()).To(HaveLen(1))
+			Expect(i.SeekFirst()).To(BeTrue())
+			Expect(i.Next(span)).To(BeTrue())
+			Expect(failures()).To(HaveLen(2))
+			Expect(i.Close()).To(MatchError(ContainSubstring(gone)))
+		},
+		Entry("of an automatic span", cesium.AutoSpan),
+		Entry("of a fixed span", 10*telem.Second),
+	)
+})
+
+// readCountFS counts the reads of the files that it opens.
+type readCountFS struct {
+	fs.FS
+	reads *atomic.Int64
+}
+
+func (f readCountFS) Sub(name string) (fs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return readCountFS{FS: sub, reads: f.reads}, nil
+}
+
+func (f readCountFS) Open(name string, flag int) (fs.File, error) {
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	return readCountFile{File: file, reads: f.reads}, nil
+}
+
+type readCountFile struct {
+	fs.File
+	reads *atomic.Int64
+}
+
+func (f readCountFile) ReadAt(p []byte, off int64) (int, error) {
+	f.reads.Add(1)
+	return f.File.ReadAt(p, off)
+}

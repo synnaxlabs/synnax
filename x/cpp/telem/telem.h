@@ -9,23 +9,34 @@
 
 #pragma once
 
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <iostream>
+#include <limits>
+#include <locale>
+#include <optional>
+#include <sstream>
 #include <string>
+#include <string_view>
+#include <system_error>
+#include <type_traits>
 #include <typeindex>
 #include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include <google/protobuf/struct.pb.h>
 
 #include "x/cpp/date/date.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
+#include "x/cpp/telem/types.gen.h"
 
 #include "x/go/telem/pb/telem.pb.h"
 
@@ -291,6 +302,13 @@ public:
     static TimeSpan parse(x::json::Parser parser) {
         return TimeSpan(parser.field<std::int64_t>());
     }
+
+    /// @brief parses a run of amounts and units, such as "30s", "2h 30min", "1.5
+    /// hours", or ".5d", with the units of the TypeScript TimeSpan.parse. It also
+    /// reads clock form: "1:30" is hours and minutes, "1:30:29.5" adds seconds.
+    /// @returns the span, or a validation error when the text is neither form or
+    /// overflows.
+    static std::pair<TimeSpan, x::errors::Error> parse(std::string_view text);
 
     /// @brief converts the TimeSpan to protobuf representation.
     [[nodiscard]] std::int64_t to_proto() const { return nanoseconds(); }
@@ -747,6 +765,12 @@ public:
     friend void from_json(const x::json::json &j, Rate &r) {
         r = Rate(j.get<double>());
     }
+
+    /// @brief converts the Rate to protobuf representation.
+    [[nodiscard]] double to_proto() const { return this->value; }
+
+    /// @brief creates a Rate from protobuf representation.
+    static Rate from_proto(const double pb) { return Rate(pb); }
 };
 
 /// @brief a single hertz
@@ -769,6 +793,69 @@ inline const TimeSpan MINUTE = SECOND * 60;
 inline const TimeSpan HOUR = MINUTE * 60;
 /// @brief a single day.
 inline const TimeSpan DAY = HOUR * 24;
+namespace details {
+/// @returns text as a number of unit, or nullopt when text is not a number or the span
+/// does not fit in an int64.
+inline std::optional<TimeSpan>
+number_span(const std::string &text, const TimeSpan &unit) {
+    std::int64_t whole = 0;
+    const auto *end = text.data() + text.size();
+    if (const auto [ptr, ec] = std::from_chars(text.data(), end, whole);
+        ec == std::errc{} && ptr == end) {
+        constexpr auto MAX = std::numeric_limits<std::int64_t>::max();
+        constexpr auto MIN = std::numeric_limits<std::int64_t>::min();
+        if (whole > MAX / unit.nanoseconds() || whole < MIN / unit.nanoseconds())
+            return std::nullopt;
+        return TimeSpan(whole * unit.nanoseconds());
+    }
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    double number = 0;
+    if (!(in >> number) || !(in >> std::ws).eof()) return std::nullopt;
+    const double ns = number * static_cast<double>(unit.nanoseconds());
+    // 2^63, the first double past the int64 range.
+    constexpr double LIMIT = 9223372036854775808.0;
+    if (!std::isfinite(ns) || ns >= LIMIT || ns < -LIMIT) return std::nullopt;
+    return TimeSpan(static_cast<std::int64_t>(ns));
+}
+}
+
+/// @brief reads a duration setting from a JSON, environment, or argument parser. The
+/// setting holds text that TimeSpan::parse reads, such as "1h 30m", or a number of
+/// number_unit.
+/// @returns default_value when the setting is unset. On a bad or out of range value, it
+/// binds a field error to p and returns default_value.
+template<typename Parser>
+TimeSpan span_field(
+    Parser &p,
+    const std::string &name,
+    const TimeSpan &default_value,
+    const TimeSpan &number_unit
+) {
+    std::string text;
+    if constexpr (std::is_same_v<Parser, x::json::Parser>) {
+        const auto value = p.template field<std::optional<x::json::json>>(name);
+        if (!value) return default_value;
+        if (value->is_number())
+            text = value->dump();
+        else if (value->is_string())
+            text = value->template get<std::string>();
+        else {
+            p.field_err(name, R"(expected a duration such as "1h 30m" or a number)");
+            return default_value;
+        }
+    } else {
+        const auto value = p.field(name, std::optional<std::string>());
+        if (!value) return default_value;
+        text = *value;
+    }
+    if (const auto number = details::number_span(text, number_unit)) return *number;
+    const auto [span, err] = TimeSpan::parse(text);
+    if (!err) return span;
+    p.field_err(name, err);
+    return default_value;
+}
+
 /// @brief the maximum representable timestamp, marking an open/unbounded end.
 inline constexpr TimeStamp TIME_STAMP_MAX = TimeStamp::max();
 /// @brief the minimum representable timestamp.
@@ -933,23 +1020,22 @@ inline void to_proto(const SampleValue &sv, google::protobuf::Value *v) {
 }
 
 namespace details {
-const std::string UNKNOWN_T;
-const std::string FLOAT64_T = "float64";
-const std::string FLOAT32_T = "float32";
-const std::string INT8_T = "int8";
-const std::string INT16_T = "int16";
-const std::string INT32_T = "int32";
-const std::string INT64_T = "int64";
-const std::string TIMESTAMP_T = "timestamp";
-const std::string UINT8_T = "uint8";
-const std::string UINT16_T = "uint16";
-const std::string UINT32_T = "uint32";
-const std::string UINT64_T = "uint64";
-const std::string UUID_T = "uuid";
-const std::string STRING_T = "string";
-const std::string JSON_T = "json";
-const std::string BYTES_T = "bytes";
-const std::string BOOLEAN_T = "boolean";
+const std::string FLOAT64_T = DATA_TYPE_NAME_FLOAT_64;
+const std::string FLOAT32_T = DATA_TYPE_NAME_FLOAT_32;
+const std::string INT8_T = DATA_TYPE_NAME_INT_8;
+const std::string INT16_T = DATA_TYPE_NAME_INT_16;
+const std::string INT32_T = DATA_TYPE_NAME_INT_32;
+const std::string INT64_T = DATA_TYPE_NAME_INT_64;
+const std::string TIMESTAMP_T = DATA_TYPE_NAME_TIMESTAMP;
+const std::string UINT8_T = DATA_TYPE_NAME_UINT_8;
+const std::string UINT16_T = DATA_TYPE_NAME_UINT_16;
+const std::string UINT32_T = DATA_TYPE_NAME_UINT_32;
+const std::string UINT64_T = DATA_TYPE_NAME_UINT_64;
+const std::string UUID_T = DATA_TYPE_NAME_UUID;
+const std::string STRING_T = DATA_TYPE_NAME_STRING;
+const std::string JSON_T = DATA_TYPE_NAME_JSON;
+const std::string BYTES_T = DATA_TYPE_NAME_BYTES;
+const std::string BOOLEAN_T = DATA_TYPE_NAME_BOOLEAN;
 const std::vector VARIABLE_TYPES = {JSON_T, STRING_T, BYTES_T};
 }
 
@@ -974,8 +1060,8 @@ public:
     /// @returns the inferred data type if the override is not provided, otherwise
     /// returns the override.
     template<typename T>
-    DataType static infer(const DataType &override = DataType(details::UNKNOWN_T)) {
-        if (override != details::UNKNOWN_T) return override;
+    DataType static infer(const std::optional<DataType> &override = std::nullopt) {
+        if (override.has_value()) return *override;
         const auto type_index = std::type_index(typeid(T));
         const auto it = TYPE_INDEXES.find(type_index);
         if (it != TYPE_INDEXES.end()) return DataType(it->second);
@@ -989,29 +1075,30 @@ public:
                 using T = std::decay_t<IT>;
                 if constexpr (std::is_same_v<T, double>)
                     return DataType(details::FLOAT64_T);
-                if constexpr (std::is_same_v<T, float>)
+                else if constexpr (std::is_same_v<T, float>)
                     return DataType(details::FLOAT32_T);
-                if constexpr (std::is_same_v<T, int64_t>)
+                else if constexpr (std::is_same_v<T, int64_t>)
                     return DataType(details::INT64_T);
-                if constexpr (std::is_same_v<T, int32_t>)
+                else if constexpr (std::is_same_v<T, int32_t>)
                     return DataType(details::INT32_T);
-                if constexpr (std::is_same_v<T, int16_t>)
+                else if constexpr (std::is_same_v<T, int16_t>)
                     return DataType(details::INT16_T);
-                if constexpr (std::is_same_v<T, int8_t>)
+                else if constexpr (std::is_same_v<T, int8_t>)
                     return DataType(details::INT8_T);
-                if constexpr (std::is_same_v<T, uint64_t>)
+                else if constexpr (std::is_same_v<T, uint64_t>)
                     return DataType(details::UINT64_T);
-                if constexpr (std::is_same_v<T, uint32_t>)
+                else if constexpr (std::is_same_v<T, uint32_t>)
                     return DataType(details::UINT32_T);
-                if constexpr (std::is_same_v<T, uint16_t>)
+                else if constexpr (std::is_same_v<T, uint16_t>)
                     return DataType(details::UINT16_T);
-                if constexpr (std::is_same_v<T, uint8_t>)
+                else if constexpr (std::is_same_v<T, uint8_t>)
                     return DataType(details::UINT8_T);
-                if constexpr (std::is_same_v<T, TimeStamp>)
+                else if constexpr (std::is_same_v<T, TimeStamp>)
                     return DataType(details::TIMESTAMP_T);
-                if constexpr (std::is_same_v<T, std::string>)
+                else {
+                    static_assert(std::is_same_v<T, std::string>);
                     return DataType(details::STRING_T);
-                return DataType(details::UNKNOWN_T);
+                }
             },
             value
         );
@@ -1305,8 +1392,6 @@ public:
 /// Note for future editors of these types, using `inline const` is dangerous as it
 /// causes problems with density lookups.
 
-/// @brief identifier for an unknown data type in a Synnax cluster.
-const DataType UNKNOWN_T(details::UNKNOWN_T);
 /// @brief identifier for a fixed-size float64 data type in a Synnax cluster.
 const DataType FLOAT64_T(details::FLOAT64_T);
 /// @brief identifier for a fixed-size float32 data type in a Synnax cluster.

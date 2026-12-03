@@ -1,0 +1,142 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/rack"
+import "schemas/synnax/status"
+import "schemas/x/filter"
+import "schemas/x/patch"
+
+@cpp output "client/cpp/ethercat/master"
+@go output  "core/pkg/service/ethercat/master"
+@pb
+@py output  "client/py/synnax/ethercat/master"
+@ts output  "client/ts/src/ethercat/master"
+
+Key = uuid {
+    @doc value "uniquely identifies an EtherCAT master."
+}
+
+StatusDetails struct {
+    rack   rack.Key {
+        @doc value "is the key of the rack the master belongs to."
+    }
+    master Key      {
+        @doc value "is the key of the master."
+    }
+
+    @doc value "identifies the master and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the operational status of a master."
+}
+
+Master struct {
+    key          Key = create {
+        @doc value "uniquely identifies the master."
+        @key
+    }
+    rack         rack.Key {
+        @doc value     "is the key of the rack the master runs on."
+        @patch
+        @ref kind      place
+        @ref on_delete restrict
+    }
+    name         string   {
+        @doc value    "is a human-readable name for the master."
+        @filter
+        @index sorted
+        @patch
+        @search
+    }
+    interface    string   {
+        @doc value    """
+            is the network interface the master drives, such as eth0 or igh:0.
+        """
+        @filter
+        @go validate  pattern "^(igh:[0-9]+|\\\\Device\\\\NPF_[{][0-9A-Fa-f-]{36}[}]|[A-Za-z0-9][A-Za-z0-9_.-]{0,14})$" "Interface must be a network interface name, such as eth0, or igh: and a master index"
+        @index lookup
+        @patch
+    }
+    network_name string = "" {
+        @doc value "is the name of the network that the user knows, such as Ethernet 2."
+        @patch
+    }
+    slaves       uuid[] = [] {
+        @doc value """
+            are the keys of the slaves on the bus, in bus order. A slave's position is
+            its index.
+        """
+        @patch
+    }
+    status       Status?  {
+        @doc value  "is the current operational status of the master."
+        @go marshal omit
+        @include
+    }
+
+    action Create {
+        master Master
+
+        @doc value """
+            replaces the master with the given created state. Emitted by the Core when a
+            master is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
+
+    @create
+    @doc value     "is an EtherCAT master: one network interface and the bus behind it."
+    @go entry      "ethercat_master"
+    @go marshal
+    @go migrate
+    @resource type "ethercat_master"
+    @retrieve
+}
+
+Where filter Master {
+    key
+    name
+    interface
+    rack
+
+    @doc value         "is a filter that selects EtherCAT masters."
+    @go request_output "core/pkg/api/ethercat/master"
+}
+
+Identity struct {
+    rack         rack.Key {
+        @doc value         "is the key of the rack the master runs on."
+        @validate required
+    }
+    interface    string   {
+        @doc value         """
+            is the network interface the master drives, such as eth0 or igh:0.
+        """
+        @validate required
+    }
+    network_name string = "" {
+        @doc value "is the name of the network that the user knows, such as Ethernet 2."
+    }
+    slaves       uuid[] = [] {
+        @doc value """
+            are the keys of the slaves on the bus, in bus order. A slave's position is
+            its index.
+        """
+    }
+
+    @doc value "holds the master fields that the scanner owns."
+}

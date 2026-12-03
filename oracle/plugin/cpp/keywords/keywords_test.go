@@ -26,7 +26,23 @@ var _ = Describe("Escape", func() {
 		Entry("template", "template", "template_"),
 		Entry("virtual", "virtual", "virtual_"),
 		Entry("operator", "operator", "operator_"),
+		Entry("concept", "concept", "concept_"),
+		Entry("requires", "requires", "requires_"),
+		Entry("consteval", "consteval", "consteval_"),
+		Entry("constinit", "constinit", "constinit_"),
+		Entry("char8_t", "char8_t", "char8_t_"),
+		Entry("co_await", "co_await", "co_await_"),
+		Entry("co_return", "co_return", "co_return_"),
+		Entry("co_yield", "co_yield", "co_yield_"),
 	)
+
+	It("Should append an underscore to Windows SDK macro names", func() {
+		Expect(keywords.Escape("PARITY_NONE")).To(Equal("PARITY_NONE_"))
+	})
+
+	It("Should append an underscore to termios baud rate macro names", func() {
+		Expect(keywords.Escape("B9600")).To(Equal("B9600_"))
+	})
 
 	DescribeTable("should return the name unchanged for non-reserved words",
 		func(input string) {

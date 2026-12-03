@@ -54,10 +54,9 @@ Base struct {
         @key
     }
     name string         {
-        @doc value         "is a human-readable name for the certificate."
+        @doc value    "is a human-readable name for the certificate."
         @index sorted
         @search
-        @validate required
     }
     uses resource.ID[]? {
         @doc value     """
@@ -123,6 +122,32 @@ Certificate union on source secret.Source extends Base {
         """
     }
 
+    action ReplacePem {
+        pem string {
+            @doc value "is the new certificate chain as PEM, leaf first."
+        }
+
+        @doc value """
+            replaces the PEM of a stored certificate. The new leaf must match the saved
+            private key, if there is one. The Core broadcasts pem_changed in place of
+            this action.
+        """
+    }
+
+    action PemChanged {
+        pem     string  {
+            @doc value "is the new certificate chain as PEM, leaf first."
+        }
+        details Details {
+            @doc value "describes the new leaf."
+        }
+
+        @doc value """
+            reports that the PEM of a certificate changed. Emitted by the Core in place
+            of replace_pem; clients never dispatch it.
+        """
+    }
+
     action Set = patch.Set
 
     action Remove = patch.Remove
@@ -135,6 +160,7 @@ Certificate union on source secret.Source extends Base {
         is a public certificate that a device uses to secure a connection, with the
         private key that proves it when there is one.
     """
+    @go entry
     @go marshal
     @go migrate
     @resource type "certificate"

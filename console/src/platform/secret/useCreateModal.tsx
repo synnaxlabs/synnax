@@ -210,16 +210,16 @@ interface ReplaceProps extends BodyProps {
   secretKey: secret.Key;
 }
 
-/** Reads the name live, so the replacement keeps a rename made while it is open. */
+/** Shows the name live, so the header follows a rename made while it is open. */
 const Replace = ({ close, secretKey }: ReplaceProps): ReactElement => {
   const { name } = Secret.use({ key: secretKey });
   const form = Form.use({ values: { value: "" }, schema: valueFormZ });
-  const { update, variant } = Secret.useCreate({
+  const { update, variant } = Secret.useReplaceValue({
     afterSuccess: ({ data }) => close(data.key),
   });
   const handleSave = () => {
     if (!form.validate()) return;
-    update({ key: secretKey, name, source: "stored", value: form.value().value });
+    update({ key: secretKey, value: form.value().value });
   };
   return (
     <Modal.Frame>

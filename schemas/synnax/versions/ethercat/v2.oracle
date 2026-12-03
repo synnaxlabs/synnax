@@ -87,16 +87,17 @@ ReadConfig struct extends task.ReadConfig {
         configures an EtherCAT read task. Each channel addresses a PDO entry on its own
         slave; all slaves must share one network interface.
     """
+    @go entry   "ethercat_read_config"
     @go imex    body
     @go marshal
     @go migrate
 }
 
 WriteConfig struct extends task.PersistConfig {
-    state_rate     telem.Rate = 25 {
+    state_rate     telem.Rate = 25Hz {
         @doc value "is the rate at which output state is reported to Synnax, in Hertz."
     }
-    execution_rate telem.Rate = 1000 {
+    execution_rate telem.Rate = 1kHz {
         @doc value "is the rate at which commands are applied to the bus, in Hertz."
     }
     channels       WriteChannel[] {
@@ -107,6 +108,7 @@ WriteConfig struct extends task.PersistConfig {
         configures an EtherCAT write task. Each channel addresses a PDO entry on its own
         slave; all slaves must share one network interface.
     """
+    @go entry   "ethercat_write_config"
     @go imex    body
     @go marshal
     @go migrate

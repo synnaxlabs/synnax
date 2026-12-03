@@ -88,6 +88,20 @@ class TestIterator:
 
             assert not i.prev(sy.framer.AUTO_SPAN)
 
+    def test_time_of_a_read(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should give the time of a channel that the iterator reads."""
+        idx_ch, data_ch = indexed_pair
+        stamps = seconds_linspace(1, count=3)
+        with client.open_writer(start=sy.TimeSpan.SECOND, channels=indexed_pair) as w:
+            w.write({idx_ch.key: stamps, data_ch.key: np.arange(3.0)})
+            w.commit()
+        with client.open_iterator(sy.TimeRange.MAX, data_ch.key) as i:
+            assert i.seek_first()
+            assert i.next(sy.framer.AUTO_SPAN)
+            assert list(i.value.time(data_ch.key)) == list(stamps)
+
     def test_advanced_iterate(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
@@ -178,6 +192,18 @@ class TestIterator:
         data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
         frame = client.read_latest([data_ch.name], n=3)
         assert isinstance(frame, sy.Frame)
+        assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
+
+    def test_read_latest_keys_and_names(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should return a Frame for a list that mixes keys and names"""
+        idx_ch, data_ch = indexed_pair
+        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
+        data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+        frame = client.read_latest([idx_ch.key, data_ch.name], n=3)
+        assert isinstance(frame, sy.Frame)
+        assert frame.channels == [idx_ch.key, data_ch.name]
         assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
 
     def test_read_latest_frame(

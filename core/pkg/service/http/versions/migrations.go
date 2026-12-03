@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions selects the current format of HTTP task configs. It holds the
+// migrations that lift stored configs to that format, and decodes imported configs of
+// any exported version.
 package versions
 
 import (
@@ -21,4 +24,8 @@ var ReadMigrations = []gorp.Migration{
 	v3.Migration,
 	v4.Migration,
 	v5.ReadMigration,
+	v5.ReadRepairMigration,
 }
+
+// WriteMigrations is the ordered migration chain for stored HTTP write task configs.
+var WriteMigrations = []gorp.Migration{v5.WriteMigration, v5.WriteRepairMigration}

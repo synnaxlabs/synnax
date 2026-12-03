@@ -17,7 +17,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { id, scheduler, TimeSpan, url } from "@synnaxlabs/x";
+import { binary, id, scheduler, TimeSpan } from "@synnaxlabs/x";
 import {
   type ReactNode,
   type Ref,
@@ -84,26 +84,23 @@ const redispatchToWindow = (e: KeyboardEvent): void => {
     shiftKey: e.shiftKey,
     altKey: e.altKey,
     metaKey: e.metaKey,
+    repeat: e.repeat,
     bubbles: true,
   });
   window.dispatchEvent(synthetic);
 };
 
-const forwardGlobalTriggers = (
-  editor: Monaco.editor.IStandaloneCodeEditor,
-): Monaco.IDisposable => {
-  const downDispose = editor.onKeyDown((e) => {
-    if (hasGlobalModifier(e.browserEvent)) redispatchToWindow(e.browserEvent);
-  });
-  const upDispose = editor.onKeyUp((e) => {
-    if (hasGlobalModifier(e.browserEvent)) redispatchToWindow(e.browserEvent);
-  });
-  return {
-    dispose: () => {
-      downDispose.dispose();
-      upDispose.dispose();
-    },
+// Monaco stops each key down that it binds at the container, so the window never sees
+// it. This sends only those on, as the window sees every other key down already. It
+// runs after Monaco's listener, which monaco.editor.create adds.
+const forwardGlobalTriggers = (container: HTMLElement): Monaco.IDisposable => {
+  const forward = (e: KeyboardEvent): void => {
+    // Only cancelBubble tells whether a listener stopped the event.
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    if (e.cancelBubble && hasGlobalModifier(e)) redispatchToWindow(e);
   };
+  container.addEventListener("keydown", forward);
+  return { dispose: () => container.removeEventListener("keydown", forward) };
 };
 
 // applyMinimalEdit reflects next into the model as the single contiguous edit that
@@ -298,10 +295,12 @@ const resolveLanguageFeatures = (): Promise<ILanguageFeaturesService | null> =>
       return null;
     });
 
-const createBlockURI = (): string => {
-  const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-  return `arc://block/${id.create()}#${encoded}`;
-};
+const BLOCK_FRAGMENT = binary.encodeBase64(
+  new TextEncoder().encode(JSON.stringify({ is_block: true })),
+  { alphabet: "base64url" },
+);
+
+const createBlockURI = (): string => `arc://block/${id.create()}#${BLOCK_FRAGMENT}`;
 
 const createModuleURI = (): string => `arc://module/${id.create()}`;
 
@@ -447,7 +446,7 @@ const use = ({
       onValueChangeRef.current?.(editor.getValue());
       onEditRef.current?.(e.changes);
     });
-    const triggerDispose = forwardGlobalTriggers(editor);
+    const triggerDispose = forwardGlobalTriggers(container);
     const contextMenuDispose = editor.onContextMenu((e) =>
       openContextMenuRef.current?.({
         clientX: e.event.posx,

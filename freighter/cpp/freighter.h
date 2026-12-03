@@ -18,15 +18,34 @@
 #include "x/cpp/url/url.h"
 
 namespace freighter {
-const std::string ERR_TYPE_UNREACHABLE = "freighter.unreachable";
-const std::string ERR_TYPE_NIL = "nil";
-const std::string ERR_TYPE_UNKNOWN = "unknown";
+inline const std::string ERR_TYPE_UNREACHABLE = "freighter.unreachable";
+inline const std::string ERR_TYPE_NIL = "nil";
+inline const std::string ERR_TYPE_UNKNOWN = "unknown";
 
-const x::errors::Error STREAM_CLOSED = {"freighter.stream_closed", "Stream closed"};
-const x::errors::Error ERR_EOF = {"freighter.eof", "EOF"};
-const x::errors::Error UNREACHABLE = {ERR_TYPE_UNREACHABLE, "Unreachable"};
+inline const x::errors::Error STREAM_CLOSED = {
+    "freighter.stream_closed",
+    "Stream closed"
+};
+inline const x::errors::Error ERR_EOF = {"freighter.eof", "EOF"};
+inline const x::errors::Error UNREACHABLE = {ERR_TYPE_UNREACHABLE, "Unreachable"};
 /// @brief the target sent no response before the deadline of the request.
-const x::errors::Error TIMEOUT = {"freighter.timeout", "Timeout"};
+inline const x::errors::Error TIMEOUT = {"freighter.timeout", "Timeout"};
+/// @brief the transport broke the request off, such as with a stream reset.
+inline const x::errors::Error TRANSPORT = {"freighter.transport", "Transport error"};
+/// @brief the target or the transport ran out of a resource, such as memory or a
+/// message size limit.
+inline const x::errors::Error RESOURCE_EXHAUSTED = {
+    "freighter.resource_exhausted",
+    "Resource exhausted"
+};
+/// @brief the target or the transport cancelled the request. A cancel from the caller
+/// is x::errors::CANCELLED instead.
+inline const x::errors::Error CANCELLED = {"freighter.cancelled", "Cancelled"};
+/// @brief the request failed for a reason that the transport does not name.
+inline const x::errors::Error UNKNOWN = {"freighter.unknown", "Unknown"};
+/// @brief the target stopped while it handled the request. The request may or may not
+/// have taken effect, so it is not safe to resend it.
+inline const x::errors::Error INTERRUPTED = {"freighter.interrupted", "Interrupted"};
 
 enum TransportVariant { UNARY, STREAM };
 
@@ -67,16 +86,7 @@ public:
     }
 
     /// @brief Copy assignment
-    Context &operator=(const Context &other) {
-        protocol = other.protocol;
-        target = other.target;
-        id = other.id;
-        variant = other.variant;
-        deadline = other.deadline;
-        for (const auto &[k, v]: other.params)
-            params[k] = v;
-        return *this;
-    }
+    Context &operator=(const Context &other) = default;
 
     /// @brief Gets the parameter with the given key.
     std::string get(const std::string &key) { return params[key]; }
@@ -253,6 +263,18 @@ public:
     /// @returns a pair containing the response and an error.
     virtual std::pair<RS, x::errors::Error>
     send(const std::string &target, RQ &request) = 0;
+
+    /// @brief sends the request to the target, and gives up at deadline. A transport
+    /// with no deadlines, such as a fake in a test, ignores deadline.
+    /// @returns the response and an error, which is TIMEOUT when the target does not
+    /// answer before deadline.
+    virtual std::pair<RS, x::errors::Error> send_until(
+        const std::string &target,
+        RQ &request,
+        std::chrono::system_clock::time_point /*deadline*/
+    ) {
+        return this->send(target, request);
+    }
 
     virtual ~UnaryClient() = default;
 };

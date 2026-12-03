@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, render, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -49,6 +49,35 @@ describe("Aggregator", () => {
       expect(result.current.statuses.statuses).toHaveLength(1);
       expect(result.current.statuses.statuses[0].message).toEqual("Test");
     });
+    it("should call onAdd with each status from any adder", () => {
+      const onAdd = vi.fn<(status: Status.Status) => void>();
+      const { result } = renderHook(
+        () => ({ add: Status.useAdder(), handleError: Status.useErrorHandler() }),
+        {
+          wrapper: ({ children }) => (
+            <Status.Aggregator log={quiet} onAdd={onAdd}>
+              {children}
+            </Status.Aggregator>
+          ),
+        },
+      );
+      const error = new Error("disk full");
+      act(() => {
+        result.current.add({ variant: "info", message: "Saved" });
+        result.current.handleError(error, "Failed to save range");
+      });
+      expect(onAdd).toHaveBeenCalledTimes(2);
+      expect(onAdd.mock.calls[0][0]).toMatchObject({
+        variant: "info",
+        message: "Saved",
+      });
+      expect(onAdd.mock.calls[1][0]).toMatchObject({
+        variant: "error",
+        message: "Failed to save range",
+        details: { error },
+      });
+    });
+
     it("should allow the caller to silence a notification", () => {
       const { result } = renderHook(
         () => ({
@@ -71,26 +100,31 @@ describe("Aggregator", () => {
       });
       expect(result.current.statuses.statuses).toHaveLength(0);
     });
-    it("should remove notifications after an expiration threshold", async () => {
-      const { result } = renderHook(
-        () => ({
-          add: Status.useAdder(),
-          statuses: Status.useNotifications({
-            expiration: TimeSpan.milliseconds(1),
-            poll: TimeSpan.milliseconds(1),
+    it("should remove notifications after an expiration threshold", () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"] });
+      try {
+        const { result } = renderHook(
+          () => ({
+            add: Status.useAdder(),
+            statuses: Status.useNotifications({
+              expiration: TimeSpan.milliseconds(100),
+            }),
           }),
-        }),
-        { wrapper },
-      );
-      act(() => {
-        result.current.add({
-          variant: "success",
-          message: "Test",
-          description: "Test",
+          { wrapper },
+        );
+        act(() => {
+          result.current.add({
+            variant: "success",
+            message: "Test",
+            description: "Test",
+          });
         });
-      });
-      expect(result.current.statuses.statuses).toHaveLength(1);
-      await waitFor(() => expect(result.current.statuses.statuses).toHaveLength(0));
+        expect(result.current.statuses.statuses).toHaveLength(1);
+        act(() => void vi.advanceTimersByTime(100));
+        expect(result.current.statuses.statuses).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     describe("expiration", () => {
@@ -121,6 +155,39 @@ describe("Aggregator", () => {
         expect(result.current.statuses.statuses).toHaveLength(1);
         act(() => void vi.advanceTimersByTime(TimeSpan.seconds(2).milliseconds));
         expect(result.current.statuses.statuses).toHaveLength(0);
+      });
+
+      it("should wake only when a notification expires", () => {
+        vi.useFakeTimers({
+          toFake: ["setTimeout", "clearTimeout", "Date", "Temporal"],
+        });
+        let renders = 0;
+        const { result } = renderHook(
+          () => {
+            renders++;
+            return { add: Status.useAdder(), statuses: Status.useNotifications() };
+          },
+          { wrapper },
+        );
+        expect(vi.getTimerCount()).toBe(0);
+        act(() => {
+          result.current.add({ variant: "info", message: "first" });
+        });
+        act(() => void vi.advanceTimersByTime(TimeSpan.seconds(3).milliseconds));
+        act(() => {
+          result.current.add({ variant: "info", message: "second" });
+        });
+        const before = renders;
+        act(() => void vi.advanceTimersByTime(TimeSpan.seconds(4).milliseconds - 1));
+        expect(renders).toBe(before);
+        expect(result.current.statuses.statuses).toHaveLength(2);
+        act(() => void vi.advanceTimersByTime(1));
+        expect(result.current.statuses.statuses.map(({ message }) => message)).toEqual([
+          "second",
+        ]);
+        act(() => void vi.advanceTimersByTime(TimeSpan.seconds(3).milliseconds));
+        expect(result.current.statuses.statuses).toHaveLength(0);
+        expect(vi.getTimerCount()).toBe(0);
       });
     });
   });

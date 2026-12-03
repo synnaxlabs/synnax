@@ -9,28 +9,44 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
+import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { useReactFlowStoreApi, useUpdateNodeInternals } from "@xyflow/react";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { box, xy } from "@synnaxlabs/x";
+import {
+  EdgeLabelRenderer,
+  useReactFlowStoreApi,
+  useUpdateNodeInternals,
+} from "@xyflow/react";
 import {
   type PropsWithChildren,
   type ReactElement,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
+import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { Keepout } from "@/schematic/keepout";
 import { Node } from "@/schematic/node";
 import {
+  inheritedColor,
   useAllEdges,
+  useAllNodes,
   useConfigs,
   useElementConfig,
+  useLocked,
   useParentOf,
   useSingleDispatch,
 } from "@/schematic/queries";
 import { useKey } from "@/schematic/Suspended";
+import { usePen } from "@/schematic/usePen";
+import { useSplice } from "@/schematic/useSplice";
 import { Diagram as Base } from "@/vis/diagram";
 
 // The partial merges against the latest config through a ref, not the render's
@@ -51,8 +67,22 @@ const useConfig = <T extends ElementConfig>(
   return [config as T | undefined, handleChange];
 };
 
-const NodeRenderer = ({ position, ...rest }: Base.NodeProps): ReactElement | null => {
-  const [config, handleChange] = useConfig<Node.Config>(rest.nodeKey);
+const [LockedContext, useLockedContext] = context.create<ReadonlySet<string>>({
+  defaultValue: new Set(),
+  displayName: "Schematic.LockedContext",
+});
+
+const NodeRenderer = ({
+  position,
+  nodeKey,
+  selected,
+  draggable,
+}: Base.NodeProps): ReactElement | null => {
+  const [config, handleChange] = useConfig<Node.Config>(nodeKey);
+  const locked = useLockedContext().has(nodeKey);
+  const dispatch = useSingleDispatch();
+  const handleLockChange = (next: boolean) =>
+    dispatch(schematic.set({ path: ["nodes", nodeKey, "locked"], value: next }));
   // React Flow re-measures handles only on a resize. A symbol change may not resize.
   const updateNodeInternals = useUpdateNodeInternals();
   const symbolKey = config == null ? null : Node.symbolKey(config);
@@ -60,18 +90,92 @@ const NodeRenderer = ({ position, ...rest }: Base.NodeProps): ReactElement | nul
   useEffect(() => {
     if (prevSymbolKey.current === symbolKey) return;
     prevSymbolKey.current = symbolKey;
-    updateNodeInternals(rest.nodeKey);
-  }, [symbolKey, rest.nodeKey, updateNodeInternals]);
+    updateNodeInternals(nodeKey);
+  }, [symbolKey, nodeKey, updateNodeInternals]);
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
+  if (Node.isJunction(config))
+    return (
+      <>
+        <Node.Junction config={config} />
+        <Tee nodeKey={nodeKey} />
+      </>
+    );
+  // Most symbols take no position, so a move draws them again only when they do.
   const Spec = Node.resolveSpec(config.variant);
   return (
     <Spec.Node
       config={config}
       onConfigChange={handleChange}
       position={Spec.needsPosition === true ? position : undefined}
-      {...rest}
+      nodeKey={nodeKey}
+      selected={selected}
+      draggable={draggable}
+      locked={locked}
+      onLockChange={handleLockChange}
     />
+  );
+};
+
+/** TeePen is how a tee shows while a person draws or pulls a line. Every tee shows,
+ * the tee the line will end on is forming, and a tee that goes away on release
+ * heals. */
+type TeePen = "shown" | "forming" | "heals";
+
+const teePenOf = (draft: Edge.Lines.Draft | null, key: string): TeePen | null => {
+  if (draft == null) return null;
+  if (draft.heals === key) return "heals";
+  return draft.target?.node === key ? "forming" : "shown";
+};
+
+/**
+ * Tee is the grip of a junction, drawn where its lines meet. A drag on it moves the
+ * junction, and a click selects it. A hover on it marks the lines that follow it.
+ */
+const Tee = ({ nodeKey }: { nodeKey: string }): ReactElement => {
+  const meet = Edge.Lines.useMeet(nodeKey) ?? xy.ZERO;
+  const lines = Edge.Lines.useStore("Schematic.Tee");
+  const pen = useSyncExternalStore(lines.subscribeInput, () =>
+    teePenOf(lines.draft(), nodeKey),
+  );
+  // A tee that goes away under the pointer gets no pointer leave, so the tee holds the
+  // hot key only while it is both hovered and mounted.
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => {
+    if (!hovered) return;
+    lines.setHot(nodeKey);
+    return () => lines.setHot(null);
+  }, [hovered, lines, nodeKey]);
+  return (
+    <div
+      className={CSS.cls(
+        CSS.B("tee"),
+        Node.Grid.DRAG_HANDLE_CLASS,
+        pen != null && CSS.BM("tee", pen),
+      )}
+      style={{ left: `calc(50% + ${meet.x}px)`, top: `calc(50% + ${meet.y}px)` }}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+    />
+  );
+};
+
+/** FormingTees draws a filled tee grip where each new tee forms when the person lets
+ * go of the line they draw. */
+const FormingTees = (): ReactElement | null => {
+  const lines = Edge.Lines.useStore("Schematic.FormingTees");
+  const tees = useSyncExternalStore(lines.subscribeInput, () => lines.draft()?.tees);
+  if (tees == null || tees.length === 0) return null;
+  return (
+    <EdgeLabelRenderer>
+      {tees.map((at, i) => (
+        <div
+          key={i}
+          className={CSS.cls(CSS.B("tee"), CSS.BM("tee", "forming"))}
+          style={{ left: at.x, top: at.y }}
+        />
+      ))}
+    </EdgeLabelRenderer>
   );
 };
 
@@ -85,90 +189,232 @@ const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
   );
 };
 
-const EdgeJumpProvider = ({ children }: PropsWithChildren): ReactElement => {
+/** FRAME_BUDGET is the search steps a pass in a frame of movement spends on lines that
+ * only might get better, so a drag on a busy schematic keeps its frame rate. The rest
+ * route in the first frame without movement. */
+const FRAME_BUDGET = 4_000;
+
+/** DRAFT_TARGET is the key of the body at the free end of a line a person draws. */
+const DRAFT_TARGET = "pluto-lines-draft-target";
+
+const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const key = useKey();
   const edges = useAllEdges({ key });
-  const edgeKeys = edges.map((e) => e.key);
-  const configs = useConfigs({ key, keys: edgeKeys });
-  const { nodesStore, viewportStore } = useReactFlowStoreApi();
-  const [jumpStore] = useState(Edge.Jumps.createStore);
+  const nodes = useAllNodes({ key });
+  const configs = useConfigs({ key, keys: edges.map((e) => e.key) });
+  const nodeConfigs = useConfigs({ key, keys: nodes.map((n) => n.key) });
+  const { nodesStore } = useReactFlowStoreApi();
+  const [lines] = useState(Edge.Lines.createStore);
+  const [keepouts] = useState(Keepout.createStore);
+  const [cache] = useState(Edge.Route.createCache);
+  const theme = Theming.use();
+  const full = edges.flatMap((e): schematic.Edge[] => {
+    const config = configs.get(e.key) as Edge.Config | undefined;
+    return config == null ? [] : [{ ...e, config }];
+  });
+  const occupied = Node.Handle.occupiedOf(edges);
+  const fullRef = useSyncedRef(full);
+  const nodeConfigsRef = useSyncedRef(nodeConfigs);
+  usePen(lines, fullRef, nodeConfigsRef);
+  useSplice(lines, fullRef, nodeConfigsRef);
 
-  const recompute = () => {
+  const recompute = (budget?: number): void => {
     const { nodeLookup } = nodesStore.getState();
-    const zoom = viewportStore.getState().transform[2];
-    const polylines: Edge.Jumps.Polyline[] = [];
-    edges.forEach((edge, order) => {
+    const reported = keepouts.get();
+    const bodies = new Map<string, Edge.Lines.Body>();
+    for (const node of nodeLookup.values()) {
+      const config = nodeConfigs.get(node.id) as Node.Config | undefined;
+      if (config == null) continue;
+      const at = node.internals.positionAbsolute;
+      bodies.set(node.id, {
+        key: node.id,
+        box: Base.internalNodeBox(node),
+        routing: Node.routingOf(config),
+        keepouts: (reported.get(node.id) ?? []).map((k) => box.translate(k, at)),
+      });
+    }
+    // Corners of a path between two symbols that move together move with them.
+    const stored = new Map(nodes.map((n) => [n.key, n.position]));
+    const deltas = new Map<string, xy.XY>();
+    for (const node of nodeLookup.values()) {
+      const at = stored.get(node.id);
+      if (at != null && !xy.equals(at, node.position))
+        deltas.set(node.id, xy.sub(node.position, at));
+    }
+    const carried = new Map(Edge.Pen.carry(full, deltas).map((c) => [c.key, c.bends]));
+    const draft = lines.draft();
+    const pipes: Edge.Lines.Pipe[] = [];
+    for (const edge of full) {
+      if (edge.key === draft?.replaces) continue;
+      const { config } = edge;
       const sourceNode = nodeLookup.get(edge.source.node);
       const targetNode = nodeLookup.get(edge.target.node);
-      if (sourceNode == null || targetNode == null) return;
+      if (sourceNode == null || targetNode == null) continue;
       const source = Base.resolveEndpoint(sourceNode.internals, edge.source.param);
       const target = Base.resolveEndpoint(targetNode.internals, edge.target.param);
-      const cfg = configs.get(edge.key) as Edge.Config | undefined;
-      if (source == null || target == null || cfg == null) return;
-      const segments = Edge.Segmented.build({
-        source,
-        target,
-        sourceBox: Base.internalNodeBox(sourceNode),
-        targetBox: Base.internalNodeBox(targetNode),
-        middleSegments: cfg.segments,
+      if (source == null || target == null) continue;
+      const spec = Edge.resolveSpec(config.variant);
+      const { text, level, positions } = config.label;
+      const size = theme.typography[level].size * theme.sizes.base;
+      pipes.push({
+        key: edge.key,
+        source: { node: edge.source.node, handle: source },
+        target: { node: edge.target.node, handle: target },
+        variant: config.variant,
+        bends: lines.dragged(edge.key) ?? carried.get(edge.key) ?? config.bends,
+        segments: config.segments,
+        strokeWidth: config.strokeWidth,
+        color: config.strokeColor,
+        tubular: Edge.tubular(spec.draw),
+        width: spec.renderedWidth(config.strokeWidth),
+        label:
+          text.trim() === ""
+            ? undefined
+            : { text: text.trim(), size, positions: lines.slid(edge.key) ?? positions },
       });
-      const points = Edge.Segmented.segmentsToPoints(
-        source.position,
-        segments,
-        zoom,
-        true,
-      );
-      if (points.length < 2) return;
-      const { strokeWidth } = cfg;
-      const width = Edge.resolveSpec(cfg.variant).renderedWidth(strokeWidth);
-      polylines.push({ key: edge.key, points, order, strokeWidth, width });
-    });
-    jumpStore.commit(Edge.Jumps.findCrossings(polylines));
-  };
-
-  // Coalesce React Flow's many per-interaction store updates into one recompute per
-  // frame, skipping frames where no node geometry or zoom changed (panning, selection,
-  // hover).
-  const frameRef = useRef<number | null>(null);
-  const geometryRef = useRef("");
-  useEffect(() => {
-    recompute();
-    const schedule = (): void => {
-      if (frameRef.current != null) return;
-      frameRef.current = requestAnimationFrame(() => {
-        frameRef.current = null;
-        const { nodeLookup } = nodesStore.getState();
-        let geometry = `${viewportStore.getState().transform[2]}`;
-        for (const node of nodeLookup.values()) {
-          const { x, y } = node.internals.positionAbsolute;
-          geometry += `;${x},${y},${node.measured.width},${node.measured.height}`;
-        }
-        if (geometry === geometryRef.current) return;
-        geometryRef.current = geometry;
-        recompute();
+    }
+    const free = draft?.bends.at(-1);
+    // A branch leaves its pipe from a point that no symbol holds.
+    if (draft != null && !bodies.has(draft.source.node))
+      bodies.set(draft.source.node, {
+        key: draft.source.node,
+        box: box.construct(draft.source.handle.position, { width: 0, height: 0 }),
+        routing: "around",
+        keepouts: [],
       });
-    };
-    const unsubscribeNodes = nodesStore.subscribe(schedule);
-    const unsubscribeViewport = viewportStore.subscribe(schedule);
-    return () => {
-      unsubscribeNodes();
-      unsubscribeViewport();
-      if (frameRef.current != null) {
-        cancelAnimationFrame(frameRef.current);
-        frameRef.current = null;
+    let draftTarget = draft?.target ?? null;
+    if (draft != null && draftTarget == null && free != null) {
+      bodies.set(DRAFT_TARGET, {
+        key: DRAFT_TARGET,
+        box: box.construct(free, { width: 0, height: 0 }),
+        routing: "free",
+        keepouts: [],
+      });
+      draftTarget = {
+        node: DRAFT_TARGET,
+        handle: { position: free, orientation: "left" },
+      };
+    }
+    if (draft != null && draftTarget != null) {
+      // A draft looks like the pipe it becomes.
+      const kin = draft.replaces ?? draft.branches;
+      const fresh = Edge.REGISTRY.pipe.defaultConfig();
+      const like =
+        kin == null ? undefined : (configs.get(kin) as Edge.Config | undefined);
+      const config = like ?? {
+        ...fresh,
+        strokeColor:
+          inheritedColor(nodeConfigs.get(draft.source.node)) ?? fresh.strokeColor,
+      };
+      const spec = Edge.resolveSpec(config.variant);
+      pipes.push({
+        key: Edge.Lines.DRAFT,
+        source: draft.source,
+        target: draftTarget,
+        variant: config.variant,
+        bends: draft.bends,
+        unfinished: true,
+        segments: [],
+        strokeWidth: config.strokeWidth,
+        color: config.strokeColor,
+        tubular: Edge.tubular(spec.draw),
+        width: spec.renderedWidth(config.strokeWidth),
+      });
+    }
+    const laid = Edge.Lines.layout({ bodies, pipes, cache, budget });
+    const byKey = new Map(laid.map((l) => [l.key, l.points]));
+    const meets = new Map<string, xy.XY>();
+    for (const pipe of pipes) {
+      const points = byKey.get(pipe.key);
+      if (points == null) continue;
+      for (const [end, at] of [
+        [pipe.source, points[0]],
+        [pipe.target, points[points.length - 1]],
+      ] as const) {
+        const body = bodies.get(end.node);
+        if (body?.routing === "center")
+          meets.set(end.node, xy.sub(at, box.center(body.box)));
       }
-    };
-  }, [recompute, nodesStore, viewportStore]);
+    }
+    lines.commit(laid, meets);
+  };
+  const recomputeRef = useSyncedRef(recompute);
+  const scheduleRef = useRef<((force: boolean) => void) | null>(null);
 
-  return <Edge.Jumps.Context value={jumpStore}>{children}</Edge.Jumps.Context>;
+  // React Flow updates its stores many times per interaction, so recomputes coalesce
+  // into one per frame. A pan or zoom moves no line, so a frame where no node box or
+  // handle changed skips the recompute, unless the router still owes lines.
+  useEffect(() => {
+    let frame: number | null = null;
+    let geometry = "";
+    let forced = false;
+    const schedule = (force: boolean): void => {
+      if (force) forced = true;
+      if (frame != null) return;
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        let next = "";
+        for (const node of nodesStore.getState().nodeLookup.values()) {
+          const { x, y } = node.internals.positionAbsolute;
+          next += `;${x},${y},${node.measured.width},${node.measured.height}`;
+          const bounds = node.internals.handleBounds;
+          for (const h of [...(bounds?.source ?? []), ...(bounds?.target ?? [])])
+            next += `,${h.id}:${h.x}:${h.y}`;
+        }
+        const moved = next !== geometry || forced;
+        if (!moved && !Edge.Route.owes(cache)) return;
+        geometry = next;
+        forced = false;
+        recomputeRef.current(moved ? FRAME_BUDGET : undefined);
+        if (Edge.Route.owes(cache)) schedule(false);
+      });
+    };
+    scheduleRef.current = schedule;
+    const onGeometry = (): void => schedule(false);
+    const onInput = (): void => schedule(true);
+    const unsubscribers = [
+      nodesStore.subscribe(onGeometry),
+      keepouts.subscribe(onInput),
+      lines.subscribeInput(onInput),
+    ];
+    return () => {
+      scheduleRef.current = null;
+      unsubscribers.forEach((u) => u());
+      if (frame != null) cancelAnimationFrame(frame);
+    };
+  }, [nodesStore, keepouts, lines, recomputeRef, cache]);
+  // A change to a line or a symbol lays lines out before paint, within the frame
+  // budget, and the scheduler routes the lines the pass left owed. A drag of joined
+  // symbols changes pipe configs on each frame, so this pass needs the budget too.
+  useLayoutEffect(() => {
+    recomputeRef.current(FRAME_BUDGET);
+    if (Edge.Route.owes(cache)) scheduleRef.current?.(false);
+  }, [edges, configs, nodeConfigs, theme, recomputeRef, cache]);
+
+  return (
+    <Keepout.Context value={keepouts}>
+      <Edge.Lines.Context value={lines}>
+        <Node.Handle.OccupiedProvider value={occupied}>
+          <Edge.Lines.Layer drawOf={drawOf} />
+          <FormingTees />
+          {children}
+        </Node.Handle.OccupiedProvider>
+      </Edge.Lines.Context>
+    </Keepout.Context>
+  );
 };
+
+const drawOf = (variant: string): Edge.Draw => Edge.resolveSpec(variant).draw;
 
 const Provider = ({ children }: PropsWithChildren): ReactElement => {
   const parentOf = useParentOf();
   const members = Group.childrenOf(parentOf);
+  const locked = useLocked();
   return (
     <Node.GroupBox.MembersProvider value={members}>
-      <EdgeJumpProvider>{children}</EdgeJumpProvider>
+      <LockedContext value={locked}>
+        <LinesProvider>{children}</LinesProvider>
+      </LockedContext>
     </Node.GroupBox.MembersProvider>
   );
 };

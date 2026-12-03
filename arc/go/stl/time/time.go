@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package time defines the Arc time module: the interval, wait, and now nodes and the
+// format function.
 package time
 
 import (
@@ -270,6 +272,14 @@ func formatTimeStamp(ts telem.TimeStamp, format string, loc *stdtime.Location) s
 		return ts.Time().In(loc).Format(iso8601Layout)
 	}
 	return strftime(ts, format, loc)
+}
+
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string {
+	return []string{intervalSymbolName, waitSymbolName, nowSymbolName}
 }
 
 func (h *Host) Create(cfg node.Config) (node.Node, error) {

@@ -277,9 +277,19 @@ type Bounds struct {
 	Upper float64 `json:"upper" msgpack:"upper"`
 }
 
-// ClosedBounds is a closed interval [lower, upper] over an ordered numeric value space,
-// such as the range of a hardware input. The TypeScript binding is generic over T;
-// other languages emit a concrete float64-based type.
+// Endpoints is the pair of values at the two ends of a display scale. Either may be the
+// greater, so a lower above upper draws the scale inverted.
+type Endpoints struct {
+	// Lower is the value at the start of the scale.
+	Lower float64 `json:"lower" msgpack:"lower"`
+	// Upper is the value at the end of the scale.
+	Upper float64 `json:"upper" msgpack:"upper"`
+}
+
+// ClosedBounds is a nonempty closed interval [lower, upper] over an ordered numeric
+// value space, such as the range of a hardware input. Validation refuses a lower that
+// is not below upper. The TypeScript binding is generic over T; other languages emit a
+// concrete float64-based type.
 type ClosedBounds struct {
 	// Lower is the inclusive lower bound.
 	Lower float64 `json:"lower" msgpack:"lower"`

@@ -4,6 +4,9 @@
     "cycles": "error"
   },
   "workspaces": {
+    ".": {
+      "entry": ["oracle/format/typescript.mjs"]
+    },
     "alamos/ts": {
       "entry": ["src/index.ts!", "src/dev/index.ts!"],
       "project": ["src/**/*.ts!"]
@@ -50,6 +53,7 @@
       "ignoreIssues": {
         "src/app/nav/{bar,drawer}/{Bottom,Left,Top}.tsx": ["exports"],
         "src/feature/*/{explorer,overview}/external.tsx": ["exports"],
+        "src/feature/sift/environment/Connect.tsx": ["exports"],
         "src/feature/sift/range/{UploadMenuItem,Uploads}.tsx": ["exports"],
         "src/platform/view/filter/{Chip,Chips,Menu}.tsx": ["exports"],
         "src/platform/icd/picker/*.tsx": ["exports"],
@@ -109,6 +113,7 @@
       "ignoreDependencies": ["stylelint-config-standard"]
     }
   },
+  "ignoreIssues": { "oracle/format/typescript.mjs": ["unlisted"] },
   "ignoreExportsUsedInFile": {
     "interface": true,
     "type": true

@@ -221,9 +221,36 @@ resource "aws_instance" "seat" {
     runners = var.pools[each.value.pool].runners
   }
   # A new AMI or bootstrap script must not wipe the warm caches or the login. Replace
-  # an instance on purpose with `terraform apply -replace`.
+  # an instance on purpose with `terraform apply -replace`. Settings that must reach
+  # existing seats go in host.sh.
   lifecycle {
     ignore_changes = [ami, user_data]
+  }
+}
+
+resource "aws_ssm_document" "host" {
+  name          = "synnax-agent-seat-host"
+  document_type = "Command"
+  content = jsonencode({
+    schemaVersion = "2.2"
+    description   = "Applies the host settings of an agent seat"
+    mainSteps = [{
+      action = "aws:runShellScript"
+      name   = "host"
+      inputs = { runCommand = split("\n", file("${path.module}/host.sh")) }
+    }]
+  })
+}
+
+# Runs host.sh on each seat when the script or the seats change. A stopped seat runs it
+# when it next starts.
+resource "aws_ssm_association" "host" {
+  name             = aws_ssm_document.host.name
+  association_name = "synnax-agent-seat-host"
+  document_version = aws_ssm_document.host.default_version
+  targets {
+    key    = "InstanceIds"
+    values = [for seat in aws_instance.seat : seat.id]
   }
 }
 
@@ -231,7 +258,8 @@ data "aws_iam_openid_connect_provider" "github" {
   url = "https://token.actions.githubusercontent.com"
 }
 
-# Lets workflows in the repository see the runners, and nothing else.
+# Lets Agent - Requeue see the runners, and nothing else. Only workflow runs on main may
+# assume it: relay.failure.yaml dispatches Agent - Requeue on main.
 resource "aws_iam_role" "start" {
   name = "synnax-agent-runner-start"
   assume_role_policy = jsonencode({
@@ -243,9 +271,9 @@ resource "aws_iam_role" "start" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        }
-        StringLike = {
-          "token.actions.githubusercontent.com:sub" = "repo:${var.repository}:*"
+          "token.actions.githubusercontent.com:sub" = join(":", [
+            "repo", var.repository, "ref", "refs/heads/main",
+          ])
         }
       }
     }]

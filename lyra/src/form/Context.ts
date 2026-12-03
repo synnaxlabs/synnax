@@ -56,6 +56,8 @@ export interface BindFunc {
 export interface FocusOptions {
   /** Returns false instead of throwing when nothing takes focus. */
   optional?: boolean;
+  /** Takes focus only at the path itself, never through a handler above it. */
+  exact?: boolean;
 }
 
 /** Whether the form takes edits, or renders flat and inert. */
@@ -106,9 +108,9 @@ export interface ContextValue<Z extends z.ZodType = z.ZodType> {
   addCheck: (path: deep.Target<unknown>, schema: z.ZodType) => destructor.Destructor;
   /**
    * Asks the part of the form that shows the path to take focus: a handler at the path,
-   * else a status display at the path, else the nearest handler above the path. A
-   * handler decides what focus means: a select can open its list, and a list can select
-   * the entry that the path names.
+   * else a status display at the path, else the nearest handler above the path unless
+   * the call is exact. A handler decides what focus means: a select can open its list,
+   * and a list can select the entry that the path names.
    *
    * @returns whether a handler or a status display took focus.
    * @throws {Error} if nothing takes focus and the call is not optional.

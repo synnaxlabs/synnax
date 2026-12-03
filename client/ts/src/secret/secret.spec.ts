@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { UnaryClient } from "@synnaxlabs/freighter";
+import { Timeout, type UnaryClient } from "@synnaxlabs/freighter";
 import { id, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
@@ -25,6 +25,7 @@ import {
   expectLive,
   holdResponses,
   PushStreamer,
+  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -51,32 +52,39 @@ interface Request {
 /**
  * Creates a secret client on a fake transport and a pushed change stream. Each secret
  * that the transport returns has the uses of `core.usesOf`. A retrieve that asks for
- * uses waits in `core.held` while `core.holding` is set. A set waits for `core.set`. A
- * retrieve that selects by no key is a list fetch: it counts in `listFetches` and
- * returns no secrets.
- * With `closed`, the stream opens only once `open` is called.
+ * uses waits in `core.held` while `core.holding` is set, then throws `core.failure` if
+ * set. A create waits for `core.create`. A retrieve that selects by no key is a list
+ * fetch: it counts in `listFetches` and returns no secrets. The cache reports errors to
+ * `errors`, and a spec fails on each error that it does not take out. With `closed`,
+ * the stream opens only once `open` is called. With `streamless`, the cache has no
+ * stream, as a client with no cache has.
  * @returns the client, the fake Core, the keys of each retrieve that asks for uses, and
  * functions that push a frame, send one reference change that names keys, drop the
- * stream and wait for the reconnect, and open a closed stream.
+ * stream and wait for the reconnect, open a closed stream, and close the cache.
  */
 const createFakeSecrets = async ({
   recordCap,
   closed = false,
-}: { recordCap?: number; closed?: boolean } = {}) => {
+  streamless = false,
+}: { recordCap?: number; closed?: boolean; streamless?: boolean } = {}) => {
   const usesRequests: secret.Key[][] = [];
   const listFetches = { count: 0 };
-  // The keys of the secrets that each set request names, in order.
-  const setKeys: string[] = [];
+  // The keys of the secrets that each create request names, in order.
+  const createKeys: string[] = [];
+  // A spec takes the errors it expects, so any other error fails it.
+  const errors: Error[] = [];
+  onTestFinished(() => expect(errors).toEqual([]));
   const core = {
     usesOf,
     holding: false,
     held: [] as Array<() => void>,
-    set: Promise.resolve(),
+    create: Promise.resolve(),
+    failure: undefined as Error | undefined,
   };
   const send = async (target: string, req: Request, _: z.ZodType, res: z.ZodType) => {
-    if (target === "/secret/set") {
-      (req.secrets ?? []).forEach(({ key }) => setKeys.push(key));
-      await core.set;
+    if (target === "/secret/create") {
+      (req.secrets ?? []).forEach(({ key }) => createKeys.push(key));
+      await core.create;
       return res.parse({
         secrets: (req.secrets ?? []).map(({ key, name }) => ({
           key,
@@ -86,6 +94,7 @@ const createFakeSecrets = async ({
         })),
       });
     }
+    if (target === "/secret/delete") return res.parse({});
     if (target !== "/secret/retrieve")
       throw new Error(`unexpected request to ${target}`);
     if (req.where?.key == null) {
@@ -105,6 +114,7 @@ const createFakeSecrets = async ({
     });
     if (req.includeUses === true && core.holding)
       await new Promise<void>((resolve) => core.held.push(resolve));
+    if (req.includeUses === true && core.failure != null) throw core.failure;
     return reply;
   };
   const unary = { use: () => {}, send } as unknown as UnaryClient;
@@ -113,14 +123,16 @@ const createFakeSecrets = async ({
   if (!closed) gate.resolve();
   let onMissed: (() => void) | undefined;
   const cache = new query.Cache({
-    openStreamer: async (config) => {
-      if (typeof config === "object" && "onMissed" in config)
-        onMissed = config.onMissed;
-      await gate.promise;
-      return streams.current;
-    },
+    openStreamer: streamless
+      ? null
+      : async (config) => {
+          if (typeof config === "object" && "onMissed" in config)
+            onMissed = config.onMissed;
+          await gate.promise;
+          return streams.current;
+        },
     breaker: { baseInterval: TimeSpan.milliseconds(1) },
-    onError: () => {},
+    onError: (error) => errors.push(error),
     recordCap,
     clock,
   });
@@ -151,24 +163,26 @@ const createFakeSecrets = async ({
   return {
     secrets,
     core,
+    errors,
     usesRequests,
     listFetches,
-    setKeys,
+    createKeys,
     push,
     change,
     reconnect,
     open,
     miss,
+    close: async (): Promise<void> => await cache.close(),
   };
 };
 
 type Fake = Awaited<ReturnType<typeof createFakeSecrets>>;
 
 describe("Secret", () => {
-  describe("set", () => {
+  describe("create", () => {
     it("should create a stored secret", async () => {
       const client = createTestClient();
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Broker password",
         source: "stored",
         value: "hunter2",
@@ -180,7 +194,7 @@ describe("Secret", () => {
     it("should create a file secret", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "File secret" });
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Client key",
         source: "file",
         fileName: "client.key",
@@ -194,47 +208,10 @@ describe("Secret", () => {
       });
     });
 
-    it("should refuse to change the rack of a file secret that a device uses", async () => {
-      const client = createTestClient();
-      const [first, second] = await Promise.all([
-        client.racks.create({ name: "First" }),
-        client.racks.create({ name: "Second" }),
-      ]);
-      const s = await client.secrets.set({
-        name: "Moved key",
-        source: "file",
-        fileName: "sift.key",
-        rack: first.key,
-      });
-      const dev = await client.devices.create({
-        key: id.create(),
-        rack: first.key,
-        location: "sift",
-        make: "sift",
-        model: "sift",
-        name: "Moved key device",
-        properties: { uri: "localhost:1", apiKey: s.key },
-      });
-      const set = client.secrets.set({
-        key: s.key,
-        name: s.name,
-        source: "file",
-        fileName: "sift.key",
-        rack: second.key,
-      });
-      await expect(set).rejects.toThrow(
-        `cannot change the rack of secret Moved key because device ${dev.name} uses ` +
-          "it as its properties.api_key",
-      );
-      expect(await createTestClient().secrets.retrieve(s.key)).toMatchObject({
-        rack: first.key,
-      });
-    });
-
     it("should create multiple secrets", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Multiple secrets" });
-      const secrets = await client.secrets.set([
+      const secrets = await client.secrets.create([
         { name: "Token", source: "stored", value: "abc" },
         { name: "Key file", source: "file", fileName: "key.pem", rack: r.key },
       ]);
@@ -243,30 +220,30 @@ describe("Secret", () => {
       expect(secrets[1]).toMatchObject({ name: "Key file", source: "file" });
     });
 
-    it("should replace a secret that has the same key", async () => {
+    it("should refuse a key that exists", async () => {
       const client = createTestClient();
-      const first = await client.secrets.set({
+      const first = await client.secrets.create({
         name: "API key",
         source: "stored",
         value: "one",
       });
-      const second = await client.secrets.set({
-        key: first.key,
-        name: "API key v2",
-        source: "stored",
-        value: "two",
-      });
-      expect(second.key).toEqual(first.key);
-      expect(second.updated.after(first.updated)).toBe(true);
+      await expect(
+        client.secrets.create({
+          key: first.key,
+          name: "API key v2",
+          source: "stored",
+          value: "two",
+        }),
+      ).rejects.toThrow(ValidationError);
       const retrieved = await createTestClient().secrets.retrieve({ key: first.key });
-      expect(retrieved).toEqual(second);
+      expect(retrieved.name).toEqual("API key");
     });
   });
 
   describe("retrieve", () => {
     it("should retrieve a secret by key", async () => {
       const client = createTestClient();
-      const created = await client.secrets.set({
+      const created = await client.secrets.create({
         name: "Retrieve",
         source: "stored",
         value: "abc",
@@ -277,7 +254,7 @@ describe("Secret", () => {
 
     it("should retrieve multiple secrets", async () => {
       const client = createTestClient();
-      const created = await client.secrets.set([
+      const created = await client.secrets.create([
         { name: "Multi 1", source: "stored", value: "a" },
         { name: "Multi 2", source: "stored", value: "b" },
       ]);
@@ -292,7 +269,7 @@ describe("Secret", () => {
         client.racks.create({ name: "Filtered" }),
         client.racks.create({ name: "Other" }),
       ]);
-      const [kept] = await client.secrets.set([
+      const [kept] = await client.secrets.create([
         { name: "On rack", source: "file", fileName: "a", rack: r.key },
         { name: "On other rack", source: "file", fileName: "b", rack: other.key },
         { name: "Stored", source: "stored", value: "c" },
@@ -312,7 +289,7 @@ describe("Secret", () => {
       const off = list.onChange(() => {});
       try {
         expect((await list.retrieve()).records).toEqual([]);
-        const [added] = await client.secrets.set([
+        const [added] = await client.secrets.create([
           { name: "Watched", source: "file", fileName: "a", rack: r.key },
           { name: "Unwatched", source: "file", fileName: "b", rack: other.key },
         ]);
@@ -326,7 +303,7 @@ describe("Secret", () => {
 
     it("should leave out a key that no secret has in a filter", async () => {
       const client = createTestClient();
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Kept",
         source: "stored",
         value: "a",
@@ -339,7 +316,7 @@ describe("Secret", () => {
 
     it("should retrieve empty uses for a secret that nothing uses", async () => {
       const client = createTestClient();
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Unused",
         source: "stored",
         value: "abc",
@@ -354,7 +331,7 @@ describe("Secret", () => {
 
     it("should retrieve the uses of a secret by key", async () => {
       const client = createTestClient();
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Unused by key",
         source: "stored",
         value: "abc",
@@ -374,7 +351,7 @@ describe("Secret", () => {
       const off = list.onChange(() => {});
       await list.retrieve();
       try {
-        const c = await createTestClient().certificates.set({
+        const c = await createTestClient().certificates.create({
           name: "Watched uses",
           source: "stored",
           pem: PEM,
@@ -399,7 +376,7 @@ describe("Secret", () => {
       const usesOf = (key: secret.Key) =>
         list.getCached()?.records.find((r) => r.key === key)?.uses;
       try {
-        const c = await client.certificates.set({
+        const c = await client.certificates.create({
           name: "Recreated key",
           source: "stored",
           pem: PEM,
@@ -412,7 +389,7 @@ describe("Secret", () => {
           .toEqual([{ type: "certificate", key: c.key }]);
         await client.certificates.delete(c.key);
         await expect.poll(() => usesOf(privateKey)).toBeUndefined();
-        await client.secrets.set({
+        await client.secrets.create({
           key: privateKey,
           name: "Recreated key",
           source: "stored",
@@ -427,7 +404,7 @@ describe("Secret", () => {
     it("should drop the uses a list reads before a delete of the secret", async () => {
       const client = createTestClient();
       await waitForStreamLive(client.connection);
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Overtaken key",
         source: "stored",
         pem: PEM,
@@ -448,7 +425,7 @@ describe("Secret", () => {
         );
         release();
         await fetched;
-        await client.secrets.set({
+        await client.secrets.create({
           key: privateKey,
           name: "Overtaken key",
           source: "stored",
@@ -462,10 +439,10 @@ describe("Secret", () => {
       }
     });
 
-    it("should drop the uses a list reads before a secret is deleted and set again", async () => {
+    it("should drop the uses a list reads before a secret is deleted and created again", async () => {
       const client = createTestClient();
       await waitForStreamLive(client.connection);
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Overtaken key",
         source: "stored",
         pem: PEM,
@@ -484,7 +461,7 @@ describe("Secret", () => {
         await vi.waitFor(() =>
           expectDeleted(client.secrets.watch(privateKey).getCached()),
         );
-        await client.secrets.set({
+        await client.secrets.create({
           key: privateKey,
           name: "Overtaken key",
           source: "stored",
@@ -504,7 +481,7 @@ describe("Secret", () => {
       const prefix = id.create();
       const writer = createTestClient();
       for (const i of [0, 1])
-        await writer.secrets.set({
+        await writer.secrets.create({
           name: `${prefix}-${i}`,
           source: "stored",
           value: "abc",
@@ -544,7 +521,7 @@ describe("Secret", () => {
       try {
         await list.retrieve();
         const send = spyOnSend(client);
-        const created = await client.secrets.set({
+        const created = await client.secrets.create({
           name: `${prefix}-0`,
           source: "stored",
           value: "abc",
@@ -569,7 +546,7 @@ describe("Secret", () => {
     it("should refetch the uses of a secret for a new subscriber", async () => {
       const client = createTestClient({ clock });
       await waitForStreamLive(client.connection);
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Gap",
         source: "stored",
         pem: PEM,
@@ -593,10 +570,10 @@ describe("Secret", () => {
         vi.useRealTimers();
       }
       await client.certificates.delete(c.key);
-      await vi.waitFor(() =>
-        expectDeleted(client.secrets.watch(privateKey).getCached()),
-      );
-      await client.secrets.set({
+      await expect
+        .poll(() => query.Deleted.matches(client.secrets.watch(privateKey).getCached()))
+        .toBe(true);
+      await client.secrets.create({
         key: privateKey,
         name: "Gap",
         source: "stored",
@@ -604,9 +581,12 @@ describe("Secret", () => {
       });
       const offAgain = client.secrets.watch(q).onChange(() => {});
       try {
-        await vi.waitFor(() =>
-          expect(expectLive(client.secrets.watch(q).getCached()).uses).toEqual([]),
-        );
+        await expect
+          .poll(() => {
+            const cached = client.secrets.watch(q).getCached();
+            return query.isLive(cached) ? cached.uses : undefined;
+          })
+          .toEqual([]);
       } finally {
         offAgain();
       }
@@ -615,7 +595,7 @@ describe("Secret", () => {
     it("should update the uses of a secret when a task starts using it", async () => {
       const client = createTestClient();
       await waitForStreamLive(client.connection);
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Routing key",
         source: "stored",
         value: "abc",
@@ -647,7 +627,7 @@ describe("Secret", () => {
     it("should refetch uses that change while a list reads them", async () => {
       const client = createTestClient();
       await waitForStreamLive(client.connection);
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Listed routing key",
         source: "stored",
         value: "abc",
@@ -678,7 +658,7 @@ describe("Secret", () => {
     it("should apply refetched uses in the order of the changes", async () => {
       const client = createTestClient();
       await waitForStreamLive(client.connection);
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Ordered routing key",
         source: "stored",
         value: "abc",
@@ -711,7 +691,7 @@ describe("Secret", () => {
     it("should apply other changes while it refetches uses", async () => {
       const client = createTestClient();
       await waitForStreamLive(client.connection);
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Waiting routing key",
         source: "stored",
         value: "abc",
@@ -746,7 +726,7 @@ describe("Secret", () => {
         onInternalError: (error) => internal.push(error),
       });
       await waitForStreamLive(client.connection);
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Closed routing key",
         source: "stored",
         value: "abc",
@@ -772,19 +752,19 @@ describe("Secret", () => {
     it("should search for secrets by name", async () => {
       const client = createTestClient();
       const name = `${id.create()} password`;
-      const created = await client.secrets.set({
+      const created = await client.secrets.create({
         name,
         source: "stored",
         value: "abc",
       });
-      await expect
-        .poll(async () => await client.secrets.retrieve({ searchTerm: name }))
-        .toContainEqual(created);
+      expect(await client.secrets.retrieve({ searchTerm: name })).toContainEqual(
+        created,
+      );
     });
 
     it("should retrieve a secret by name", async () => {
       const name = `${id.create()} token`;
-      const created = await createTestClient().secrets.set({
+      const created = await createTestClient().secrets.create({
         name,
         source: "stored",
         value: "abc",
@@ -794,7 +774,7 @@ describe("Secret", () => {
 
     it("should page secrets in name order with a cursor", async () => {
       const prefix = id.create();
-      const created = await createTestClient().secrets.set(
+      const created = await createTestClient().secrets.create(
         ["C", "A", "B"].map((n) => ({
           name: `${prefix} ${n}`,
           source: "stored" as const,
@@ -825,7 +805,7 @@ describe("Secret", () => {
         if (w != null) seen.push(w.records.map((s) => s.name));
       });
       try {
-        await createTestClient().secrets.set({
+        await createTestClient().secrets.create({
           name: `${prefix} watched`,
           source: "stored",
           value: "v",
@@ -844,10 +824,35 @@ describe("Secret", () => {
     });
   });
 
+  describe("replaceValue", () => {
+    it("should move updated forward and keep the name", async () => {
+      const client = createTestClient();
+      const s = await client.secrets.create({
+        name: "Token",
+        source: "stored",
+        value: "a",
+      });
+      await client.secrets.replaceValue(s.key, "b");
+      const got = await createTestClient().secrets.retrieve({ key: s.key });
+      expect(got.name).toBe("Token");
+      expect(got.updated.after(s.updated)).toBe(true);
+    });
+
+    it("should refuse an empty value", async () => {
+      const client = createTestClient();
+      const s = await client.secrets.create({
+        name: "Token",
+        source: "stored",
+        value: "a",
+      });
+      await expect(client.secrets.replaceValue(s.key, "")).rejects.toThrow(PathError);
+    });
+  });
+
   describe("rename", () => {
     it("should rename a secret", async () => {
       const client = createTestClient();
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Before",
         source: "stored",
         value: "abc",
@@ -860,7 +865,7 @@ describe("Secret", () => {
     it("should update the cache of another client", async () => {
       const client = createTestClient();
       const remote = createTestClient();
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Remote",
         source: "stored",
         value: "abc",
@@ -876,7 +881,7 @@ describe("Secret", () => {
 
     it("should reject an empty name", async () => {
       const client = createTestClient();
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Keep",
         source: "stored",
         value: "abc",
@@ -891,7 +896,7 @@ describe("Secret", () => {
   describe("dispatch", () => {
     it("should refuse a set of the value before it sends", async () => {
       const client = createTestClient();
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Hidden",
         source: "stored",
         value: "abc",
@@ -900,7 +905,7 @@ describe("Secret", () => {
       await expect(
         client.secrets.dispatch(s.key, secret.set({ path: ["value"], value: "x" })),
       ).rejects.toThrow('no editable field at "value"');
-      expect(send).not.toHaveBeenCalled();
+      expect(requestsTo(send, "/secret/dispatch")).toEqual([]);
     });
   });
 
@@ -908,7 +913,7 @@ describe("Secret", () => {
     it("should delete secrets", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Delete" });
-      const secrets = await client.secrets.set([
+      const secrets = await client.secrets.create([
         { name: "Delete 1", source: "stored", value: "a" },
         { name: "Delete 2", source: "file", fileName: "b", rack: r.key },
       ]);
@@ -922,7 +927,7 @@ describe("Secret", () => {
     it("should deliver the deletion of a secret read with its uses", async () => {
       const internal: Error[] = [];
       const client = createTestClient({ onInternalError: (e) => internal.push(e) });
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Deleted with uses",
         source: "stored",
         value: "abc",
@@ -963,7 +968,7 @@ describe("Secret", () => {
     it("should return the key of a new grant", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Grant rack" });
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Grant",
         source: "stored",
         value: "abc",
@@ -991,7 +996,7 @@ describe("Secret", () => {
         rack: r.key,
         one: true,
       });
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Sift API key",
         source: "stored",
         value: "abc",
@@ -1030,7 +1035,7 @@ describe("Secret", () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Grant rack" });
       const other = await client.racks.create({ name: "Other rack" });
-      const s = await client.secrets.set({
+      const s = await client.secrets.create({
         name: "Grant",
         source: "stored",
         value: "abc",
@@ -1050,7 +1055,7 @@ describe("Secret", () => {
     it("should grant a file certificate of the subject rack", async () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Grant rack" });
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Grant certificate",
         source: "file",
         certificatePath: "/etc/synnax/client.crt",
@@ -1069,7 +1074,7 @@ describe("Secret", () => {
       const client = createTestClient();
       const r = await client.racks.create({ name: "Grant rack" });
       const other = await client.racks.create({ name: "Other rack" });
-      const c = await client.certificates.set({
+      const c = await client.certificates.create({
         name: "Other certificate",
         source: "file",
         certificatePath: "/etc/synnax/client.crt",
@@ -1153,25 +1158,26 @@ describe("Secret", () => {
       expect(usesRequests).toEqual([[stopped.key], [watched.key], [watched.key]]);
     });
 
-    it("should keep the no uses of a secret that a refetch meets during its set", async () => {
+    it("should keep the no uses of a secret that a refetch meets during its create", async () => {
       useFakeTimers();
-      const { secrets, core, listFetches, change, setKeys } = await createFakeSecrets();
+      const { secrets, core, listFetches, change, createKeys } =
+        await createFakeSecrets();
       core.usesOf = () => [];
       const prefix = id.create();
       const list = secrets.watch({ name: { startsWith: prefix }, includeUses: true });
       onTestFinished(list.onChange(() => {}));
       await list.retrieve();
-      const set = Promise.withResolvers<void>();
-      core.set = set.promise;
-      const created = secrets.set({
+      const create = Promise.withResolvers<void>();
+      core.create = create.promise;
+      const created = secrets.create({
         name: `${prefix}-0`,
         source: "stored",
         value: "a",
       });
-      await expect.poll(() => setKeys.length).toBe(1);
-      change(setKeys[0]);
+      await expect.poll(() => createKeys.length).toBe(1);
+      change(createKeys[0]);
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
-      set.resolve();
+      create.resolve();
       const { key } = await created;
       await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
       expect(list.getCached()?.records.map(({ key, uses }) => ({ key, uses }))).toEqual(
@@ -1234,6 +1240,104 @@ describe("Secret", () => {
       expect(usesRequests).toEqual([[q.key]]);
     });
 
+    /**
+     * Creates fake secrets with a query whose answer the client holds without its uses,
+     * so that only a refetch can answer a new subscriber.
+     */
+    const createLackingUses = async () => {
+      const fake = await createFakeSecrets();
+      const q = { key: uuid.create(), includeUses: true };
+      const off = fake.secrets.watch(q).onChange(() => {});
+      await fake.secrets.retrieve(q);
+      off();
+      await vi.advanceTimersByTimeAsync(PAST_GRACE);
+      // Nothing watches the uses now, so the refetch that the change starts drops them.
+      fake.change(q.key);
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      return { ...fake, q };
+    };
+
+    /**
+     * Creates fake secrets as {@link createLackingUses} does, but drops the uses with a
+     * delete and a set of the secret, so the stream can be down or absent.
+     */
+    const createRecreated = async (options: {
+      closed?: boolean;
+      streamless?: boolean;
+    }) => {
+      const fake = await createFakeSecrets(options);
+      const q = { key: uuid.create(), includeUses: true };
+      const off = fake.secrets.watch(q).onChange(() => {});
+      await fake.secrets.retrieve(q);
+      off();
+      await vi.advanceTimersByTimeAsync(PAST_GRACE);
+      await fake.secrets.delete(q.key);
+      await fake.secrets.create({
+        key: q.key,
+        name: q.key,
+        source: "stored",
+        value: "a",
+      });
+      return { ...fake, q };
+    };
+
+    const reported = (cause: Error) =>
+      expect.objectContaining({ message: "failed to maintain secret answers", cause });
+
+    it("should report a failed refetch of uses that a new subscriber lacks", async () => {
+      useFakeTimers();
+      const { secrets, core, errors, q } = await createLackingUses();
+      core.failure = new Error("failed to retrieve uses");
+      onTestFinished(secrets.watch(q).onChange(() => {}));
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(secrets.watch(q).getCached()).toBeUndefined();
+      expect(errors.splice(0)).toEqual([reported(core.failure)]);
+    });
+
+    it("should report a refetch of uses that times out while the stream is live", async () => {
+      useFakeTimers();
+      const { secrets, core, errors, q } = await createLackingUses();
+      core.failure = new Timeout("retrieve timed out");
+      onTestFinished(secrets.watch(q).onChange(() => {}));
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(errors.splice(0)).toEqual([reported(core.failure)]);
+    });
+
+    it("should report a failed refetch of uses for a client with no stream", async () => {
+      useFakeTimers();
+      const { secrets, core, errors, q } = await createRecreated({ streamless: true });
+      core.failure = new Error("failed to retrieve uses");
+      onTestFinished(secrets.watch(q).onChange(() => {}));
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(errors.splice(0)).toEqual([reported(core.failure)]);
+    });
+
+    it("should refetch uses after a reconnect instead of reporting a failure while the stream is down", async () => {
+      useFakeTimers();
+      const { secrets, core, q, open } = await createRecreated({ closed: true });
+      core.failure = new Error("failed to retrieve uses");
+      onTestFinished(secrets.watch(q).onChange(() => {}));
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(secrets.watch(q).getCached()).toBeUndefined();
+      core.failure = undefined;
+      await open();
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(expectLive(secrets.watch(q).getCached()).uses).toEqual(usesOf(q.key));
+    });
+
+    it("should not report a failed refetch of uses after the last subscriber leaves", async () => {
+      useFakeTimers();
+      const { secrets, core, q } = await createLackingUses();
+      core.holding = true;
+      const off = secrets.watch(q).onChange(() => {});
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(core.held).toHaveLength(1);
+      off();
+      core.failure = new Error("failed to retrieve uses");
+      core.held.splice(0).forEach((release) => release());
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    });
+
     it("should keep the uses of a query that watches again inside the grace", async () => {
       useFakeTimers();
       const { secrets, usesRequests, change } = await createFakeSecrets();
@@ -1277,6 +1381,54 @@ describe("Secret", () => {
       expect(list.getCached()).toBeUndefined();
       onTestFinished(list.onChange(() => {}));
       expect((await list.retrieve()).records.map((s) => s.uses)).toEqual([usesOf(key)]);
+    });
+
+    /**
+     * Creates fake secrets with a closed list whose uses a change dropped, so that only
+     * a refetch can answer a new subscriber.
+     */
+    const createListLackingUses = async () => {
+      const fake = await createFakeSecrets();
+      const key = uuid.create();
+      const list = fake.secrets.watch({
+        where: { key: { in: [key] } },
+        includeUses: true,
+      });
+      const off = list.onChange(() => {});
+      await list.retrieve();
+      off();
+      await vi.advanceTimersByTimeAsync(PAST_GRACE);
+      fake.change(key);
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      return { ...fake, list };
+    };
+
+    it("should report a failed refetch of a list that lacks its uses", async () => {
+      useFakeTimers();
+      const { core, errors, list } = await createListLackingUses();
+      core.failure = new Error("failed to retrieve uses");
+      onTestFinished(list.onChange(() => {}));
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(list.getCached()).toBeUndefined();
+      expect(errors.splice(0)).toEqual([
+        expect.objectContaining({
+          message: "failed to maintain secret lists",
+          cause: core.failure,
+        }),
+      ]);
+    });
+
+    it("should not report a failed refetch of a list after its cache closes", async () => {
+      useFakeTimers();
+      const { core, list, close } = await createListLackingUses();
+      core.holding = true;
+      list.onChange(() => {});
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(core.held).toHaveLength(1);
+      await close();
+      core.failure = new Error("failed to retrieve uses");
+      core.held.splice(0).forEach((release) => release());
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     });
 
     it.each([

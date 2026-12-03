@@ -19,7 +19,10 @@ import (
 )
 
 var _ = Describe("ErrorProvider", func() {
-	codec := errors.NewCodec(freighter.ErrorProvider())
+	var codec *errors.Codec
+	BeforeEach(func() {
+		codec = errors.NewCodec(freighter.ErrorProvider())
+	})
 	DescribeTable("Should round-trip a freighter error",
 		func(err error, errType string) {
 			pld := codec.Encode(err, false)
@@ -28,6 +31,7 @@ var _ = Describe("ErrorProvider", func() {
 		},
 		Entry("EOF", io.EOF, "freighter.eof"),
 		Entry("stream closed", freighter.ErrStreamClosed, "freighter.stream_closed"),
+		Entry("interrupted", freighter.ErrInterrupted, "freighter.interrupted"),
 	)
 	It("Should decode another freighter type as an error with its data", func() {
 		Expect(codec.Decode(errors.Payload{Type: "freighter.other", Data: "cat"})).

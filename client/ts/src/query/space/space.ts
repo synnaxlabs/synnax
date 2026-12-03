@@ -121,6 +121,8 @@ export interface Hooks {
    * reconnect. Defaults to a stream that is always live.
    */
   epoch?: () => number;
+  /** Whether the change stream is up now. Defaults to true. */
+  live?: () => boolean;
   /**
    * Whether change delivery keeps subscribed answers current. False when the
    * cache is detached or the cluster refused the stream. Defaults to true.
@@ -141,6 +143,19 @@ export interface Hooks {
 
 export const DEFAULT_DEBOUNCE = TimeSpan.milliseconds(100);
 export const DEFAULT_TEARDOWN_GRACE = TimeSpan.seconds(5);
+
+/**
+ * Whether a failed refetch of an answer needs a report. An answer that its triggers
+ * cover keeps showing, and the reconnect of a down stream refetches. Otherwise each
+ * subscriber waits on the answer with nothing to show.
+ */
+export const reportsFailedRefetch = (
+  hooks: Hooks,
+  { subscribed, covered }: { subscribed: boolean; covered: boolean },
+): boolean =>
+  subscribed &&
+  !covered &&
+  !(hooks.maintained?.() !== false && hooks.live?.() === false);
 
 /**
  * Opens change delivery in the background, since a streaming failure must never block
@@ -246,8 +261,12 @@ export class Space<
   /** Composed corpses interned per tombstone and params, so deleted answers
    *  stay referentially stable. Identity composes reuse the tombstone. */
   private readonly corpses = new WeakMap<Deleted<V>, Map<string, Deleted<D>>>();
-  /** Answers for reads with no live query, interned per entry and params. */
-  private readonly entryAnswers = new WeakMap<object, Map<string, D>>();
+  /** Answers for reads with no live query, interned per entry and params, with the
+   *  trigger versions that each was composed at. */
+  private readonly entryAnswers = new WeakMap<
+    object,
+    Map<string, { versions: number[]; value: D }>
+  >();
   private readonly config: Config<P, D, K, V>;
   private readonly hooks: Hooks & {
     onError: NonNullable<Hooks["onError"]>;
@@ -605,21 +624,23 @@ export class Space<
     );
   }
 
-  /** Composes a rule-1 answer for a read with no live query, interned per entry
-   *  and params. The memo dies with the entry it is keyed on, which a table
-   *  replaces on every content change. */
+  /** Composes a rule-1 answer for a read with no live query, interned per entry,
+   *  params, and trigger versions. A table replaces an entry on every content change,
+   *  and a trigger table can change the answer with no change to the entry. */
   private entryAnswerOf(entry: V, params: P): D {
     if (typeof entry !== "object" || entry === null)
       return this.config.compose([entry], params);
     const hashed = hash(params);
+    const versions = (this.config.triggers ?? []).map((t) => t.version());
     let perEntry = this.entryAnswers.get(entry);
     if (perEntry == null) {
       perEntry = new Map();
       this.entryAnswers.set(entry, perEntry);
     }
-    if (perEntry.has(hashed)) return perEntry.get(hashed) as D;
+    const held = perEntry.get(hashed);
+    if (held != null && array.equal(held.versions, versions)) return held.value;
     const value = this.config.compose([entry], params);
-    perEntry.set(hashed, value);
+    perEntry.set(hashed, { versions, value });
     return value;
   }
 
@@ -794,7 +815,17 @@ export class Space<
       if (query.generation !== generation) return;
       // A refetch revalidates an answer the caller already has. Failing to
       // confirm it is not grounds for taking it away, but reads stop trusting it.
-      if (query.state.variant === "ready") return this.markStale(query);
+      if (query.state.variant === "ready") {
+        this.markStale(query);
+        if (
+          reportsFailedRefetch(this.hooks, {
+            subscribed: query.handlers.size > 0,
+            covered: this.triggersCover(query.params, query.state.keys),
+          })
+        )
+          this.report(reason);
+        return;
+      }
       query.state = { variant: "error", error: errors.fromUnknown(reason) };
       return;
     }

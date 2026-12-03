@@ -163,6 +163,23 @@ var _ = Describe("Migrate", func() {
 		})
 	})
 
+	Describe("Applied", func() {
+		It("Should report whether a namespace ran a migration", func(ctx SpecContext) {
+			testDB := DeferClose(OpenGorpMsgpackDB())
+			Expect(migrateWithEntryV1(ctx, testDB, []gorp.Migration{
+				migrate.New(
+					"noop",
+					func(context.Context, gorp.Tx, alamos.Instrumentation) error { return nil },
+				),
+			})).To(Succeed())
+			tx := testDB.OpenTx()
+			defer func() { Expect(tx.Close()).To(Succeed()) }()
+			Expect(gorp.Applied(tx, testNamespace, "noop")).To(BeTrue())
+			Expect(gorp.Applied(tx, testNamespace, "other")).To(BeFalse())
+			Expect(gorp.Applied(tx, "other", "noop")).To(BeFalse())
+		})
+	})
+
 	Describe("Error handling", func() {
 		It("Should not commit when a migration fails", func(ctx SpecContext) {
 			testDB := OpenGorpMsgpackDB()

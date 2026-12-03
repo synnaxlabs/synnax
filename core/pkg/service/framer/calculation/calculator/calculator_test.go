@@ -55,6 +55,7 @@ var _ = Describe("Calculator", Ordered, func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
@@ -70,8 +71,10 @@ var _ = Describe("Calculator", Ordered, func() {
 	) (*calculator.Calculator, channel.Channel) {
 		GinkgoHelper()
 		if indexes != nil {
+			// Specs share one index between calculators, and a name holds one channel.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).CreateMany(ctx, indexes)
+				return channelSvc.NewWriter(tx).
+					CreateMany(ctx, indexes, channel.RetrieveIfNameExists())
 			})).To(Succeed())
 		}
 		if bases != nil {
@@ -79,9 +82,9 @@ var _ = Describe("Calculator", Ordered, func() {
 				if channel.Virtual {
 					continue
 				}
-				toGet := i
-				if len(*indexes) == 1 {
-					toGet = 0
+				toGet := 0
+				if len(*indexes) > 1 {
+					toGet = i
 				}
 				channel.LocalIndex = (*indexes)[toGet].LocalKey
 				(*bases)[i] = channel
@@ -385,6 +388,9 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(
 				of.Get(calc.Index()).Series[0].Alignment,
 			).To(Equal(telem.NewAlignment(10, 5)))
+			for _, k := range []channel.Key{calc.Key(), calc.Index()} {
+				Expect(of.Get(k).Series[0].Clock).To(Equal(uint32(calc.Index())))
+			}
 		})
 
 		Specify(
@@ -731,6 +737,74 @@ var _ = Describe("Calculator", Ordered, func() {
 				of.Get(calc.Key()).Series[0],
 			).To(MatchSeriesDataV[float32](5.0, 5.0, 6.0))
 		})
+	})
+
+	Describe("Input data type changes", func() {
+		// openDoubled opens a calculation that doubles a float32 virtual input.
+		openDoubled := func(
+			ctx SpecContext,
+		) (*calculator.Calculator, channel.Channel, channel.Key) {
+			GinkgoHelper()
+			base := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}}
+			c, calc := open(ctx, nil, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				Expression: "return " + base[0].Name + " * 2",
+			})
+			return c, base[0], calc.Key()
+		}
+
+		// at returns s at sample a of the first domain.
+		at := func(s telem.Series, a uint32) telem.Series {
+			s.Alignment = telem.NewAlignment(0, a)
+			return s
+		}
+
+		It("Should keep calculating when an input changes its data type", func(
+			ctx SpecContext,
+		) {
+			c, in, out := openDoubled(ctx)
+			of, changed := MustSucceed2(c.Next(
+				ctx,
+				frame.NewUnary(in.Key(), telem.NewSeriesV[float32](1.5)),
+				frame.Frame{},
+			))
+			Expect(changed).To(BeTrue())
+			Expect(of.Get(out).Series[0]).To(MatchSeriesDataV[float32](3))
+			of, changed = MustSucceed2(c.Next(
+				ctx,
+				frame.NewUnary(in.Key(), at(telem.NewSeriesV[int16](4), 1)),
+				frame.Frame{},
+			))
+			Expect(changed).To(BeTrue())
+			Expect(of.Get(out).Series[0]).To(MatchSeriesDataV[float32](8))
+		})
+
+		It("Should fail a step whose number input holds text, then keep calculating",
+			func(ctx SpecContext) {
+				c, in, out := openDoubled(ctx)
+				Expect(c.Next(
+					ctx,
+					frame.NewUnary(in.Key(), telem.NewSeriesV("a")),
+					frame.Frame{},
+				)).Error().To(MatchError(fmt.Sprintf(
+					"channel %s (%d): cannot convert a string series to float32",
+					in.Name,
+					in.Key(),
+				)))
+				of, changed := MustSucceed2(c.Next(
+					ctx,
+					frame.NewUnary(in.Key(), at(telem.NewSeriesV[float32](2), 1)),
+					frame.Frame{},
+				))
+				Expect(changed).To(BeTrue())
+				Expect(of.Get(out).Series[0]).To(MatchSeriesDataV[float32](4))
+			},
+		)
 	})
 
 	Describe("Accumulation", func() {

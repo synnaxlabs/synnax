@@ -141,6 +141,74 @@ class TestRegistry:
             )
         assert set(filtered) == {10}
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("registered", "read"),
+        [("key", "name"), ("key", "key text"), ("name", "key text")],
+    )
+    async def test_process_read_by_other_reference(
+        self,
+        fresh_client: sy.Synnax,
+        virtual_channel: sy.Channel,
+        registered: str,
+        read: str,
+    ) -> None:
+        """Should read a registered channel by its name or by its key as text, however
+        the handler registered it."""
+        refs: dict[str, int | str] = {
+            "key": virtual_channel.key,
+            "name": virtual_channel.name,
+            "key text": str(virtual_channel.key),
+        }
+        values: list[SampleValue] = []
+
+        @fresh_client.signals.on(refs[registered], filter_f=lambda _: True)
+        def handler(state: Latest) -> None:
+            values.append(state[refs[read]])
+
+        async with processing(fresh_client):
+            await write_until(fresh_client, virtual_channel, 4, lambda: len(values) > 0)
+        assert values[-1] == 4
+
+    @pytest.mark.asyncio
+    async def test_look_up_a_missing_path_once(
+        self,
+        fresh_client: sy.Synnax,
+        virtual_channel: sy.Channel,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Should ask the Core once for a path that no channel is at, across two
+        process calls that read it."""
+        missing = f"test_{random_name()}_missing"
+        retriever = fresh_client.signals._channel_retriever
+        look_up = retriever.look_up
+        asked: list[sy.channel.Params] = []
+
+        def counted(channels: sy.channel.Params) -> list[sy.channel.Payload]:
+            if channels == missing:
+                asked.append(channels)
+            return look_up(channels)
+
+        monkeypatch.setattr(retriever, "look_up", counted)
+        reads = 0
+
+        @fresh_client.signals.on(virtual_channel.key, filter_f=lambda _: True)
+        def handler(state: Latest) -> None:
+            nonlocal reads
+            reads += 1
+            with pytest.raises(KeyError):
+                state[missing]
+
+        async def process_until(want: int) -> None:
+            async with processing(fresh_client):
+                await write_until(
+                    fresh_client, virtual_channel, 1, lambda: reads >= want
+                )
+
+        await process_until(2)
+        await process_until(4)
+        assert asked == [missing]
+
 
 @pytest.mark.signals
 class TestRegistryDispatch:

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package graph tracks every calculated channel, its dependencies, and its inferred
+// data type. It writes the status of each calculated channel.
 package graph
 
 import (
@@ -405,7 +407,7 @@ func (g *Graph) hydratePass(
 		if err != nil {
 			statuses[ch.Key()] = calculation.StatusFromError(ch.Key(), ch.Name, err)
 			h.invalid++
-			g.L.Debug(
+			g.L.Warn(
 				"channel expression invalid",
 				zap.Stringer("channel", ch.Key()),
 				zap.String("name", ch.Name),

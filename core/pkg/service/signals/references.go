@@ -63,12 +63,12 @@ func (r ReferenceChanges) OnChange(
 func (p *Provider) ReferenceChanges() ReferenceChanges { return p.references }
 
 // PublishReferenceChanges declares the channel sy_reference_change. For each commit
-// that adds or removes a link, Start writes to it the resource ID of each target of
-// those links, once, and ReferenceChanges delivers each target with the holders whose
-// links to it changed: holderOf returns the resource of a holder. The holders never
-// reach the channel, so no reader of it learns a holder that its subject cannot
-// retrieve. Call it once every table with references is open: it fails when a table
-// that a reference points at names no resource type.
+// that adds or removes a link, Run writes to it the resource ID of each target of those
+// links, once, and ReferenceChanges delivers each target with the holders whose links
+// to it changed: holderOf returns the resource of a holder. The holders never reach the
+// channel, so no reader of it learns a holder that its subject cannot retrieve. Call it
+// once every table with references is open: it fails when a table that a reference
+// points at names no resource type.
 func (p *Provider) PublishReferenceChanges(
 	ctx context.Context,
 	holderOf func(gorp.Target) resource.ID,

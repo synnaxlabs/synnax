@@ -14,6 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { useMemoEach } from "@synnaxlabs/lyra/memo";
 import { triggerReflow } from "@synnaxlabs/lyra/util";
 import { type dimensions, location } from "@synnaxlabs/x";
 import {
@@ -41,6 +42,7 @@ import {
 import { createPortal } from "react-dom";
 
 import { CSS } from "@/css";
+import { Keepout } from "@/schematic/keepout";
 import { Diagram } from "@/vis/diagram";
 
 type DraggableElement = ReactElement<{
@@ -70,28 +72,25 @@ export const Item: FC<ItemProps> = tag(({ children }) => children);
 
 export const createItem = <P extends {}>(component: FC<P>): FC<P> => tag(component);
 
-const resolveItem = (child: ReactNode): ReactElement<ItemProps> | null => {
-  if (!isValidElement(child)) return null;
-  if (!(child.type as unknown as Record<symbol, true>)?.[TAG]) return null;
-  if (child.type === Item) return child as ReactElement<ItemProps>;
+// An item component is a pure function of its props, so the same props make the same
+// item.
+const resolveItem = (child: ReactElement): ItemProps | null => {
+  if (child.type === Item) return child.props as ItemProps;
   const rendered = (child.type as (props: unknown) => ReactNode)(child.props);
   return isValidElement(rendered) && rendered.type === Item
-    ? (rendered as ReactElement<ItemProps>)
+    ? (rendered.props as ItemProps)
     : null;
 };
 
-const splitChildren = (
-  children: ReactNode,
-): { items: ItemProps[]; body: ReactNode[] } => {
-  const items: ItemProps[] = [];
-  const body: ReactNode[] = [];
-  Children.forEach(children, (child) => {
-    const item = resolveItem(child);
-    if (item != null) items.push(item.props);
-    else body.push(child);
-  });
-  return { items, body };
-};
+const isItem = (child: ReactNode): child is ReactElement =>
+  isValidElement(child) &&
+  (child.type as unknown as Record<symbol, true>)?.[TAG] === true;
+
+const keyOf = (child: ReactElement): string => String(child.key);
+
+// A keyed copy keeps the props of its element.
+const sameProps = (a: ReactElement, b: ReactElement): boolean =>
+  a.type === b.type && a.props === b.props;
 
 export interface GridProps extends PropsWithChildren<{}> {
   editable: boolean;
@@ -178,11 +177,9 @@ const RESIZE_CONTROLS: {
 
 const RESIZE_OVERLAY_CLASS = CSS.B("resize-overlay");
 
-const reflowPane = (nodeKey: string) => {
-  const node = Diagram.selectNode(nodeKey);
-  const nearestDiagram = node.closest(".react-flow__pane");
-  if (nearestDiagram != null) triggerReflow(nearestDiagram as HTMLElement);
-};
+// WebKit keeps the old layout of a vertical-rl label when its slot swaps between the
+// static and editable forms. Only the node lays out again, not the whole diagram.
+const reflowNode = (nodeKey: string) => triggerReflow(Diagram.selectNode(nodeKey));
 
 interface SlotProps {
   loc: location.Location;
@@ -288,17 +285,29 @@ export const Grid: FC<GridProps> = ({
   nodeKey,
   orientation = "left",
 }) => {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  // Position keys keep the body mounted while items come and go.
+  const all = Children.toArray(children);
+  const tagged = all.filter(isItem);
+  // A symbol draws again on each live value, so the slots keep their items until one of
+  // them changes.
+  const resolved = useMemoEach(tagged, keyOf, sameProps, resolveItem);
+  const items = resolved.filter((item) => item != null);
+  const placed = new Set<ReactNode>(tagged.filter((_, i) => resolved[i] != null));
+  const body = all.filter((child) => !placed.has(child));
+  const slots = items.map((i) => `${i.itemKey}@${i.location}`).join();
+  const layout = `${orientation}|${slots}`;
+  Keepout.useReport(nodeKey, bodyRef, layout);
   const prevEditable = useRef(editable);
   useLayoutEffect(() => {
     if (editable === prevEditable.current) return;
     prevEditable.current = editable;
-    reflowPane(nodeKey);
+    reflowNode(nodeKey);
   }, [editable, nodeKey]);
   // Non-draggable symbols are grouped; their rotate and resize affordances hide too.
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
   const [resizeCursor, setResizeCursor] = useState<string | null>(null);
   const resizeOverlayStyle: CSSProperties = { cursor: resizeCursor ?? undefined };
-  const { items, body } = splitChildren(children);
   const handleRotate = () =>
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
   let resizeControls: ReactElement[] | null = null;
@@ -361,7 +370,9 @@ export const Grid: FC<GridProps> = ({
           <div className={RESIZE_OVERLAY_CLASS} style={resizeOverlayStyle} />,
           document.body,
         )}
-      <div className={DRAG_HANDLE_CLASS}>{body}</div>
+      <div ref={bodyRef} className={DRAG_HANDLE_CLASS}>
+        {body}
+      </div>
     </>
   );
 };

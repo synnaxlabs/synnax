@@ -65,7 +65,7 @@ kind_from_pb(::x::payload::pb::Kind pb) {
         case ::x::payload::pb::KIND_BYTES:
             return {KIND_BYTES, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Kind protobuf value")};
+            return {{}, x::errors::Error("unrecognized Kind protobuf value")};
     }
 }
 
@@ -98,56 +98,8 @@ time_format_from_pb(::x::payload::pb::TimeFormat pb) {
         case ::x::payload::pb::TIME_FORMAT_UNIX_NS:
             return {TIME_FORMAT_UNIX_NS, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized TimeFormat protobuf value")};
+            return {{}, x::errors::Error("unrecognized TimeFormat protobuf value")};
     }
-}
-
-inline std::pair<::x::payload::pb::FloatEntry, x::errors::Error>
-FloatEntry::to_proto() const {
-    ::x::payload::pb::FloatEntry pb;
-    pb.set_label(this->label);
-    pb.set_value(this->value.to_proto());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<FloatEntry, x::errors::Error>
-FloatEntry::from_proto(const ::x::payload::pb::FloatEntry &pb) {
-    FloatEntry cpp;
-    cpp.label = pb.label();
-    cpp.value = Float::from_proto(pb.value());
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::x::payload::pb::IntegerEntry, x::errors::Error>
-IntegerEntry::to_proto() const {
-    ::x::payload::pb::IntegerEntry pb;
-    pb.set_label(this->label);
-    pb.set_value(this->value.to_proto());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<IntegerEntry, x::errors::Error>
-IntegerEntry::from_proto(const ::x::payload::pb::IntegerEntry &pb) {
-    IntegerEntry cpp;
-    cpp.label = pb.label();
-    cpp.value = Integer::from_proto(pb.value());
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::x::payload::pb::UnsignedEntry, x::errors::Error>
-UnsignedEntry::to_proto() const {
-    ::x::payload::pb::UnsignedEntry pb;
-    pb.set_label(this->label);
-    pb.set_value(this->value.to_proto());
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<UnsignedEntry, x::errors::Error>
-UnsignedEntry::from_proto(const ::x::payload::pb::UnsignedEntry &pb) {
-    UnsignedEntry cpp;
-    cpp.label = pb.label();
-    cpp.value = Unsigned::from_proto(pb.value());
-    return {cpp, x::errors::NIL};
 }
 
 inline std::pair<::x::payload::pb::StringEntry, x::errors::Error>
@@ -161,22 +113,6 @@ StringEntry::to_proto() const {
 inline std::pair<StringEntry, x::errors::Error>
 StringEntry::from_proto(const ::x::payload::pb::StringEntry &pb) {
     StringEntry cpp;
-    cpp.label = pb.label();
-    cpp.value = pb.value();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::x::payload::pb::BooleanEntry, x::errors::Error>
-BooleanEntry::to_proto() const {
-    ::x::payload::pb::BooleanEntry pb;
-    pb.set_label(this->label);
-    pb.set_value(this->value);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<BooleanEntry, x::errors::Error>
-BooleanEntry::from_proto(const ::x::payload::pb::BooleanEntry &pb) {
-    BooleanEntry cpp;
     cpp.label = pb.label();
     cpp.value = pb.value();
     return {cpp, x::errors::NIL};

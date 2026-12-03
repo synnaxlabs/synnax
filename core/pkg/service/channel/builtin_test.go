@@ -349,7 +349,8 @@ var _ = Describe("Built-in channels across restarts", func() {
 			)
 			defer func() { Expect(node.Close()).To(Succeed()) }()
 			groupSvc := MustSucceed(group.OpenService(ctx, group.ServiceConfig{
-				DB: node.DB,
+				DB:        node.DB,
+				NameRules: NameRules(),
 			}))
 			defer func() { Expect(groupSvc.Close()).To(Succeed()) }()
 			statusSvc := MustSucceed(status.OpenService(ctx, status.ServiceConfig{
@@ -360,6 +361,7 @@ var _ = Describe("Built-in channels across restarts", func() {
 				Channel: node.Channel,
 				DB:      node.DB,
 				TS:      node.Storage.TS,
+				Framer:  node.Framer,
 				HostKey: node.Identity.HostKey,
 				Status:  statusSvc,
 			}))

@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
 	"github.com/synnaxlabs/x/encoding/json"
-	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -25,12 +24,12 @@ import (
 )
 
 type setRequest struct {
-	Key   string `json:"key"   msgpack:"key"`
-	Value string `json:"value" msgpack:"value"`
+	Key   string `json:"key"`
+	Value string `json:"value"`
 }
 
 type setResponse struct {
-	Previous string `json:"previous" msgpack:"previous"`
+	Previous string `json:"previous"`
 }
 
 var errRefused = errors.New("refused")
@@ -101,19 +100,6 @@ var _ = Describe("Batch", func() {
 			Expect(stored("a")).To(Equal("2"))
 		},
 	)
-
-	It("Should decode MessagePack payloads", func(ctx SpecContext) {
-		body := MustSucceed(msgpack.Codec.Encode(map[string]any{
-			"requests": []map[string]any{{
-				"endpoint": "/set",
-				"payload":  map[string]any{"key": "b", "value": "3"},
-			}},
-		}))
-		var req batch.ExecRequest
-		Expect(msgpack.Codec.Decode(body, &req)).To(Succeed())
-		MustSucceed(exec(ctx, req))
-		Expect(stored("b")).To(Equal("3"))
-	})
 
 	It("Should stop at the first error and commit nothing", func(ctx SpecContext) {
 		Expect(exec(ctx, decode(`{"requests": [

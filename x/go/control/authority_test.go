@@ -17,7 +17,10 @@ import (
 )
 
 var _ = Describe("ErrorProvider", func() {
-	codec := errors.NewCodec(control.ErrorProvider())
+	var codec *errors.Codec
+	BeforeEach(func() {
+		codec = errors.NewCodec(control.ErrorProvider())
+	})
 	It("Should round-trip an unauthorized error", func() {
 		pld := codec.Encode(errors.Wrap(control.ErrUnauthorized, "ch 5"), false)
 		Expect(pld.Type).To(Equal("sy.control.unauthorized"))

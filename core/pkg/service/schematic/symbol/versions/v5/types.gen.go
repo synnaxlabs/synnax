@@ -32,47 +32,32 @@ import (
 // Key is a unique identifier for a schematic symbol.
 type Key = v4.Key
 
-// Region is a visual styling area within a symbol state, targeting specific SVG
-// elements for dynamic coloring.
-type Region = v4.Region
-
-// StateOverride is a node's replacement for the region colors of one value that it
-// draws.
-type StateOverride struct {
-	// Key is the key of the value that the override colors.
-	Key string `json:"key" msgpack:"key"`
-	// Name is a human-readable name for the value.
-	Name string `json:"name" msgpack:"name"`
-	// Regions contains the regions that the override colors.
-	Regions []Region `json:"regions" msgpack:"regions"`
-}
-
 // Handle is a connection point on a symbol for linking to other diagram elements.
 type Handle = v4.Handle
 
 // DrawingType is the "type" value that selects a variant of Drawing.
 type DrawingType string
 
-// SvgDrawingType is a drawing stored as SVG markup.
-const SvgDrawingType DrawingType = "svg"
+// SVGDrawingType is a drawing stored as SVG markup.
+const SVGDrawingType DrawingType = "svg"
 
 // DrawingVariant is implemented by every Drawing variant.
 type DrawingVariant interface {
 	isDrawingVariant()
 }
 
-// SvgDrawing is a drawing stored as SVG markup.
-type SvgDrawing struct {
+// SVGDrawing is a drawing stored as SVG markup.
+type SVGDrawing struct {
 	// Markup is the SVG markup of the drawing.
 	Markup string `json:"markup" msgpack:"markup"`
 }
 
-func (SvgDrawing) isDrawingVariant() {}
+func (SVGDrawing) isDrawingVariant() {}
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (s SvgDrawing) Validate() error {
-	v := validate.New("SvgDrawing")
+func (s SVGDrawing) Validate() error {
+	v := validate.New("SVGDrawing")
 	v.NotEmptyString("markup", s.Markup)
 	return v.Error()
 }
@@ -87,11 +72,11 @@ func (u Drawing) MarshalJSONTo(enc *jsontext.Encoder) error {
 	switch v := u.Variant.(type) {
 	case nil:
 		return enc.WriteToken(jsontext.Null)
-	case SvgDrawing:
+	case SVGDrawing:
 		return json.MarshalEncode(enc, struct {
 			Type DrawingType `json:"type"`
-			SvgDrawing
-		}{Type: SvgDrawingType, SvgDrawing: v})
+			SVGDrawing
+		}{Type: SVGDrawingType, SVGDrawing: v})
 	default:
 		return errors.Newf("Drawing: unknown variant %T", v)
 	}
@@ -117,15 +102,15 @@ func (u *Drawing) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case SvgDrawingType:
+	case SVGDrawingType:
 		var v struct {
 			Type DrawingType `json:"type"`
-			SvgDrawing
+			SVGDrawing
 		}
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		u.Variant = v.SvgDrawing
+		u.Variant = v.SVGDrawing
 	default:
 		return errors.Wrapf(
 			validate.ErrValidation,
@@ -139,8 +124,8 @@ func (u *Drawing) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 // Type returns the type of the active variant, or an empty type when there is none.
 func (u Drawing) Type() DrawingType {
 	switch u.Variant.(type) {
-	case SvgDrawing:
-		return SvgDrawingType
+	case SVGDrawing:
+		return SVGDrawingType
 	}
 	return ""
 }
@@ -151,7 +136,7 @@ func (u Drawing) Validate() error {
 	v := validate.New("Drawing")
 	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
-	case SvgDrawing:
+	case SVGDrawing:
 		v.Exec(variant.Validate)
 	}
 	return v.Error()
@@ -1426,8 +1411,6 @@ type Spec struct {
 	Looks []Look `json:"looks" msgpack:"looks"`
 	// Interactions are what pointer gestures on the parts do.
 	Interactions []Interaction `json:"interactions" msgpack:"interactions"`
-	// Variant is the node variant that a placement makes: 'static' or 'actuator'.
-	Variant string `json:"variant" msgpack:"variant"`
 	// Scale is the symbol scale factor.
 	Scale float64 `json:"scale" msgpack:"scale"`
 	// StrokeScaled is true when stroke width scales with the symbol size.
@@ -1465,7 +1448,6 @@ func (s *Spec) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (s Spec) Validate() error {
 	v := validate.New("Spec")
-	v.NotEmptyString("variant", s.Variant)
 	v.Exec(func() error { return validate.PathedError(s.Drawing.Validate(), "drawing") })
 	for i := range s.Handles {
 		v.Exec(func() error { return validate.PathedError(s.Handles[i].Validate(), "handles", strconv.Itoa(i)) })

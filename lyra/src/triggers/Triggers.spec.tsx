@@ -132,6 +132,41 @@ describe("Triggers", () => {
       });
     });
     describe("Config", () => {
+      describe("compareModeConfigs", () => {
+        it("should equate configs with the same triggers in new arrays", () => {
+          const a: Triggers.ModeConfig<"a" | "b"> = {
+            defaultMode: "a",
+            modes: { a: [["Shift"]], b: [["Shift", "Control"]] },
+          };
+          const b: Triggers.ModeConfig<"a" | "b"> = {
+            defaultMode: "a",
+            modes: { a: [["Shift"]], b: [["Control", "Shift"]] },
+          };
+          expect(Triggers.compareModeConfigs([a], [b])).toBe(true);
+        });
+        it("should tell apart configs with different triggers", () => {
+          const a: Triggers.ModeConfig<"a"> = {
+            defaultMode: "a",
+            modes: { a: [["Shift"]] },
+          };
+          const b: Triggers.ModeConfig<"a"> = {
+            defaultMode: "a",
+            modes: { a: [["Control"]] },
+          };
+          expect(Triggers.compareModeConfigs([a], [b])).toBe(false);
+        });
+        it("should tell apart configs with different modes of the same count", () => {
+          const a: Triggers.ModeConfig<string> = {
+            defaultMode: "a",
+            modes: { a: [["Shift"]] },
+          };
+          const b: Triggers.ModeConfig<string> = {
+            defaultMode: "a",
+            modes: { b: [["Shift"]] },
+          };
+          expect(Triggers.compareModeConfigs([a], [b])).toBe(false);
+        });
+      });
       describe("determineMode", () => {
         it("should select the matching mode with the highest complexity", () => {
           const config: Triggers.ModeConfig<"a" | "b"> = {
@@ -735,13 +770,15 @@ describe("Triggers", () => {
         stage: "start",
         stopPropagation: expect.any(Function),
       });
+      fireEvent.keyUp(document.body, { code: "KeyA" });
+      expect(callback).toHaveBeenCalledTimes(2);
 
       // Move cursor out of region
       fireEvent.mouseMove(document.body, { clientX: -10, clientY: -10 });
 
       // Key press should not trigger because cursor is outside region
       fireEvent.keyDown(document.body, { code: "KeyA" });
-      expect(callback).toHaveBeenCalledTimes(1); // Still only called once
+      expect(callback).toHaveBeenCalledTimes(2);
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
     });
@@ -871,6 +908,7 @@ describe("Triggers", () => {
       ["Minus", "-"],
       ["Equal", "="],
       ["Period", "."],
+      ["Quote", "'"],
       ["Space", " "],
     ];
 
@@ -1364,6 +1402,44 @@ describe("Triggers", () => {
       fireEvent.keyUp(target, { code: "KeyA", shiftKey: false });
       fireEvent.keyUp(target, { code: "KeyB", shiftKey: false });
       fireEvent.keyUp(target, { code: "KeyC", shiftKey: false });
+    });
+
+    describe("lost key up", () => {
+      const renderStages = (triggers: Triggers.Trigger[]) => {
+        const stages: Triggers.Stage[] = [];
+        renderHook(
+          () =>
+            Triggers.use({
+              triggers,
+              double: true,
+              callback: ({ stage }) => stages.push(stage),
+            }),
+          { wrapper: TriggersWrapper },
+        );
+        return stages;
+      };
+
+      // macOS sends no key up for Equal while Cmd is held.
+      it.each([
+        { repeat: false, stages: ["start", "end", "start"] },
+        { repeat: true, stages: ["start"] },
+      ])(
+        "should treat a second Cmd+Equal press as a new press (repeat: $repeat)",
+        ({ repeat, stages }) => {
+          const seen = renderStages([["Control", "Equal"]]);
+          fireEvent.keyDown(document.body, { code: "MetaLeft", metaKey: true });
+          fireEvent.keyDown(document.body, { code: "Equal", metaKey: true });
+          fireEvent.keyDown(document.body, { code: "Equal", metaKey: true, repeat });
+          expect(seen).toEqual(stages);
+        },
+      );
+
+      it("should keep a modifier held when its twin goes down", () => {
+        const seen = renderStages([["Control"]]);
+        fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
+        fireEvent.keyDown(document.body, { code: "MetaLeft", ctrlKey: true });
+        expect(seen).toEqual(["start"]);
+      });
     });
 
     describe("priority and stopPropagation", () => {

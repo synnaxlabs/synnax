@@ -29,7 +29,7 @@ import { join } from "@/framer/cache/join";
 import { latest as cacheLatest } from "@/framer/cache/latest";
 import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
-import { UnsupportedError } from "@/index";
+import { AccessDeniedError, UnsupportedError } from "@/index";
 import { SyntheticCore } from "@/testutil";
 
 const START = TimeStamp.seconds(1_000_000);
@@ -42,6 +42,7 @@ const createLatest = (
   onRead: (key: channel.Key) => void | Promise<void> = () => {},
   readOf: (key: channel.Key, read: MultiSeries) => MultiSeries = (_, read) => read,
   onRetrieve: () => void | Promise<void> = () => {},
+  maxRetries = Infinity,
 ) => {
   const store = new cacheStore.Store({ now: core.now });
   const streamer = new cacheStreamer.Multiplexed({
@@ -60,7 +61,7 @@ const createLatest = (
       return await core.retrieveChannels(keys);
     },
     now: core.now,
-    breaker: { baseInterval: TimeSpan.milliseconds(10) },
+    breaker: { baseInterval: TimeSpan.milliseconds(10), maxRetries },
     readLatest: async (keys, count, tr) => {
       const frame = new framer.Frame();
       for (const key of keys) {
@@ -147,6 +148,63 @@ describe("Latest", () => {
         await close();
       }
     });
+  });
+
+  it("should keep the newest samples of the old type across a type change", async () => {
+    const core = createCore();
+    const { open, close } = createLatest(core);
+    const key = core.data[0].key;
+    const latest = open(100, undefined, key);
+    try {
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+      await expect.poll(() => latest.value().series.length, POLL).toBe(100);
+      await expect.poll(() => core.streams(key), POLL).toBe(true);
+      core.retype(key, DataType.FLOAT64);
+      core.advance(TimeSpan.milliseconds(100));
+      await expect
+        .poll(
+          () =>
+            latest
+              .value()
+              .series.series.some((s) => s.dataType.equals(DataType.FLOAT64)),
+          POLL,
+        )
+        .toBe(true);
+      const types = new Set(
+        latest.value().series.series.map((s) => s.dataType.toString()),
+      );
+      expect([...types]).toEqual([
+        DataType.FLOAT32.toString(),
+        DataType.FLOAT64.toString(),
+      ]);
+      expect(latest.value().series.length).toBeGreaterThanOrEqual(100);
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should keep a read that holds two data types whole", async () => {
+    const core = createCore();
+    const key = core.data[0].key;
+    // The newest stored samples change type halfway, as after a type change.
+    const { open, close } = createLatest(core, undefined, (_, read) => {
+      const all = read.series.flatMap((s) => {
+        const half = Math.floor(s.length / 2);
+        return [s.slice(0, half), s.slice(half)];
+      });
+      return new MultiSeries(
+        all.map((s, i) => (i < all.length / 2 ? s : s.convert(DataType.FLOAT64))),
+      );
+    });
+    const latest = open(100, undefined, key);
+    try {
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+      expect(latest.value().series.length).toBe(100);
+    } finally {
+      latest.close();
+      await close();
+    }
   });
 
   it("should keep its samples on a missed invalidation and read on a history one", async () => {
@@ -268,9 +326,13 @@ describe("Latest", () => {
       await expect.poll(() => waiting, POLL).toBe(true);
       core.advance(TimeSpan.milliseconds(100));
       await expect.poll(() => latest.value().series.length, POLL).toBe(10);
-      expect(latest.value().status.variant).toBe("loading");
+      expect(latest.value()).toMatchObject({
+        status: { variant: "loading" },
+        reading: true,
+      });
       release();
       await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+      expect(latest.value().reading).toBe(false);
       const times = timesOf(latest);
       expect(times).toHaveLength(1000);
       const steps = new Set(times.slice(1).map((t, i) => t - times[i]));
@@ -326,6 +388,57 @@ describe("Latest", () => {
         variant: "error",
         message: "Failed to read channel data",
       });
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should keep reading while a failed read retries", async () => {
+    const core = createCore();
+    const { open, close } = createLatest(core, () => {
+      throw new Error("stream closed unexpectedly");
+    });
+    const latest = open(1000, undefined, core.index.key);
+    try {
+      await expect.poll(() => latest.value().status.variant, POLL).toBe("error");
+      expect(latest.value().reading).toBe(true);
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should end the read once it fails for good", async () => {
+    const core = createCore();
+    const { open, close } = createLatest(core, () => {
+      throw new AccessDeniedError("no access");
+    });
+    const latest = open(1000, undefined, core.index.key);
+    try {
+      await expect.poll(() => latest.value().reading, POLL).toBe(false);
+      expect(latest.value().status.variant).toBe("error");
+    } finally {
+      latest.close();
+      await close();
+    }
+  });
+
+  it("should end the read once it runs out of retries", async () => {
+    const core = createCore();
+    const { open, close } = createLatest(
+      core,
+      () => {
+        throw new Error("stream closed unexpectedly");
+      },
+      undefined,
+      undefined,
+      2,
+    );
+    const latest = open(1000, undefined, core.index.key);
+    try {
+      await expect.poll(() => latest.value().reading, POLL).toBe(false);
+      expect(latest.value().status.variant).toBe("error");
     } finally {
       latest.close();
       await close();
@@ -1135,7 +1248,7 @@ describe("Latest", () => {
       }
     });
 
-    it("should stamp the writes after a data type change", async () => {
+    it("should stamp the writes on both sides of a data type change", async () => {
       const core = createCore(true);
       const { open, close } = createLatest(core);
       const key = core.virtual!.key;
@@ -1153,11 +1266,17 @@ describe("Latest", () => {
           timeRange: t1.spanRange(TimeSpan.nanoseconds(2)),
         });
         core.stream(new framer.Frame(key, retyped));
-        await expect
-          .poll(() => latest.value().series.series[0]?.dataType.toString(), POLL)
-          .toBe(DataType.FLOAT64.toString());
-        expect(timedOf(latest)).toEqual([t1.valueOf(), t1.valueOf() + 1n]);
-        expect(latest.timeAt(10n)).toBeNull();
+        await expect.poll(() => latest.value().series.length, POLL).toBe(4);
+        expect(latest.value().series.series.map((s) => s.dataType.toString())).toEqual([
+          DataType.FLOAT32.toString(),
+          DataType.FLOAT64.toString(),
+        ]);
+        expect(timedOf(latest)).toEqual([
+          t0.valueOf(),
+          t0.valueOf() + 1n,
+          t1.valueOf(),
+          t1.valueOf() + 1n,
+        ]);
       } finally {
         latest.close();
         await close();

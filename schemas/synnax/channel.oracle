@@ -44,13 +44,12 @@ LocalKey uint20 {
 }
 
 Name = string {
-    @doc value         """
+    @doc value """
         is a human-readable name for a channel. Must start with a letter or underscore
         and contain only letters, digits, and underscores. Names are not guaranteed to
         be unique across channels.
     """
-    @go output         "core/pkg/service/channel"
-    @validate required
+    @go output "core/pkg/service/channel"
 }
 
 OperationType enum {
@@ -89,7 +88,7 @@ Operation struct {
             sample. If 0, no reset channel is used.
         """
     }
-    duration      telem.TimeSpan = 0 {
+    duration      telem.TimeSpan = 0s {
         @doc value """
             is the interval at which the aggregation resets. If 0, the aggregation is
             not reset on a timer.
@@ -106,6 +105,59 @@ Operation struct {
     @pb
 }
 
+Rewire struct {
+    from Key = 0 {
+        @doc value     """
+            is the channel that held the path, or 0 for a span that no channel held.
+        """
+        @ref direction read
+        @ref kind      use
+        @ref on_delete weak
+    }
+    at   telem.TimeStamp {
+        @doc value "is the time at which the holder stopped holding the path."
+    }
+
+    @cpp omit
+    @doc value  "is one past holder of a channel's path."
+    @go marshal
+    @go output  "core/pkg/service/channel"
+    @pb
+    @py omit
+    @ts omit
+}
+
+Tombstone struct {
+    key     Key        {
+        @doc value "is the key of the deleted channel."
+        @key
+    }
+    name    Name       {
+        @doc value "is the name of the deleted channel."
+    }
+    group   group.Key? {
+        @doc value "is the group of the deleted channel, if any."
+    }
+    rewires Rewire[]?  {
+        @doc value """
+            are the channels that held the path before, oldest first, ending in the span
+            of the deleted channel.
+        """
+    }
+
+    @cpp omit
+    @doc value  """
+        keeps the path of a deleted channel that a display still holds, so a channel
+        made at the path later can take its place.
+    """
+    @go entry   "channel_tombstone"
+    @go marshal
+    @go output  "core/pkg/service/channel"
+    @pb omit
+    @py omit
+    @ts omit
+}
+
 Channel struct {
     name        Name                {
         @doc value    "is the human-readable channel name."
@@ -119,7 +171,8 @@ Channel struct {
         """
     }
     data_type   telem.DataType      {
-        @doc value "is the data type of samples stored in this channel."
+        @doc value         "is the data type of samples stored in this channel."
+        @validate required
     }
     is_index    bool                {
         @doc value """
@@ -156,10 +209,14 @@ Channel struct {
         """
     }
     group       group.Key?          {
-        @doc value     "is the group the channel sits in, if any."
-        @group scope   channel
-        @ref kind      place
-        @ref on_delete detach
+        @doc value        "is the group the channel sits in, if any."
+        @group namespaced
+        @group scope      channel
+        @ref kind         place
+        @ref on_delete    detach
+    }
+    rewires     Rewire[]?           {
+        @doc value "are the channels that held the path before this one, oldest first."
     }
 
     action Create {
@@ -183,8 +240,7 @@ Channel struct {
         name Name
 
         @doc value """
-            renames the channel. The Core also renames the channel's storage when the
-            transaction commits.
+            renames the channel.
         """
     }
 
@@ -203,6 +259,25 @@ Channel struct {
     @retrieve custom
     @retrieve key    "Key"
     @ts hand
+}
+
+CommandStatePair struct {
+    command Key  {
+        @doc value     "is the channel that commands the port."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete restrict
+    }
+    state   Key? {
+        @doc value     "is the channel that holds the state of the port."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete restrict
+    }
+
+    @doc value  "is the pair of channels that writes to one port."
+    @go marshal
+    @go output  "core/pkg/service/channel"
 }
 
 Status = status.Status<nil> {
@@ -251,10 +326,9 @@ APIChannel struct {
             used for streaming purposes.
         """
     }
-    internal    bool = false {
-        @doc value """
-            is true if this is a system channel hidden from normal user queries.
-        """
+    built_in    bool = false {
+        @doc value "is true for a channel that a Core service makes for its own work."
+        @output
     }
     expression  string = "" {
         @doc value """
@@ -292,6 +366,14 @@ APIChannel struct {
         @include
         @pb omit
     }
+    path        string?             {
+        @doc value """
+            is the names of the channel's folders from the top, then its name, joined by
+            '.'. It is filled only when a retrieve request asks for it, and only when
+            the caller can retrieve every folder on it.
+        """
+        @include
+    }
 
     @cpp name      "Channel"
     @create
@@ -308,6 +390,26 @@ APIChannel struct {
     @ts name       "Payload"
 }
 
+New struct extends APIChannel {
+    -status
+    -uses
+    -built_in
+    -path
+    data_type? {
+        @doc value """
+            is the data type of samples stored in this channel. A calculated channel
+            leaves it out, and the Core derives it from the expression.
+        """
+    }
+
+    @cpp omit
+    @doc value "contains parameters for creating a new channel."
+    @go omit
+    @pb omit
+    @py name   "New"
+    @ts hand
+}
+
 Direction enum {
     read  = "read" {
         @doc value "is a record that reads the channel."
@@ -317,9 +419,10 @@ Direction enum {
     }
 
     @cpp omit
-    @doc value "is how a record uses a channel."
-    @go output "core/pkg/service/channel"
+    @doc value      "is how a record uses a channel."
+    @go output      "core/pkg/service/channel"
     @pb omit
+    @ref directions
 }
 
 Use struct {
@@ -344,7 +447,7 @@ CountLimitedResponse struct {
     @cpp omit
     @doc value """
         holds the count of the channels that count against the license channel limit
-        (not internal, not virtual).
+        (not built-in, not virtual).
     """
     @go output "core/pkg/api/channel"
     @pb omit
@@ -356,20 +459,27 @@ Where filter Channel {
     leaseholder
     data_type
     is_index
-    internal    filter.Bool {
+    built_in    filter.Bool        {
         @doc value "matches the built-in channels, or every other channel when false."
     }
-    virtual     bool        {
+    virtual     bool               {
         @doc value """
             matches virtual channels that are not calculated, or every other channel
             when false.
         """
     }
-    groups      group.Key[] {
+    path        filter.Set<string> {
+        @doc value """
+            matches the channels at full paths: the names of the folders from the top,
+            then the channel's name, joined by '.'.
+        """
+        @go match  "MatchPaths"
+    }
+    groups      group.Key[]        {
         @cpp omit
         @doc value "matches the channels in any of the given groups."
     }
-    grouped     bool        {
+    grouped     bool               {
         @cpp omit
         @doc value "matches the channels in a group, or in no group when false."
     }
@@ -377,5 +487,12 @@ Where filter Channel {
     @doc value         "is a filter that selects channels."
     @go output         "core/pkg/service/channel"
     @go request_output "core/pkg/api/channel"
+    @request strict    """
+        looks up each key, name, and path of the where as the Core does: a name is the
+        channel of that name at the top level, and a missing one fails as not found. A
+        strict where holds only key, name, and path matches, at the top level or as the
+        branches of one or. A strict retrieve takes no search term, order, cursor, or
+        limit.
+    """
     @response type     APIChannel
 }

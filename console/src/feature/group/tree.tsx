@@ -79,9 +79,17 @@ export const createTreeItems = (
         .flat()
         .filter((id) => !selected.has(resource.idToString(id)));
       const parent = resource.idsEqual(parentID, rootID) ? undefined : parentID;
+      const keys = ids.map(({ key }) => key);
+      // A child that moves out can have the name of a group that the batch deletes
+      // later, so each group first takes its key as its name.
+      const renames =
+        childIDs.length === 0
+          ? []
+          : keys.map((key) => client.groups.renameRequest(key, key));
       await client.batch.send([
+        ...renames,
         ...client.groups.moveRequests(childIDs, parent),
-        client.groups.deleteRequest(ids.map(({ key }) => key)),
+        client.groups.deleteRequest(keys),
       ]);
       return data;
     },
@@ -111,6 +119,7 @@ export const createTreeItems = (
       (id) => getChildren(resource.idToString(id))?.length === 0,
     );
     const ungroupIcon = isDelete ? <Icon.Delete /> : <Icon.Group />;
+    const creators = isSingle ? membersOf(rootID) : [];
     return (
       <ContextMenu.Menu>
         {isSingle && hasUpdatePermission && <ContextMenu.RenameItem onClick={rename} />}
@@ -120,6 +129,10 @@ export const createTreeItems = (
             <Icon.Group />
             New group
           </Menu.Item>
+        )}
+        {creators.map(
+          ({ type, CreateItem }) =>
+            CreateItem != null && <CreateItem key={type} group={firstID.key} />,
         )}
         {hasUpdatePermission && (
           <PlatformGroup.ContextMenuItem

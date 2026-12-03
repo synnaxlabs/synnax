@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+import socket
 import ssl
 import sys
 import threading
@@ -15,13 +16,10 @@ from collections.abc import Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import override
 
 import pytest
 import trustme
 from websockets.asyncio import server as async_server
-from websockets.frames import Frame, Opcode
-from websockets.protocol import Event
 from websockets.sync.server import ServerConnection, serve
 
 from alamos import NOOP
@@ -34,27 +32,22 @@ from x.codec import JSONCodec
 
 
 @pytest.fixture
-def pinged_endpoint() -> Iterator[tuple[URL, threading.Event]]:
-    """Serves a stream that acks the open, then holds the connection. Sets the event
-    once the client sends a ping."""
+def stream_endpoint() -> Iterator[tuple[URL, list[str]]]:
+    """Serves a stream that acks the open, then holds the connection. Records the path
+    of each request."""
     codec = JSONCodec()
-    pinged = threading.Event()
-
-    class Connection(ServerConnection):
-        @override
-        def process_event(self, event: Event) -> None:
-            if isinstance(event, Frame) and event.opcode is Opcode.PING:
-                pinged.set()
-            super().process_event(event)
+    paths: list[str] = []
 
     def handler(ws: ServerConnection) -> None:
+        assert ws.request is not None
+        paths.append(ws.request.path)
         ws.send(codec.encode(Message[Empty](type="open", payload=Empty())))
         ws.recv()
 
-    with serve(handler, "localhost", 0, create_connection=Connection) as server:
+    with serve(handler, "localhost", 0) as server:
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
-        yield URL(host="localhost", port=server.socket.getsockname()[1]), pinged
+        yield URL(host="localhost", port=server.socket.getsockname()[1]), paths
         server.shutdown()
         thread.join()
 
@@ -161,16 +154,14 @@ class TestTransport:
 class TestKeepAlive:
     @pytest.mark.parametrize(
         "keep_alive",
-        [0.05, TimeSpan.MILLISECOND * 50, timedelta(milliseconds=50)],
+        [2, TimeSpan.SECOND * 2, timedelta(seconds=2)],
         ids=["seconds", "time_span", "timedelta"],
     )
     def test_sync(
-        self,
-        pinged_endpoint: tuple[URL, threading.Event],
-        keep_alive: CrudeTimeSpan,
+        self, stream_endpoint: tuple[URL, list[str]], keep_alive: CrudeTimeSpan
     ) -> None:
-        """Should ping the Core at the keep-alive interval on a sync stream."""
-        url, pinged = pinged_endpoint
+        """Should ask the Core for keep-alives at the interval on a sync stream."""
+        url, paths = stream_endpoint
         transport = Transport(
             url=url,
             instrumentation=NOOP,
@@ -178,22 +169,53 @@ class TestKeepAlive:
             keep_alive=keep_alive,
         )
         stream = transport.stream.stream("/", Empty, Empty)
-        assert pinged.wait(2)
+        assert paths[0].endswith("?freighterctxkeep_alive=2000000000")
         stream.close_send()
 
     @pytest.mark.asyncio
-    async def test_async(self, pinged_endpoint: tuple[URL, threading.Event]) -> None:
-        """Should ping the Core at the keep-alive interval on an async stream."""
-        url, pinged = pinged_endpoint
+    async def test_async(self, stream_endpoint: tuple[URL, list[str]]) -> None:
+        """Should ask the Core for keep-alives at the interval on an async stream."""
+        url, paths = stream_endpoint
         transport = Transport(
             url=url,
             instrumentation=NOOP,
             registry=create_registry(),
-            keep_alive=TimeSpan.MILLISECOND * 50,
+            keep_alive=TimeSpan.SECOND * 2,
         )
         stream = await transport.stream_async.stream("/", Empty, Empty)
-        assert await asyncio.to_thread(pinged.wait, 2)
+        assert paths[0].endswith("?freighterctxkeep_alive=2000000000")
         await stream.close_send()
+
+    def test_disabled(self, stream_endpoint: tuple[URL, list[str]]) -> None:
+        """Should ask the Core for no keep-alives at a zero interval."""
+        url, paths = stream_endpoint
+        transport = Transport(
+            url=url, instrumentation=NOOP, registry=create_registry(), keep_alive=0
+        )
+        stream = transport.stream.stream("/", Empty, Empty)
+        assert "keep_alive" not in paths[0]
+        stream.close_send()
+
+    def test_sub_second_interval(self) -> None:
+        """Should reject a nonzero interval under the Core's one second minimum."""
+        with pytest.raises(ValueError, match="at least"):
+            Transport(
+                url=URL(host="localhost", port=9090),
+                instrumentation=NOOP,
+                registry=create_registry(),
+                keep_alive=0.5,
+            )
+
+    def test_timeout_not_longer(self) -> None:
+        """Should reject a timeout that is not longer than the interval."""
+        with pytest.raises(ValueError, match="longer than the interval"):
+            Transport(
+                url=URL(host="localhost", port=9090),
+                instrumentation=NOOP,
+                registry=create_registry(),
+                keep_alive=2,
+                keep_alive_timeout=1,
+            )
 
 
 @pytest.mark.asyncio
@@ -238,3 +260,51 @@ class TestTLS:
         monkeypatch.setenv("SSL_CERT_FILE", ca_cert)
         with pytest.raises(Unreachable):
             _transport(tls_endpoints[0]).unary.send("/", Empty(), Empty)
+
+
+class _UnreachableHandler(BaseHTTPRequestHandler):
+    def do_POST(self) -> None:
+        self.rfile.read(int(self.headers["Content-Length"]))
+        body = b'{"type": "freighter.unreachable", "data": "peer down"}'
+        self.send_response(400)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+class TestUnreachable:
+    def test_closed_port(self) -> None:
+        """Should name the Core when nothing listens at its address."""
+        with socket.socket() as s:
+            s.bind((_HOST, 0))
+            port = s.getsockname()[1]
+        transport = Transport(
+            url=URL(host=_HOST, port=port),
+            instrumentation=NOOP,
+            registry=create_registry(),
+            max_retries=0,
+        )
+        with pytest.raises(Unreachable) as exc:
+            transport.unary.send("/", Empty(), Empty)
+        assert str(exc.value).startswith(f"Cannot reach Core at {_HOST}:{port}: ")
+        assert "Failed to establish a new connection" in str(exc.value)
+
+    def test_sent_by_core(self) -> None:
+        """Should name the Core ahead of the message of an Unreachable that the Core
+        sends, which has no target."""
+        server = HTTPServer((_HOST, 0), _UnreachableHandler)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        port = server.server_address[1]
+        transport = Transport(
+            url=URL(host=_HOST, port=port),
+            instrumentation=NOOP,
+            registry=create_registry(),
+        )
+        try:
+            with pytest.raises(Unreachable) as exc:
+                transport.unary.send("/", Empty(), Empty)
+            assert str(exc.value) == f"Cannot reach Core at {_HOST}:{port}: peer down"
+        finally:
+            server.shutdown()
+            server.server_close()

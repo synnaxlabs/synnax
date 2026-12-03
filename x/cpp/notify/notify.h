@@ -9,11 +9,25 @@
 
 #pragma once
 
+#include <algorithm>
+#include <climits>
 #include <memory>
 
 #include "x/cpp/telem/telem.h"
 
 namespace x::notify {
+
+/// @brief converts a wait timeout into the milliseconds that poll() takes. A timeout of
+/// zero or less is 0, a timeout shorter than a millisecond rounds up, and
+/// TimeSpan::max() is -1 (no limit).
+inline int poll_timeout_ms(const telem::TimeSpan timeout) {
+    if (timeout == telem::TimeSpan::max()) return -1;
+    if (timeout.nanoseconds() <= 0) return 0;
+    constexpr int64_t NS_PER_MS = 1'000'000;
+    const int64_t ms = timeout.nanoseconds() / NS_PER_MS +
+                       (timeout.nanoseconds() % NS_PER_MS != 0 ? 1 : 0);
+    return static_cast<int>(std::min<int64_t>(ms, INT_MAX));
+}
 
 struct Notifier {
     virtual ~Notifier() = default;

@@ -13,6 +13,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   AccessDeniedError,
+  AccountLinkedError,
   APIKeyUnavailableError,
   AuthError,
   ContiguityError,
@@ -29,6 +30,7 @@ import {
   NotCachedError,
   NotFoundError,
   PathError,
+  ProviderLinkedError,
   QueryError,
   RouteError,
   UnauthorizedError,
@@ -100,10 +102,28 @@ describe("error", () => {
       expect(NotFoundError.matches(decoded)).toBe(true);
     });
 
+    test("decodes a unique violation of the Core as a plain query error", () => {
+      const decoded = errors.decode({
+        type: "sy.query.unique_violation",
+        data: "0.name: channel with name 'pt' already exists",
+      });
+      expect(decoded?.constructor).toBe(QueryError);
+      expect(decoded?.message).toEqual("0.name: channel with name 'pt' already exists");
+    });
+
     test("round trips an API key that cannot load through the registry", () => {
       const decoded = errors.decode(errors.encode(new APIKeyUnavailableError("gone")));
       expect(APIKeyUnavailableError.matches(decoded)).toBe(true);
       expect(decoded?.message).toEqual("gone");
+    });
+
+    test.each([
+      ["provider linked", ProviderLinkedError],
+      ["account linked", AccountLinkedError],
+    ])("round trips a %s error as a validation error", (_, Err) => {
+      const decoded = errors.decode(errors.encode(new Err("linked")));
+      expect(Err.matches(decoded)).toBe(true);
+      expect(ValidationError.matches(decoded)).toBe(true);
     });
 
     test("round trips a path error through the registry", () => {

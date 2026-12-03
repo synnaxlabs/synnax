@@ -28,6 +28,7 @@ import (
 	color "github.com/synnaxlabs/x/color/versions/v0"
 	colorv1 "github.com/synnaxlabs/x/color/versions/v1"
 	colorv2 "github.com/synnaxlabs/x/color/versions/v2"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1227,12 +1228,12 @@ var _ = Describe("MigrateNodeConfig whole numbers and renames", func() {
 			"CommandChannel", channel.Key(5)),
 		Entry("control authority", v12.ButtonNodeConfig{
 			Control: &v12.ControlStateConfig{
-				Authority:   new(uint8(100)),
+				Authority:   new(control.Authority(100)),
 				Hidden:      true,
 				Orientation: spatial.LocationTop,
 			},
 		}, "Control", v13.ControlStateConfig{
-			Authority:   new(uint8(100)),
+			Authority:   new(control.Authority(100)),
 			Hidden:      true,
 			Orientation: spatial.LocationTop,
 		}),

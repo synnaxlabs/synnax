@@ -378,13 +378,6 @@ func bareLineOperator(
 	if !ok {
 		return missingFieldOperator(target, line.Name, report)
 	}
-	if field.Optional {
-		return report(
-			"%s.%s is optional, which bare lines do not support",
-			target.Name,
-			field.Name,
-		)
-	}
 	ref := field.Type
 	if ref.IsTypeParam() {
 		return report(
@@ -552,6 +545,9 @@ func synthesizeRetrieveTypes(c *analysisCtx) {
 		return
 	}
 	request = append(request, includeFields(records)...)
+	if request, ok = addRequestOptions(c, where, request); !ok {
+		return
+	}
 	if !checkRetrieveOptions(c, where, request) {
 		return
 	}
@@ -597,7 +593,9 @@ func pageFields(
 		fields = append(fields, optionalField(
 			"order",
 			resolution.TypeRef{Name: c.namespace + ".Order"},
-			fmt.Sprintf("sorts the %s. An absent order sorts them by key.", words),
+			fmt.Sprintf(
+				"sorts the %s. An absent order returns them in no set order.", words,
+			),
 		))
 	}
 	if hasCursor {
@@ -633,6 +631,44 @@ func includeFields(records []resolution.Field) []resolution.Field {
 		}
 	}
 	return fields
+}
+
+// addRequestOptions appends to request a bool option, false by default, for the name
+// and doc of each @request of where. It reports false when an option is malformed or
+// takes the name of another retrieve option.
+func addRequestOptions(
+	c *analysisCtx, where resolution.Type, request []resolution.Field,
+) ([]resolution.Field, bool) {
+	for _, expr := range where.Domains["request"].Expressions {
+		if len(expr.Values) != 1 || expr.Values[0].Kind != resolution.ValueKindString {
+			c.report(diagnostics.Errorf(
+				filterDef(where),
+				"filter %s: @request %s takes one doc string",
+				where.Name,
+				expr.Name,
+			))
+			return nil, false
+		}
+		name := casing.FieldSnake(expr.Name)
+		if name == oneOption || lo.ContainsBy(request, func(f resolution.Field) bool {
+			return f.Name == name
+		}) {
+			c.report(diagnostics.Errorf(
+				filterDef(where),
+				"filter %s: @request %s takes the name of another retrieve option",
+				where.Name,
+				expr.Name,
+			))
+			return nil, false
+		}
+		request = append(request, defaultField(
+			name,
+			resolution.TypeRef{Name: "bool"},
+			expr.Values[0].StringValue,
+			resolution.ExpressionValue{Kind: resolution.ValueKindBool},
+		))
+	}
+	return request, true
 }
 
 // checkRetrieveOptions reports whether no line of where shares a name with a request
@@ -841,7 +877,7 @@ func orderTypes(
 			requiredField(
 				"field",
 				resolution.TypeRef{Name: c.namespace + ".OrderField"},
-				"is the field to sort by. Records with equal values sort by key.",
+				"is the field to sort by. Records with equal values sort in storage order.",
 			),
 			defaultField(
 				"descending",

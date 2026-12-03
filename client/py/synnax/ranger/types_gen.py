@@ -46,7 +46,7 @@ class Order(BaseModel):
     """Is a sort of ranges.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -217,7 +217,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the ranges to retrieve. An absent where selects all of them.
         search_term: Keeps the ranges that match the term, closest match first.
-        order: Sorts the ranges. An absent order sorts them by key.
+        order: Sorts the ranges. An absent order returns them in no set order.
         after: Starts the ranges strictly past this position in their order.
         limit: Is the most ranges to return.
     """

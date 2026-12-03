@@ -15,7 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { color, location, TimeSpan, uuid } from "@synnaxlabs/x";
+import { color, location, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -23,22 +23,27 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   client,
+  createSymbolPayload,
   preloadTab,
   renderSchematic,
   TabToolbar,
 } from "@/feature/schematic/testutil";
-import { findButton } from "@/platform/modals/testutil";
 import { getHexInput, getSwatches } from "@/platform/multiedit/testutil";
 import { Session } from "@/session";
-import {
-  CaptureStatuses,
-  getIconButton,
-  getInputByItemLabel,
-  isPlutoDisabled,
-} from "@/testutil";
+import { CaptureStatuses, getIconButton, getInputByItemLabel } from "@/testutil";
 
 const createValveConfig = (): Record<string, unknown> =>
-  PSchematic.Node.createConfig({ variant: "valve" });
+  schematic.symbolNodeConfigZ.parse({
+    variant: "symbol",
+    spec: { type: "builtin", name: "valve" },
+    label: { label: "Valve" },
+  });
+
+const createValveNodeConfig = (): schematic.SymbolNodeConfig =>
+  schematic.symbolNodeConfigZ.parse({
+    variant: "symbol",
+    spec: { type: "builtin", name: "valve" },
+  });
 
 interface RenderPropertiesParams {
   nodeKeys: string[];
@@ -47,6 +52,8 @@ interface RenderPropertiesParams {
   createConfig?: (key: string) => Record<string, unknown>;
   /** The group of each grouped node, by node key. */
   parents?: Record<string, string>;
+  /** The keys of the locked nodes. */
+  locked?: string[];
 }
 
 const renderProperties = async ({
@@ -55,6 +62,7 @@ const renderProperties = async ({
   onStatuses = () => {},
   createConfig = createValveConfig,
   parents = {},
+  locked = [],
 }: RenderPropertiesParams) => {
   const Harness = (): ReactElement => (
     <>
@@ -69,6 +77,7 @@ const renderProperties = async ({
         position: { x: 0, y: 0 },
         config: schematic.nodeConfigZ.parse(createConfig(key)),
         parent: parents[key],
+        locked: locked.includes(key),
       })),
     },
     sessionState: {
@@ -87,6 +96,9 @@ const renderProperties = async ({
 const createBoxConfig = (): Record<string, unknown> =>
   PSchematic.Node.createConfig({ variant: "box" });
 
+const createLineNodeConfig = (): Record<string, unknown> =>
+  PSchematic.Node.createConfig({ variant: "line" });
+
 const RED = "#ff0000";
 const GREEN = "#00ff00";
 const BLUE = "#0000ff";
@@ -104,9 +116,6 @@ const clearRoleColor = (label: string): void => {
   fireEvent.click(swatch);
   fireEvent.click(screen.getByLabelText("Auto"));
 };
-
-const hexOf = (value: unknown): string | undefined =>
-  value == null ? undefined : color.hex(color.colorZ.parse(value));
 
 // fixedHexOf reads a color that a reference field stores as a fixed reference.
 const fixedHexOf = (value: unknown): string | undefined => {
@@ -146,9 +155,12 @@ preloadTab();
 describe("Schematic toolbar Properties", () => {
   describe("single selection", () => {
     it("writes label edits back to the schematic config and the breadcrumb", async () => {
-      const { key, result } = await renderProperties({ nodeKeys: ["n1"] });
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: createValveNodeConfig,
+      });
       fireEvent.click(await screen.findByRole("tab", { name: "Style" }));
-      const input = getInputByItemLabel(result.container, "Label");
+      const input = getInputByItemLabel(result.container, "Text");
       fireEvent.change(input, { target: { value: "Main Valve" } });
       await waitFor(async () => {
         const config = await retrieveConfig(key, "n1");
@@ -158,7 +170,10 @@ describe("Schematic toolbar Properties", () => {
     });
 
     it("shows an edit that another client makes to the selected element", async () => {
-      const { key, result } = await renderProperties({ nodeKeys: ["n1"] });
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: createValveNodeConfig,
+      });
       fireEvent.click(await screen.findByRole("tab", { name: "Style" }));
       const remote = createTestClient();
       await remote.schematics.retrieve(key);
@@ -172,7 +187,7 @@ describe("Schematic toolbar Properties", () => {
         );
       });
       await waitFor(() =>
-        expect(getInputByItemLabel(result.container, "Label").value).toBe("Remote"),
+        expect(getInputByItemLabel(result.container, "Text").value).toBe("Remote"),
       );
     });
 
@@ -181,6 +196,7 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderProperties({
         nodeKeys: ["n1"],
         onStatuses: (s) => statuses.push(...s),
+        createConfig: createValveNodeConfig,
       });
       await screen.findByRole("tab", { name: "Style" });
       await waitForStreamLive(client.connection);
@@ -202,14 +218,17 @@ describe("Schematic toolbar Properties", () => {
   });
 
   describe("tabs", () => {
-    it("opens a symbol on its control tab", async () => {
-      const { result } = await renderProperties({ nodeKeys: ["n1"] });
+    it("opens a symbol on its first tab", async () => {
+      const { result } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: createValveNodeConfig,
+      });
       await screen.findByRole("tab", { name: "Style" });
       const rail = result.container.querySelector<HTMLElement>(
         ".pluto-properties-tabs",
       );
       assertDefined(rail);
-      const tab = within(rail).getByRole("tab", { name: "Control" });
+      const tab = within(rail).getByRole("tab", { name: "Telemetry" });
       expect(tab.ariaSelected).toBe("true");
     });
 
@@ -217,6 +236,7 @@ describe("Schematic toolbar Properties", () => {
       const { key, store } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         sessionState: { selected: ["n1"] },
+        createConfig: createValveNodeConfig,
       });
       fireEvent.click(await screen.findByRole("tab", { name: "Style" }));
       act(() => {
@@ -228,23 +248,27 @@ describe("Schematic toolbar Properties", () => {
     });
   });
 
-  describe("missing custom symbol", () => {
-    it("shows the missing symbol form when the referenced spec does not exist", async () => {
-      await renderProperties({
+  describe("custom symbol node", () => {
+    it("opens the editor on the custom symbol that the node draws", async () => {
+      const symbol = await client.schematics.symbols.create(
+        createSymbolPayload(uniqueName("custom")),
+      );
+      const { result } = await renderProperties({
         nodeKeys: ["n1"],
         createConfig: () =>
           PSchematic.Node.createConfig({
-            variant: "custom_static",
-            specKey: uuid.create(),
+            variant: "symbol",
+            spec: { type: "custom", key: symbol.key },
           }),
       });
-      expect(
-        await screen.findByText(
-          "The custom symbol referenced by this node was not found.",
-        ),
-      ).toBeDefined();
-      expect(screen.getByText("Or create a symbol in:")).toBeDefined();
-      expect(isPlutoDisabled(findButton("Create symbol"))).toBe(true);
+      fireEvent.click(await within(result.baseElement).findByLabelText("Edit symbol"));
+      expect(await screen.findByDisplayValue(symbol.name)).toBeDefined();
+    });
+
+    it("offers no edit for a built-in symbol", async () => {
+      await renderProperties({ nodeKeys: ["n1"], createConfig: createValveNodeConfig });
+      await screen.findByRole("tab", { name: "Style" });
+      expect(screen.queryByLabelText("Edit symbol")).toBeNull();
     });
   });
 
@@ -265,18 +289,30 @@ describe("Schematic toolbar Properties", () => {
         parents,
         sessionState: { selected: ["n1", "n3"] },
       });
-      await screen.findByText("Align");
+      await screen.findByText("Arrange");
     });
 
-    const createLockedConfig = (key: string): Record<string, unknown> =>
-      key === "g1"
-        ? { ...createGroupedConfig(key), locked: true }
-        : createGroupedConfig(key);
+    it("rotates the members of a group selected without the group", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys,
+        createConfig: createGroupedConfig,
+        parents,
+        sessionState: { selected: ["n1", "n2"] },
+      });
+      await screen.findByText("Rotate");
+      fireEvent.click(getIconButton(result.container, "rotate-group-cw"));
+      const turned = location.rotate("left", "clockwise");
+      await expect
+        .poll(async () => (await retrieveConfig(key, "n1")).orientation)
+        .toEqual(turned);
+      expect((await retrieveConfig(key, "n2")).orientation).toEqual(turned);
+    });
 
     it("skips a locked group's members when rotating", async () => {
       const { key, result } = await renderProperties({
         nodeKeys,
-        createConfig: createLockedConfig,
+        createConfig: createGroupedConfig,
+        locked: ["g1"],
         parents,
         sessionState: { selected: nodeKeys },
       });
@@ -291,7 +327,8 @@ describe("Schematic toolbar Properties", () => {
     it("skips a locked group's members when applying label props", async () => {
       const { key, result } = await renderProperties({
         nodeKeys,
-        createConfig: createLockedConfig,
+        createConfig: createGroupedConfig,
+        locked: ["g1"],
         parents,
         sessionState: { selected: nodeKeys },
       });
@@ -307,30 +344,46 @@ describe("Schematic toolbar Properties", () => {
       });
     });
 
-    it("hides the label section when every labeled symbol is locked", async () => {
+    it("asks to unlock a locked group selected with its members", async () => {
       await renderProperties({
         nodeKeys,
-        createConfig: createLockedConfig,
+        createConfig: createGroupedConfig,
+        locked: ["g1"],
         parents,
         sessionState: { selected: ["g1", "n1", "n2"] },
       });
-      await screen.findByText("Align");
+      await screen.findByText("Unlock the group to edit its members.");
+      expect(screen.queryByText("Arrange")).toBeNull();
+    });
+
+    it("hides the label section when every labeled symbol is locked", async () => {
+      await renderProperties({
+        nodeKeys,
+        createConfig: (key) =>
+          key === "n3" ? createLineNodeConfig() : createGroupedConfig(key),
+        locked: ["g1"],
+        parents,
+        sessionState: { selected: nodeKeys },
+      });
+      await screen.findByText("Colors");
       expect(screen.queryByText("Wrap width")).toBeNull();
     });
 
     it("skips a locked group's members when setting a role color", async () => {
       const { key } = await renderProperties({
         nodeKeys,
-        createConfig: createLockedConfig,
+        createConfig: (key) =>
+          key === "g1" ? createGroupedConfig(key) : createValveNodeConfig(),
+        locked: ["g1"],
         parents,
         sessionState: { selected: nodeKeys },
       });
       await screen.findByText("Colors");
-      setRoleColor("Stroke", RED);
+      setRoleColor("Color", RED);
       await expect
-        .poll(async () => hexOf((await retrieveConfig(key, "n3")).strokeColor))
+        .poll(async () => fixedHexOf((await retrieveConfig(key, "n3")).color))
         .toBe(RED);
-      expect((await retrieveConfig(key, "n1")).strokeColor).toBeUndefined();
+      expect((await retrieveConfig(key, "n1")).color).toBeUndefined();
     });
 
     it("routes a group selected with its members to the multi form", async () => {
@@ -340,14 +393,17 @@ describe("Schematic toolbar Properties", () => {
         parents,
         sessionState: { selected: ["g1", "n1", "n2"] },
       });
-      await screen.findByText("Align");
+      await screen.findByText("Arrange");
       expect(screen.queryByText("Groups have no editable properties.")).toBeNull();
     });
   });
 
   describe("multi-element colors", () => {
     it("sets a stroke on every selected symbol whose stroke is auto", async () => {
-      const { key } = await renderProperties({ nodeKeys: ["n1", "n2"] });
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createBoxConfig,
+      });
       await screen.findByText("Colors");
       expect(getHexInput("Stroke").placeholder).toBe("Auto");
       setRoleColor("Stroke", RED);
@@ -355,13 +411,13 @@ describe("Schematic toolbar Properties", () => {
         .poll(async () =>
           (
             await Promise.all([retrieveConfig(key, "n1"), retrieveConfig(key, "n2")])
-          ).map((c) => hexOf(c.strokeColor)),
+          ).map((c) => fixedHexOf(c.strokeColor)),
         )
         .toEqual([RED, RED]);
     });
 
     it("sends only the field that the edit changes", async () => {
-      await renderProperties({ nodeKeys: ["n1", "n2"] });
+      await renderProperties({ nodeKeys: ["n1", "n2"], createConfig: createBoxConfig });
       await screen.findByText("Colors");
       const send = spyOnSend(client);
       setRoleColor("Stroke", RED);
@@ -382,8 +438,8 @@ describe("Schematic toolbar Properties", () => {
         nodeKeys: ["n1", "n2"],
         createConfig: (key) =>
           key === "n1"
-            ? { ...createValveConfig(), strokeColor: RED }
-            : createValveConfig(),
+            ? { ...createBoxConfig(), strokeColor: fixed(RED) }
+            : createBoxConfig(),
       });
       await screen.findByText("Colors");
       expect(getHexInput("Stroke").placeholder).toBe("Mixed");
@@ -393,7 +449,7 @@ describe("Schematic toolbar Properties", () => {
     it("shows the shared stroke when every selected symbol has it", async () => {
       await renderProperties({
         nodeKeys: ["n1", "n2"],
-        createConfig: () => ({ ...createValveConfig(), strokeColor: RED }),
+        createConfig: () => ({ ...createBoxConfig(), strokeColor: fixed(RED) }),
       });
       await screen.findByText("Colors");
       expect(getHexInput("Stroke").value).toBe("ff0000");
@@ -403,8 +459,8 @@ describe("Schematic toolbar Properties", () => {
       const { key } = await renderProperties({
         nodeKeys: ["n1", "n2"],
         createConfig: (key) => ({
-          ...createValveConfig(),
-          strokeColor: key === "n1" ? RED : GREEN,
+          ...createBoxConfig(),
+          strokeColor: fixed(key === "n1" ? RED : GREEN),
         }),
       });
       await screen.findByText("Colors");
@@ -506,23 +562,6 @@ describe("Schematic toolbar Properties", () => {
         ]);
     });
 
-    it("stores a stroke as each symbol stores it", async () => {
-      const { key } = await renderProperties({
-        nodeKeys: ["n1", "n2"],
-        createConfig: (key) => (key === "n1" ? createBoxConfig() : createValveConfig()),
-      });
-      await screen.findByText("Colors");
-      setRoleColor("Stroke", BLUE);
-      await expect
-        .poll(async () => {
-          const [box, valve] = await Promise.all(
-            ["n1", "n2"].map(async (k) => await retrieveConfig(key, k)),
-          );
-          return [fixedHexOf(box.strokeColor), hexOf(valve.strokeColor)];
-        })
-        .toEqual([BLUE, BLUE]);
-    });
-
     it("hides the roles that no selected symbol has", async () => {
       await renderProperties({ nodeKeys: ["n1", "n2"] });
       await screen.findByText("Colors");
@@ -536,12 +575,49 @@ describe("Schematic toolbar Properties", () => {
       expect(screen.queryByText("Selection")).toBeNull();
     });
 
+    it("recolors the node color of symbol nodes", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: () => ({ ...createValveNodeConfig(), color: fixed(RED) }),
+      });
+      await screen.findByText("Selection");
+      fireEvent.click(getSwatches("Selection")[0]);
+      fireEvent.change(screen.getByLabelText("Hex"), {
+        target: { value: BLUE.slice(1) },
+      });
+      fireEvent.keyDown(document.body, { code: "Escape" });
+      await expect
+        .poll(async () =>
+          (
+            await Promise.all([retrieveConfig(key, "n1"), retrieveConfig(key, "n2")])
+          ).map((c) => fixedHexOf(c.color)),
+        )
+        .toEqual([BLUE, BLUE]);
+    });
+
+    it("sets the color of every selected symbol node", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: createValveNodeConfig,
+      });
+      await screen.findByText("Colors");
+      expect(getHexInput("Color").placeholder).toBe("Auto");
+      setRoleColor("Color", RED);
+      await expect
+        .poll(async () =>
+          (
+            await Promise.all([retrieveConfig(key, "n1"), retrieveConfig(key, "n2")])
+          ).map((c) => fixedHexOf(c.color)),
+        )
+        .toEqual([RED, RED]);
+    });
+
     it("recolors every field that holds a selection color", async () => {
       const { key } = await renderProperties({
         nodeKeys: ["n1", "n2", "n3"],
         createConfig: (key) => {
           if (key === "n1") return { ...createBoxConfig(), strokeColor: fixed(RED) };
-          if (key === "n2") return { ...createValveConfig(), strokeColor: RED };
+          if (key === "n2") return { ...createValveNodeConfig(), color: fixed(RED) };
           return { ...createBoxConfig(), fillColor: fixed(GREEN) };
         },
       });
@@ -560,7 +636,7 @@ describe("Schematic toolbar Properties", () => {
           );
           return [
             fixedHexOf(n1.strokeColor),
-            hexOf(n2.strokeColor),
+            fixedHexOf(n2.color),
             fixedHexOf(n3.fillColor),
           ];
         })
@@ -589,51 +665,6 @@ describe("Schematic toolbar Properties", () => {
       await expect.poll(strokes).toEqual([GREEN, GREEN]);
       fireEvent.change(hex, { target: { value: BLUE.slice(1) } });
       await expect.poll(strokes).toEqual([BLUE, GREEN]);
-    });
-
-    it("recolors a state option through Selection", async () => {
-      const { key } = await renderProperties({
-        nodeKeys: ["n1", "n2"],
-        createConfig: (key) =>
-          key === "n1"
-            ? {
-                ...PSchematic.Node.createConfig({ variant: "state_indicator" }),
-                options: [{ key: "a", name: "A", value: 0, color: RED }],
-              }
-            : createValveConfig(),
-      });
-      await screen.findByText("Selection");
-      const [red] = getSwatches("Selection");
-      fireEvent.click(red);
-      fireEvent.change(screen.getByLabelText("Hex"), {
-        target: { value: BLUE.slice(1) },
-      });
-      fireEvent.keyDown(document.body, { code: "Escape" });
-      await expect
-        .poll(async () => {
-          const { options } = (await retrieveConfig(key, "n1")) as {
-            options: Array<{ color?: unknown }>;
-          };
-          return hexOf(options[0].color);
-        })
-        .toBe(BLUE);
-    });
-
-    it("lists no option colors of an indicator that names an enumeration", async () => {
-      const e = await client.enumerations.create({ name: uuid.create() });
-      await renderProperties({
-        nodeKeys: ["n1", "n2"],
-        createConfig: (key) =>
-          key === "n1"
-            ? {
-                ...PSchematic.Node.createConfig({ variant: "state_indicator" }),
-                enumeration: e.key,
-                options: [{ key: "a", name: "A", value: 0, color: RED }],
-              }
-            : { ...createBoxConfig(), strokeColor: fixed(GREEN) },
-      });
-      await screen.findByText("Selection");
-      expect(getSwatches("Selection")).toHaveLength(1);
     });
 
     it("sets a staleness timeout only on the symbols that have staleness", async () => {
@@ -713,7 +744,7 @@ describe("Schematic toolbar Properties", () => {
 
     it("writes a stroke width edit to the edge config", async () => {
       const { key } = await renderWithEdge();
-      const width = await screen.findByLabelText("Stroke width");
+      const width = await screen.findByLabelText("Width");
       const send = spyOnSend(client);
       fireEvent.change(width, { target: { value: "6" } });
       fireEvent.blur(width);
@@ -732,6 +763,185 @@ describe("Schematic toolbar Properties", () => {
       await expect
         .poll(async () => (await retrieveConfig(key, "e1")).strokeWidth)
         .toBe(6);
+    });
+  });
+
+  describe("multiple lines", () => {
+    interface RenderLinesParams {
+      selected: string[];
+      e1?: Partial<schematic.PipeEdgeConfig>;
+      createConfig?: (key: string) => Record<string, unknown>;
+    }
+
+    const renderLines = async ({
+      selected,
+      e1 = {},
+      createConfig = createValveConfig,
+    }: RenderLinesParams) =>
+      await renderSchematic(TabToolbar, {
+        schematic: {
+          nodes: ["n1", "n2", "n3"].map((key) => ({
+            key,
+            position: { x: 0, y: 0 },
+            config: schematic.nodeConfigZ.parse(createConfig(key)),
+          })),
+          edges: [
+            {
+              key: "e1",
+              source: { node: "n1", param: "out" },
+              target: { node: "n2", param: "in" },
+              config: schematic.edgeConfigZ.parse({ variant: "pipe", ...e1 }),
+            },
+            {
+              key: "e2",
+              source: { node: "n2", param: "out" },
+              target: { node: "n3", param: "in" },
+              config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
+            },
+          ],
+        },
+        sessionState: {
+          editable: true,
+          selected,
+          toolbar: {
+            selectedTab: "properties",
+            selectedSymbolGroup: "general",
+            changing: false,
+          },
+        },
+      });
+
+    const linesOf = async (key: string, field: string): Promise<unknown[]> => {
+      const [e1, e2] = await Promise.all([
+        retrieveConfig(key, "e1"),
+        retrieveConfig(key, "e2"),
+      ]);
+      return [e1[field], e2[field]];
+    };
+
+    it("shows no Arrange section for a line and a symbol that cannot turn", async () => {
+      await renderLines({
+        selected: ["n1", "e1"],
+        createConfig: (key) =>
+          key === "n1" ? createLineNodeConfig() : createValveConfig(),
+      });
+      await screen.findByText("Line label");
+      expect(screen.queryByText("Arrange")).toBeNull();
+    });
+
+    it("shows the line sections and no arrange controls for lines alone", async () => {
+      await renderLines({ selected: ["e1", "e2"] });
+      await screen.findByText("Line label");
+      expect(screen.getByText("Line style")).toBeTruthy();
+      expect(screen.getByText("Route")).toBeTruthy();
+      expect(screen.queryByText("Arrange")).toBeNull();
+    });
+
+    it("sets the type of every selected line and keeps its other fields", async () => {
+      const label = { text: "N2", level: "small" as const, positions: [] };
+      const segments = [{ direction: "x" as const, length: 20 }];
+      const { key } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { label, segments },
+      });
+      await screen.findByText("Line label");
+      fireEvent.click(screen.getByText("Pipe"));
+      fireEvent.click(await screen.findByText("Hose"));
+      await expect
+        .poll(async () => await linesOf(key, "variant"))
+        .toEqual(["hose", "hose"]);
+      expect(await retrieveConfig(key, "e1")).toMatchObject({ label, segments });
+    });
+
+    it("sets the width of every selected line", async () => {
+      const { key, result } = await renderLines({ selected: ["e1", "e2"] });
+      await screen.findByText("Line label");
+      const width = getInputByItemLabel(result.container, "Width");
+      fireEvent.change(width, { target: { value: "4" } });
+      fireEvent.blur(width);
+      await expect.poll(async () => await linesOf(key, "strokeWidth")).toEqual([4, 4]);
+    });
+
+    it("writes the label text to every selected line", async () => {
+      const { key, result } = await renderLines({ selected: ["e1", "e2"] });
+      await screen.findByText("Line label");
+      fireEvent.change(getInputByItemLabel(result.container, "Text"), {
+        target: { value: "N2" },
+      });
+      await expect
+        .poll(async () => await linesOf(key, "label"))
+        .toEqual([
+          { text: "N2", level: "small", positions: [] },
+          { text: "N2", level: "small", positions: [] },
+        ]);
+    });
+
+    it("shows Mixed for different label texts and writes a new one to all", async () => {
+      const { key, result } = await renderLines({
+        selected: ["e1", "e2"],
+        e1: { label: { text: "O2", level: "small", positions: [] } },
+      });
+      await screen.findByText("Line label");
+      const input = getInputByItemLabel(result.container, "Text");
+      expect(input.value).toBe("");
+      expect(input.placeholder).toBe("Mixed");
+      fireEvent.change(input, { target: { value: "N2" } });
+      await expect
+        .poll(async () => await linesOf(key, "label"))
+        .toEqual([
+          { text: "N2", level: "small", positions: [] },
+          { text: "N2", level: "small", positions: [] },
+        ]);
+    });
+
+    it("sets the label size of every selected line", async () => {
+      const { key } = await renderLines({ selected: ["e1", "e2"] });
+      await screen.findByText("Line label");
+      fireEvent.click(screen.getByText("XL"));
+      await expect
+        .poll(async () => await linesOf(key, "label"))
+        .toMatchObject([{ level: "h2" }, { level: "h2" }]);
+    });
+
+    it("resets the path of only the lines that have one", async () => {
+      const segments = [{ direction: "x" as const, length: 20 }];
+      const { key } = await renderLines({ selected: ["e1", "e2"], e1: { segments } });
+      expect(await screen.findByText("Mixed")).toBeTruthy();
+      const send = spyOnSend(client);
+      fireEvent.click(screen.getByText("Reset"));
+      await expect.poll(async () => await linesOf(key, "segments")).toEqual([[], []]);
+      const paths = send.mock.calls
+        .filter(([target]) => target === "/schematic/dispatch")
+        .flatMap(
+          ([, req]) =>
+            (req as { actions: Array<{ set?: { path: string[] } }> }).actions,
+        )
+        .map((a) => a.set?.path[1]);
+      expect(paths).not.toContain("e2");
+    });
+
+    it("keeps line labels out of the symbol label section", async () => {
+      const { key, result } = await renderLines({ selected: ["e1", "n1", "n2"] });
+      await screen.findByText("Line label");
+      const input = getInputByItemLabel(result.container, "Wrap width");
+      fireEvent.change(input, { target: { value: "200" } });
+      fireEvent.blur(input);
+      await expect
+        .poll(async () => (await retrieveConfig(key, "n1")).label)
+        .toMatchObject({ maxInlineSize: 200 });
+      expect((await retrieveConfig(key, "e1")).label).toEqual({
+        text: "",
+        level: "small",
+        positions: [],
+      });
+    });
+
+    it("shows only the rotate controls for one symbol among lines", async () => {
+      await renderLines({ selected: ["n1", "e1", "e2"] });
+      await screen.findByText("Arrange");
+      expect(screen.getByText("Rotate")).toBeTruthy();
+      expect(screen.queryByText("Align")).toBeNull();
+      expect(screen.queryByText("Rotate selection")).toBeNull();
     });
   });
 

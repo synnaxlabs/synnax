@@ -55,10 +55,20 @@ const (
 // by a reset channel.
 type Operation = versions.Operation
 
+// Rewire is one past holder of a channel's path.
+type Rewire = versions.Rewire
+
+// Tombstone keeps the path of a deleted channel that a display still holds, so a
+// channel made at the path later can take its place.
+type Tombstone = versions.Tombstone
+
 // Channel is an internal representation of a channel containing all storage and
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 type Channel = versions.Channel
+
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = versions.CommandStatePair
 
 // Direction is how a record uses a channel.
 type Direction string
@@ -81,6 +91,30 @@ func (d Direction) IsValid() bool {
 	}
 }
 
+// Tag returns the Tag of a generated reference whose holder uses its targets as d says,
+// or 0 when d is not valid.
+func (d Direction) Tag() uint8 {
+	switch d {
+	case DirectionRead:
+		return 1
+	case DirectionWrite:
+		return 2
+	}
+	return 0
+}
+
+// DirectionOfTag returns the Direction whose Tag is tag, and false when no value has
+// it.
+func DirectionOfTag(tag uint8) (d Direction, ok bool) {
+	switch tag {
+	case 1:
+		return DirectionRead, true
+	case 2:
+		return DirectionWrite, true
+	}
+	return d, false
+}
+
 // Where is a filter that selects channels.
 type Where struct {
 	// And matches when every child matches.
@@ -99,11 +133,14 @@ type Where struct {
 	DataType *filter.Set[telem.DataType] `json:"data_type,omitzero" msgpack:"data_type,omitempty"`
 	// IsIndex selects by is_index.
 	IsIndex *filter.Bool `json:"is_index,omitzero" msgpack:"is_index,omitempty"`
-	// Internal matches the built-in channels, or every other channel when false.
-	Internal *filter.Bool `json:"internal,omitzero" msgpack:"internal,omitempty"`
+	// BuiltIn matches the built-in channels, or every other channel when false.
+	BuiltIn *filter.Bool `json:"built_in,omitzero" msgpack:"built_in,omitempty"`
 	// Virtual matches virtual channels that are not calculated, or every other channel
 	// when false.
 	Virtual *bool `json:"virtual,omitzero" msgpack:"virtual,omitempty"`
+	// Path matches the channels at full paths: the names of the folders from the top,
+	// then the channel's name, joined by '.'.
+	Path *filter.Set[string] `json:"path,omitzero" msgpack:"path,omitempty"`
 	// Groups matches the channels in any of the given groups.
 	Groups []group.Key `json:"groups,omitzero" msgpack:"groups,omitempty"`
 	// Grouped matches the channels in a group, or in no group when false.
