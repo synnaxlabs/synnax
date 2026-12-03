@@ -58,7 +58,7 @@ func oldDelete(
 	return nil
 }
 
-var _ = Describe("Delete breaker", func() {
+var _ = Describe("Delete by key and by name", func() {
 	// retriever returns ctx with a new subject that can retrieve each channel of l, so
 	// a delete can name them.
 	retriever := func(
