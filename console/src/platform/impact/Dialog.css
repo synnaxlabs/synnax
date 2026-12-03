@@ -76,8 +76,9 @@
     color: var(--pluto-error-text);
 }
 
+/* lines up with the rows' content, as the all row does */
 .console-impact__note {
-    padding: 1rem 1.5rem 0;
+    padding: 1rem 2.5rem 0;
 }
 
 .console-impact__pick {
