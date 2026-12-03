@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -537,7 +538,7 @@ var _ = Describe("Move", func() {
 				[]channel.Key{live.Key()},
 				&missing,
 				impact.ApplyOptions{},
-			)).Error().To(MatchError(ContainSubstring("does not exist")))
+			)).Error().To(MatchError(query.ErrNotFound))
 			Expect(groupOf(ctx, live.Key())).To(BeNil())
 		})
 	})
