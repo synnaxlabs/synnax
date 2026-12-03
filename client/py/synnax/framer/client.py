@@ -437,9 +437,11 @@ class Client:
         :param exclude_groups: Writer group IDs whose frames should be filtered out by
         the Core. Used for telemetry bypass deduplication.
         :param keep_alive: Deprecated and ignored. Set keep_alive on the client.
-        :param on_missed: Called when the Core drops frames because the streamer fell
-        behind. Called once for each run of drops, after a logged warning. The stream
-        continues, and the dropped frames never arrive.
+        :param on_missed: Called when the streamer misses changes, because the Core
+        dropped frames when the streamer fell behind or because the caller's access
+        changed. Called once for each run of drops and once for each access change,
+        after a logged warning. The stream continues, and the missed changes never
+        arrive.
         """
         _warn_streamer_keep_alive(keep_alive, stacklevel=4)
         adapter = ReadFrameAdapter(self._channels)

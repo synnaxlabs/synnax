@@ -40,7 +40,10 @@ const resZ = z.object({
   frame: frameZ,
   /** Marks the empty response that answers a request with ackRequested set. */
   ack: z.boolean().optional(),
-  /** Marks the empty response the Core sends after it drops frames for the streamer. */
+  /**
+   * Marks the empty response the Core sends after it drops frames for the streamer or
+   * after the caller's access changes.
+   */
   missed: z.boolean().optional(),
   /** Maps each channel that lost samples in a missed marker to their time range. */
   missedRanges: z

@@ -672,6 +672,28 @@ var _ = Describe("Change channels", func() {
 				createLabel(ctx)
 				missed()
 			}, SpecTimeout(10*time.Second))
+
+			It("Should send no missed marker while a role holds many policies", func(
+				ctx SpecContext,
+			) {
+				// The index returns the policies of a large role in no fixed order.
+				for range 40 {
+					MustSucceed(rbactestutil.Grant(
+						ctx,
+						db,
+						rbacSvc,
+						userSvc,
+						u.Key,
+						[]access.Action{access.ActionRetrieve},
+						resource.ID{Type: resource.TypeLabel},
+					))
+				}
+				open(ctx, u)
+				first := createLabel(ctx)
+				Expect(received()).To(Equal([]resource.ID{first}))
+				second := createLabel(ctx)
+				Expect(received()).To(Equal([]resource.ID{second}))
+			}, SpecTimeout(10*time.Second))
 		})
 	})
 })

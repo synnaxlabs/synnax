@@ -11,6 +11,7 @@ package framer
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
@@ -69,9 +70,9 @@ func (s *Service) newRecordSender(
 // such frame. The delete of a policy that the subject's roles held at any such check is
 // also sent, because the delete removes what let the subject read it. A frame left with
 // no samples is not sent, and the next response that Send sends carries its Applied.
-// When the policies grant other access than at the last check, Send then sends a
-// missed marker to a stream that asked for one, since the stream did not carry the
-// changes to records that the subject could not read.
+// When the policies grant other access than at the last check, Send then sends a missed
+// marker to a stream that asked for one, since the stream did not carry the changes to
+// records that the subject could not read.
 func (s *recordSender) Send(res StreamerResponse) error {
 	if !s.carriesRecords(res.Frame) {
 		return s.send(res)
@@ -140,6 +141,10 @@ func (s *recordSender) allowed() (func(resource.ID) bool, bool, error) {
 	}); err != nil {
 		return nil, false, err
 	}
+	// The policies come in no fixed order, and SameAccess compares them in order.
+	slices.SortFunc(policies, func(a, b policy.Policy) int {
+		return a.Key.Compare(b.Key)
+	})
 	for _, p := range policies {
 		s.held.Add(p.ResourceID())
 	}

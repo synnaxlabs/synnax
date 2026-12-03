@@ -389,9 +389,9 @@ export class Cache {
   }
 
   /**
-   * Subscribes to misses: the Core dropped changes for the stream because it fell
-   * behind. The stream stays open and the epoch holds, so changes sent after the drop
-   * still arrive. Returns a destructor that unsubscribes.
+   * Subscribes to misses: the stream missed changes because it fell behind or because
+   * the caller's access changed. The stream stays open and the epoch holds, so changes
+   * sent after the miss still arrive. Returns a destructor that unsubscribes.
    */
   onMissed(callback: () => void): destructor.Destructor {
     return this.missedObserver.onChange(callback);
