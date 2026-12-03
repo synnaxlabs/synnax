@@ -444,7 +444,10 @@ describe("Schematic tab content", () => {
         fireEvent.keyUp(getCanvas(), { code: "ContextMenu" });
       });
       await screen.findByRole("menuitem", { name: /Enable editing/, hidden: true });
-      expect(readMenuLabels()).toEqual([["Enable editing", "Take control"]]);
+      expect(readMenuLabels()).toEqual([
+        ["Zoom to fit"],
+        ["Enable editing", "Take control"],
+      ]);
     });
   });
 

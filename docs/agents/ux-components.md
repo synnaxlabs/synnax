@@ -537,7 +537,7 @@ bound, a log precision, or the line plot X channel.
   variant. Neither adds a group box.
 - The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌥⌘A, and the menu keys act
   only while the canvas has the focus, so R opens the Ranges toolbar everywhere else.
-  ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, and ⇧⌘Z act anywhere in the focused tab.
+  ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing
@@ -555,10 +555,11 @@ bound, a log precision, or the line plot X channel.
   arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
   key moves one grid step.
 - Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops. ⇧1 fits, ⇧2
-  zooms to the selection, and ⇧0 goes to 100%. A fit stops at 100% on every path, and
-  zoom to selection stops at 200%. Canvas text draws at its scale on the screen. Handles
-  and grid dots keep their size up to 100% and grow with the square root of the zoom
-  above it.
+  zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
+  only while the canvas has the focus. A fit stops at 100% on every path, and zoom to
+  selection stops at 200%. Canvas text draws at its scale on the screen. Handles and
+  grid dots keep their size up to 100% and grow with the square root of the zoom above
+  it.
 - The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
   the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
   selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
