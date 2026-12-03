@@ -273,6 +273,26 @@ describe("Lines.layout", () => {
         expect(b.get("p1")!.points).toEqual(a.get("p1")!.points);
         expect(b.get("p2")!.points).toEqual(a.get("p2")!.points);
       });
+
+      it("should never turn an end for a line being drawn from the tee", () => {
+        // The line being drawn leaves the top port, the side p1 turns to.
+        const free = body("free", { x: 300, y: 60 }, "free", { width: 0, height: 0 });
+        const draft = pipe(
+          Lines.DRAFT,
+          end("j", 200, 184, "top"),
+          end("free", 300, 60, "left"),
+          {
+            bends: [
+              { x: 200, y: 60 },
+              { x: 300, y: 60 },
+            ],
+            unfinished: true,
+          },
+        );
+        const alone = layout([tee, right], [up]).get("p1")!.points;
+        const drawing = layout([tee, right, free], [up, draft]).get("p1")!.points;
+        expect(drawing).toEqual(alone);
+      });
     });
 
     it("should keep the corners of a pipe a person is still drawing", () => {

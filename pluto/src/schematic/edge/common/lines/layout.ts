@@ -220,7 +220,8 @@ const sidesOf = (from: xy.XY, p: xy.XY): location.Outer[] => {
  * face turns each end of a drawn pipe that would hook back over its tee: an end whose
  * nearest corner lies behind or beside the port it joins. The end turns to a side of
  * the tee that the corner lies on and no other end uses, so a moved tee drags the
- * corner at its angle. Every other end keeps its port.
+ * corner at its angle. Every other end keeps its port. A pipe a person is still drawing
+ * takes no side, so it never turns another end.
  */
 const face = (resolved: Resolved[]): Resolved[] => {
   const used = new Map<string, Set<location.Outer>>();
@@ -238,7 +239,8 @@ const face = (resolved: Resolved[]): Resolved[] => {
   }
   const hooks: Hook[] = [];
   resolved.forEach(({ pipe, source, target }, index) => {
-    const drawn = pipe.bends.length > 0 && pipe.unfinished !== true;
+    if (pipe.unfinished === true) return;
+    const drawn = pipe.bends.length > 0;
     for (const [end, body, first] of [
       [pipe.source, source, true],
       [pipe.target, target, false],
