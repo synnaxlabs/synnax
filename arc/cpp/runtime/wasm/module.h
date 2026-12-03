@@ -345,7 +345,7 @@ constexpr auto LOOP_BUDGET_EXPORT = "$loop_budget";
 /// @brief loop iterations and function calls that a program can run in one cycle by
 /// default.
 constexpr std::int64_t DEFAULT_LOOP_BUDGET = 100'000'000;
-/// @brief bytes of guest memory that each node's batch call can take by default.
+/// @brief bytes of guest memory that the batch calls of a module share by default.
 constexpr std::uint32_t DEFAULT_BATCH_CAPACITY = 1024 * 1024;
 
 struct ModuleConfig {
@@ -357,8 +357,9 @@ struct ModuleConfig {
     /// @brief loop iterations and function calls that the guest can run between calls
     /// to reset_loop_budget.
     std::int64_t loop_budget = DEFAULT_LOOP_BUDGET;
-    /// @brief bytes of guest memory that each node's batch call can take. A longer
-    /// series runs in slices that fit.
+    /// @brief bytes of guest memory that one batch call can take. A longer series runs
+    /// in slices that fit. The batch calls of the module share one region that grows to
+    /// at most this, rounded up to whole pages.
     std::uint32_t batch_capacity = DEFAULT_BATCH_CAPACITY;
 };
 
@@ -370,6 +371,41 @@ class Module {
     wasmtime::Memory memory;
     wasmtime::Instance instance;
     wasmtime::Global loop_budget;
+    /// @brief the one scratch region of guest memory that every batch call shares.
+    /// Nodes run one at a time and no host function runs another node, so at most one
+    /// batch call holds it.
+    uint32_t region_base = 0;
+    uint64_t region_capacity = 0;
+
+    /// @brief grows the batch region to hold at least size bytes, doubling it up to the
+    /// batch capacity. The region extends in place while it ends guest memory, and
+    /// otherwise moves past the end.
+    /// @returns false when guest memory cannot grow.
+    bool reserve(const uint64_t size) {
+        if (size <= this->region_capacity) return true;
+        constexpr uint64_t PAGE_SIZE = 65536;
+        const uint64_t want = std::min<uint64_t>(
+            std::max(size, 2 * this->region_capacity),
+            this->cfg.batch_capacity
+        );
+        const uint64_t pages = (want + PAGE_SIZE - 1) / PAGE_SIZE;
+        const uint64_t end = this->region_base + this->region_capacity;
+        if (this->region_capacity > 0 && end == this->memory.data(this->store).size()) {
+            const auto grown = this->memory.grow(
+                this->store,
+                pages - (this->region_capacity / PAGE_SIZE)
+            );
+            if (!grown) return false;
+            this->region_capacity = pages * PAGE_SIZE;
+            return true;
+        }
+        const auto prev = this->memory.grow(this->store, pages);
+        if (!prev) return false;
+        // A 32-bit guest memory holds at most 65536 pages, so the base fits 32 bits.
+        this->region_base = static_cast<uint32_t>(prev.ok() * PAGE_SIZE);
+        this->region_capacity = pages * PAGE_SIZE;
+        return true;
+    }
 
 public:
     Module(
@@ -516,8 +552,6 @@ public:
         /// @brief the bits of each literal input; unused for a streamed input.
         std::vector<uint64_t> literals;
         std::vector<wasmtime::Val> args;
-        uint32_t ptr = 0;
-        uint32_t capacity = 0;
         /// @brief true once a failed grow has been reported.
         bool warned = false;
 
@@ -544,7 +578,8 @@ public:
             x::telem::Series &out
         ) {
             const auto out_density = this->output.density();
-            auto *buf = this->module.memory.data(this->module.store).data() + this->ptr;
+            auto *buf = this->module.memory.data(this->module.store).data() +
+                        this->module.region_base;
             uint64_t offset = align8(count * out_density);
             for (size_t i = 0; i < this->inputs.size(); i++) {
                 const auto density = this->inputs[i].type.density();
@@ -564,7 +599,7 @@ public:
                             density
                         );
                 this->args[2 + (2 * i)] = wasmtime::Val(
-                    static_cast<int32_t>(this->ptr + offset)
+                    static_cast<int32_t>(this->module.region_base + offset)
                 );
                 this->args[3 + (2 * i)] = wasmtime::Val(
                     static_cast<int32_t>(varies[i] ? density : 0)
@@ -572,11 +607,14 @@ public:
                 offset += align8((varies[i] ? count : 1) * density);
             }
             this->args[0] = wasmtime::Val(static_cast<int32_t>(count));
-            this->args[1] = wasmtime::Val(static_cast<int32_t>(this->ptr));
+            this->args[1] = wasmtime::Val(
+                static_cast<int32_t>(this->module.region_base)
+            );
             if (auto result = this->fn.call(this->module.store, this->args); !result)
                 return this->module.call_error(result.err());
             // The guest can grow memory, which can move it.
-            buf = this->module.memory.data(this->module.store).data() + this->ptr;
+            buf = this->module.memory.data(this->module.store).data() +
+                  this->module.region_base;
             std::memcpy(out.data() + (start * out_density), buf, count * out_density);
             return x::errors::NIL;
         }
@@ -633,23 +671,15 @@ public:
                 count,
                 (cap - fixed - slack) / per_sample
             );
-            const uint64_t size = this->region_size(slice, varies);
-            if (size > this->capacity) {
-                // Doubling bounds what a node abandons as its series grow.
-                const auto want = std::min(
-                    std::max(size, uint64_t{2} * this->capacity),
-                    cap
-                );
-                const auto region = this->module.grow(want);
-                if (!region.has_value()) {
-                    if (!this->warned)
-                        LOG(WARNING)
-                            << "[arc.wasm] guest memory cannot grow by " << want
-                            << " bytes, so a node runs one sample at a time";
-                    this->warned = true;
-                    return {false, x::errors::NIL};
-                }
-                std::tie(this->ptr, this->capacity) = *region;
+            if (const uint64_t size = this->region_size(slice, varies);
+                !this->module.reserve(size)) {
+                if (!this->warned)
+                    LOG(WARNING)
+                        << "[arc.wasm] guest memory cannot hold a batch region "
+                        << "of " << size
+                        << " bytes, so a node runs one sample at a time";
+                this->warned = true;
+                return {false, x::errors::NIL};
             }
             for (size_t start = 0; start < count; start += slice)
                 if (auto err = this->call_slice(
@@ -883,20 +913,6 @@ public:
             errors::WASM_TRAP,
             trap_reason({msg.data(), msg.size()})
         );
-    }
-
-    /// @brief takes a region of at least size bytes past the end of guest memory.
-    /// @returns the base and capacity of the region, or nullopt when memory cannot
-    /// grow. A 32-bit guest memory cannot grow past 4 GiB, so both fit 32 bits.
-    std::optional<std::pair<uint32_t, uint32_t>> grow(const uint64_t size) {
-        constexpr uint64_t PAGE_SIZE = 65536;
-        const uint64_t pages = (size + PAGE_SIZE - 1) / PAGE_SIZE;
-        const auto prev = this->memory.grow(this->store, pages);
-        if (!prev) return std::nullopt;
-        return std::pair{
-            static_cast<uint32_t>(prev.ok() * PAGE_SIZE),
-            static_cast<uint32_t>(pages * PAGE_SIZE)
-        };
     }
 
     /// @brief gives the guest its whole loop budget. Call it before each cycle. A call
