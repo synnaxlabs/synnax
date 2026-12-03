@@ -445,7 +445,7 @@ var _ = Describe("Export", func() {
 		Expect(outerLog.Key).ToNot(Equal(innerLog.Key))
 	})
 
-	It("Should suffix a member claiming a reserved file name", func(
+	It("Should suffix a member claiming a reserved filename", func(
 		ctx SpecContext,
 	) {
 		proj := createProject(ctx, "Reserved")
@@ -556,9 +556,9 @@ func childOfType(
 func importFiles(
 	ctx SpecContext,
 	files zip.Files,
-	fileName string,
+	filename string,
 ) (project.Project, error) {
-	b, err := svc.Decode(ctx, files, fileName)
+	b, err := svc.Decode(ctx, files, filename)
 	if err != nil {
 		return project.Project{}, err
 	}
@@ -756,7 +756,7 @@ var _ = Describe("Import", func() {
 		Expect(childrenOf(ctx, project.ResourceID(proj.Key))).To(BeEmpty())
 	})
 
-	It("Should fall back to the file name when the manifest is nameless", func(
+	It("Should fall back to the filename when the manifest is nameless", func(
 		ctx SpecContext,
 	) {
 		tx = DeferClose(db.OpenTx())
@@ -990,7 +990,7 @@ var _ = Describe("Decode", func() {
 				),
 				"Pressure.json": []byte(`{"version":2,"type":"log","name":"A"}`),
 				"pressure.json": []byte(`{"version":2,"type":"log","name":"B"}`),
-			}, "have the same file name"),
+			}, "have the same filename"),
 		Entry("a file and a directory sharing a name",
 			zip.Files{
 				"manifest.json": []byte(
@@ -998,7 +998,7 @@ var _ = Describe("Decode", func() {
 				),
 				"A.json":        []byte(`{"version":2,"type":"log","name":"A"}`),
 				"a.json/B.json": []byte(`{"version":2,"type":"log","name":"B"}`),
-			}, "have the same file name"),
+			}, "have the same filename"),
 	)
 
 	It("Should reject a manifest version newer than supported", func(ctx SpecContext) {
@@ -1091,7 +1091,7 @@ var _ = Describe("Legacy import", func() {
 		"k1": {"key": "k1", "type": "log", "name": "Metrics"},
 	}
 
-	It("Should name the project after the file name", func(ctx SpecContext) {
+	It("Should name the project after the filename", func(ctx SpecContext) {
 		tx = DeferClose(db.OpenTx())
 		proj := importLegacy(ctx, zip.Files{
 			"LAYOUT.json": legacyLayoutFile(nil),
@@ -1101,11 +1101,11 @@ var _ = Describe("Legacy import", func() {
 	})
 
 	DescribeTable("Should name a layout's component file after the layout",
-		func(ctx SpecContext, fileName string, extra map[string]any) {
+		func(ctx SpecContext, filename string, extra map[string]any) {
 			tx = DeferClose(db.OpenTx())
 			proj := importLegacy(ctx, zip.Files{
 				"LAYOUT.json": legacyLayoutFile(logLayout),
-				fileName:      legacyLogState(extra),
+				filename:      legacyLogState(extra),
 			})
 			children := childrenOf(ctx, project.ResourceID(proj.Key))
 			Expect(children).To(HaveLen(1))

@@ -183,7 +183,7 @@ var _ = Describe("ImEx", func() {
 						"selected": true
 					}]
 				}`, ch9)), imex.ImportOptions{
-					FileName: "Legacy Plot.json",
+					Filename: "Legacy Plot.json",
 					Parent:   proj.ResourceID(),
 				})
 				Expect(res.Name).To(Equal("Legacy Plot"))

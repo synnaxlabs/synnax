@@ -23,16 +23,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-const notFileName = "file_name: must be a file name, not a path"
+const notFilename = "file_name: must be a filename, not a path"
 
 var _ = Describe("Writer", func() {
 	var e *env
 	BeforeEach(func(ctx SpecContext) { e = newEnv(ctx) })
 
-	fileSecret := func(fileName string) secret.Secret {
+	fileSecret := func(filename string) secret.Secret {
 		return secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "A"},
-			FileName: fileName,
+			FileName: filename,
 			Rack:     coreRack,
 		}}
 	}
@@ -83,7 +83,7 @@ var _ = Describe("Writer", func() {
 			Expect(e.retrieve(ctx, key).Base().Name).To(Equal("Password"))
 		})
 		It(
-			"Should save the file name and rack of a file secret",
+			"Should save the filename and rack of a file secret",
 			func(ctx SpecContext) {
 				s := e.createFile(ctx, "Client key", "key.pem", otherRack)
 				file, ok := e.retrieve(ctx, s.Base().Key).Variant.(secret.FileSecret)
@@ -120,7 +120,7 @@ var _ = Describe("Writer", func() {
 				"value: required",
 			),
 			Entry(
-				"a file secret with no file name",
+				"a file secret with no filename",
 				fileSecret(""),
 				"",
 				"file_name: required",
@@ -138,31 +138,31 @@ var _ = Describe("Writer", func() {
 				"a file secret with an absolute path",
 				fileSecret("/etc/synnax/secrets.key"),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret with a relative path",
 				fileSecret("../secrets.key"),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret with a Windows path",
 				fileSecret(`C:\synnax\secrets.key`),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret with a Windows drive",
 				fileSecret("C:secrets.key"),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret that names the parent folder",
 				fileSecret(".."),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret with a value",
@@ -204,19 +204,19 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	DescribeTable("ValidateFileName",
+	DescribeTable("ValidateFilename",
 		func(name string, matcher types.GomegaMatcher) {
 			v := validate.New("secret")
-			secret.ValidateFileName(v, "file_name", name)
+			secret.ValidateFilename(v, "file_name", name)
 			Expect(v.Error()).To(matcher)
 		},
-		Entry("a file name", "key.pem", Succeed()),
+		Entry("a filename", "key.pem", Succeed()),
 		Entry("an empty name", "", MatchError("file_name: required")),
-		Entry("the folder itself", ".", MatchError(notFileName)),
-		Entry("the parent folder", "..", MatchError(notFileName)),
-		Entry("a forward slash", "a/key.pem", MatchError(notFileName)),
-		Entry("a backslash", `a\key.pem`, MatchError(notFileName)),
-		Entry("a Windows drive", "C:key.pem", MatchError(notFileName)),
+		Entry("the folder itself", ".", MatchError(notFilename)),
+		Entry("the parent folder", "..", MatchError(notFilename)),
+		Entry("a forward slash", "a/key.pem", MatchError(notFilename)),
+		Entry("a backslash", `a\key.pem`, MatchError(notFilename)),
+		Entry("a Windows drive", "C:key.pem", MatchError(notFilename)),
 	)
 
 	Describe("Delete", func() {

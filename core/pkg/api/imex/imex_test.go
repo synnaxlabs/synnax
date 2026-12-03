@@ -97,7 +97,7 @@ var _ = Describe("Import", func() {
 			))
 			id := MustSucceed(importEnvelope(fctx, testEnvelope("with-options")))
 			Expect(id.Key).To(Equal("with-options"))
-			Expect(importer.opts.FileName).To(Equal("Metrics Log.json"))
+			Expect(importer.opts.Filename).To(Equal("Metrics Log.json"))
 			Expect(importer.opts.Parent).To(Equal(resource.ID{
 				Type: resource.TypeProject, Key: key.String(),
 			}))

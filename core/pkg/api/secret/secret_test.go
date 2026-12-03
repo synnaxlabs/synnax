@@ -172,7 +172,7 @@ var _ = Describe("Service", func() {
 						{
 							Source:   secret.SourceFile,
 							Name:     "Key",
-							FileName: "k.pem",
+							Filename: "k.pem",
 							Rack:     svc.Rack.EmbeddedKey,
 						},
 					}},
@@ -202,12 +202,12 @@ var _ = Describe("Service", func() {
 				`source: must be stored or file, not "cloud"`,
 			),
 			Entry(
-				"a stored secret with a file name",
+				"a stored secret with a filename",
 				apisecret.Input{
 					Source:   secret.SourceStored,
 					Name:     "A",
 					Value:    "v",
-					FileName: "a",
+					Filename: "a",
 				},
 				"file_name: must be empty for a stored secret",
 			),
@@ -227,7 +227,7 @@ var _ = Describe("Service", func() {
 					Source:   secret.SourceFile,
 					Name:     "A",
 					Value:    "v",
-					FileName: "a",
+					Filename: "a",
 				},
 				"value: must be empty for a file secret",
 			),
@@ -241,7 +241,7 @@ var _ = Describe("Service", func() {
 				apisecret.CreateRequest{Secrets: []apisecret.Input{{
 					Source:   secret.SourceFile,
 					Name:     "Key",
-					FileName: "k.pem",
+					Filename: "k.pem",
 					Rack:     svc.Rack.EmbeddedKey,
 				}}},
 			)).Error().To(MatchError(
@@ -272,7 +272,7 @@ var _ = Describe("Service", func() {
 						Key:      key,
 						Source:   secret.SourceFile,
 						Name:     "Keyed",
-						FileName: "k",
+						Filename: "k",
 						Rack:     svc.Rack.EmbeddedKey,
 					},
 				}},

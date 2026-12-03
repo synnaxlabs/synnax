@@ -212,11 +212,11 @@ func (s *Service) PrepareImport(
 	ctx context.Context,
 	req ImportRequest,
 ) (bundle.Bundle, error) {
-	fileName, err := parseImportParams(ctx)
+	filename, err := parseImportParams(ctx)
 	if err != nil {
 		return bundle.Bundle{}, err
 	}
-	return s.bundle.Decode(ctx, req, fileName)
+	return s.bundle.Decode(ctx, req, filename)
 }
 
 // Import imports the bundle that PrepareImport decoded into a new project.
@@ -234,15 +234,15 @@ func (s *Service) Import(
 }
 
 type importParams struct {
-	// FileName is the name of the uploaded archive or picked directory, e.g.
+	// Filename is the name of the uploaded archive or picked directory, e.g.
 	// "Test Stand 12.zip". Its extension-stripped form names the project when the
 	// bundle carries no name.
-	FileName string `json:"file_name"`
+	Filename string `json:"file_name"`
 }
 
 // parseImportParams decodes the required "params" request param — a JSON object
 // carrying the out-of-band import options. A missing param, malformed JSON, or a
-// missing file name returns a validation error scoped to the offending field.
+// missing filename returns a validation error scoped to the offending field.
 func parseImportParams(ctx context.Context) (string, error) {
 	v, ok := freighter.MDFromContext(ctx).Get("params")
 	s, isStr := v.(string)
@@ -256,10 +256,10 @@ func parseImportParams(ctx context.Context) (string, error) {
 			"params",
 		)
 	}
-	if params.FileName == "" {
+	if params.Filename == "" {
 		return "", validate.PathedError(validate.ErrRequired, "file_name")
 	}
-	return params.FileName, nil
+	return params.Filename, nil
 }
 
 type DeleteRequest struct {

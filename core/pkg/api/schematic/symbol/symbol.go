@@ -214,7 +214,7 @@ type (
 		// only supported value.
 		Encoding string `json:"encoding"`
 	}
-	// ExportGroupResponse holds the bundle's contents keyed by file name. The HTTP
+	// ExportGroupResponse holds the bundle's contents keyed by filename. The HTTP
 	// transport encodes it as a zip archive.
 	ExportGroupResponse = zip.Files
 )
@@ -248,7 +248,7 @@ func (s *Service) ExportGroup(
 }
 
 type (
-	// ImportGroupRequest holds a bundle's contents keyed by file name. The HTTP
+	// ImportGroupRequest holds a bundle's contents keyed by filename. The HTTP
 	// transport decodes it from a zip archive.
 	ImportGroupRequest = zip.Files
 	// ImportGroupResponse carries the group the import created.

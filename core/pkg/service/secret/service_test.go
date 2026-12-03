@@ -140,16 +140,16 @@ func (e *env) createStored(ctx SpecContext, name, value string) secret.Secret {
 	return s
 }
 
-// createFile creates a secret that names the file fileName on the rack r.
+// createFile creates a secret that names the file filename on the rack r.
 func (e *env) createFile(
 	ctx SpecContext,
-	name, fileName string,
+	name, filename string,
 	r rack.Key,
 ) secret.Secret {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
 		Base:     secret.Base{Name: name},
-		FileName: fileName,
+		FileName: filename,
 		Rack:     r,
 	}}
 	Expect(e.write(ctx, func(w secret.Writer) error {
