@@ -9,6 +9,7 @@
 
 #include <functional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -129,5 +130,41 @@ TEST(DataTypeTests, testStreamOperator) {
     std::stringstream ss;
     ss << dt;
     ASSERT_EQ(ss.str(), "float32");
+}
+
+/// @brief it should throw when inferring the data type of an unknown C++ type.
+TEST(DataTypeTests, testInferUnknownType) {
+    struct Unknown {};
+    ASSERT_THROW(DataType::infer<Unknown>(), std::runtime_error);
+}
+
+/// @brief it should cast a sample value to each fixed-size integer type.
+TEST(DataTypeTests, testCastIntegerTypes) {
+    const SampleValue v = 42.0;
+    ASSERT_EQ(std::get<int32_t>(INT32_T.cast(v)), 42);
+    ASSERT_EQ(std::get<int16_t>(INT16_T.cast(v)), 42);
+    ASSERT_EQ(std::get<int8_t>(INT8_T.cast(v)), 42);
+    ASSERT_EQ(std::get<uint32_t>(UINT32_T.cast(v)), 42);
+    ASSERT_EQ(std::get<uint16_t>(UINT16_T.cast(v)), 42);
+}
+
+/// @brief it should cast a sample value to a timestamp.
+TEST(DataTypeTests, testCastTimestamp) {
+    const SampleValue v = static_cast<int64_t>(42);
+    ASSERT_EQ(std::get<TimeStamp>(TIMESTAMP_T.cast(v)), TimeStamp(42));
+}
+
+/// @brief it should cast timestamps and strings to booleans.
+TEST(DataTypeTests, testCastBooleanFromTimestampAndString) {
+    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(TimeStamp(5)))), 1);
+    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(TimeStamp(0)))), 0);
+    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(std::string("a")))), 1);
+    ASSERT_EQ(std::get<uint8_t>(BOOLEAN_T.cast(SampleValue(std::string()))), 0);
+}
+
+/// @brief it should throw when casting to an unknown data type.
+TEST(DataTypeTests, testCastUnknownType) {
+    const auto dt = DataType("unknown");
+    ASSERT_THROW(static_cast<void>(dt.cast(SampleValue(1.0))), std::runtime_error);
 }
 }
