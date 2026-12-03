@@ -35,6 +35,22 @@
 
 namespace arc::runtime::wasm {
 
+/// @brief compiles a program that doubles an f32 channel with a `double` function.
+program::Program compile_double() {
+    const auto client = new_test_client();
+    const auto ch = ASSERT_NIL_P(client.channels.create(
+        make_unique_channel_name("input"),
+        x::telem::FLOAT32_T,
+        true
+    ));
+    const std::string source = R"(
+func double() {val f32} f32 {
+    return val * 2
+}
+)" + ch.name + " -> double()";
+    return testutil::compile_text(client, source);
+}
+
 /// @brief Module::open returns error for empty WASM bytes.
 TEST(ModuleOpenTest, ReturnsErrorForEmptyWasmBytes) {
     program::Program mod;
@@ -57,20 +73,7 @@ TEST(ModuleOpenTest, ReturnsErrorForInvalidWasmBytes) {
 
 /// @brief Module::open succeeds with valid compiled module.
 TEST(ModuleOpenTest, SucceedsWithValidModule) {
-    const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2
-}
-)" + ch.name + " -> double()";
-
-    const auto mod = testutil::compile_text(client, source);
+    const auto mod = compile_double();
     ASSERT_FALSE(mod.wasm.empty());
 
     const ModuleConfig cfg{.program = mod};
@@ -170,20 +173,7 @@ TEST(ModuleOpenTest, GrowsMemoryPastReservation) {
 
 /// @brief Module::func returns NOT_FOUND for non-existent export.
 TEST(ModuleFuncTest, ReturnsNotFoundForMissingExport) {
-    const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2
-}
-)" + ch.name + " -> double()";
-
-    const auto prog = testutil::compile_text(client, source);
+    const auto prog = compile_double();
     const ModuleConfig cfg{.program = prog};
     auto module = ASSERT_NIL_P(Module::open(cfg));
 
@@ -193,20 +183,7 @@ func double() {val f32} f32 {
 
 /// @brief Module::func returns valid function for existing export.
 TEST(ModuleFuncTest, ReturnsValidFunctionForExistingExport) {
-    const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2
-}
-)" + ch.name + " -> double()";
-
-    const auto program = testutil::compile_text(client, source);
+    const auto program = compile_double();
     const ModuleConfig cfg{.program = program};
     const auto mod = ASSERT_NIL_P(Module::open(cfg));
     ASSERT_NIL_P(mod->func("double"));
@@ -214,20 +191,7 @@ func double() {val f32} f32 {
 
 /// @brief Function::call executes and returns results.
 TEST(FunctionCallTest, ExecutesFunctionAndReturnsResults) {
-    const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2
-}
-)" + ch.name + " -> double()";
-
-    const auto program = testutil::compile_text(client, source);
+    const auto program = compile_double();
     const ModuleConfig cfg{.program = program};
     auto module = ASSERT_NIL_P(Module::open(cfg));
     auto func = ASSERT_NIL_P(module->func("double"));
