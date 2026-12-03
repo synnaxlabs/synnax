@@ -198,6 +198,7 @@ describe("Diagram.useTriggers", () => {
         setFitViewOnResize: noop,
         fitViewOptions: {},
         hasFocus: () => false,
+        zoom: noop,
         snap: SNAP,
         onSnapChange,
       };

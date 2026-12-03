@@ -217,9 +217,10 @@ export const DELETE_KEYS: Triggers.Key[] = ["Backspace", "Delete"];
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
 
 const ZOOM_COMMANDS = Object.keys(View.ZOOM_TRIGGERS) as View.ZoomCommand[];
-const ZOOM_TRIGGERS = Object.values(View.ZOOM_TRIGGERS);
+const ZOOM_TRIGGERS = Object.values(View.ZOOM_TRIGGERS).flat();
 
-// A browser zooms the page on Control (Command) with these keys. They zoom the diagram.
+// A browser zooms the page on Control (Command) with these keys, with or without Shift.
+// They zoom the diagram.
 const PAGE_ZOOM_KEYS = new Set<Triggers.Key | null>(["Equal", "Minus"]);
 
 const isPageZoom = (e: KeyboardEvent<HTMLDivElement>): boolean =>
@@ -537,11 +538,13 @@ export const create = ({
     const applyZoom = View.useZoom(fitViewOptions);
     Triggers.use({
       triggers: ZOOM_TRIGGERS,
+      // A quick second press is a double press, and steps again.
+      double: true,
       enabled: handleHasFocus,
       callback: ({ stage, triggers: matched }: Triggers.UseEvent) => {
         if (stage !== "start") return;
         const command = ZOOM_COMMANDS.find((c) =>
-          Triggers.match([View.ZOOM_TRIGGERS[c]], matched),
+          Triggers.match(View.ZOOM_TRIGGERS[c], matched),
         );
         if (command != null) applyZoom(command);
       },
@@ -558,6 +561,7 @@ export const create = ({
       onViewportModeChange,
       triggers,
       hasFocus: handleHasFocus,
+      zoom: applyZoom,
       snap: snapState,
       onSnapChange,
     };

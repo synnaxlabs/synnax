@@ -366,22 +366,42 @@ describe("Diagram", () => {
       onViewportChange: ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>,
     ): number | undefined => onViewportChange.mock.lastCall?.[0].zoom;
 
-    const renderFocused = async () => {
-      const { onViewportChange } = await renderDiagram(<Pan />);
+    const renderFocused = async (children?: ReactNode) => {
+      const { onViewportChange } = await renderDiagram(
+        <>
+          <Pan />
+          {children}
+        </>,
+      );
       await waitForFit(onViewportChange);
       container().focus();
       return onViewportChange;
     };
 
+    const pressControl = (code: string, shift = false): void => {
+      fireEvent.keyDown(container(), { code: "ControlLeft", ctrlKey: true });
+      if (shift)
+        fireEvent.keyDown(container(), {
+          code: "ShiftLeft",
+          ctrlKey: true,
+          shiftKey: true,
+        });
+      pressKeys(code, { ctrlKey: true, shiftKey: shift });
+      if (shift) fireEvent.keyUp(container(), { code: "ShiftLeft", ctrlKey: true });
+      fireEvent.keyUp(container(), { code: "ControlLeft" });
+    };
+
     it.each([
-      { from: undefined, code: "Equal", to: 1.1 },
-      { from: undefined, code: "Minus", to: 0.9 },
-      { from: "Zoom between stops", code: "Equal", to: 1.1 },
-      { from: "Zoom between stops", code: "Minus", to: 1 },
-      { from: "Pan", code: "Minus", to: 0.33 },
+      { from: undefined, shift: false, code: "Equal", to: 1.1 },
+      { from: undefined, shift: false, code: "Minus", to: 0.9 },
+      { from: undefined, shift: true, code: "Equal", to: 1.1 },
+      { from: undefined, shift: true, code: "Minus", to: 0.9 },
+      { from: "Zoom between stops", shift: false, code: "Equal", to: 1.1 },
+      { from: "Zoom between stops", shift: false, code: "Minus", to: 1 },
+      { from: "Pan", shift: false, code: "Minus", to: 0.33 },
     ] as const)(
-      "should step from $from to the zoom stop $to on Control+$code",
-      async ({ from, code, to }) => {
+      "should step from $from to the zoom stop $to on Control+$code (Shift: $shift)",
+      async ({ from, shift, code, to }) => {
         const onViewportChange = await renderFocused();
         expect(zoomOf(onViewportChange)).toBe(1);
         if (from != null) {
@@ -389,12 +409,37 @@ describe("Diagram", () => {
           await waitFor(() => expect(zoomOf(onViewportChange)).toBe(ZOOMS[from]));
           container().focus();
         }
-        fireEvent.keyDown(container(), { code: "ControlLeft" });
-        pressKeys(code, { ctrlKey: true });
-        fireEvent.keyUp(container(), { code: "ControlLeft" });
+        pressControl(code, shift);
         await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(to));
       },
     );
+
+    it("should step once for each press while a step animates", async () => {
+      const onViewportChange = await renderFocused();
+      pressControl("Equal");
+      pressControl("Equal");
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
+    });
+
+    it("should step from the current zoom once another change stops a step", async () => {
+      const onViewportChange = await renderFocused();
+      pressControl("Equal");
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
+      container().focus();
+      pressControl("Equal");
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(0.67));
+    });
+
+    it("should step on from a menu pick when a key press follows it", async () => {
+      const onViewportChange = await renderFocused(<Diagram.Controls.Zoom />);
+      fireEvent.click(screen.getByRole("button", { name: "Zoom" }));
+      fireEvent.click(await screen.findByText("Zoom in"));
+      // The focus leaving the menu closes it.
+      act(() => container().focus());
+      pressControl("Equal");
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBeCloseTo(1.25));
+    });
 
     it("should fit at no more than 100% on Shift+1", async () => {
       const onViewportChange = await renderFocused();
@@ -441,18 +486,22 @@ describe("Diagram", () => {
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
     });
 
-    it("should keep the browser from zooming the page while the diagram has the focus", async () => {
-      await renderFocused();
-      const event = new KeyboardEvent("keydown", {
-        code: "Equal",
-        key: "=",
-        metaKey: true,
-        bubbles: true,
-        cancelable: true,
-      });
-      container().dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
-    });
+    it.each([false, true])(
+      "should keep the browser from zooming the page while the diagram has the focus (Shift: %s)",
+      async (shiftKey) => {
+        await renderFocused();
+        const event = new KeyboardEvent("keydown", {
+          code: "Equal",
+          key: shiftKey ? "+" : "=",
+          metaKey: true,
+          shiftKey,
+          bubbles: true,
+          cancelable: true,
+        });
+        container().dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+      },
+    );
 
     it("should keep handles their size on screen up to 100% and grow them above it", async () => {
       const onViewportChange = await renderFocused();

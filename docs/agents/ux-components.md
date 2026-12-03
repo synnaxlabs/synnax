@@ -554,7 +554,8 @@ bound, a log precision, or the line plot X channel.
 - With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
   arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
   key moves one grid step.
-- Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops. ⇧1 fits, ⇧2
+- Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
+  without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
   zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
   only while the canvas has the focus. A fit stops at 100% on every path, and zoom to
   selection stops at 200%, or fits when nothing is selected. Canvas text draws at its

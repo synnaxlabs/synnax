@@ -36,14 +36,13 @@ export interface ZoomItemProps extends Omit<
 
 /** A menu item that zooms the diagram, with the key of its command. */
 export const ZoomItem = ({ command, ...rest }: ZoomItemProps): ReactElement => {
-  const { fitViewOptions } = useContext();
-  const zoom = View.useZoom(fitViewOptions);
+  const { zoom } = useContext();
   const { icon, label } = ENTRIES[command];
   return (
     <Menu.Item
       itemKey={`zoom-${command}`}
       onClick={() => zoom(command)}
-      triggerIndicator={View.ZOOM_TRIGGERS[command]}
+      triggerIndicator={View.ZOOM_TRIGGERS[command][0]}
       {...rest}
     >
       {icon}

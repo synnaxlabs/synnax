@@ -9,6 +9,7 @@
 
 import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { useReactFlow } from "@xyflow/react";
+import { useRef } from "react";
 
 import { diagram } from "@/vis/diagram/aether";
 import { useFit } from "@/vis/diagram/view/fit";
@@ -35,28 +36,46 @@ const stepZoom = (zoom: number, sign: 1 | -1): number | undefined =>
 
 export type ZoomCommand = "in" | "out" | "fit" | "selection" | "actual";
 
-/** The key of each zoom command. */
-export const ZOOM_TRIGGERS: Record<ZoomCommand, Triggers.Trigger> = {
-  in: ["Control", "Equal"],
-  out: ["Control", "Minus"],
-  fit: ["Shift", "1"],
-  selection: ["Shift", "2"],
-  actual: ["Shift", "0"],
+/**
+ * The keys of each zoom command. Menus show the first. As in a browser, Shift with = or
+ * - zooms too, so Control and + zooms in.
+ */
+export const ZOOM_TRIGGERS: Record<ZoomCommand, Triggers.Trigger[]> = {
+  in: [
+    ["Control", "Equal"],
+    ["Control", "Shift", "Equal"],
+  ],
+  out: [
+    ["Control", "Minus"],
+    ["Control", "Shift", "Minus"],
+  ],
+  fit: [["Shift", "1"]],
+  selection: [["Shift", "2"]],
+  actual: [["Shift", "0"]],
 };
 
 /**
  * @returns a function that zooms the diagram. In and out step through the zoom stops,
- * fit fits with fitViewOptions, selection fits the selection up to 200% or does a
- * fit when nothing is selected, and actual goes to 100%.
+ * from the stop a running step goes to. Fit fits with fitViewOptions, selection fits
+ * the selection up to 200% or does a fit when nothing is selected, and actual goes to
+ * 100%.
  */
 export const useZoom = (
   fitViewOptions: diagram.FitViewOptions = diagram.FIT_VIEW_OPTIONS,
 ): ((command: ZoomCommand) => void) => {
   const fit = useFit();
   const { getZoom, zoomTo } = useReactFlow();
+  // The stop a running step goes to. The step ends when it gets there or when another
+  // change to the view stops it.
+  const target = useRef<{ zoom: number } | null>(null);
   const step = (sign: 1 | -1): void => {
-    const next = stepZoom(getZoom(), sign);
-    if (next != null) void zoomTo(next, { duration: DURATION });
+    const next = stepZoom(target.current?.zoom ?? getZoom(), sign);
+    if (next == null) return;
+    const running = { zoom: next };
+    target.current = running;
+    void zoomTo(next, { duration: DURATION }).then(() => {
+      if (target.current === running) target.current = null;
+    });
   };
   return (command) => {
     const options = { ...fitViewOptions, duration: DURATION };
