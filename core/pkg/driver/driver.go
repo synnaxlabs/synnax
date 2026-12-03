@@ -56,9 +56,9 @@ const trustAnchorFilename = "trust-anchors.pem"
 // with a PEM file.
 const grpcRootsEnv = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH"
 
-// stateFilename is the file in the Driver's working directory that holds its persisted
-// state. Without it, the Driver uses a machine-wide directory that the Core's user may
-// not be able to write and that other Drivers on the host share.
+// stateFilename is the file in the kept state directory that holds the Driver's
+// persisted state. Without it, the Driver uses a machine-wide directory that the Core's
+// user may not be able to write and that other Drivers on the host share.
 const stateFilename = "state.json"
 
 const configFilename = "config.json"
