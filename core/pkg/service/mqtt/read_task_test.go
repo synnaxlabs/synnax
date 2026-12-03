@@ -16,9 +16,11 @@ import (
 	"maps"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 	"uuid"
 
+	paho "github.com/eclipse/paho.mqtt.golang"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
@@ -151,6 +153,64 @@ func messageEntry(ctx context.Context, entry map[string]any) map[string]any {
 	moved["icd"] = createICD(ctx, m).Key
 	moved["messages"] = []any{read}
 	return moved
+}
+
+// burstClient publishes a burst of messages to topic as it subscribes to topic, and
+// returns from the subscribe once its handler has heard the whole burst. A read task
+// reads nothing before its subscribe returns, so the whole burst reaches its queue
+// first.
+type burstClient struct {
+	paho.Client
+	broker *testBroker
+	topic  string
+	burst  int
+	// heard counts the messages of topic that the handler has delivered.
+	heard atomic.Int64
+}
+
+// newBurstFactory returns a factory whose read tasks queue one message, and whose
+// clients publish burst messages to topic as they subscribe to it.
+func newBurstFactory(b *testBroker, topic string, burst int) driver.Factory {
+	GinkgoHelper()
+	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+		Device:  deviceSvc,
+		Channel: channelSvc,
+		Framer:  framerSvc,
+		DB:      db, Status: statusSvc, ICD: icdSvc,
+		QueueSize: 1,
+		NewClient: func(opts *paho.ClientOptions) paho.Client {
+			c := &burstClient{broker: b, topic: topic, burst: burst}
+			deliver := opts.DefaultPublishHandler
+			opts.SetDefaultPublishHandler(func(client paho.Client, m paho.Message) {
+				deliver(client, m)
+				if m.Topic() == topic {
+					c.heard.Add(1)
+				}
+			})
+			c.Client = paho.NewClient(opts)
+			return c
+		},
+	}))
+}
+
+// Subscribe implements paho.Client.
+func (c *burstClient) Subscribe(
+	topic string,
+	qos byte,
+	callback paho.MessageHandler,
+) paho.Token {
+	GinkgoHelper()
+	token := c.Client.Subscribe(topic, qos, callback)
+	if topic != c.topic {
+		return token
+	}
+	Eventually(token.Done()).Should(BeClosed())
+	Expect(token.Error()).To(Succeed())
+	for i := range c.burst {
+		c.broker.publish(topic, strconv.Itoa(i), false)
+	}
+	Eventually(c.heard.Load).Should(BeEquivalentTo(c.burst))
+	return token
 }
 
 var _ = Describe("Read task", func() {
@@ -522,15 +582,12 @@ var _ = Describe("Read task", func() {
 	Describe("Overload", func() {
 		It("Should drop the oldest messages of a full queue and warn",
 			func(ctx SpecContext) {
-				factory = newFactory(1)
+				const burst = 500
+				factory = newBurstFactory(broker, "plant/burst", burst)
 				_, data := createIndexed(ctx, telem.Int64T)
 				t := start(ctx, readConfig(ctx, dev, plainEntry(
 					"plant/burst", field("v", data[0], ""),
 				)))
-				const burst = 500
-				for i := range burst {
-					broker.publish("plant/burst", strconv.Itoa(i), false)
-				}
 				Eventually(func(g Gomega) {
 					stat := taskStatus(ctx, t)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
@@ -541,14 +598,10 @@ var _ = Describe("Read task", func() {
 					))
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}).Should(Succeed())
-				// The newest message survives, so the last sample is the last sent.
-				Eventually(func(g Gomega) {
-					values := stored(ctx, data[0])
-					g.Expect(values.Len()).To(BeNumerically(">", 0))
-					g.Expect(values.ValueAt[int64](-1)).
-						To(BeEquivalentTo(burst - 1))
-				}).Should(Succeed())
-				Expect(stored(ctx, data[0]).Len()).To(BeNumerically("<", burst))
+				// The whole burst reached the queue before the first read, so only the
+				// newest message survives.
+				Eventually(func() telem.Series { return stored(ctx, data[0]) }).
+					Should(MatchSeriesData(telem.NewSeriesV[int64](burst - 1)))
 			},
 		)
 	})
