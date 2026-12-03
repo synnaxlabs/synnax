@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Middleware } from "@synnaxlabs/freighter";
-import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
@@ -25,8 +25,11 @@ import {
 
 const remote = createTestClient();
 
-const createFolder = async (scope: resource.Type = "channel"): Promise<group.Group> =>
-  await remote.groups.create({ name: id.create(), scope });
+const createFolder = async (
+  scope: resource.Type = "channel",
+  key?: group.Key,
+): Promise<group.Group> =>
+  await remote.groups.create({ key, name: id.create(), scope });
 
 const createChannel = async (folder?: group.Group): Promise<channel.Channel> =>
   await remote.channels.create({
@@ -213,25 +216,27 @@ describe("channel path fetches", () => {
   });
 
   it("should fetch an answer that filters by path again when a channel folder new to the client appears", async () => {
-    const fewest = await fewestRetrieves(1, async () => {
-      const folder = await createFolder();
-      const ch = await createChannel(folder);
-      const { client, retrieves } = await connectCounting();
-      const live = client.channels.watch({
-        where: { path: { eq: `${folder.name}.${ch.name}` } },
-      });
-      onTestFinished(live.onChange(() => {}));
-      await live.retrieve();
-      await settle();
-      const before = retrieves();
-      const created = await createFolder();
-      await expect.poll(() => client.groups.store.has(created.key)).toBe(true);
-      await settle();
-      return retrieves() - before;
+    const folder = await createFolder();
+    const ch = await createChannel(folder);
+    const createdKey = uuid.create();
+    const { client, retrieves } = await connectCountingAs([
+      group.resourceID(folder.key),
+      group.resourceID(createdKey),
+      channel.resourceID(ch.key),
+    ]);
+    const live = client.channels.watch({
+      where: { path: { eq: `${folder.name}.${ch.name}` } },
     });
+    onTestFinished(live.onChange(() => {}));
+    await live.retrieve();
+    await settle();
+    const before = retrieves();
+    const created = await createFolder("channel", createdKey);
+    await expect.poll(() => client.groups.store.has(created.key)).toBe(true);
+    await settle();
     // A new folder and a rename of a folder that the client never read reach the group
     // table alike, and the rename can change what the path matches.
-    expect(fewest).toEqual(1);
+    expect(retrieves() - before).toEqual(1);
   });
   it("should answer a single query for a path from the cache once a fetch has read the path", async () => {
     const fewest = await fewestRetrieves(0, async () => {
