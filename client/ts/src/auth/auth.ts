@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Context, Middleware, Next, UnaryClient } from "@synnaxlabs/freighter";
-import { errors, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
+import { errors, TimeSpan, url } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { apiKey } from "@/auth/apikey";
@@ -89,7 +89,6 @@ const methodsResZ = z.object({
     ),
   providers: oidcLoginZ.array().default([]),
   apiKeyMaxLifetime: TimeSpan.z.optional(),
-  now: TimeStamp.z.optional(),
 });
 
 /** The address of a Core, for a request that needs no session. */
@@ -318,20 +317,14 @@ export class Client {
   }
 
   /**
-   * Retrieves the Core's limit on the lifetime of a new API key and measures the skew
-   * between this client's clock and the Core's.
+   * Retrieves the Core's limit on the lifetime of a new API key.
    * @returns The limit, or null when the Core sets none.
    * @throws {Unreachable} if the Core cannot be reached.
    */
-  async retrieveAPIKeyLifetime(): Promise<apiKey.Lifetime | null> {
-    const sent = TimeStamp.now();
-    const { apiKeyMaxLifetime, now } = await sendMethods(this.client);
-    const received = TimeStamp.now();
+  async retrieveAPIKeyMaxLifetime(): Promise<TimeSpan | null> {
+    const { apiKeyMaxLifetime } = await sendMethods(this.client);
     if (apiKeyMaxLifetime == null || apiKeyMaxLifetime.isZero) return null;
-    // a Core reports its time in every release that sets a limit
-    if (now == null)
-      throw new Error("the Core set a key lifetime limit without its time");
-    return apiKey.measure(apiKeyMaxLifetime, sent, received, now);
+    return apiKeyMaxLifetime;
   }
 
   /** Whether the next login can load an API key, so a failed login may work later. */

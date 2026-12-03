@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { auth, rack } from "@synnaxlabs/client";
+import { type auth, rack } from "@synnaxlabs/client";
 import { errors, verbs } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
@@ -110,13 +110,11 @@ export const { useUpdate: useCreate } = Flux.createUpdate<CreateParams, CreateRe
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
   update: async ({ client, data: { name } }) => {
-    const lifetime = await client.auth.retrieveAPIKeyLifetime();
     const created = await client.racks.create({ name });
     try {
       const { key, token } = await client.auth.apiKeys.create({
         subject: rack.resourceID(created.key),
         name,
-        expires: auth.apiKey.longestExpiry(lifetime),
       });
       return { rack: created, key, token };
     } catch (keyErr) {

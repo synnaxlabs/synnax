@@ -219,7 +219,7 @@ describe("Embedded.Guard API key for scripts", () => {
     await deleteKeysCreatedByTest(client);
     const { token, key } = await client.auth.apiKeys.create({
       name: "Scripts on this computer",
-      expires: TimeStamp.now().add(TimeSpan.milliseconds(500)),
+      expiry: { type: "lifetime", value: TimeSpan.milliseconds(500) },
     });
     await sleep.sleep(TimeSpan.seconds(1));
     const { file, handlers } = createDiscoveryFile(token);
@@ -236,16 +236,8 @@ describe("Embedded.Guard API key for scripts", () => {
 
   it("should save a key that lives as long as the Core allows", async () => {
     await deleteKeysCreatedByTest(client);
-    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
-    onTestFinished(() => limit.mockRestore());
-    limit.mockResolvedValue({
-      max: TimeSpan.days(7),
-      skew: TimeSpan.ZERO,
-      uncertainty: TimeSpan.ZERO,
-    });
     const { file, handlers } = createDiscoveryFile();
     mockSupervisor(() => live, handlers);
-    const before = TimeStamp.now();
     await renderGuard();
     const apiKey = await waitFor(() => {
       if (file.apiKey == null) throw new Error("no key saved");
@@ -254,26 +246,19 @@ describe("Embedded.Guard API key for scripts", () => {
     const saved = (await client.auth.apiKeys.retrieve()).find(
       (k) => k.key === auth.apiKey.keyOf(apiKey),
     );
-    expect(Math.round(before.span(saved?.expires ?? before).days)).toBe(7);
+    expect(saved?.expires.equals(TimeStamp.MAX)).toBe(true);
   });
 
   it("should save a new key before the saved one expires and keep the old one", async () => {
     await deleteKeysCreatedByTest(client);
-    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
-    onTestFinished(() => limit.mockRestore());
     // The renewal comes halfway, 5 s in, so the first key still works after it.
-    limit.mockResolvedValue({
-      max: TimeSpan.seconds(10),
-      skew: TimeSpan.ZERO,
-      uncertainty: TimeSpan.ZERO,
+    const { token: first } = await client.auth.apiKeys.create({
+      name: "Scripts on this computer",
+      expiry: { type: "lifetime", value: TimeSpan.seconds(10) },
     });
-    const { file, handlers } = createDiscoveryFile();
+    const { file, handlers } = createDiscoveryFile(first);
     mockSupervisor(() => live, handlers);
     await renderGuard();
-    const first = await waitFor(() => {
-      if (file.apiKey == null) throw new Error("no key saved");
-      return file.apiKey;
-    });
     await waitFor(
       () => {
         if (file.apiKey === first) throw new Error("key not renewed");
@@ -286,20 +271,14 @@ describe("Embedded.Guard API key for scripts", () => {
 
   it("should save a new key when the window wakes past the renewal", async () => {
     await deleteKeysCreatedByTest(client);
-    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
-    onTestFinished(() => limit.mockRestore());
-    limit.mockResolvedValue({
-      max: TimeSpan.hours(1),
-      skew: TimeSpan.ZERO,
-      uncertainty: TimeSpan.ZERO,
+    const { token: first } = await client.auth.apiKeys.create({
+      name: "Scripts on this computer",
+      expiry: { type: "lifetime", value: TimeSpan.hours(1) },
     });
-    const { file, handlers } = createDiscoveryFile();
+    const { file, handlers } = createDiscoveryFile(first);
     mockSupervisor(() => live, handlers);
     await renderGuard();
-    const first = await waitFor(() => {
-      if (file.apiKey == null) throw new Error("no key saved");
-      return file.apiKey;
-    });
+    await waitFor(() => expect(file.apiKey).toBe(first));
     // A computer that slept past the renewal: the timer has not fired.
     const real = TimeStamp.now.bind(TimeStamp);
     const now = vi
@@ -316,7 +295,7 @@ describe("Embedded.Guard API key for scripts", () => {
     await deleteKeysCreatedByTest(client);
     const { key } = await client.auth.apiKeys.create({
       name: "Scripts on this computer",
-      expires: TimeStamp.now().add(TimeSpan.milliseconds(500)),
+      expiry: { type: "lifetime", value: TimeSpan.milliseconds(500) },
     });
     await sleep.sleep(TimeSpan.seconds(1));
     const { handlers } = createDiscoveryFile();
@@ -334,9 +313,9 @@ describe("Embedded.Guard API key for scripts", () => {
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    const limit = vi.spyOn(auth.Client.prototype, "retrieveAPIKeyLifetime");
-    onTestFinished(() => limit.mockRestore());
-    limit
+    const retrieve = vi.spyOn(auth.apiKey.Client.prototype, "retrieve");
+    onTestFinished(() => retrieve.mockRestore());
+    retrieve
       .mockRejectedValueOnce(new Error("Core restarted"))
       .mockRejectedValueOnce(new Error("Core restarted"));
     const { file, handlers } = createDiscoveryFile();
@@ -355,17 +334,17 @@ describe("Embedded.Guard API key for scripts", () => {
     const failures = (): number =>
       statuses.filter((s) => s.message === "Failed to save API key for scripts").length;
     await waitFor(() => expect(failures()).toBe(1));
-    expect(limit).toHaveBeenCalledTimes(1);
+    expect(retrieve).toHaveBeenCalledTimes(1);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds);
     });
-    await waitFor(() => expect(limit).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(2));
     expect(failures()).toBe(1);
     // The second retry waits twice as long as the first.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds);
     });
-    expect(limit).toHaveBeenCalledTimes(2);
+    expect(retrieve).toHaveBeenCalledTimes(2);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(TimeSpan.seconds(10).milliseconds);
     });

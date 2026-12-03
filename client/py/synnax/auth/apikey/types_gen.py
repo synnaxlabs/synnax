@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import TypeAlias, override as _override
+from typing import Annotated, Literal, TypeAlias, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
@@ -20,6 +20,35 @@ from synnax import resource
 from x import telem
 
 Key: TypeAlias = UUID
+
+
+class LongestExpiry(BaseModel):
+    """Is the latest expiry the Core allows: its maximum key lifetime from now, or never
+    when it sets no maximum.
+    """
+
+    type: Literal["longest"] = "longest"
+
+
+class LifetimeExpiry(BaseModel):
+    """Is a lifetime from when the Core creates the key."""
+
+    type: Literal["lifetime"] = "lifetime"
+    value: telem.TimeSpan = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
+class AtExpiry(BaseModel):
+    """Is a fixed time."""
+
+    type: Literal["at"] = "at"
+    value: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
+# Is when a new API key stops logging in.
+Expiry = Annotated[
+    LongestExpiry | LifetimeExpiry | AtExpiry,
+    Field(discriminator="type"),
+]
 
 
 class APIKey(BaseModel):

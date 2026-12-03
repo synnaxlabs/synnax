@@ -255,42 +255,6 @@ class TestMethods:
         assert sorted(client.auth.retrieve_methods()) == ["api_key", "password"]
         client.close()
 
-    @pytest.mark.parametrize("ahead_minutes", [-5, 0, 5])
-    def test_longest_expiry_reaches_the_limit(self, ahead_minutes: int) -> None:
-        """Should reach the Core's limit when the clocks differ by minutes."""
-        limit, sent = sy.TimeSpan.DAY * 30, sy.TimeStamp(1_000 * sy.TimeSpan.SECOND)
-        ahead = sy.TimeSpan.MINUTE * ahead_minutes
-        lifetime = sy.auth.apikey.measure(limit, sent, sent, sy.TimeStamp(sent + ahead))
-        created = sy.TimeStamp(sent + sy.TimeSpan.SECOND * 5)
-        assert (
-            sy.auth.apikey.longest_expiry(lifetime, created) == created + ahead + limit
-        )
-
-    def test_longest_expiry_slow_round_trip(self) -> None:
-        """Should stop short of the limit by half a slow round trip only."""
-        limit, sent = sy.TimeSpan.DAY * 30, sy.TimeStamp(1_000 * sy.TimeSpan.SECOND)
-        received = sy.TimeStamp(sent + sy.TimeSpan.SECOND * 2)
-        core = sy.TimeStamp(sent + sy.TimeSpan.SECOND)
-        lifetime = sy.auth.apikey.measure(limit, sent, received, core)
-        assert sy.auth.apikey.longest_expiry(lifetime, received) == (
-            received + limit - sy.TimeSpan.SECOND
-        )
-
-    def test_longest_expiry_without_limit(self) -> None:
-        """Should never expire when the Core sets no limit."""
-        assert sy.auth.apikey.longest_expiry(None) == sy.TimeStamp.MAX
-
-    def test_retrieve_api_key_lifetime(
-        self, login_info: tuple[str, int, str, str]
-    ) -> None:
-        """Should return None when the Core sets no API key lifetime limit."""
-        host, port, username, password = login_info
-        client = sy.Synnax(
-            host=host, port=port, username=username, password=password, secure=False
-        )
-        assert client.auth.retrieve_api_key_lifetime() is None
-        client.close()
-
     def test_retrieve_methods_logged_out(
         self, login_info: tuple[str, int, str, str]
     ) -> None:
@@ -478,17 +442,28 @@ class TestAPIKeys:
         _, never = admin.auth.api_keys.create("never")
         assert never.expires == sy.TimeStamp.MAX
         expires = sy.TimeStamp.now() + sy.TimeSpan.SECOND
-        token, key = admin.auth.api_keys.create("short", expires=expires)
+        token, key = admin.auth.api_keys.create(
+            "short", expiry=sy.auth.apikey.AtExpiry(value=expires)
+        )
         assert key.expires == expires
+        before = sy.TimeStamp.now()
+        _, day = admin.auth.api_keys.create(
+            "day", expiry=sy.auth.apikey.LifetimeExpiry(value=sy.TimeSpan.DAY)
+        )
+        assert before + sy.TimeSpan.DAY <= day.expires
+        assert day.expires <= sy.TimeStamp.now() + sy.TimeSpan.DAY
         keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
         with pytest.raises(sy.ValidationError):
             admin.auth.api_keys.create(
-                "past", expires=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+                "past",
+                expiry=sy.auth.apikey.AtExpiry(
+                    value=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+                ),
             )
-        admin.auth.api_keys.delete(never.key, key.key)
+        admin.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
         admin.close()
 

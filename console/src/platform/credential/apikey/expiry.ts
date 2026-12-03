@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { auth, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { type auth, TimeSpan, TimeStamp } from "@synnaxlabs/client";
 
 const LIFETIMES = {
   "30d": TimeSpan.days(30),
@@ -16,71 +16,47 @@ const LIFETIMES = {
 } as const;
 
 /** When a new API key expires, as the user picks it. */
-export type Expiry = keyof typeof LIFETIMES | "custom" | "never";
+export type Expiry = keyof typeof LIFETIMES | "custom" | "longest";
 
 const DEFAULT_LIFETIME: keyof typeof LIFETIMES = "90d";
 
 /** The expiry a new API key gets unless the user picks another. */
 const DEFAULT_EXPIRY: Expiry = DEFAULT_LIFETIME;
 
-type Lifetime = auth.apiKey.Lifetime | null;
+/** The Core's limit on the lifetime of a new key, or null when it sets none. */
+type MaxLifetime = TimeSpan | null;
 
-const fits = (expiry: Expiry, lifetime: Lifetime): boolean => {
-  if (lifetime == null || expiry === "custom") return true;
-  if (expiry === "never") return false;
-  return LIFETIMES[expiry].lessThanOrEqual(lifetime.max);
+const fits = (expiry: Expiry, max: MaxLifetime): boolean => {
+  if (max == null || expiry === "custom" || expiry === "longest") return true;
+  return LIFETIMES[expiry].lessThanOrEqual(max);
 };
 
-const ORDER: Expiry[] = ["30d", "90d", "1y", "custom", "never"];
+const ORDER: Expiry[] = ["30d", "90d", "1y", "custom", "longest"];
 
-/**
- * @returns the expiries a user may pick under the Core's lifetime limit, which is null
- * when there is no limit.
- */
-export const choices = (lifetime: Lifetime): Expiry[] =>
-  ORDER.filter((e) => fits(e, lifetime));
+/** @returns the expiries a user may pick under the Core's lifetime limit. */
+export const choices = (max: MaxLifetime): Expiry[] =>
+  ORDER.filter((e) => fits(e, max));
 
 /**
  * @returns the expiry to preselect: {@link DEFAULT_EXPIRY} when it fits within the
- * limit, else the longest preset that fits, else "custom".
+ * limit, else the longest preset that fits, else "longest".
  */
-export const preselect = (lifetime: Lifetime): Expiry => {
-  if (fits(DEFAULT_EXPIRY, lifetime)) return DEFAULT_EXPIRY;
-  return choices(lifetime).findLast((e) => e !== "custom") ?? "custom";
-};
-
-/**
- * @returns how far from now the latest expiry that the Core accepts lies, or null when
- * there is no limit.
- */
-export const reach = (now: TimeStamp, lifetime: Lifetime): TimeSpan | null =>
-  lifetime == null ? null : now.span(auth.apiKey.longestExpiry(lifetime, now));
-
-// A preset at the limit ends at the latest expiry the Core accepts.
-const clamp = (span: TimeSpan, now: TimeStamp, lifetime: Lifetime): TimeStamp => {
-  const longest = auth.apiKey.longestExpiry(lifetime, now);
-  const at = now.add(span);
-  return at.after(longest) ? longest : at;
+export const preselect = (max: MaxLifetime): Expiry => {
+  if (fits(DEFAULT_EXPIRY, max)) return DEFAULT_EXPIRY;
+  return choices(max).findLast((e) => e in LIFETIMES) ?? "longest";
 };
 
 /** @returns the custom expiry to preselect for a key created at now. */
-export const preselectCustom = (now: TimeStamp, lifetime: Lifetime): TimeStamp =>
-  clamp(LIFETIMES[DEFAULT_LIFETIME], now, lifetime);
+export const preselectCustom = (now: TimeStamp, max: MaxLifetime): TimeStamp => {
+  const preset = LIFETIMES[DEFAULT_LIFETIME];
+  return now.add(max != null && max.lessThan(preset) ? max : preset);
+};
 
-/**
- * @returns when a key created at now expires: the custom time for "custom",
- * TimeStamp.MAX for "never", and for a preset its lifetime, ended no later than the
- * latest expiry the Core accepts.
- */
-export const resolve = (
-  expiry: Expiry,
-  custom: TimeStamp,
-  now: TimeStamp,
-  lifetime: Lifetime,
-): TimeStamp => {
-  if (expiry === "never") return TimeStamp.MAX;
-  if (expiry === "custom") return custom;
-  return clamp(LIFETIMES[expiry], now, lifetime);
+/** @returns the expiry to send to the Core for what the user picked. */
+export const resolve = (expiry: Expiry, custom: TimeStamp): auth.apiKey.Expiry => {
+  if (expiry === "longest") return { type: "longest" };
+  if (expiry === "custom") return { type: "at", value: custom };
+  return { type: "lifetime", value: LIFETIMES[expiry] };
 };
 
 const RELATIVE = new Intl.RelativeTimeFormat("en", { numeric: "always" });

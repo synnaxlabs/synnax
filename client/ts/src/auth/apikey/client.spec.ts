@@ -42,39 +42,6 @@ describe("apiKey", () => {
     });
   });
 
-  describe("longestExpiry", () => {
-    const max = TimeSpan.days(30);
-    const sent = TimeStamp.seconds(1_000_000);
-
-    it("should never expire with no limit", () => {
-      expect(apiKey.longestExpiry(null, sent).equals(TimeStamp.MAX)).toBe(true);
-    });
-
-    // A Core whose clock reads local time plus ahead, answering halfway through the
-    // round trip.
-    const longest = (ahead: TimeSpan, roundTrip: TimeSpan) => {
-      const received = sent.add(roundTrip);
-      const core = sent.add(roundTrip.div(2)).add(ahead);
-      const lifetime = apiKey.measure(max, sent, received, core);
-      const created = received.add(TimeSpan.seconds(5));
-      return {
-        expires: apiKey.longestExpiry(lifetime, created),
-        limit: created.add(ahead).add(max),
-      };
-    };
-
-    for (const ahead of [TimeSpan.minutes(-5), TimeSpan.ZERO, TimeSpan.minutes(5)])
-      it(`should reach the limit when the Core is ${ahead.toString()} ahead`, () => {
-        const { expires, limit } = longest(ahead, TimeSpan.ZERO);
-        expect(expires.equals(limit)).toBe(true);
-      });
-
-    it("should stop short of the limit by half a slow round trip only", () => {
-      const { expires, limit } = longest(TimeSpan.minutes(5), TimeSpan.seconds(2));
-      expect(expires.equals(limit.sub(TimeSpan.SECOND))).toBe(true);
-    });
-  });
-
   it("should create a key, log in with it, list it, and delete it", async () => {
     const owner = createTestClient().auth;
     const { token, key } = await owner.apiKeys.create({ name: "spec" });
@@ -132,10 +99,25 @@ describe("apiKey", () => {
       await owner.apiKeys.delete(key.key);
     });
 
-    it("should create a key with an expiry", async () => {
+    it("should create a key that ends after a lifetime", async () => {
+      const owner = createTestClient().auth;
+      const before = TimeStamp.now();
+      const { key } = await owner.apiKeys.create({
+        name: "lifetime",
+        expiry: { type: "lifetime", value: TimeSpan.days(90) },
+      });
+      expect(key.expires.afterEq(before.add(TimeSpan.days(90)))).toBe(true);
+      expect(key.expires.beforeEq(TimeStamp.now().add(TimeSpan.days(90)))).toBe(true);
+      await owner.apiKeys.delete(key.key);
+    });
+
+    it("should create a key that ends at a time", async () => {
       const owner = createTestClient().auth;
       const expires = TimeStamp.now().add(TimeSpan.days(90));
-      const { key } = await owner.apiKeys.create({ name: "expiring", expires });
+      const { key } = await owner.apiKeys.create({
+        name: "expiring",
+        expiry: { type: "at", value: expires },
+      });
       expect(key.expires.equals(expires)).toBe(true);
       const [retrieved] = (await owner.apiKeys.retrieve()).filter(
         (k) => k.key === key.key,
@@ -149,16 +131,16 @@ describe("apiKey", () => {
       await expect(
         owner.apiKeys.create({
           name: "past",
-          expires: TimeStamp.now().sub(TimeSpan.SECOND),
+          expiry: { type: "at", value: TimeStamp.now().sub(TimeSpan.SECOND) },
         }),
-      ).rejects.toThrow("expires: must be in the future");
+      ).rejects.toThrow("expiry.value: must be in the future");
     });
 
     it("should fail the next request of a client whose key expired", async () => {
       const owner = createTestClient().auth;
       const { token, key } = await owner.apiKeys.create({
         name: "short",
-        expires: TimeStamp.now().add(TimeSpan.seconds(1)),
+        expiry: { type: "lifetime", value: TimeSpan.seconds(1) },
       });
       const keyed = createTestAuthClient({ apiKey: token });
       await keyed.sessions.retrieve();

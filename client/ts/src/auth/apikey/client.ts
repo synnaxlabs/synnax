@@ -8,10 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { binary, type CrudeTimeStamp, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { binary, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type APIKey, apiKeyZ, type Key, keyZ } from "@/auth/apikey/types.gen";
+import {
+  type APIKey,
+  apiKeyZ,
+  type Expiry,
+  expiryZ,
+  type Key,
+  keyZ,
+} from "@/auth/apikey/types.gen";
 import { InvalidTokenError } from "@/errors";
 import { resource } from "@/resource";
 
@@ -37,52 +44,6 @@ export const keyOf = (token: string): Key => {
   return uuid.fromBytes(raw);
 };
 
-/** The Core's limit on the lifetime of a new key, with the clock skew to the Core. */
-export interface Lifetime {
-  /** The longest lifetime of a new key. */
-  max: TimeSpan;
-  /** How far the Core's clock runs ahead of this client's. Negative when behind. */
-  skew: TimeSpan;
-  /** How far off skew can be: half the round trip that measured it. */
-  uncertainty: TimeSpan;
-}
-
-/**
- * Measures the skew to the Core from one request, as NTP does.
- * @param max - The longest lifetime of a new key.
- * @param sent - The local time before the request.
- * @param received - The local time after the response.
- * @param core - The Core's time in the response.
- */
-export const measure = (
-  max: TimeSpan,
-  sent: TimeStamp,
-  received: TimeStamp,
-  core: TimeStamp,
-): Lifetime => {
-  const roundTrip = sent.span(received);
-  const midpoint = sent.add(roundTrip.div(2));
-  return {
-    max,
-    skew: new TimeSpan(core.valueOf() - midpoint.valueOf()),
-    uncertainty: roundTrip.div(2),
-  };
-};
-
-/**
- * @param lifetime - The Core's limit, or null when it sets none.
- * @returns The latest expiry that the Core accepts for a key created at now:
- * TimeStamp.MAX with no limit, else the Core's time plus the limit, less the
- * uncertainty of the skew.
- */
-export const longestExpiry = (
-  lifetime: Lifetime | null,
-  now: TimeStamp = TimeStamp.now(),
-): TimeStamp => {
-  if (lifetime == null) return TimeStamp.MAX;
-  return now.add(lifetime.skew).add(lifetime.max).sub(lifetime.uncertainty);
-};
-
 /** How long before its expiry a key is renewed, unless half its lifetime is shorter. */
 export const RENEW_BEFORE = TimeSpan.days(7);
 
@@ -103,16 +64,16 @@ export interface New {
   /** A label that tells the subject's keys apart. */
   name: string;
   /**
-   * When the key stops logging in. Defaults to TimeStamp.MAX, which never expires. A
-   * Core with a lifetime limit refuses that default: use {@link longestExpiry}.
+   * When the key stops logging in. Defaults to the longest expiry the Core allows: its
+   * lifetime limit from now, or never when it sets no limit.
    */
-  expires?: CrudeTimeStamp;
+  expiry?: Expiry;
 }
 
 const createReqZ = z.object({
   subject: resource.idZ.optional(),
   name: z.string(),
-  expires: TimeStamp.z.default(TimeStamp.MAX),
+  expiry: expiryZ.default({ type: "longest" }),
 });
 const createResZ = z.object({ token: z.string(), key: apiKeyZ });
 const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });
@@ -136,8 +97,8 @@ export class Client {
    * @throws {ValidationError} when the name is empty.
    * @throws {AccessDeniedError} when the caller may not create a key for the subject.
    * @throws {NotFoundError} when the subject does not exist.
-   * @throws {PathError} when the expiry is not in the future, or is later than the
-   * Core's lifetime limit allows.
+   * @throws {PathError} when a lifetime is not positive, a time is not in the future,
+   * or either is past the Core's lifetime limit.
    */
   async create(key: New): Promise<{ token: string; key: APIKey }> {
     return await this.client.send(CREATE_ENDPOINT, key, createReqZ, createResZ);

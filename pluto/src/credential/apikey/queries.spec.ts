@@ -47,7 +47,7 @@ describe("API key queries", () => {
   });
 
   it("should report no lifetime limit when the Core sets none", async () => {
-    const lifetime = renderHook(() => Credential.APIKey.useLifetime({ at: 1 }), {
+    const lifetime = renderHook(() => Credential.APIKey.useMaxLifetime({ at: 1 }), {
       wrapper,
     });
     await waitFor(() => expect(lifetime.result.current.variant).toBe("success"));
@@ -55,9 +55,9 @@ describe("API key queries", () => {
   });
 
   it("should read the limit again for a new time", async () => {
-    const spy = vi.spyOn(client.auth, "retrieveAPIKeyLifetime");
+    const spy = vi.spyOn(client.auth, "retrieveAPIKeyMaxLifetime");
     const { result, rerender } = renderHook(
-      ({ at }: { at: number }) => Credential.APIKey.useLifetime({ at }),
+      ({ at }: { at: number }) => Credential.APIKey.useMaxLifetime({ at }),
       { wrapper, initialProps: { at: 2 } },
     );
     await waitFor(() => expect(result.current.variant).toBe("success"));

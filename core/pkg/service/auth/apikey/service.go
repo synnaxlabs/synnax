@@ -112,32 +112,51 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{svc: s, tx: tx}
 }
 
-// Now returns the time on the clock that key expiry and the lifetime check read.
-func (s *Service) Now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
+func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }
 
 // MaxLifetime returns the longest lifetime of a key that a client creates, or zero when
 // there is no limit.
 func (s *Service) MaxLifetime() telem.TimeSpan { return s.cfg.MaxLifetime }
 
-// ValidateLifetime returns a validation error when there is a maximum lifetime and
-// expires is zero or later than now plus that lifetime.
-func (s *Service) ValidateLifetime(expires telem.TimeStamp) error {
+// Expires returns when a key created now with expiry stops logging in. An expiry with
+// no variant is the longest one. It returns a validation error when a lifetime is not
+// positive, a time is not in the future, or either is past the maximum lifetime.
+func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
+	now := s.now()
 	maxLifetime := s.cfg.MaxLifetime
-	if maxLifetime == 0 {
-		return nil
-	}
+	capped := maxLifetime > 0
 	v := validate.New("api_key")
-	v.Ternaryf(
-		"expires",
-		expires == 0 || expires > s.Now().Add(maxLifetime),
-		"must be at most %s from now",
-		maxLifetime,
-	)
-	return v.Error()
+	switch e := expiry.Variant.(type) {
+	case nil, LongestExpiry:
+		if !capped {
+			return telem.TimeStampMax, nil
+		}
+		return now.Add(maxLifetime), nil
+	case LifetimeExpiry:
+		v.Ternary("expiry.value", e.Value <= 0, "must be positive")
+		v.Ternaryf(
+			"expiry.value",
+			capped && e.Value > maxLifetime,
+			"must be at most %s",
+			maxLifetime,
+		)
+		return now.Add(e.Value), v.Error()
+	case AtExpiry:
+		v.Ternary("expiry.value", e.Value <= now, "must be in the future")
+		v.Ternaryf(
+			"expiry.value",
+			capped && e.Value > now.Add(maxLifetime),
+			"must be at most %s from now",
+			maxLifetime,
+		)
+		return e.Value, v.Error()
+	default:
+		panic(errors.Newf("api_key: unknown expiry %T", e))
+	}
 }
 
 func (s *Service) expired(k APIKey) bool {
-	return s.Now() >= k.Expires
+	return s.now() >= k.Expires
 }
 
 // Authenticate implements [auth.Authenticator]. A malformed key, an unknown key, a

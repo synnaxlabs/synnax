@@ -124,9 +124,6 @@ type MethodsResponse struct {
 	Providers []OIDCLogin `json:"providers"`
 	// APIKeyMaxLifetime is the longest lifetime of a new API key. Zero means no limit.
 	APIKeyMaxLifetime telem.TimeSpan `json:"api_key_max_lifetime"`
-	// Now is the time on the Core as it answers, so a client can measure the skew
-	// between its clock and the Core's.
-	Now telem.TimeStamp `json:"now"`
 }
 
 // Methods returns the login methods the Core accepts. It needs no session.
@@ -146,7 +143,5 @@ func (s *Service) Methods(context.Context, struct{}) (MethodsResponse, error) {
 			})
 		}
 	}
-	// Read last, so that the time is as close as it can be to the answer.
-	res.Now = s.apiKey.Now()
 	return res, nil
 }
