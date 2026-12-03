@@ -324,8 +324,8 @@ export const Frame = ({
         box.height(dialog),
         box.height(windowBox),
       );
-      // The new position paints in the frame of the new size, so the top never shows
-      // a frame at the old position.
+      // The position changes in the frame of the new size, so it never lags the size by
+      // a frame. The CSS then eases the top to the new position.
       return flushSync(() =>
         setState((prev) => {
           if (modalPosition === prev.modalPosition) return prev;
