@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { channel, type ni, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -44,7 +44,9 @@ const root = deep.path<Task.Values<AnalogWriteSchemas>>();
 // Each device has its own ports.
 const portOf = (c: AOChannel): string => `${c.device}/${c.port}`;
 
-const isCommanded = (c: AOChannel) => !isGenerated(c);
+type CommandedChannel = Exclude<AOChannel, ni.AOFuncGenChannel>;
+
+const isCommanded = (c: AOChannel): c is CommandedChannel => !isGenerated(c);
 
 const contextMenuItems = (props: Task.ContextMenuItemProps<AOChannel>) => {
   const channel = props.channels.find(({ key }) => key === props.keys[0]);
@@ -179,7 +181,7 @@ const Form: FC = () => {
 const configureDevice = async (
   client: Synnax,
   dev: Device.Target<"analogOutput">,
-  commanded: AOChannel[],
+  commanded: CommandedChannel[],
 ): Promise<void> => {
   const ao = dev.channels;
   const before = deep.copy(ao);
@@ -204,8 +206,8 @@ const configureDevice = async (
       ao.stateIndex = stateIndex.key;
       ao.channels = {};
     }
-    const commandsToCreate: AOChannel[] = [];
-    const statesToCreate: AOChannel[] = [];
+    const commandsToCreate: CommandedChannel[] = [];
+    const statesToCreate: CommandedChannel[] = [];
     for (const channel of Task.firstPerPort(commanded, portOf)) {
       const exPair = ao.channels[channel.port.toString()];
       if (exPair == null) {
@@ -285,7 +287,7 @@ const onConfigure: Task.OnConfigure<typeof analogWriteConfigZ> = async (
   for (const dev of targets) {
     PlatformDevice.checkConfigured(dev);
     const commanded = config.channels.filter(
-      (c): c is AOChannel => isCommanded(c) && c.device === dev.key,
+      (c): c is CommandedChannel => isCommanded(c) && c.device === dev.key,
     );
     if (commanded.length > 0) await configureDevice(client, dev, commanded);
   }
