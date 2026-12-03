@@ -223,9 +223,10 @@ export const Body = ({ term }: BodyProps): ReactElement => {
   );
 
   const handleDrag = (k: string, event: DragEvent) => {
+    // A lock holds its items in place, so a drag leaves them out.
     const movable = (c: string): boolean => {
-      const kind = byKey.get(c)?.kind;
-      return kind === "symbol" || kind === "group";
+      const item = byKey.get(c);
+      return (item?.kind === "symbol" || item?.kind === "group") && !item.pinned;
     };
     const keys = treeSelected.includes(k) ? treeSelected.filter(movable) : [k];
     const dragged = byKey.get(k);

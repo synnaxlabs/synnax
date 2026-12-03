@@ -324,5 +324,81 @@ describe("Layers", () => {
         Layers.move({ nodes: doc.nodes, moving: ["b"], target: "a", zone: "inside" }),
       ).toEqual([]);
     });
+
+    describe("lock", () => {
+      const lock = (nodes: schematic.Node[], key: string): schematic.Node[] =>
+        nodes.map((n) => (n.key === key ? { ...n, locked: true } : n));
+
+      it("should not move a locked symbol or a member of a locked group", () => {
+        const lockedB = lock(doc.nodes, "b");
+        expect(
+          Layers.move({ nodes: lockedB, moving: ["b"], target: "g", zone: "after" }),
+        ).toEqual([]);
+        const lockedG = lock(doc.nodes, "g");
+        expect(
+          Layers.move({ nodes: lockedG, moving: ["a"], target: "b", zone: "after" }),
+        ).toEqual([]);
+      });
+
+      it("should not drop into a locked group", () => {
+        const nodes = lock(doc.nodes, "g");
+        expect(
+          Layers.move({ nodes, moving: ["b"], target: "g", zone: "inside" }),
+        ).toEqual([]);
+        expect(
+          Layers.move({ nodes, moving: ["b"], target: "a", zone: "before" }),
+        ).toEqual([]);
+      });
+
+      it("should keep a locked member of a moved group at its place in the order", () => {
+        const { actions, next } = drop(createDoc(lock(doc.nodes, "a")), {
+          moving: ["g"],
+          target: "b",
+          zone: "after",
+        });
+        expect(writtenZ(actions)).not.toContain("a");
+        const z = (key: string) => next.nodes.find((n) => n.key === key)?.zIndex ?? 0;
+        expect(z("a")).toBeLessThan(z("c"));
+        expect(z("c")).toBeLessThan(z("b"));
+      });
+    });
+
+    describe("group with nothing to stack", () => {
+      it("should drop a symbol on an empty group at the bottom of the level", () => {
+        const flat = createDoc([
+          createSymbol("x", { zIndex: 16 }),
+          createSymbol("y", { zIndex: 32 }),
+          createGroup("e"),
+        ]);
+        expect(treeOf(flat).map((b) => b.key)).toEqual(["y", "x", LINES, "e"]);
+        for (const zone of ["before", "after"] as const) {
+          const { next } = drop(flat, { moving: ["x"], target: "e", zone });
+          expect(treeOf(next).map((b) => b.key)).toEqual(["y", LINES, "x", "e"]);
+        }
+      });
+
+      it("should drop a symbol on a group of junctions under the lowest member of its group", () => {
+        const nested = createDoc(
+          [
+            ...doc.nodes,
+            createGroup("h", "g"),
+            createSymbol("j", { parent: "h", name: "cross_junction" }),
+          ],
+          [],
+        );
+        const { next } = drop(nested, { moving: ["b"], target: "h", zone: "before" });
+        expect(treeOf(next)).toEqual([
+          {
+            key: "g",
+            children: [
+              { key: "c" },
+              { key: "a" },
+              { key: "b" },
+              { key: "h", children: [] },
+            ],
+          },
+        ]);
+      });
+    });
   });
 });

@@ -136,7 +136,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
         : actions.drop(itemKey, zoneOf(event, item.kind), items),
   });
   if (item == null) return null;
-  const { kind, name, locked } = item;
+  const { kind, name, locked, pinned } = item;
   const movable = kind === "symbol" || kind === "group";
   const rename = movable ? renameOf(itemKey, config, dispatch) : undefined;
   const handleMouseEnter = () =>
@@ -156,7 +156,7 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
         locked && CSS.BEM("schematic-layers", "item", "locked"),
         over && dragging && droppable && zone != null && DROP_CLASSES[zone],
       )}
-      draggable={movable}
+      draggable={movable && !pinned}
       onDragStart={(e: DragEvent) => actions.drag(itemKey, e)}
       onDragEnd={actions.dragEnd}
       onMouseEnter={handleMouseEnter}
