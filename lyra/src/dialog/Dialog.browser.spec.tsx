@@ -114,13 +114,14 @@ const field = (name: string): HTMLElement => html(page.getByLabelText(name));
 const openModal = async (
   content: ReactNode,
   behind?: ReactNode,
+  props?: Dialog.DialogProps,
 ): Promise<{ trigger: HTMLElement; dialog: Element }> => {
   await renderThemed(
     <Triggers.Provider>
       {behind}
       <Dialog.Frame variant="modal">
         <Dialog.Trigger>Open</Dialog.Trigger>
-        <Dialog.Dialog>{content}</Dialog.Dialog>
+        <Dialog.Dialog {...props}>{content}</Dialog.Dialog>
       </Dialog.Frame>
     </Triggers.Provider>,
   );
@@ -886,6 +887,24 @@ describe("Dialog", () => {
         await userEvent.keyboard("{Escape}");
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(start);
+      });
+    });
+
+    describe("name", () => {
+      it("should name the native dialog by the label and description of its surface", async () => {
+        const { dialog } = await openModal(
+          <>
+            <h2 id="modal-title">Settings</h2>
+            <p id="modal-description">Changes apply to every window.</p>
+          </>,
+          undefined,
+          { "aria-labelledby": "modal-title", "aria-describedby": "modal-description" },
+        );
+        expect(dialog.tagName).toBe("DIALOG");
+        await expect.element(dialog).toHaveAccessibleName("Settings");
+        await expect
+          .element(dialog)
+          .toHaveAccessibleDescription("Changes apply to every window.");
       });
     });
 
