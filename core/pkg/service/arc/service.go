@@ -227,7 +227,7 @@ func (s *Service) newRoot(
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
 ) *symbol.Symbol {
-	cfg := parser.Config{AllowDashedNames: s.AllowDashedNames()}
+	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	modules := arctext.NewLoader(arctext.LoaderConfig{
 		Source:   source,
 		Paths:    paths,
@@ -274,7 +274,7 @@ func (s *Service) NewLSP(cfg LSPConfig) (*lsp.Server, error) {
 	return lsp.New(lsp.Config{
 		Instrumentation:  s.cfg.Child("lsp"),
 		NewRoot:          func() *symbol.Symbol { return s.newLSPRoot(cfg.Allowed) },
-		AllowDashedNames: s.AllowDashedNames(),
+		AllowDashedNames: s.allowDashedNames(),
 		OnRename: func(
 			ctx context.Context,
 			sym *symbol.Symbol,
@@ -389,9 +389,9 @@ func (s *Service) NewDirectoryRetrieve() directory.Retrieve {
 	return s.directories.NewRetrieve()
 }
 
-// AllowDashedNames reports whether Arc may treat '-' as an identifier character, which
+// allowDashedNames reports whether Arc may treat '-' as an identifier character, which
 // is permitted exactly when channel-name validation is disabled.
-func (s *Service) AllowDashedNames() bool { return !s.cfg.Channel.ShouldValidateNames() }
+func (s *Service) allowDashedNames() bool { return !s.cfg.Channel.ShouldValidateNames() }
 
 // CompileProgram compiles the program of the automation with key, compiling again when
 // a write changed what the compile read. It records nothing. A module is a validation
@@ -650,7 +650,7 @@ func (s *Service) compileWith(
 	automation AutomationArc,
 ) (arc.Program, error) {
 	return s.cfg.Compile(
-		ctx, automation, root, arc.WithAllowDashedNames(s.AllowDashedNames()),
+		ctx, automation, root, arc.WithAllowDashedNames(s.allowDashedNames()),
 	)
 }
 
@@ -707,7 +707,7 @@ func (s *Service) analyzeModule(
 	if !ok {
 		return ir.IR{}, errors.New("a module must be written as text")
 	}
-	cfg := parser.Config{AllowDashedNames: s.AllowDashedNames()}
+	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	parsed, diag := arctext.Parse(src.Text.Materialize(), cfg)
 	if diag != nil && !diag.Ok() {
 		return ir.IR{}, diag

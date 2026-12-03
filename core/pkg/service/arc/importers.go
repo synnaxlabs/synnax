@@ -59,7 +59,7 @@ func (s *Service) importsOf(a Arc) []string {
 	if !ok {
 		return nil
 	}
-	cfg := parser.Config{AllowDashedNames: s.AllowDashedNames()}
+	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	prog, diag := parser.Parse(src.Text.Materialize().Raw, cfg)
 	if diag != nil {
 		return nil
