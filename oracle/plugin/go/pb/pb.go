@@ -2591,10 +2591,6 @@ func primitiveNeedsConversion(primitive string) bool {
 	return primitiveToProtoType(primitive) != primitive
 }
 
-func toScreamingSnake(s string) string {
-	return strings.ToUpper(lo.SnakeCase(s))
-}
-
 // dealiasPrimitive returns the primitive ref stands for through aliases, or ref itself
 // when ref is not an alias of a primitive. A Go alias is the same type as its target,
 // so an alias of a primitive converts as the primitive does.

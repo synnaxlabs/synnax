@@ -907,6 +907,25 @@ var _ = Describe("Go PB Plugin", func() {
 		})
 
 		Context("enum translation", func() {
+			It("Should translate an enum value that a platform macro names", func() {
+				source := `
+					@go output "core/test"
+					@pb
+
+					Parity enum {
+						none = "none"
+						even = "even"
+					}
+
+					Port struct {
+						parity Parity
+					}
+				`
+				resp := MustGenerate(source, "test", loader, pbPlugin)
+				ExpectContent(resp, "translator.gen.go").
+					ToContain("Parity_PARITY_NONE_", "Parity_PARITY_EVEN_")
+			})
+
 			It(
 				"Should generate enum ToPB and FromPB functions that return errors",
 				func() {
