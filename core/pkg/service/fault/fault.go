@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
@@ -28,6 +29,7 @@ import (
 // The status keys of the kinds of storage fault. A repeat of a kind updates its status
 // in place.
 const (
+	keyPrefix   = "storage_fault/"
 	removeKey   = "storage_fault/remove"
 	deletesKey  = "storage_fault/deletes"
 	metadataKey = "storage_fault/metadata"
@@ -90,9 +92,13 @@ func (r *Reporter) signal() {
 	}
 }
 
-// Run raises the status of each queued error once r is bound, until ctx ends. It
-// returns nil when ctx ends.
+// Run raises the status of each queued error once r is bound, until ctx ends. Storage
+// reports each fault that is still there when it opens, so in its first pass after
+// Bind,
+// Run also deletes each storage fault status that this start did not report. It returns
+// nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
+	cleared := false
 	for {
 		select {
 		case <-ctx.Done():
@@ -109,18 +115,53 @@ func (r *Reporter) Run(ctx context.Context) error {
 		if statuses == nil {
 			continue
 		}
-		for _, st := range pending {
-			if err := db.WithTx(ctx, func(tx gorp.Tx) error {
-				return statuses.NewWriter(tx).Set(ctx, &st)
-			}); err != nil {
-				r.ins.L.Error(
-					"failed to raise the status of a storage fault",
-					zap.String("key", st.Key),
-					zap.Error(err),
-				)
+		if err := db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := statuses.NewWriter(tx)
+			if !cleared {
+				if err := clearStale(ctx, tx, w, pending); err != nil {
+					return err
+				}
 			}
+			for _, st := range pending {
+				if err := w.Set(ctx, &st); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			r.ins.L.Error(
+				"failed to raise the statuses of storage faults",
+				zap.Error(err),
+			)
+			continue
+		}
+		cleared = true
+	}
+}
+
+// clearStale deletes each storage fault status that pending does not hold.
+func clearStale(
+	ctx context.Context,
+	tx gorp.Tx,
+	w status.Writer,
+	pending map[string]status.Status[any],
+) error {
+	var raised []status.Status[any]
+	if err := gorp.NewRetrieve[status.Key, status.Status[any]]().
+		Entries(&raised).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	var stale []status.Key
+	for _, st := range raised {
+		if _, ok := pending[st.Key]; !ok && strings.HasPrefix(st.Key, keyPrefix) {
+			stale = append(stale, st.Key)
 		}
 	}
+	if len(stale) == 0 {
+		return nil
+	}
+	return w.Delete(ctx, stale...)
 }
 
 // build returns the status of err, with the key and message of its kind.
