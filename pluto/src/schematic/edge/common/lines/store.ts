@@ -49,6 +49,8 @@ export interface Store {
   /** commit swaps in new lines, and where they meet at each junction. Lines that did
    * not change keep their identity. */
   commit: (next: Line[], meets?: Map<string, xy.XY>) => void;
+  /** subscribeCommit notifies after each commit, also one that changes no line. */
+  subscribeCommit: (onCommit: () => void) => () => void;
   /** subscribeInput notifies when the draft or a dragged path changes. */
   subscribeInput: (onChange: () => void) => () => void;
   draft: () => Draft | null;
@@ -87,6 +89,7 @@ export const createStore = (): Store => {
   const dragged = new Map<string, xy.XY[]>();
   const slid = new Map<string, schematic.EdgeLabelPosition[]>();
   const outputs = new Set<() => void>();
+  const commits = new Set<() => void>();
   const inputs = new Set<() => void>();
   const listen = (set: Set<() => void>, f: () => void): (() => void) => {
     set.add(f);
@@ -117,12 +120,15 @@ export const createStore = (): Store => {
         nextByKey.set(line.key, kept);
         return kept;
       });
-      if (!changed) return;
-      lines = nextLines;
-      byKey = nextByKey;
-      meets = keptMeets;
-      notify(outputs);
+      if (changed) {
+        lines = nextLines;
+        byKey = nextByKey;
+        meets = keptMeets;
+        notify(outputs);
+      }
+      notify(commits);
     },
+    subscribeCommit: (f) => listen(commits, f),
     subscribeInput: (f) => listen(inputs, f),
     draft: () => draft,
     setDraft: (next) => {

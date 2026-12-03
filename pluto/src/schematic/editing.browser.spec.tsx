@@ -933,6 +933,33 @@ describe("Schematic editing", () => {
       expect(edges.filter((e) => e.config.strokeColor != null)).toEqual([]);
     });
 
+    it("should put tees at the shared points once a symbol with no lines measures last", async () => {
+      // React Flow measures a symbol only once its box has a size. An important rule in
+      // the first layer beats the important border Pluto gives every symbol.
+      const hidden = document.createElement("style");
+      hidden.textContent = `@layer lyra.base {
+        .react-flow__node[data-id="late"] {
+          width: 0 !important;
+          height: 0 !important;
+          border: 0 !important;
+        }
+      }`;
+      document.head.appendChild(hidden);
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 400, y: 0 }),
+          valve("c", { x: 400, y: 200 }),
+          valve("late", { x: 700, y: 400 }),
+        ],
+        [pipe("p1", ["a", "2"], ["b", "1"]), pipe("p2", ["a", "2"], ["c", "1"])],
+      );
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(sharedOf(await s.stored())).toEqual(["a:2"]);
+      hidden.remove();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+    });
+
     it("should leave the tees when a person undoes", async () => {
       const s = await convert();
       const converted = await s.stored();

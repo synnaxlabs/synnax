@@ -32,11 +32,10 @@ export const useConvert = (): void => {
   const handleError = Status.useErrorHandler();
   useEffect(() => {
     if (client == null) return;
-    let done = false;
-    const attempt = (): void => {
-      if (done) return;
+    /** attempt returns false while the symbols or the lines are not ready. */
+    const attempt = (): boolean => {
       const s = client.schematics.watch({ key }).getCached();
-      if (!query.isLive(s)) return;
+      if (!query.isLive(s)) return false;
       const { nodeLookup } = nodesStore.getState();
       const portsOf = (node: string): tee.Port[] => {
         const internals = nodeLookup.get(node)?.internals;
@@ -49,7 +48,7 @@ export const useConvert = (): void => {
         });
       };
       if (s.nodes.some((n) => nodeLookup.get(n.key)?.internals.handleBounds == null))
-        return;
+        return false;
       // A line that can draw lays out a frame after the symbols it joins.
       const draws = (h: { node: string; param: string }): boolean =>
         portsOf(h.node).some((p) => p.param === h.param);
@@ -58,24 +57,25 @@ export const useConvert = (): void => {
           (e) => draws(e.source) && draws(e.target) && lines.line(e.key) == null,
         )
       )
-        return;
-      done = true;
+        return false;
       const actions = tee.convert({
         nodes: s.nodes,
         edges: s.edges,
         portsOf,
         pathOf: (edge) => lines.line(edge)?.points,
       });
-      if (actions.length === 0) return;
-      handleError(async () => {
-        await client.schematics.dispatch(key, actions, { unrecorded: true });
-      }, "Failed to put tees at shared connection points");
+      if (actions.length > 0)
+        handleError(async () => {
+          await client.schematics.dispatch(key, actions, { unrecorded: true });
+        }, "Failed to put tees at shared connection points");
+      return true;
     };
-    attempt();
-    const unsubscribe = lines.subscribe(attempt);
-    return () => {
-      done = true;
-      unsubscribe();
-    };
+    if (attempt()) return;
+    // The symbol that measures last can change no line. The lines commit after each
+    // change to the symbols, with paths laid out for them, so the check runs there.
+    const unsubscribe = lines.subscribeCommit(() => {
+      if (attempt()) unsubscribe();
+    });
+    return unsubscribe;
   }, [client, key, lines, nodesStore, handleError]);
 };
