@@ -26,6 +26,8 @@ PORT = "COM1"
 _SETPOINTS = [12.5, 37.25, -4.125, 1000.0625, 0.0]
 """Values that the shortest decimal text holds exactly, so each one reads back equal."""
 _READBACK_TIMEOUT = 5 * sy.TimeSpan.SECOND
+_QUIET_WINDOW = 1 * sy.TimeSpan.SECOND
+"""How long the port must stay quiet after the last setpoint comes back."""
 _TASK_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
 
@@ -132,6 +134,10 @@ class NPortSerialLoopback(BusDriverCase):
                 writer.write({cmd: value, cmd_idx.key: sy.TimeStamp.now()})
                 self._wait_for_readback(streamer, readback, value)
                 self.log(f"Read {value} back in {timer.elapsed()}")
+            frame = streamer.read(timeout=_QUIET_WINDOW)
+            if frame is not None and readback in frame:
+                got = frame[readback].to_numpy().tolist()
+                self.fail(f"read {got} back on {PORT} after the last setpoint")
 
     def _wait_for_readback(
         self, streamer: sy.Streamer, readback: int, value: float
