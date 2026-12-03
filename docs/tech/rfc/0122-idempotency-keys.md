@@ -25,36 +25,37 @@ would need the same again. One general key replaces both.
 
 ### 2.0 The key
 
-Every create request of a resource gets an optional `idempotency_key`, an Oracle `uuid`
-chosen by the client. A create takes a batch, and the key covers the whole batch.
-Updates and deletes do not take a key.
+Every create request gets an optional `idempotency_key`, an Oracle `uuid` chosen by the
+client. A create takes a batch, and the key covers the whole batch. Updates and deletes
+do not take a key.
 
-### 2.1 The record
+### 2.1 The Gorp idempotency index
 
-One Gorp table, `idempotency.Record` in `core/pkg/service/idempotency`, holds a record
-per keyed create: the key, the subject, the request type, a SHA-256 hash of the request,
-the resource IDs it created, and its creation time. One table beats one per entity: it
-is one implementation, `resource.ID` already names every entity, and a shared Gorp
-transaction keeps the record and the create atomic.
+Gorp gives every table an idempotency index, implemented once in `gorp`. An entry maps a
+scope and a key to the entity keys one create wrote, a request hash, and a creation
+time. It lives under the table's own prefix and is written in the create's transaction,
+so the two commit together. `Create` gets `Idempotent(scope, key, hash)` to write it,
+and `Table` gets a lookup that returns the entity keys and hash. Gorp knows nothing of
+subjects: the Core passes the subject as the scope, so two users' equal keys do not
+collide.
 
 ### 2.2 Create and replay
 
-A create binds with `bind.Create(s, create, replay)`, a sibling of `bind.Write`
-(`core/pkg/api/bind/write.go`) that runs in the same transaction:
+The API layer hashes the request (SHA-256, without the key and `dispatch_key`) and
+passes the subject, key, and hash to the service writer's create. In its transaction the
+writer:
 
-1. Look up the record by subject and key. A different subject never sees it.
-2. No record: run the create, then store the record with the resource IDs that
-   `gorp.ChangesOf` reports as created.
-3. A record with another request type or hash: return a validation error.
-4. A matching record: run the create's replay, which retrieves its entities by key in
-   the stored order, and return them. A deleted entity is a not-found error, as with any
-   read. The normal RBAC check runs on the replay as on any write.
+1. Looks up the key. On a miss, it creates as today and writes the index entry.
+2. On a hit with another hash, returns a validation error.
+3. On a hit with the same hash, retrieves the stored keys from its own table, typed, and
+   returns them without a write. A deleted entity is a not-found error, as with any
+   read. The RBAC check runs on the replay as on any write.
 
-The hash leaves out the key and `dispatch_key`, which the TS client makes new on every
-call (`client/ts/src/rack/client.ts:253`). A replay sends no action broadcast, so a
-client settles a keyed create on its response. A concurrent duplicate waits: a Gorp
-transaction holds the DB lock alone (`gorp/gorp.go:89`), so it finds the first record. A
-failed create rolls back whole and stores nothing.
+The TS client makes a new `dispatch_key` on every call
+(`client/ts/src/rack/client.ts:253`), so the hash leaves it out. A replay sends no
+action broadcast, so a client settles a keyed create on its response. A concurrent
+duplicate waits: a Gorp transaction holds the DB lock alone (`gorp/gorp.go:89`), so it
+finds the first entry. A failed create rolls back whole and leaves no entry.
 
 ### 2.3 API key create
 
@@ -64,11 +65,12 @@ token. The first token never reached the client, so nothing that holds it breaks
 
 ### 2.4 Storage
 
-- **TTL** (`--idempotency-ttl`, default 30 days): A sweep deletes older records every
-  TTL / 24, like the session sweep (`core/pkg/service/auth/service.go:154`). A retry
-  after that creates again. The docs publish the TTL.
+- **TTL** (`--idempotency-ttl`, default 30 days): Every TTL / 24, a Core routine calls a
+  Gorp sweep that deletes older entries from each open table's index, like the session
+  sweep (`core/pkg/service/auth/service.go:154`). A retry after that creates again. The
+  docs publish the TTL.
 
-A record is about 100 bytes plus one resource ID per created entity.
+An entry is about 80 bytes plus one entity key per created entity.
 
 ### 2.5 The Driver
 
@@ -110,15 +112,16 @@ API key response would hold a token in plain text.
 
 ## 3 Implementation phases
 
-| Phase | Scope                                                    | Touches                                                                                                    | Depends on |
-| ----- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add the idempotency record table and replay in bind      | `schemas/synnax`, `core/pkg/service/idempotency`, `core/pkg/api/bind`, `core/cmd`, `site/docs`             | -          |
-| 2     | Take an idempotency key on rack and API key creates      | `core/pkg/api/rack`, `core/pkg/api/auth/apikey`, `core/pkg/service/auth/apikey`, `core/pkg/transport/grpc` | 1          |
-| 3     | Take an idempotency key on workspace and data creates    | `core/pkg/api`                                                                                             | 1          |
-| 4     | Take an idempotency key on device and task creates       | `core/pkg/api`                                                                                             | 1          |
-| 5     | Send an idempotency key in C++ rack and key creates      | `client/cpp/rack`, `client/cpp/auth/apikey`                                                                | 2          |
-| 6     | Send saved enrollment keys when the Driver enrolls       | `driver/rack`                                                                                              | 5          |
-| 7     | Send an idempotency key on every create in TS and Python | `client/ts`, `client/py`                                                                                   | 2, 3, 4    |
+| Phase | Scope                                                    | Touches                                                                                                                             | Depends on |
+| ----- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add an idempotency index to every Gorp table             | `gorp`                                                                                                                              | -          |
+| 2     | Sweep expired idempotency entries in the Core            | `core/pkg/service`, `core/cmd`, `site/docs`                                                                                         | 1          |
+| 3     | Take an idempotency key on rack and API key creates      | `core/pkg/service/rack`, `core/pkg/service/auth/apikey`, `core/pkg/api/rack`, `core/pkg/api/auth/apikey`, `core/pkg/transport/grpc` | 2          |
+| 4     | Take an idempotency key on workspace and data creates    | `core/pkg/service`, `core/pkg/api`                                                                                                  | 2          |
+| 5     | Take an idempotency key on device and task creates       | `core/pkg/service`, `core/pkg/api`                                                                                                  | 2          |
+| 6     | Send an idempotency key in C++ rack and key creates      | `client/cpp/rack`, `client/cpp/auth/apikey`                                                                                         | 3          |
+| 7     | Send saved enrollment keys when the Driver enrolls       | `driver/rack`                                                                                                                       | 6          |
+| 8     | Send an idempotency key on every create in TS and Python | `client/ts`, `client/py`                                                                                                            | 3, 4, 5    |
 
 ## 4 Open questions
 
