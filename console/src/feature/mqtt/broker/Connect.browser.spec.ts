@@ -119,7 +119,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     await openEdit(broker.key);
     await screen.findByDisplayValue(broker.name);
     await selectFromDropdown("None", "Username");
-    fireEvent.change(await screen.findByLabelText(/^Username/), {
+    fireEvent.change(await screen.findByRole("textbox", { name: /^Username/ }), {
       target: { value: "operator" },
     });
     fireEvent.click(await findDialogTriggerByText("No secret"));
@@ -138,7 +138,7 @@ describe("MQTT.Broker.useConnectModal", () => {
     await openEdit(broker.key);
     await screen.findByDisplayValue(broker.name);
     await selectFromDropdown("None", "Username");
-    fireEvent.change(await screen.findByLabelText(/^Username/), {
+    fireEvent.change(await screen.findByRole("textbox", { name: /^Username/ }), {
       target: { value: "operator" },
     });
     pressSubmit();
