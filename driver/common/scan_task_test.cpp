@@ -37,6 +37,25 @@ scan_config(const x::telem::Rate rate, const bool disabled = false) {
     return cfg;
 }
 
+/// @brief builds a scan task at 1 Hz over the scanner and cluster API, on a mock
+/// context.
+ScanTask create_scan_task(
+    std::unique_ptr<Scanner> scanner,
+    std::unique_ptr<ClusterAPI> cluster_api
+) {
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.name = "Test Scan Task";
+    return {
+        std::move(scanner),
+        std::make_shared<task::MockContext>(nullptr),
+        task,
+        x::breaker::Config{},
+        scan_config(x::telem::HERTZ * 1),
+        std::move(cluster_api)
+    };
+}
+
 TEST(MergeDeviceProperties, ScannedOverridesRemote) {
     const x::json::json remote = {{"key1", "remote_value"}, {"key2", "only_remote"}};
     const x::json::json scanned = {{"key1", "scanned_value"}, {"key3", "only_scanned"}};
@@ -437,23 +456,7 @@ TEST(TestScanTask, testSingleScan) {
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.scan().err);
 
@@ -491,23 +494,7 @@ TEST(TestScanTask, TestNoRecreateOnExistingRemote) {
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -561,23 +548,7 @@ TEST(TestScanTask, TestTakeOverWhenRackChanges) {
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -630,23 +601,7 @@ TEST(TestScanTask, TestUpdateWhenLocationChanges) {
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1213,23 +1168,7 @@ TEST(TestScanTask, TestNoUpdateWhenLocationSame) {
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1266,23 +1205,7 @@ TEST(TestScanTask, TestDeduplicateKeepsLastNewSlot) {
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1319,23 +1242,7 @@ TEST(TestScanTask, TestDeduplicateKeepsLastOldSlot) {
         created_devices
     );
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1385,23 +1292,7 @@ TEST(TestScanTask, TestDeduplicateOnUpdate) {
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -1455,23 +1346,7 @@ TEST(TestScanTask, TestStatePropagation) {
     );
     auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     // First scan - both devices should be available
     ASSERT_NIL(scan_task.scan().err);
@@ -1948,23 +1823,7 @@ TEST(TestScanTask, TestUpdateWhenParentDeviceChanges) {
     );
     auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
@@ -2014,23 +1873,7 @@ TEST(TestScanTask, TestNoUpdateWhenParentDeviceSame) {
     );
     const auto *cluster_api_ptr = cluster_api.get();
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.name = "Test Scan Task";
-
-    x::breaker::Config breaker_config;
-    const auto scan_cfg = scan_config(x::telem::HERTZ * 1);
-
-    ScanTask scan_task(
-        std::move(scanner),
-        ctx,
-        task,
-        breaker_config,
-        scan_cfg,
-        std::move(cluster_api)
-    );
+    auto scan_task = create_scan_task(std::move(scanner), std::move(cluster_api));
 
     ASSERT_NIL(scan_task.init());
     ASSERT_NIL(scan_task.scan().err);
