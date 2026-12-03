@@ -556,7 +556,7 @@ var _ = Describe("Delete", func() {
 				Create(ctx, r.ResourceID(), "driver", 0)
 			return err
 		})).To(Succeed())
-		_, token := MustSucceed2(svc.Auth.Login(ctx, auth.Proof{
+		_, token := MustSucceed2(svc.Auth.LogIn(ctx, auth.Proof{
 			Variant: auth.APIKeyProof{
 				APIKeyCredentials: auth.APIKeyCredentials{Key: key},
 			},

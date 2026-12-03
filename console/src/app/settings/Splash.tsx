@@ -12,6 +12,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { type ReactElement, Suspense } from "react";
 
 import { TABS } from "@/app/settings/tab";
+import { Core } from "@/feature/core";
 import type { Project } from "@/feature/project";
 import { Shell } from "@/feature/shell";
 import { Page } from "@/platform/page";
@@ -25,6 +26,7 @@ export const Splash = ({ onBack }: Project.SettingsProps): ReactElement => {
   return (
     <Shell.Page
       connection={Session.Runtime.CORE_EMBEDDED ? null : activeCore}
+      connectionMenu={<Core.Menu />}
       start={
         <Button.Button variant="text" textColor={9} size="medium" onClick={onBack}>
           <Icon.Arrow.Left />

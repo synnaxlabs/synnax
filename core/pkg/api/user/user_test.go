@@ -621,7 +621,7 @@ var _ = Describe("Service", func() {
 						Exists(ctx, db),
 				).
 					To(BeFalse())
-				Expect(login(ctx, username, "password")).Error().
+				Expect(logIn(ctx, username, "password")).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 			},
 		)
@@ -671,7 +671,7 @@ var _ = Describe("Service", func() {
 				role.ResourceID(roleOf(ctx, u.Key)),
 			))
 			MustSucceed(del(fctx, apiuser.DeleteRequest{Keys: []user.Key{u.Key}}))
-			Expect(login(ctx, u.Name, "p")).Error().
+			Expect(logIn(ctx, u.Name, "p")).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should refuse to delete the root user", func(ctx SpecContext) {

@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { framer } from "@/framer";
 import {
+  AccessDeniedError,
   ExpiredTokenError,
   InvalidCredentialsError,
   InvalidTokenError,
@@ -115,6 +116,41 @@ describe("Uses", () => {
         cause: expect.objectContaining({ message: "boom" }),
       }),
     );
+    await cache.close();
+  });
+
+  it("should refetch the other uses and drop the uses of a record the caller cannot retrieve", async () => {
+    const onError = vi.fn();
+    const cache = new query.Cache({
+      openStreamer: async () => new PushStreamer(),
+      onError,
+    });
+    const createTable = vi.spyOn(cache, "createTable");
+    const retrieve = vi.fn(async ({ keys }: Request): Promise<Rec[]> => {
+      if (keys.includes("b")) throw new AccessDeniedError("denied");
+      return keys.map((key) => ({ key, uses: [key] }));
+    });
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table: cache.createTable<string, Rec>({ name: "recs" }),
+      key: z.string(),
+      retrieve,
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      channels: ["recs_changes"],
+    });
+    const i = createTable.mock.calls.findIndex(([p]) => p.name === "recs.uses");
+    const store = createTable.mock.results[i].value;
+    uses.created(["a", "b"]);
+    uses.trigger.attach(
+      { keys: ["a", "b"], includeUses: true },
+      () => {},
+      () => ["a", "b"],
+    );
+    await cache.ensureStreaming();
+    await expect.poll(() => store.get("a")).toEqual({ key: "a", uses: ["a"] });
+    expect(store.status("b")).toBe("unknown");
+    expect(onError).not.toHaveBeenCalled();
     await cache.close();
   });
 });

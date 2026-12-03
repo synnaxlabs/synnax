@@ -1443,7 +1443,7 @@ var _ = Describe("PrimitiveBase", func() {
 var _ = Describe("SameValue", func() {
 	It("Should ignore how a duration literal spelled a value", func() {
 		a := resolution.ExpressionValue{
-			Kind: resolution.ValueKindInt, IntValue: 90e9, Duration: "1m30s",
+			Kind: resolution.ValueKindInt, IntValue: 90e9, UnitLiteral: "1m30s",
 		}
 		b := resolution.ExpressionValue{Kind: resolution.ValueKindInt, IntValue: 90e9}
 		Expect(resolution.SameValue(&a, &b)).To(BeTrue())

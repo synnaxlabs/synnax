@@ -212,6 +212,46 @@ var _ = Describe("Service", func() {
 			Expect(retrieveChannel(ctx, res.Channels[0].Key).Concurrency).
 				To(Equal(control.ConcurrencyShared))
 		})
+		It(
+			"Should name a stored calculation that a create gives an index in a denial",
+			func(ctx SpecContext) {
+				creator := calctestutil.Creator{DB: db, Channel: channelSvc}
+				stored := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float32T,
+					Expression: fmt.Sprintf("return %s * 2", public.Name),
+				}))
+				// The create adopts the old index and returns it unchanged, which needs
+				// retrieve, so the update of stored is the one that the subject lacks.
+				grantOn(
+					ctx,
+					u.ResourceID(),
+					[]access.Action{access.ActionRetrieve},
+					channel.ResourceID(stored.Index()),
+				)
+				stored.LocalIndex = 0
+				Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).
+					Set(ctx, stored)).To(Succeed())
+				Expect(createChannels(AuthedCtx(ctx, u), apichannel.CreateRequest{
+					Channels: []apichannel.Channel{{
+						Name:       stored.Name,
+						DataType:   telem.Float32T,
+						Virtual:    true,
+						Expression: stored.Expression,
+					}},
+					RetrieveIfNameExists: true,
+				})).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(
+						"%s cannot %s %s",
+						u.ResourceID(),
+						access.ActionUpdate,
+						stored.ResourceID(),
+					)),
+				))
+				Expect(retrieveChannel(ctx, stored.Key()).LocalIndex).To(BeZero())
+			},
+		)
 	})
 
 	Describe("Group", func() {

@@ -46,14 +46,14 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/pb plugin.
 type Options struct {
-	// TranslatorFileNamePattern is the filename pattern for translator files.
-	TranslatorFileNamePattern string
+	// TranslatorFilenamePattern is the filename pattern for translator files.
+	TranslatorFilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		TranslatorFileNamePattern: "translator.gen.go",
+		TranslatorFilenamePattern: "translator.gen.go",
 	}
 }
 
@@ -107,7 +107,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 				Path: fmt.Sprintf(
 					"%s/%s",
 					outputPath,
-					p.Options.TranslatorFileNamePattern,
+					p.Options.TranslatorFilenamePattern,
 				),
 				Content: content,
 			})
@@ -2398,13 +2398,7 @@ func (p *Plugin) generateEnumTranslator(
 
 		goValue := fmt.Sprintf("%s.%s%s", goAlias, goName, valueName)
 
-		enumPrefix := toScreamingSnake(enumRef.Name) + "_"
-		pbValueName := fmt.Sprintf(
-			"%s_%s%s",
-			enumRef.Name,
-			enumPrefix,
-			toScreamingSnake(v.Name),
-		)
+		pbValueName := enumRef.Name + "_" + enum.PBValueName(enumRef.Name, v.Name)
 
 		values = append(values, enumValueTranslatorData{
 			GoValue: goValue,
@@ -2595,10 +2589,6 @@ func primitiveToProtoType(primitive string) string {
 
 func primitiveNeedsConversion(primitive string) bool {
 	return primitiveToProtoType(primitive) != primitive
-}
-
-func toScreamingSnake(s string) string {
-	return strings.ToUpper(lo.SnakeCase(s))
 }
 
 // dealiasPrimitive returns the primitive ref stands for through aliases, or ref itself

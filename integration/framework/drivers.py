@@ -32,8 +32,8 @@ class Process:
         integrations: list[str] | None = None,
     ) -> None:
         """:param stop_timeout: Seconds stop waits for the Driver before it kills it.
-        :param integrations: The integrations the Driver runs, such as the ones that
-            ship dark. None runs its defaults except NI.
+        :param integrations: The integrations the Driver runs. None runs its defaults
+            except NI.
         """
         self._stop_timeout = stop_timeout
         self._state = Path(tempfile.mkdtemp(prefix="synnax-driver-"))
