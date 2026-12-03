@@ -2949,7 +2949,7 @@ var _ = Describe("C++ Union Generation", func() {
 		`
 			resp := MustGenerate(source, "ni", loader, cppPlugin)
 			ExpectContent(resp, "types.gen.h").
-				ToContain(`Scale custom_scale = NoneScale{};`)
+				ToContain(`Scale custom_scale = Scale{std::in_place_type<NoneScale>};`)
 		},
 	)
 })
