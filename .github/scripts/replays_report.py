@@ -36,13 +36,20 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable
-from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from linear_app import LABEL, TEAM, Send, file_issue, linear, linear_token, post
+from linear_app import (
+    LABEL,
+    TEAM,
+    OpenToken,
+    Send,
+    file_issue,
+    linear,
+    linear_token,
+    post,
+)
 
 POSTHOG = "https://us.posthog.com"
 PROJECT = 621680
@@ -81,8 +88,6 @@ COMMENT = """
 mutation($input: CommentCreateInput!) { commentCreate(input: $input) { success } }
 """
 
-# Opens a Linear token for the length of a with block.
-OpenToken = Callable[[], AbstractContextManager[str]]
 # Label IDs by parent group name, None for no group, and label name.
 Labels = dict[tuple[str | None, str], str]
 

@@ -7,10 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Calls the Linear API as the Synnax Linear app, an OAuth app with client credentials
-on.
+"""Calls the Linear API as the Synnax Linear app.
 
-Needs LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET. Linear shows its changes as the app.
+The app is an OAuth app with client credentials on. Needs LINEAR_CLIENT_ID and
+LINEAR_CLIENT_SECRET. Linear shows its changes as the app.
 """
 
 import json
@@ -18,7 +18,7 @@ import os
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
 LINEAR_OAUTH = "https://api.linear.app/oauth"
@@ -31,6 +31,8 @@ LABEL = "agent-ready"
 
 # Sends a JSON payload to a URL with headers and returns the response body.
 Send = Callable[[str, dict[str, Any], dict[str, str]], bytes]
+# Opens a Linear token for the length of a with block.
+OpenToken = Callable[[], AbstractContextManager[str]]
 
 
 @contextmanager

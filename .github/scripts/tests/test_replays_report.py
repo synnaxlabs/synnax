@@ -11,7 +11,7 @@ import json
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -44,6 +44,9 @@ LABELS = [
     {"id": "tasks", "name": "Tasks", "parent": {"name": "Area"}},
     {"id": "ready", "name": "agent-ready", "parent": None},
 ]
+
+# Encrypts a report to the test key and sets it as REPORT.
+Encrypt = Callable[[str], None]
 
 
 def problem(**fields: Any) -> dict[str, Any]:
@@ -187,7 +190,7 @@ class TestMain:
     @pytest.fixture
     def encrypt(
         self, monkeypatch: pytest.MonkeyPatch, key: tuple[list[str], str]
-    ) -> Any:
+    ) -> Encrypt:
         gpg, private = key
         monkeypatch.setenv("REPORT_PRIVATE_KEY", private)
         monkeypatch.setenv("SLACK_WEBHOOK_URL", "https://slack")
@@ -203,7 +206,7 @@ class TestMain:
         return encrypt
 
     def test_should_file_a_new_problem_with_its_labels_and_links(
-        self, encrypt: Any, capsys: pytest.CaptureFixture[str]
+        self, encrypt: Encrypt, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """Should file one issue, attach each source, and print counts only."""
         encrypt(report(problem()))
@@ -225,7 +228,7 @@ class TestMain:
         assert "file: 1" in out
 
     def test_should_comment_on_the_open_issue_that_links_a_source(
-        self, encrypt: Any
+        self, encrypt: Encrypt
     ) -> None:
         """Should file no copy and add this week's recordings to the open issue."""
         encrypt(report(problem()))
@@ -237,7 +240,9 @@ class TestMain:
         assert note["issueId"] == "SY-7"
         assert RECORDING_URL in note["body"]
 
-    def test_should_skip_a_problem_that_someone_declined(self, encrypt: Any) -> None:
+    def test_should_skip_a_problem_that_someone_declined(
+        self, encrypt: Encrypt
+    ) -> None:
         """Should not file a canceled problem again each week."""
         encrypt(report(problem()))
         linear = FakeLinear({GROUP_URL: [issue("SY-7", "canceled")]})
@@ -245,7 +250,7 @@ class TestMain:
         assert linear.created == linear.attached == linear.comments == []
         assert "1 declined" in linear.slack()[0]
 
-    def test_should_file_again_after_a_completed_issue(self, encrypt: Any) -> None:
+    def test_should_file_again_after_a_completed_issue(self, encrypt: Encrypt) -> None:
         """Should file a new issue that names the completed one."""
         encrypt(report(problem()))
         linear = FakeLinear({GROUP_URL: [issue("SY-7", "completed")]})
@@ -257,7 +262,7 @@ class TestMain:
         )
 
     def test_should_reject_a_package_that_is_not_a_label(
-        self, encrypt: Any, capsys: pytest.CaptureFixture[str]
+        self, encrypt: Encrypt, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """Should file nothing for a problem with an unknown package."""
         encrypt(report(problem(groups=[], error_issues=[]), problem(package="Toaster")))
@@ -269,7 +274,7 @@ class TestMain:
         assert "Rejected problem 2: the package is not a Package label" in out
         assert "Toaster" not in out
 
-    def test_should_fail_when_linear_has_no_bug_label(self, encrypt: Any) -> None:
+    def test_should_fail_when_linear_has_no_bug_label(self, encrypt: Encrypt) -> None:
         """Should stop before it files an issue with no Type label."""
         encrypt(report(problem()))
         linear = FakeLinear()
@@ -281,7 +286,9 @@ class TestMain:
             "Weekly recording triage failed to update Linear: https://run"
         ]
 
-    def test_should_file_one_unlabeled_issue_on_a_dry_run(self, encrypt: Any) -> None:
+    def test_should_file_one_unlabeled_issue_on_a_dry_run(
+        self, encrypt: Encrypt
+    ) -> None:
         """Should list what a real pass would do and change nothing else."""
         encrypt(report(problem(), problem(groups=[], error_issues=[])))
         linear = FakeLinear()
@@ -297,7 +304,7 @@ class TestMain:
         assert linear.slack()[0].startswith("Weekly recording triage dry run:")
 
     def test_should_tell_slack_and_fail_when_the_report_is_not_json(
-        self, encrypt: Any, capsys: pytest.CaptureFixture[str]
+        self, encrypt: Encrypt, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """Should post the run link and keep the report out of the log."""
         encrypt("The Core crashed for a@b.com.")
@@ -308,7 +315,9 @@ class TestMain:
         ]
         assert "a@b.com" not in capsys.readouterr().err
 
-    def test_should_tell_slack_and_raise_when_linear_fails(self, encrypt: Any) -> None:
+    def test_should_tell_slack_and_raise_when_linear_fails(
+        self, encrypt: Encrypt
+    ) -> None:
         """Should post the run link, since the log holds no problem."""
         encrypt(report(problem()))
         linear = FakeLinear()

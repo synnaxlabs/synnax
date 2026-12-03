@@ -35,10 +35,12 @@ wait the seconds it names and send it again.
 Replay Vision scanners watch external Desktop sessions:
 
 - `Desktop problems` (`01a239da-c6f1-7a9f-a17b-60204c879af7`) tags each session with
-  `core-crashed`, `error-shown`, `hardware-setup-failed`, `stuck`, `broken-layout`,
+  `core-disconnected`, `error-shown`, `hardware-setup-failed`, `stuck`, `broken-layout`,
   `nothing-broken`, or `cant-tell`.
-- `Desktop before a Core crash` (`01a239db-25c0-70c1-be0e-d1cbcc9a8d41`) tells what the
-  user did before a Core crash, in the lines Before, Crash, After, and Repeat.
+- `Desktop before a Core crash` (`01a239db-25c0-70c1-be0e-d1cbcc9a8d41`) reads each
+  session with a `core_exited` event whose reason is `crashed`. It tells what the user
+  did before the crash, in the lines Crash, Before, After, and Visible. "Visible: no"
+  means the user saw no crash on screen.
 
 Requests:
 
@@ -47,8 +49,11 @@ Requests:
   `id`, a `status`, `observation_count`, `people_count`, and an `example_summary`.
 - The members of a group:
   `GET /vision/scanners/<scanner>/observations/?group=<group>&date_from=-7d&status=succeeded`.
-  Each has a `session_id` and `scanner_result.model_output`: `tags`, `reasoning`, and
-  `reasoning_segments`, whose `chip` segments give the cited moments in `timestamp_ms`.
+- For `Desktop before a Core crash` only, add `&include_routine=true` to both requests:
+  PostHog hides groups it judges routine, and each of its observations is a crash.
+- Each member has a `session_id` and `scanner_result.model_output`: `tags`, `reasoning`,
+  and `reasoning_segments`, whose `chip` segments give the cited moments in
+  `timestamp_ms`.
 - HogQL: `POST /query/` with `{"query": {"kind": "HogQLQuery", "query": "..."}}`.
   External Desktop events match
   `properties.$host IN ('localhost', 'tauri.localhost') AND properties.environment = 'production' AND person_id NOT IN COHORT 584976`.
@@ -56,11 +61,15 @@ Requests:
   - `$exception`: `properties.$exception_issue_id` is the error tracking issue, and
     `properties.$exception_list` holds the type, value, and stack.
   - `core_exited`: `properties.reason` is `crashed` for a crash, with
-    `properties.exit_code`.
-  - `app_opened`: `properties.version` is the Desktop version, with `properties.$os`.
-    Find the version of a session from the last `app_opened` of its
-    `properties.install_id` before the session starts, since a session can start after
-    the launch.
+    `properties.exit_code` and `properties.uptime_seconds`.
+  - `core_restart_exhausted`: Desktop gave up restarting the Core, with
+    `properties.reason` and `properties.exit_code`.
+  - `app_opened`: a launch, with `properties.$os`.
+
+  `properties.version` on any event of a session is the Desktop version. Older releases
+  send it only on `app_opened`: for those, take the last `app_opened` of the session's
+  `properties.install_id` before the session starts.
+
 - An error tracking issue: `GET /error_tracking/issues/<id>/`.
 - The raw recording. Replay Vision paraphrases text and misreads numbers, so read the
   exact text here. `GET` the sources from

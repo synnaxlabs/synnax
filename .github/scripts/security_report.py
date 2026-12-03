@@ -33,14 +33,12 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
-from collections.abc import Callable
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from linear_app import Send, file_issue, linear_token, post
+from linear_app import OpenToken, Send, file_issue, linear_token, post
 
 # govulncheck marks a vulnerable module that no package imports as a note.
 COUNTED = {"error", "warning"}
@@ -50,9 +48,6 @@ LISTED = 25
 LIMIT = 60_000
 SEVERITY = re.compile(r"^### (Critical|High|Medium|Low): (.+)$", re.MULTILINE)
 NONE = re.compile(r"^No findings\.", re.MULTILINE)
-
-# Opens a Linear token for the length of a with block.
-OpenToken = Callable[[], AbstractContextManager[str]]
 
 
 @dataclass(frozen=True)
