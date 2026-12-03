@@ -79,6 +79,7 @@ IOChannels create_io_channels(
     };
     EXPECT_NIL(client->channels.create(io.input_idx));
     EXPECT_NIL(client->channels.create(io.output_idx));
+    if (::testing::Test::HasFailure()) return io;
     io.input_ch = {
         .name = make_unique_channel_name(input_name),
         .data_type = data_type,
