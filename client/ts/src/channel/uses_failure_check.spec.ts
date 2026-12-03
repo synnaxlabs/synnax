@@ -8,13 +8,22 @@
 // included in the file licenses/APL.txt.
 
 import { HTTPClient, type UnaryClient, WebSocketClient } from "@synnaxlabs/freighter";
-import { binary, control, DataType, Series, TimeSpan, url } from "@synnaxlabs/x";
+import {
+  binary,
+  control,
+  DataType,
+  record,
+  Series,
+  TimeSpan,
+  url,
+} from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 import type { z } from "zod";
 
 import { batch } from "@/batch";
 import { channel } from "@/channel";
 import { framer } from "@/framer";
+import { group } from "@/group";
 import { query } from "@/query";
 import { status } from "@/status";
 import { PushStreamer, testCoreAddress } from "@/testutil";
@@ -27,7 +36,7 @@ const FAILED: channel.Payload = {
   isIndex: false,
   index: 0,
   virtual: true,
-  internal: false,
+  builtIn: false,
   expression: "",
   operations: [],
   concurrency: control.Concurrency.exclusive,
@@ -73,6 +82,10 @@ const createFake = async () => {
   });
   onTestFinished(async () => await cache.close());
   const coreURL = new url.URL(testCoreAddress());
+  const batches = new batch.Client(unary);
+  const moveNothing = (): batch.Request[] => {
+    throw new Error("no spec here moves a member into a group");
+  };
   const channels = new channel.Client({
     framer: new framer.Client({
       stream: new WebSocketClient({ endpoint: coreURL, codec: binary.JSON_CODEC }),
@@ -84,7 +97,13 @@ const createFake = async () => {
     writer: new channel.Writer(unary),
     statuses: new status.Client({ unary, cache }),
     cache,
-    batch: new batch.Client(unary),
+    batch: batches,
+    groups: new group.Client({
+      unary,
+      cache,
+      batch: batches,
+      setGroup: record.map(group.MEMBER_RULES, () => moveNothing),
+    }),
   });
   await cache.ensureStreaming();
   const change = (...keys: channel.Key[]): void =>

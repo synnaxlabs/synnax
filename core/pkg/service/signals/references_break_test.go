@@ -80,7 +80,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 						Table:    "channel",
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
-						Tag:      channel.ReadTag,
+						Tag:      channel.DirectionRead.Tag(),
 						Targets:  func(h *dirHolder) []channel.Key { return h.Reads },
 					},
 				),
@@ -90,7 +90,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 						Table:    "channel",
 						OnDelete: gorp.Restrict,
 						Kind:     gorp.Use,
-						Tag:      channel.WriteTag,
+						Tag:      channel.DirectionWrite.Tag(),
 						Targets:  func(h *dirHolder) []channel.Key { return h.Writes },
 					},
 				),
@@ -112,7 +112,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 			Framer:  nodeFramer,
 		}))
 		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 		ch := retrieveChannel(ctx, "sy_reference_change")
 		responses := openStreamer(ctx, ch.Key())
 		changes := func() []string {
@@ -187,7 +187,7 @@ var _ = Describe("PublishReferenceChanges and use directions", Ordered, func() {
 			Framer:  nodeFramer,
 		}))
 		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 		ch := retrieveChannel(ctx, "sy_reference_change")
 		hook := make(chan []signals.ReferenceChange, 4)
 		DeferCleanup(sigs.ReferenceChanges().OnChange(

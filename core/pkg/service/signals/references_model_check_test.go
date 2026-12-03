@@ -148,7 +148,7 @@ var _ = Describe("Reference changes over random commits", Ordered, func() {
 			Framer:  nodeFramer,
 		}))
 		Expect(sigs.PublishReferenceChanges(ctx, holderOf)).To(Succeed())
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
 		hook := make(chan []signals.ReferenceChange, 1)
 		DeferCleanup(sigs.ReferenceChanges().OnChange(
 			func(_ context.Context, changes []signals.ReferenceChange) {
