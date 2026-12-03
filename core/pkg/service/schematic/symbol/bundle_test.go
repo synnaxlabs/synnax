@@ -487,6 +487,16 @@ var _ = Describe("ImportGroup", func() {
 				`{"version":2,"type":"symbol_group","name":""}`,
 			)}, "manifest.json names no group"),
 	)
+	DescribeTable("Should name the manifest in a decode error",
+		func(ctx SpecContext, manifest string) {
+			files := zip.Files{"manifest.json": []byte(manifest)}
+			Expect(svc.ImportGroup(ctx, tx, files)).Error().
+				To(MatchError(ContainSubstring("manifest.json")))
+		},
+		Entry("a manifest that is not JSON", "garbage"),
+		Entry("a version 1 symbols list that is not a list",
+			`{"version":1,"type":"symbol_group","name":"Valves","symbols":"Inlet"}`),
+	)
 	It("Should reject a manifest version newer than supported", func(ctx SpecContext) {
 		files := zip.Files{"manifest.json": []byte(
 			`{"version":3,"type":"symbol_group","name":"Valves"}`,
