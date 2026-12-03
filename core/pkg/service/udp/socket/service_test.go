@@ -122,6 +122,18 @@ var _ = Describe("Service", func() {
 			))
 		})
 
+		It("Should refuse a socket with no local port and no remote", func(
+			ctx SpecContext,
+		) {
+			s := newSocket()
+			s.Local.Port = nil
+			s.Remote = nil
+			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("local.port")),
+			))
+		})
+
 		It("Should refuse a socket on a rack that does not exist", func(
 			ctx SpecContext,
 		) {
