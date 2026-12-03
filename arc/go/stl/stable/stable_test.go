@@ -596,7 +596,7 @@ var _ = Describe("StableFor", func() {
 	})
 	Describe("Factory", func() {
 		It(
-			"Should create node for stable.for via CompoundFactory",
+			"Should create node for stable.for and the bare stable_for via CompoundFactory",
 			func(ctx SpecContext) {
 				g := graph.Graph{
 					Nodes: []graph.Node{
@@ -645,13 +645,15 @@ var _ = Describe("StableFor", func() {
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 				s := MustSucceed(node.New(analyzed))
 				compound := node.CompoundFactory{stable.NewHost()}
-				irNode := analyzed.Nodes[1]
-				irNode.Type = "stable.for"
-				n := MustSucceed(compound.Create(node.Config{
-					Node:  irNode,
-					State: s.Node("stable"),
-				}))
-				Expect(n).ToNot(BeNil())
+				for _, typ := range []string{"stable.for", "stable_for"} {
+					irNode := analyzed.Nodes[1]
+					irNode.Type = typ
+					n := MustSucceed(compound.Create(node.Config{
+						Node:  irNode,
+						State: s.Node("stable"),
+					}))
+					Expect(n).ToNot(BeNil())
+				}
 			},
 		)
 	})
