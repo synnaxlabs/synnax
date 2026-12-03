@@ -82,50 +82,49 @@ describe("Serial port", async () => {
         key: s.key,
         includeStatus: true,
       });
-
-      it("should update the status of a cached port", async () => {
-        const s = await create();
-        const params = { key: s.key, includeStatus: true };
-        onTestFinished(client.serial.ports.watch(params).onChange(() => {}));
-        await client.serial.ports.retrieve(params);
-        await client.statuses.set({
-          owner: serial.port.resourceID(s.key),
-          name: s.name,
-          variant: "success",
-          message: "Connected",
-          time: TimeStamp.now(),
-          details: { rack: rack.key, port: s.key },
-        });
-        await expect
-          .poll(() => {
-            const cached = client.serial.ports.watch(params).getCached();
-            return query.isLive(cached) ? cached.status?.message : undefined;
-          })
-          .toBe("Connected");
-      });
-
-      it("should update the status of a port in a watched list", async () => {
-        const s = await create();
-        const list = client.serial.ports.watch({ rack: rack.key, includeStatus: true });
-        onTestFinished(list.onChange(() => {}));
-        await list.retrieve();
-        await client.statuses.set({
-          owner: serial.port.resourceID(s.key),
-          name: s.name,
-          variant: "warning",
-          message: "Degraded",
-          time: TimeStamp.now(),
-          details: { rack: rack.key, port: s.key },
-        });
-        await expect
-          .poll(
-            () =>
-              list.getCached()?.records.find(({ key }) => key === s.key)?.status
-                ?.message,
-          )
-          .toBe("Degraded");
-      });
       expect(retrieved.status?.owner).toEqual(serial.port.resourceID(s.key));
+    });
+
+    it("should update the status of a cached port", async () => {
+      const s = await create();
+      const params = { key: s.key, includeStatus: true };
+      onTestFinished(client.serial.ports.watch(params).onChange(() => {}));
+      await client.serial.ports.retrieve(params);
+      await client.statuses.set({
+        owner: serial.port.resourceID(s.key),
+        name: s.name,
+        variant: "success",
+        message: "Connected",
+        time: TimeStamp.now(),
+        details: { rack: rack.key, port: s.key },
+      });
+      await expect
+        .poll(() => {
+          const cached = client.serial.ports.watch(params).getCached();
+          return query.isLive(cached) ? cached.status?.message : undefined;
+        })
+        .toBe("Connected");
+    });
+
+    it("should update the status of a port in a watched list", async () => {
+      const s = await create();
+      const list = client.serial.ports.watch({ rack: rack.key, includeStatus: true });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await client.statuses.set({
+        owner: serial.port.resourceID(s.key),
+        name: s.name,
+        variant: "warning",
+        message: "Degraded",
+        time: TimeStamp.now(),
+        details: { rack: rack.key, port: s.key },
+      });
+      await expect
+        .poll(
+          () =>
+            list.getCached()?.records.find(({ key }) => key === s.key)?.status?.message,
+        )
+        .toBe("Degraded");
     });
 
     it("should filter ports by rack", async () => {
