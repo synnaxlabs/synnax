@@ -18,13 +18,16 @@
 namespace synnax::arc {
 const std::string CREATE_ENDPOINT = "/api/v1/arc/create";
 const std::string RETRIEVE_ENDPOINT = "/api/v1/arc/retrieve";
+const std::string CALCULATIONS_ENDPOINT = "/api/v1/arc/calculations";
 
 Client::Client(
     std::shared_ptr<RetrieveClient> retrieve_client,
-    std::shared_ptr<CreateClient> create_client
+    std::shared_ptr<CreateClient> create_client,
+    std::shared_ptr<CalculationsClient> calculations_client
 ):
     retrieve_client(std::move(retrieve_client)),
-    create_client(std::move(create_client)) {}
+    create_client(std::move(create_client)),
+    calculations_client(std::move(calculations_client)) {}
 
 x::errors::Error Client::create(Arc &arc) const {
     auto req = grpc::arc::CreateRequest();
@@ -121,5 +124,22 @@ std::pair<Arc, x::errors::Error> Client::retrieve(
         ))
         return {Arc{}, one_err};
     return {std::move(arcs[0]), x::errors::NIL};
+}
+
+std::pair<Calculations, x::errors::Error>
+Client::calculations(const std::vector<channel::Key> &channels) const {
+    auto req = grpc::arc::CalculationsRequest();
+    req.mutable_channels()->Add(channels.begin(), channels.end());
+    auto [res, err] = calculations_client->send(CALCULATIONS_ENDPOINT, req);
+    if (err) return {{}, err};
+    Calculations calcs;
+    calcs.channels.assign(res.channels().begin(), res.channels().end());
+    calcs.omitted.assign(res.omitted().begin(), res.omitted().end());
+    for (const auto &pb: res.calculations()) {
+        auto [calc, calc_err] = Calculation::from_proto(pb);
+        if (calc_err) return {{}, calc_err};
+        calcs.calculations.push_back(std::move(calc));
+    }
+    return {std::move(calcs), x::errors::NIL};
 }
 }

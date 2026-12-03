@@ -42,7 +42,7 @@ export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve
 });
 
 /** The LabJack devices that the request selects, with their statuses. */
-export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
+export const { use: useMultiple, useResult: useRetrieveMultiple } = Flux.createRetrieve<
   labjack.device.RetrieveRequest,
   labjack.device.Device[]
 >({

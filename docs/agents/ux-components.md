@@ -22,7 +22,7 @@ Non-modal dialogs and menus use `--pluto-gray-l1-l2`, halfway between l1 and l2.
 keep the modal surface.
 
 A card on an l1 page uses l0, the same as the shell islands. Settings on the project
-splash is one: its page is l1, so its nav and cards are l0.
+splash sits on an l0 page, so its nav and cards are l1.
 
 Hover moves one fill step from rest, and press moves one more. Disabled text is
 `--pluto-text-disabled`. A disabled outlined control (an input, a select trigger, an
@@ -154,6 +154,8 @@ When unsure, use `prose`.
 - The islands of a pre-workspace surface, such as login or the project splash, are not
   the top bar. Their right end is the Core island, then the island of the theme toggle.
   On the project splash, the Settings gear shares the island of the theme toggle.
+  Settings opened there puts its "Projects" back button at the top of its section list,
+  above the collapse button, never in the islands.
 
 ### Window controls
 
@@ -189,8 +191,8 @@ When unsure, use `prose`.
 - Menus and the palette show a shortcut as plain glyph text at gray step 8 ("⌘E"), with
   no chip.
 - The label comes first, and the keys follow it. Word keys start with a capital (Esc,
-  Tab). On macOS, modifiers follow Apple's order: ⌃ ⌥ ⇧ ⌘. Windows and Linux spell them
-  out: Ctrl, Alt, Shift.
+  Tab). On macOS, modifiers follow Apple's order: ⌃ ⌥ ⇧ ⌘, and Backspace shows as ⌫.
+  Windows and Linux spell them out: Ctrl, Alt, Shift.
 - A modal shows its commit shortcut in its primary button ("Create ⌘↵"), never as a hint
   in the footer.
 
@@ -374,8 +376,10 @@ bound, a log precision, or the line plot X channel.
   port numbers ("X3 48–71"). The tabs wrap to a second line in a narrow pane. The field
   opens on the bank of the channel's port, and the Ports view shows every bank.
 - As the Arc task controls get narrow, the Driver name keeps its space longest. Below
-  450 px, the performance select and redeploy show only their icons. Below 280 px, the
-  Driver select shows only its icon too.
+  450 px, the performance select, auto start, and redeploy show only their icons. Below
+  280 px, the Driver select shows only its icon too.
+- The Arc task controls show the Driver, performance, and auto start as task-wide
+  settings: they stay, read-only, for a user who cannot command the task.
 
 ### Overflow
 
@@ -513,6 +517,62 @@ bound, a log precision, or the line plot X channel.
 
 ### Schematic editing
 
+- The canvas menu shows the items for its target: one symbol, several symbols, a group,
+  one line, several lines, or the empty canvas. A selection of symbols and lines gets
+  the menu of several symbols, and Arrange moves only its symbols. Paste shows on every
+  target. Undo and Redo show grayed when there is nothing to undo or redo. Other items
+  hide when they do not apply.
+- A right click outside the selection selects the item and its group. A right click in
+  the selection keeps it, and one on the empty canvas clears it. The target stays the
+  same while the menu is open.
+- The Console builds the menu from the parts in `Schematic.Menu` and its own parts:
+  Arrange, Open line plot, and the mode items. Each part shows only for its targets and
+  in its mode. A new item is a new part, never a slot.
+- One symbol that reads a numeric channel has Open line plot first, in edit and view
+  mode. The plot shows the numeric channels that the symbol reads, not the channels it
+  sends commands to.
+- Arrange › has Align › for two or more items that can move, Space evenly › for three or
+  more, then Rotate right and Rotate left. Rotate turns the selection around its center
+  when two or more items can move. Otherwise it turns each item in place.
+- Select connected and Select same kind (⌥⌘A) are on the symbol and line menus, never on
+  a group or the canvas. The first click of Select connected adds the line through its
+  junctions, and the next click adds the system: each pipe and symbol joined to it.
+  Select same kind adds each symbol that draws the same symbol and each pipe of the same
+  variant. Neither adds a group box.
+- The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌥⌘A, and the menu keys act
+  only while the canvas has the focus, so R opens the Ranges toolbar everywhere else.
+  ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
+- Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
+  align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
+  Menu key open the menu at the selection, or at the center of the canvas when nothing
+  is selected. They also open the menu in view mode.
+- Shift-click adds an item to the selection or removes it. Cmd-click does not.
+- Snap is on by default, on a 6 px grid, and ⌘' turns it on or off for the schematic.
+  Hold ⌘ during a drag to invert snapping for that drag. The modes are Box (the top left
+  corner), Handles, and Partner, the default. A side handle snaps on y and a top or
+  bottom handle on x. The box corner sets an axis with no handle. A handle with a line
+  comes first, then the handle nearest the grab point.
+- In Partner mode, a handle within one grid step of the line through the handle at the
+  other end of its line snaps to that line, off the grid if necessary. A dashed guide
+  shows the match during the drag.
+- With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
+  arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
+  key moves one grid step.
+- Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
+  without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
+  zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
+  only while the canvas has the focus. A fit stops at 100% on every path, and zoom to
+  selection stops at 200%, or fits when nothing is selected. Canvas text draws at its
+  scale on the screen. Handles keep their size up to 100% and grow with the square root
+  of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
+  grid dots grow with the square root of the zoom, and the plain grid dots keep their
+  size.
+- The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
+  the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
+  selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
+  button sits left of the magnet. It shows the icon of the current mode and hides while
+  snap is off. A control stays shown while its menu is open.
+- The canvas menu of the empty canvas has Zoom to fit, and Zoom to 100% in edit mode.
 - A drag on a line slides the part under the pointer and selects the line on release. A
   click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a
   copy.
@@ -578,7 +638,8 @@ bound, a log precision, or the line plot X channel.
   Rejected: a range group and a channel group under headings in one menu. Each heading
   style read as an item or as a disabled item.
 - A divider separates groups of actions, never single items. Delete and Reload Console
-  are the exception: each one is a group of its own, as in every Console menu.
+  are the exception: each one is a group of its own. Every Console menu ends with Reload
+  Console, except the schematic canvas menu, which ends with its mode items.
 - A resource has one context menu on every surface that shows it. Ranges use the same
   menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
   items, and the action of a click on the resource comes first.

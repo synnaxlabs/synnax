@@ -70,6 +70,11 @@ describe("Text", () => {
     expect(container.textContent).toBe("Shift.");
   });
 
+  it("should show the quote key as an apostrophe", () => {
+    const { container } = render(<Triggers.Text trigger={["Control", "Quote"]} />);
+    expect(container.textContent).toBe("Ctrl'");
+  });
+
   it("should start a word key with a capital", () => {
     const { container } = render(<Triggers.Text trigger={["Escape"]} />);
     expect(container.textContent).toBe("Esc");
@@ -111,7 +116,7 @@ describe("Text", () => {
 
     it("should name the backspace key the way each platform labels it", () => {
       const mac = render(<Triggers.Text trigger={["Backspace"]} os="macOS" />);
-      expect(mac.container.textContent).toBe("Delete");
+      expect(mac.container.textContent).toBe("⌫");
       const windows = render(<Triggers.Text trigger={["Backspace"]} os="Windows" />);
       expect(windows.container.textContent).toBe("Backspace");
     });

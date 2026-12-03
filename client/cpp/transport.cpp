@@ -33,6 +33,7 @@
 #include "core/pkg/transport/grpc/ethercat/slave/slave.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.grpc.pb.h"
 #include "core/pkg/transport/grpc/framer/framer.pb.h"
+#include "core/pkg/transport/grpc/http/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.grpc.pb.h"
 #include "core/pkg/transport/grpc/icd/icd.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.grpc.pb.h"
@@ -240,6 +241,14 @@ Transport::Transport(
         grpc::opcua_server::CreateRequest,
         grpc::opcua_server::CreateResponse,
         grpc::opcua_server::OPCUAServerCreateService>>(pool, base_target);
+    this->http_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::http_server::CreateRequest,
+        grpc::http_server::CreateResponse,
+        grpc::http_server::HTTPServerCreateService>>(pool, base_target);
+    this->http_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::http_server::pb::RetrieveRequest,
+        ::api::http_server::pb::RetrieveResponse,
+        grpc::http_server::HTTPServerRetrieveService>>(pool, base_target);
     this->opcua_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
         ::api::opcua_server::pb::RetrieveRequest,
         ::api::opcua_server::pb::RetrieveResponse,
@@ -304,6 +313,10 @@ Transport::Transport(
         grpc::arc::RetrieveRequest,
         ::api::arc::pb::RetrieveResponse,
         grpc::arc::ArcRetrieveService>>(pool, base_target);
+    this->arc_calculations = std::make_shared<freighter::grpc::UnaryClient<
+        grpc::arc::CalculationsRequest,
+        grpc::arc::CalculationsResponse,
+        grpc::arc::ArcCalculationsService>>(pool, base_target);
     this->icd_create = std::make_shared<freighter::grpc::UnaryClient<
         grpc::icd::CreateRequest,
         grpc::icd::CreateResponse,
@@ -366,6 +379,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     ethercat_slave_dispatch->use(mw);
     ethercat_slave_delete->use(mw);
     opcua_server_create->use(mw);
+    http_server_create->use(mw);
+    http_server_retrieve->use(mw);
     opcua_server_retrieve->use(mw);
     opcua_server_dispatch->use(mw);
     control_retrieve->use(mw);
@@ -382,6 +397,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     certificate_delete->use(mw);
     arc_create->use(mw);
     arc_retrieve->use(mw);
+    arc_calculations->use(mw);
     icd_create->use(mw);
     icd_retrieve->use(mw);
     enumeration_retrieve->use(mw);

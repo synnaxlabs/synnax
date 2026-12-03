@@ -3363,6 +3363,19 @@ var _ = Describe("Writer Behavior", func() {
 						To(MatchSeriesDataV[int64](10, 11))
 				})
 				It(
+					"Should commit the samples that a skipped index held back",
+					func(ctx SpecContext) {
+						live := openManual(ctx)
+						mustWrite(ctx, live, frame(10, 11))
+						skipIdx := func(k cesium.ChannelKey) bool { return k == idx }
+						_, skipped := MustSucceed2(live.Write(ctx, frame(12), skipIdx))
+						Expect(skipped).To(BeTrue())
+						Expect(live.EndDomain(ctx, nil, idx)).To(BeFalse())
+						Expect(live.Close()).To(Succeed())
+						Expect(read(ctx, data).Len()).To(Equal(int64(2)))
+					},
+				)
+				It(
 					"Should keep the last commit end until the next write",
 					func(ctx SpecContext) {
 						live := openManual(ctx)
@@ -4213,115 +4226,6 @@ var _ = Describe("Writer Behavior", func() {
 					))
 					Expect(w.Close()).To(MatchError(validate.ErrValidation))
 				})
-			})
-
-			Describe("Virtual Channel", func() {
-				It("Should write to virtual channel", func(ctx SpecContext) {
-					virtual1 := GenerateChannelKey()
-					By("Creating a channel")
-					Expect(db.CreateChannel(
-						ctx,
-						cesium.Channel{
-							Key:      virtual1,
-							DataType: telem.Int64T,
-							Virtual:  true,
-						},
-					)).To(Succeed())
-					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{virtual1},
-						Start:    10 * telem.SecondTS,
-					}))
-
-					mustWrite(ctx, w, telem.MultiFrame(
-						[]cesium.ChannelKey{virtual1},
-						[]telem.Series{telem.NewSeriesV[int64](1, 2, 3)},
-					))
-
-					Expect(w.Close()).To(Succeed())
-				})
-
-				It("Should validate series data types on write", func(ctx SpecContext) {
-					key := GenerateChannelKey()
-					Expect(
-						db.CreateChannel(ctx, virtualChannel(key)),
-					).To(Succeed())
-					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						Channels: []cesium.ChannelKey{key},
-						Start:    10 * telem.SecondTS,
-					}))
-					Expect(
-						w.Write(
-							ctx,
-							telem.UnaryFrame(key, telem.NewSeriesV[float32](1, 2)),
-							nil,
-						),
-					).
-						Error().
-						To(SatisfyAll(
-							MatchError(validate.ErrValidation),
-							MatchError(ContainSubstring("invalid data type")),
-						))
-					Expect(
-						w.Close(),
-					).To(MatchError(ContainSubstring("invalid data type")))
-				})
-
-				It(
-					"Should advance a virtual channel's alignment with each write",
-					func(ctx SpecContext) {
-						key := GenerateChannelKey()
-						Expect(
-							db.CreateChannel(ctx, virtualChannel(key)),
-						).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{key},
-							Start:    10 * telem.SecondTS,
-						}))
-						res := mustWrite(
-							ctx,
-							w,
-							telem.UnaryFrame(key, telem.NewSeriesV[int64](1, 2, 3)),
-						)
-						Expect(
-							res.SeriesAt(0).Alignment,
-						).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 0)))
-
-						res = mustWrite(
-							ctx,
-							w,
-							telem.UnaryFrame(key, telem.NewSeriesV[int64](4, 5)),
-						)
-						Expect(
-							res.SeriesAt(0).Alignment,
-						).To(Equal(telem.NewAlignment(telem.LeadingDomain+1, 3)))
-
-						Expect(w.Close()).To(Succeed())
-					},
-				)
-
-				It(
-					"Should return the written series of a virtual channel with its alignment",
-					func(ctx SpecContext) {
-						key := GenerateChannelKey()
-						Expect(
-							db.CreateChannel(ctx, virtualChannel(key)),
-						).To(Succeed())
-						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels: []cesium.ChannelKey{key},
-							Start:    10 * telem.SecondTS,
-						}))
-
-						written := telem.NewSeriesV[int64](1, 2, 3)
-						res := mustWrite(ctx, w, telem.MultiFrame(
-							[]cesium.ChannelKey{key},
-							[]telem.Series{written},
-						))
-						Expect(res.Count()).To(Equal(1))
-						written.Alignment = telem.NewAlignment(telem.LeadingDomain+1, 0)
-						Expect(res.SeriesAt(0)).To(Equal(written))
-						Expect(w.Close()).To(Succeed())
-					},
-				)
 			})
 
 			Describe("Regressions", func() {

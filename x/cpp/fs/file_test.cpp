@@ -12,6 +12,7 @@
 #include <iterator>
 #include <random>
 #include <string>
+#include <vector>
 
 #ifndef _WIN32
 #include <csignal>
@@ -311,5 +312,67 @@ TEST_F(FileTest, RemovesTempFiles) {
     EXPECT_FALSE(std::filesystem::exists(this->dir / "a.tmp.1"));
     EXPECT_TRUE(std::filesystem::exists(this->dir / "b.tmp.1"));
     EXPECT_TRUE(std::filesystem::exists(path));
+}
+
+/// @brief it should remove a file.
+TEST_F(FileTest, RemovesFile) {
+    const auto path = this->dir / "file";
+    std::ofstream(path) << "x";
+    ASSERT_NIL(x::fs::remove(path));
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+/// @brief it should fail to remove a directory that holds a file.
+TEST_F(FileTest, RemoveFailsForANonEmptyDirectory) {
+    const auto sub = this->dir / "sub";
+    std::filesystem::create_directories(sub);
+    std::ofstream(sub / "file") << "x";
+    ASSERT_OCCURRED_AS(x::fs::remove(sub), FS_ERROR);
+    EXPECT_TRUE(std::filesystem::exists(sub / "file"));
+}
+
+/// @brief it should fail to lock a directory that does not exist.
+TEST_F(FileTest, DirectoryLockFailsWithoutTheDirectory) {
+    ASSERT_OCCURRED_AS_P(Lock::open(this->dir / "missing"), FS_ERROR);
+}
+
+/// @brief it should refuse a second lock on a directory until the first releases.
+TEST_F(FileTest, DirectoryLockIsExclusive) {
+    auto lock = ASSERT_NIL_P(Lock::open(this->dir));
+    ASSERT_OCCURRED_AS_P(Lock::open(this->dir), LOCKED);
+    lock.reset();
+    ASSERT_NIL_P(Lock::open(this->dir));
+}
+
+/// @brief it should call on_create with a new lock file.
+TEST_F(FileTest, DirectoryLockCallsOnCreateForANewFile) {
+    std::vector<std::filesystem::path> created;
+    const auto lock = ASSERT_NIL_P(Lock::open(this->dir, [&](const auto &p) {
+        created.push_back(p);
+        return x::errors::NIL;
+    }));
+    ASSERT_EQ(created.size(), 1);
+    EXPECT_EQ(created[0], this->dir / "LOCK");
+}
+
+/// @brief it should not call on_create with a lock file that already exists.
+TEST_F(FileTest, DirectoryLockSkipsOnCreateForAnExistingFile) {
+    ASSERT_NIL_P(Lock::open(this->dir));
+    bool called = false;
+    const auto lock = ASSERT_NIL_P(Lock::open(this->dir, [&](const auto &) {
+        called = true;
+        return x::errors::NIL;
+    }));
+    EXPECT_FALSE(called);
+}
+
+/// @brief it should fail and remove a new lock file when on_create fails.
+TEST_F(FileTest, DirectoryLockRemovesFileWhenOnCreateFails) {
+    const auto failed = x::errors::Error(FS_ERROR, "chown failed");
+    ASSERT_OCCURRED_AS_P(
+        Lock::open(this->dir, [&](const auto &) { return failed; }),
+        FS_ERROR
+    );
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "LOCK"));
 }
 }

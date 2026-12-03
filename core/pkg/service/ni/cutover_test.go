@@ -68,6 +68,7 @@ var _ = Describe("Cutover", func() {
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
@@ -195,6 +196,7 @@ var _ = Describe("Cutover", func() {
 					"stateIndex": keys[10],
 					"channels": map[string]any{
 						"1l2": map[string]any{"command": keys[11], "state": keys[9]},
+						"1l4": map[string]any{"command": 0, "state": keys[9]},
 					},
 				},
 			},
@@ -230,8 +232,8 @@ var _ = Describe("Cutover", func() {
 		Expect(d.DigitalOutput).To(Equal(map[uint16]device.DigitalOutputChannels{
 			1: {
 				StateIndex: &keys[10],
-				Lines: map[uint8]device.CommandStatePair{
-					2: {Command: &keys[11], State: &keys[9]},
+				Lines: map[uint8]channel.CommandStatePair{
+					2: {Command: keys[11], State: &keys[9]},
 				},
 			},
 		}))

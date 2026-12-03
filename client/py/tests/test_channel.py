@@ -9,6 +9,7 @@
 
 import re
 from concurrent.futures import ThreadPoolExecutor
+from uuid import uuid4
 
 import numpy as np
 import pydantic
@@ -18,6 +19,8 @@ import synnax as sy
 from freighter.mock import MockUnaryClient
 from synnax import schematic
 from synnax.channel.types_gen import RetrieveRequest, RetrieveResponse
+from tests.conftest import HOST, PORT
+from tests.user import create_user
 from x import control, filter, spatial
 from x.strings import random_name
 from x.telem import seconds_linspace
@@ -1108,6 +1111,49 @@ class TestChannelRetriever:
         missing = channel_name()
         found = client.channels._retriever.look_up_found([a.name, missing])
         assert {k: ch.key for k, ch in found.items()} == {a.name: a.key}
+
+
+@pytest.mark.channel
+@pytest.mark.access
+class TestChannelRetrieveAccess:
+    @staticmethod
+    def retrieving_client(client: sy.Synnax, ch: sy.Channel) -> sy.Synnax:
+        """Returns the client of a new user that can retrieve only ch."""
+        role = client.access.roles.create(sy.Role(name=f"retrieve_{random_name()}"))
+        client.access.policies.create(
+            sy.Policy(
+                name="retrieve",
+                objects=[ch.resource_id],
+                actions=["retrieve"],
+                role=role.key,
+            )
+        )
+        username = str(uuid4())
+        create_user(client, username, "retrieve", role.key)
+        return sy.Synnax(
+            host=HOST, port=PORT, username=username, password="retrieve", secure=False
+        )
+
+    @pytest.mark.parametrize("hidden_by", ["key", "path"])
+    def test_retrieve_keys_and_paths_denies_a_hidden_channel(
+        self, client: sy.Synnax, hidden_by: str
+    ) -> None:
+        """Should deny a list of keys and paths that names a channel the caller cannot
+        retrieve, as a list of keys or of paths alone does"""
+        shown, hidden = (
+            client.channels.create(
+                name=channel_name(), data_type=sy.DataType.FLOAT32, virtual=True
+            )
+            for _ in range(2)
+        )
+        user_client = self.retrieving_client(client, shown)
+        channels: list[int | str] = (
+            [hidden.key, shown.name] if hidden_by == "key" else [shown.key, hidden.name]
+        )
+        with pytest.raises(
+            sy.AccessDenied, match=f"cannot retrieve channel:{hidden.key}:"
+        ):
+            user_client.channels.retrieve(channels)
 
 
 @pytest.mark.framer

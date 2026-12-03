@@ -103,6 +103,20 @@ func newHarness(
 	channelDigests ...channels.Digest,
 ) *testHarness {
 	GinkgoHelper()
+	return newHarnessOn(
+		ctx, wazero.NewRuntimeConfigCompiler(), g, chans, channelDigests...,
+	)
+}
+
+// newHarnessOn creates a test harness whose guest runs on a runtime with cfg.
+func newHarnessOn(
+	ctx context.Context,
+	cfg wazero.RuntimeConfig,
+	g arc.Graph,
+	chans []symbol.Symbol,
+	channelDigests ...channels.Digest,
+) *testHarness {
+	GinkgoHelper()
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
 	Expect(diagnostics.Ok()).To(BeTrue())
@@ -112,7 +126,7 @@ func newHarness(
 	seriesState := series.NewProgramState()
 	channelState := channels.NewProgramState(channelDigests)
 
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
+	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))

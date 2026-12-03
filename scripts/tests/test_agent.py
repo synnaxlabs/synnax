@@ -102,6 +102,23 @@ class TestParse:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x", "--agent", "codex", "--max-turns", "5"], env={})
 
+    def test_should_reject_a_sandbox_for_codex(self) -> None:
+        with pytest.raises(SystemExit):
+            parse(["--prompt", "x", "--agent", "codex", "--sandbox"], env={})
+
+    def test_should_take_a_sandbox_for_claude(self) -> None:
+        argv = ["--prompt", "x", "--agent", "claude", "--sandbox"]
+        assert parse(argv, env={}).sandbox
+
+    def test_should_take_directories_for_the_sandbox(self, tmp_path: Path) -> None:
+        argv = ["--prompt", "x", "--agent", "claude", "--sandbox"]
+        argv += ["--add-dir", str(tmp_path / "a"), "--add-dir", str(tmp_path / "b")]
+        assert parse(argv, env={}).add_dirs == [tmp_path / "a", tmp_path / "b"]
+
+    def test_should_reject_a_directory_without_the_sandbox(self) -> None:
+        with pytest.raises(SystemExit):
+            parse(["--prompt", "x", "--agent", "claude", "--add-dir", "d"], env={})
+
     def test_should_split_labels(self) -> None:
         argv = ["--prompt", "x", "--agent", "claude", "--labels", "a, b,,c"]
         assert parse(argv, env={}).labels == ["a", "b", "c"]
@@ -159,6 +176,60 @@ class TestAgentCommand:
         assert "--dangerously-skip-permissions" in cmd
         assert cmd[cmd.index("--max-turns") + 1] == "40"
         assert cmd[cmd.index("--model") + 1] == "opus"
+        assert "--disallowedTools" not in cmd
+        assert "--add-dir" not in cmd
+        settings = json.loads(cmd[cmd.index("--settings") + 1])
+        assert settings == {"attribution": {"commit": "", "pr": ""}}
+
+    def test_should_confine_a_sandboxed_claude(self, tmp_path: Path) -> None:
+        opts = Options(prompt="p", agent="claude", output="report", sandbox=True)
+        cmd = agent_command(opts, prompt="p", out=tmp_path)
+        tools = cmd[cmd.index("--disallowedTools") + 1].split(",")
+        assert set(tools) == {"Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"}
+        settings = json.loads(cmd[cmd.index("--settings") + 1])
+        assert settings["attribution"] == {"commit": "", "pr": ""}
+        assert settings["sandbox"] == {
+            "enabled": True,
+            "failIfUnavailable": True,
+            "allowUnsandboxedCommands": False,
+            "network": {"strictAllowlist": True, "allowedDomains": []},
+            "filesystem": {
+                "denyRead": ["/run/docker.sock", "~/.gitconfig", "~/.config/git"]
+            },
+            "credentials": {
+                "envVars": [
+                    {"name": "ANTHROPIC_API_KEY", "mode": "deny"},
+                    {"name": "ANTHROPIC_AUTH_TOKEN", "mode": "deny"},
+                    {"name": "BLOB_READ_WRITE_TOKEN", "mode": "deny"},
+                    {"name": "CLAUDE_CODE_OAUTH_TOKEN", "mode": "deny"},
+                    {"name": "GH_TOKEN", "mode": "deny"},
+                    {"name": "GITHUB_TOKEN", "mode": "deny"},
+                    {"name": "SYNNAX_LICENSE_KEY", "mode": "deny"},
+                ]
+            },
+        }
+        assert settings["permissions"] == {
+            "blockReadsOutsideWorkingDirectories": True,
+            "additionalDirectories": [str(tmp_path)],
+        }
+
+    def test_should_let_a_sandboxed_claude_read_only_its_directories(
+        self, tmp_path: Path
+    ) -> None:
+        opts = Options(
+            prompt="p",
+            agent="claude",
+            output="report",
+            sandbox=True,
+            add_dirs=[tmp_path / "posthog"],
+        )
+        cmd = agent_command(opts, prompt="p", out=tmp_path / "out")
+        settings = json.loads(cmd[cmd.index("--settings") + 1])
+        dirs = settings["permissions"]["additionalDirectories"]
+        assert dirs == [str(tmp_path / "out"), str(tmp_path / "posthog")]
+        # An --add-dir directory is a source of skills, which a sandboxed command could
+        # write.
+        assert "--add-dir" not in cmd
 
     def test_should_build_a_codex_command(self, tmp_path: Path) -> None:
         cmd = agent_command(
@@ -174,6 +245,12 @@ class TestAgentCommand:
 
 class TestInstructions:
     """Tests for the delivery instructions given to the agent."""
+
+    def test_should_tell_a_sandboxed_agent_where_to_write(self, tmp_path: Path) -> None:
+        opts = Options(prompt="p", agent="claude", output="report", sandbox=True)
+        text = instructions(opts, out=tmp_path)
+        assert "no network" in text
+        assert f"under `{tmp_path}`" in text
 
     def test_should_commit_to_the_pr_when_commenting(self, tmp_path: Path) -> None:
         text = instructions(

@@ -41,9 +41,14 @@ export const nodeZ = z.object({
 });
 export type Node = z.infer<typeof nodeZ>;
 
+/** The least zoom a person can reach. */
+export const MIN_ZOOM = 0.25;
+/** The most zoom a person can reach. A fit stops at 100%. */
+export const MAX_ZOOM = 4;
+
 export const FIT_VIEW_OPTIONS: FitViewOptions = {
   maxZoom: 1,
-  minZoom: 0.5,
+  minZoom: MIN_ZOOM,
   padding: "2.4%",
 };
 

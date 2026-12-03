@@ -10,15 +10,13 @@
 import "@/schematic/Schematic.css";
 
 import { schematic } from "@synnaxlabs/client";
-import type { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
-import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
+import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, TimeSpan, xy } from "@synnaxlabs/x";
-import { type IsValidConnection, useReactFlow } from "@xyflow/react";
+import type { IsValidConnection } from "@xyflow/react";
 import { type MouseEvent, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/css";
@@ -29,6 +27,10 @@ import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
+import { Keys } from "@/schematic/Keys";
+import type { Menu } from "@/schematic/menu";
+import { Context } from "@/schematic/menu/context";
+import { targetOf } from "@/schematic/menu/target";
 import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
 import {
@@ -42,6 +44,7 @@ import {
   useUndo,
   useUngroup,
 } from "@/schematic/queries";
+import { Select } from "@/schematic/select";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
 import { useConvert } from "@/schematic/useConvert";
@@ -58,7 +61,12 @@ export interface SchematicProps extends Omit<
   | "onChange"
 > {
   enableTriggers?: Triggers.Condition;
-  extraMenuItems?: Component.RenderProp<Menu.ContextMenuMenuProps>;
+  /**
+   * The items of the context menu, built from the parts in `Schematic.Menu` and the
+   * caller's own. Each part reads what the menu acts on from
+   * `Schematic.Menu.useContext`. With no menu, a right click opens nothing.
+   */
+  menu?: ReactElement;
   /** Rendered as a centered overlay when the schematic has no nodes. */
   emptyContent?: ReactElement;
   /** Hides the tooltip that shows a symbol's configuration on hover. */
@@ -69,162 +77,12 @@ interface Hovered {
   anchor: HTMLElement;
 }
 
-/** Pointed is the line a person opened the menu on, and where. */
-interface Pointed {
-  edge: string;
-  /** client is where the person pressed, on the screen. */
-  client: xy.XY;
-  /** corner is the index of the corner they pressed, if any. */
-  corner: number | null;
-  /** copy is the drawn copy of the line's label they pressed, if any. */
-  copy: number | null;
+/** What the open menu acts on, set when it opens. */
+interface Opened {
+  target: Menu.Target;
+  keys: string[];
+  pointed: Menu.Pointed | null;
 }
-
-/** Placement is where the copies of a line's label sit. */
-interface Placement {
-  key: string;
-  positions: schematic.EdgeLabelPosition[];
-}
-
-interface LineItemsProps {
-  pointed: Pointed | null;
-  /** selected holds the keys of the selected nodes and lines. */
-  selected?: string[];
-}
-
-/** LineItems reshape lines. They read laid out lines, so they render in the diagram. */
-const LineItems = ({ pointed, selected = [] }: LineItemsProps): ReactElement | null => {
-  const flow = useReactFlow();
-  const lines = Edge.Lines.useStore("Schematic.LineItems");
-  const target = Edge.Lines.useLine(pointed?.edge ?? "");
-  const configs = useAllConfigs();
-  const dispatch = useSingleDispatch();
-  const pipeOf = (key: string) => {
-    const config = configs[key];
-    return config != null && "bends" in config ? config : undefined;
-  };
-  const drawn = selected.flatMap((key) => {
-    const config = pipeOf(key);
-    if (config == null) return [];
-    const { bends, segments } = config;
-    return bends.length > 0 || segments.length > 0 ? [{ key, config }] : [];
-  });
-  const routable = drawn.length > 0;
-  const toggled =
-    pointed?.corner == null || target == null
-      ? null
-      : Edge.Pen.toggleCorner(
-          target.points,
-          pointed.corner,
-          Edge.Route.DEFAULT_OPTIONS.stub,
-        );
-  const positions = target == null ? undefined : pipeOf(target.key)?.label.positions;
-  const copy = pointed?.copy == null ? undefined : target?.labels[pointed.copy];
-  const addable =
-    target?.labelGroup != null && positions != null && pointed?.copy == null;
-  const removable = copy != null && copy.index >= 0 && copy.copies > 1;
-  const place = (placements: Placement[]): void =>
-    dispatch(
-      placements.flatMap(({ key, positions }) => {
-        const config = pipeOf(key);
-        if (config == null) return [];
-        return schematic.setChanged({
-          key,
-          base: config,
-          next: { ...config, label: { ...config.label, positions } },
-        });
-      }),
-    );
-  const handleRoute = (): void =>
-    dispatch(
-      drawn.flatMap(({ key, config }) =>
-        schematic.setChanged({
-          key,
-          base: config,
-          next: { ...config, bends: [], segments: [] },
-        }),
-      ),
-    );
-  const handleToggleCorner = (bends: xy.XY[]): void => {
-    const config = pointed == null ? undefined : pipeOf(pointed.edge);
-    if (pointed == null || config == null) return;
-    dispatch(
-      schematic.setChanged({
-        key: pointed.edge,
-        base: config,
-        next: { ...config, bends, segments: [] },
-      }),
-    );
-  };
-  const handleAdd = (): void => {
-    if (target == null || pointed == null || positions == null) return;
-    const at = flow.screenToFlowPosition(pointed.client);
-    const added = {
-      along: Edge.Lines.alongOf(target.points, at),
-      below: Edge.Lines.belowOf(target.points, at),
-    };
-    if (positions.length > 0) {
-      place([{ key: target.key, positions: [...positions, added] }]);
-      return;
-    }
-    // The copy the layout placed stays where it is.
-    const placed = lines
-      .get()
-      .flatMap((l) =>
-        l.labels
-          .filter((c) => c.group === target.labelGroup && c.index < 0)
-          .map((c) => ({ key: l.key, position: { along: c.along, below: c.below } })),
-      )
-      .at(0);
-    if (placed == null) place([{ key: target.key, positions: [added] }]);
-    else if (placed.key === target.key)
-      place([{ key: target.key, positions: [placed.position, added] }]);
-    else
-      place([
-        { key: placed.key, positions: [placed.position] },
-        { key: target.key, positions: [added] },
-      ]);
-  };
-  const handleRemove = (): void => {
-    if (target == null || copy == null || positions == null) return;
-    place([
-      { key: target.key, positions: positions.filter((_, i) => i !== copy.index) },
-    ]);
-  };
-  if (toggled == null && !routable && !addable && !removable) return null;
-  return (
-    <>
-      <Menu.Divider />
-      {addable && (
-        <Menu.Item itemKey="addLabel" onClick={handleAdd}>
-          <Icon.Add />
-          Add label here
-        </Menu.Item>
-      )}
-      {removable && (
-        <Menu.Item itemKey="removeLabel" onClick={handleRemove}>
-          <Icon.Delete />
-          Remove label
-        </Menu.Item>
-      )}
-      {toggled != null && (
-        <Menu.Item
-          itemKey="corner"
-          onClick={() => handleToggleCorner(toggled.points.slice(1, -1))}
-        >
-          <Icon.Angle />
-          {toggled.cut ? "Make corner 45°" : "Make corner square"}
-        </Menu.Item>
-      )}
-      {routable && (
-        <Menu.Item itemKey="route" onClick={handleRoute}>
-          <Icon.Auto />
-          Route automatically
-        </Menu.Item>
-      )}
-    </>
-  );
-};
 
 /** Convert puts tees at the shared connection points of a schematic a person edits. */
 const Convert = (): null => {
@@ -233,7 +91,6 @@ const Convert = (): null => {
 };
 
 const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
-const DELETE_TRIGGER: Triggers.Trigger = ["Backspace"];
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
 const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
 const STALE_BADGE_SELECTOR = `.${Staleness.BADGE_CLASS}`;
@@ -249,7 +106,7 @@ export const Schematic = ({
   onSelectionChange,
   selected,
   enableTriggers,
-  extraMenuItems,
+  menu,
   editable,
   emptyContent,
   tooltipsDisabled = false,
@@ -262,6 +119,7 @@ export const Schematic = ({
   const edges = useAllEdges();
   const edgesRef = useSyncedRef(edges);
   const configs = useAllConfigs();
+  const configsRef = useSyncedRef(configs);
   const selectedRef = useSyncedRef(selected);
   const parentOf = useParentOf();
   const parentOfRef = useSyncedRef(parentOf);
@@ -323,8 +181,8 @@ export const Schematic = ({
       ...edgesRef.current.map((e) => e.key),
     ]);
   };
-  const { undo, canUndo } = useUndo();
-  const { redo, canRedo } = useRedo();
+  const { undo } = useUndo();
+  const { redo } = useRedo();
 
   const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
     selected,
@@ -343,9 +201,6 @@ export const Schematic = ({
     const freed = ungroup(selectedRef.current ?? []);
     if (freed != null) onSelectionChange?.(freed);
   };
-
-  const canGroup = Group.canGroup(selected ?? [], nodes, parentOf);
-  const canUngroup = Group.canUngroup(selected ?? [], configs);
 
   // Clicking a member selects its whole group; delete, copy, and cut then cover it.
   const handleSelectionChange = (keys: string[]) =>
@@ -393,16 +248,14 @@ export const Schematic = ({
   };
   const hoveredConfig = hovered == null ? undefined : configs[hovered.nodeKey];
 
-  BaseDiagram.useTriggers({
-    onSelectAll: handleSelectAll,
-    onClearSelection: handleClearSelection,
-    onUndo: undo,
-    onRedo: redo,
-    onGroup: handleGroup,
-    onUngroup: handleUngroup,
-    enabled: enableTriggers,
-    editable,
-  });
+  const handleSelectKind = () =>
+    onSelectionChange?.(
+      Select.sameKind({
+        nodes: nodesRef.current,
+        edges: edgesRef.current,
+        selected: selectedRef.current ?? [],
+      }),
+    );
 
   // The menu deletes the selection as the delete key does.
   const handleDeleteSelected = () => {
@@ -414,10 +267,18 @@ export const Schematic = ({
     onSelectionChange?.([]);
   };
 
-  const contextMenu = Menu.useContextMenu();
-  const [pointed, setPointed] = useState<Pointed | null>(null);
+  const contextMenu = LyraMenu.useContextMenu();
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const targetOfSelection = (keys: string[]): Menu.Target =>
+    targetOf({
+      selected: keys,
+      configs: configsRef.current,
+      parentOf: parentOfRef.current,
+    });
+
   // The menu acts on what the person clicked: a node or line outside the selection
-  // replaces it, and the empty canvas clears it.
+  // replaces it, and the empty canvas clears it. In view mode, it acts on the symbol
+  // under the pointer.
   const handleContextMenu = (e: MouseEvent): void => {
     const target = e.target instanceof Element ? e.target : null;
     const key = target
@@ -430,7 +291,7 @@ export const Schematic = ({
     const copy = target
       ?.closest(`[${Edge.Segmented.LABEL_ATTRIBUTE}]`)
       ?.getAttribute(Edge.Segmented.LABEL_ATTRIBUTE);
-    setPointed(
+    const pointed =
       edge == null
         ? null
         : {
@@ -438,66 +299,57 @@ export const Schematic = ({
             client: { x: e.clientX, y: e.clientY },
             corner: corner == null ? null : Number(corner),
             copy: copy == null ? null : Number(copy),
-          },
-    );
-    if (editable && target != null) {
+          };
+    if (!editable) {
+      const config = key == null ? undefined : configsRef.current[key];
+      const symbol =
+        key != null &&
+        config != null &&
+        Node.isConfig(config) &&
+        config.variant !== Node.GroupBox.VARIANT;
+      setOpened({
+        target: symbol ? "symbol" : "canvas",
+        keys: symbol ? [key] : [],
+        pointed: null,
+      });
+    } else {
       const current = selectedRef.current ?? [];
-      if (key != null) {
-        if (!current.includes(key)) handleSelectionChange([key]);
-      } else if (target.closest(PANE_SELECTOR) != null && current.length > 0)
-        handleClearSelection();
+      let keys = current;
+      if (key != null && !current.includes(key))
+        keys = Group.closure([key], parentOfRef.current);
+      else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
+      if (keys !== current && (keys.length > 0 || current.length > 0))
+        onSelectionChange?.(keys);
+      setOpened({ target: targetOfSelection(keys), keys, pointed });
     }
-    contextMenu.open(e);
+    if (menu != null) contextMenu.open(e);
   };
-  const hasSelection = (selected?.length ?? 0) > 0;
 
-  const renderMenu: Component.RenderProp<Menu.ContextMenuMenuProps> = (menuProps) => (
-    <Menu.Menu gap="small">
-      {editable && (
-        <>
-          <BaseDiagram.Menu.ClipboardItems
-            cut={cut}
-            copy={copy}
-            paste={paste}
-            hasSelection={hasSelection}
-          />
-          <LineItems pointed={pointed} selected={selected} />
-          {(canGroup || canUngroup) && (
-            <>
-              <Menu.Divider />
-              <BaseDiagram.Menu.GroupItems
-                group={handleGroup}
-                ungroup={handleUngroup}
-                canGroup={canGroup}
-                canUngroup={canUngroup}
-              />
-            </>
-          )}
-          <Menu.Divider />
-          <Menu.UndoRedoItems
-            undo={undo}
-            redo={redo}
-            canUndo={canUndo}
-            canRedo={canRedo}
-          />
-          {hasSelection && (
-            <>
-              <Menu.Divider />
-              <Menu.Item
-                itemKey="delete"
-                onClick={handleDeleteSelected}
-                triggerIndicator={DELETE_TRIGGER}
-              >
-                <Icon.Delete />
-                Delete
-              </Menu.Item>
-            </>
-          )}
-          {extraMenuItems != null && <Menu.Divider />}
-        </>
-      )}
-      {extraMenuItems?.(menuProps)}
-    </Menu.Menu>
+  const handleOpenMenu = (keys: string[], at: xy.XY) => {
+    setOpened({ target: targetOfSelection(keys), keys, pointed: null });
+    contextMenu.open(at);
+  };
+
+  const menuContext: Menu.ContextValue = {
+    editable,
+    target: opened?.target ?? "canvas",
+    keys: opened?.keys ?? [],
+    pointed: opened?.pointed ?? null,
+    select: (keys) => onSelectionChange?.(keys),
+    selectAll: handleSelectAll,
+    selectKind: handleSelectKind,
+    cut,
+    copy,
+    paste,
+    group: handleGroup,
+    ungroup: handleUngroup,
+    remove: handleDeleteSelected,
+  };
+
+  const renderMenu = (): ReactElement => (
+    <LyraMenu.Menu gap="small">
+      <Context value={menuContext}>{menu}</Context>
+    </LyraMenu.Menu>
   );
 
   return (
@@ -530,6 +382,19 @@ export const Schematic = ({
         {...dropProps}
         {...props}
       >
+        <Keys
+          onSelectAll={handleSelectAll}
+          onSelectKind={handleSelectKind}
+          onClearSelection={handleClearSelection}
+          onUndo={undo}
+          onRedo={redo}
+          onGroup={handleGroup}
+          onUngroup={handleUngroup}
+          enabled={enableTriggers}
+          editable={editable}
+          menuKeys={editable ? (selected ?? []) : []}
+          onOpenMenu={menu == null ? undefined : handleOpenMenu}
+        />
         {children}
         {editable && <Convert />}
         {!editable &&
@@ -550,7 +415,7 @@ export const Schematic = ({
             {emptyContent}
           </Flex.Box>
         )}
-        <Menu.ContextMenu {...contextMenu} menu={renderMenu} />
+        <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
       </Diagram>
     </Tooltip.HideProvider>
   );

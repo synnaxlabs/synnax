@@ -966,6 +966,21 @@ class TestDataType:
         """Should construct every data type from its name."""
         assert sy.DataType(str(data_type)) == data_type
 
+    @pytest.mark.parametrize("data_type", sy.DataType.ALL)
+    def test_name_returns_member(self, data_type: sy.DataType) -> None:
+        """Should return the member itself, equal to its name as a string."""
+        assert sy.DataType(data_type.value) is data_type
+        assert data_type == data_type.value
+        assert str(data_type) == data_type.value
+
+    def test_iteration(self) -> None:
+        """Should iterate over every data type in the order of ALL."""
+        assert tuple(sy.DataType) == sy.DataType.ALL
+
+    def test_repr(self) -> None:
+        """Should show the name in the repr."""
+        assert repr(sy.DataType.FLOAT32) == "DataType('float32')"
+
 
 @pytest.mark.telem
 class TestBounds:

@@ -16,6 +16,7 @@ import (
 
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer/controller"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
@@ -137,7 +138,7 @@ type gates struct {
 	controls *controls
 	byKey    map[channel.Key]*gate
 	groups   map[channel.Key]*group
-	// written holds the channels of the Cesium writer of the session.
+	// written holds the channels that the session writes.
 	written set.Set[channel.Key]
 }
 
@@ -253,6 +254,18 @@ func (g *gates) group(index channel.Key) *group {
 func (g *gates) lacks(key cesium.ChannelKey) bool {
 	gt, ok := g.byKey[channel.Key(key)]
 	return ok && !gt.Authorized()
+}
+
+// exclude returns fr without the channels that the session lacks control of, and true
+// when it left one out.
+func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
+	var refused channel.Keys
+	for rawI, key := range fr.RawKeys() {
+		if !fr.ShouldExcludeRaw(rawI) && g.lacks(uint32(key)) {
+			refused = append(refused, key)
+		}
+	}
+	return fr.ExcludeKeys(refused), len(refused) > 0
 }
 
 // setAuthority sets the authority of the session over its channels. Naming a data

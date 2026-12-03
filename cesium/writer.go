@@ -27,7 +27,6 @@ import (
 type Writer struct {
 	// internal holds a writer for each index group, in the order of their index keys.
 	internal []*idxWriter
-	virtual  *virtualWriter
 	// autoCommit commits each index group right after Write writes it.
 	autoCommit bool
 	// err is the error that broke the writer.
@@ -115,9 +114,6 @@ func (w *Writer) Close() error {
 	for _, idx := range w.internal {
 		err = errors.Join(err, idx.Close())
 	}
-	if w.virtual.internal != nil {
-		err = errors.Join(err, w.virtual.Close())
-	}
 	w.err = errors.Combine(w.err, err)
 	return w.err
 }
@@ -158,11 +154,6 @@ func (w *Writer) Write(
 			commitSkipped = commitSkipped || idxSkipped
 		}
 	}
-	if w.virtual.internal != nil {
-		if fr, err = w.virtual.write(skip, &w.excluded, fr); err != nil {
-			return Frame{}, false, w.fail(err)
-		}
-	}
 	return fr.ExcludeKeys(w.excluded), commitSkipped || len(w.excluded) > 0, nil
 }
 
@@ -171,7 +162,8 @@ func (w *Writer) Write(
 // returns true. It returns the end of the commit. The returned bool is true when it
 // skipped a channel of an index with samples to commit, and the end is then zero. The
 // samples of a skipped channel stay uncommitted. Commit calls skip as Write does. A nil
-// skip skips nothing.
+// skip skips nothing. A group that a write skipped since its last commit, with no later
+// write landing in it, commits nothing.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

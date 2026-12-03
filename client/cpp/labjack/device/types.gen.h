@@ -35,7 +35,6 @@
 
 namespace synnax::labjack::device {
 
-struct CommandStatePair;
 struct StatusDetails;
 struct Cursor;
 struct Where;
@@ -238,24 +237,6 @@ constexpr const char *T_8_DIGITAL_PORT_DIO_19 = "DIO19";
 
 using Key = x::uuid::UUID;
 
-/// @brief CommandStatePair is the pair of channels that writes to one port.
-struct CommandStatePair {
-    /// @brief command is the channel that commands the port.
-    ::synnax::channel::Key command = 0;
-    /// @brief state is the channel that holds the state of the port.
-    std::optional<::synnax::channel::Key> state;
-
-    static CommandStatePair parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::labjack_device::pb::CommandStatePair;
-    [[nodiscard]] std::
-        pair<::service::labjack_device::pb::CommandStatePair, x::errors::Error>
-        to_proto() const;
-    static std::pair<CommandStatePair, x::errors::Error>
-    from_proto(const ::service::labjack_device::pb::CommandStatePair &pb);
-};
-
 /// @brief StatusDetails identifies the device and rack that a status pertains to.
 struct StatusDetails {
     /// @brief rack is the key of the rack the device belongs to.
@@ -358,11 +339,13 @@ struct T4Ports {
     std::unordered_map<std::string, ::synnax::channel::Key> analog_input = {};
     /// @brief analog_output maps an analog output port to the channels that write to
     /// it.
-    std::unordered_map<std::string, CommandStatePair> analog_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair> analog_output =
+        {};
     /// @brief digital_input maps a digital port to the channel that holds its samples.
     std::unordered_map<std::string, ::synnax::channel::Key> digital_input = {};
     /// @brief digital_output maps a digital port to the channels that write to it.
-    std::unordered_map<std::string, CommandStatePair> digital_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair>
+        digital_output = {};
 
     static T4Ports parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -386,11 +369,13 @@ struct T7Ports {
     std::unordered_map<std::string, ::synnax::channel::Key> analog_input = {};
     /// @brief analog_output maps an analog output port to the channels that write to
     /// it.
-    std::unordered_map<std::string, CommandStatePair> analog_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair> analog_output =
+        {};
     /// @brief digital_input maps a digital port to the channel that holds its samples.
     std::unordered_map<std::string, ::synnax::channel::Key> digital_input = {};
     /// @brief digital_output maps a digital port to the channels that write to it.
-    std::unordered_map<std::string, CommandStatePair> digital_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair>
+        digital_output = {};
 
     static T7Ports parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -411,11 +396,13 @@ struct T8Ports {
     std::unordered_map<std::string, ::synnax::channel::Key> analog_input = {};
     /// @brief analog_output maps an analog output port to the channels that write to
     /// it.
-    std::unordered_map<std::string, CommandStatePair> analog_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair> analog_output =
+        {};
     /// @brief digital_input maps a digital port to the channel that holds its samples.
     std::unordered_map<std::string, ::synnax::channel::Key> digital_input = {};
     /// @brief digital_output maps a digital port to the channels that write to it.
-    std::unordered_map<std::string, CommandStatePair> digital_output = {};
+    std::unordered_map<std::string, ::synnax::channel::CommandStatePair>
+        digital_output = {};
 
     static T8Ports parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -441,7 +428,8 @@ ports_from_proto(const ::service::labjack_device::pb::Ports &pb);
 
 /// @brief Order is a sort of devices.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -462,7 +450,7 @@ using Status = ::synnax::status::Status<StatusDetails>;
 struct RetrieveOptions {
     /// @brief search_term keeps the devices that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the devices. An absent order sorts them by key.
+    /// @brief order sorts the devices. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the devices strictly past this position in their order.
     std::optional<Cursor> after;
@@ -479,7 +467,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the devices that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the devices. An absent order sorts them by key.
+    /// @brief order sorts the devices. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the devices strictly past this position in their order.
     std::optional<Cursor> after;

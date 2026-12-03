@@ -491,6 +491,7 @@ jobs:
       - name: Set up pnpm and Node
         if: inputs.install_pnpm && runner.os == 'Linux'
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Verify `go generate` is up to date
         if: matrix.codegen
