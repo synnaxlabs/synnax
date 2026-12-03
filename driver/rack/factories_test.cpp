@@ -60,6 +60,12 @@ TEST(RackFactoriesTest, BuildsFactoriesForBuiltIntegrations) {
     }
 }
 
+/// @brief it should build LabJack into the Driver of every platform.
+TEST(RackFactoriesTest, BuildsLabJackOnEveryPlatform) {
+    const auto built = built_integrations();
+    EXPECT_NE(std::ranges::find(built, labjack::INTEGRATION_NAME), built.end());
+}
+
 /// @brief it should answer the boot start of a disabled scanner with only a disabled
 /// status, so the scanner never shows as starting.
 TEST(RackFactoriesTest, DisabledScannerAtBootNeverShowsAsStarting) {

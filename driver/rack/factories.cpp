@@ -18,6 +18,7 @@
 #include "driver/ethercat/ethercat.h"
 #include "driver/file/file.h"
 #include "driver/http/http.h"
+#include "driver/labjack/labjack.h"
 #include "driver/modbus/names.h"
 #include "driver/rack/factories.h"
 #include "driver/rack/rack.h"
@@ -116,6 +117,12 @@ void configure_modbus(const Config &config, FactoryList &factories) {
     });
 }
 #endif
+
+void configure_labjack(const Config &config, FactoryList &factories) {
+    configure_integration(config, factories, labjack::INTEGRATION_NAME, [&config]() {
+        return labjack::Factory::create(config.timing);
+    });
+}
 
 void configure_arc(
     const Config &config,
