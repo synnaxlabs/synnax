@@ -63,7 +63,7 @@ export interface Read extends z.infer<typeof readZ> {}
 
 /** Order is a sort of clusters. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -213,7 +213,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the clusters that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the clusters. An absent order sorts them by key. */
+  /** order sorts the clusters. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the clusters strictly past this position in their order. */
   after: cursorZ.optional(),

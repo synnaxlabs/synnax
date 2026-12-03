@@ -37,6 +37,13 @@ const columnType = (columns: channel.PrimitiveParams): ColumnType => {
   return "name";
 };
 
+/**
+ * @returns the column of a record key: a key when the text holds only digits, as the
+ * Core reads it, since a record holds only string keys, and the text otherwise.
+ */
+export const recordColumn = (k: string): channel.Key | channel.Name =>
+  /^\d+$/.test(k) ? Number(k) : k;
+
 const validateMatchedColsAndSeries = (
   columns: channel.PrimitiveParams,
   series: Series[],
@@ -145,8 +152,7 @@ export class Frame {
         this.series = series;
       } else
         Object.entries(columnsOrData).forEach(([k, v]) => {
-          const key = parseInt(k, 10);
-          const col = isNaN(key) ? k : key;
+          const col = recordColumn(k);
           array.toArray(v).forEach((s) => this.push(col, s));
         });
       return;

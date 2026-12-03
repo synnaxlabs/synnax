@@ -173,7 +173,19 @@ The file cannot hold comments.
     "shutdown_timeout": 30,
     "worker_count": 4
   },
-  "integrations": ["arc", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc"],
+  "integrations": [
+    "arc",
+    "ethercat",
+    "file",
+    "http",
+    "labjack",
+    "modbus",
+    "ni",
+    "opc",
+    "serial",
+    "tcp",
+    "udp"
+  ],
   "secrets_dir": "/etc/synnax/secrets"
 }
 ```
@@ -262,9 +274,9 @@ a key is saved, the Driver ignores a username and password and logs a warning.
 
 <Field.Item name="integrations" default="all">
   The device integrations to run: `arc`, `ethercat`, `file`, `http`, `labjack`,
-  `modbus`, `ni`, and `opc`. The default is every integration that the Driver for your
-  platform has. Linux has no `labjack`, macOS has no `ni`, and NI Linux Real-Time has no
-  `labjack` or `modbus`.
+  `modbus`, `ni`, `opc`, `serial`, `tcp`, and `udp`. The default is every integration
+  that the Driver for your platform has. Linux has no `labjack`, macOS has no `ni`, and
+  NI Linux Real-Time has no `labjack` or `modbus`.
 </Field.Item>
 
 <Field.Item name="secrets_dir">
