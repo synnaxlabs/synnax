@@ -26,17 +26,19 @@ import {
   holdRequests,
   requestsTo,
   spyOnSend,
+  waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
 
 const remote = createTestClient();
 
-/** @returns a client whose change stream is live. */
+/** @returns a client whose cache is current. */
 const createLiveClient = async (
   params?: Parameters<typeof createTestClient>[0],
 ): Promise<Synnax> => {
   const c = createTestClient(params);
   await waitForStreamLive(c.connection);
+  await waitForCacheCurrent(c);
   return c;
 };
 

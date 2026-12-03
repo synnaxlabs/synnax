@@ -19,6 +19,7 @@ import {
   expectDeleted,
   expectLive,
   FAST_RETRY,
+  holdRequests,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -953,6 +954,52 @@ describe("cached reads", () => {
       await expect.poll(() => local.connection.status.details.streamLive).toBe(false);
       await expect(local.channels.retrieve(ch.name)).rejects.toThrow();
       await expect(local.channels.retrieve([ch.name])).rejects.toThrow();
+    }, 30000);
+
+    it("sends an old path to the Core while the cache reconciles after the stream comes back", async () => {
+      const folder = await client.groups.create({
+        name: id.create(),
+        scope: "channel",
+      });
+      const ch = await client.channels.create({
+        name: `ch_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        group: folder.key,
+      });
+      const path = `${folder.name}.${ch.name}`;
+      const { proxy, client: local } = await createProxiedTestClient({
+        retry: FAST_RETRY,
+        onRetry: quiet,
+      });
+      await waitForStreamLive(local.connection);
+      await local.channels.lookUp([path]);
+      await expect.poll(() => local.groups.getCachedPath(folder.key)).toBeDefined();
+      await proxy.sever();
+      await expect.poll(() => local.connection.status.details.streamLive).toBe(false);
+      // A change made while the stream is down never arrives.
+      const renamed = id.create();
+      await client.groups.rename(folder.key, renamed);
+      // The client holds the old folder name until its reconcile reads the folder.
+      const hold = holdRequests(local, "/group/retrieve");
+      await proxy.restore();
+      await waitForStreamLive(local.connection);
+      expect(local.groups.store.get(folder.key)?.name).toEqual(folder.name);
+      const send = spyOnSend(local);
+      const keys = local.channels
+        .lookUp([path])
+        .then((chs) => chs.map(({ key }) => key));
+      await expect(keys).rejects.toThrow(
+        new NotFoundError(
+          `${path} does not exist. Did you mean ${renamed}.${ch.name}?`,
+        ),
+      );
+      expect(requestsTo(send, "/channel/retrieve")).toContainEqual({
+        where: { or: [{ path: { eq: path } }] },
+        strict: true,
+        includePath: true,
+      });
+      hold.release();
     }, 30000);
 
     it("goes to the cluster for a request narrowed beyond names", async () => {

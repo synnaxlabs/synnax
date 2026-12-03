@@ -9,7 +9,7 @@
 
 import type { Middleware } from "@synnaxlabs/freighter";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
-import { afterAll, onTestFinished, TestRunner, vi } from "vitest";
+import { afterAll, expect, onTestFinished, TestRunner, vi } from "vitest";
 
 import Synnax, { type SynnaxParams } from "@/client";
 import { testCoreAddress } from "@/testutil/address";
@@ -180,6 +180,17 @@ export const holdRequests = (
     spy.mockRestore();
   });
   return { release: () => released.resolve(), sent: () => sent };
+};
+
+/**
+ * Waits until the client's cache is current: its change stream is live and no reconcile
+ * runs, so a lookup that the cache can answer sends no request.
+ */
+export const waitForCacheCurrent = async (
+  client: Synnax,
+  field: "cache" = "cache",
+): Promise<void> => {
+  await expect.poll(() => client[field].current).toBe(true);
 };
 
 export interface RequestHold {

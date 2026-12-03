@@ -701,6 +701,29 @@ describe("Cache", () => {
       await cache.close();
     });
 
+    it("should be current only once each reconcile ends", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener);
+      let gate = Promise.withResolvers<void>();
+      const fetch = vi.fn(async (keys: string[]) => {
+        await gate.promise;
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      expect(cache.live).toBe(true);
+      expect(cache.current).toBe(false);
+      gate.resolve();
+      await expect.poll(() => cache.current).toBe(true);
+      gate = Promise.withResolvers<void>();
+      state.onMissed?.();
+      expect(cache.current).toBe(false);
+      gate.resolve();
+      await expect.poll(() => cache.current).toBe(true);
+      await cache.close();
+    });
+
     it("runs one more reconcile for misses during a reconcile", async () => {
       const { state, opener } = missingOpener();
       const cache = makeEngine(opener);

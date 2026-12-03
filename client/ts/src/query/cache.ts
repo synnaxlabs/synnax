@@ -137,6 +137,9 @@ export class Cache {
   private epochCount = 0;
   private reconciling: Promise<void> | null = null;
   private reconcileQueued = false;
+  // Set from the moment the stream goes live or reports a miss until the reconcile that
+  // follows ends. Until then, a table can lack a change that the stream never sent.
+  private behind = false;
   private unmaintained = false;
   /** Whether the change stream is live, so tables may drop records. */
   private _live = false;
@@ -343,6 +346,7 @@ export class Cache {
         // still arrive.
         onMissed: () => {
           if (this.streamer !== streamer) return;
+          this.behind = true;
           this.scheduleReconcile();
           this.missedObserver.notify();
         },
@@ -381,6 +385,15 @@ export class Cache {
    */
   get live(): boolean {
     return this._live;
+  }
+
+  /**
+   * Whether the change stream is live and each table holds every change that the Core
+   * made. A table can lack a change from the moment the stream goes live or reports a
+   * miss until the reconcile that follows ends.
+   */
+  get current(): boolean {
+    return this._live && !this.behind;
   }
 
   /** Subscribes to epoch changes. Returns a destructor that unsubscribes. */
@@ -466,6 +479,7 @@ export class Cache {
   private goLive(): void {
     this.clearPendingDeletes();
     this._live = true;
+    this.behind = true;
     this.epochCount++;
     this.epochObserver.notify(this.epochCount);
     this.scheduleReconcile();
@@ -485,7 +499,10 @@ export class Cache {
       )
       .finally(() => {
         this.reconciling = null;
-        if (!this.reconcileQueued) return;
+        if (!this.reconcileQueued) {
+          this.behind = false;
+          return;
+        }
         this.reconcileQueued = false;
         this.scheduleReconcile();
       });
