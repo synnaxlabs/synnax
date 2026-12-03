@@ -105,12 +105,39 @@ var _ = Describe("Purge", func() {
 
 	It("Should print the reports of the open when it refuses a purge", func() {
 		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
-		out, err := run("77")
+		out, err := run("13")
 		Expect(err).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("channel 77 holds no data")),
+			MatchError(ContainSubstring("channel 13 holds no data")),
 		))
 		Expect(out).To(ContainSubstring("Storage reported: channel <77>"))
+	})
+
+	It("Should remove the files of an index purged with its data channel", func(
+		ctx SpecContext,
+	) {
+		l := MustSucceed(storage.OpenLayer(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		))
+		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+			Key:      13,
+			Index:    12,
+			DataType: telem.Float64T,
+		})).To(Succeed())
+		Expect(l.TS.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{12, 13},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV(1.0, 2.0, 3.0),
+			},
+		))).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(MustSucceed(run("12", "13"))).
+			To(Equal("Removed the data of channels 12 and 13.\n"))
+		for _, key := range []string{"12", "13"} {
+			Expect(filepath.Join(dir, "cesium", key)).ToNot(BeAnExistingFile())
+		}
 	})
 
 	It("Should name a key given twice once", func() {
