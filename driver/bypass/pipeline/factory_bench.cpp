@@ -58,14 +58,21 @@ x::telem::Frame make_frame(const std::vector<synnax::channel::Key> &channels) {
 /// @brief writers that the bypass WriterFactory opens on the same channels, the last
 /// with the most authority.
 struct Writers {
+    std::shared_ptr<driver::control::States> states;
     driver::bypass::pipeline::WriterFactory factory;
     std::vector<std::unique_ptr<driver::pipeline::Writer>> all;
 
-    Writers(const std::vector<synnax::channel::Key> &channels, const int64_t count):
+    Writers(
+        const std::vector<synnax::channel::Key> &channels,
+        const int64_t count,
+        std::shared_ptr<driver::control::States> states =
+            std::make_shared<driver::control::States>()
+    ):
+        states(std::move(states)),
         factory(
             std::make_shared<NullFactory>(),
             std::make_shared<driver::bypass::Bus>(),
-            std::make_shared<driver::control::States>(),
+            this->states,
             0,
             retrieve
         ) {
@@ -104,6 +111,22 @@ static void BM_WriteByHolder(benchmark::State &state) {
 
 BENCHMARK(BM_WriteByHolder)->ArgsProduct({{10, 100}, {1, 4}});
 
+/// @brief the cost of a read and write as the acquisition pipeline makes them: a new
+/// frame each time, which the writer may take. Args: channels per frame and writers
+/// open on those channels.
+static void BM_AcquireByHolder(benchmark::State &state) {
+    const auto channels = keys(state.range(0));
+    Writers writers(channels, state.range(1));
+    auto &holder = *writers.all.back();
+    for (auto _: state) {
+        auto frame = make_frame(channels);
+        benchmark::DoNotOptimize(holder.write_and_clear(frame));
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+
+BENCHMARK(BM_AcquireByHolder)->ArgsProduct({{10, 100}, {1}});
+
 /// @brief the cost of a write by a writer that holds no channel, so the bus gets
 /// nothing. Args: channels per frame and writers open on those channels.
 static void BM_WriteWithoutControl(benchmark::State &state) {
@@ -118,11 +141,30 @@ static void BM_WriteWithoutControl(benchmark::State &state) {
 
 BENCHMARK(BM_WriteWithoutControl)->ArgsProduct({{10, 100}, {4}});
 
-/// @brief the cost of a hand-off and its return: the holder lowers its authority below
-/// the next writer, then raises it again. Args: channels per writer.
-static void BM_HandOff(benchmark::State &state) {
+/// @brief the cost of an authority change and its return while the Core is connected:
+/// the holder lowers its authority below the next writer, then raises it again. Args:
+/// channels per writer.
+static void BM_AuthorityChange(benchmark::State &state) {
     const auto channels = keys(state.range(0));
     Writers writers(channels, 2);
+    auto &holder = *writers.all.back();
+    for (auto _: state) {
+        benchmark::DoNotOptimize(holder.set_authority({.authorities = {50}}));
+        benchmark::DoNotOptimize(holder.set_authority({.authorities = {200}}));
+    }
+    state.SetItemsProcessed(state.iterations());
+}
+
+BENCHMARK(BM_AuthorityChange)->Arg(10)->Arg(100);
+
+/// @brief the cost of a local hand-off and its return while the Core is lost: the
+/// holder lowers its authority, so the next writer takes its channels, then raises it
+/// and takes them back. Args: channels per writer.
+static void BM_HandOff(benchmark::State &state) {
+    const auto channels = keys(state.range(0));
+    auto states = std::make_shared<driver::control::States>();
+    states->disconnect();
+    Writers writers(channels, 2, states);
     auto &holder = *writers.all.back();
     for (auto _: state) {
         benchmark::DoNotOptimize(holder.set_authority({.authorities = {50}}));
