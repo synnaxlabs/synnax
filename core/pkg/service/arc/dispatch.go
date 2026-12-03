@@ -116,7 +116,7 @@ func (w Writer) attach(key Key, acts, sweep []Action, moved, module bool) {
 // failed write changes neither.
 func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
 	for _, key := range s.resyncs.Of(c) {
-		s.taskSync.Trigger(key)
+		s.taskSync.Trigger(syncKey{arc: key})
 	}
 	for _, key := range s.editedModules.Of(c) {
 		s.importerSync.Trigger(key)
@@ -126,19 +126,27 @@ func (s *Service) followCommit(_ context.Context, c gorp.Commit) {
 	}
 	for _, key := range s.deletes.Of(c) {
 		s.sweeper.forget(key)
-		s.taskSync.Forget(key)
+		s.taskSync.Forget(syncKey{arc: key})
+		s.taskSync.Forget(syncKey{arc: key, fill: true})
 		s.importerSync.Forget(key)
 	}
 }
 
-// resync stores the channel lists of an Arc's compile and rewrites an automation's task
-// config or a module's compile status from its content. It runs on the task-sync
-// debouncer and compiles before its transaction opens.
-func (s *Service) resync(ctx context.Context, key Key) {
-	s.withArc(ctx, key, "failed to resync arc", func(a Arc) error {
-		b, err := s.Build(ctx, key)
+// syncKey names a pending resync of the Arc with key arc. A fill, which a Core start
+// schedules, stores only the Arc's channel lists.
+type syncKey struct {
+	arc  Key
+	fill bool
+}
+
+// resync stores the channel lists of an Arc's compile and, unless k is a fill, rewrites
+// an automation's task config or a module's compile status from its content. It runs on
+// the task-sync debouncer and compiles the stored Arc before its transaction opens.
+func (s *Service) resync(ctx context.Context, k syncKey) {
+	s.withArc(ctx, k.arc, "failed to resync arc", func(a Arc) error {
+		b, err := s.Build(ctx, k.arc)
 		if errors.Is(err, channel.ErrLookupsChanged) {
-			s.taskSync.Trigger(key)
+			s.taskSync.Trigger(k)
 			return nil
 		}
 		if err != nil {
@@ -152,28 +160,31 @@ func (s *Service) resync(ctx context.Context, key Key) {
 			// A write committed after the compile. A channel change schedules no resync
 			// of its own, so skip the write and resync again.
 			if !same {
-				s.taskSync.Trigger(key)
+				s.taskSync.Trigger(k)
 				return nil
 			}
 			if err = s.table.NewRetrieve().
-				Where(gorp.MatchKeys[Key, Arc](key)).
+				Where(gorp.MatchKeys[Key, Arc](k.arc)).
 				Entry(&a).
 				Exec(ctx, tx); err != nil {
 				return err
+			}
+			if k.fill {
+				return s.NewWriter(tx).syncKeys(ctx, a.Base(), b)
 			}
 			return s.NewWriter(tx).sync(ctx, a, b)
 		})
 	})
 }
 
-// resyncAll schedules a resync of every Arc, as a Core start compiles each one.
-func (s *Service) resyncAll(ctx context.Context) error {
+// fillAll schedules a fill of every Arc's channel lists at a Core start.
+func (s *Service) fillAll(ctx context.Context) error {
 	var arcs []Arc
 	if err := s.table.NewRetrieve().Entries(&arcs).Exec(ctx, s.cfg.DB); err != nil {
 		return err
 	}
 	for _, a := range arcs {
-		s.taskSync.Trigger(a.Base().Key)
+		s.taskSync.Trigger(syncKey{arc: a.Base().Key, fill: true})
 	}
 	return nil
 }
@@ -188,7 +199,7 @@ func (s *Service) resyncImporters(ctx context.Context, key Key) {
 		}
 		keys, err := s.importersOf(ctx, s.cfg.DB, path)
 		for _, k := range keys {
-			s.taskSync.Trigger(k)
+			s.taskSync.Trigger(syncKey{arc: k})
 		}
 		return err
 	})

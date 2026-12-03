@@ -189,7 +189,7 @@ type Service struct {
 	reserved set.Set[string]
 	state    *actions.State[Key, Action]
 	sweeper  textSweeper
-	taskSync *debounce.Keyed[Key]
+	taskSync *debounce.Keyed[syncKey]
 	// resyncs and deletes hold the Arcs that a transaction dispatched to and deleted.
 	// followCommit reads them once the transaction commits.
 	resyncs *gorp.Attachment[Key]
@@ -744,7 +744,7 @@ func OpenService(
 		return nil, err
 	}
 	ok(nil, xio.NoFailCloserFunc(cfg.DB.Observe().OnChange(s.followCommit)))
-	if err = s.resyncAll(ctx); !ok(err, nil) {
+	if err = s.fillAll(ctx); !ok(err, nil) {
 		return nil, err
 	}
 	if err = s.registerImEx(ok); !ok(err, nil) {

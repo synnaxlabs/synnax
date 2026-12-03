@@ -148,6 +148,34 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		})).To(Succeed())
 		Expect(lists(ctx, key)()).To(Equal([2][]channel.Key{nil, nil}))
 	}
+	// setText writes raw as the text of the Arc with key, with no resync.
+	setText := func(ctx SpecContext, key arc.Key, raw string) {
+		GinkgoHelper()
+		a := retrieveArc(ctx, key)
+		b := a.Base()
+		b.Source = arc.Source{
+			Variant: arc.TextSource{Text: text.Text{Doc: text.Create(raw)}},
+		}
+		a.SetBase(b)
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
+		})).To(Succeed())
+	}
+	// startCore opens a second Arc service over the stored Arcs, as a Core start does.
+	startCore := func(ctx SpecContext, debounce telem.TimeSpan) {
+		GinkgoHelper()
+		MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
+			DB:               db,
+			Table:            arcTable,
+			Channel:          channelSvc,
+			Group:            groupSvc,
+			Task:             taskSvc,
+			MatchTasks:       arcTaskSvc.MatchArcs,
+			Status:           statusSvc,
+			ImEx:             imex.NewService(),
+			TaskSyncDebounce: debounce,
+		}))
+	}
 	graphBase := func(name string, source, sink channel.Key) arc.Base {
 		return arc.Base{
 			Name: name,
@@ -228,19 +256,37 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 		key := createArc(ctx, textBase("kb_start", "kb_in * 2.0 -> kb_out")).Base().Key
 		Eventually(lists(ctx, key)).Should(Equal(want(in, out)))
 		upgrade(ctx, key)
-		MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
-			DB:               db,
-			Table:            arcTable,
-			Channel:          channelSvc,
-			Group:            groupSvc,
-			Task:             taskSvc,
-			MatchTasks:       arcTaskSvc.MatchArcs,
-			Status:           statusSvc,
-			ImEx:             imex.NewService(),
-			TaskSyncDebounce: 5 * telem.Millisecond,
-		}))
+		startCore(ctx, 5*telem.Millisecond)
 		Eventually(lists(ctx, key)).Should(Equal(want(in, out)))
 	})
+
+	It("Should keep the config of an Arc task when the Core starts and its Arc "+
+		"compiles to another program", func(ctx SpecContext) {
+		key := createArc(ctx, textBase("kb_keep", "kb_in * 2.0 -> kb_out")).Base().Key
+		Eventually(lists(ctx, key)).Should(Equal(want(in, out)))
+		tk := deploy(ctx, key)
+		hash := retrieveTask(ctx, db, tk).ConfigHash
+		// A new compiler gives the stored Arc a program that the config does not hold.
+		setText(ctx, key, "kb_in * 3.0 -> kb_out")
+		upgrade(ctx, key)
+		startCore(ctx, 5*telem.Millisecond)
+		Eventually(lists(ctx, key)).Should(Equal(want(in, out)))
+		Expect(retrieveTask(ctx, db, tk).ConfigHash).To(Equal(hash))
+	})
+
+	It("Should fill the lists of an Arc's text as it stands when the start fill runs",
+		func(ctx SpecContext) {
+			edited := newChannel(ctx, "kb_late_in")
+			key := createArc(ctx, textBase("kb_late", "kb_in * 2.0 -> kb_out")).
+				Base().Key
+			Eventually(lists(ctx, key)).Should(Equal(want(in, out)))
+			upgrade(ctx, key)
+			startCore(ctx, telem.Second)
+			setText(ctx, key, "kb_late_in * 2.0 -> kb_out")
+			Eventually(lists(ctx, key)).WithTimeout(5 * time.Second).
+				Should(Equal(want(edited, out)))
+		},
+	)
 
 	It("Should read the deployed lists of a task in a snapshot where its Driver runs "+
 		"the current config", func(ctx SpecContext) {
