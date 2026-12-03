@@ -21,7 +21,7 @@ export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Order is a sort of labels. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -100,7 +100,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the labels that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the labels. An absent order sorts them by key. */
+  /** order sorts the labels. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the labels strictly past this position in their order. */
   after: cursorZ.optional(),

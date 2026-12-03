@@ -63,15 +63,15 @@ export const useSymbolName = (
 };
 
 /**
- * The canvas menu items for the selected symbols: Change symbol, and Edit symbol when
- * they all draw one symbol that the user made. Renders nothing when no selected node
- * can change its symbol.
+ * The canvas menu items for one symbol in edit mode: Change symbol, and Edit symbol
+ * when it draws a symbol that the user made. Renders nothing for other targets, or when
+ * the symbol cannot change.
  */
 export const SymbolMenuItems = (): ReactElement | null => {
   const key = Schematic.useKey();
   const dispatch = Session.useDispatch();
-  const selected = Session.Schematic.useSelectSelected();
-  const changeable = useChangeableSymbols(selected);
+  const { editable, target, keys } = Schematic.Menu.useContext();
+  const changeable = useChangeableSymbols(editable && target === "symbol" ? keys : []);
   const { custom } = useSymbolName(changeable);
   const openEditor = Symbol.Edit.useModal();
   if (changeable.size === 0) return null;
@@ -94,7 +94,6 @@ export const SymbolMenuItems = (): ReactElement | null => {
           Edit symbol
         </Menu.Item>
       )}
-      <Menu.Divider />
     </>
   );
 };

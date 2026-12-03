@@ -44,12 +44,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "proto.gen.h",
+		FilenamePattern: "proto.gen.h",
 	}
 }
 
@@ -83,7 +83,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		}
 		if len(content) > 0 {
 			resp.Files = append(resp.Files, plugin.File{
-				Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+				Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 				Content: content,
 			})
 		}
@@ -2027,13 +2027,9 @@ func (p *Plugin) processEnumForTranslation(
 	for _, v := range form.Values {
 		cppValueName := naming.EnumConstant(e.Name, v.Name)
 		if form.IsIntEnum {
-			cppValueName = cppName + "::" + lo.PascalCase(v.Name)
+			cppValueName = cppName + "::" + keywords.Escape(lo.PascalCase(v.Name))
 		}
-		pbValueName := fmt.Sprintf(
-			"%s_%s",
-			naming.ScreamingSnake(e.Name),
-			naming.ScreamingSnake(v.Name),
-		)
+		pbValueName := enum.PBValueName(e.Name, v.Name)
 
 		values = append(values, enumValueTranslatorData{
 			CppValue: cppValueName,

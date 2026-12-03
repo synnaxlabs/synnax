@@ -208,18 +208,6 @@ OrderField = Literal["name"]
 Key: TypeAlias = UUID
 
 
-class CommandStatePair(BaseModel):
-    """Is the pair of channels that writes to one port.
-
-    Attributes:
-        command: Is the channel that commands the port.
-        state: Is the channel that holds the state of the port.
-    """
-
-    command: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    state: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-
-
 class AnalogInputPorts(BaseModel):
     """Holds the channels that a device reads analog input into.
 
@@ -276,6 +264,20 @@ class DigitalInputChannels(BaseModel):
         Annotated[int, Field(ge=0, le=255)],
         Annotated[channel_.Key, Field(ge=0, le=4294967295)],
     ] = Field(default_factory=dict)
+
+
+class DigitalOutputChannels(BaseModel):
+    """Holds the channels of one digital output port.
+
+    Attributes:
+        state_index: Is the index channel of the state channels.
+        lines: Maps a line number to the channels that write to it.
+    """
+
+    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
+    lines: dict[Annotated[int, Field(ge=0, le=255)], channel_.CommandStatePair] = Field(
+        default_factory=dict
+    )
 
 
 class AnalogInputPort(BaseModel):
@@ -344,7 +346,7 @@ class Order(BaseModel):
     """Is a sort of devices.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -428,18 +430,35 @@ class Cursor(BaseModel):
     name: str | None = None
 
 
-class DigitalOutputChannels(BaseModel):
-    """Holds the channels of one digital output port.
+class Configuration(BaseModel):
+    """Holds the device fields that the user owns.
 
     Attributes:
-        state_index: Is the index channel of the state channels.
-        lines: Maps a line number to the channels that write to it.
+        name: Is a human-readable name for the device.
+        identifier: Is the prefix of the device's channel names. Absent while the device
+            is unconfigured.
+        analog_input: Are the channels of the analog input ports.
+        analog_output: Maps an analog output port number to its channels.
+        counter_input: Maps a counter number to its channels.
+        digital_input: Maps a digital port number to its input channels.
+        digital_output: Maps a digital port number to its output channels.
     """
 
-    state_index: channel_.Key | None = Field(default=None, ge=0, le=4294967295)
-    lines: dict[Annotated[int, Field(ge=0, le=255)], CommandStatePair] = Field(
-        default_factory=dict
+    name: str = Field(min_length=1)
+    identifier: str | None = None
+    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
+    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
+        Field(default_factory=dict)
     )
+    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
+        Field(default_factory=dict)
+    )
+    digital_output: dict[
+        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
+    ] = Field(default_factory=dict)
 
 
 class Hardware(BaseModel):
@@ -498,7 +517,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the devices to retrieve. An absent where selects all of them.
         search_term: Keeps the devices that match the term, closest match first.
-        order: Sorts the devices. An absent order sorts them by key.
+        order: Sorts the devices. An absent order returns them in no set order.
         after: Starts the devices strictly past this position in their order.
         limit: Is the most devices to return.
         include_status: Includes the status of each record.
@@ -512,37 +531,6 @@ class RetrieveRequest(BaseModel):
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
-
-
-class Configuration(BaseModel):
-    """Holds the device fields that the user owns.
-
-    Attributes:
-        name: Is a human-readable name for the device.
-        identifier: Is the prefix of the device's channel names. Absent while the device
-            is unconfigured.
-        analog_input: Are the channels of the analog input ports.
-        analog_output: Maps an analog output port number to its channels.
-        counter_input: Maps a counter number to its channels.
-        digital_input: Maps a digital port number to its input channels.
-        digital_output: Maps a digital port number to its output channels.
-    """
-
-    name: str = Field(min_length=1)
-    identifier: str | None = None
-    analog_input: AnalogInputPorts = Field(default_factory=lambda: AnalogInputPorts())
-    analog_output: dict[Annotated[int, Field(ge=0, le=65535)], AnalogOutputChannels] = (
-        Field(default_factory=dict)
-    )
-    counter_input: dict[Annotated[int, Field(ge=0, le=65535)], CounterInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_input: dict[Annotated[int, Field(ge=0, le=65535)], DigitalInputChannels] = (
-        Field(default_factory=dict)
-    )
-    digital_output: dict[
-        Annotated[int, Field(ge=0, le=65535)], DigitalOutputChannels
-    ] = Field(default_factory=dict)
 
 
 class Identity(BaseModel):

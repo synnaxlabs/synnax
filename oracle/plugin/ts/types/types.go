@@ -47,7 +47,7 @@ import (
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 	GenerateTypes   bool
 }
 
@@ -56,7 +56,7 @@ const orNumericString = ".or(z.string().refine((v) => !isNaN(Number(v)))" +
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.ts",
+		FilenamePattern: "types.gen.ts",
 		GenerateTypes:   true,
 	}
 }
@@ -223,7 +223,7 @@ func (p *Plugin) appendFile(
 		return errors.Wrapf(err, "failed to generate %s", outputPath)
 	}
 	resp.Files = append(resp.Files, plugin.File{
-		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 		Content: content,
 	})
 	return nil
