@@ -221,6 +221,14 @@
             outline-offset: 2px;
         }
 
+        /* A symbol or group whose layer is under the pointer. After the selection and
+           focus rules, so it wins over their rings. */
+        .react-flow__node:has(> .pluto-schematic__node--highlighted) {
+            border-radius: var(--pluto-border-radius);
+            outline: 1px solid var(--pluto-primary-z);
+            outline-offset: 2px;
+        }
+
         /* A lock makes a node or line act as the canvas: a press passes through it, so
            a box selection can start on it. The ports of a node stay live, and a locked
            group keeps its lock chip. */

@@ -9,12 +9,13 @@
 
 import { DataType, type schematic } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -61,6 +62,7 @@ interface RenderOptions {
   edges?: schematic.New["edges"];
   selected?: string[];
   onSelectionChange?: (keys: string[]) => void;
+  children?: ReactNode;
 }
 
 const renderSchematic = async (
@@ -71,6 +73,7 @@ const renderSchematic = async (
     edges,
     selected = [],
     onSelectionChange = () => {},
+    children,
   }: RenderOptions = {},
 ): Promise<{
   key: string;
@@ -108,7 +111,9 @@ const renderSchematic = async (
               selected={selected}
               onSelectionChange={onSelectionChange}
               menu={<PartsMenu />}
-            />
+            >
+              {children}
+            </Schematic.Schematic>
           </Schematic.Suspended>
         </Errors.SuspenseBoundary>
       </Tooltip.Config>
@@ -403,6 +408,91 @@ describe("Schematic", () => {
       await utils.findByText("Pump");
       fireEvent.contextMenu(pane(utils));
       expect(onSelectionChange).toHaveBeenCalledWith([]);
+    });
+  });
+
+  describe("children", () => {
+    const Opener = (): ReactElement => {
+      const open = Schematic.Menu.useOpen();
+      const handleClick = () =>
+        open({
+          keys: [],
+          at: { x: 10, y: 10 },
+          items: <Menu.Item itemKey="extra">Extra</Menu.Item>,
+        });
+      return <button onClick={handleClick}>Open</button>;
+    };
+
+    it("should open the menu with the items of a child on top", async () => {
+      const { utils } = await renderSchematic(PUMP, { children: <Opener /> });
+      fireEvent.click(await utils.findByText("Open"));
+      const items = await utils.findAllByRole("menuitem", { hidden: true });
+      expect(items[0].textContent).toContain("Extra");
+      expect(items.length).toBeGreaterThan(1);
+    });
+
+    const Highlighter = (): ReactElement => {
+      const highlight = Schematic.useHighlight();
+      return (
+        <>
+          <button onClick={() => highlight(["n1"])}>Outline</button>
+          <button onClick={() => highlight([])}>Clear</button>
+        </>
+      );
+    };
+
+    it("should outline the symbol that a child highlights", async () => {
+      const { utils } = await renderSchematic(PUMP, { children: <Highlighter /> });
+      await utils.findByText("Pump");
+      const marked = () =>
+        utils.container.querySelector(
+          ".react-flow__node[data-id='n1'] > .pluto-schematic__node--highlighted",
+        );
+      expect(marked()).toBeNull();
+      fireEvent.click(utils.getByText("Outline"));
+      await waitFor(() => expect(marked()).not.toBeNull());
+      fireEvent.click(utils.getByText("Clear"));
+      await waitFor(() => expect(marked()).toBeNull());
+    });
+
+    const Selector = (): ReactElement => {
+      const select = Schematic.useSelect();
+      return <button onClick={() => select(["g1", "n1", "n2"])}>Select</button>;
+    };
+
+    it("should select from a child with the lines that a selected group holds", async () => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(
+        [
+          { key: "g1", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
+          {
+            key: "n1",
+            position: { x: 0, y: 0 },
+            config: { variant: "tank" },
+            parent: "g1",
+          },
+          {
+            key: "n2",
+            position: { x: 100, y: 0 },
+            config: { variant: "tank" },
+            parent: "g1",
+          },
+        ],
+        {
+          edges: [
+            {
+              key: "e1",
+              source: { node: "n1", param: "1" },
+              target: { node: "n2", param: "2" },
+              config: { variant: "pipe" },
+            },
+          ],
+          onSelectionChange,
+          children: <Selector />,
+        },
+      );
+      fireEvent.click(await utils.findByText("Select"));
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["g1", "n1", "n2", "e1"]);
     });
   });
 

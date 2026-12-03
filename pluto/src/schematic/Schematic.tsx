@@ -10,6 +10,7 @@
 import "@/schematic/Schematic.css";
 
 import { schematic } from "@synnaxlabs/client";
+import { context } from "@synnaxlabs/lyra/context";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
@@ -17,7 +18,13 @@ import { Menu as LyraMenu } from "@synnaxlabs/lyra/menu";
 import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, TimeSpan, unique, xy } from "@synnaxlabs/x";
 import type { IsValidConnection } from "@xyflow/react";
-import { type MouseEvent, type ReactElement, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  type ReactElement,
+  type ReactNode,
+  useRef,
+  useState,
+} from "react";
 
 import { CSS } from "@/css";
 import { useClipboard } from "@/schematic/clipboard";
@@ -29,7 +36,7 @@ import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
 import { Keys } from "@/schematic/Keys";
 import type { Menu } from "@/schematic/menu";
-import { Context } from "@/schematic/menu/context";
+import { Context, OpenContext } from "@/schematic/menu/context";
 import { targetOf } from "@/schematic/menu/target";
 import { Node } from "@/schematic/node";
 import { port } from "@/schematic/port";
@@ -83,7 +90,21 @@ interface Opened {
   target: Menu.Target;
   keys: string[];
   pointed: Menu.Pointed | null;
+  /** items go over the items of the menu. */
+  items: ReactNode;
 }
+
+const [SelectContext, useSelectContext] = context.create<(keys: string[]) => void>({
+  displayName: "Schematic.SelectContext",
+  providerName: "Schematic.Schematic",
+});
+
+/**
+ * @returns a function that selects the keys and the lines that their groups hold, as a
+ * selection on the canvas does. Call it from a child of the schematic.
+ */
+export const useSelect = (): ((keys: string[]) => void) =>
+  useSelectContext("Schematic.useSelect");
 
 // The symbols and groups among the keys that act alone. Only nodes take a lock.
 const lockUnitsOf = (
@@ -449,6 +470,7 @@ export const Schematic = ({
         target: symbol ? "symbol" : "canvas",
         keys: symbol ? [key] : [],
         pointed: null,
+        items: null,
       });
     } else {
       const current = selectedRef.current ?? [];
@@ -457,15 +479,18 @@ export const Schematic = ({
         keys = Group.withLines(closureOf([key]), parentOfRef.current, edgesRef.current);
       else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
       if (keys !== current && (keys.length > 0 || current.length > 0)) select(keys);
-      setOpened({ target: targetOfSelection(keys), keys, pointed });
+      setOpened({ target: targetOfSelection(keys), keys, pointed, items: null });
     }
     if (menu != null) contextMenu.open(e);
   };
 
-  const handleOpenMenu = (keys: string[], at: xy.XY) => {
-    setOpened({ target: targetOfSelection(keys), keys, pointed: null });
+  const openMenu = ({ keys, at, items }: Menu.OpenParams) => {
+    if (menu == null) return;
+    setOpened({ target: targetOfSelection(keys), keys, pointed: null, items });
     contextMenu.open(at);
   };
+
+  const handleOpenMenu = (keys: string[], at: xy.XY) => openMenu({ keys, at });
 
   const menuContext: Menu.ContextValue = {
     editable,
@@ -490,9 +515,14 @@ export const Schematic = ({
 
   const renderMenu = (): ReactElement => (
     <LyraMenu.Menu gap="small">
-      <Context value={menuContext}>{menu}</Context>
+      <Context value={menuContext}>
+        {opened?.items}
+        {opened?.items != null && <LyraMenu.Divider />}
+        {menu}
+      </Context>
     </LyraMenu.Menu>
   );
+  const handleSelect = (keys: string[]) => select(keys);
 
   const multi =
     editable === true && Group.unitsOf(selected ?? [], parentOf, edges).length > 1;
@@ -553,7 +583,9 @@ export const Schematic = ({
             pinned={pinned}
             onClick={handleSelectionClick}
           />
-          {children}
+          <SelectContext value={handleSelect}>
+            <OpenContext value={openMenu}>{children}</OpenContext>
+          </SelectContext>
           {!editable &&
             !tooltipsDisabled &&
             hiders === 0 &&

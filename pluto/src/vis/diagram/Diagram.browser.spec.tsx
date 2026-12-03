@@ -692,6 +692,13 @@ describe("Diagram", () => {
       fireEvent.paste(document.querySelector(".pluto-diagram__container") as Element);
       expect(onPaste).not.toHaveBeenCalled();
     });
+
+    it("leaves a paste in a text field of a child to the field", async () => {
+      const onPaste = vi.fn();
+      await renderDiagram(<input aria-label="Search" />, { onPaste });
+      fireEvent.paste(screen.getByRole("textbox", { name: "Search" }));
+      expect(onPaste).not.toHaveBeenCalled();
+    });
   });
 });
 

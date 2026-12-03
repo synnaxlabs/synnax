@@ -14,12 +14,13 @@ import {
   query,
   schematic,
 } from "@synnaxlabs/client";
-import { array, map, verbs, xy } from "@synnaxlabs/x";
+import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { Layers } from "@/schematic/layers";
 import { Order } from "@/schematic/order";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
@@ -101,6 +102,14 @@ export const usePinned = Scope.bindHook(
     ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
     setsEqual,
   ),
+);
+
+/**
+ * useLayers returns the layers of the schematic: its tree and items. Value equality
+ * keeps the reference stable across edits that change no layer, such as a drag.
+ */
+export const useLayers = Scope.bindHook(
+  createSelector<Layers.Layers>((s) => Layers.build(s), deep.equal),
 );
 
 export interface ConfigParams extends KeyParams {
