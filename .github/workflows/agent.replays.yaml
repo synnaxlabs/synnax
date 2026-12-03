@@ -44,6 +44,7 @@ jobs:
       POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
     with:
       prompt: Follow `.github/agents/replays.md`.
+      agent: claude
       output: report
       recipient: ${{ vars.SECURITY_REPORT_PUBLIC_KEY }}
       posthog: .github/scripts/replays_fetch.py

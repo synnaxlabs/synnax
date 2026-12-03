@@ -620,3 +620,19 @@ class TestWorkflow:
         triage = workflow["jobs"]["triage"]["with"]
         assert triage["posthog"] == ".github/scripts/replays_fetch.py"
         assert triage["recipient"] != ""
+        assert triage["agent"] == "claude"
+
+    def test_should_sandbox_the_agent_that_reads_posthog(self) -> None:
+        """Should install the sandbox before the read, and fail for Codex."""
+        workflow = yaml.safe_load((WORKFLOWS / "agent.yaml").read_text())
+        steps = workflow["jobs"]["run"]["steps"]
+        names = [s.get("name") for s in steps]
+        install = steps[names.index("Install the sandbox")]
+        assert install["if"] == "inputs.sandbox || inputs.posthog != ''"
+        assert '"$AGENT" != claude' in install["run"]
+        assert names.index("Install the sandbox") < names.index("Read PostHog")
+        agent = steps[names.index("Run the agent")]
+        assert (
+            agent["env"]["SANDBOX"] == "${{ inputs.sandbox || inputs.posthog != '' }}"
+        )
+        assert "args+=(--sandbox)" in agent["run"]
