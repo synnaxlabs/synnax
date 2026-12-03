@@ -30,7 +30,7 @@ describe("HTTP.Server Commands", () => {
     });
     await openCommandPalette("Connect HTTP");
     await selectCommand("Connect HTTP server");
-    expect(await screen.findByPlaceholderText("www.example.com")).toBeTruthy();
+    expect(await screen.findByLabelText(/^Host/)).toBeTruthy();
     expect(screen.getByText("Max concurrent requests")).toBeTruthy();
   });
 

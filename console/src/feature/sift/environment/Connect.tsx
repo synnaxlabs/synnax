@@ -122,7 +122,6 @@ const Connect = ({
               <Address.Field
                 path={path.address}
                 defaultPort={DEFAULT_PORT}
-                hostPlaceholder="grpc-api.siftstack.com"
               />
               <APIKeyField />
               <PlatformDevice.RackField integration={INTEGRATION} />

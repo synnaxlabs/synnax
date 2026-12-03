@@ -74,7 +74,6 @@ const BrokersField = (): ReactElement => {
               <Address.Field
                 path={path.brokers[i]}
                 defaultPort={DEFAULT_PORT}
-                hostPlaceholder="broker.example.com"
                 autoFocus={focused}
               />
             </Flex.Box>
