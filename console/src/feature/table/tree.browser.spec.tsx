@@ -164,7 +164,9 @@ describe("table/tree", () => {
       await renderMenu({ tables: [t], withCore: true });
       fireEvent.click(await screen.findByText("Copy link"));
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(writeText.mock.calls[0][0]).toContain(`table/${t.key}`);
+      expect(writeText.mock.calls[0][0]).toEqual(
+        expect.stringContaining(`?type=table&key=${t.key}`),
+      );
     });
   });
 

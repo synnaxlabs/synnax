@@ -251,6 +251,17 @@ resource "aws_iam_role_policy" "ssm_disk" {
           }
         }
       },
+      # A host with the agent and no GitHub runner, such as the Bazel cache.
+      {
+        Sid      = "RunOnAgentHosts"
+        Effect   = "Allow"
+        Action   = "ssm:SendCommand"
+        Resource = "arn:aws:ec2:*:${local.account}:instance/*"
+        Condition = {
+          StringEquals = { "aws:userid" = local.sandbox_session }
+          StringLike   = { "ssm:resourceTag/RunnerAgent" = "*" }
+        }
+      },
     ]
   })
 }

@@ -478,7 +478,7 @@ var _ = Describe("Service", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.MQTT.Brokers.NewWriter(tx).Delete(ctx, s.Key)
 			})).To(Succeed())
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(s.Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {

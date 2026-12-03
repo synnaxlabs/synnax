@@ -470,6 +470,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		NameRules: map[resource.Type]group.NameRule{
 			resource.TypeChannel: channel.CheckFolderName,
 		},
+		// The channel service opens after the group service, so the hook reads it when
+		// it runs.
+		DeleteMembers: map[resource.Type]group.DeleteMembers{
+			resource.TypeChannel: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				groups []group.Key,
+			) error {
+				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
+			},
+		},
 	}); !ok(err, l.Group) {
 		return nil, err
 	}

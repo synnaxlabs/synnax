@@ -211,6 +211,22 @@ var _ = Describe("Hover", func() {
 			).To(ContainSubstring("true if a float value is NaN"))
 		})
 
+		It("should provide hover for 'math.abs'", func(ctx SpecContext) {
+			content := "import math\n\nfunc f() {x f64} f64 {\n    return math.abs(x)\n}"
+			OpenArcDocument(server, ctx, uri, content)
+
+			hover := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
+				TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+				Position:     protocol.Position{Line: 3, Character: 18},
+			}))
+
+			Expect(hover).ToNot(BeNil())
+			Expect(HoverContents(hover)).To(ContainSubstring("#### math.abs"))
+			Expect(
+				HoverContents(hover),
+			).To(ContainSubstring("absolute value of a number"))
+		})
+
 		It("should provide hover for the 'math.inf' constant", func(ctx SpecContext) {
 			content := "import math\n\nfunc f() {x f64} bool {\n    return x < math.inf\n}"
 			OpenArcDocument(server, ctx, uri, content)

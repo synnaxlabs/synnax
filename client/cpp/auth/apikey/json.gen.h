@@ -24,7 +24,7 @@ inline APIKey APIKey::parse(x::json::Parser parser) {
     return APIKey{
         .key = parser.field<Key>("key", x::uuid::create()),
         .subject = parser.field<::synnax::resource::ID>("subject"),
-        .name = parser.field<std::string>("name"),
+        .name = parser.required_field<std::string>("name"),
         .created = parser.field<::x::telem::TimeStamp>("created"),
         .expires = parser.field<::x::telem::TimeStamp>("expires"),
     };

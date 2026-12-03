@@ -50,6 +50,47 @@ class TCPCase(BusCase, ConsoleTaskCase):
             raise ValueError(f"{task.type!r} is not a TCP read or write task")
         return [k for k in keys if k != 0]
 
+    def assert_text_message(
+        self,
+        *,
+        icd_key: sy.icd.Key,
+        message_key: sy.icd.MessageKey,
+        fields: list[tuple[str, int]],
+        prefix: str = "",
+    ) -> sy.icd.TextPayload:
+        """Check that the ICD is named after the device and splits its stream at each
+        newline, and that its message is a line that starts with prefix and holds each
+        field at its position.
+
+        :param fields: The name and position of each field, in order.
+        :returns: The payload of the message.
+        """
+        ic = self.client.icds.retrieve(key=icd_key)
+        assert ic.name == self.device_name, (
+            f"The ICD should be named {self.device_name}, got {ic.name}"
+        )
+        assert ic.framing == sy.icd.DelimitedFraming(), (
+            f"The ICD should split lines at each newline, got {ic.framing}"
+        )
+        message = next((m for m in ic.messages if m.key == message_key), None)
+        assert message is not None, f"The ICD should hold message {message_key}"
+        payload = message.payload
+        assert isinstance(payload, sy.icd.TextPayload), (
+            f"The message should be text, got {payload}"
+        )
+        assert payload.prefix == prefix, (
+            f"Each line should start with {prefix!r}, got {payload.prefix!r}"
+        )
+        positions = [
+            (f.name, f.position)
+            for f in payload.fields
+            if isinstance(f, sy.icd.DelimitedTextField)
+        ]
+        assert positions == fields, (
+            f"Fields should sit at {fields}, got {payload.fields}"
+        )
+        return payload
+
     def teardown(self) -> None:
         try:
             with self._try_to("track the ICDs of the device"):

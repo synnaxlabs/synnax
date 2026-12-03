@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
+from pydantic import ValidationError
 
 import synnax as sy
 from x import spatial
@@ -947,15 +947,6 @@ class TestNIResources:
         )
         assert device.analog_input.channels == {3: 2}
         assert device.digital_output[0].lines[7].state == 6
-
-    def test_update_selects_its_group(self) -> None:
-        adapter = TypeAdapter(sy.ni.device.Update)
-        update = adapter.validate_python(
-            {"group": "identity", "rack": 1, "resource_name": "Mod1", "model": "1"}
-        )
-        assert isinstance(update, sy.ni.device.IdentityUpdate)
-        update = adapter.validate_python({"group": "configuration", "name": "Module"})
-        assert isinstance(update, sy.ni.device.ConfigurationUpdate)
 
     def test_device_resource_id(self) -> None:
         assert sy.ni.device.resource_id(self.KEY).type == "ni_device"

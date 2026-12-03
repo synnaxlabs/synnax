@@ -31,8 +31,11 @@ const BUS_PREFIXES = ["serial", "tcp", "udp"];
 
 const BUS_COMMANDS = [
   "Create serial read task",
+  "Create serial write task",
   "Create TCP read task",
+  "Create TCP write task",
   "Create UDP read task",
+  "Create UDP write task",
 ];
 
 // The lists are built when the module loads, so each case loads it again.

@@ -7,5 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+export * from "@/platform/bus/device";
+export { createSchemas } from "@/platform/bus/form";
 export * from "@/platform/bus/integration";
 export * from "@/platform/bus/read";
+export * from "@/platform/bus/write";

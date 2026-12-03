@@ -30,3 +30,9 @@ export const useMeet = (key: string): xy.XY | undefined => {
   const store = useStore("Lines.useMeet");
   return useSyncExternalStore(store.subscribe, () => store.meet(key));
 };
+
+/** useHot returns true while the junction with key is under the pointer. */
+export const useHot = (key: string): boolean => {
+  const store = useStore("Lines.useHot");
+  return useSyncExternalStore(store.subscribeHot, () => store.hot() === key);
+};

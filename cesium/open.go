@@ -55,6 +55,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (*DB, error) {
 	db.mu.indexRetains = make(map[channel.Key]func())
 	db.drops.pending = make(set.Set[*unary.DB])
 	db.mu.virtualDirs = set.New[channel.Key]()
+	db.mu.creating = make(set.Set[channel.Key])
 	var detached []string
 	for _, i := range info {
 		if !i.IsDir() {

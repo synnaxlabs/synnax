@@ -110,16 +110,26 @@ var _ = Describe("Service", func() {
 		})
 		It("Should reject an invalid subject", func(ctx SpecContext) {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				_, _, err := svc.NewWriter(tx).Create(ctx, resource.ID{}, "", 0)
+				_, _, err := svc.NewWriter(tx).Create(ctx, resource.ID{}, "ci", 0)
 				return err
 			})).
 				To(MatchError(ContainSubstring("subject")))
+		})
+		It("Should reject an empty name", func(ctx SpecContext) {
+			sub := subject()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, _, err := svc.NewWriter(tx).Create(ctx, sub, "", 0)
+				return err
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("name: required")),
+			))
 		})
 	})
 	Describe("Authenticate", func() {
 		It("Should prove the key's subject and credential", func(ctx SpecContext) {
 			sub := subject()
-			k, token := create(ctx, svc, sub, "")
+			k, token := create(ctx, svc, sub, "ci")
 			Expect(svc.Authenticate(ctx, proof(token))).To(Equal(auth.Identity{
 				Subject:    sub,
 				Credential: k.Key,
@@ -127,7 +137,7 @@ var _ = Describe("Service", func() {
 			}))
 		})
 		It("Should reject a wrong secret", func(ctx SpecContext) {
-			k, _ := create(ctx, svc, subject(), "")
+			k, _ := create(ctx, svc, subject(), "ci")
 			wrong, _ := MustSucceed2(auth.NewToken("syk_", k.Key))
 			Expect(svc.Authenticate(ctx, proof(wrong))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
@@ -138,7 +148,7 @@ var _ = Describe("Service", func() {
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should reject a malformed key", func(ctx SpecContext) {
-			_, token := create(ctx, svc, subject(), "")
+			_, token := create(ctx, svc, subject(), "ci")
 			session := strings.Replace(token, "syk_", "sys_", 1)
 			Expect(svc.Authenticate(ctx, proof(session))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
@@ -154,7 +164,7 @@ var _ = Describe("Service", func() {
 	})
 	Describe("Version", func() {
 		It("Should return when the key was created", func(ctx SpecContext) {
-			k, _ := create(ctx, svc, subject(), "")
+			k, _ := create(ctx, svc, subject(), "ci")
 			Expect(svc.Version(ctx, db, k.Key)).To(Equal(k.Created))
 		})
 		It("Should return a not found error for an unknown key", func(ctx SpecContext) {
@@ -218,7 +228,7 @@ var _ = Describe("Service", func() {
 				sub := subject()
 				expires := telem.NewTimeStamp(clock.Now()).Add(-before)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					_, _, err := svc.NewWriter(tx).Create(ctx, sub, "", expires)
+					_, _, err := svc.NewWriter(tx).Create(ctx, sub, "ci", expires)
 					return err
 				})).To(MatchError(ContainSubstring("expires: must be in the future")))
 			},
