@@ -263,11 +263,13 @@ func resolveNodeFunction(
 	return nodeType, fnSym, true
 }
 
+var channelKeySchema = zyn.Uint32().Coerce()
+
 // ChannelKey returns the channel key that v, the value of a node's channel param,
 // holds. Only a number in the range of a uint32 is a key, as a node config decodes it.
 func ChannelKey(v any) (uint32, bool) {
 	var k uint32
-	if err := zyn.Uint32().Coerce().Parse(v, &k); err != nil {
+	if err := channelKeySchema.Parse(v, &k); err != nil {
 		return 0, false
 	}
 	return k, true

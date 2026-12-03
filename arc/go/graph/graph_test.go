@@ -11,6 +11,7 @@ package graph_test
 
 import (
 	"maps"
+	"testing"
 
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
@@ -78,6 +79,14 @@ var _ = Describe("Graph", func() {
 			Entry("a fraction", 1.5),
 			Entry("a number past uint32", float64(4294967296)),
 			Entry("a bool", true),
+		)
+
+		It("Should allocate only the parse destination to read a decoded JSON number",
+			func() {
+				v := any(float64(12))
+				Expect(testing.AllocsPerRun(100, func() { graph.ChannelKey(v) })).
+					To(Equal(1.0))
+			},
 		)
 	})
 
