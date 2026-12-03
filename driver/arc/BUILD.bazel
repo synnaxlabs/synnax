@@ -7,6 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -95,5 +96,17 @@ cc_test(
         "//driver/arc",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "calculator_bench",
+    srcs = ["calculator_bench.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":arc",
+        "//client/cpp/testutil",
+        "//x/cpp/bench",
+        "@google_benchmark//:benchmark_main",
     ],
 )
