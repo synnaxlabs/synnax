@@ -457,6 +457,22 @@ describe("schematic reducer", () => {
       expect(out.nodes[1].locked).toBe(false);
     });
 
+    it("should set the level of a node and the rank of an edge in the stored form", () => {
+      const state = empty({
+        nodes: [node("a", 0, 0), node("b", 1, 1)],
+        edges: [edge("e1", "a", "o", "b", "i")],
+      });
+      const out = apply(
+        state,
+        ...encoded(state, [
+          set(["nodes", "a", "zIndex"], -2),
+          set(["edges", "e1", "zIndex"], 3),
+        ]),
+      );
+      expect(out.nodes[0].zIndex).toBe(-2);
+      expect(out.edges[0].zIndex).toBe(3);
+    });
+
     it("should set the stacking rank of an edge", () => {
       const state = empty({
         nodes: [node("a", 0, 0), node("b", 1, 1)],
