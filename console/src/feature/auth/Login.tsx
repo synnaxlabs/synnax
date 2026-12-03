@@ -43,7 +43,7 @@ import { Session } from "@/session";
 
 const path = deep.path<z.infer<typeof credentialsZ>>();
 
-const LOG_IN_TRIGGER: Triggers.Trigger = ["Enter"];
+const LOGIN_TRIGGER: Triggers.Trigger = ["Enter"];
 
 type Step = "cores" | "login";
 
@@ -202,7 +202,7 @@ export const Login = (): ReactElement => {
         try {
           if (Session.Runtime.ENGINE !== "tauri")
             await Core.beginBrowserLogin(core.key, login);
-          else await Core.loginDesktop(core, login);
+          else await Core.logInDesktop(core, login);
         } catch (e) {
           failure = errors.fromUnknown(e);
         }
@@ -329,7 +329,7 @@ export const Login = (): ReactElement => {
                     </Flex.Box>
                     <Button.Button
                       onClick={handleSubmit}
-                      trigger={LOG_IN_TRIGGER}
+                      trigger={LOGIN_TRIGGER}
                       variant="filled"
                       size="large"
                       full="x"

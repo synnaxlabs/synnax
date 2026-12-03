@@ -420,6 +420,7 @@ class TestCommand:
         assert claude.flag("--permission-mode") == "dontAsk"
         assert claude.flag("--add-dir") == "/head"
         assert "--strict-mcp-config" in claude.args
+        assert claude.flag("--allowedTools") == "mcp__actions"
         assert claude.flag("--model") == "claude-opus-5-5"
 
     def test_should_ask_for_no_partial_messages_without_lenses(self) -> None:
@@ -842,16 +843,21 @@ class TestLaunch:
             "#!/usr/bin/env python3\n"
             "import json, os, sys\n"
             "print(json.dumps({'args': sys.argv[1:], 'stdin': sys.stdin.read(),"
-            " 'cwd': os.getcwd(), 'env': dict(os.environ)}))\n"
+            " 'cwd': os.getcwd(), 'env': dict(os.environ),"
+            " 'mcp': open(sys.argv[3]).read()}))\n"
         )
         fake.chmod(0o755)
         monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setenv("GH_TOKEN", "app-token")
+        monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
         monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "claude-token")
         work = tmp_path / "work"
         work.mkdir()
         out = json.loads("".join(launch(["claude", "--print"], "Review it.", work)))
-        assert out["args"] == ["--print"]
+        assert out["args"][:2] == ["--print", "--mcp-config"]
+        mcp = json.loads(out["mcp"])["mcpServers"]["actions"]
+        assert mcp["args"] == ["-m", "review.actions"]
+        assert mcp["env"]["GH_TOKEN"] == "app-token"
         assert out["stdin"] == "Review it."
         assert Path(out["cwd"]).resolve() == work.resolve()
         env = out["env"]
@@ -868,6 +874,8 @@ class TestLaunch:
         executable(bindir / "claude", "sys.exit(3)\n")
         monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "claude-token")
+        monkeypatch.setenv("GH_TOKEN", "read-token")
+        monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
         with pytest.raises(subprocess.CalledProcessError) as e:
             list(launch(["claude"], "x" * 1_000_000, tmp_path))
         assert e.value.returncode == 3
@@ -950,6 +958,7 @@ class TestMain:
             "POLICY_SHA": "policy",
             "HEAD_DIR": str(head),
             "CLAUDE_CODE_OAUTH_TOKEN": "claude-token",
+            "GH_TOKEN": "read-token",
         }
         for k, v in env.items():
             monkeypatch.setenv(k, v)

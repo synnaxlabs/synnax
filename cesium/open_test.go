@@ -10,6 +10,9 @@
 package cesium_test
 
 import (
+	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"strconv"
 
@@ -17,13 +20,13 @@ import (
 	. "github.com/onsi/gomega"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Close", func() {
@@ -31,7 +34,7 @@ var _ = Describe("Close", func() {
 		// The cleanup closes db after Run returns, and asserts that it succeeds.
 		db := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()))))
 		StartRun(db.Run)
-		Expect(db.Close()).To(MatchError(resource.ErrOpen))
+		Expect(db.Close()).To(MatchError(cesium.ErrOpen))
 	})
 
 	It(
@@ -68,7 +71,7 @@ var _ = Describe("Close", func() {
 				},
 			))
 			mustCommit(ctx, w)
-			Expect(db.Close()).To(MatchError(resource.ErrOpen))
+			Expect(db.Close()).To(MatchError(cesium.ErrOpen))
 			Expect(w.Close()).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 			Expect(faulty.OpenFiles()).To(BeZero())
@@ -151,6 +154,61 @@ var _ = Describe("Open", func() {
 							cesium.WithFS(s),
 							cesium.WithInstrumentation(PanicLogger()),
 						)).Error().To(MatchError(ContainSubstring("required")))
+					},
+				)
+
+				It(
+					"Should fail to open a db whose channel metadata names a data "+
+						"channel as its index",
+					func(ctx SpecContext) {
+						s := MustSucceed(fs.Sub("data_index"))
+						db := openDBOnFS(ctx, s)
+						var (
+							idx  = GenerateChannelKey()
+							data = GenerateChannelKey()
+							next = GenerateChannelKey()
+						)
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							cesium.Channel{
+								Key:      data,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+							cesium.Channel{
+								Key:      next,
+								Index:    idx,
+								DataType: telem.Int64T,
+							},
+						)).To(Succeed())
+						Expect(db.Close()).To(Succeed())
+						dir := MustSucceed(s.Sub(strconv.Itoa(int(next))))
+						r := MustSucceed(dir.Open("meta.json", os.O_RDONLY))
+						var meta map[string]any
+						encoded := MustSucceed(io.ReadAll(r))
+						Expect(json.Unmarshal(encoded, &meta)).To(Succeed())
+						Expect(r.Close()).To(Succeed())
+						meta["index"] = data
+						Expect(dir.Remove("meta.json")).To(Succeed())
+						w := MustSucceed(dir.Open("meta.json", os.O_CREATE|os.O_RDWR))
+						MustSucceed(w.Write(MustSucceed(json.Marshal(meta))))
+						Expect(w.Close()).To(Succeed())
+						Expect(cesium.Open(
+							ctx,
+							"",
+							cesium.WithFS(s),
+							cesium.WithInstrumentation(PanicLogger()),
+						)).Error().To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring(
+								fmt.Sprintf("channel <%d>: not an index", data),
+							)),
+						))
 					},
 				)
 

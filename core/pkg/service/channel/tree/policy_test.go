@@ -43,6 +43,7 @@ var _ = Describe("Policies", Ordered, func() {
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
+			Framer:  node.Framer,
 			TS:      node.Storage.TS,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
