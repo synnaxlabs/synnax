@@ -321,6 +321,17 @@ describe("Schematic Slice", () => {
     });
   });
 
+  describe("setSnap", () => {
+    it("should set the snap state of only the keyed schematic", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(Schematic.create({ key: "other" }));
+      const snap = { disabled: true, mode: "box" } as const;
+      store.dispatch(Schematic.setSnap({ key: KEY, snap }));
+      expect(read(Schematic.useGet).snap).toEqual(snap);
+      expect(read(Schematic.useGet, "other").snap).toEqual(Schematic.ZERO_STATE.snap);
+    });
+  });
+
   describe("viewport", () => {
     it("should merge the viewport over the existing one", () => {
       store.dispatch(Schematic.create({ key: KEY }));
@@ -377,6 +388,7 @@ describe("Schematic Slice", () => {
       expect(zero.editable).toBe(true);
       expect(zero.fitViewOnResize).toBe(false);
       expect(zero.tooltipsDisabled).toBe(false);
+      expect(zero.snap).toEqual({ disabled: false, mode: "partner" });
       expect(zero.selected).toEqual([]);
     });
   });
@@ -499,6 +511,7 @@ describe("sliceStateZ", () => {
         ...stored.legend,
         colors: { a: [255, 0, 0, 255], b: [0, 255, 0, 128], c: [1, 2, 3, 0] },
       },
+      snap: { disabled: false, mode: "partner" },
     });
   });
 

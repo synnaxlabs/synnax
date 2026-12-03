@@ -22,7 +22,7 @@ Non-modal dialogs and menus use `--pluto-gray-l1-l2`, halfway between l1 and l2.
 keep the modal surface.
 
 A card on an l1 page uses l0, the same as the shell islands. Settings on the project
-splash is one: its page is l1, so its nav and cards are l0.
+splash sits on an l0 page, so its nav and cards are l1.
 
 Hover moves one fill step from rest, and press moves one more. Disabled text is
 `--pluto-text-disabled`. A disabled outlined control (an input, a select trigger, an
@@ -154,6 +154,8 @@ When unsure, use `prose`.
 - The islands of a pre-workspace surface, such as login or the project splash, are not
   the top bar. Their right end is the Core island, then the island of the theme toggle.
   On the project splash, the Settings gear shares the island of the theme toggle.
+  Settings opened there puts its "Projects" back button at the top of its section list,
+  above the collapse button, never in the islands.
 
 ### Window controls
 
@@ -518,8 +520,8 @@ bound, a log precision, or the line plot X channel.
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,
   one line, several lines, or the empty canvas. A selection of symbols and lines gets
   the menu of several symbols, and Arrange moves only its symbols. Paste shows on every
-  target. Undo and Redo show grayed when there is nothing to undo or redo. Other items
-  hide when they do not apply.
+  target but a locked one. Undo and Redo show grayed when there is nothing to undo or
+  redo. Other items hide when they do not apply.
 - A right click outside the selection selects the item and its group. A right click in
   the selection keeps it, and one on the empty canvas clears it. The target stays the
   same while the menu is open.
@@ -539,11 +541,38 @@ bound, a log precision, or the line plot X channel.
   variant. Neither adds a group box.
 - The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌥⌘A, and the menu keys act
   only while the canvas has the focus, so R opens the Ranges toolbar everywhere else.
-  ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, and ⇧⌘Z act anywhere in the focused tab.
+  ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing
   is selected. They also open the menu in view mode.
+- Shift-click adds an item to the selection or removes it. Cmd-click does not.
+- Snap is on by default, on a 6 px grid, and ⌘' turns it on or off for the schematic.
+  Hold ⌘ during a drag to invert snapping for that drag. The modes are Box (the top left
+  corner), Handles, and Partner, the default. A side handle snaps on y and a top or
+  bottom handle on x. The box corner sets an axis with no handle. A handle with a line
+  comes first, then the handle nearest the grab point.
+- In Partner mode, a handle within one grid step of the line through the handle at the
+  other end of its line snaps to that line, off the grid if necessary. A dashed guide
+  shows the match during the drag.
+- With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
+  arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
+  key moves one grid step.
+- Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
+  without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
+  zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
+  only while the canvas has the focus. A fit stops at 100% on every path, and zoom to
+  selection stops at 200%, or fits when nothing is selected. Canvas text draws at its
+  scale on the screen. Handles keep their size up to 100% and grow with the square root
+  of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
+  grid dots grow with the square root of the zoom, and the plain grid dots keep their
+  size.
+- The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
+  the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
+  selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
+  button sits left of the magnet. It shows the icon of the current mode and hides while
+  snap is off. A control stays shown while its menu is open.
+- The canvas menu of the empty canvas has Zoom to fit, and Zoom to 100% in edit mode.
 - A drag on a line slides the part under the pointer and selects the line on release. A
   click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a
   copy.
@@ -558,9 +587,35 @@ bound, a log precision, or the line plot X channel.
   canvas goes back. A new line let go there places a corner, and the pen goes on.
 - A connection point holds one line. A line dropped on a connection point in use joins
   that point's line through a new tee 24 px out, one major grid step.
+- An old schematic's shared connection points become tees 24 px out when an editor first
+  turns on edit mode, in one change that undo does not take back. A viewer never
+  converts.
 - A line being drawn never moves other lines and never decides where a tee sits.
 - While a person draws or pulls a line, every tee shows as a ring, a filled dot marks
   where a tee forms, and a tee that goes away on release hides.
+- A click on a symbol in a group selects the outermost group, its members, and the lines
+  it holds. A group holds a line when both ends are in it. Members and held lines show
+  no ring, fill, grips, or ends of their own; the group box draws the ring. A press on a
+  junction takes only the junction.
+- A double-click goes into a group and selects the member, and a dashed outline marks
+  the group. A drag then moves that member alone, and the box refits on all four sides.
+  Esc selects the group again. Out of a group, a drag on a member moves its outermost
+  selected group, or its whole group when none is selected.
+- With several items selected, no item shows its edit controls. A click in the selection
+  keeps only the item under the pointer, Shift-click takes it out, and a click on the
+  empty canvas clears the selection.
+- In edit mode a locked symbol or group acts as the canvas: a click or drag passes
+  through it, so a box selection can start on it. Box selection, ⌘A, Select connected,
+  and Select same kind skip it. Its ports stay live, and a selected locked group keeps
+  its lock chip. A lock has no effect in view mode.
+- A right click selects a locked item. Its menu has Copy, Unlock, and the symbol items,
+  with no Cut, Paste, Delete, Group, Arrange, or Select items. In a mixed selection,
+  Delete, Cut, Ungroup, Align, Space evenly, and Rotate skip the locked items.
+- Lock and Unlock are on the symbol and group menus. ⇧⌘L locks the selection, or unlocks
+  it when all of it is locked, anywhere in the focused tab. The empty canvas menu has
+  Unlock all while an item is locked.
+- A locked symbol, and each member of a locked group, stays editable in Properties.
+  Paste makes unlocked copies.
 
 ### Menus and selects
 

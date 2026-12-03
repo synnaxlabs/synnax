@@ -518,6 +518,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       # npm hides a staged version until a maintainer approves it, so the tag goes up
       # only after a stage succeeds, and a run whose tag already names this commit has
@@ -653,6 +654,7 @@ jobs:
       # The stage reads only the tarballs, so no dependency code runs in this job.
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           cache: false
           install: false

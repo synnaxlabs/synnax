@@ -70,6 +70,7 @@ var _ = Describe("Service", func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
@@ -797,6 +798,7 @@ var _ = Describe("Service", func() {
 			mChannel := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 				Channel: mNode.Channel,
 				TS:      mNode.Storage.TS,
+				Framer:  mNode.Framer,
 				DB:      mDB,
 				HostKey: mNode.Identity.HostKey,
 				Status:  mStat,

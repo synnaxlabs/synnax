@@ -11,6 +11,8 @@ import { context } from "@synnaxlabs/lyra/context";
 
 import { Viewport } from "@/viewport";
 import { diagram } from "@/vis/diagram/aether";
+import type { snap } from "@/vis/diagram/snap";
+import type { View } from "@/vis/diagram/view";
 
 export interface ContextValue {
   editable: boolean;
@@ -24,6 +26,12 @@ export interface ContextValue {
   fitViewOptions: diagram.FitViewOptions;
   /** @returns whether the focus is on the diagram, outside a text field. */
   hasFocus: () => boolean;
+  /** Zooms the diagram. The keys and the menus share it, so a step goes on from the
+   * last one. */
+  zoom: (command: View.ZoomCommand) => void;
+  /** How drags snap, or undefined when the diagram does not snap. */
+  snap?: snap.State;
+  onSnapChange: (state: snap.State) => void;
 }
 
 export const [Context, useContext] = context.create<ContextValue>({
@@ -33,11 +41,13 @@ export const [Context, useContext] = context.create<ContextValue>({
     fitViewOptions: diagram.FIT_VIEW_OPTIONS,
     hasFocus: () => false,
     onEditableChange: () => {},
+    onSnapChange: () => {},
     onViewportModeChange: () => {},
     setFitViewOnResize: () => {},
     triggers: Viewport.DEFAULT_TRIGGERS.select,
     viewportMode: "select",
     visible: true,
+    zoom: () => {},
   },
   displayName: "Diagram.Context",
 });
