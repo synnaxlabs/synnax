@@ -70,17 +70,23 @@ func Open(
 		}
 		return state.Channel, nil
 	}
-	if err := ch.Validate(); err != nil {
-		return channel.Channel{}, err
-	}
-	data, err := codec.Encode(ch)
-	if err != nil {
-		return channel.Channel{}, err
-	}
-	if err := fs.WriteFileSynced(fsys, File, data); err != nil {
+	if err := Write(fsys, ch, codec); err != nil {
 		return channel.Channel{}, err
 	}
 	return ch, nil
+}
+
+// Write validates ch and writes it to the metadata file in fsys, in place of any file
+// there, then syncs the file with its directory.
+func Write(fsys fs.FS, ch channel.Channel, codec encoding.Codec) error {
+	if err := ch.Validate(); err != nil {
+		return err
+	}
+	data, err := codec.Encode(ch)
+	if err != nil {
+		return err
+	}
+	return fs.WriteFileSynced(fsys, File, data)
 }
 
 // Read reads the metadata file for a database whose data is kept in fs and is encoded
