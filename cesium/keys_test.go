@@ -29,12 +29,11 @@ var _ = Describe("Keys", func() {
 		"stay, and each virtual channel directory, in key order", func(ctx SpecContext) {
 		mem := xfs.NewMem()
 		virtual := GenerateChannelKey()
-		MustSucceed(meta.Open(
-			ctx,
+		Expect(meta.Write(
 			MustSucceed(mem.Sub(channelKeyToPath(virtual))),
 			cesium.Channel{Key: virtual, Virtual: true, DataType: telem.StringT},
 			json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
-		))
+		)).To(Succeed())
 		db := mustOpenDBOnFS(ctx, mem)
 		index, data, deleted := GenerateChannelKey(), GenerateChannelKey(),
 			GenerateChannelKey()
