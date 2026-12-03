@@ -21,11 +21,9 @@ export interface Port {
   at: xy.XY;
 }
 
-/**
- * Maps each port to the port that sits where it was once the symbol flips across center
- * along dir. A port with no other port within reach of that spot is left out.
- */
-export const ports = (
+// ports maps each port to the port that sits where it was once the symbol flips across
+// center along dir. A port with no other port within reach of that spot is left out.
+const ports = (
   all: readonly Port[],
   center: xy.XY,
   dir: direction.Direction,

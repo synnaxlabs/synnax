@@ -145,27 +145,6 @@ const ends = (doc: schematic.Schematic): string[] =>
   );
 
 describe("Mirror", () => {
-  describe("ports", () => {
-    const CENTER = { x: 50, y: 30 };
-
-    it("should trade the left and right ports across a horizontal flip", () => {
-      expect(Mirror.ports(PORTS, CENTER, "x", 15)).toEqual(
-        new Map([
-          ["1", "2"],
-          ["2", "1"],
-        ]),
-      );
-    });
-
-    it("should leave out a port on the axis of the flip", () => {
-      expect(Mirror.ports(PORTS, CENTER, "x", 15).has("3")).toBe(false);
-    });
-
-    it("should leave out a port with no other port within reach", () => {
-      expect(Mirror.ports(PORTS, CENTER, "y", 15)).toEqual(new Map());
-    });
-  });
-
   describe("actions", () => {
     it("should draw one symbol mirrored and keep its orientation along the flip", () => {
       const doc = createDoc([createNode("a", { x: 40 })]);
@@ -217,6 +196,21 @@ describe("Mirror", () => {
       const { actions, next } = flip(doc, ["a"], "x");
       expect(ends(next).sort()).toEqual(["a:1>b:1", "a:3>d:1", "c:2>a:2"]);
       expect(actions.some((a) => a.type === "set_node_position")).toBe(false);
+    });
+
+    it("should keep each line on a port that no port trades places with", () => {
+      // Across the horizontal axis, the side ports land on themselves, and no port sits
+      // within reach of where the top port lands.
+      const doc = createDoc(
+        [createNode("a", { x: 200 }), createNode("b", { x: 400 }), createNode("c")],
+        [
+          createLine("in", ["c", "2"], ["a", "1"]),
+          createLine("up", ["a", "3"], ["b", "1"]),
+        ],
+      );
+      const { next } = flip(doc, ["a"], "y");
+      expect(symbolOf(next, "a").mirrored).toBe(true);
+      expect(ends(next).sort()).toEqual(["a:3>b:1", "c:2>a:1"]);
     });
 
     it("should trade the places of two symbols and keep their lines", () => {
