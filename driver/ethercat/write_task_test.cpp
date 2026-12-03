@@ -135,7 +135,7 @@ protected:
         const std::string &data_type,
         synnax::channel::Key state_key = 0,
         bool disabled = false
-    ) {
+    ) const {
         x::json::json cfg = {
             {"type", "entry"},
             {"device", saved_slave.key.to_string()},
@@ -152,7 +152,7 @@ protected:
     x::json::json create_unresolved_output_channel_config(
         const synnax::channel::Key &command_key,
         const std::string &pdo_name
-    ) {
+    ) const {
         return {
             {"type", "unresolved"},
             {"device", saved_slave.key.to_string()},

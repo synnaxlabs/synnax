@@ -64,9 +64,8 @@ protected:
             .disabled = disabled,
         };
         EXPECT_NIL(this->client->ethercat.slaves.create(s));
-        const auto [m, err] = this->client->ethercat.masters.retrieve(s.master);
-        EXPECT_NIL(err);
-        auto order = m.slaves;
+        auto order = ASSERT_NIL_P(this->client->ethercat.masters.retrieve(s.master))
+                         .slaves;
         while (order.size() < position)
             order.push_back(x::uuid::create());
         order[position - 1] = s.key;
@@ -183,7 +182,7 @@ protected:
         uint8_t sub_index,
         const std::string &data_type,
         bool disabled = false
-    ) {
+    ) const {
         return {
             {"type", "entry"},
             {"device", saved_slave.key.to_string()},
@@ -198,7 +197,7 @@ protected:
     x::json::json create_unresolved_input_channel_config(
         const synnax::channel::Channel &channel,
         const std::string &pdo_name
-    ) {
+    ) const {
         return {
             {"type", "unresolved"},
             {"device", saved_slave.key.to_string()},
