@@ -20,7 +20,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const fixture = await fixtures.sineTelemetry();
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     // V toggles the toolbar, so it starts closed.
     await capture.hideBottomToolbar(session);

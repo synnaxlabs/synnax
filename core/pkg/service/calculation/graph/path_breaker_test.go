@@ -50,6 +50,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		pstatus = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: pdb}))
 		psvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
+			Framer:  node.Framer,
 			TS:      node.Storage.TS,
 			DB:      pdb,
 			HostKey: node.Identity.HostKey,

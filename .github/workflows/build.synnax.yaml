@@ -753,6 +753,7 @@ jobs:
       - name: Set up pnpm and Node.js
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           # The Linux and macOS build bots keep their pnpm store on a persistent volume.
           # The Windows bots keep it on NVMe next to node_modules, which a stop wipes,

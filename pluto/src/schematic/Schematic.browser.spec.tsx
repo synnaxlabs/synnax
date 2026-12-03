@@ -365,6 +365,35 @@ describe("Schematic", () => {
       expect(await utils.findByRole("menu", { hidden: true })).toBeTruthy();
     });
 
+    it.each([
+      { editable: true, items: ["Zoom to fit", "Zoom to 100%"] },
+      { editable: false, items: ["Zoom to fit"] },
+    ])(
+      "should offer $items on the empty canvas when editable is $editable",
+      async ({ editable, items }) => {
+        const { utils } = await renderSchematic(PUMP, { editable });
+        await utils.findByText("Pump");
+        fireEvent.contextMenu(pane(utils));
+        await utils.findAllByRole("menuitem", { hidden: true });
+        expect(
+          utils.queryAllByRole("menuitem", { name: /^Zoom/, hidden: true }),
+        ).toHaveLength(items.length);
+        items.forEach((item) =>
+          expect(
+            utils.getByRole("menuitem", { name: new RegExp(`^${item}`), hidden: true }),
+          ).toBeTruthy(),
+        );
+      },
+    );
+
+    it("should offer no zoom items on a symbol", async () => {
+      const { utils } = await renderSchematic();
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(node(utils));
+      await utils.findAllByRole("menuitem", { hidden: true });
+      expect(utils.queryByRole("menuitem", { name: /^Zoom/, hidden: true })).toBeNull();
+    });
+
     it("should clear the selection on a right click of the empty canvas", async () => {
       const onSelectionChange = vi.fn();
       const { utils } = await renderSchematic(PUMP, {

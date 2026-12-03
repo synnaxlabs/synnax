@@ -12,16 +12,37 @@ import { z } from "zod";
 import type { primitive } from "@/primitive";
 import { Density } from "@/telem/density";
 import type { TypedArray } from "@/telem/typedArray";
-import { DataTypeCode, dataTypeNameZ } from "@/telem/types.gen";
+import {
+  DATA_TYPE_NAMES,
+  DataTypeCode,
+  type DataTypeName,
+  dataTypeNameZ,
+} from "@/telem/types.gen";
 import {
   type CrudeValueExtension,
   isCrudeValueExtension,
   ValueExtension,
 } from "@/telem/value";
 
-/** DataType is a string that represents a data type. */
+// The empty string is the zero data type, with the unknown type code.
+type Name = DataTypeName | "";
+
+const NAMES: ReadonlySet<string> = new Set<string>([...DATA_TYPE_NAMES, ""]);
+
+const isName = (value: string): value is Name => NAMES.has(value);
+
+// Takes any string as input, so callers may pass names they hold as strings.
+const nameStringZ = z.string().refine(isName, "is not a data type");
+
+/**
+ * DataType is a string that represents a data type. The empty string is the zero data
+ * type.
+ *
+ * @throws {Error} if value is a string that names no data type, or a typed array with
+ * no data type.
+ */
 export class DataType
-  extends ValueExtension<string>
+  extends ValueExtension<Name>
   implements primitive.Stringer, primitive.Hashable
 {
   /** @returns the data type identifier as a string for stable hashing. */
@@ -31,13 +52,11 @@ export class DataType
 
   constructor(value: CrudeDataType) {
     if (isCrudeValueExtension(value, "string")) value = value.value;
-    if (
-      value instanceof DataType ||
-      typeof value === "string" ||
-      typeof value.valueOf() === "string"
-    )
-      super(value.valueOf() as string);
-    else {
+    if (value instanceof DataType) super(value.valueOf());
+    else if (typeof value === "string") {
+      if (!isName(value)) throw new Error(`"${value}" is not a data type`);
+      super(value);
+    } else {
       const t = DataType.ARRAY_CONSTRUCTOR_DATA_TYPES.get(value.constructor.name);
       if (t == null)
         throw new Error(`unable to find data type for ${value.toString()}`);
@@ -165,9 +184,9 @@ export class DataType
     return DataType.BIG_INT_TYPES.some((t) => t.equals(this));
   }
 
-  /** @returns the type code of the data type, or the unknown code when it has none. */
+  /** @returns the type code of the data type, or the unknown code for the zero type. */
   get code(): DataTypeCode {
-    return DataType.CODES.get(this.valueOf()) ?? DataTypeCode.unknown;
+    return this.value === "" ? DataTypeCode.unknown : DataTypeCode[this.value];
   }
 
   /**
@@ -261,10 +280,6 @@ export class DataType
     [DataTypeCode.json, DataType.JSON],
     [DataTypeCode.boolean, DataType.BOOLEAN],
   ]);
-
-  private static readonly CODES = new Map<string, DataTypeCode>(
-    [...DataType.BY_CODE].map(([code, dt]) => [dt.valueOf(), code]),
-  );
 
   private static readonly ARRAY_CONSTRUCTORS: Map<string, TypedArrayConstructor> =
     new Map<string, TypedArrayConstructor>([
@@ -365,8 +380,8 @@ export class DataType
   /** A zod schema for a DataType. */
   static readonly z = z.union([
     z.instanceof(DataType),
-    z.string().transform((v) => new DataType(v)),
-    z.object({ value: z.string() }).transform((v) => new DataType(v)),
+    nameStringZ.transform((v) => new DataType(v)),
+    z.object({ value: nameStringZ }).transform((v) => new DataType(v)),
   ]);
 }
 

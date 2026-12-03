@@ -132,7 +132,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     ]);
     if (!dispatched) throw new Error("the Sequence Logs log is not cached");
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Operations", { exact: true }).first());
     const diagram = page.locator(".pluto-diagram:visible").first();
     await session.waitFor(diagram);
