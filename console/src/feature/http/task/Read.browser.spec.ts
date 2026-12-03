@@ -489,9 +489,7 @@ describe("Read", () => {
     fireEvent.click(screen.getByRole("button", { name: "POST" }));
     await screen.findByLabelText(/^Body/);
     fireEvent.click(screen.getByRole("button", { name: "GET" }));
-    await waitFor(() =>
-      expect(screen.queryByLabelText(/^Body/)).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByLabelText(/^Body/)).toBeNull());
   });
 
   it("should disable and enable an endpoint through the context menu", async () => {

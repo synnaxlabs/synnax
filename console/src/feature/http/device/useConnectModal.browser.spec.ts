@@ -142,9 +142,7 @@ describe("useConnectModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "POST" }));
     await screen.findByLabelText(/^Body/);
     fireEvent.click(screen.getByRole("button", { name: "GET" }));
-    await waitFor(() =>
-      expect(screen.queryByLabelText(/^Body/)).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByLabelText(/^Body/)).toBeNull());
   });
 
   it("should reveal typed expected-value inputs when response validation is enabled", async () => {
