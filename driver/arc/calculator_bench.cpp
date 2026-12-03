@@ -69,8 +69,7 @@ Chain create_chain(const std::int64_t depth) {
     );
     must(retrieve_err);
     const ::arc::runtime::Config cfg{
-        .retrieve_channels =
-            [client](const std::vector<::arc::types::ChannelKey> &keys)
+        .retrieve_channels = [client](const std::vector<::arc::types::ChannelKey> &keys)
             -> std::pair<
                 std::vector<::arc::runtime::state::ChannelDigest>,
                 x::errors::Error> {
@@ -109,8 +108,7 @@ void BM_Compute(benchmark::State &state) {
 }
 
 BENCHMARK(BM_Compute)
-    ->ArgsProduct({{1, 100, 10000}, {1, 3}})
+    ->ArgsProduct({{1, 40, 400}, {1, 3}})
     ->ArgNames({"samples", "depth"})
     ->Unit(benchmark::kMicrosecond);
-}
-}
+}}
