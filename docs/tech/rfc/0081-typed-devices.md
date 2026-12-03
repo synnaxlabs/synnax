@@ -342,11 +342,12 @@ connects. Each entry of `reads`, `writes`, and `unresolved` has a string `key`, 
 channel key, which `@validate unique channel` keeps unique. Validation refuses an entry
 whose `key` is not its `channel`, so a `patch.Set` on `channel` alone fails. For each
 resolved binding, the scan task sends one dispatch with a `resolve` action that holds
-`key`, `from`, and `node`. `Apply` moves the parked binding with `key` to `node`, into
-`reads` when the entry is a `read` and into `writes` when it is a `write`. It does
-nothing when no parked binding has `key`, or when the parked node is no longer `from`,
-so a user edit made after the scan read the binding survives. It refuses the action when
-the target list already has `key`. The binding then stays parked, the scan task sets a
+`key`, `from`, `node`, and the `endpoint` it connected to. `Apply` moves the parked
+binding with `key` to `node`, into `reads` when the entry is a `read` and into `writes`
+when it is a `write`. It does nothing when no parked binding has `key`, when the parked
+node is no longer `from`, or when the endpoint of the server is no longer `endpoint`, so
+a user edit made after the scan read the server survives. It refuses the action when the
+target list already has `key`. The binding then stays parked, the scan task sets a
 warning status, and the other bindings still resolve, since each has its own dispatch.
 These fields are in the configuration group, so the scan task and the user both write
 them. Clients write a keyed list one entry at a time, with `patch.Insert`,

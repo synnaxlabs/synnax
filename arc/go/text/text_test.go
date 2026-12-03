@@ -10708,6 +10708,50 @@ time.wait(duration=500ms) -> output`
 			},
 		)
 
+		DescribeTable(
+			"Should lower math.abs at the head of a flow as an expression node",
+			func(ctx SpecContext, source string, reads map[uint32]string) {
+				resolver := []symbol.Symbol{
+					{
+						Name: "ch_a",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10050,
+					},
+					{
+						Name: "ch_b",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10051,
+					},
+					{
+						Name: "sink",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10052,
+					},
+				}
+				parsedText := MustSucceed(
+					text.Parse(text.Text{Raw: "import math\n" + source}),
+				)
+				inter, diagnostics := text.Analyze(
+					ctx,
+					parsedText,
+					NewRoot(nil, resolver...),
+				)
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				exprNode := findNodeByType(inter.Nodes, "expression_0")
+				Expect(exprNode.Outputs[0].Type).To(Equal(types.F32()))
+				Expect(exprNode.Channels.Read).To(Equal(reads))
+			},
+			Entry("a channel",
+				"math.abs(ch_a) -> sink",
+				map[uint32]string{10050: "ch_a"}),
+			Entry("a channel expression",
+				"math.abs(ch_a + ch_b) -> sink",
+				map[uint32]string{10050: "ch_a", 10051: "ch_b"}),
+		)
+
 		It(
 			"Should lower time.format with a nested call as an expression node",
 			func(ctx SpecContext) {

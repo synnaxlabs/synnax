@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Core } from "@/platform/core";
 import { fillConnectForm, renderCoreUI } from "@/platform/core/testutil";
+import { Link } from "@/platform/link";
 import { findButton } from "@/platform/modals/testutil";
 import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
@@ -106,7 +107,7 @@ describe("Core List", () => {
     fireEvent.contextMenu(await screen.findByText("Alpha"));
     fireEvent.click(await screen.findByText("Copy link"));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0][0]).toBe("synnax://cluster/cluster-alpha");
+    expect(writeText.mock.calls[0][0]).toBe(Link.create("cluster-alpha"));
   });
 
   it("should copy no link and report it for a Core that has never connected", async () => {

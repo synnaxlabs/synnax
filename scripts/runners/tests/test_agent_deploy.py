@@ -299,6 +299,15 @@ class TestInstallCommands:
             "-Labels 'self-hosted,Windows,X64,windows-test-bot'"
         ) in windows[-1]
 
+    def test_should_install_the_start_of_the_cpp_pool(self) -> None:
+        linux, _ = install_commands(
+            commit=COMMIT,
+            host="203.0.113.7",
+            ca="Y2E=",
+            info=instance("ubuntu-cpp-new"),
+        )
+        assert linux[0].endswith("ubuntu-cpp-bot self-hosted,linux,x64,ubuntu-cpp-bot")
+
     def test_should_search_every_known_runner_folder(self) -> None:
         _, windows = install_commands(
             commit=COMMIT,

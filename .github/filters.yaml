@@ -387,6 +387,8 @@ driver: &driver
   - *x_cpp
   - core/pkg/service/icd/testdata/decode/**
   - core/pkg/service/icd/testdata/encode/**
+  - core/pkg/service/icd/testdata/fixtures/**
+  - core/pkg/service/icd/testdata/task/**
   - driver/**
   - vendor/**
 

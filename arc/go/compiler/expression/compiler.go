@@ -240,6 +240,9 @@ func compileFunctionCallExpr[T antlr.ParserRuleContext](
 	if check, ok := floatChecks[target.QualifiedName()]; ok {
 		return emitFloatCheck(ctx, check, concreteInputs[0].Type)
 	}
+	if target.QualifiedName() == absName {
+		return emitAbs(ctx, concreteInputs[0].Type)
+	}
 	ctx.Resolver.EmitCall(ctx.Writer, ctx.WriterID, target, concreteType)
 	defaultOutput, hasDefault := concreteOutputs.Get(ir.DefaultOutputParam)
 	if hasDefault {

@@ -299,12 +299,10 @@ TEST(Resources, KeepsModuleChassisWhileAnotherRackHoldsIt) {
         synnax::ni::chassis::Where{.serial = chassis.key},
         x::filter::one
     ));
-    synnax::ni::chassis::IdentityUpdate moved;
-    moved.rack = other.key;
-    moved.serial = stored_chassis.serial;
-    moved.resource_name = stored_chassis.resource_name;
-    moved.model = stored_chassis.model;
-    ASSERT_NIL_P(client->ni.chassis.update(stored_chassis.key, moved));
+    ASSERT_NIL(client->ni.chassis.dispatch(
+        stored_chassis.key,
+        {synnax::ni::chassis::set({.path = {"rack"}, .value = other.key})}
+    ));
     ASSERT_NIL(resources->sync({chassis, module}));
     const auto stored_module = ASSERT_NIL_P(client->ni.devices.retrieve(
         synnax::ni::device::Where{.serial = module.key},

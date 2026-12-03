@@ -50,6 +50,7 @@ SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
 # tag of their instances.
 STARTS = {
     "ubuntu-build-new": ("ubuntu-build-bot", "self-hosted,linux,x64,ubuntu-build-bot"),
+    "ubuntu-cpp-new": ("ubuntu-cpp-bot", "self-hosted,linux,x64,ubuntu-cpp-bot"),
     "ubuntu": (
         "ubuntu-tester",
         "self-hosted,linux,x64,ubuntu-test-bot",

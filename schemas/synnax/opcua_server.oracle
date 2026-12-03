@@ -352,16 +352,18 @@ Server struct {
     }
 
     action Resolve {
-        key  string
-        from string
-        node string
+        key      string
+        from     string
+        node     string
+        endpoint string
 
         @doc value """
             moves the unresolved binding with the key into the reads or writes, with
             node as its node ID. It does nothing when no unresolved binding has the key,
-            or when the node ID of that binding is no longer from, so an edit that a
-            user made after the scan task read the binding survives. The dispatch fails
-            when the moved binding duplicates a read or write of the same node.
+            when the node ID of that binding is no longer from, or when the endpoint of
+            the server is no longer endpoint, so an edit that a user made after the scan
+            task read the server survives. The dispatch fails when the moved binding
+            duplicates a read or write of the same node.
         """
     }
 
