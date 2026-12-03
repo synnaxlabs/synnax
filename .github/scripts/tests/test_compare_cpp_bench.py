@@ -242,7 +242,7 @@ class TestMain:
         failures: dict[tuple[str, str], str] | None = None,
     ) -> None:
         def fake(
-            base: Path, head_dir: Path, rounds: int, min_time: str
+            *_: object,
         ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
             return {("a_bench", "BM_A"): Case([100, 100, 100], head)}, failures or {}
 
