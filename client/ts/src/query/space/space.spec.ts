@@ -2251,6 +2251,34 @@ describe("Answers", () => {
       const table = newTable();
       table.set([rec("a", 1), rec("b", 2), rec("c", 3)]);
       const fetch = vi.fn(async () => ["a"]);
+      let bump!: (epoch: number) => void;
+      const answers = searchSpace(table, fetch, {
+        onEpoch: (callback) => ((bump = callback), () => {}),
+      });
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      await answers.retrieve({ searchTerm: "x" });
+      const older = Promise.withResolvers<string[]>();
+      const newer = Promise.withResolvers<string[]>();
+      fetch
+        .mockImplementationOnce(async () => await older.promise)
+        .mockImplementationOnce(async () => await newer.promise);
+      table.set("z", rec("z", 9));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      bump(2);
+      expect(fetch).toHaveBeenCalledTimes(3);
+      older.resolve(["b"]);
+      await scheduler.nextTask();
+      expect(answers.getCached({ searchTerm: "x" })).toEqual([rec("a", 1)]);
+      newer.resolve(["c"]);
+      await expect
+        .poll(() => answers.getCached({ searchTerm: "x" }))
+        .toEqual([rec("c", 3)]);
+    });
+
+    it("refetches once more after a refetch that a change raced", async () => {
+      const table = newTable();
+      table.set([rec("a", 1), rec("b", 2), rec("c", 3)]);
+      const fetch = vi.fn(async () => ["a"]);
       const answers = searchSpace(table, fetch);
       answers.onChange({ searchTerm: "x" }, vi.fn());
       await answers.retrieve({ searchTerm: "x" });
@@ -2262,10 +2290,14 @@ describe("Answers", () => {
       table.set("z", rec("z", 9));
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
       table.set("z", rec("z", 10));
-      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      // Past the refetch debounce: a second refetch in flight would have started.
+      await sleep.sleep(TimeSpan.milliseconds(150));
+      expect(fetch).toHaveBeenCalledTimes(2);
       older.resolve(["b"]);
-      await scheduler.nextTask();
-      expect(answers.getCached({ searchTerm: "x" })).toEqual([rec("a", 1)]);
+      await expect
+        .poll(() => answers.getCached({ searchTerm: "x" }))
+        .toEqual([rec("b", 2)]);
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
       newer.resolve(["c"]);
       await expect
         .poll(() => answers.getCached({ searchTerm: "x" }))
