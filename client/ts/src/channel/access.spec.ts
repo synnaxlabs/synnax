@@ -8,9 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { DataType, id } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { channel } from "@/channel";
+import { framer } from "@/framer";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/index";
 import {
   createEmptyRole,
@@ -185,6 +186,44 @@ describe("channel", () => {
       await userClient.channels.store.reconcile();
       expect(userClient.channels.store.get(kept.key)?.name).toEqual(kept.name);
       expect(userClient.channels.store.status(lost.key)).toEqual("unknown");
+    });
+  });
+
+  describe("access changes", () => {
+    it("should read a channel again once the caller regains access to it", async () => {
+      const ch = await client.channels.create({
+        name: `ch_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      const r = await createEmptyRole(client);
+      // Lets the caller open the change stream and retrieve every channel.
+      const grant = async () =>
+        await client.access.policies.create({
+          name: "stream",
+          role: r.key,
+          objects: [channel.TYPE_RESOURCE_ID, framer.TYPE_RESOURCE_ID],
+          actions: ["retrieve"],
+        });
+      const granted = await grant();
+      const { username, password } = await createTestUser(client, { role: r.key });
+      const restricted = createTestClientAs(username, password);
+      onTestFinished(async () => await restricted.close());
+      await restricted.connect();
+      expect((await restricted.channels.retrieve(ch.key)).name).toEqual(ch.name);
+      await client.access.policies.delete(granted.key);
+      const renamed = `ch_${id.create()}`;
+      await client.channels.rename(ch.key, renamed);
+      await grant();
+      await expect
+        .poll(async () => (await restricted.channels.retrieve(ch.key)).name, {
+          timeout: 5000,
+        })
+        .toEqual(renamed);
+      expect(restricted.channels.store.get(ch.key)?.name).toEqual(renamed);
+      await expect(restricted.channels.retrieve(ch.name)).rejects.toSatisfy(
+        NotFoundError.matches,
+      );
     });
   });
 });

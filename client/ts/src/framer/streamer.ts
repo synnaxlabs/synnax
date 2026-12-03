@@ -87,9 +87,10 @@ export const streamerConfigZ = intermediateStreamerConfigZ.or(
 /** Callbacks a streamer config can carry beside its schema fields. */
 export interface StreamerCallbacks {
   /**
-   * Called when the Core drops frames because the streamer fell behind. The changes
-   * in those frames never arrive, so state built from the stream must be read again.
-   * Called once for each run of drops. The stream continues.
+   * Called when the streamer misses changes, because the Core dropped frames when the
+   * streamer fell behind or because the caller's access changed. The missed changes
+   * never arrive, so state built from the stream must be read again. Called once for
+   * each run of drops and once for each access change. The stream continues.
    * @param ranges - Maps each channel that lost samples to their time range. The zero
    * range means the time of the lost samples is unknown. Undefined when the Core sends
    * no ranges.

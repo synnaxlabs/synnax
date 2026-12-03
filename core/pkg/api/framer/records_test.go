@@ -47,7 +47,10 @@ var _ = Describe("Change channels", func() {
 			apiframer.StreamerRequest,
 			apiframer.StreamerResponse,
 		]
+		// missedRequested sets whether open asks for missed markers.
+		missedRequested bool
 	)
+	BeforeEach(func() { missedRequested = false })
 	// find sets ch to the change channel with the given name.
 	find := func(ctx SpecContext, name string) {
 		GinkgoHelper()
@@ -78,8 +81,10 @@ var _ = Describe("Change channels", func() {
 			Expect(client.CloseSend()).To(Succeed())
 			Eventually(done).WithTimeout(5 * time.Second).Should(Receive())
 		})
-		Expect(client.Send(apiframer.StreamerRequest{Keys: channel.Keys{ch.Key()}})).
-			To(Succeed())
+		Expect(client.Send(apiframer.StreamerRequest{
+			Keys:            channel.Keys{ch.Key()},
+			MissedRequested: missedRequested,
+		})).To(Succeed())
 		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
 	}
 	// stream opens a stream of the change channel with the given name as a new user
@@ -555,6 +560,119 @@ var _ = Describe("Change channels", func() {
 		createLabels(ctx, removed)
 		createLabels(ctx, granted)
 		Expect(received()).To(Equal([]resource.ID{label.ResourceID(granted.Key)}))
+	})
+
+	Describe("Access changes", func() {
+		var (
+			u user.User
+			// labels is the policy that lets u retrieve every label.
+			labels policy.Policy
+		)
+		BeforeEach(func(ctx SpecContext) {
+			find(ctx, "sy_label_set")
+			u = newUser(ctx)
+			labels = MustSucceed(rbactestutil.Grant(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				u.Key,
+				[]access.Action{access.ActionRetrieve},
+				resource.ID{Type: resource.TypeLabel},
+			))
+		})
+		// set sets the field at path of labels to value.
+		set := func(ctx SpecContext, path string, value any) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return rbacSvc.Policy.NewWriter(tx, false).Apply(
+					ctx,
+					labels.Key,
+					policy.NewSetAction(
+						policy.SetPayload{Path: []string{path}, Value: value},
+					),
+				)
+			})).To(Succeed())
+		}
+		createLabel := func(ctx SpecContext) resource.ID {
+			GinkgoHelper()
+			l := newLabel()
+			createLabels(ctx, l)
+			return label.ResourceID(l.Key)
+		}
+		// missed expects the next response to be a missed marker that maps every record
+		// channel to the zero range.
+		missed := func() {
+			GinkgoHelper()
+			res := MustSucceed(client.Receive())
+			Expect(res.Missed).To(BeTrue())
+			Expect(res.Frame.Empty()).To(BeTrue())
+			Expect(res.MissedRanges).To(HaveLen(len(svc.Signals.Records())))
+			for key := range svc.Signals.Records() {
+				Expect(res.MissedRanges).To(HaveKeyWithValue(key, telem.TimeRange{}))
+			}
+		}
+
+		It("Should send no missed marker to a stream that did not ask for one", func(
+			ctx SpecContext,
+		) {
+			open(ctx, u)
+			first := createLabel(ctx)
+			Expect(received()).To(Equal([]resource.ID{first}))
+			next := newLabel()
+			set(ctx, "objects", []resource.ID{first, label.ResourceID(next.Key)})
+			createLabel(ctx)
+			createLabels(ctx, next)
+			Expect(received()).To(Equal([]resource.ID{label.ResourceID(next.Key)}))
+		}, SpecTimeout(10*time.Second))
+
+		Context("When the stream asks for missed markers", func() {
+			BeforeEach(func() { missedRequested = true })
+
+			It("Should send a missed marker after an access change", func(
+				ctx SpecContext,
+			) {
+				open(ctx, u)
+				first := createLabel(ctx)
+				Expect(received()).To(Equal([]resource.ID{first}))
+				// The edit keeps the key of the policy.
+				set(ctx, "objects", []resource.ID{first})
+				createLabel(ctx)
+				missed()
+				set(ctx, "objects", []resource.ID{{Type: resource.TypeLabel}})
+				back := createLabel(ctx)
+				Expect(received()).To(Equal([]resource.ID{back}))
+				missed()
+				again := createLabel(ctx)
+				Expect(received()).To(Equal([]resource.ID{again}))
+			}, SpecTimeout(10*time.Second))
+
+			It("Should send no missed marker for a change that keeps access", func(
+				ctx SpecContext,
+			) {
+				open(ctx, u)
+				set(ctx, "name", "renamed")
+				first := createLabel(ctx)
+				Expect(received()).To(Equal([]resource.ID{first}))
+				second := createLabel(ctx)
+				Expect(received()).To(Equal([]resource.ID{second}))
+			}, SpecTimeout(10*time.Second))
+
+			It("Should send a missed marker once the role of the subject changes", func(
+				ctx SpecContext,
+			) {
+				open(ctx, u)
+				other := role.Role{Name: "change-channel"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return rbacSvc.Role.NewWriter(tx, false).Create(ctx, &other)
+				})).To(Succeed())
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return userSvc.NewWriter(tx).SetRole(ctx, other.Key, u.Key)
+				})).To(Succeed())
+				createLabel(ctx)
+				missed()
+			}, SpecTimeout(10*time.Second))
+		})
 	})
 })
 
