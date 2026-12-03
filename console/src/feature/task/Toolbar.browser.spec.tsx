@@ -45,11 +45,7 @@ import {
 } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import {
-  createIdentifier,
-  createSlaveDevice,
-  STATUS_ENTRY,
-} from "@/feature/ethercat/testutil";
+import { createBusSlave, createMaster, STATUS_ENTRY } from "@/feature/ethercat/testutil";
 import { NI } from "@/feature/ni";
 import { createNIDevice } from "@/feature/ni/task/testutil";
 import { Task } from "@/feature/task";
@@ -941,12 +937,7 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
   };
 
   const createSlave = async (): Promise<string> =>
-    (
-      await createSlaveDevice(client, slaveRack.key, {
-        identifier: createIdentifier(),
-        network: "eth0",
-      })
-    ).key;
+    (await createBusSlave(client, await createMaster(client, slaveRack.key))).key;
 
   const createReadTask = async (channels: channel.Channel[]) => {
     const slave = await createSlave();
