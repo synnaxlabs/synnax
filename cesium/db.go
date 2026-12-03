@@ -262,6 +262,13 @@ func (db *DB) Close() error {
 			release()
 		}
 	}
+	// A skipped directory has nothing to close, so its retain on its index goes here.
+	for key := range db.mu.skippedDirs {
+		if release, ok := db.mu.indexRetains[key]; ok {
+			delete(db.mu.indexRetains, key)
+			release()
+		}
+	}
 	db.drops.Lock()
 	for u := range db.drops.pending {
 		if holds := u.Holds(); holds > 0 {
