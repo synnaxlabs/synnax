@@ -94,7 +94,7 @@ server_trust_from_proto(const ::service::tls::pb::ServerTrust &pb);
 /// @brief TLS configures a TLS connection to a server.
 struct TLS {
     /// @brief server_trust is which server certificates the client trusts.
-    ServerTrust server_trust = SystemRootsServerTrust{};
+    ServerTrust server_trust = ServerTrust{std::in_place_type<SystemRootsServerTrust>};
     /// @brief client_certificate is the certificate and private key that the client
     /// presents to the server. Absent presents no certificate.
     std::optional<::synnax::certificate::Key> client_certificate;

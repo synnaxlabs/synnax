@@ -144,7 +144,7 @@ class Client:
         :param where: A filter tree that the environments must also match.
         :param search_term: A fuzzy search term matched against environment names.
         :param limit: The maximum number of environments to retrieve.
-        :param order: The order of the environments. Defaults to key order.
+        :param order: The order of the environments. Defaults to no set order.
         :param after: Retrieves the environments past this position in the order: the
             key of the last environment of the page before, and its value of the order
             field.

@@ -52,7 +52,7 @@ class Order(BaseModel):
     """Is a sort of panels.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -170,7 +170,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the panels to retrieve. An absent where selects all of them.
         search_term: Keeps the panels that match the term, closest match first.
-        order: Sorts the panels. An absent order sorts them by key.
+        order: Sorts the panels. An absent order returns them in no set order.
         after: Starts the panels strictly past this position in their order.
         limit: Is the most panels to return.
     """

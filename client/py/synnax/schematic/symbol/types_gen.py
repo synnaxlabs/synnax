@@ -101,7 +101,7 @@ class Order(BaseModel):
     """Is a sort of symbols.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -441,7 +441,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the symbols to retrieve. An absent where selects all of them.
         search_term: Keeps the symbols that match the term, closest match first.
-        order: Sorts the symbols. An absent order sorts them by key.
+        order: Sorts the symbols. An absent order returns them in no set order.
         after: Starts the symbols strictly past this position in their order.
         limit: Is the most symbols to return.
         include_uses: Includes the uses of each record.
