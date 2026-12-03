@@ -1163,6 +1163,7 @@ describe("Schematic editing", () => {
         [valve("a", { x: 100, y: 100 })],
         [],
         [],
+        true,
         HANDLES,
       );
       const from = body("a");
@@ -1180,6 +1181,7 @@ describe("Schematic editing", () => {
         [valve("a", { x: 100, y: 100 })],
         [],
         [],
+        true,
         HANDLES,
       );
       const from = body("a");
@@ -1201,6 +1203,7 @@ describe("Schematic editing", () => {
         [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })],
         [pipe("e", ["a", "2"], ["b", "1"])],
         [],
+        true,
         PARTNER,
       );
       const target = toFlow(port("a", "2")).y;
