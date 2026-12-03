@@ -190,46 +190,18 @@ func newModuleClashMigration(cfg parser.Config) gorp.Migration {
 			if err != nil || len(reads) == 0 {
 				return err
 			}
-			var channels []channel.Channel
-			if err = gorp.NewRetrieve[channel.Key, channel.Channel]().
-				Entries(&channels).
-				Exec(ctx, tx); err != nil {
+			top, err := readTopLevel(ctx, tx)
+			if err != nil {
 				return err
-			}
-			var folders []group.Group
-			if err = gorp.NewRetrieve[group.Key, group.Group]().
-				Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
-					return g.Scope == resource.TypeChannel && g.Parent == nil, nil
-				})).
-				Entries(&folders).
-				Exec(ctx, tx); err != nil {
-				return err
-			}
-			slices.SortFunc(
-				folders,
-				func(a, b group.Group) int { return a.Key.Compare(b.Key) },
-			)
-			topLevel := make(set.Set[string], len(folders))
-			held := make(map[group.Key]set.Set[string], len(folders))
-			for _, ch := range channels {
-				if ch.Group == nil {
-					topLevel.Add(ch.Name)
-				} else if names, ok := held[*ch.Group]; ok {
-					names.Add(ch.Name)
-				} else {
-					held[*ch.Group] = set.New(ch.Name)
-				}
-			}
-			for _, f := range folders {
-				topLevel.Add(f.Name)
 			}
 			var renamed []group.Group
-			for _, f := range folders {
-				if !slices.ContainsFunc(reads[f.Name].Slice(), held[f.Key].Contains) {
+			for _, f := range top.folders {
+				held := top.held[f.Key]
+				if !slices.ContainsFunc(reads[f.Name].Slice(), held.Contains) {
 					continue
 				}
-				name := channelv1.FreeName(f.Name, topLevel.Contains)
-				topLevel.Add(name)
+				name := channelv1.FreeName(f.Name, top.names.Contains)
+				top.names.Add(name)
 				if err = channelv1.StageRename(
 					ctx,
 					tx,
@@ -245,6 +217,51 @@ func newModuleClashMigration(cfg parser.Config) gorp.Migration {
 			return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, renamed...)
 		},
 	)
+}
+
+// topLevel holds the top-level channel folders in key order, the names that the
+// top-level channels and folders hold, and the names of the channels in each folder.
+type topLevel struct {
+	folders []group.Group
+	names   set.Set[string]
+	held    map[group.Key]set.Set[string]
+}
+
+func readTopLevel(ctx context.Context, tx gorp.Tx) (topLevel, error) {
+	var channels []channel.Channel
+	if err := gorp.NewRetrieve[channel.Key, channel.Channel]().
+		Entries(&channels).
+		Exec(ctx, tx); err != nil {
+		return topLevel{}, err
+	}
+	var top topLevel
+	if err := gorp.NewRetrieve[group.Key, group.Group]().
+		Where(gorp.Match(func(_ gorp.Context, g *group.Group) (bool, error) {
+			return g.Scope == resource.TypeChannel && g.Parent == nil, nil
+		})).
+		Entries(&top.folders).
+		Exec(ctx, tx); err != nil {
+		return topLevel{}, err
+	}
+	slices.SortFunc(
+		top.folders,
+		func(a, b group.Group) int { return a.Key.Compare(b.Key) },
+	)
+	top.names = make(set.Set[string], len(top.folders))
+	top.held = make(map[group.Key]set.Set[string], len(top.folders))
+	for _, ch := range channels {
+		if ch.Group == nil {
+			top.names.Add(ch.Name)
+		} else if names, ok := top.held[*ch.Group]; ok {
+			names.Add(ch.Name)
+		} else {
+			top.held[*ch.Group] = set.New(ch.Name)
+		}
+	}
+	for _, f := range top.folders {
+		top.names.Add(f.Name)
+	}
+	return top, nil
 }
 
 // moduleReads returns the members that the stored Arcs read from each module, by the

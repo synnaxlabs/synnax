@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
+	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/text"
@@ -22,50 +23,48 @@ import (
 
 // ModuleReads returns each two-segment name in the text of src that no call follows
 // and whose head names a module in the scope that a v0.62 Core gave src: an import of a
-// program, or each module of ambient for a graph body. It parses src with cfg as a
-// v0.62 Core parsed it, and returns nil when src does not parse. A calculation reads no
-// module, since a v0.62 Core imported none for it.
+// program, or each module of ambient for a graph body. It parses src and each format
+// string placeholder with cfg as a v0.62 Core parsed them. A text that does not parse
+// reads nothing, and a calculation reads no module, since a v0.62 Core imported none
+// for it.
 func ModuleReads(
 	src Source,
 	cfg parser.Config,
 	ambient []*symbol.Symbol,
 ) ([]parser.Name, error) {
-	modules := make(set.Set[string])
+	reads := &memberReads{modules: make(set.Set[string]), cfg: cfg}
 	var tree antlr.Tree
 	switch src.Form {
 	case FormCalculation:
-		return nil, nil
 	case FormBody:
-		block, diag := parser.ParseBlock(src.Text, cfg)
-		if diag != nil {
-			return nil, nil
+		if block, diag := parser.ParseBlock(src.Text, cfg); diag == nil {
+			tree = block
 		}
-		tree = block
 		for _, s := range ambient {
 			if s.Kind == symbol.KindModule && !s.Internal {
-				modules.Add(s.Name)
+				reads.modules.Add(s.Name)
 			}
 		}
 	case FormProgram:
-		t, diag := text.Parse(text.Text{Raw: src.Text}, cfg)
-		if diag != nil {
-			return nil, nil
-		}
-		tree = t.AST
-		for _, imp := range parser.Imports(t.AST) {
-			modules.Add(imp.Alias)
+		if t, diag := text.Parse(text.Text{Raw: src.Text}, cfg); diag == nil {
+			tree = t.AST
+			for _, imp := range parser.Imports(t.AST) {
+				reads.modules.Add(imp.Alias)
+			}
 		}
 	default:
 		return nil, errors.Newf("unknown text form %d", src.Form)
 	}
-	reads := &memberReads{modules: modules}
-	antlr.ParseTreeWalkerDefault.Walk(reads, tree)
+	if tree != nil {
+		antlr.ParseTreeWalkerDefault.Walk(reads, tree)
+	}
 	return reads.names, nil
 }
 
 type memberReads struct {
 	parser.BaseArcParserListener
 	modules set.Set[string]
+	cfg     parser.Config
 	names   []parser.Name
 }
 
@@ -81,5 +80,31 @@ func (m *memberReads) EnterQualifiedIdentifier(qid *parser.QualifiedIdentifierCo
 	head, tail := parser.QualifiedNameParts(qid)
 	if !strings.Contains(tail, ".") && m.modules.Contains(head) {
 		m.names = append(m.names, parser.Name{Head: head, Tail: tail})
+	}
+}
+
+// VisitTerminal walks the expression of each placeholder of a format string, which the
+// parse tree holds only as the text of its token.
+func (m *memberReads) VisitTerminal(node antlr.TerminalNode) {
+	switch node.GetSymbol().GetTokenType() {
+	case parser.ArcLexerSTR_LITERAL, parser.ArcLexerSTR_LITERAL_MULTI:
+	default:
+		return
+	}
+	body, flags, ok := literal.StripQuotes(node.GetText())
+	if !ok || !flags.Format {
+		return
+	}
+	segments, err := literal.FmtStrSplit(body, flags)
+	if err != nil {
+		return
+	}
+	for _, seg := range segments {
+		if !seg.IsPlaceholder {
+			continue
+		}
+		if expr, diag := parser.ParseExpression(seg.Text, m.cfg); diag == nil {
+			antlr.ParseTreeWalkerDefault.Walk(m, expr)
+		}
 	}
 }

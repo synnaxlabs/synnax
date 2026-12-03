@@ -33,6 +33,12 @@ var _ = Describe("ModuleReads", func() {
 		Entry("a graph body, which reads each module with no import",
 			v1.Source{Text: "{ return math.inf }", Form: v1.FormBody},
 			[]parser.Name{{Head: "math", Tail: "inf"}}),
+		Entry("a format string placeholder in a program",
+			v1.Source{Text: "import math\nx := f\"{math.inf}\"", Form: v1.FormProgram},
+			[]parser.Name{{Head: "math", Tail: "inf"}}),
+		Entry("a format string placeholder in a graph body",
+			v1.Source{Text: "{ return f\"a {math.inf:.2f} b\" }", Form: v1.FormBody},
+			[]parser.Name{{Head: "math", Tail: "inf"}}),
 	)
 
 	DescribeTable("Should find no member read",
@@ -52,6 +58,8 @@ var _ = Describe("ModuleReads", func() {
 			v1.Source{Text: "return math.inf", Form: v1.FormCalculation}),
 		Entry("in a text that does not parse",
 			v1.Source{Text: "{ return math.inf +", Form: v1.FormBody}),
+		Entry("in a string that is not a format string",
+			v1.Source{Text: "{ return \"{math.inf}\" }", Form: v1.FormBody}),
 	)
 
 	It("Should fail on an unknown form", func() {
