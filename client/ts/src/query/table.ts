@@ -301,8 +301,9 @@ export class Table<
   // The touch sequence when the last trim ran. A trim keeps every entry touched since,
   // since a fetch in flight may not yet hold the records it just wrote.
   private trimmedAt = 0;
-  // Counts reconciles. A fetch in flight across one refetches its keys once it lands,
-  // since the reconcile could not see them.
+  // Counts reconciles. A fetch in flight across one refetches its keys once it lands.
+  // The reconcile cannot see a key that the table did not hold, and the older answer
+  // for a held key can land after the answer of the reconcile.
   private reconciles = 0;
 
   constructor({
@@ -984,11 +985,16 @@ export class Table<
       if (this.closed) throw closedError();
       return await fetchBatcher.enqueue(keys);
     };
-    this.refresh(keys, fetch, true).catch((exc: unknown) => {
-      // The reconcile after the next reconnect fetches them.
-      if (isOffline(exc)) return;
-      this.onError(new Error("failed to refetch entries", { cause: exc }));
-    });
+    const reconciles = this.reconciles;
+    this.refresh(keys, fetch, true)
+      .then(() => {
+        if (this.reconciles !== reconciles) this.refetch(keys);
+      })
+      .catch((exc: unknown) => {
+        // The reconcile after the next reconnect fetches them.
+        if (isOffline(exc)) return;
+        this.onError(new Error("failed to refetch entries", { cause: exc }));
+      });
   }
 
   /**

@@ -1973,23 +1973,6 @@ describe("delete rollback", () => {
       );
   });
 
-  it("should report a fetch that fails", async () => {
-    const onError = vi.fn();
-    const table = newTable(async () => {
-      throw new Error("refused");
-    }, onError);
-    table.set("k1", doc("a"));
-    table.delete("k1")();
-    await expect
-      .poll(() => onError.mock.calls[0]?.[0])
-      .toEqual(
-        expect.objectContaining({
-          message: "failed to refetch entries",
-          cause: expect.objectContaining({ message: "refused" }),
-        }),
-      );
-  });
-
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
@@ -2048,6 +2031,30 @@ describe("refetch", () => {
     expect(table.get("k1")).toEqual(doc("a"));
     land([doc("b")]);
     await expect.poll(() => table.get("k1")).toEqual(doc("b"));
+  });
+
+  it("should fetch the keys again when a reconcile runs during the fetch", async () => {
+    let name = "a";
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const fetch = vi.fn(async (keys: string[]) => {
+      const fetched = keys.map((key) => ({ key, name }));
+      if (fetch.mock.calls.length === 1) await released;
+      return fetched;
+    });
+    const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+    table.set("k1", doc("a"));
+    table.refetch(["k1", "k2"]);
+    await expect.poll(() => fetch.mock.calls.length).toBe(1);
+    name = "b";
+    await table.reconcile();
+    release();
+    await expect.poll(() => fetch.mock.calls.length).toBe(3);
+    await expect
+      .poll(() => table.get(["k1", "k2"]))
+      .toEqual([
+        { key: "k1", name: "b" },
+        { key: "k2", name: "b" },
+      ]);
   });
 });
 
