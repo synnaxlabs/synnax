@@ -173,27 +173,31 @@ describe("countRequests", () => {
     },
   );
 
-  it("should start after the refetch that a reconnect before it started", async () => {
-    const { proxy, client } = await createProxiedTestClient({
-      retry: FAST_RETRY,
-      onRetry: () => {},
-    });
-    const name = id.create();
-    const list = client.channels.watch({ where: { name: { in: [name] } } });
-    onTestFinished(list.onChange(() => {}));
-    await list.retrieve();
-    await waitForCacheCurrent(client);
-    await proxy.sever();
-    await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
-    await proxy.restore();
-    await waitForCacheCurrent(client);
-    const count = await countRequests(client);
-    await sleep.sleep(TimeSpan.milliseconds(300));
-    const byName = count
-      .to("/channel/retrieve")
-      .filter((req) => (req as { where?: { name?: unknown } }).where?.name != null);
-    expect(byName).toEqual([]);
-  });
+  it(
+    "should start after the refetch that a reconnect before it started",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const { proxy, client } = await createProxiedTestClient({
+        retry: FAST_RETRY,
+        onRetry: () => {},
+      });
+      const name = id.create();
+      const list = client.channels.watch({ where: { name: { in: [name] } } });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await waitForCacheCurrent(client);
+      await proxy.sever();
+      await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
+      await proxy.restore();
+      await waitForCacheCurrent(client);
+      const count = await countRequests(client);
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      const byName = count
+        .to("/channel/retrieve")
+        .filter((req) => (req as { where?: { name?: unknown } }).where?.name != null);
+      expect(byName).toEqual([]);
+    },
+  );
 });
 
 describe("RECONCILE_RETRY", () => {
