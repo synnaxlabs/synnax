@@ -7,7 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Cases of the bus integrations, which ship dark."""
+"""Cases of the bus integrations: serial, TCP, and UDP."""
 
 from abc import abstractmethod
 from collections.abc import Callable
@@ -27,7 +27,7 @@ from tests.driver.task import (
 )
 
 INTEGRATIONS = ["serial", "tcp", "udp"]
-"""The bus integrations, which the Driver of a run leaves off."""
+"""The integrations that the standalone Driver of each case runs."""
 DRIVER_UP_TIMEOUT = 30 * sy.TimeSpan.SECOND
 SETPOINTS: list[list[float]] = [[12.5], [37.25]]
 """The setpoint of each round of commands of a write case."""
@@ -64,9 +64,9 @@ def wait_for_lines(
 
 
 class BusCase(SimulatorCase):
-    """Base class for cases of the bus integrations. The Driver of the run leaves them
-    off, so each case runs a standalone Driver of its own that runs only them. The
-    devices of the simulators sit on the rack of that Driver."""
+    """Base class for cases of the bus integrations. Each case runs a standalone Driver
+    of its own that runs only them. The devices of the simulators sit on the rack of
+    that Driver."""
 
     def __init__(self, **kwargs: Unpack[Config]) -> None:
         super().__init__(**kwargs)
