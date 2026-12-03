@@ -12,7 +12,8 @@ marked agent-ready goes to an agent that writes public PRs.
 
 - Your last message is your only output. Never push, commit, open a PR or an issue,
   comment, or post anywhere. Write files only under `$AGENT_OUT_DIR`.
-- Read only the files under `$POSTHOG_DIR`. You have no PostHog key and need none.
+- Read PostHog data only from the files under `$POSTHOG_DIR`. You have no PostHog key
+  and need none.
 - Never name a person, a company, or an email address. Write "an external user".
 - Never write text that a user typed or named: the names of channels, devices, racks,
   ranges, schematics, tasks, plots, projects, and labels, and hosts, IP addresses, file
@@ -40,15 +41,18 @@ The files:
   to 5 `members`. A member has a `session`, the scanner's `tags` and `text`, its
   `key_moment`, and the `moments` that the text cites.
 - `errors.json`: the 10 error tracking issues of external Desktop exceptions with the
-  most people. Each has up to 5 events, with the `session`, the `second` in its
-  recording, the Desktop `version`, and the `exceptions` with their stacks.
+  most people. Each has its `people` and `events` counts and up to 5 `samples`, with the
+  `session`, the `second` in its recording, the Desktop `version`, and the `exceptions`
+  with their stacks.
 - `sessions/<session>.json`, one for each session:
   - `version` and `os`: the Desktop version, or null when the script found none, and the
     operating system.
   - `events`: such as `core_exited` with its `reason` (`crashed` for a crash),
     `exit_code`, and `uptime_seconds`; `core_restart_exhausted` when Desktop gave up
     restarting the Core; `app_opened` for a launch; and `$exception` with its
-    `error_issue`.
+    `error_issue`. `events_cut` is true when the script kept only 300: the exits,
+    restarts, and launches, then the earliest of the rest. When `recording` is not
+    `read`, event times can count from the first event.
   - `recording`: `read`, or why the script could not read it.
   - `moments`: for up to 4 cited moments, the text of each window at that second, and
     the `changes` from 30 seconds before to 30 seconds after it. A change is text that
@@ -65,7 +69,7 @@ loading shows in the recording.
 1. Read `AGENTS.md`, `console/AGENTS.md`, and `docs/agents/architecture.md`.
 2. Read `groups.json` and `errors.json`.
 3. For each group and error tracking issue, read the session files of its members or
-   events. Confirm what the user saw in the window text and the changes at each moment,
+   samples. Confirm what the user saw in the window text and the changes at each moment,
    and check the events around it. A scanner summary alone is not evidence: drop what
    the recording and events do not show.
 4. Find the cause in the code, as `path:line` on `main`. Read the code at the tag of the

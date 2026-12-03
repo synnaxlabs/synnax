@@ -459,14 +459,18 @@ class TestMain:
             issue("SY-7", "started", comments=1),
         ],
     )
-    def test_should_leave_an_issue_that_an_earlier_attempt_changed(
+    def test_should_only_link_an_issue_that_an_earlier_attempt_changed(
         self, encrypt: Encrypt, done: dict[str, Any]
     ) -> None:
-        """Should not comment again on a rerun of the job."""
+        """Should add the links that the attempt left out, and not comment again."""
         encrypt(report(problem()))
         linear = FakeLinear({GROUP_URL: [done]})
         assert main([], linear, open_token) == 0
-        assert linear.created == linear.attached == linear.comments == []
+        assert linear.created == linear.comments == []
+        assert [(a["issueId"], a["url"]) for a in linear.attached] == [
+            ("SY-7", GROUP_URL),
+            ("SY-7", ERROR_URL),
+        ]
         assert "Done by an earlier attempt of this run: 1." in linear.slack()[0]
         _, query = linear.sent[1]
         assert query["variables"]["run"] == "https://run"

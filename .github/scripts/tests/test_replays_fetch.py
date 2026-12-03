@@ -19,7 +19,17 @@ from typing import Any
 import pytest
 import yaml
 
-from replays_fetch import SCANNERS, Unreadable, main, ms, parse_lines, replay
+from replays_fetch import (
+    SCANNERS,
+    PostHog,
+    Reader,
+    Session,
+    Unreadable,
+    main,
+    ms,
+    parse_lines,
+    replay,
+)
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / "workflows"
 KEY = "phx_test"
@@ -149,6 +159,17 @@ def iso(at: int) -> str:
     return datetime.fromtimestamp((START + at) / 1000, UTC).isoformat()
 
 
+def exit_row(at: int) -> list[Any]:
+    """Returns the query row of a Core crash at a time in the recording."""
+    exited = [SESSION, iso(at), "core_exited", None, "install-1", "Windows"]
+    return [*exited, "crashed", "1", "300", None, None]
+
+
+def exception_row(at: int) -> list[Any]:
+    """Returns the query row of an exception at a time in the recording."""
+    return [SESSION, iso(at), "$exception", None, "install-1", "Windows"] + [None] * 5
+
+
 class FakePostHog:
     """Answers the requests of one fetch and records them."""
 
@@ -156,6 +177,10 @@ class FakePostHog:
         self.sent: list[tuple[str, str, dict[str, Any] | None, dict[str, str]]] = []
         self.recording = JSONL
         self.groups = b""
+        self.sample_session = SESSION
+        self.exception_list: str | None = None
+        # The session event rows, in the order the query returns them.
+        self.events = [exit_row(1000)]
         # The HTTP statuses that the first requests to a path fragment fail with.
         self.fail: dict[str, list[int]] = {}
 
@@ -228,15 +253,15 @@ class FakePostHog:
             found = [
                 {"type": "Error", "value": "boom", "stacktrace": {"frames": frames}}
             ]
-            sample = [ERROR, iso(4500), SESSION, json.dumps(found), "0.62.1", "Windows"]
-            return [sample]
-        if "app_opened" in query:
+            listed = self.exception_list or json.dumps(found)
+            session, version = self.sample_session, "0.62.1"
+            return [[ERROR, iso(4500), session, listed, version, "Windows"]]
+        if "event = 'app_opened'" in query:
             return [
                 ["install-1", "2026-12-02T00:00:00Z", "0.62.0"],
                 ["install-1", "2026-11-30T00:00:00Z", "0.61.0"],
             ]
-        exited = [SESSION, iso(1000), "core_exited", None, "install-1", "Windows"]
-        return [[*exited, "crashed", "1", "300", None, None]]
+        return self.events
 
     def requests(self, fragment: str) -> list[tuple[str, dict[str, str]]]:
         """Returns the method and parameters of each request to a path fragment."""
@@ -307,6 +332,7 @@ class TestDecode:
         [
             ("(\xb5/\xfd", "a field is not gzip"),
             ("’", "a field is not latin1 bytes"),
+            ("\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\xff\xff", "does not inflate"),
         ],
     )
     def test_should_reject_a_field_it_cannot_decode(
@@ -315,6 +341,47 @@ class TestDecode:
         """Should fail with a fixed reason that quotes nothing."""
         with pytest.raises(Unreadable, match=reason):
             parse_lines(json.dumps(["w1", {"type": 2, "timestamp": 1, "data": field}]))
+
+    def test_should_read_back_to_the_full_snapshot_of_a_window(self) -> None:
+        """Should fetch earlier blobs when the blobs around a moment have no full
+        snapshot, and replay the window from that snapshot."""
+        minute = 60_000
+        steps = [
+            [["w1", event(i * minute, 3, mutation(texts=[{"id": 9, "value": f"{i}"}]))]]
+            for i in range(1, 12)
+        ]
+        blobs = [[RECORDING[1]], *steps]
+        sent: list[dict[str, str]] = []
+
+        def send(
+            method: str, url: str, body: dict[str, Any] | None, headers: dict[str, str]
+        ) -> bytes:
+            params = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+            sent.append(params)
+            if params.get("blob_v2") == "true":
+                sources = [
+                    {
+                        "source": "blob_v2",
+                        "blob_key": str(i),
+                        "start_timestamp": iso(i * minute),
+                        "end_timestamp": iso((i + 1) * minute - 1),
+                    }
+                    for i in range(len(blobs))
+                ]
+                return json.dumps({"sources": sources}).encode()
+            first, last = int(params["start_blob_key"]), int(params["end_blob_key"])
+            lines = [json.dumps(e) for b in blobs[first : last + 1] for e in b]
+            return "\n".join(lines).encode()
+
+        session = Session(SESSION, key_moments=[11 * 60 + 30])
+        Reader(PostHog(send, KEY), 1.0, lambda: 0.0).read(session)
+        assert [(p["start_blob_key"], p["end_blob_key"]) for p in sent[1:]] == [
+            ("10", "11"),
+            ("0", "9"),
+        ]
+        [moment] = session.moments
+        assert moment["windows"][0]["text"] == "11"
+        assert [(c["second"], c["text"]) for c in moment["changes"]] == [(660.0, "11")]
 
 
 class TestMain:
@@ -462,14 +529,58 @@ class TestMain:
         assert session["recording"] == "not read: the download failed"
         assert session["moments"] == []
 
-    def test_should_go_on_when_a_recording_does_not_decode(
+    def test_should_write_events_in_time_order_from_the_first(
         self, posthog: FakePostHog, tmp_path: Path
     ) -> None:
-        """Should give the fixed reason in the session file."""
-        posthog.recording = json.dumps(["w1", event(0, 2, "(\xb5/\xfd")])
+        """Should sort the exits that the query puts first, and count event times from
+        the earliest event when there is no recording."""
+        posthog.events = [exit_row(5000), exception_row(2000), exception_row(3000)]
+        posthog.fail = {"/snapshots": [404]}
         assert run(posthog, tmp_path) == 0
         session = json.loads((tmp_path / "sessions" / f"{SESSION}.json").read_text())
-        assert session["recording"] == "not read: a field is not gzip"
+        assert [(e["second"], e["event"]) for e in session["events"]] == [
+            (0.0, "$exception"),
+            (1.0, "$exception"),
+            (3.0, "core_exited"),
+        ]
+        assert session["events_cut"] is False
+
+    @pytest.mark.parametrize(
+        ("line", "reason"),
+        [
+            (["w1", event(0, 2, "(\xb5/\xfd")], "a field is not gzip"),
+            (["w1", 5], "an event does not decode"),
+        ],
+    )
+    def test_should_go_on_when_a_recording_does_not_decode(
+        self, posthog: FakePostHog, tmp_path: Path, line: list[Any], reason: str
+    ) -> None:
+        """Should give the fixed reason in the session file."""
+        posthog.recording = json.dumps(line)
+        assert run(posthog, tmp_path) == 0
+        session = json.loads((tmp_path / "sessions" / f"{SESSION}.json").read_text())
+        assert session["recording"] == f"not read: {reason}"
+
+    def test_should_drop_a_session_id_that_a_client_forged(
+        self, posthog: FakePostHog, tmp_path: Path
+    ) -> None:
+        """Should never put a session ID that is not a UUID in a path or a URL."""
+        posthog.sample_session = "../../forged"
+        assert run(posthog, tmp_path / "bundle") == 0
+        assert not (tmp_path / "forged.json").exists()
+        errors = json.loads((tmp_path / "bundle" / "errors.json").read_text())
+        assert errors["issues"][0]["samples"][0]["session"] is None
+        assert "forged" not in json.dumps(posthog.queries())
+
+    @pytest.mark.parametrize("listed", ["{", '{"type": "Error"}', "[5]"])
+    def test_should_go_on_when_an_exception_list_does_not_decode(
+        self, posthog: FakePostHog, tmp_path: Path, listed: str
+    ) -> None:
+        """Should keep the sample with no exceptions, because clients set the list."""
+        posthog.exception_list = listed
+        assert run(posthog, tmp_path) == 0
+        errors = json.loads((tmp_path / "errors.json").read_text())
+        assert errors["issues"][0]["samples"][0]["exceptions"] == []
 
     def test_should_print_only_the_type_of_an_unexpected_error(
         self,

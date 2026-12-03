@@ -22,9 +22,10 @@ that links a source is the problem's issue:
   An agent-ready issue also gets its cause under `## Agent`, which starts an agent on it
   (see dispatch_agents.py).
 
-A failed problem does not stop the others. A rerun of the job retries it: the pass
-skips an issue that this run already changed, and files each issue under an ID that the
-run and the sources set, so it finds an issue that a failed attempt left unlinked.
+A failed problem does not stop the others. A rerun of the job retries it: the pass only
+links the sources to an issue that this run already changed, and files each issue under
+an ID that the run and the sources set, so it finds an issue that a failed attempt left
+unlinked.
 
 --dry-run changes nothing in Linear but files one issue, with no labels, that lists
 what a real pass would do. Posts the counts, the issue links, and the failures to
@@ -163,8 +164,8 @@ class Report:
 
 @dataclass(frozen=True)
 class Plan:
-    """What a pass does with one problem: file, update, skip, or nothing ("done") when
-    an earlier attempt of this run changed its issue."""
+    """What a pass does with one problem: file, update, skip, or only link ("done")
+    when an earlier attempt of this run changed its issue."""
 
     action: str
     problem: Problem
@@ -390,7 +391,7 @@ def attach(send: Send, token: str, issue_id: str, sources: tuple[Source, ...]) -
         linear(send, token, ATTACH, {"input": attachment})
 
 
-def issue_key(p: Plan, run_url: str) -> str:
+def new_issue_id(p: Plan, run_url: str) -> str:
     """Returns the ID of the problem's new issue, the same on each attempt of a run."""
     sources = sorted(s.url for s in p.problem.sources)
     digest = hashlib.sha256("\n".join([run_url, *sources]).encode()).digest()
@@ -402,21 +403,22 @@ def file_linked(
 ) -> str:
     """Files the problem's issue with all its links and returns its URL. Raises Failed
     after TRIES tries."""
-    key = issue_key(p, run_url)
+    issue_id = new_issue_id(p, run_url)
     url = None
     for attempt in range(TRIES):
         if attempt:
             sleep(2**attempt)
         try:
             # A create that timed out can still have filed the issue.
-            found = linear(send, token, FIND_QUERY, {"id": key})["issues"]["nodes"]
+            found = linear(send, token, FIND_QUERY, {"id": issue_id})["issues"]["nodes"]
             if found:
                 url = found[0]["url"]
             else:
                 text = body(p, run_url)
-                filed = file_issue(send, token, p.problem.title, text, p.labels, key)
+                title = p.problem.title
+                filed = file_issue(send, token, title, text, p.labels, issue_id)
                 url = filed["url"]
-            attach(send, token, key, p.problem.sources)
+            attach(send, token, issue_id, p.problem.sources)
             return url
         except (OSError, RuntimeError):
             continue
@@ -428,15 +430,17 @@ def file_linked(
 def apply(
     send: Send, token: str, p: Plan, run_url: str, sleep: Callable[[float], None]
 ) -> str | None:
-    """Files or updates the problem's issue and returns the URL of a new one. Raises
-    Failed when Linear fails."""
+    """Files, updates, or links the problem's issue and returns the URL of a new one.
+    Raises Failed when Linear fails."""
     if p.action == "file":
         return file_linked(send, token, p, run_url, sleep)
-    if p.action == "update" and p.issue is not None:
+    if p.action in ("update", "done") and p.issue is not None:
         try:
+            # An earlier attempt can have filed the issue with only some links.
             attach(send, token, p.issue["id"], p.problem.sources)
-            note = {"issueId": p.issue["id"], "body": comment(p, run_url)}
-            linear(send, token, COMMENT, {"input": note})
+            if p.action == "update":
+                note = {"issueId": p.issue["id"], "body": comment(p, run_url)}
+                linear(send, token, COMMENT, {"input": note})
         except (OSError, RuntimeError):
             raise Failed("Linear failed to update its issue", p.issue["url"]) from None
     return None

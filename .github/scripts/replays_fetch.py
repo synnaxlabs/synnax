@@ -28,6 +28,7 @@ Prints counts only, because logs on a public repository are public.
 import http.client
 import json
 import os
+import re
 import sys
 import time
 import urllib.error
@@ -50,6 +51,8 @@ EXTERNAL = (
     "AND properties.environment = 'production' "
     "AND person_id NOT IN COHORT 584976"
 )
+# Clients set the session ID, and the bundle puts it in file names and URLs.
+SESSION = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 # Events that carry no evidence of a problem.
 NOISE = (
     "('$autocapture', '$web_vitals', '$feature_flag_called', '$set', '$identify', "
@@ -119,6 +122,7 @@ LIMIT {MEMBERS} BY properties.$exception_issue_id
 LIMIT {TOP * MEMBERS}
 """
 
+# Exits, restarts, and launches come first, so a storm of exceptions cannot cut them.
 EVENTS_QUERY = f"""
 SELECT $session_id, timestamp, event, properties.version, properties.install_id,
   properties.$os, properties.reason, properties.exit_code, properties.uptime_seconds,
@@ -126,7 +130,8 @@ SELECT $session_id, timestamp, event, properties.version, properties.install_id,
 FROM events
 WHERE has({{sessions}}, $session_id) AND timestamp > now() - INTERVAL 8 DAY
   AND event NOT IN {NOISE}
-ORDER BY timestamp
+ORDER BY event IN ('core_exited', 'core_restart_exhausted', 'app_opened') DESC,
+  timestamp
 LIMIT {EVENTS} BY $session_id
 LIMIT {EVENTS * BATCH}
 """
@@ -257,8 +262,8 @@ class PostHog:
 @dataclass
 class Session:
     id: str
-    # The moments to read, best first: the key moments and the cited moments of the
-    # scanners in seconds from the start of the recording, and the times of errors.
+    # The moments to read, best first: the scanners' key moments and cited moments in
+    # seconds from the start of the recording, and the errors in epoch milliseconds.
     key_moments: list[int] = field(default_factory=list)
     errors_at: list[int] = field(default_factory=list)
     cited: list[int] = field(default_factory=list)
@@ -281,6 +286,11 @@ def ms(value: str) -> int:
     return int(at.timestamp() * 1000)
 
 
+def session_id(value: Any) -> str | None:
+    """Returns the value when it is a session ID, and None otherwise."""
+    return value if isinstance(value, str) and SESSION.fullmatch(value) else None
+
+
 def unpack(text: str) -> Any:
     """Decodes a field that posthog-js stored as gzip bytes in a latin1 string."""
     try:
@@ -290,7 +300,10 @@ def unpack(text: str) -> Any:
     if raw[:2] != b"\x1f\x8b":
         raise Unreadable("a field is not gzip")
     inflate = zlib.decompressobj(wbits=31)
-    out = inflate.decompress(raw, FIELD_BYTES)
+    try:
+        out = inflate.decompress(raw, FIELD_BYTES)
+    except zlib.error:
+        raise Unreadable("a field does not inflate") from None
     if inflate.unconsumed_tail:
         raise Unreadable("a field is too large")
     return json.loads(out)
@@ -639,12 +652,18 @@ class Reader:
 
 
 def exceptions(value: str | None) -> list[dict[str, Any]]:
-    """Returns the type, value, and last frames of each exception in a list."""
+    """Returns the type, value, and last frames of each exception in a list, or no
+    exceptions when a client sent a list that does not decode."""
     out: list[dict[str, Any]] = []
-    for e in json.loads(value) if value else []:
-        frames = ((e.get("stacktrace") or {}).get("frames") or [])[-FRAMES:]
-        kept = [{k: f[k] for k in FRAME_KEYS if f.get(k) is not None} for f in frames]
-        out.append({"type": e.get("type"), "value": e.get("value"), "frames": kept})
+    try:
+        for e in json.loads(value) if value else []:
+            frames = ((e.get("stacktrace") or {}).get("frames") or [])[-FRAMES:]
+            kept = [
+                {k: f[k] for k in FRAME_KEYS if f.get(k) is not None} for f in frames
+            ]
+            out.append({"type": e.get("type"), "value": e.get("value"), "frames": kept})
+    except (ValueError, TypeError, AttributeError):
+        return []
     return out
 
 
@@ -702,7 +721,7 @@ def read_groups(posthog: PostHog, scanner: Scanner) -> list[dict[str, Any]]:
                 "first_seen": g.get("first_seen"),
                 "last_seen": g.get("last_seen"),
                 "example_summary": g.get("example_summary"),
-                "members": [member(o) for o in members],
+                "members": [member(o) for o in members if session_id(o["session_id"])],
             }
         )
     return groups
@@ -717,7 +736,7 @@ def read_errors(posthog: PostHog) -> list[dict[str, Any]]:
         for issue, at, session, found, version, os_ in rows:
             sample = {
                 "at": ms(at),
-                "session": session or None,
+                "session": session_id(session),
                 "version": version,
                 "os": os_,
                 "exceptions": exceptions(found),
@@ -735,7 +754,7 @@ def read_events(posthog: PostHog, sessions: dict[str, Session]) -> None:
         )
         for sid, at, event, version, install, os_, *rest in rows:
             s = sessions[sid]
-            s.first = ms(at) if s.first is None else s.first
+            s.first = ms(at) if s.first is None else min(s.first, ms(at))
             s.version = s.version or version or None
             s.install = s.install or install or None
             s.os = s.os or os_ or None
@@ -751,6 +770,7 @@ def read_events(posthog: PostHog, sessions: dict[str, Session]) -> None:
             }
             s.events.append({k: v for k, v in entry.items() if v is not None})
     for s in sessions.values():
+        s.events.sort(key=lambda e: e["at"])
         s.events_cut = len(s.events) >= EVENTS
     lacking = {s.install for s in sessions.values() if s.install and not s.version}
     if not lacking:
@@ -836,7 +856,7 @@ def fetch(
             if e.status not in (None, 404):
                 raise
             s.recording = "not read: the download failed"
-        except (ValueError, KeyError, TypeError, IndexError):
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError):
             s.recording = "not read: an event does not decode"
         counts[f"recordings {s.recording}"] += 1
     for issue in errors:
