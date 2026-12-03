@@ -55,11 +55,11 @@ describe("Kafka.Device.useConnectModal", () => {
   it("should reveal the credential fields for a SASL mechanism", async () => {
     await renderModalOpener(Kafka.Device.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    expect(screen.queryByPlaceholderText("username")).toBeNull();
+    expect(screen.queryByLabelText(/^Username/)).toBeNull();
     await selectFromDropdown("None", "SCRAM-SHA-256");
-    await screen.findByPlaceholderText("username");
+    await screen.findByLabelText(/^Username/);
     await selectFromDropdown("SCRAM-SHA-256", "None");
-    await waitFor(() => expect(screen.queryByPlaceholderText("username")).toBeNull());
+    await waitFor(() => expect(screen.queryByLabelText(/^Username/)).toBeNull());
   });
 
   it("should start with an empty, focused name", async () => {
