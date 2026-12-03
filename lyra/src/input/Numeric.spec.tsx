@@ -156,6 +156,13 @@ describe("Input.Numeric", () => {
       expect(onChange).toHaveBeenCalledWith(0);
     });
 
+    it("should not change a mixed value on a double click with no reset value", () => {
+      const onChange = vi.fn();
+      const c = render(<Input.Numeric value={undefined} onChange={onChange} />);
+      fireEvent.doubleClick(dragButtonOf(c));
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
     it("should not reset the value on a double click while disabled", () => {
       const onChange = vi.fn();
       const c = render(

@@ -133,7 +133,7 @@ export const DragButton = ({
   });
 
   const handleDoubleClick = () => {
-    if (!disabled) onChange(resetValue ?? value);
+    if (!disabled && resetValue != null) onChange(resetValue);
   };
 
   return (
