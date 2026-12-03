@@ -2829,6 +2829,21 @@ describe("Answers", () => {
       expect(fetch).toHaveBeenCalledTimes(2);
     });
 
+    it("notifies no subscriber that joins after a close", async () => {
+      const table = newTable();
+      table.set([rec("a", 1)]);
+      const fetch = vi.fn(async () => ["a"]);
+      const answers = searchSpace(table, fetch);
+      answers.close();
+      const handler = vi.fn();
+      answers.onChange({ searchTerm: "x" }, handler);
+      expect(await answers.retrieve({ searchTerm: "x" })).toEqual([rec("a", 1)]);
+      table.set("a", rec("a", 2));
+      await sleep.sleep(TimeSpan.milliseconds(150));
+      expect(handler).not.toHaveBeenCalled();
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
     it("sets no timer when a subscriber leaves after a close", () => {
       vi.useFakeTimers();
       onTestFinished(() => {

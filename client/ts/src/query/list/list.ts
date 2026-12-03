@@ -9,7 +9,7 @@
 
 import {
   array,
-  type destructor,
+  destructor,
   errors,
   map,
   type record,
@@ -78,7 +78,7 @@ export interface List<D extends Data, C> {
    * Subscribes to changes in the window. The window is maintained while a subscriber
    * exists, and for a grace window after the last one leaves. A window that stops short
    * of the list's limit does not reach the handler. Returns a destructor that
-   * unsubscribes.
+   * unsubscribes. After the lists close, it subscribes nothing.
    */
   onChange: (handler: WindowHandler<D, C>) => destructor.Destructor;
 }
@@ -217,6 +217,7 @@ export class Lists<
   private readonly grace: TimeSpan;
   private readonly clock: () => TimeStamp;
   private sweepTimer?: ReturnType<typeof setTimeout>;
+  private closed = false;
 
   constructor(config: Config<Q, D, K, V, C, O>, hooks: space.Hooks = {}) {
     this.config = config;
@@ -302,6 +303,7 @@ export class Lists<
 
   /** Detaches every subscription. Windows and handlers are dropped. */
   close(): void {
+    this.closed = true;
     this.detachEpoch?.();
     this.detachMissed?.();
     this.release();
@@ -638,6 +640,7 @@ export class Lists<
     limit: number | undefined,
     handler: WindowHandler<D, C>,
   ): destructor.Destructor {
+    if (this.closed) return destructor.NOOP;
     void space.startStreaming(this.hooks, (exc) => this.report(exc));
     // A refetch sizes the window to the largest limit a reader asked for.
     entry.limit = Math.max(entry.limit, limit ?? Infinity);

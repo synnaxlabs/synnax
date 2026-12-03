@@ -9,7 +9,7 @@
 
 import {
   array,
-  type destructor,
+  destructor,
   errors,
   map,
   type record,
@@ -433,8 +433,10 @@ export class Space<
    * answer on every change or deletion. Maintenance for the query runs while at least
    * one subscriber exists and survives the last unsubscribe by the grace window, so a
    * quick remount skips the reconfirm refetch. Returns a destructor that unsubscribes.
+   * A closed space subscribes nothing.
    */
   onChange(params: P, handler: ChangeHandler<D>): destructor.Destructor {
+    if (this.closed) return destructor.NOOP;
     void startStreaming(this.hooks, (exc) => this.report(exc));
     const query = this.ensure(params);
     query.handlers.add(handler);
