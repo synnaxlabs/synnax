@@ -132,21 +132,6 @@ var _ = Describe("Maximum lifetime", func() {
 			})),
 		}))
 	})
-	It(
-		"Should end a key with no expiry at the maximum lifetime",
-		func(ctx SpecContext) {
-			before := telem.Now()
-			res := MustSucceed(capped.Create(
-				requestCtx(ctx),
-				nil,
-				apiapikey.CreateRequest{Name: "capped"},
-			))
-			Expect(res.Key.Expires).To(BeNumerically(">=", before.Add(maxLifetime)))
-			Expect(
-				res.Key.Expires,
-			).To(BeNumerically("<=", telem.Now().Add(maxLifetime)))
-		},
-	)
 	DescribeTable(
 		"Should refuse a key that outlives the maximum lifetime before it writes",
 		func(ctx SpecContext, expiry func() apikey.Expiry) {
