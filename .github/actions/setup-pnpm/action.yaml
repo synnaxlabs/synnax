@@ -7,6 +7,8 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+# Set timeout-minutes on the step that uses this action. GitHub rejects it in here, and
+# a stalled Node.js download has no other limit.
 name: Set up pnpm
 description: Installs pnpm, Node.js, and the workspace dependencies
 

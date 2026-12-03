@@ -83,6 +83,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build X
         run: pnpm build:x
@@ -149,6 +150,7 @@ jobs:
       # vercel build runs the project's install command.
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           install: "false"
 
