@@ -191,7 +191,7 @@ describe("DigitalRead devices", () => {
     expect(await screen.findByText(dev.name)).toBeTruthy();
   });
 
-  it("should give a new channel the device of the channel above it", async () => {
+  it("should give a new channel the device of the selected channel", async () => {
     const a = await createNIDevice(client, {
       properties: { hardware: createHardware() },
     });
@@ -205,7 +205,7 @@ describe("DigitalRead devices", () => {
         createChannel(0, 0, { device: b.key }),
       ]),
     );
-    await screen.findByText(b.name);
+    fireEvent.click(await findChannelListItem(`${b.properties.identifier}_di_0_0`));
     fireEvent.click(getIconButton(container, "add"));
     await waitFor(async () => {
       const saved = await client.tasks.retrieve({

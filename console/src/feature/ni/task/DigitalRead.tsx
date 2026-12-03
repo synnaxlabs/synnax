@@ -97,8 +97,9 @@ const Form: FC = () => {
   return (
     <Task.Views.List<DIChannel>
       path={root.config.channels}
-      // A new row takes the device of the last row, whatever row is selected.
-      createChannel={(channels) => Channel.createNextDI(channels, {}, devices)}
+      createChannel={(channels, copy) =>
+        Channel.createNextDI(channels, { copy }, devices)
+      }
       listItem={listItem}
       columns={LINE_COLUMNS}
       checkable
