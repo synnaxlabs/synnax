@@ -88,6 +88,21 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
+	Describe("CommandStatePair", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v1.CommandStatePair) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v1.CommandStatePair
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v1.CommandStatePair{Command: v1.Key(2), State: new(v1.Key(3))}),
+			Entry("zero values", v1.CommandStatePair{Command: v1.Key(0), State: nil}),
+		)
+	})
 })
 
 func BenchmarkEncodeDecodeChannel(b *testing.B) {
@@ -119,6 +134,23 @@ func BenchmarkEncodeDecodeChannel(b *testing.B) {
 			b.Fatal(err)
 		}
 		var decoded v1.Channel
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeCommandStatePair(b *testing.B) {
+	seed := v1.CommandStatePair{Command: v1.Key(2), State: new(v1.Key(3))}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v1.CommandStatePair
 		r.ResetBytes(w.Bytes())
 		if err := decoded.DecodeOrc(r); err != nil {
 			b.Fatal(err)
@@ -208,6 +240,45 @@ func FuzzDecodeChannel(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v1.Channel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeCommandStatePair(f *testing.F) {
+	{
+		seed := v1.CommandStatePair{Command: v1.Key(2), State: new(v1.Key(3))}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v1.CommandStatePair{Command: v1.Key(0), State: nil}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v1.CommandStatePair
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v1.CommandStatePair
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

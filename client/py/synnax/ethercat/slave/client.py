@@ -128,7 +128,7 @@ class Client:
         :param key: Retrieves the one slave with this key.
         :param where: A filter tree that the slaves must also match.
         :param search_term: A fuzzy search term matched against slave names.
-        :param order: Sorts the slaves. With no order, they sort by key.
+        :param order: Sorts the slaves. With no order, they come in no set order.
         :param limit: The maximum number of slaves to retrieve.
         :param after: Retrieves the slaves strictly past this position in their order.
         :param include_status: Whether to populate the status of each slave.

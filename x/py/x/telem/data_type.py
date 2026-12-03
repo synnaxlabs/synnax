@@ -9,10 +9,8 @@
 
 from __future__ import annotations
 
-# On Python 3.15 and later, pandas loads on first use. Older versions ignore this.
-__lazy_modules__ = ["pandas"]
-
 import uuid
+from enum import StrEnum
 from typing import Any, ClassVar, TypeAlias, override
 
 import numpy as np
@@ -20,7 +18,8 @@ from numpy.typing import DTypeLike
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import core_schema
 
-from x.telem.quantity import Density, TimeSpan, TimeStamp
+from x.telem.density import Density
+from x.telem.timestamp import TimeStamp
 from x.telem.types_gen import (
     DATA_TYPE_NAME_BOOLEAN,
     DATA_TYPE_NAME_BYTES,
@@ -41,17 +40,40 @@ from x.telem.types_gen import (
 )
 
 
-class DataType(str):
-    """DataType represents a data type as a string."""
+class DataType(StrEnum):
+    """DataType represents a data type as a string. Calling it with a sample, a list
+    of samples, or a NumPy dtype infers the data type.
+    """
 
+    UINT8 = DATA_TYPE_NAME_UINT8
+    UINT16 = DATA_TYPE_NAME_UINT16
+    UINT32 = DATA_TYPE_NAME_UINT32
+    UINT64 = DATA_TYPE_NAME_UINT64
+    INT8 = DATA_TYPE_NAME_INT8
+    INT16 = DATA_TYPE_NAME_INT16
+    INT32 = DATA_TYPE_NAME_INT32
+    INT64 = DATA_TYPE_NAME_INT64
+    FLOAT32 = DATA_TYPE_NAME_FLOAT32
+    FLOAT64 = DATA_TYPE_NAME_FLOAT64
+    BOOLEAN = DATA_TYPE_NAME_BOOLEAN
+    TIMESTAMP = DATA_TYPE_NAME_TIMESTAMP
+    UUID = DATA_TYPE_NAME_UUID
+    STRING = DATA_TYPE_NAME_STRING
+    JSON = DATA_TYPE_NAME_JSON
+    BYTES = DATA_TYPE_NAME_BYTES
+
+    ALL: ClassVar[tuple[DataType, ...]]
+
+    # Enum calls this only to build members. Later calls find a member or reach
+    # _missing_, and this signature gives them their argument type.
     def __new__(cls, value: CrudeDataType) -> DataType:
-        if isinstance(value, DataType):
-            return value
+        return str.__new__(cls, value)
 
+    @classmethod
+    @override
+    def _missing_(cls, value: Any) -> DataType:
         if isinstance(value, str):
-            if value not in DataType.ALL:
-                raise ValueError(f"{value!r} is not a valid data type")
-            return super().__new__(cls, value)
+            raise ValueError(f"{value!r} is not a valid data type")
 
         if isinstance(value, (int, float, np.number, np.bool_, dict, uuid.UUID)):
             return DataType._from_sample(value)
@@ -73,7 +95,7 @@ class DataType(str):
             return DataType.TIMESTAMP
         if dtype.kind == "U":
             return DataType.STRING
-        result = DataType._FROM_NUMPY.get(dtype, None)
+        result = _FROM_NUMPY.get(dtype)
         if result is None:
             raise TypeError(f"Synnax has no data type for the NumPy type {dtype}")
         return result
@@ -149,7 +171,7 @@ class DataType(str):
         """Converts a built-in DataType to a numpy type Scalar Type
         :returns: The numpy type
         """
-        npt = DataType._TO_NUMPY.get(self, None)
+        npt = _TO_NUMPY.get(self)
         if not isinstance(npt, np.dtype):
             raise TypeError(f"Cannot convert {self} to numpy type")
         return npt
@@ -163,14 +185,14 @@ class DataType(str):
     @property
     def has_np(self) -> bool:
         """:returns: True if the DataType has a corresponding numpy type"""
-        return self in DataType._TO_NUMPY
+        return self in _TO_NUMPY
 
     @property
     def density(self) -> Density:
         """:returns: The density of the DataType. If the density can't be determined,
         returns Density.UNKNOWN.
         """
-        return DataType._DENSITIES.get(self, Density.UNKNOWN)
+        return _DENSITIES.get(self, Density.UNKNOWN)
 
     def widen(self, other: DataType) -> DataType:
         """:returns: the one data type that holds samples of both this type and other,
@@ -207,28 +229,7 @@ class DataType(str):
 
     @override
     def __repr__(self) -> str:
-        return f"DataType({super().__repr__()})"
-
-    UUID: DataType
-    TIMESTAMP: DataType
-    FLOAT64: DataType
-    FLOAT32: DataType
-    INT64: DataType
-    INT32: DataType
-    INT16: DataType
-    INT8: DataType
-    UINT64: DataType
-    UINT32: DataType
-    UINT16: DataType
-    UINT8: DataType
-    STRING: DataType
-    JSON: DataType
-    BYTES: DataType
-    BOOLEAN: DataType
-    ALL: tuple[DataType, ...]
-    _TO_NUMPY: dict[DataType, DTypeLike]
-    _FROM_NUMPY: dict[DTypeLike, DataType]
-    _DENSITIES: dict[DataType, Density]
+        return f"DataType({self.value!r})"
 
 
 def _number_kind(dt: DataType) -> tuple[str, int] | None:
@@ -240,50 +241,13 @@ def _number_kind(dt: DataType) -> tuple[str, int] | None:
     return None
 
 
-def _const(name: str) -> DataType:
-    return str.__new__(DataType, name)
-
-
-DataType.UUID = _const(DATA_TYPE_NAME_UUID)
-DataType.TIMESTAMP = _const(DATA_TYPE_NAME_TIMESTAMP)
-DataType.FLOAT64 = _const(DATA_TYPE_NAME_FLOAT64)
-DataType.FLOAT32 = _const(DATA_TYPE_NAME_FLOAT32)
-DataType.INT64 = _const(DATA_TYPE_NAME_INT64)
-DataType.INT32 = _const(DATA_TYPE_NAME_INT32)
-DataType.INT16 = _const(DATA_TYPE_NAME_INT16)
-DataType.INT8 = _const(DATA_TYPE_NAME_INT8)
-DataType.UINT64 = _const(DATA_TYPE_NAME_UINT64)
-DataType.UINT32 = _const(DATA_TYPE_NAME_UINT32)
-DataType.UINT16 = _const(DATA_TYPE_NAME_UINT16)
-DataType.UINT8 = _const(DATA_TYPE_NAME_UINT8)
-DataType.JSON = _const(DATA_TYPE_NAME_JSON)
-DataType.STRING = _const(DATA_TYPE_NAME_STRING)
-DataType.BYTES = _const(DATA_TYPE_NAME_BYTES)
-DataType.BOOLEAN = _const(DATA_TYPE_NAME_BOOLEAN)
-DataType.ALL = (
-    DataType.UINT8,
-    DataType.UINT16,
-    DataType.UINT32,
-    DataType.UINT64,
-    DataType.INT8,
-    DataType.INT16,
-    DataType.INT32,
-    DataType.INT64,
-    DataType.FLOAT32,
-    DataType.FLOAT64,
-    DataType.BOOLEAN,
-    DataType.TIMESTAMP,
-    DataType.UUID,
-    DataType.STRING,
-    DataType.JSON,
-    DataType.BYTES,
-)
+DataType.ALL = tuple(DataType)
 
 CrudeDataType: TypeAlias = (
     DTypeLike | DataType | str | list[str] | np.number | int | float
 )
 
-DataType._TO_NUMPY = {
+_TO_NUMPY: dict[DataType, DTypeLike] = {
     DataType.FLOAT64: np.dtype(np.float64),
     DataType.FLOAT32: np.dtype(np.float32),
     DataType.TIMESTAMP: np.dtype(np.int64),
@@ -297,7 +261,7 @@ DataType._TO_NUMPY = {
     DataType.UINT8: np.dtype(np.uint8),
     DataType.BOOLEAN: np.dtype(np.bool_),
 }
-DataType._FROM_NUMPY = {
+_FROM_NUMPY: dict[DTypeLike, DataType] = {
     np.dtype(np.float64): DataType.FLOAT64,
     np.dtype(np.float32): DataType.FLOAT32,
     np.dtype(np.int64): DataType.INT64,
@@ -311,7 +275,7 @@ DataType._FROM_NUMPY = {
     np.dtype(np.bool_): DataType.BOOLEAN,
 }
 
-DataType._DENSITIES = {
+_DENSITIES: dict[DataType, Density] = {
     DataType.UUID: Density.BIT128,
     DataType.FLOAT64: Density.BIT64,
     DataType.FLOAT32: Density.BIT32,
@@ -329,159 +293,3 @@ DataType._DENSITIES = {
     DataType.BYTES: Density.UNKNOWN,
     DataType.BOOLEAN: Density.BIT8,
 }
-
-
-class Bounds:
-    lower: float
-    upper: float
-
-    def __init__(self, lower: float, upper: float):
-        self.lower = lower
-        self.upper = upper
-
-    def contains(self, value: float) -> bool:
-        """:returns: True if lower <= value < upper."""
-        return self.lower <= value < self.upper
-
-
-def _pack_alignment(domain_idx: int, sample_idx: int) -> int:
-    """Packs uint32 indices, wrapping each like the Go Alignment's uint32 fields."""
-    return ((domain_idx & 0xFFFFFFFF) << 32) | (sample_idx & 0xFFFFFFFF)
-
-
-class Alignment(int):
-    """Alignment is two array index values that can be used to represent the location of
-    a sample within an array of arrays. For example, if you have two arrays that have 50
-    elements each, and you want the 15th element of the second array, you would use
-    Alignment(1, 15). The first index is called the 'domain index' and the second index
-    is called the 'sample index'. The domain index is the index of the array, and the
-    sample index is the index of the sample within that array.
-
-    You may think a better design is to just use a single number that overflows the
-    arrays before it, i.e., the value of our previous example would be 50 + 14 = 64.
-    However, this requires us to know the size of all arrays, which is not always
-    possible.
-
-    While not as meaningful as a single number, Alignment is a uint64 that guarantees
-    that a larger value is, in fact, 'positionally' after a smaller value. This is
-    useful for ordering samples correctly.
-
-    The Alignment constructor accepts various types:
-
-    * int - Treats the int as a packed alignment value.
-    * tuple[int, int] - Treats as (domain_index, sample_index).
-    * Alignment - Returns a copy of the Alignment.
-    """
-
-    MAX_ALIGNMENT: ClassVar[int] = (1 << 64) - 1
-
-    def __new__(
-        cls, value: CrudeAlignment = 0, sample_idx: int | None = None
-    ) -> Alignment:
-        """Creates a new Alignment from various input types.
-
-        :param value: Either a packed int value, a tuple of (domain_idx, sample_idx), or
-                      an existing Alignment. Can also be a domain_idx if sample_idx is
-                      provided.
-        :param sample_idx: Optional sample index if value is provided as domain index.
-        :returns: A new Alignment.
-        """
-        if isinstance(value, str):
-            # The Go server marshals the uint64 alignment as a JSON string to avoid
-            # float64 precision loss, so a packed value can arrive as a string.
-            value = int(value)
-        if isinstance(value, Alignment):
-            return value
-        if isinstance(value, tuple):
-            if len(value) != 2:
-                raise ValueError(
-                    "Alignment tuple must have exactly 2 elements (domain_idx, "
-                    f"sample_idx), got {len(value)}"
-                )
-            domain_idx, sample_idx = value
-            packed_value = _pack_alignment(int(domain_idx), int(sample_idx))
-        elif sample_idx is not None:
-            packed_value = _pack_alignment(int(value), sample_idx)
-        elif isinstance(value, (int, np.integer)):
-            # Packed value or zero
-            packed_value = int(value)
-        else:
-            raise TypeError(f"Cannot convert {type(value)} to Alignment")
-
-        return super().__new__(cls, packed_value)
-
-    @classmethod
-    def __get_pydantic_core_schema__(
-        cls, source_type: Any, handler: GetCoreSchemaHandler
-    ) -> core_schema.CoreSchema:
-        """Implemented for pydantic validation. Should not be used externally."""
-        return core_schema.no_info_after_validator_function(cls._validate, handler(int))
-
-    @classmethod
-    def _validate(cls, value: int) -> Alignment:
-        """Implemented for pydantic validation. Should not be used externally."""
-        # Use the constructor to handle all conversion logic
-        return cls(value)
-
-    @property
-    def domain_index(self) -> int:
-        """Returns the domain index of the Alignment. This is the index
-        in the array of arrays.
-
-        :returns: The domain index.
-        """
-        return int(self) >> 32
-
-    @property
-    def sample_index(self) -> int:
-        """Returns the sample index of the Alignment. This is the index within
-        a particular array.
-
-        :returns: The sample index.
-        """
-        return int(self) & 0xFFFFFFFF
-
-    def add_samples(self, samples: int) -> Alignment:
-        """Increments the sample index of the alignment.
-
-        :param samples: The number of samples to add.
-        :returns: A new Alignment with the sample index incremented.
-        """
-        return Alignment(self.domain_index, self.sample_index + samples)
-
-    def add(self, other: Alignment) -> Alignment:
-        """Adds another Alignment to this one.
-
-        :param other: The other Alignment to add.
-        :returns: A new Alignment with both domain and sample indices added.
-        """
-        return Alignment(
-            self.domain_index + other.domain_index,
-            self.sample_index + other.sample_index,
-        )
-
-    @override
-    def __str__(self) -> str:
-        """Returns a string representation of the Alignment in the format
-        'domain-sample'.
-
-        :returns: A string representation of the Alignment.
-        """
-        return f"{self.domain_index}-{self.sample_index}"
-
-    @override
-    def __repr__(self) -> str:
-        """Returns a string representation of the Alignment for debugging.
-
-        :returns: A string representation of the Alignment.
-        """
-        return f"Alignment({self.domain_index}, {self.sample_index})"
-
-
-CrudeAlignment: TypeAlias = int | tuple[int, int] | Alignment | str
-
-
-def seconds_linspace(start: int, *, count: int) -> list[TimeStamp]:
-    """Generates count TimeStamps one second apart, starting start seconds after the
-    Unix epoch."""
-    return [TimeStamp(TimeSpan.SECOND * (start + i)) for i in range(count)]

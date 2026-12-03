@@ -16,6 +16,7 @@ cc_library(
     srcs = [
         "frame.cpp",
         "series.cpp",
+        "telem.cpp",
     ],
     hdrs = [
         "clock_skew.h",
@@ -23,6 +24,7 @@ cc_library(
         "frame.h",
         "mono_clock.h",
         "series.h",
+        "size.h",
         "telem.h",
         "types.gen.h",
     ],
@@ -30,6 +32,7 @@ cc_library(
     deps = [
         "//x/cpp/binary",
         "//x/cpp/date",
+        "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/pb",
         "//x/cpp/strings",
@@ -43,7 +46,10 @@ cc_library(
 
 cc_binary(
     name = "telem_bench",
-    srcs = ["frame_bench.cpp"],
+    srcs = [
+        "frame_bench.cpp",
+        "series_bench.cpp",
+    ],
     deps = [
         "//x/cpp/telem",
         "@google_benchmark//:benchmark_main",
@@ -58,9 +64,11 @@ cc_test(
         "frame_test.cpp",
         "mono_clock_test.cpp",
         "series_test.cpp",
+        "size_test.cpp",
         "telem_test.cpp",
     ],
     deps = [
+        "//x/cpp/args",
         "//x/cpp/loop",
         "//x/cpp/pb",
         "//x/cpp/telem",

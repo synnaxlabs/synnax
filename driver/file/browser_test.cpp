@@ -342,7 +342,7 @@ TEST_F(BrowserTest, SecretsLinkResolvedEachList) {
 /// @brief it should leave out an entry whose name is not valid UTF-8.
 TEST_F(BrowserTest, NonUTF8NameLeftOut) {
 #ifndef __linux__
-    GTEST_SKIP() << "only Linux keeps a file name that is not valid UTF-8";
+    GTEST_SKIP() << "only Linux keeps a filename that is not valid UTF-8";
 #endif
     const auto folder = this->dir / "names";
     std::filesystem::create_directories(folder);

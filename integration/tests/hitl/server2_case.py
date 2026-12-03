@@ -24,7 +24,6 @@ class Server2(LinuxDriver):
     ssh_key = pathlib.Path("C:/hitl/keys/server2")
     rack_name = "synnax-server-2"
     resource = resources.SERVER_2
-    # Serial ships dark, so a Driver runs it only when a flag names it.
     start_args = "--enable-integrations arc,serial"
 
     def prepare_binary(self) -> None:

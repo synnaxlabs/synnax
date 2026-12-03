@@ -220,7 +220,9 @@ inline EntryReadChannel EntryReadChannel::parse(x::json::Parser parser) {
     result.calibrated = parser.field<bool>("calibrated", false);
     result.scale = parser.has("scale")
                      ? ::synnax::task::parse_scale(parser.child("scale"))
-                     : ::synnax::task::Scale{::synnax::task::NoneScale{}};
+                     : ::synnax::task::Scale{
+                           std::in_place_type<::synnax::task::NoneScale>
+                       };
     result.type = parser.field<std::string>("type");
     if (result.data_type.has_value() && !parser.field_has_err("data_type") &&
         result.data_type->name().empty())

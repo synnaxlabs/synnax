@@ -137,8 +137,8 @@ var _ = Describe("OIDC links", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = login(ctx, passwordProof(bob.Name, "p"))
-		rootToken = login(ctx, passwordProof(creds.Username, creds.Password))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 
 	Describe("Link", func() {
@@ -150,7 +150,7 @@ var _ = Describe("OIDC links", func() {
 				Expect(link.User).To(Equal(bob.Key))
 				Expect(link.Account).To(Equal(sub))
 				Expect(link.Label).To(Equal(sub + "@example.com"))
-				session, _ := MustSucceed2(authSvc.Login(ctx, auth.Proof{
+				session, _ := MustSucceed2(authSvc.LogIn(ctx, auth.Proof{
 					Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
 				}))
 				Expect(session.Subject).To(Equal(bob.ResourceID()))
@@ -172,7 +172,7 @@ var _ = Describe("OIDC links", func() {
 			})).To(Succeed())
 			key := createKey(ctx, r.ResourceID())
 			Expect(linkOIDC(
-				authed(ctx, login(ctx, keyProof(key))),
+				authed(ctx, logIn(ctx, keyProof(key))),
 				apioidc.LinkRequest{Credentials: grantAccount(uuid.New().String())},
 			)).Error().To(MatchError(validate.ErrValidation))
 			Expect(retrieveOIDCLinks(
@@ -233,7 +233,7 @@ var _ = Describe("OIDC links", func() {
 		It("Should remove the link and end its sessions", func(ctx SpecContext) {
 			sub := uuid.New().String()
 			link := linkAccount(ctx, bobToken, sub)
-			linkedToken := login(ctx, auth.Proof{
+			linkedToken := logIn(ctx, auth.Proof{
 				Variant: auth.OIDCProof{OIDCCredentials: grantAccount(sub)},
 			})
 			Expect(unlinkOIDC(
@@ -249,7 +249,7 @@ var _ = Describe("OIDC links", func() {
 			alice := createUser(ctx, "alice-"+uuid.New().String(), "p")
 			link := linkAccount(
 				ctx,
-				login(ctx, passwordProof(alice.Name, "p")),
+				logIn(ctx, passwordProof(alice.Name, "p")),
 				uuid.New().String(),
 			)
 			Expect(unlinkOIDC(

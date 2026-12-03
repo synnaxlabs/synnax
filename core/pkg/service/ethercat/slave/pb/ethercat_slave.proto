@@ -303,31 +303,6 @@ message Identity {
   // it never has.
   optional int64 switched_at = 9;
 }
-
-// Configuration holds the slave fields that the user owns.
-message Configuration {
-  // name is a human-readable name for the slave.
-  string name = 1;
-  // identifier is the prefix of the slave's channel names. The slave is unconfigured
-  // while it is empty.
-  string identifier = 2;
-  // disabled is whether the Driver leaves the slave out of the tasks it runs.
-  bool disabled = 3;
-  // op_mode is the synchronization mode the Driver sets up. Absent lets the Driver pick
-  // it.
-  optional OpModeChoice op_mode = 4;
-  // startup_parameters are the CoE objects the Driver writes to the slave in PRE-OP.
-  repeated StartupParameter startup_parameters = 5;
-  // read_index is the index channel of the channels that the slave reads into.
-  optional uint32 read_index = 6;
-  // write_state_index is the index channel of the state channels of the slave's
-  // outputs.
-  optional uint32 write_state_index = 7;
-  // read_bindings are the channels of the input entries.
-  repeated ReadBinding read_bindings = 8;
-  // write_bindings are the channels of the output entries.
-  repeated WriteBinding write_bindings = 9;
-}
 message StartupParameterInt8Payload {
   // value is the value written to the object.
   int32 value = 1;
@@ -385,13 +360,5 @@ message StartupParameter {
     StartupParameterUint64Payload uint64 = 9;
     StartupParameterFloat32Payload float32 = 10;
     StartupParameterFloat64Payload float64 = 11;
-  }
-}
-
-// Update is a write to one field group of a slave.
-message Update {
-  oneof variant {
-    Identity identity = 1;
-    Configuration configuration = 2;
   }
 }
