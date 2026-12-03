@@ -67,20 +67,20 @@ TEST(PropertiesTest, TakesTheNetworkAndPositionFromTheMaster) {
     };
     const auto props = properties(s, m);
     ASSERT_TRUE(props.has_value());
-    EXPECT_EQ(props->network, "eth0");
-    EXPECT_EQ(props->position, 2);
-    EXPECT_EQ(props->serial, 777);
-    EXPECT_EQ(props->revision, 3);
-    EXPECT_EQ(props->name, "EL3102");
-    const auto found_in = props->find_pdo(0x6000, 0x11, true);
+    EXPECT_EQ(props.value().network, "eth0");
+    EXPECT_EQ(props.value().position, 2);
+    EXPECT_EQ(props.value().serial, 777);
+    EXPECT_EQ(props.value().revision, 3);
+    EXPECT_EQ(props.value().name, "EL3102");
+    const auto found_in = props.value().find_pdo(0x6000, 0x11, true);
     ASSERT_TRUE(found_in.has_value());
-    EXPECT_EQ(found_in->pdo_index, 0x1A00);
-    EXPECT_EQ(found_in->pdo_name, "AI Standard Channel 1");
-    EXPECT_EQ(found_in->data_type, x::telem::INT16_T);
-    const auto found_out = props->find_pdo(0x7000, 1, false);
+    EXPECT_EQ(found_in.value().pdo_index, 0x1A00);
+    EXPECT_EQ(found_in.value().pdo_name, "AI Standard Channel 1");
+    EXPECT_EQ(found_in.value().data_type, x::telem::INT16_T);
+    const auto found_out = props.value().find_pdo(0x7000, 1, false);
     ASSERT_TRUE(found_out.has_value());
-    EXPECT_FALSE(found_out->is_input);
-    EXPECT_EQ(found_out->bit_length, 1);
+    EXPECT_FALSE(found_out.value().is_input);
+    EXPECT_EQ(found_out.value().bit_length, 1);
 }
 
 /// @brief it should give no properties to a slave that its master does not list.
@@ -100,7 +100,7 @@ TEST(PropertiesTest, TakesTheSettingsOfTheSlave) {
     const ::synnax::ethercat::master::Master m{.slaves = {s.key}};
     const auto props = properties(s, m);
     ASSERT_TRUE(props.has_value());
-    EXPECT_EQ(props->shared_with(), "DewesoftX");
+    EXPECT_EQ(props.value().shared_with(), "DewesoftX");
 }
 
 /// @brief it should give the master the disabled flag, mode, and startup parameters
@@ -120,10 +120,10 @@ TEST(ConfigTest, TakesTheSavedSettingsOfTheSlave) {
     const auto cfg = config(s);
     EXPECT_FALSE(cfg.enabled);
     ASSERT_TRUE(cfg.op_mode.has_value());
-    EXPECT_EQ(cfg.op_mode->index, 1);
-    EXPECT_EQ(cfg.op_mode->assign_activate, 0x0700);
-    EXPECT_EQ(cfg.op_mode->cycles.sync0, x::telem::MICROSECOND * 500);
-    EXPECT_EQ(cfg.op_mode->cycles.sync1, x::telem::TimeSpan(0));
+    EXPECT_EQ(cfg.op_mode.value().index, 1);
+    EXPECT_EQ(cfg.op_mode.value().assign_activate, 0x0700);
+    EXPECT_EQ(cfg.op_mode.value().cycles.sync0, x::telem::MICROSECOND * 500);
+    EXPECT_EQ(cfg.op_mode.value().cycles.sync1, x::telem::TimeSpan(0));
     EXPECT_EQ(
         cfg.startup_parameters,
         (std::vector<slave::StartupParameter>{{
