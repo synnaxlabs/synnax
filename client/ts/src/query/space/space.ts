@@ -888,12 +888,13 @@ export class Space<
       query.refetchOnSettle = true;
       return;
     }
-    if (query.refetchTimer != null) clearTimeout(query.refetchTimer);
-    const wait = DEFAULT_DEBOUNCE.milliseconds;
+    // The first change sets the timer, and later changes keep it, so changes that come
+    // faster than the debounce cannot hold the refetch off.
+    if (query.refetchTimer != null) return;
     query.refetchTimer = setTimeout(() => {
       query.refetchTimer = undefined;
       void this.refetch(query);
-    }, wait);
+    }, DEFAULT_DEBOUNCE.milliseconds);
   }
 
   private isServerComputed(params: P): boolean {

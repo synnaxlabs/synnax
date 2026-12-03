@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type record, scheduler, sleep, TimeSpan } from "@synnaxlabs/x";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   AccessDeniedError,
@@ -2468,6 +2468,26 @@ describe("Answers", () => {
       await expect.poll(() => fetch.mock.calls.length).toBe(2);
       await sleep.sleep(TimeSpan.milliseconds(30));
       expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    it("refetches within one debounce of a change while changes keep coming", async () => {
+      const table = newTable();
+      table.set("a", rec("a", 1));
+      const fetch = vi.fn(async () => ["a"]);
+      const answers = searchSpace(table, fetch);
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      await answers.retrieve({ searchTerm: "x" });
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const debounces = 5;
+      const gap = space.DEFAULT_DEBOUNCE.milliseconds / 2;
+      for (let i = 0; i < debounces * 2; i++) {
+        table.set(`z${i}`, rec(`z${i}`, i));
+        await vi.advanceTimersByTimeAsync(gap);
+      }
+      expect(fetch.mock.calls.length).toBeGreaterThanOrEqual(1 + debounces);
     });
   });
 
