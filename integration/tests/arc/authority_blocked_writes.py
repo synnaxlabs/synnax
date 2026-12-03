@@ -45,16 +45,17 @@ sequence main {{
 """
 
 
-def blocked_description(channel: str) -> str:
+def blocked_description(channel: str, authority: int) -> str:
     return (
-        f"{HOLDER} controls {channel}. The task cannot write to these channels "
-        "until it gets control."
+        f"{HOLDER} controls {channel}[{authority}]. Release these channels or raise "
+        "the authority of the task."
     )
 
 
 class AuthorityBlockedWrites(ArcCase):
     """Test that an Arc task warns while a writer at equal authority blocks its
-    writes, clears the warning when that writer releases, and does not warn when it
+    writes, clears the warning when that writer releases, warns again when a writer
+    above it takes control with no write from the task, and does not warn when it
     opens above a lower holder. The text must be the same on every runtime."""
 
     arc_source = EQUAL_SOURCE
@@ -77,22 +78,13 @@ class AuthorityBlockedWrites(ArcCase):
 
     def verify_sequence_execution(self) -> None:
         self._verify_equal_authority()
+        self._verify_taken_while_running()
         self._verify_above_holder()
 
     def _verify_equal_authority(self) -> None:
         key = self.task_key(self.arc_name)
         self.log("Waiting for the blocked writes warning...")
-        status = self._wait_for_status(
-            key,
-            lambda s: s.message == "Writes blocked",
-            "Writes blocked",
-        )
-        if status.variant != "warning":
-            self.fail(f"blocked writes status has variant {status.variant}")
-        if status.description != blocked_description(BLOCKED_CMD):
-            self.fail(f"blocked writes description is {status.description!r}")
-        if status.details is None or not status.details.running:
-            self.fail("task does not run while its writes are blocked")
+        self._verify_blocked(key, blocked_description(BLOCKED_CMD, 100))
 
         self.log("Releasing the holder, the warning must clear...")
         self._close_holders()
@@ -103,6 +95,24 @@ class AuthorityBlockedWrites(ArcCase):
             ),
             "a running success status",
         )
+
+    def _verify_taken_while_running(self) -> None:
+        key = self.task_key(self.arc_name)
+        self.log("A holder above the task takes control, the warning must show...")
+        self._open_holder(BLOCKED_CMD, authority=200)
+        self._verify_blocked(key, blocked_description(BLOCKED_CMD, 200))
+        self._close_holders()
+
+    def _verify_blocked(self, key: sy.task.Key, description: str) -> None:
+        status = self._wait_for_status(
+            key,
+            lambda s: s.message == "Writes blocked" and s.description == description,
+            f"Writes blocked: {description}",
+        )
+        if status.variant != "warning":
+            self.fail(f"blocked writes status has variant {status.variant}")
+        if status.details is None or not status.details.running:
+            self.fail("task does not run while its writes are blocked")
 
     def _verify_above_holder(self) -> None:
         self._open_holder(ABOVE_CMD)
@@ -115,10 +125,10 @@ class AuthorityBlockedWrites(ArcCase):
         if self.wait_for_task_status(key, "Writes blocked", timeout=2.0):
             self.fail("task above the holder showed the blocked writes warning")
 
-    def _open_holder(self, channel: str) -> None:
+    def _open_holder(self, channel: str, authority: int = 100) -> None:
         self._holders.append(
             self.client.open_writer(
-                sy.TimeStamp.now(), [channel], authorities=100, name=HOLDER
+                sy.TimeStamp.now(), [channel], authorities=authority, name=HOLDER
             )
         )
 
