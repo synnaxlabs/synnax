@@ -292,8 +292,9 @@ Rewire struct {
   rename or a move makes the old path miss. Otherwise the client sends the whole request
   to the Core. A list retrieve returns each channel once, at the first lookup that finds
   it, from the cache or from the Core; `lookUp` returns one channel for each lookup,
-  repeats included. A folder that the caller can no longer retrieve stays in the cache
-  until a fetch with paths finds the path absent. The Core's path spec and the client's
+  repeats included. When the caller's access changes, the Core sends a missed marker on
+  the change stream, and the client reads its cached records again, which evicts each
+  folder that the caller can no longer retrieve. The Core's path spec and the client's
   lookup spec run one set of cases. No other client splits, resolves, or normalizes the
   channels of a request. A delete and a data delete look up and act in one transaction.
   A stream does one lookup before it opens, since the client needs the data type of each
