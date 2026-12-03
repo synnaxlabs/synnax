@@ -157,6 +157,7 @@ func (db *DB) openUnary(
 	ch Channel,
 	fs fs.FS,
 	asIndex bool,
+	metaSynced bool,
 ) (err error) {
 	if _, isOpen := db.mu.dbs.unary[ch.Key]; isOpen {
 		return nil
@@ -165,6 +166,7 @@ func (db *DB) openUnary(
 		FS:              fs,
 		MetaCodec:       db.metaCodec,
 		Channel:         ch,
+		MetaSynced:      metaSynced,
 		Instrumentation: db.Instrumentation,
 		FileSize:        db.fileSize,
 		GCThreshold:     db.gcCfg.Threshold,
@@ -269,7 +271,7 @@ func (db *DB) openChannel(ctx context.Context, ch Channel, asIndex bool) error {
 	if err != nil {
 		return err
 	}
-	err = db.openUnary(ctx, ch, fs, asIndex)
+	err = db.openUnary(ctx, ch, fs, asIndex, false)
 	if errors.Is(err, unary.ErrVirtual) {
 		db.mu.virtualDirs.Add(ch.Key)
 		return nil

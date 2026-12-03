@@ -518,6 +518,18 @@ func (f holdSyncFile) Sync() error {
 }
 
 var _ = Describe("Channel create", func() {
+	It("Should open a created channel with no read of the metadata that it wrote",
+		func(ctx SpecContext) {
+			bad := &badMetaRead{dir: "1", bytes: []byte("{")}
+			db := mustOpenDBOnFS(ctx, bad.wrap(fs.NewMem()))
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			)).To(Succeed())
+			Expect(bad.done.Load()).To(BeFalse())
+			Expect(db.RetrieveChannel(ctx, 1)).To(HaveField("IsIndex", BeTrue()))
+		})
+
 	It("Should serve other calls while it syncs its files", func(ctx SpecContext) {
 		h := &syncHold{held: make(chan struct{}), release: make(chan struct{})}
 		disk := MustSucceed(fault.New(fault.Config{}))

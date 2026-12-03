@@ -265,7 +265,7 @@ func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, err
 	for i, c := range ch {
 		err := db.validateNewChannel(c, nil, nil)
 		if err == nil {
-			err = db.openChannel(ctx, c, false)
+			err = db.openNewChannel(ctx, c)
 		}
 		db.logCreate(c, err)
 		if err != nil {
@@ -273,6 +273,16 @@ func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, err
 		}
 	}
 	return ch, nil
+}
+
+// openNewChannel opens ch, whose metadata file writeMeta wrote and synced, with no read
+// of the file.
+func (db *DB) openNewChannel(ctx context.Context, ch Channel) error {
+	fs, err := db.fs.Sub(keyToDirName(ch.Key))
+	if err != nil {
+		return err
+	}
+	return db.openUnary(ctx, ch, fs, false, true)
 }
 
 func (db *DB) logCreate(ch Channel, err error) {
