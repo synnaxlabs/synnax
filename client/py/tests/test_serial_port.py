@@ -86,3 +86,63 @@ class TestPortClient:
         client.serial.ports.delete(created.key)
         with pytest.raises(sy.NotFoundError):
             client.serial.ports.retrieve(created.key)
+
+    def test_create_existing_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should refuse a port whose key exists and keep the stored port."""
+        created = client.serial.ports.create(new_port(rack))
+        name = created.name
+        created.name = "Replaced"
+        with pytest.raises(sy.ValidationError, match="already exists"):
+            client.serial.ports.create(created)
+        assert client.serial.ports.retrieve(created.key).name == name
+
+    def test_create_missing_rack(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise a ValidationError for a rack that does not exist."""
+        port = new_port(rack)
+        port.rack = 999_999
+        with pytest.raises(sy.ValidationError):
+            client.serial.ports.create(port)
+
+    def test_retrieve_by_name(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should return one port for a plain name."""
+        name = f"port {uuid4()}"
+        created = client.serial.ports.create(new_port(rack, name))
+        assert client.serial.ports.retrieve(name=name).key == created.key
+
+    def test_retrieve_by_keys(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the ports with one of the keys."""
+        a, b = client.serial.ports.create([new_port(rack, "A"), new_port(rack, "B")])
+        found = client.serial.ports.retrieve(keys=[a.key, b.key])
+        assert {x.key for x in found} == {a.key, b.key}
+
+    def test_retrieve_or(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the ports that match any filter."""
+        a, b = client.serial.ports.create([new_port(rack, "A"), new_port(rack, "B")])
+        found = client.serial.ports.retrieve(or_=[{"key": [a.key]}, {"key": [b.key]}])
+        assert {x.key for x in found} == {a.key, b.key}
+
+    def test_retrieve_one_of_many(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise a MultipleFoundError when one port is wanted and two match."""
+        client.serial.ports.create([new_port(rack, "A"), new_port(rack, "B")])
+        with pytest.raises(sy.MultipleFoundError):
+            client.serial.ports.retrieve(rack=rack.key, one=True)
+
+    def test_retrieve_pages(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should page through the ports with a limit and a cursor."""
+        client.serial.ports.create([new_port(rack, "A"), new_port(rack, "B")])
+        first = client.serial.ports.retrieve(rack=rack.key, limit=1)
+        assert len(first) == 1
+        rest = client.serial.ports.retrieve(
+            rack=rack.key, limit=1, after=serial.port.Cursor(key=first[0].key)
+        )
+        assert len(rest) == 1
+        assert rest[0].key != first[0].key
+
+    def test_dispatch_invalid(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should raise a ValidationError for an invalid result."""
+        created = client.serial.ports.create(new_port(rack))
+        with pytest.raises(sy.ValidationError):
+            client.serial.ports.dispatch(
+                created.key,
+                serial.port.set(serial.port.SetPayload(path=["name"], value="")),
+            )
