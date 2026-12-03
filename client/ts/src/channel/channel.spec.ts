@@ -939,15 +939,15 @@ describe("cached reads", () => {
       await expect(client.channels.lookUp([ch.key])).rejects.toThrow(NotFoundError);
     });
 
-    it("sends names to the Core and never answers them from the record store", async () => {
+    it("answers one cached name from the record store and sends a list of names to the Core", async () => {
       const { proxy, client: local } = await createProxiedTestClient({
         retry: FAST_RETRY,
         onRetry: quiet,
       });
       const ch = await createVirtual(local);
       await proxy.sever();
+      expect((await local.channels.retrieve(ch.name)).key).toEqual(ch.key);
       await expect(local.channels.retrieve([ch.name])).rejects.toThrow();
-      await expect(local.channels.retrieve(ch.name)).rejects.toThrow();
     }, 30000);
 
     it("goes to the cluster for a request narrowed beyond names", async () => {

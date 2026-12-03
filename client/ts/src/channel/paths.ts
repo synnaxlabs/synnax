@@ -82,10 +82,13 @@ export class Paths {
    * the chain of one makes it old. A new read would join its fetch, so it runs again.
    */
   private readonly reads = new Set<{ keys: group.Key[]; old: boolean }>();
+  /** The cached channels of each name. */
+  private readonly byName: query.LookupIndex<Key, Channel>;
 
   constructor(cfg: PathsConfig) {
     this.cfg = cfg;
     const { channels, groups } = cfg;
+    this.byName = channels.index(new query.LookupIndex<Key, Channel>((ch) => ch.name));
     // A folder that the Core deletes holds nothing, so a delete changes no path. This
     // subscriber counts before the triggers' subscribers read the counts.
     groups.store.subscribe((event) => {
@@ -235,6 +238,26 @@ export class Paths {
   }
 
   /**
+   * @returns the one cached channel whose path is the text in NFC, or undefined when no
+   * cached channel or more than one has that path.
+   */
+  at(text: string): Channel | undefined {
+    const path = text.normalize("NFC");
+    let found: Channel | undefined;
+    for (const ch of this.byName.get(path.slice(path.lastIndexOf(SEPARATOR) + 1))) {
+      if (this.get(ch) !== path) continue;
+      if (found != null) return undefined;
+      found = ch;
+    }
+    return found;
+  }
+
+  /** Runs {@link fill} with no caller waiting, and reports a failed read. */
+  fillInBackground(payloads: Payload[]): void {
+    this.fill(payloads).catch((exc: unknown) => this.reportRead(exc));
+  }
+
+  /**
    * Reads the folders that the client lacks or holds old on each path that the Core
    * sent, and keeps each path that the Core left absent absent.
    */
@@ -331,10 +354,12 @@ export class Paths {
     this.read(
       reads,
       async () => await this.cfg.groups.retrieve({ ancestorsOf: reads }),
-    ).catch((exc: unknown) => {
-      this.cfg.onError(
-        new Error("failed to read the folders of channel paths", { cause: exc }),
-      );
-    });
+    ).catch((exc: unknown) => this.reportRead(exc));
+  }
+
+  private reportRead(exc: unknown): void {
+    this.cfg.onError(
+      new Error("failed to read the folders of channel paths", { cause: exc }),
+    );
   }
 }

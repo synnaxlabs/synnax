@@ -38,6 +38,7 @@ import { Paths } from "@/channel/paths";
 import {
   isCalculated,
   type Lookup,
+  lookupOf,
   lookups,
   type New,
   type Params,
@@ -678,9 +679,10 @@ export class Client extends query.Retriever<
 
   /**
    * Looks up the channel of each lookup, in order, a repeat included. Keys alone are
-   * read as {@link retrieve} reads them, from the cache first. Otherwise, the Core
-   * reads each string: one with no '.' is the channel of that name at the top level,
-   * and one that holds only digits is a key.
+   * read as {@link retrieve} reads them, from the cache first. Otherwise, the cache
+   * answers when each lookup finds exactly one cached channel: a string that holds only
+   * digits is a key, and any other string is a path, compared in NFC. If not, the Core
+   * reads each string: one with no '.' is the channel of that name at the top level.
    * @param lookups - The keys and the paths of the channels.
    * @param options.includePath - Asks for the path of each channel.
    * @returns One channel for each lookup, at its index.
@@ -713,14 +715,44 @@ export class Client extends query.Retriever<
         );
       return found;
     }
-    const payloads = await this.execRetrieve({
-      where: lookupWhere(lookups),
-      strict: true,
-      includePath,
+    const cached = this.lookUpCached(lookups, includePath);
+    if (cached != null) return cached;
+    const payloads = await this.store.track(async (since) => {
+      const found = await this.execRetrieve({
+        where: lookupWhere(lookups),
+        strict: true,
+        includePath: true,
+      });
+      this.store.ingest(
+        found.map((p) => this.sugar(stripComposed(p))),
+        { since },
+      );
+      return found;
     });
+    // The paths make the next lookup of each channel a cache hit.
+    this.paths.fillInBackground(payloads);
     return payloads.map(({ path, ...p }) =>
       this.sugar({ ...stripComposed(p), path: includePath ? path : undefined }),
     );
+  }
+
+  /**
+   * @returns the cached channel of each lookup, or null when a lookup finds no cached
+   * channel or more than one, or when includePath asks for the path of a key whose path
+   * the client does not know.
+   */
+  private lookUpCached(lookups: Lookup[], includePath: boolean): Channel[] | null {
+    const found: Channel[] = [];
+    for (const l of lookups) {
+      const lookup = typeof l === "number" ? l : lookupOf(l);
+      const byKey = typeof lookup === "number";
+      const ch = byKey ? this.store.get(lookup) : this.paths.at(lookup);
+      if (ch == null || (includePath && byKey && !this.paths.known(ch))) return null;
+      found.push(
+        includePath ? this.sugar({ ...ch.payload, path: this.paths.get(ch) }) : ch,
+      );
+    }
+    return found;
   }
 
   /**

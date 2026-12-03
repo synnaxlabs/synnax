@@ -67,6 +67,13 @@ export const isCalculated = ({ virtual, expression }: Payload): boolean =>
 /** A channel as a caller names it: a key, or a path that the Core reads. */
 export type Lookup = Key | Name;
 
+/**
+ * @returns the lookup that the text names: a key when the text holds only digits, as
+ * the Core reads it, and a path otherwise.
+ */
+export const lookupOf = (text: string): Lookup =>
+  /^\d+$/.test(text) ? Number(text) : text;
+
 /** @returns the lookup of each channel of params, in order. A payload gives its key. */
 export const lookups = (params: Params): Lookup[] =>
   array.toArray(params).map((p) => (typeof p === "object" ? p.key : p));
