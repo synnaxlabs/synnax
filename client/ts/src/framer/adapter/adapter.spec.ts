@@ -109,6 +109,15 @@ describe("WriteFrameAdapter", () => {
     expect(res4.get(dataCh.key).at(0)).toEqual(1);
   });
 
+  it("should refuse a different number of series than channels", async () => {
+    await expect(adapter.adapt([dataCh.key], [1, 2, 3])).rejects.toThrow(
+      "Received 1 channels but 3 series.",
+    );
+    await expect(adapter.adapt([dataCh.key, timeCh.key], [[1]])).rejects.toThrow(
+      "Received 2 channels but 1 series.",
+    );
+  });
+
   it("should correctly adapt a frame keyed by name", async () => {
     const ts = TimeStamp.now().valueOf();
     const fr = new Frame({

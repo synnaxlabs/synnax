@@ -270,7 +270,9 @@ func (w Writer) ChangeDataType(
 }
 
 // Delete deletes the channel with the given key, along with its storage. Unless
-// allowBuiltIn is true, deleting a built-in channel returns an error.
+// allowBuiltIn is true, deleting a built-in channel returns an error. When a writer
+// holds the channel, the commit of the transaction fails with an error that wraps
+// cesium.ErrOpen.
 func (w Writer) Delete(ctx context.Context, key Key, allowBuiltIn bool) error {
 	return w.deleteMany(ctx, []Key{key}, allowBuiltIn)
 }
@@ -290,7 +292,8 @@ func (w Writer) deleteMany(ctx context.Context, keys []Key, allowBuiltIn bool) e
 // DeletePlanned deletes the channels with keys and their storage by applying effects,
 // which Service.PlanDelete returned with keys in the writer's transaction, instead of
 // walking the records that hold them again. The caller must delete each holder in
-// effects.Restricts first.
+// effects.Restricts first. When a writer holds one of the channels, the commit of the
+// transaction fails with an error that wraps cesium.ErrOpen.
 func (w Writer) DeletePlanned(
 	ctx context.Context,
 	keys Keys,
@@ -301,7 +304,9 @@ func (w Writer) DeletePlanned(
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
 // allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted. It finds a channel past the license limit.
+// are deleted. It finds a channel past the license limit. When a writer holds one of
+// the channels, the commit of the transaction fails with an error that wraps
+// cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
@@ -440,6 +445,9 @@ func (w Writer) create(
 	if err = checkCreatedNames(channels, stored, *w.svc.cfg.ValidateNames); err != nil {
 		return err
 	}
+	if err = validateLeasedVirtual(channels, stored); err != nil {
+		return err
+	}
 	// Auto-create index channels for calculated channels that do not yet have one (both
 	// brand-new calculated channels and existing ones missing an index).
 	indexChannels, calcNeedingIndex, owners, err := synthesizeIndexes(channels)
@@ -535,6 +543,37 @@ func checkCreatedNames(
 	// A repeat fails here on every Core, so a clash of the name index names one
 	// position.
 	return validateRepeatedNames(Names(channels))
+}
+
+// validateLeasedVirtual refuses a leased virtual channel that the create writes and
+// that has an index or is an index. A channel at a position in stored keeps its record.
+func validateLeasedVirtual(channels []Channel, stored set.Set[int]) error {
+	for i, ch := range channels {
+		if stored.Contains(i) || !ch.Distribution().LeasedVirtual() {
+			continue
+		}
+		if ch.LocalIndex != 0 {
+			return validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"virtual channel cannot be indexed",
+				),
+				strconv.Itoa(i),
+				"index",
+			)
+		}
+		if ch.IsIndex {
+			return validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"virtual channel cannot be an index",
+				),
+				strconv.Itoa(i),
+				"is_index",
+			)
+		}
+	}
+	return nil
 }
 
 // prepareCreate sets the leaseholder of each channel. A calculated channel is virtual
@@ -1133,19 +1172,37 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
+	var leased Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
+		Guard(func(_ gorp.Context, c Channel) error {
+			if c.Distribution().LeasedVirtual() {
+				leased = append(leased, c.Key())
+			}
+			return nil
+		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	// The commit claims the leased virtual channels, so a refused delete holds nothing.
+	var release func()
 	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		if err := w.svc.deleteStorage(keys); err != nil {
+		var err error
+		if release, err = w.svc.cfg.Framer.ClaimDelete(leased); err != nil {
+			return err
+		}
+		if err = w.svc.deleteStorage(keys); err != nil {
 			return err
 		}
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
 		return nil
+	})
+	gorp.AfterEnd(w.tx, func(bool) {
+		if release != nil {
+			release()
+		}
 	})
 	return nil
 }

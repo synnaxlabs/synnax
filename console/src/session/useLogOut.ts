@@ -13,7 +13,7 @@ import { Panel } from "@/session/panel";
 import { Project } from "@/session/project";
 import { useDispatch } from "@/session/store";
 
-export const useLogout = () => {
+export const useLogOut = () => {
   const dispatch = useDispatch();
   return () => {
     // The Core clear must come last: it flushes the Core's persistence partition, which

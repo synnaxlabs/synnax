@@ -47,6 +47,7 @@ import {
 import { Select } from "@/schematic/select";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
+import { useConvert } from "@/schematic/useConvert";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
 
@@ -82,6 +83,12 @@ interface Opened {
   keys: string[];
   pointed: Menu.Pointed | null;
 }
+
+/** Convert puts tees at the shared connection points of a schematic a person edits. */
+const Convert = (): null => {
+  useConvert();
+  return null;
+};
 
 const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
@@ -389,6 +396,7 @@ export const Schematic = ({
           onOpenMenu={menu == null ? undefined : handleOpenMenu}
         />
         {children}
+        {editable && <Convert />}
         {!editable &&
           !tooltipsDisabled &&
           hiders === 0 &&

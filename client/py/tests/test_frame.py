@@ -472,6 +472,18 @@ class TestFrameToDF:
 
 @pytest.mark.framer
 class TestWriteFrameAdapter:
+    @pytest.mark.parametrize(
+        ("channels", "series"),
+        [([1], [1, 2, 3]), ([1, 2], [[1], [2], [3]]), ([1, 2], [1, 2, 3])],
+    )
+    def test_refuse_more_series_than_channels(
+        self, channels: list[int], series: list[Any]
+    ) -> None:
+        """Should refuse series that no channel takes, not drop their samples."""
+        adapter = WriteFrameAdapter(retriever=Retriever(client=MockUnaryClient()))
+        with pytest.raises(sy.ValidationError, match="series"):
+            adapter._adapt(channels, series)
+
     @pytest.fixture(scope="class")
     @classmethod
     def adapter(cls, client: sy.Synnax) -> tuple[WriteFrameAdapter, sy.Channel]:

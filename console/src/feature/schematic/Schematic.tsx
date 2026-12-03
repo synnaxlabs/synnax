@@ -51,6 +51,7 @@ const Internal = (): ReactElement => {
   const selected = Session.Schematic.useSelectSelected();
   const fitViewOnResize = Session.Schematic.useSelectFitViewOnResize();
   const tooltipsDisabled = Session.Schematic.useSelectTooltipsDisabled();
+  const snap = Session.Schematic.useSelectSnap();
   const visible = Session.Panel.useSelectIsTabVisible();
   const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
 
@@ -68,6 +69,9 @@ const Internal = (): ReactElement => {
 
   const handleViewportModeChange = (mode: Viewport.Mode) =>
     dispatch(Session.Schematic.setViewportMode({ key, mode }));
+
+  const handleSnapChange = (snap: Diagram.snap.State) =>
+    dispatch(Session.Schematic.setSnap({ key, snap }));
 
   const triggers = Viewport.DEFAULT_TRIGGERS[viewport.mode];
 
@@ -99,6 +103,8 @@ const Internal = (): ReactElement => {
         fitViewOnResize={fitViewOnResize}
         setFitViewOnResize={handleFitViewOnResizeChange}
         tooltipsDisabled={tooltipsDisabled}
+        snap={snap}
+        onSnapChange={handleSnapChange}
         triggers={triggers}
         onDoubleClick={handleDoubleClick}
         onNodeClick={handleNodeClick}

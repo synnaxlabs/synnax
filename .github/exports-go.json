@@ -11,12 +11,6 @@
   ],
   "pending": [
     {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium",
-      "name": "ErrChannelNotFound",
-      "caller": "sy-6397-move-cesium-sessions-to-the-framer-and-fix-channel"
-    },
-    {
       "module": "arc/go",
       "package": "github.com/synnaxlabs/arc/join",
       "name": "Config",

@@ -18,11 +18,11 @@ import { Session } from "@/session";
  * password, and clears the session state. The local state clears at once, and the Core
  * side follows; a session the Core cannot be asked to end idles out.
  */
-export const useLogout = (): (() => void) => {
+export const useLogOut = (): (() => void) => {
   const client = Synnax.use();
   const core = Session.Core.useSelectSelected();
   const dispatch = Session.useDispatch();
-  const clearSession = Session.useLogout();
+  const clearSession = Session.useLogOut();
   const handleError = Status.useErrorHandler();
   return () => {
     // the delete goes out before a later login can save a token, so it never removes
