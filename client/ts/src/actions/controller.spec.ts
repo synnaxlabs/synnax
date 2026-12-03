@@ -191,6 +191,44 @@ describe("actions.Controller", () => {
       );
     });
 
+    describe("unrecorded", () => {
+      it("applies and sends the actions without an undo entry", async () => {
+        const { docs, controller, send } = setupStore();
+        prime(docs, "k", { a: 5 });
+        expect(
+          await controller.dispatch("k", [set("a", 9)], { unrecorded: true }),
+        ).toBe(true);
+        expect(docs.get("k")).toEqual({ values: { a: 9 } });
+        expect(send).toHaveBeenCalledWith("k", [set("a", 9)], expect.any(String));
+        expect(controller.hasUndo("k")).toBe(false);
+      });
+
+      it("makes an earlier entry that it touches stale, and leaves the others", async () => {
+        const { docs, controller } = setupStore();
+        prime(docs, "k", { a: 0, b: 0 });
+        await controller.dispatch("k", [set("a", 1)]);
+        await controller.dispatch("k", [set("b", 1)]);
+        await controller.dispatch("k", [set("b", 2)], { unrecorded: true });
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      });
+
+      it("takes back its stale marks when the send fails", async () => {
+        const { send, calls } = createHeldSend();
+        const { docs, controller } = setupStore({ send });
+        prime(docs, "k", { a: 0 });
+        const recorded = controller.dispatch("k", [set("a", 1)]);
+        calls[0].resolve();
+        await recorded;
+        const unrecorded = controller.dispatch("k", [set("a", 2)], {
+          unrecorded: true,
+        });
+        calls[1].reject(new Error("boom"));
+        await expect(unrecorded).rejects.toThrow("boom");
+        expect(docs.get("k")).toEqual({ values: { a: 1 } });
+        expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+      });
+    });
+
     it("removes the local apply and the undo entry when the send fails", async () => {
       const { docs, controller } = setupStore({
         send: async () => {

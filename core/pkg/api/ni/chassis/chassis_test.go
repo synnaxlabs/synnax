@@ -43,17 +43,31 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	// grantWrites lets u write any NI chassis, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, chassisType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, allWrites, chassisType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, chassisType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			chassisType,
+		)
 	}
 	createChassis := func(
 		ctx SpecContext,
@@ -587,8 +601,10 @@ var _ = Describe("Service", func() {
 			c := createChassis(ctx)
 			d := createModule(ctx, c)
 			grantWrites(ctx, c.Rack)
-			grant(
+			testutil.Grant(
 				ctx,
+				db,
+				svc,
 				u,
 				[]access.Action{access.ActionUpdate, access.ActionDelete},
 				deviceType,
