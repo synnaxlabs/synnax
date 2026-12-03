@@ -135,6 +135,26 @@ jobs:
           grep -q DOCS_VERSION site/docs/turbo.json ||
             { echo "::error::$REF predates versioned docs"; exit 1; }
 
+      # An older ref holds no vercel-build action, so it comes from this run's commit.
+      - name: Check out the CI actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: .ci
+          persist-credentials: false
+          sparse-checkout: .github/actions/vercel-build
+          sparse-checkout-cone-mode: false
+
+      - name: Set up pnpm and Node.js
+        uses: ./.github/actions/setup-pnpm
+
+      - name: Build
+        uses: ./.ci/.github/actions/vercel-build
+        with:
+          project: prj_G9x2ZoIrsFQym5DqbqZIM8jUsSer
+          environment: production
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          github-token: ${{ github.token }}
+
       # Every version deploys without the production domains, then takes its own host,
       # so no deployment moves another version's host. The CLI runs outside the
       # repository: npm rejects the repository's devEngines.
@@ -151,8 +171,7 @@ jobs:
           deployment=$(mktemp)
           for attempt in 1 2 3; do
             if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \
-              --archive=tgz --format=json --prod --skip-domain \
-              --build-env "DOCS_VERSION=$DOCS_VERSION" \
+              --prebuilt --archive=tgz --format=json --prod --skip-domain \
               2>&1 > "$deployment" | tee "$log" >&2; then
               break
             fi
@@ -181,9 +200,6 @@ jobs:
           esac
 
           npx --yes vercel@63.1.2 alias set "$url" "$HOST" --scope "$VERCEL_ORG_ID"
-
-      - name: Set up pnpm and Node.js
-        uses: ./.github/actions/setup-pnpm
 
       - name: Update the search index
         working-directory: site/docs
