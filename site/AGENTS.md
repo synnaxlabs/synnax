@@ -1,5 +1,7 @@
 UI and UX rules: @../docs/agents/ux/principles.md
 
+Status text: @../docs/agents/status.md
+
 ## Public copy
 
 <!-- R-252933 ruled -->

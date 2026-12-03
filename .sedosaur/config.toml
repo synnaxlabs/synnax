@@ -191,7 +191,15 @@ paths = ["core/**", "schemas/**"]
 [[context]]
 path = "docs/agents/status.md"
 description = "Status text"
-paths = ["core/**", "driver/**", "client/**", "console/**", "pluto/**"]
+paths = [
+    "core/**",
+    "driver/**",
+    "client/**",
+    "console/**",
+    "pluto/**",
+    "arc/**",
+    "site/**",
+]
 
 [[context]]
 path = "docs/agents/AGENTS.md"

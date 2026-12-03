@@ -110,7 +110,7 @@ package or needing broader context:
   keyword index (auto-loads in `console`, `pluto`, `lyra`, and `site`); one file per
   component group, opened on demand
 - `docs/agents/status.md`: the name, message, and description of a status (auto-loads in
-  `core`, `driver`, `client`, `console`, and `pluto`)
+  `core`, `driver`, `client`, `console`, `pluto`, `arc`, and `site`)
 - `docs/agents/testing.md`: cross-language testing and the integration conductor (tc)
 - `docs/agents/integration-test.md`: writing integration tests (Arc gotchas)
 - `docs/agents/toolchains/{typescript,go,python,cpp,css}.md`: language rules
@@ -428,8 +428,8 @@ The full text of principles 1 to 7 is in `docs/agents/architecture.md`, 8 and 9 
 
 - A PR SHOULD get one review label: `review/human` if it changes something users touch,
   else `review/bot`. You SHOULD NOT lower a label a reviewer raised. Users touch:
-  schemas, stored data, client interfaces, CLI commands, configs, and the Console's
-  design.
+  schemas, stored data, client interfaces, CLI commands, configs, the files a deployment
+  manages, and the Console's design and features. `CONTRIBUTING.md` holds the full list.
 
 <!-- R-10edf9 ruled patrick Q2149 -->
 
