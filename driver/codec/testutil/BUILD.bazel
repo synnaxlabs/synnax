@@ -14,8 +14,8 @@ cc_library(
     srcs = ["fixture.cpp"],
     hdrs = ["fixture.h"],
     visibility = [
+        "//driver/bus:__pkg__",
         "//driver/codec:__pkg__",
-        "//driver/icd:__pkg__",
     ],
     deps = [
         "//client/cpp/enumeration",

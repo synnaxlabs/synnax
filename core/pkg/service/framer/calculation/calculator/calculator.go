@@ -277,6 +277,7 @@ func openGuest(
 		Strings:       cs.strings,
 		Channels:      cs.channel,
 		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}, budget, nil
 }
 

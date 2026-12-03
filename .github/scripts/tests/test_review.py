@@ -82,7 +82,8 @@ def record(
 
 
 def lines(items: list[dict[str, Any]]) -> str:
-    return "".join(json.dumps(i) + "\n" for i in items)
+    """The items one per line, with non-ASCII text left raw as `gh --jq` leaves it."""
+    return "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items)
 
 
 class FakeGH:
@@ -265,6 +266,13 @@ class TestInlineFindings:
         self, gh: FakeGH
     ) -> None:
         gh.threads = [thread("sedosaur")]
+        post(record(finding()), target=TARGET, gh=gh)
+        assert gh.written("POST", "pulls/7/reviews") == []
+
+    def test_should_read_a_thread_with_a_unicode_line_separator(
+        self, gh: FakeGH
+    ) -> None:
+        gh.threads = [thread("sedosaur", "Text such as `1\u2028h` fails.")]
         post(record(finding()), target=TARGET, gh=gh)
         assert gh.written("POST", "pulls/7/reviews") == []
 

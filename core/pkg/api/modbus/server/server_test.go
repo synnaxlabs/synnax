@@ -433,7 +433,7 @@ var _ = Describe("Service", func() {
 				return svc.Modbus.Servers.NewWriter(tx).
 					Delete(ctx, res.Servers[0].Key)
 			})).To(Succeed())
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Servers[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {

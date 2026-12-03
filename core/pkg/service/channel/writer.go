@@ -294,34 +294,20 @@ func (w Writer) DeletePlanned(
 
 // DeleteManyByNames deletes the channels with the given names, compared in NFC. Unless
 // allowBuiltIn is true, deleting any built-in channel returns an error and no channels
-// are deleted. When a writer holds one of the channels, the commit of the transaction
-// fails with an error that wraps cesium.ErrOpen.
+// are deleted. It finds a channel past the license limit. When a writer holds one of
+// the channels, the commit of the transaction fails with an error that wraps
+// cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
-	keys, err := w.svc.KeysByNames(ctx, w.tx, names...)
-	if err != nil {
+	var res []Channel
+	if err := w.svc.newRetrieve().
+		Where(MatchNames(normalizeNames(names)...)).
+		Entries(&res).
+		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	return w.deleteMany(ctx, keys, allowBuiltIn)
-}
-
-// KeysByNames returns the keys of the channels with names, compared in NFC, as snap
-// sees them. Unlike NewRetrieve, it finds a channel past the license limit, so a delete
-// can name it. A name that no channel has adds no key.
-func (s *Service) KeysByNames(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	names ...string,
-) (Keys, error) {
-	var res []Channel
-	if err := s.newRetrieve().
-		Where(MatchNames(NormalizeNames(names)...)).
-		Entries(&res).
-		Exec(ctx, snap); err != nil {
-		return nil, err
-	}
-	return KeysFromChannels(res), nil
+	return w.deleteMany(ctx, KeysFromChannels(res), allowBuiltIn)
 }
 
 // deletion returns the keys of the channels that a delete of keys removes, as snap
@@ -406,7 +392,7 @@ func (w Writer) Rename(
 func (w Writer) RenameMany(
 	ctx context.Context, keys []Key, newNames []string, allowBuiltIn bool,
 ) error {
-	newNames = NormalizeNames(newNames)
+	newNames = normalizeNames(newNames)
 	if err := w.rename(ctx, keys, newNames, allowBuiltIn); err != nil {
 		return err
 	}
@@ -654,13 +640,13 @@ func addPosition(positions set.Set[int], at int) set.Set[int] {
 
 // resetStoredNames resets each channel whose name exists to its stored record. Of
 // channels in two folders with the name, it takes the one with the highest key, which a
-// v0.62 Core retrieved and Arc binds the name to.
+// v0.62 Core retrieved.
 func (w Writer) resetStoredNames(
 	ctx context.Context,
 	channels []Channel,
 	reset set.Set[int],
 ) (set.Set[int], error) {
-	names := NormalizeNames(Names(channels))
+	names := normalizeNames(Names(channels))
 	var existing []Channel
 	if err := w.svc.newRetrieve().
 		Where(MatchNames(names...)).
@@ -1169,7 +1155,7 @@ func (w Writer) delete(
 	keys Keys,
 	planned *gorp.DeleteEffects,
 ) error {
-	del := w.svc.table.NewDelete()
+	del := w.svc.table.NewDelete().Held(w.svc.tombstones.held)
 	if planned != nil {
 		del = del.Planned(*planned)
 	}

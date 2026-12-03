@@ -201,18 +201,18 @@ var _ = DescribeTable("Crash harness",
 		"data_type: required"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
 		"data_type: required"),
-	// A meta file that a corruption damaged stops the open, since it has no checksum.
-	// CreateChannel syncs the file, so a corruption profile reaches it.
+	// A meta file that a corruption damaged stops the open, since it has no checksum:
+	// the damage breaks its JSON, or leaves JSON that fails validation. CreateChannel
+	// syncs the file, so a corruption profile reaches it.
 	Entry("Durable, OldCorruption: R4", crash.Durable, crash.OldCorruption, uint64(0),
-		crash.R4, "error decoding meta"),
+		crash.R4, "index channel must be of type timestamp"),
 	Entry("Durable, NewCorruption: R4", crash.Durable, crash.NewCorruption, uint64(0),
 		crash.R4, "error decoding meta"),
-	// One bad read of a meta file stops the open: no checksum, and no second read. The
-	// one-time fault leaves valid JSON, and the open finds that an index is not one.
+	// One bad read of a meta file stops the open: no checksum, and no second read.
 	Entry("Durable, OneTimeReadFaults: R4", crash.Durable, crash.OneTimeReadFaults,
-		uint64(0), crash.R4, "index: channel <1>: not an index"),
+		uint64(0), crash.R4, "error decoding meta"),
 	Entry("Visible, OneTimeReadFaults: R4", crash.Visible, crash.OneTimeReadFaults,
-		uint64(0), crash.R4, "index: channel <1>: not an index"),
+		uint64(0), crash.R4, "error decoding meta"),
 	Entry("Durable, RepeatedReadFaults: R4", crash.Durable, crash.RepeatedReadFaults,
 		uint64(0), crash.R4, "error decoding meta"),
 	Entry("Visible, RepeatedReadFaults: R4", crash.Visible, crash.RepeatedReadFaults,

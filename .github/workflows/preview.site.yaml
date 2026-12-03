@@ -7,9 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Deploys a Vercel preview of a site for a pull request with its preview label. Vercel
-# builds the source with the project's preview environment, so a preview runs the same
-# build command as production.
+# Deploys a Vercel preview of a site for a pull request with its preview label. A
+# prebuilt site builds here and uploads the build, so Vercel bills no build minutes. Any
+# other site uploads its source, and Vercel builds it. Both use the project's preview
+# environment.
 
 name: Preview - Site
 
@@ -28,7 +29,14 @@ on:
         description: The name of the site in the pull request comment
         required: true
         type: string
+      prebuilt:
+        description: Whether to build here and upload the build instead of the source
+        required: false
+        type: boolean
+        default: false
     secrets:
+      TURBO_TOKEN:
+        required: false
       VERCEL_TOKEN:
         required: false
 
@@ -52,17 +60,22 @@ jobs:
         github.event.action == 'labeled' && github.event.label.name != inputs.label &&
         format('-{0}', github.run_id) || '' }}
       cancel-in-progress: true
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      # The CLI joins the project's root directory to --cwd, so it uploads the
-      # repository root. It runs outside the repository: npm rejects the repository's
-      # devEngines.
-      - name: Deploy the preview
-        id: deploy
+      - name: Set up pnpm and Node.js
+        if: inputs.prebuilt
+        uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
+
+      # vercel build needs the project settings and its preview env vars. The CLI runs
+      # outside the repository: npm rejects the repository's devEngines.
+      - name: Pull the project settings
+        if: inputs.prebuilt
         working-directory: ${{ runner.temp }}
         env:
           VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
@@ -71,11 +84,53 @@ jobs:
         run: |
           [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
           set -o pipefail
+          npx --yes vercel@63.1.2 pull --yes --environment=preview \
+            --cwd "$GITHUB_WORKSPACE"
+          # The pull writes a placeholder for each sensitive variable, which a build
+          # would read as the value. Unset, the docs fall back to GITHUB_TOKEN.
+          envs="https://api.vercel.com/v9/projects/$VERCEL_PROJECT_ID/env"
+          curl --fail-with-body --silent --show-error \
+            --header "Authorization: Bearer $VERCEL_TOKEN" \
+            "$envs?teamId=$VERCEL_ORG_ID" |
+            jq -r '.envs[] | select(.type == "sensitive" and
+              (.target | index("preview"))) | .key' |
+            while read -r key; do
+              sed -i "/^$key=/d" "$GITHUB_WORKSPACE/.vercel/.env.preview.local"
+            done
+
+      # vercel build runs the build Vercel would run, with VERCEL_ENV and the routes in
+      # vercel.json, and writes it to the repository's .vercel/output for --prebuilt.
+      - name: Build
+        if: inputs.prebuilt
+        working-directory: ${{ runner.temp }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+        run: npx --yes vercel@63.1.2 build --cwd "$GITHUB_WORKSPACE"
+
+      # The CLI joins the project's root directory to --cwd, so it uploads the
+      # repository root. It runs outside the repository: npm rejects the repository's
+      # devEngines.
+      - name: Deploy the preview
+        id: deploy
+        working-directory: ${{ runner.temp }}
+        env:
+          PREBUILT: ${{ inputs.prebuilt }}
+          VERCEL_ORG_ID: team_Ct3QPGNmHHaqBqa5BBIAv2x9
+          VERCEL_PROJECT_ID: ${{ inputs.project }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          [ -n "$VERCEL_TOKEN" ] || { echo "::error::VERCEL_TOKEN is not set"; exit 1; }
+          set -o pipefail
+          prebuilt=()
+          [ "$PREBUILT" != true ] || prebuilt=(--prebuilt)
           log=$(mktemp)
           deployment=$(mktemp)
           for attempt in 1 2 3; do
             if npx --yes vercel@63.1.2 deploy --cwd "$GITHUB_WORKSPACE" \
-              --archive=tgz --format=json 2>&1 > "$deployment" | tee "$log" >&2; then
+              "${prebuilt[@]}" --archive=tgz --format=json \
+              2>&1 > "$deployment" | tee "$log" >&2; then
               url=$(jq -er '.deployment.url // .url' "$deployment")
               echo "url=$url" >> "$GITHUB_OUTPUT"
               exit 0

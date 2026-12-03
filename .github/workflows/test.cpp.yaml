@@ -116,6 +116,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # Before the build, so a bot whose last job ended before its clean has room.
+      - name: Clean build caches (Ubuntu)
+        if: runner.os == 'Linux'
+        run: integration/scripts/clean_build_caches.sh 25
+
       - name: Start Core
         if: runner.os == 'Linux' && inputs.core_image != '' && env.FORK != 'true'
         uses: ./.github/actions/start-service
@@ -155,9 +160,7 @@ jobs:
 
       - name: Set up uv
         if: runner.os == 'Linux' && inputs.directories != ''
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Install clang-format
         if: runner.os == 'Linux' && inputs.directories != ''
@@ -261,10 +264,6 @@ jobs:
           read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS $TAG_FLAG $TEST_FLAGS"
           scripts/run_bazel.sh test --test_output=errors "${args[@]}"
 
-      - name: Clean build caches (Ubuntu)
-        if: always() && runner.os == 'Linux'
-        run: integration/scripts/clean_build_caches.sh 25
-
       - name: Clean build caches (Windows)
         if: always() && runner.os == 'Windows'
         shell: powershell
@@ -284,6 +283,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      - name: Clean build caches
+        run: integration/scripts/clean_build_caches.sh 25
 
       - name: Install packages
         timeout-minutes: 10
@@ -319,7 +321,3 @@ jobs:
           echo "MemAvailable ${avail} MB, running ${jobs} clang-tidy jobs"
           if ((jobs < 4)); then ps -eo rss=,args= --sort=-rss | head -10 | cut -c1-200; fi
           bazel build --jobs="$jobs" --config=clang-tidy --keep_going "${args[@]}"
-
-      - name: Clean build caches
-        if: always()
-        run: integration/scripts/clean_build_caches.sh 25

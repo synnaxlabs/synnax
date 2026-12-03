@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package opfs gives specs a file system that records each file operation and can make
+// syncs fail or wait.
 package opfs
 
 import (

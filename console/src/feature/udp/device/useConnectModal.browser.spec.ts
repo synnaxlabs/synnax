@@ -92,6 +92,7 @@ describe("UDP.Device.useConnectModal", () => {
       localAddress: "127.0.0.1",
       localPort: 5032,
       read: {},
+      write: {},
     });
   });
 
@@ -117,6 +118,7 @@ describe("UDP.Device.useConnectModal", () => {
       localPort: 0,
       remote: { host: "10.0.0.7", port: 5031 },
       read: {},
+      write: {},
     });
   });
 
@@ -137,19 +139,21 @@ describe("UDP.Device.useConnectModal", () => {
       localAddress: "127.0.0.1",
       localPort: 5032,
       read: {},
+      write: {},
     });
   });
 
   it("should keep the channels that deploys stored when it saves an existing device", async () => {
     const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
     const read = { "entry_1#message": { index: 7, channels: { "/flow_rate": 8 } } };
+    const write = { "target_1#field_1": 9 };
     const dev = await createTestDevice(
       client,
       {
         rack: rack.key,
         make: UDP.Device.MAKE,
         model: UDP.Device.MAKE,
-        properties: { localAddress: "127.0.0.1", localPort: 5032, read },
+        properties: { localAddress: "127.0.0.1", localPort: 5032, read, write },
       },
       UDP.Device.SCHEMAS,
     );
@@ -160,7 +164,7 @@ describe("UDP.Device.useConnectModal", () => {
     );
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5032"), "5033");
     const saved = await saveAndRetrieve(result);
-    expect(saved.properties).toMatchObject({ localPort: 5033, read });
+    expect(saved.properties).toMatchObject({ localPort: 5033, read, write });
   });
 
   it("should put each address with its port in one row", async () => {

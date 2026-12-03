@@ -31,8 +31,6 @@ import {
   retrieveRequestZ,
   retrieveResponseZ,
   statusZ,
-  type Update,
-  updateZ,
 } from "@/ni/chassis/types.gen";
 import {
   compareCursors,
@@ -54,9 +52,7 @@ type Stored = Omit<Chassis, "status">;
 
 const createReqZ = z.object({ chassis: chassisZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ chassis: chassisZ.array() });
-const updateReqZ = z.object({ key: keyZ, update: updateZ });
 const deleteReqZ = z.object({ keys: keyZ.array() });
-const updateResZ = z.object({ chassis: chassisZ });
 const emptyResZ = z.object({});
 
 const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
@@ -232,27 +228,6 @@ export class Client extends query.Retriever<
     );
     this.store.set(res.chassis.map(stripStatus));
     return isSingle ? res.chassis[0] : res.chassis;
-  }
-
-  /**
-   * Writes one field group to the chassis and keeps the other as stored. The update
-   * replaces the whole group, so a field it leaves out is cleared, such as the serial
-   * of an identity update.
-   * @returns the chassis as the Core stored it, without its status.
-   * @throws {NotFoundError} if the chassis does not exist.
-   * @throws {ValidationError} if the update is invalid.
-   */
-  async update(key: Key, update: Update): Promise<Chassis> {
-    const { chassis } = await this.cfg.unary.send(
-      "/ni/chassis/update",
-      { key, update },
-      updateReqZ,
-      updateResZ,
-    );
-    // The reply replaces the cached chassis, even when older stream actions arrived
-    // during the request.
-    this.store.set([stripStatus(chassis)]);
-    return chassis;
   }
 
   /**

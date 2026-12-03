@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/bus"
+import "schemas/synnax/channel"
 import "schemas/synnax/device"
-import "schemas/synnax/icd"
 import "schemas/synnax/task"
 
 @cpp output "client/cpp/udp"
@@ -52,6 +52,15 @@ Properties struct {
         """
         @ts preserve_keys
     }
+    write         map<string, channel.Key> = {} {
+        @cpp omit
+        @doc value        """
+            holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
+        """
+        @ts preserve_keys
+    }
 
     @doc value "configures the socket of a UDP device."
 }
@@ -62,7 +71,7 @@ ReadConfig struct extends task.PersistConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    entries icd.ReadEntry[] {
+    entries bus.ReadEntry[] {
         @doc value "contains the devices on the socket and the messages each one sends."
     }
 
@@ -84,7 +93,7 @@ WriteConfig struct extends task.StartConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    targets icd.WriteTarget[] {
+    targets bus.WriteTarget[] {
         @doc value "contains the messages the task sends to the remote."
     }
 

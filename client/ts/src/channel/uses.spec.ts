@@ -12,6 +12,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
 import { labjack } from "@/labjack";
+import { ni } from "@/ni";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
@@ -98,15 +99,10 @@ describe("Uses", () => {
       resourceName: id.create(),
       model: "PXIe-4300",
     });
-    await client.ni.devices.update(dev.key, {
-      group: "configuration",
-      name: dev.name,
-      analogInput: { temperature: ch.key, channels: {} },
-      analogOutput: {},
-      counterInput: {},
-      digitalInput: {},
-      digitalOutput: {},
-    });
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({ path: ["analog_input", "temperature"], value: ch.key }),
+    );
     await expect
       .poll(cachedUses)
       .toEqual([

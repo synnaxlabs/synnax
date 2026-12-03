@@ -87,6 +87,7 @@ TEST_F(PtyTest, SharesPortAcrossStoredChannels) {
     stored["read"] = {
         {"entry#message", {{"index", 7}, {"channels", {{"/flow", 8}}}}},
     };
+    stored["write"] = {{"target#field", 9}};
     x::json::Parser parser(stored);
     auto deployed = first;
     deployed.props = synnax::serial::Properties::parse(parser);

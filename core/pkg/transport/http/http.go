@@ -170,7 +170,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/channel/retrieve",
 		),
-		ChannelDelete: unary[channel.DeleteRequest, struct{}](
+		ChannelDelete: unary[channel.DeleteRequest, channel.DeleteResponse](
 			router,
 			"/api/v1/channel/delete",
 		),
@@ -619,10 +619,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/retrieve",
 		),
-		NIDeviceUpdate: unary[nidevice.UpdateRequest, nidevice.UpdateResponse](
-			router,
-			"/api/v1/ni/device/update",
-		),
 		NIDeviceDispatch: unary[nidevice.DispatchRequest, nidevice.DispatchResponse](
 			router,
 			"/api/v1"+api.PathNIDeviceDispatch,
@@ -640,10 +636,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		NIChassisRetrieve: unary[nichassis.RetrieveRequest, nichassis.RetrieveResponse](
 			router,
 			"/api/v1/ni/chassis/retrieve",
-		),
-		NIChassisUpdate: unary[nichassis.UpdateRequest, nichassis.UpdateResponse](
-			router,
-			"/api/v1/ni/chassis/update",
 		),
 		NIChassisDispatch: unary[nichassis.DispatchRequest, nichassis.DispatchResponse](
 			router,
