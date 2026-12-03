@@ -109,9 +109,6 @@ const resume = (posthog: PostHog, params: Params): void => {
   attach(posthog, params);
 };
 
-/** The modules of the Core's own code, which error tracking shows as in app. */
-const IN_APP = "github.com/synnaxlabs/";
-
 /**
  * Returns the properties that report an exception. A Go stack goes in PostHog's form,
  * outermost call first, as PostHog's Go SDK sends it.
@@ -137,7 +134,7 @@ const exceptionProperties = ({
             function: frame.function,
             filename: frame.file,
             lineno: frame.line,
-            in_app: frame.function.startsWith(IN_APP),
+            in_app: frame.inApp,
             synthetic: false,
             platform: "go",
           })),

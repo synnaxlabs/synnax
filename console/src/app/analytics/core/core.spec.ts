@@ -124,7 +124,7 @@ describe("Core.follow", () => {
     const [{ error, ...rest }] = sink.exception.mock.calls[0];
     expect(error).toEqual(expect.objectContaining({ name: "CoreCrash", message }));
     expect(rest).toEqual({
-      goStack: frames,
+      goStack: frames.map((frame, i) => ({ ...frame, inApp: i > 0 })),
       fingerprint: "core-crashed:github.com/synnaxlabs/x/store.(*Store).Set",
     });
   });

@@ -15,6 +15,8 @@ import { describe, expect, it } from "vitest";
 import { Analytics } from "@/app/analytics";
 import { Analytics as PlatformAnalytics } from "@/platform/analytics";
 import { createTestSink } from "@/platform/analytics/testutil";
+import { Session } from "@/session";
+import { createConsoleWrapper } from "@/testutil";
 
 const quiet: Status.Log = () => {};
 
@@ -27,24 +29,30 @@ const Aggregator = ({ children }: PropsWithChildren): ReactElement => {
   );
 };
 
-const renderStatuses = () => {
+const renderStatuses = async () => {
   const sink = createTestSink();
+  const { wrapper: Base, store } = await createConsoleWrapper({
+    client: null,
+    preloadedState: { [Session.Analytics.SLICE_NAME]: { sessionID: "session_a" } },
+  });
   const { result } = renderHook(
     () => ({ add: Status.useAdder(), handleError: Status.useErrorHandler() }),
     {
       wrapper: ({ children }) => (
-        <PlatformAnalytics.Provider sink={sink}>
-          <Aggregator>{children}</Aggregator>
-        </PlatformAnalytics.Provider>
+        <Base>
+          <PlatformAnalytics.Provider sink={sink}>
+            <Aggregator>{children}</Aggregator>
+          </PlatformAnalytics.Provider>
+        </Base>
       ),
     },
   );
-  return { sink, statuses: () => result.current };
+  return { sink, store, statuses: () => result.current };
 };
 
 describe("Analytics.useStatusReporter", () => {
-  it("should report a shown exception to error tracking under its heading", () => {
-    const { sink, statuses } = renderStatuses();
+  it("should send a shown exception to error tracking under its heading", async () => {
+    const { sink, statuses } = await renderStatuses();
     const error = new Error("disk full");
     act(() => statuses().handleError(error, "Failed to save schematic"));
     expect(sink.capture.mock.calls).toEqual([["error_shown", {}]]);
@@ -53,15 +61,15 @@ describe("Analytics.useStatusReporter", () => {
     ]);
   });
 
-  it("should mark an error with no exception without sending its text", () => {
-    const { sink, statuses } = renderStatuses();
+  it("should mark an error with no exception without sending its text", async () => {
+    const { sink, statuses } = await renderStatuses();
     act(() => statuses().add({ variant: "error", message: "Rack offline" }));
     expect(sink.capture.mock.calls).toEqual([["error_shown", {}]]);
     expect(sink.exception).not.toHaveBeenCalled();
   });
 
-  it("should not report a status that is not an error", () => {
-    const { sink, statuses } = renderStatuses();
+  it("should not report a status that is not an error", async () => {
+    const { sink, statuses } = await renderStatuses();
     act(() => {
       statuses().add({ variant: "warning", message: "Slow" });
       statuses().add({ variant: "success", message: "Saved" });
@@ -70,18 +78,25 @@ describe("Analytics.useStatusReporter", () => {
     expect(sink.exception).not.toHaveBeenCalled();
   });
 
-  it("should report a repeated error only once", () => {
-    const { sink, statuses } = renderStatuses();
+  it("should report a repeated error only once per session", async () => {
+    const { sink, store, statuses } = await renderStatuses();
+    const fail = () =>
+      statuses().handleError(new Error("disk full"), "Failed to save schematic");
     act(() => {
-      for (let i = 0; i < 3; i++)
-        statuses().handleError(new Error("disk full"), "Failed to save schematic");
+      for (let i = 0; i < 3; i++) fail();
     });
     expect(sink.capture).toHaveBeenCalledOnce();
     expect(sink.exception).toHaveBeenCalledOnce();
+    act(() => {
+      store.dispatch(Session.Analytics.setSessionID("session_b"));
+    });
+    act(() => fail());
+    expect(sink.capture).toHaveBeenCalledTimes(2);
+    expect(sink.exception).toHaveBeenCalledTimes(2);
   });
 
-  it("should report errors that differ in their description", () => {
-    const { sink, statuses } = renderStatuses();
+  it("should report errors that differ in their description", async () => {
+    const { sink, statuses } = await renderStatuses();
     act(() => {
       statuses().handleError(new Error("disk full"), "Failed to save schematic");
       statuses().handleError(new Error("timed out"), "Failed to save schematic");

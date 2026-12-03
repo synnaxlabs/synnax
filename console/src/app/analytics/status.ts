@@ -12,25 +12,29 @@ import { useState } from "react";
 import { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
+import { Session } from "@/session";
 
 const exceptionZ = z.object({ details: Status.exceptionDetailsZ });
 
-/** The fields the notifications fold identical statuses on. */
-const identity = ({ variant, name, message, description }: Status.Status): string =>
-  JSON.stringify([variant, name, message, description]);
+/** The session, and the fields the notifications fold identical statuses on. */
+const identity = (
+  session: string | undefined,
+  { variant, name, message, description }: Status.Status,
+): string => JSON.stringify([session, variant, name, message, description]);
 
 /**
  * Returns a function that reports each error status the Console shows. Every error
  * marks the moment in the recording with `error_shown`, and one that carries an
- * exception also goes to error tracking. A repeated error reports only the first time.
+ * exception also goes to error tracking. A repeated error reports once per session.
  */
 const createStatusReporter = (
   sink: Analytics.Sink,
+  store: Session.Store,
 ): ((status: Status.Status) => void) => {
   const reported = new Set<string>();
   return (status) => {
     if (status.variant !== "error") return;
-    const key = identity(status);
+    const key = identity(Session.Analytics.selectSessionID(store.getState()), status);
     if (reported.has(key)) return;
     reported.add(key);
     sink.capture("error_shown", {});
@@ -43,6 +47,7 @@ const createStatusReporter = (
 /** Returns a reporter of shown errors for this window, over the window's sink. */
 export const useStatusReporter = (): ((status: Status.Status) => void) => {
   const sink = Analytics.use();
-  const [report] = useState(() => createStatusReporter(sink));
+  const store = Session.useStore();
+  const [report] = useState(() => createStatusReporter(sink, store));
   return report;
 };

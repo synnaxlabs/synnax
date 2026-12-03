@@ -35,6 +35,8 @@ export interface Frame {
   function: string;
   file: string;
   line: number;
+  /** Whether the call is in our own code, not in Go or a library. */
+  inApp: boolean;
 }
 
 /**

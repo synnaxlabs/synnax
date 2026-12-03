@@ -69,7 +69,7 @@ describe("Analytics.createSink", () => {
     const exception: Analytics.Exception = {
       error: new Error("panic: boom"),
       fingerprint: "core-crashed:main.work",
-      goStack: [{ function: "main.work", file: "main.go", line: 32 }],
+      goStack: [{ function: "main.work", file: "main.go", line: 32, inApp: false }],
     };
     Analytics.createSink(transport).exception(exception);
     expect(transport.exception).toHaveBeenCalledWith(exception);

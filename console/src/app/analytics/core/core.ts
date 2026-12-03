@@ -21,14 +21,18 @@ const SYNNAX = "github.com/synnaxlabs/";
 const reportCrash = (
   sink: Analytics.Sink,
   message: string,
-  frames: Analytics.Frame[],
+  calls: Omit<Analytics.Frame, "inApp">[],
 ): void => {
   const error = new Error(message);
   error.name = "CoreCrash";
-  const site = frames.find((frame) => frame.function.startsWith(SYNNAX));
+  const goStack = calls.map((call) => ({
+    ...call,
+    inApp: call.function.startsWith(SYNNAX),
+  }));
+  const site = goStack.find(({ inApp }) => inApp);
   sink.exception({
     error,
-    goStack: frames,
+    goStack,
     fingerprint: site == null ? undefined : `core-crashed:${site.function}`,
   });
 };
