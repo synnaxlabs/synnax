@@ -41,7 +41,7 @@ TimeRange struct {
 
 Window union on variant {
     dynamic {
-        time_span TimeSpan = 0s {
+        time_span TimeSpan = 0 {
             @doc value "is the span of the window, which ends at the newest sample."
         }
 
