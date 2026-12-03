@@ -2017,7 +2017,7 @@ x::json::json ci_frequency(
 
 /// @brief it should give each counter channel a DAQmx task of its own, as DAQmx
 /// allows one counter channel per task.
-TEST_F(SplitReadTest, CounterReadRunsOneDAQmxTaskPerCounter) {
+TEST_F(SplitReadTest, testCounterReadRunsOneDAQmxTaskPerCounter) {
     const auto dev = this->create_device("dev1");
     synnax::channel::Channel ch_0;
     synnax::channel::Channel ch_1;
@@ -2055,7 +2055,7 @@ TEST_F(SplitReadTest, CounterReadRunsOneDAQmxTaskPerCounter) {
 
 /// @brief it should keep a hardware-timed analog read across two devices in one
 /// DAQmx task, so its channels share one sample clock.
-TEST_F(SplitReadTest, HardwareTimedAnalogReadRunsOneDAQmxTask) {
+TEST_F(SplitReadTest, testHardwareTimedAnalogReadRunsOneDAQmxTask) {
     const auto dev_1 = this->create_device("dev1");
     const auto dev_2 = this->create_device("dev2");
     synnax::channel::Channel ch_0;

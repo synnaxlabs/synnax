@@ -754,7 +754,7 @@ protected:
 
 /// @brief it should give each device of a write a DAQmx task of its own, and write
 /// each DAQmx task the values of its outputs.
-TEST_F(SplitWriteTest, WriteRunsOneDAQmxTaskPerDevice) {
+TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
     const auto dev = this->create_device("dev1");
     auto state_idx = synnax::channel::Channel{
         .name = make_unique_channel_name("ni_split_state_idx"),
