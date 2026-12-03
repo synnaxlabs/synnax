@@ -341,7 +341,7 @@ NodeConfig union on variant {
         size            ComponentSize = ComponentSizeMedium {
             @doc value "is the rendered size preset of the button."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -459,7 +459,7 @@ NodeConfig union on variant {
                 is the width of the field in pixels, not counting the Set button.
             """
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -578,7 +578,7 @@ NodeConfig union on variant {
         disabled        bool = false {
             @doc value "indicates whether the select rejects interaction."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -652,7 +652,7 @@ NodeConfig union on variant {
                 is the width of the field in pixels, not counting the Set button.
             """
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
@@ -869,7 +869,7 @@ NodeConfig union on variant {
         motion_disabled bool = false {
             @doc value "is true when the node draws no motion."
         }
-        on_click_delay  telem.TimeSpan = 0 {
+        on_click_delay  telem.TimeSpan = 0s {
             @doc value "is the debounce delay applied to clicks."
             @ts type   telem.NumericTimeSpan
         }
