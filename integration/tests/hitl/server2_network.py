@@ -110,7 +110,7 @@ class Server2NetworkDrop(Server2Case):
             name=name,
             device=device.key,
             entries=[
-                sy.icd.ReadEntry(
+                sy.bus.ReadEntry(
                     icd=ic.key,
                     messages=[
                         sy.icd.ReadMessage(
