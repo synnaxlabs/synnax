@@ -1182,6 +1182,22 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should keep a locked member out of its group on a delete of the group", async () => {
+      const s = await renderSchematic(
+        NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n)),
+        EDGES,
+      );
+      fireEvent.contextMenu(query('.react-flow__node[data-id="a"]'));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      );
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.map((n) => n.key)).toEqual(["b"]);
+        expect(nodes[0].parent).toBeUndefined();
+      });
+    });
+
     it("should move a locked member with its group on a drag of the group", async () => {
       const s = await renderSchematic(
         NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n)),
@@ -1237,6 +1253,26 @@ describe("Schematic editing", () => {
       );
       await tap(center(query(`.react-flow__node[data-id="j"] .${CSS.B("tee")}`)));
       expect(selectedKeys()).toEqual(["j"]);
+    });
+
+    it("should move only the junction on a drag of its tee", async () => {
+      const s = await renderSchematic(
+        [
+          { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+          { ...valve("a", { x: 100, y: 100 }), parent: "g" },
+          { ...junction("j", { x: 300, y: 118 }), parent: "g" },
+          { ...valve("b", { x: 500, y: 100 }), parent: "g" },
+        ],
+        [pipe("aj", ["a", "2"], ["j", "1"]), pipe("jb", ["j", "2"], ["b", "1"])],
+      );
+      const from = center(query(`.react-flow__node[data-id="j"] .${CSS.B("tee")}`));
+      await drag(from, xy.translate(from, { x: 0, y: 60 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        expect(at.j.y).toBeGreaterThan(118 - 16);
+        expect(at.a).toEqual({ x: 100, y: 100 });
+        expect(at.b).toEqual({ x: 500, y: 100 });
+      });
     });
   });
 

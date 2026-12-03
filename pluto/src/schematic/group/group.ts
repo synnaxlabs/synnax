@@ -398,9 +398,9 @@ export interface RetargetParams {
 /**
  * retargetMoves moves what a dragged member belongs to in place of the member: the
  * outermost selected group around it, or else its outermost group below the focus. A
- * symbol moves alone only when the focus holds it directly, and a selected group counts
- * as a group around itself. The change of a group that moves by itself wins over the
- * changes of its members.
+ * symbol moves alone only when the focus holds it directly, and a selected junction
+ * always moves alone. A selected group counts as a group around itself. The change of a
+ * group that moves by itself wins over the changes of its members.
  */
 export const retargetMoves = ({
   changes,
@@ -411,6 +411,11 @@ export const retargetMoves = ({
 }: RetargetParams): Diagram.NodeChange[] => {
   if (parentOf.size === 0) return changes;
   const groups = new Set(parentOf.values());
+  const junctions = new Set(
+    nodes
+      .filter((n) => Node.isConfig(n.config) && Node.isJunction(n.config))
+      .map((n) => n.key),
+  );
   const at = new Map(nodes.map((n) => [n.key, n.position]));
   const direct = new Set(
     changes.flatMap((c) => (c.type === "position" ? [c.key] : [])),
@@ -425,7 +430,9 @@ export const retargetMoves = ({
       p = parentOf.get(p)
     )
       chain.push(p);
-    const picked = chain.filter((k, i) => selected.has(k) && (i > 0 || groups.has(k)));
+    const picked = chain.filter(
+      (k, i) => selected.has(k) && (i > 0 || groups.has(k) || junctions.has(k)),
+    );
     const target = picked.at(-1) ?? chain[chain.length - 1];
     if (target === change.key) return [change];
     if (direct.has(target) || retargeted.has(target)) return [];

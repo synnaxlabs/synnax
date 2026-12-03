@@ -671,6 +671,29 @@ describe("group", () => {
       expect(retarget([move("s6", 7, 8)], ["s6"])).toEqual([move("outer", 1, 2)]);
     });
 
+    it("should move a selected junction alone outside a focus", () => {
+      const tee = node(
+        "t",
+        5,
+        5,
+        "outer",
+        schematic.nodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name: "cross_junction" },
+          orientation: "left",
+        }),
+      );
+      expect(
+        Group.retargetMoves({
+          changes: [move("t", 9, 9)],
+          nodes: [...forestNodes, tee],
+          parentOf: Group.buildParentOf([...forestNodes, tee]),
+          selected: new Set(["t"]),
+          focus: null,
+        }),
+      ).toEqual([move("t", 9, 9)]);
+    });
+
     it("should move a selected group by itself outside a focus", () => {
       const selected = Group.withMembers(["mid1"], forestParentOf);
       expect(retarget([move("mid1", 11, 12)], selected)).toEqual([
