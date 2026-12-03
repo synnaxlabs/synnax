@@ -53,18 +53,27 @@ func MatchOwner(dir string) error {
 }
 
 // chownTree gives owner each directory and each regular file with one link under name
-// in root that root owns, and skips a name that does not exist. It walks through root,
-// so a symlink that the owner of dir adds during the walk cannot send it outside dir.
+// in root that root owns. It skips a name that does not exist, and a name that is a
+// symlink, such as a store on another disk, which keeps its owner as each symlink in
+// the walk does. It walks through root, so a symlink that the owner of dir adds during
+// the walk cannot send it outside dir.
 func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
+	info, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return nil
+	}
 	var paths []string
 	if err := fs.WalkDir(
 		root.FS(),
 		name,
 		func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
-				if d == nil && path == name && errors.Is(err, fs.ErrNotExist) {
-					return nil
-				}
 				return err
 			}
 			if d.IsDir() || d.Type().IsRegular() {

@@ -198,6 +198,23 @@ log-file-max-size: 50
 			},
 		)
 
+		It("Should leave a layout name that is a symlink, such as a store on another "+
+			"disk, and its target as they are", func() {
+			if os.Geteuid() != 0 {
+				Skip("only root walks the directory")
+			}
+			const nobody = 65534
+			dir := GinkgoT().TempDir()
+			Expect(os.Chown(dir, nobody, nobody)).To(Succeed())
+			target := GinkgoT().TempDir()
+			file := filepath.Join(target, "MANIFEST-000001")
+			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
+			Expect(os.Symlink(target, filepath.Join(dir, "kv"))).To(Succeed())
+			Expect(service.MatchOwner(dir)).To(Succeed())
+			Expect(uid(target)).To(BeZero())
+			Expect(uid(file)).To(BeZero())
+		})
+
 		It("Should do nothing for a directory that does not exist", func() {
 			if os.Geteuid() != 0 {
 				Skip("only root walks the directory")
