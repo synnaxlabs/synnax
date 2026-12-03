@@ -461,3 +461,32 @@ describe("useReplace", () => {
     expect((await retrieveSlave(slave.key)).key).toEqual(slave.key);
   });
 });
+
+describe("useConfigureMany", () => {
+  it("should give each new slave a free identifier from its name", async () => {
+    const master = await createMaster(client, rack.key);
+    const name = createIdentifier();
+    const first = await createBusSlave(client, master, { name, identifier: "" });
+    const second = await createBusSlave(client, master, { name, identifier: "" });
+    const configured = await createBusSlave(client, master, { identifier: "kept" });
+    const { result } = renderHook(() => EtherCAT.Device.useConfigureMany(), {
+      wrapper,
+    });
+    await act(async () => {
+      expect(
+        await result.current.updateAsync({
+          keys: [first.key, second.key, configured.key],
+        }),
+      ).toBe(true);
+    });
+    const saved = await client.ethercat.slaves.retrieve([
+      first.key,
+      second.key,
+      configured.key,
+    ]);
+    const [a, b, kept] = saved.map((s) => s.identifier);
+    expect(a).not.toBe("");
+    expect(b).toBe(`${a}_2`);
+    expect(kept).toBe("kept");
+  });
+});
