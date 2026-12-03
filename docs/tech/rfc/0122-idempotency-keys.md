@@ -4,6 +4,7 @@
 - **Date**: 2026-12-02
 - **Related**: [RFC 0073 - Authentication](0073-authentication.md),
   [RFC 0113 - Driver](0113-driver-core-outages.md),
+  [RFC 0123 - Freighter HTTP methods](https://github.com/synnaxlabs/synnax/pull/9325),
   [PR #9129 - SY-6895: Make rack and API key creates safe to retry](https://github.com/synnaxlabs/synnax/pull/9129),
   [PR #9130 - SY-6895: Send a saved enrollment ID when the Driver enrolls](https://github.com/synnaxlabs/synnax/pull/9130)
 
@@ -26,7 +27,9 @@ UUIDv4 advised. Freighter params carry it on every transport: an HTTP header, an
 metadata as `idempotency-key`, since gRPC allows only lowercase keys
 (`client/cpp/auth/auth.h:35`). The Core reads both forms, as it does for `Authorization`
 (`core/pkg/api/auth/middleware.go:113`). Creates are unary, so WebSocket streams do not
-take it. Freighter sends every call as `POST`, so the header applies to `POST` today.
+take it. With the methods of RFC 0123, the header applies to `POST` and `PATCH`. This
+RFC converts only creates, which are `POST`; a `PATCH` route rejects the header until a
+later change converts it.
 
 The TS unary client already takes per-call params (`freighter/ts/src/unary.ts:29`); the
 C++ and Python ones get an optional params argument. A create takes a batch, and the key
