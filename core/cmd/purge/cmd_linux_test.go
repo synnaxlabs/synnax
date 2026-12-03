@@ -65,6 +65,31 @@ var _ = Describe("Purge on Linux", func() {
 		},
 	)
 
+	It("Should fail a rerun whose removal fails again, and print no line for the key",
+		func(ctx SpecContext) {
+			if os.Geteuid() == 0 {
+				Skip(
+					"root removes the files of a directory that gives it no write access",
+				)
+			}
+			dir := createKept(ctx)
+			channelDir := filepath.Join(dir, "cesium", "12")
+			Expect(os.Chmod(channelDir, 0o500)).To(Succeed())
+			DeferCleanup(func() { Expect(os.Chmod(channelDir, 0o700)).To(Succeed()) })
+			Expect(runPurge(dir, "12")).Error().To(Satisfy(func(err error) bool {
+				return errors.Is(err, cesium.ErrRemoveFailed)
+			}))
+			out, err := runPurge(dir, "12")
+			Expect(err).To(Satisfy(func(err error) bool {
+				return errors.Is(err, cesium.ErrRemoveFailed)
+			}))
+			Expect(out).To(SatisfyAll(
+				Not(ContainSubstring("holds no data")),
+				Not(ContainSubstring("Removed")),
+			))
+		},
+	)
+
 	It("Should give the owner of the data directory each file that a root purge "+
 		"writes", func(ctx SpecContext) {
 		if os.Geteuid() != 0 {
