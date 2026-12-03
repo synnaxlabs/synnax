@@ -9,43 +9,30 @@
 
 import { useAsyncEffect, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 
-import { DEFAULT_DEPS, type Deps } from "@/platform/link/deps";
-
-// Tauri returns the last link the app received until the app quits. Session storage
-// lasts as long: a reload keeps it, and a restart clears it.
-const RECEIVED_KEY = "link.received";
+import type { Deps } from "@/platform/link/deps";
 
 /**
  * useReceive calls handle with each link the app receives: the link it holds on load,
- * then every link opened while it runs. A reload passes a link on again only if handle
- * had not finished with it, so a link still waiting on the user survives the reload.
- * handle reports its own errors. Mount one per window: callers share one record, so a
- * second would miss the held link.
+ * then every link opened while it runs. A held link whose handling a reload cut short
+ * passes on again, so a link still waiting on the user survives the reload. handle
+ * reports its own errors. Mount one per window: callers share one record, so a second
+ * would miss the held link.
  */
 export const useReceive = (
   handle: (urls: string[]) => void | Promise<void>,
-  deps: Deps = DEFAULT_DEPS,
+  deps: Deps,
 ): void => {
-  const enabled = deps.engine === "tauri";
   const handleRef = useSyncedRef(handle);
   const receive = async (urls: string[]): Promise<void> => {
     await handleRef.current(urls);
-    sessionStorage.setItem(RECEIVED_KEY, JSON.stringify(urls));
+    deps.markHandled(urls);
   };
 
-  useAsyncEffect(
-    async (signal) => {
-      if (!enabled) return;
-      const urls = await deps.getCurrentURLs();
-      if (urls == null || signal.aborted) return;
-      if (sessionStorage.getItem(RECEIVED_KEY) === JSON.stringify(urls)) return;
-      await receive(urls);
-    },
-    [enabled],
-  );
+  useAsyncEffect(async (signal) => {
+    const urls = await deps.getCurrentURLs();
+    if (urls == null || signal.aborted) return;
+    await receive(urls);
+  }, []);
 
-  useAsyncEffect(async () => {
-    if (!enabled) return;
-    return await deps.onOpenURL((urls) => void receive(urls));
-  }, [enabled]);
+  useAsyncEffect(async () => await deps.onOpenURL((urls) => void receive(urls)), []);
 };

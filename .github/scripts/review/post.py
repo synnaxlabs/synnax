@@ -100,6 +100,13 @@ _REPEATABLE = {"GET", "PATCH", "PUT"}
 _FIELDS = {"-f", "-F", "--field", "--raw-field", "--input"}
 
 
+def json_lines(out: str) -> list[Any]:
+    """Parses one JSON value per line of `gh --jq` output. It splits only on newlines,
+    since `str.splitlines` also splits on U+2028 and U+2029, which jq leaves raw inside
+    strings."""
+    return [json.loads(line) for line in out.split("\n") if line]
+
+
 def gh(*args: str, stdin: str | None = None, env: dict[str, str] | None = None) -> str:
     """Runs `gh` with the given arguments and returns its stdout. A read, a GraphQL
     query, a PATCH, or a PUT retries a transient failure as `gh_api.sh` does. Any other
@@ -291,7 +298,7 @@ def _diff_lines(t: Target, gh: GH) -> dict[str, set[int]]:
         "--jq",
         ".files[] | {filename, patch} | tojson",
     )
-    files = [json.loads(line) for line in out.splitlines() if line]
+    files = json_lines(out)
     return {f["filename"]: _commentable(f["patch"] or "") for f in files}
 
 
@@ -335,8 +342,7 @@ def threads(t: Target, gh: GH) -> list[Thread]:
         THREAD_NODES,
     )
     found: list[Thread] = []
-    for line in out.splitlines():
-        node = json.loads(line)
+    for node in json_lines(out):
         if not node["comments"]:
             continue
         first, *replies = node["comments"]
@@ -564,7 +570,7 @@ def newest(t: Target, gh: GH, commit: str, key: str) -> dict[str, Any] | None:
         "--jq",
         ".check_runs[] | tojson",
     )
-    runs = [json.loads(line) for line in out.splitlines() if line]
+    runs = json_lines(out)
     ours = [r for r in runs if r["app"]["slug"] == t.bot and r["external_id"] == key]
     return max(ours, key=lambda r: r["started_at"], default=None)
 
@@ -606,8 +612,7 @@ def summaries(t: Target, gh: GH) -> list[str]:
         ".data.repository.pullRequest.userContentEdits.nodes[] | tojson",
     )
     blocks: list[str] = []
-    for line in out.splitlines():
-        e = json.loads(line)
+    for e in json_lines(out):
         block = _SUMMARY.search(e["diff"] or "")
         if (e["editor"] or {}).get("login") == t.bot and block is not None:
             blocks.append(block[0])
@@ -637,7 +642,7 @@ def comments(t: Target, gh: GH) -> list[dict[str, Any]]:
         "--jq",
         f".[] | {_COMMENT} | tojson",
     )
-    return [json.loads(s) for s in out.splitlines() if s]
+    return json_lines(out)
 
 
 def replies(t: Target, gh: GH, can: Authority) -> list[dict[str, Any]]:

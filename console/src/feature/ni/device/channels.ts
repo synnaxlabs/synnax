@@ -220,7 +220,7 @@ const byPort = <V>(channels: Record<string, V>): Map<number, Record<number, V>> 
 };
 
 const TO_TYPED: {
-  [K in ChannelKind]: (c: ChannelsByKind[K]) => Partial<ni.device.ConfigurationUpdate>;
+  [K in ChannelKind]: (c: ChannelsByKind[K]) => Partial<ni.device.Configuration>;
 } = {
   analogInput: ({
     index,

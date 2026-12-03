@@ -19,6 +19,7 @@ import { Kafka } from "@/feature/kafka";
 import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Log } from "@/feature/log";
+import { Modbus } from "@/feature/modbus";
 import { MQTT } from "@/feature/mqtt";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
@@ -63,6 +64,7 @@ const TREE_ITEMS: Tree.Items = {
     ? { ...EtherCAT.Master.TREE_ITEMS, ...EtherCAT.Slave.TREE_ITEMS }
     : {}),
   ...(FLAGS.typedLabJackDevices ? LabJack.Device.TREE_ITEMS : {}),
+  ...(FLAGS.typedModbusServers ? Modbus.Server.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

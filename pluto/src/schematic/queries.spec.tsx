@@ -579,6 +579,7 @@ describe("schematic queries", () => {
       key: "e2",
       source: { node: "n1", param: "out" },
       target: { node: "n2", param: "in" },
+      zIndex: 0,
       config,
     });
     const greenTank = schematic.setNode({

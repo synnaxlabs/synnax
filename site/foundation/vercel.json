@@ -1,6 +1,7 @@
 {
   "installCommand": "npx --yes pnpm@12.21.0 install --frozen-lockfile",
   "buildCommand": "npx --yes pnpm@12.21.0 --dir ../.. build:foundation",
+  "ignoreCommand": "sh ../../scripts/vercel_ignore.sh @synnaxlabs/foundation",
   "git": {
     "deploymentEnabled": {
       "**": false,

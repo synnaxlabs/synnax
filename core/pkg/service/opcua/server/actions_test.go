@@ -312,9 +312,10 @@ var _ = Describe("Actions", func() {
 		})
 		resolve := func(key, from string) server.Action {
 			return server.NewResolveAction(server.ResolvePayload{
-				Key:  key,
-				From: from,
-				Node: "nsu=urn:plc;s=X",
+				Key:      key,
+				From:     from,
+				Node:     "nsu=urn:plc;s=X",
+				Endpoint: base.Connection.Endpoint,
 			})
 		}
 
@@ -341,6 +342,15 @@ var _ = Describe("Actions", func() {
 			Entry("a removed binding", "8", "ns=2;s=A"),
 			Entry("an edited node", "6", "ns=2;s=C"),
 		)
+
+		It("Should keep the server when its endpoint changed", func() {
+			Expect(server.Reduce(base, server.NewResolveAction(server.ResolvePayload{
+				Key:      "6",
+				From:     "ns=2;s=A",
+				Node:     "nsu=urn:plc;s=X",
+				Endpoint: "opc.tcp://moved:4840",
+			}))).To(Equal(base))
+		})
 	})
 
 	It("Should reject a path past the rack", func() {

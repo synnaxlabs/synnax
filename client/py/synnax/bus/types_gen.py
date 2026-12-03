@@ -11,11 +11,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, override as _override
+from uuid import uuid4
 
 from pydantic import BaseModel, Field
 
-from synnax import channel
+from synnax import channel, icd as icd_
+from x import telem
+from x.codec import Bytes
 
 
 class ReadChannels(BaseModel):
@@ -31,3 +34,65 @@ class ReadChannels(BaseModel):
     channels: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
         default_factory=dict
     )
+
+
+class Poll(BaseModel):
+    """Is a query that a read task sends at a fixed rate.
+
+    Attributes:
+        query: Is the request that the device must receive before it answers. The task
+            frames it with the framing of the ICD.
+        rate: Is how often the task sends the query, in Hertz.
+    """
+
+    query: Bytes = Field(min_length=1)
+    rate: telem.Rate = Field(
+        default=telem.Rate(1), gt=0, le=1000000000, allow_inf_nan=False
+    )
+
+
+class WriteTarget(BaseModel):
+    """Sends one message to one device on a serial port or a socket.
+
+    Attributes:
+        key: Uniquely identifies the target within the task.
+        disabled: Is true when the target is excluded from the task.
+        icd: Is the key of the ICD that holds the message.
+        message: Is the message the target sends.
+        period: Is how often the target sends the message, with the last command of each
+            bound channel. Absent when the target sends one message for each command.
+    """
+
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    disabled: bool = False
+    icd: icd_.Key
+    message: icd_.WriteMessage
+    period: telem.TimeSpan | None = Field(default=None, gt=0, le=9223372036854775807)
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)
+
+
+class ReadEntry(BaseModel):
+    """Reads the messages of one device on a serial port or a socket.
+
+    Attributes:
+        key: Uniquely identifies the entry within the task.
+        disabled: Is true when the entry is excluded from the task.
+        icd: Is the key of the ICD that holds the messages of the entry.
+        messages: Are the messages the device sends. Each frame is read as the message
+            whose match rule it meets.
+        poll: Is the query that asks the device to send. Absent when the device sends on
+            its own.
+    """
+
+    key: str = Field(default_factory=lambda: str(uuid4()))
+    disabled: bool = False
+    icd: icd_.Key
+    messages: list[icd_.ReadMessage] = Field(default_factory=list)
+    poll: Poll | None = None
+
+    @_override
+    def __hash__(self) -> int:
+        return hash(self.key)

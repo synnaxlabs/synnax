@@ -3,22 +3,39 @@
 You are on a fresh clone of `main` of the Synnax monorepo. Your theme follows these
 rules. Nobody watches this session, so do not ask questions.
 
+## How to work
+
+`AGENT_DEADLINE` holds the Unix time at which this session is stopped, and a stopped
+session loses its report. Check the time (`date +%s`) before each candidate and before
+each long check. Start a candidate only when more than 40 minutes are left, and when 20
+minutes are left, stop work and write the report, even mid-candidate. Push and open each
+PR as soon as its checks pass. One PR is not a stopping point: open as many as the list
+gives. Name any work you could not push in the report.
+
+For each candidate, open the code and read it with its callers and tests. Then decide:
+fix it, or skip it with a reason that names what you read. "Did not read" and "did not
+open" are never a reason. A candidate you did not reach goes in the report as not
+reached.
+
 ## Rules for every theme
 
 1. Read `AGENTS.md`, `CONTRIBUTING.md`, and the guides they name for the code you touch.
    Follow them.
-2. Fix only what you can prove. A finding you are not sure of goes in the report, not in
-   a PR.
+2. Open a PR when the code, its callers, and its tests show the fix is correct. Skip a
+   fix only when the code you read shows it is wrong or unsafe, and say what showed it.
 3. Each PR holds one idea and branches from `main`, or stacks on an open PR the change
    needs (root `AGENTS.md`, Rule 3). Aim for under 200 changed lines. There is no limit
-   on the number of PRs.
+   on the number of PRs. Auto-merge skips every PR in a stack, the parent included, so
+   name each PR of a stack in the report for a person to queue.
 4. Keep each change mechanical. Change behavior only to remove the fault the theme
    names, such as a race. Never change stored shapes or wire formats, never bump
    versions, and never hand-edit generated code.
 5. Before you open a PR, look for an open PR on the same finding
    (`gh pr list --search "<words>"`). Skip a finding that already has one.
 6. Before you push, run the format check, the lint, and the tests of each package you
-   touched. Push only when they pass.
+   touched. Push only when they pass. A Core of `main` runs on `localhost` at the port
+   in `SYNNAX_TEST_PORT`, which the client tests read. When a tool is missing, run the
+   checks you can and name the missing one in the PR description.
 
 ## Security issues
 
@@ -42,14 +59,10 @@ change such code as a side effect of a cleanup. In your report, write only
   anything under `schemas/`.
 - Never add a co-author line or a "Generated with" footer.
 - Open it with `gh pr create --base <base> --title ... --body ... --label ...`. The base
-  is `main`, or the parent's branch for a stacked PR.
-
-## When you find nothing
-
-Open no PR. A night with no PR is a good result when nothing is worth a fix. Never make
-a change only to have something to show.
+  is `main`, or the parent's branch for a stacked PR. Then link a stacked PR at once
+  with `gh stack link <parent> <child>`.
 
 ## Report
 
-Your last message is the report. Keep it short: the PRs you opened, the findings you
-skipped and why, and what you checked when you found nothing.
+Your last message is the report. Keep it short: the PRs you opened, each candidate you
+skipped with the reason, and the candidates you did not reach.

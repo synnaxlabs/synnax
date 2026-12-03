@@ -104,18 +104,14 @@ public:
 /// @brief serves the test services behind a Blackhole, with a pool that pings soon.
 class KeepaliveTest : public ::testing::Test {
 protected:
-    std::thread server;
+    std::unique_ptr<testutil::Server> server;
     std::unique_ptr<Blackhole> hole;
     std::shared_ptr<Pool> pool;
     std::string target;
 
-    void serve(const std::uint16_t port, const Keepalive keepalive) {
-        this->server = std::thread(
-            testutil::server,
-            "localhost:" + std::to_string(port)
-        );
-        testutil::wait_for_servers();
-        this->hole = std::make_unique<Blackhole>(port);
+    void serve(const Keepalive keepalive) {
+        this->server = std::make_unique<testutil::Server>();
+        this->hole = std::make_unique<Blackhole>(this->server->port);
         this->pool = std::make_shared<Pool>(
             ::grpc::InsecureChannelCredentials(),
             keepalive
@@ -125,16 +121,14 @@ protected:
 
     void TearDown() override {
         this->hole.reset();
-        if (!this->server.joinable()) return;
-        testutil::stop_servers();
-        this->server.join();
+        this->server.reset();
     }
 };
 
 /// @brief it should fail a stream with UNREACHABLE when its server stops answering
 /// pings.
 TEST_F(KeepaliveTest, FailsStreamOnLostConnection) {
-    this->serve(8087, {.time = 500ms, .timeout = 500ms});
+    this->serve({.time = 500ms, .timeout = 500ms});
     StreamClient<test::Message, test::Message, test::StreamMessageService> client(
         this->pool,
         this->target
@@ -161,7 +155,7 @@ TEST_F(KeepaliveTest, FailsStreamOnLostConnection) {
 /// @brief it should fail a stream that sent nothing since it opened with UNREACHABLE
 /// when its server stops answering pings.
 TEST_F(KeepaliveTest, FailsReceiveOnlyStream) {
-    this->serve(8088, {.time = 200ms, .timeout = 500ms});
+    this->serve({.time = 200ms, .timeout = 500ms});
     StreamClient<test::Message, test::Message, test::StreamMessageService> client(
         this->pool,
         this->target
@@ -183,7 +177,7 @@ TEST_F(KeepaliveTest, FailsReceiveOnlyStream) {
 /// @brief it should fail a unary call with UNREACHABLE when its server stops answering
 /// pings.
 TEST_F(KeepaliveTest, FailsUnaryOnLostConnection) {
-    this->serve(8089, {.time = 200ms, .timeout = 500ms});
+    this->serve({.time = 200ms, .timeout = 500ms});
     UnaryClient<test::Message, test::Message, test::UnaryMessageService> client(
         this->pool,
         this->target

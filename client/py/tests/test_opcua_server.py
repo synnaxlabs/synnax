@@ -134,6 +134,7 @@ class TestServerClient:
                         key=str(ch.key),
                         from_="ns=2;s=Valve",
                         node="nsu=urn:plc;s=Valve",
+                        endpoint=created.connection.endpoint,
                     )
                 ),
             ],

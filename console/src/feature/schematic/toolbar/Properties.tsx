@@ -106,12 +106,9 @@ interface MultiElementPropertiesProps {
 const removeShielded = (
   configs: Map<string, Schematic.ElementConfig>,
   parentOf: Map<string, string>,
+  locked: ReadonlySet<string>,
 ): Map<string, Schematic.ElementConfig> => {
-  const shielded = Schematic.Group.shielded(
-    [...configs.keys()],
-    parentOf,
-    Object.fromEntries(configs),
-  );
+  const shielded = Schematic.Group.shielded([...configs.keys()], parentOf, locked);
   if (shielded.size === 0) return configs;
   const m = new Map(configs);
   shielded.forEach((k) => m.delete(k));
@@ -131,8 +128,12 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   const nodesByKey = new Map(selectedNodes.map((n) => [n.key, n]));
   // Grouped symbols never move alone: boxes align, the dispatch fans out to members.
   const movable = selected.filter((k) => nodesByKey.has(k) && !parentOf.has(k));
-  // The selection closure includes group configs, so shielding sees locked flags.
-  const editableByKey = removeShielded(configByKey, parentOf);
+  // The selection closure includes group boxes, so shielding sees their locks.
+  const editableByKey = removeShielded(
+    configByKey,
+    parentOf,
+    Schematic.Group.lockedOf(selectedNodes),
+  );
   const symbolsByKey = new Map<string, Schematic.Node.Config>();
   const linesByKey = new Map<string, Schematic.Edge.Config>();
   editableByKey.forEach((cfg, key) => {
