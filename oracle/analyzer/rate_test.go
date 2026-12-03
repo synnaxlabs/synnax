@@ -70,9 +70,9 @@ var _ = Describe("Rate literals", func() {
 		`, "test", loader)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		form := resolution.MustForm[resolution.StructForm](table.MustGet("test.Cfg"))
-		max := form.Fields[0].Domains["validate"].Expressions[0].Values[0]
-		Expect(max.IntValue).To(Equal(int64(50_000)))
-		Expect(max.UnitLiteral).To(Equal("50kHz"))
+		bound := form.Fields[0].Domains["validate"].Expressions[0].Values[0]
+		Expect(bound.IntValue).To(Equal(int64(50_000)))
+		Expect(bound.UnitLiteral).To(Equal("50kHz"))
 	})
 
 	It("Should accept a rate on a distinct type over Rate", func() {
