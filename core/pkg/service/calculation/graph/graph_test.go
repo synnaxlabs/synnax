@@ -26,6 +26,8 @@ import (
 	graph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -73,10 +75,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 
 func openGraph(ctx context.Context) *graph.Graph {
 	GinkgoHelper()
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	return MustOpen(graph.Open(ctx, graph.Config{
 		DB:      db,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 }
 

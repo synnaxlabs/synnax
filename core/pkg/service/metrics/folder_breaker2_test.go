@@ -60,6 +60,7 @@ var _ = Describe("Folder breaker 2", func() {
 			DB:      node.DB,
 			Channel: channels,
 			Status:  statuses,
+			Group:   groups,
 		}))
 		framers := MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 			DB:           node.DB,

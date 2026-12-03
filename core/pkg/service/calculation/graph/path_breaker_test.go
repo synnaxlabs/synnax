@@ -34,6 +34,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		pdb     *gorp.DB
 		psvc    *channel.Service
 		pstatus *status.Service
+		pgroups *group.Service
 		stand   group.Key
 	)
 	const standDir = "heal_stand"
@@ -41,7 +42,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		pdb = node.DB
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		pgroups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 			DB:        pdb,
 			NameRules: channeltestutil.NameRules(),
 		}))
@@ -56,7 +57,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		}))
 		g := group.Group{Name: standDir, Scope: resource.TypeChannel}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return groups.NewWriter(tx).Create(ctx, &g)
+			return pgroups.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())
 		stand = g.Key
 	})
@@ -95,6 +96,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 				DB:      pdb,
 				Channel: psvc,
 				Status:  pstatus,
+				Group:   pgroups,
 			}))
 			first := createInStand(ctx, dep)
 			calc := MustSucceed(calctestutil.Creator{DB: pdb, Channel: psvc}.Create(

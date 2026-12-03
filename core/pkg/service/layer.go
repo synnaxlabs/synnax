@@ -552,6 +552,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		Status:          l.Status,
+		Group:           l.Group,
 	})
 	if !ok(err, channelGraph) {
 		return nil, err
