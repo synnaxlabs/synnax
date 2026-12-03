@@ -957,6 +957,11 @@ class TestEtherCATSlaveResource:
         assert sy.ethercat.slave.resource_id(self.KEY).type == "ethercat_slave"
         assert sy.ethercat.slave.resource_id(self.KEY).key == str(self.KEY)
 
+    def test_keeps_a_wide_serial(self) -> None:
+        """Should keep a serial wider than 32 bits."""
+        data = {**self.SLAVE, "serial": 2**40 + 1}
+        assert sy.ethercat.slave.Slave.model_validate(data).serial == 2**40 + 1
+
     def test_parses_a_startup_parameter_by_data_type(self) -> None:
         """Should parse the variant that the data type names and keep a 64-bit value."""
         slave = sy.ethercat.slave.Slave.model_validate(
@@ -979,7 +984,8 @@ class TestEtherCATSlaveResource:
     @pytest.mark.parametrize(
         "change",
         [
-            {"serial": 2**32},
+            {"serial": 2**64},
+            {"serial": -1},
             {"pdos": {"inputs": [{**ENTRY, "pdo_index": 0x1A00, "bit_length": 0}]}},
             {"pdos": {"inputs": [{**ENTRY, "pdo_index": 0x1600, "bit_length": 16}]}},
             {"pdos": {"outputs": [{**ENTRY, "pdo_index": 0x1A00, "bit_length": 1}]}},
@@ -998,7 +1004,7 @@ class TestEtherCATSlaveResource:
         ],
     )
     def test_rejects_an_invalid_slave(self, change: dict[str, object]) -> None:
-        """Should reject a serial over 32 bits, an entry with no bits or in the wrong
-        PDO range, a bad startup value or type, and a zero binding channel."""
+        """Should reject a serial over 64 bits or below 0, an entry with no bits or in
+        the wrong PDO range, a bad startup value or type, and a zero binding channel."""
         with pytest.raises(ValidationError):
             sy.ethercat.slave.Slave.model_validate({**self.SLAVE, **change})
