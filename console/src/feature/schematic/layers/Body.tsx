@@ -173,24 +173,19 @@ export const Body = ({ term }: BodyProps): ReactElement => {
 
   // A plain click selects what the item holds. A modifier click keeps the selection
   // that the tree does not show, such as the lines of a closed Lines item, and drops
-  // all that an item taken out holds. A Lines item kept in the selection adds no line,
-  // so a modifier click on one of its lines takes only that line out.
+  // all that an item taken out holds, even when a selected holder still holds it.
   const handleSelectedChange = (next: string[]) => {
     if (!additive.current.held) {
       pick(next.flatMap(heldBy));
       return;
     }
     const nextSet = new Set(next);
-    const before = new Set(treeSelected);
     const shown = new Set(shape.keys);
     const dropped = new Set(
       treeSelected.filter((k) => !nextSet.has(k)).flatMap(heldBy),
     );
     const kept = selected.filter((k) => !shown.has(k));
-    const added = next.flatMap((k) =>
-      before.has(k) && byKey.get(k)?.kind === "lines" ? [] : heldBy(k),
-    );
-    pick([...kept, ...added].filter((k) => !dropped.has(k)));
+    pick([...kept, ...next.flatMap(heldBy)].filter((k) => !dropped.has(k)));
   };
 
   const treeProps = Tree.use({
