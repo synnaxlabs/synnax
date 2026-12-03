@@ -183,8 +183,31 @@ With two or more symbols selected, the **Properties** tab shows:
 - Each settings group that a selected symbol has, such as **Label**, **Staleness**, or
   **Number format**. A change applies only to the symbols that have the group.
 
-To group symbols, select them and press **Ctrl+G**. Double-click a symbol in a group to
-select it alone.
+### Work with groups
+
+To group symbols, select them and press **Ctrl+G**. A click on a symbol in a group
+selects the whole group, with the lines between its symbols. A drag moves the group.
+
+Double-click a symbol in a group to select it alone. A dashed outline shows the group
+you are in. A drag then moves only that symbol, and the group box changes size to fit.
+Press **Esc** to select the group again.
+
+### Lock symbols
+
+Lock a symbol or a group so that it does not move by accident. Right-click it and select
+**Lock**, or select it and press **Ctrl+Shift+L**.
+
+While editing is on, a click or a drag on a locked symbol acts on the empty schematic,
+so you can drag a selection box from it. Box selection, **Ctrl+A**, **Select
+connected**, and **Select same kind** skip locked symbols. You can still connect lines
+to a locked symbol.
+
+Right-click a locked symbol to select it. Its menu has **Copy**, **Unlock**, and the
+symbol actions, but no **Cut**, **Delete**, or **Arrange**. You can still change its
+channels, label, and colors in the **Properties** tab. A pasted copy is not locked.
+
+To unlock all symbols, right-click the empty schematic and select **Unlock all**. A lock
+has no effect while editing is off.
 
 ### Order and flip symbols
 
@@ -243,7 +266,7 @@ The new symbol keeps the label, channels, and colors that it accepts. A label th
 shows the default name of the old symbol changes to the name of the new symbol. One undo
 reverses the change for the whole selection. To stop without a change, click **Cancel**.
 
-You cannot change a group, or a symbol in a locked group.
+You cannot change a group. You can change a locked symbol.
 
 <Divider.Divider x />
 
@@ -450,6 +473,7 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl** and **Option*
 | Ctrl+Shift+Z             | Redo.                                         |
 | Ctrl+G                   | Group the selection.                          |
 | Ctrl+Shift+G             | Ungroup.                                      |
+| Ctrl+Shift+L             | Lock the selection, or unlock it.             |
 | R, Shift+R               | Rotate right and left.                        |
 | Alt+A, Alt+H, Alt+D      | Align left, center, and right.                |
 | Alt+W, Alt+V, Alt+S      | Align top, middle, and bottom.                |

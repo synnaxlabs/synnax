@@ -180,15 +180,14 @@ export const actions = ({
 }: ActionsParams): schematic.Action[] => {
   const byKey = new Map(doc.nodes.map((n) => [n.key, n]));
   const parentOf = Group.buildParentOf(doc.nodes);
-  const locked = Group.lockedOf(doc.nodes);
+  const pinned = Group.pinnedOf(doc.nodes, doc.edges);
   const selected = Group.withMembers(
     keys.filter((k) => byKey.has(k)),
     parentOf,
   );
-  const shielded = Group.shielded(selected, parentOf, locked);
   const free = selected.flatMap((k) => {
     const n = byKey.get(k);
-    return n == null || locked.has(k) || shielded.has(k) ? [] : [n];
+    return n == null || pinned.has(k) ? [] : [n];
   });
   const turns = free.flatMap((n) =>
     n.config.variant === "symbol" && appliesTo(n.config)

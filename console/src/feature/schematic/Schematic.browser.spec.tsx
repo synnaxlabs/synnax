@@ -194,7 +194,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Arrange", "Change symbol", "Select connected", "Select same kind"],
+        ["Arrange", "Lock", "Change symbol", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
@@ -224,6 +224,12 @@ describe("Schematic tab content", () => {
       await waitFor(async () =>
         expect((await retrieveConfigs(key)).v).toMatchObject({ mirrored: true }),
       );
+    });
+
+    it("should offer Copy, Unlock, and the symbol items on a locked symbol", async () => {
+      await renderMenu(["a"], { nodes: [{ ...NODES[0], locked: true }], edges: [] });
+      await open(getElement("a"));
+      expect(readMenuLabels()).toEqual([["Copy"], ["Unlock", "Change symbol"], MODES]);
     });
 
     const createValue = async (label: string) => {
@@ -300,6 +306,7 @@ describe("Schematic tab content", () => {
       await open(getElement("v"));
       expect(readMenuLabels()[1]).toEqual([
         "Arrange",
+        "Lock",
         "Change symbol",
         "Edit symbol",
         "Select connected",
@@ -325,7 +332,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Arrange", "Group", "Select connected", "Select same kind"],
+        ["Arrange", "Group", "Lock", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
@@ -342,6 +349,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()[1]).toEqual([
         "Arrange",
+        "Lock",
         "Select connected",
         "Select same kind",
       ]);
@@ -360,7 +368,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Arrange", "Ungroup"],
+        ["Arrange", "Ungroup", "Lock"],
         ["Delete"],
         MODES,
       ]);

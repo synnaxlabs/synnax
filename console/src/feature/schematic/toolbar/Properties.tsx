@@ -26,7 +26,7 @@ import {
 import { deep, type direction, type text } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { arrangeableOf, removeShielded, useArrange } from "@/feature/schematic/arrange";
+import { arrangeableOf, useArrange } from "@/feature/schematic/arrange";
 import { COLOR_FIELDS } from "@/feature/schematic/toolbar/colorFields";
 import { LineSections } from "@/feature/schematic/toolbar/LineSections";
 import { CSS } from "@/platform/css";
@@ -100,13 +100,12 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   const parentOf = Schematic.useParentOf();
   const theme = Theming.use();
   const seriesColors = Color.useSeriesValues();
-  const locked = Schematic.useLocked();
+  const pinned = Schematic.usePinned();
   const arrange = useArrange();
-  const { movable, rotatable } = arrangeableOf(selected, configByKey, parentOf, locked);
-  const editableByKey = removeShielded(configByKey, parentOf, locked);
+  const { movable, rotatable } = arrangeableOf(selected, configByKey, parentOf, pinned);
   const symbolsByKey = new Map<string, Schematic.Node.Config>();
   const linesByKey = new Map<string, Schematic.Edge.Config>();
-  editableByKey.forEach((cfg, key) => {
+  configByKey.forEach((cfg, key) => {
     if (Schematic.Node.isConfig(cfg)) symbolsByKey.set(key, cfg);
     else if (Schematic.Edge.isConfig(cfg)) linesByKey.set(key, cfg);
   });
@@ -122,12 +121,12 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
     dispatch(updates.flatMap(schematic.setChanged));
 
   const selection = MultiEdit.selection({
-    configs: editableByKey,
+    configs: configByKey,
     fields: FIELDS,
     onChange: handleChange,
   });
 
-  const selectionRefs = Array.from(editableByKey).flatMap(([key, cfg]) =>
+  const selectionRefs = Array.from(configByKey).flatMap(([key, cfg]) =>
     MultiEdit.colorRefs(key, cfg, COLOR_FIELDS),
   );
 
@@ -151,18 +150,6 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   const hasColor = selection.has("color");
   const hasColors =
     hasStroke || hasFill || hasText || hasColor || selectionRefs.length > 0;
-
-  // Group boxes have no properties, so a locked group with its members has nothing to
-  // edit until it unlocks.
-  const groupsOnly = [...editableByKey.values()].every(
-    (cfg) => cfg.variant === Schematic.Node.GroupBox.VARIANT,
-  );
-  if (groupsOnly && movable.length < 2)
-    return (
-      <Text.Text status="disabled" center>
-        Unlock the group to edit its members.
-      </Text.Text>
-    );
 
   return (
     <Form.Sections x>

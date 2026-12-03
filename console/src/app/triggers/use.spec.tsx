@@ -209,6 +209,13 @@ describe("app/triggers", () => {
       expect(result.current.isOverlaid()).toBe(false);
     });
 
+    it("should stay out of focus mode on Shift+Control+L", async () => {
+      const { result, store } = await renderTriggers();
+      focusTab(store);
+      act(() => press(CONTROL, "ShiftLeft", "KeyL"));
+      expect(result.current.isOverlaid()).toBe(false);
+    });
+
     it("should stay out of focus mode when no tab is focused", async () => {
       const { result } = await renderTriggers();
       act(() => press(CONTROL, "KeyL"));

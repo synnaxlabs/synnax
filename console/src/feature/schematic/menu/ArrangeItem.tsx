@@ -70,13 +70,13 @@ export const ArrangeItem = (): ReactElement | null => {
   const selected = editable && (nodeTarget || lineTarget) ? keys : [];
   const configs = Schematic.useConfigs({ keys: selected });
   const parentOf = Schematic.useParentOf();
-  const locked = Schematic.useLocked();
+  const pinned = Schematic.usePinned();
   const arrange = useCanvasArrange();
   const { movable, rotatable, flippable, orderable } = arrangeableOf(
     selected,
     configs,
     parentOf,
-    locked,
+    pinned,
   );
   const align = movable.length >= 2;
   const space = movable.length >= 3;

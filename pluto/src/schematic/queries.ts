@@ -95,6 +95,14 @@ export const useLocked = Scope.bindHook(
   createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
 );
 
+/** usePinned returns the keys of the nodes and lines that a lock holds in place. */
+export const usePinned = Scope.bindHook(
+  createSelector<ReadonlySet<string>>(
+    ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
+    setsEqual,
+  ),
+);
+
 export interface ConfigParams extends KeyParams {
   elKey: string;
 }
@@ -294,7 +302,8 @@ export const {
   domain: (client) => client.schematics,
   // Group fan-out runs before the edge paths so member moves also get edge path
   // updates, and heal runs last so it sees every pipe the batch removes. Still moves
-  // drop after the fan-out, so a member that the batch holds in place stays there.
+  // drop after the fan-out, so a member that the batch holds in place stays there,
+  // and box refits run after them, so a still frame refits nothing.
   preprocess: (current, actions) =>
     tee.heal(
       current,
@@ -302,9 +311,12 @@ export const {
         current,
         augmentWithEdgePaths(
           current,
-          dropStillMoves(
+          Group.refitBoxes(
             current,
-            Group.fanOutMoves(current, Order.stackNew(current, actions)),
+            dropStillMoves(
+              current,
+              Group.fanOutMoves(current, Order.stackNew(current, actions)),
+            ),
           ),
         ),
       ),

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { ElementConfig } from "@/schematic/element";
+import { Group } from "@/schematic/group";
 import type { Target } from "@/schematic/menu/context";
 import { Node } from "@/schematic/node";
 
@@ -15,30 +16,29 @@ export interface TargetParams {
   selected: readonly string[];
   configs: Record<string, ElementConfig>;
   parentOf: Map<string, string>;
+  lines: readonly Group.Line[];
 }
 
 /**
  * @returns what a menu on the selection acts on. A member counts only when its group
- * is not in the selection, since it moves with the group.
+ * is not in the selection, and a line only when no selected group holds it, since each
+ * goes with the group.
  */
-export const targetOf = ({ selected, configs, parentOf }: TargetParams): Target => {
-  if (selected.length === 0) return "canvas";
-  const set = new Set(selected);
-  const units: string[] = [];
-  let lines = 0;
-  for (const key of selected) {
-    const config = configs[key];
-    if (config == null) continue;
-    if (!Node.isConfig(config)) lines++;
-    else {
-      const parent = parentOf.get(key);
-      if (parent == null || !set.has(parent)) units.push(key);
-    }
+export const targetOf = ({
+  selected,
+  configs,
+  parentOf,
+  lines,
+}: TargetParams): Target => {
+  const units = Group.unitsOf(selected, parentOf, lines).filter(
+    (k) => configs[k] != null,
+  );
+  const nodes = units.filter((k) => Node.isConfig(configs[k]));
+  const lineCount = units.length - nodes.length;
+  if (nodes.length === 0) {
+    if (lineCount === 0) return "canvas";
+    return lineCount === 1 ? "line" : "lines";
   }
-  if (units.length === 0) {
-    if (lines === 0) return "canvas";
-    return lines === 1 ? "line" : "lines";
-  }
-  if (units.length > 1 || lines > 0) return "symbols";
-  return configs[units[0]].variant === Node.GroupBox.VARIANT ? "group" : "symbol";
+  if (nodes.length > 1 || lineCount > 0) return "symbols";
+  return configs[nodes[0]].variant === Node.GroupBox.VARIANT ? "group" : "symbol";
 };

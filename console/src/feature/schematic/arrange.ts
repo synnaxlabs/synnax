@@ -61,22 +61,20 @@ export const TRIGGERS = {
   sendToBack: ["BracketLeft"],
 } satisfies Partial<Record<CanvasCommand, Triggers.Trigger>>;
 
-/** @returns the configs without the members of locked groups. */
-export const removeShielded = (
+/** @returns the configs without the items that a lock holds in place. */
+const removePinned = (
   configs: Map<string, Schematic.ElementConfig>,
-  parentOf: Map<string, string>,
-  locked: ReadonlySet<string>,
+  pinned: ReadonlySet<string>,
 ): Map<string, Schematic.ElementConfig> => {
-  const shielded = Schematic.Group.shielded([...configs.keys()], parentOf, locked);
-  if (shielded.size === 0) return configs;
+  if (pinned.size === 0) return configs;
   const m = new Map(configs);
-  shielded.forEach((k) => m.delete(k));
+  pinned.forEach((k) => m.delete(k));
   return m;
 };
 
 /** What the arrange commands can act on in a selection. */
 export interface Arrangeable {
-  /** The selected symbols and groups that can move: those in no group. */
+  /** The selected symbols and groups that can move: those in no group or lock. */
   movable: string[];
   /** Whether a selected symbol has an orientation to rotate. */
   rotatable: boolean;
@@ -88,28 +86,28 @@ export interface Arrangeable {
 
 /**
  * @param configs - the configs of the selection.
- * @param locked - the keys of the locked nodes.
+ * @param pinned - the keys of the items that a lock holds in place.
  * @returns what the arrange commands can act on in the selection.
  */
 export const arrangeableOf = (
   keys: string[],
   configs: Map<string, Schematic.ElementConfig>,
   parentOf: Map<string, string>,
-  locked: ReadonlySet<string>,
+  pinned: ReadonlySet<string>,
 ): Arrangeable => {
   const movable = keys.filter((k) => {
     const cfg = configs.get(k);
-    return cfg != null && Schematic.Node.isConfig(cfg) && !parentOf.has(k);
+    return (
+      cfg != null && Schematic.Node.isConfig(cfg) && !parentOf.has(k) && !pinned.has(k)
+    );
   });
   // Grouped members turn in place, so they rotate when they cannot move alone.
-  const rotatable = [...removeShielded(configs, parentOf, locked).values()].some(
+  const rotatable = [...removePinned(configs, pinned).values()].some(
     (cfg) =>
       Schematic.Node.isConfig(cfg) && "orientation" in cfg && cfg.orientation != null,
   );
-  // Order changes and flips skip a locked symbol.
-  const free = [...removeShielded(configs, parentOf, locked)]
-    .filter(([k]) => !locked.has(k))
-    .map(([, cfg]) => cfg);
+  // Order changes and flips skip what a lock holds.
+  const free = [...removePinned(configs, pinned).values()];
   const flippable = free.some(Schematic.Mirror.appliesTo);
   const orderable = free.some(Schematic.Order.appliesTo);
   return { movable, rotatable, flippable, orderable };
@@ -182,10 +180,11 @@ const createOperations = ({
     const cfg = configs[k];
     if (cfg != null) selected.set(k, cfg);
   });
-  const locked = Schematic.Group.lockedOf(doc.nodes);
-  const editableByKey = removeShielded(selected, parentOf, locked);
+  const pinned = Schematic.Group.pinnedOf(doc.nodes, doc.edges);
+  // A turn moves a symbol, so it skips what a lock holds.
+  const turnable = removePinned(selected, pinned);
   // Grouped symbols never move alone: boxes align, the dispatch fans out to members.
-  const { movable } = arrangeableOf(keys, selected, parentOf, locked);
+  const { movable } = arrangeableOf(keys, selected, parentOf, pinned);
 
   const getLayoutsForAlignment = (): Diagram.NodeLayout[] =>
     movable
@@ -280,7 +279,7 @@ const createOperations = ({
 
   const rotateOrientationActions = (dir: direction.Angular): schematic.Action[] => {
     const updates: schematic.SetChangedArgs[] = [];
-    editableByKey.forEach((base, key) => {
+    turnable.forEach((base, key) => {
       if (!("orientation" in base) || base.orientation == null) return;
       const orientation = location.rotate(base.orientation, dir);
       updates.push({ key, base, next: { ...base, orientation } });

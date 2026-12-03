@@ -238,18 +238,15 @@ const symbolActions = (
   keys: readonly string[],
   step: Step,
   rectOf: (key: string) => box.Box,
+  pinned: ReadonlySet<string>,
 ): schematic.Action[] => {
   const nodeKeys = new Set(nodes.map((n) => n.key));
   const parentOf = Group.buildParentOf(nodes);
-  const locked = Group.lockedOf(nodes);
   const withMembers = Group.withMembers(
     keys.filter((k) => nodeKeys.has(k)),
     parentOf,
   );
-  const shielded = Group.shielded(withMembers, parentOf, locked);
-  const selected = new Set(
-    withMembers.filter((k) => !locked.has(k) && !shielded.has(k)),
-  );
+  const selected = new Set(withMembers.filter((k) => !pinned.has(k)));
   const stack = stackOf(nodes);
   const block = symbolsOf(stack).filter((k) => selected.has(k));
   if (block.length === 0) return [];
@@ -279,8 +276,9 @@ const lineActions = (
   edges: readonly schematic.Edge[],
   keys: readonly string[],
   step: Step,
+  pinned: ReadonlySet<string>,
 ): schematic.Action[] => {
-  const selected = new Set(keys);
+  const selected = new Set(keys.filter((k) => !pinned.has(k)));
   const moving = edges.filter((e) => selected.has(e.key));
   const others = edges.filter((e) => !selected.has(e.key));
   if (moving.length === 0 || others.length === 0) return [];
@@ -337,8 +335,9 @@ export interface ActionsParams {
 /**
  * Orders the selection. A symbol goes to the front, to the back under the lines, or one
  * step past the next symbol, group, or the lines that it overlaps. A group moves as one
- * unit, and a locked symbol or the members of a locked group do not move. A line goes
- * over or under every other line, or one step past the next rank.
+ * unit. A line goes over or under every other line, or one step past the next rank. What
+ * a lock holds does not move: a locked symbol, and the symbols and lines of a locked
+ * group.
  * @returns the actions that write z_index on the items that move, and on the neighbors
  * that leave no room between them. No actions when nothing moves.
  */
@@ -347,10 +346,13 @@ export const actions = ({
   keys,
   step,
   rectOf,
-}: ActionsParams): schematic.Action[] => [
-  ...symbolActions(doc.nodes, keys, step, rectOf),
-  ...lineActions(doc.edges, keys, step),
-];
+}: ActionsParams): schematic.Action[] => {
+  const pinned = Group.pinnedOf(doc.nodes, doc.edges);
+  return [
+    ...symbolActions(doc.nodes, keys, step, rectOf, pinned),
+    ...lineActions(doc.edges, keys, step, pinned),
+  ];
+};
 
 // kindOf returns the level that a symbol of the node's kind lands at: vessels and
 // shapes under valves, instruments, and displays.
