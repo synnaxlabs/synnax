@@ -445,7 +445,7 @@ func (s *serverStream[RQ, RS]) close(err error) (closeErr error) {
 		}
 	}
 
-	s.peerCloseErr = freighter.ErrStreamClosed
+	s.setPeerError(freighter.ErrStreamClosed)
 
 	// Tell the client we're closing the connection. Make sure to include a write
 	// deadline here in-case the client is stuck.
