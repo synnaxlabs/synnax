@@ -27,8 +27,6 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
-	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
-	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
@@ -68,6 +66,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/framer"
+	grpchttpserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/http/server"
 	grpcicd "github.com/synnaxlabs/synnax/pkg/transport/grpc/icd"
 	labjackdevice "github.com/synnaxlabs/synnax/pkg/transport/grpc/labjack/device"
 	nichassis "github.com/synnaxlabs/synnax/pkg/transport/grpc/ni/chassis"
@@ -109,6 +108,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		master.New(&t, errs),
 		slave.New(&t, errs),
 		opcuaserver.New(&t, errs),
+		grpchttpserver.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -200,14 +200,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	// OPC UA SERVER
 	t.OPCUAServerDelete = noop.UnaryServer[server.DeleteRequest, struct{}]{}
 	// HTTP SERVER
-	t.HTTPServerCreate = noop.UnaryServer[
-		httpserver.CreateRequest,
-		httpserver.CreateResponse,
-	]{}
-	t.HTTPServerRetrieve = noop.UnaryServer[
-		httpserver.RetrieveRequest,
-		httpserver.RetrieveResponse,
-	]{}
 	t.HTTPServerDispatch = noop.UnaryServer[
 		httpserver.DispatchRequest,
 		httpserver.DispatchResponse,
@@ -248,12 +240,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.MQTTBrokerDispatch = noop.UnaryServer[mqttbroker.DispatchRequest, struct{}]{}
 	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
-
-	// ETHERCAT MASTER
-	t.EtherCATMasterUpdate = noop.UnaryServer[ethercatmaster.UpdateRequest, struct{}]{}
-
-	// ETHERCAT SLAVE
-	t.EtherCATSlaveUpdate = noop.UnaryServer[ethercatslave.UpdateRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[

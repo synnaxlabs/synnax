@@ -683,6 +683,7 @@ var _ = Describe("Factory", func() {
 				t := newTask(ctx, typ, build(ctx, key, false))
 				dt := MustSucceed(typed.ConfigureTask(ctx, t, "cmd-1"))
 				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				StartRun(dt.Run)
 				start := task.Command{Task: t.Key, Type: "start", Key: "cmd-2"}
 				Expect(dt.Exec(ctx, start)).To(Succeed())
 				Expect(taskStatus(ctx, t).Details.Running).To(BeTrue())

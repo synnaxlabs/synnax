@@ -671,7 +671,7 @@ func (f *Factory) configureEdge(
 		byName:    make(map[string]publishedTag),
 		framer:    f.cfg.Framer,
 		task:      t,
-		authority: control.Authority(cfg.Authority),
+		authority: cfg.Authority,
 		clock:     telem.MonoClock{Source: f.cfg.Now},
 	}
 	declared, streamKeys, err := edge.addTags(node, cfg.Tags, channels)

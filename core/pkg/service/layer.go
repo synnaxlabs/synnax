@@ -527,6 +527,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.License) {
 		return nil, err
 	}
+	policies := channelPolicies()
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
@@ -535,6 +536,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		HostKey:         cfg.Distribution.Identity.HostKey,
 		Limit:           l.License.CheckChannelLimit,
 		ValidateNames:   cfg.ValidateChannelNames,
+		Retargets:       policies.Retargets,
 		Status:          l.Status,
 	}); !ok(err, l.Channel) {
 		return nil, err
@@ -1291,21 +1293,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, nil) {
 		return nil, err
 	}
-	if l.Metrics, err = metrics.OpenService(
-		ctx,
-		metrics.ServiceConfig{
-			Instrumentation: cfg.Child("metrics"),
-			DB:              cfg.Distribution.DB,
-			Framer:          l.Framer,
-			Channel:         l.Channel,
-			HostKey:         cfg.Distribution.Identity.HostKey,
-			Storage:         cfg.Storage,
-			Group:           l.Group,
-			Status:          l.Status,
-		},
-	); !ok(err, l.Metrics) {
-		return nil, err
-	}
 	// Composition migrations move data across service boundaries, so they can only run
 	// once every service table above is open: a table's own chain runs at open, before
 	// later services have staged the legacy data these migrations consume. Table chains
@@ -1468,7 +1455,75 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); err != nil {
 		return nil, err
 	}
+	// Every table that links to channels is open now.
+	if err = policies.Check(cfg.Distribution.DB); err != nil {
+		return nil, err
+	}
+	if err = l.Channel.Heal(ctx); err != nil {
+		return nil, err
+	}
+	// Metrics creates channels at open, and only Declare may create them before Heal.
+	if l.Metrics, err = metrics.OpenService(
+		ctx,
+		metrics.ServiceConfig{
+			Instrumentation: cfg.Child("metrics"),
+			DB:              cfg.Distribution.DB,
+			Framer:          l.Framer,
+			Channel:         l.Channel,
+			HostKey:         cfg.Distribution.Identity.HostKey,
+			Storage:         cfg.Storage,
+			Group:           l.Group,
+			Status:          l.Status,
+		},
+	); !ok(err, l.Metrics) {
+		return nil, err
+	}
 	return l, nil
+}
+
+// typedDevices are the resource types of the devices whose tables hold their own
+// channel links. A heal keeps each of them on the deleted key.
+var typedDevices = []resource.Type{
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeModbusServer,
+	resource.TypeLabjackDevice,
+	resource.TypeHTTPServer,
+	resource.TypeEtherCATSlave,
+}
+
+// channelPolicies returns what a heal does with each reference to the channel table:
+// schematics and tables move onto the channel that takes the path, while task configs,
+// typed devices, Kafka clusters, the index, statuses, and path histories keep the
+// deleted key. Line plots and logs keep their links, since a delete detaches them
+// before any heal.
+func channelPolicies() tree.Policies {
+	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
+	return tree.Policies{
+		Links: map[gorp.ReferenceID]tree.Policy{
+			{Table: "schematic", Name: "nodes.config.channel"}:               retarget,
+			{Table: "schematic", Name: "nodes.config.command_channel"}:       retarget,
+			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
+			{Table: "schematic", Name: "nodes.config.commands.channel"}:      retarget,
+			{Table: "schematic", Name: "nodes.config.states.source.command"}: retarget,
+			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
+			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
+			{Table: "lineplot", Name: "channels"}:                            keep,
+			{Table: "log", Name: "channels.channel"}:                         keep,
+			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
+			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
+			{Table: "channel", Name: "index"}:                                keep,
+			{Table: "channel", Name: "rewires.from"}:                         keep,
+			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,
+			{Table: "status", Name: "owner"}:                                 keep,
+		},
+		Kept: func(table string) bool {
+			if _, ok := taskconfig.TaskOf(gorp.Target{Table: table}); ok {
+				return true
+			}
+			return slices.Contains(typedDevices, resource.Type(table))
+		},
+	}
 }
 
 // channelDeleter returns the impact.Deleter of channels, which plans and deletes as

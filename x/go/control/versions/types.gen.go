@@ -13,6 +13,11 @@ package versions
 
 import "github.com/synnaxlabs/x/control/versions/v0"
 
+// Authority is a numeric value (0-255) representing the level of control authority a
+// subject has over a resource. Higher values indicate greater authority. The maximum
+// value of 255 represents absolute authority.
+type Authority = v0.Authority
+
 // Concurrency defines whether a resource can have multiple subjects acting on it at
 // once.
 type Concurrency = v0.Concurrency

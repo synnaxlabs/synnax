@@ -28,7 +28,7 @@ namespace driver::cmd {
 namespace sub {
 int clear(x::args::Parser &args);
 int internal_start(x::args::Parser &args);
-int login(x::args::Parser &args);
+int log_in(x::args::Parser &args);
 int service_install(x::args::Parser &args);
 int service_restart(x::args::Parser &args);
 int service_start(x::args::Parser &args);
@@ -97,7 +97,7 @@ int exec(const int argc, char *argv[]) {
     if (command == "internal-start") return sub::internal_start(args);
     if (command == "stop") return sub::service_stop(args);
     if (command == "restart") return sub::service_restart(args);
-    if (command == "login") return sub::login(args);
+    if (command == "login") return sub::log_in(args);
     if (command == "install") return sub::service_install(args);
     if (command == "uninstall") return sub::service_uninstall(args);
     if (command == "logs") return sub::service_view_logs(args);
