@@ -295,7 +295,10 @@ describe("HTTP.Server.useConnectModal", () => {
   it("should accept any successful response again", async () => {
     await renderModalOpener(HTTP.Server.useConnectModal, [{}], { client });
     fireEvent.click(await screen.findByText("Expected value"));
-    expect(await screen.findByLabelText(/^JSON pointer/)).toBeTruthy();
+    expect(await screen.findByLabelText(/^JSON pointer/)).toHaveProperty(
+      "placeholder",
+      "Whole body",
+    );
     fireEvent.click(screen.getByText("Any success"));
     await waitFor(() => expect(screen.queryByLabelText(/^JSON pointer/)).toBeNull());
   });
