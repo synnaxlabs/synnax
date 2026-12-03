@@ -104,7 +104,7 @@ var _ = Describe("Service", func() {
 				"sy_udp_socket_action_set",
 			)
 			s := newSocket()
-			MustSucceed(create(
+			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
 				apisocket.CreateRequest{
 					Sockets:     []socket.Socket{s},
@@ -112,7 +112,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.UDP.Sockets.NewWriter(tx).Delete(ctx, s.Key)
+				return svc.UDP.Sockets.NewWriter(tx).Delete(ctx, res.Sockets[0].Key)
 			})).To(Succeed())
 			Expect(next()).To(Equal("dk-create"))
 		})
