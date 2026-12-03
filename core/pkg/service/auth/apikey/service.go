@@ -128,10 +128,7 @@ func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
 	v := validate.New("api_key")
 	switch e := expiry.Variant.(type) {
 	case nil, LongestExpiry:
-		if !capped {
-			return telem.TimeStampMax, nil
-		}
-		return now.Add(maxLifetime), nil
+		return s.longest(now), nil
 	case LifetimeExpiry:
 		v.Ternary("expiry.value", e.Value <= 0, "must be positive")
 		v.Ternaryf(
@@ -163,6 +160,23 @@ func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
 
 func (s *Service) expired(k APIKey) bool {
 	return s.now() >= k.Expires
+}
+
+func (s *Service) longest(now telem.TimeStamp) telem.TimeStamp {
+	if s.cfg.MaxLifetime == 0 {
+		return telem.TimeStampMax
+	}
+	return now.Add(s.cfg.MaxLifetime)
+}
+
+// renewedExpiry returns the expiry of k after a rotation at now: the longest expiry
+// when there is a maximum lifetime, and otherwise as far from now as k's expiry was
+// from its creation.
+func (s *Service) renewedExpiry(k APIKey, now telem.TimeStamp) telem.TimeStamp {
+	if s.cfg.MaxLifetime != 0 || k.Expires == telem.TimeStampMax {
+		return s.longest(now)
+	}
+	return now.Add(k.Created.Span(k.Expires))
 }
 
 // Authenticate implements [auth.Authenticator]. A malformed key, an unknown key, a
@@ -211,8 +225,8 @@ func (s *Service) Authenticate(
 	}, nil
 }
 
-// Version implements [auth.Authenticator]. An API key keeps one version for life. An
-// expired key returns [auth.ErrInvalidCredentials], so its sessions end.
+// Version implements [auth.Authenticator]. An API key gets a new version at each
+// rotation. An expired key returns [auth.ErrInvalidCredentials], so its sessions end.
 func (s *Service) Version(
 	ctx context.Context,
 	snap gorp.Snapshot,

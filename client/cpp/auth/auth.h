@@ -152,7 +152,7 @@ class Middleware final : public freighter::PassthroughMiddleware {
     std::unique_ptr<SessionCreateClient> create_client;
     std::unique_ptr<SessionDeleteClient> delete_client;
     grpc::auth::Proof proof;
-    /// Guards token and session.
+    /// Guards token, session, and proof.
     std::mutex mu;
     /// Guards logging_in, so that one thread logs in at a time.
     std::mutex login_mu;
@@ -181,7 +181,10 @@ class Middleware final : public freighter::PassthroughMiddleware {
         const std::shared_ptr<freighter::Canceler> &canceler
     ) {
         grpc::auth::SessionCreateRequest req;
-        *req.mutable_proof() = this->proof;
+        {
+            std::lock_guard lock(this->mu);
+            *req.mutable_proof() = this->proof;
+        }
         const std::string target = "/auth/session/create";
         grpc::auth::SessionCreateResponse res;
         x::errors::Error err;
@@ -219,8 +222,14 @@ public:
         }
     }
 
+    /// @brief replaces the proof that later logins send. The open session stays.
+    void set_proof(grpc::auth::Proof proof) {
+        std::lock_guard lock(mu);
+        this->proof = std::move(proof);
+    }
+
     /// @brief opens a session with the proof provided when constructing the Synnax
-    /// client.
+    /// client, or the one set since.
     /// @param deadline the time at which the login gives up. Unset means no limit.
     /// @param canceler ends the login from another thread, which then returns
     /// x::errors::CANCELLED. Null means the login cannot be cancelled.

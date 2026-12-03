@@ -33,7 +33,7 @@ struct APIKey {
     ::synnax::resource::ID subject;
     /// @brief name is a label that tells the subject's keys apart.
     std::string name;
-    /// @brief created is when the key was created.
+    /// @brief created is when the key's current secret was created.
     ::x::telem::TimeStamp created = x::telem::TimeStamp(0);
     /// @brief expires is when the key stops logging in. TimeStamp max means never.
     ::x::telem::TimeStamp expires = x::telem::TimeStamp(0);

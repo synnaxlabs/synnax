@@ -26,6 +26,7 @@
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
+#include "x/cpp/json/json.h"
 #include "x/cpp/kv/kv.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -519,5 +520,63 @@ TEST(WaitWarningTest, ClearsALicenseWarningOnReach) {
     ASSERT_FALSE(w.failed(synnax::errors::LICENSE_MISSING, t0).empty());
     const auto reached = t0 + x::telem::MILLISECOND;
     ASSERT_TRUE(w.reached(reached).at(reached).empty());
+}
+
+/// @brief returns the API key saved in the rack state file, or an empty string.
+std::string saved_api_key() {
+    const auto kv = ASSERT_NIL_P(
+        x::kv::JSONFile::open_file({
+            .path = RACK_STATE_PATH,
+            .dir_mode = std::filesystem::perms::owner_all,
+            .file_mode = std::filesystem::perms::owner_read |
+                         std::filesystem::perms::owner_write,
+        })
+    );
+    std::string params;
+    if (kv->get("conn_params", params)) return "";
+    return x::json::json::parse(params).value("api_key", "");
+}
+
+/// @brief it should save the key it rotates to its state file, and log in with it.
+TEST_F(RackTest, SavesRotatedKeyToStateFile) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("rotating rack"));
+    // Rotation comes halfway through the lifetime, two seconds in.
+    const auto key = ASSERT_NIL_P(client.api_keys.create(
+        "rotating key",
+        synnax::rack::resource_id(rack.key),
+        4 * x::telem::SECOND
+    ));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    auto conn = test_client_config();
+    conn.port = pipe.port;
+    conn.username.clear();
+    conn.password.clear();
+    conn.api_key = key.token;
+    ASSERT_NIL(Config::save_api_key(args, conn));
+    auto run_args = x::args::Parser(
+        std::vector<std::string>{
+            "program",
+            "--state-file",
+            RACK_STATE_PATH,
+            "--renew-lead",
+            "0.5",
+        }
+    );
+    Rack r;
+    r.start(run_args, [] {});
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        saved_api_key() != key.token && !saved_api_key().empty(),
+        std::chrono::seconds(15),
+        std::chrono::milliseconds(100)
+    );
+    ASSERT_NIL(r.stop());
+    auto rotated_conn = test_client_config();
+    rotated_conn.username.clear();
+    rotated_conn.password.clear();
+    rotated_conn.api_key = saved_api_key();
+    const auto rotated = synnax::Synnax(rotated_conn);
+    ASSERT_NIL(rotated.auth->authenticate());
 }
 }

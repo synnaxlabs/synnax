@@ -26,9 +26,12 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
+
+const maxKeyLifetime = 365 * telem.Day
 
 var (
 	db     *gorp.DB
@@ -80,7 +83,11 @@ var _ = SynchronizedBeforeSuite(func() []byte {
 	}))
 	r := rack.Rack{Key: rackKey, Name: "driver"}
 	Expect(racks.NewCreate().Entry(&r).Exec(ctx, db)).To(Succeed())
-	keys = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{DB: db}))
+	// The Core caps key lifetimes, so the specs run the Driver's capped key path.
+	keys = MustOpen(apikey.OpenService(ctx, apikey.ServiceConfig{
+		DB:          db,
+		MaxLifetime: maxKeyLifetime,
+	}))
 	signer = svctestutil.NewSigner()
 	licenses = MustOpen(license.OpenService(ctx, license.ServiceConfig{
 		DB:      DeferClose(memkv.New()),

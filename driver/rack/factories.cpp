@@ -87,7 +87,11 @@ void configure_state(const Config &config, FactoryList &factories) {
         factories.push_back(
             std::make_unique<status::Factory>(
                 status::Health{},
-                std::vector{config.outbox_alert, config.keys_alert}
+                std::vector{
+                    config.outbox_alert,
+                    config.keys_alert,
+                    config.api_key_alert
+                }
             )
         );
         return;

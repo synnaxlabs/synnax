@@ -22,6 +22,7 @@ x::errors::Error Config::load_env() {
     this->retry.override(p);
     this->override_outage(p);
     this->arc.override(p);
+    this->key_renewal.override(p);
     this->remote_info.override(p);
     return p.error();
 }

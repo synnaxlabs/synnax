@@ -145,6 +145,9 @@ SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
 SYNNAX_DRIVER_WORKER_COUNT=4
 SYNNAX_DRIVER_CORE_WARNING_DELAY=30
 SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
+SYNNAX_DRIVER_RENEW_LEAD=0.2
+SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL=10
+SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL=600
 ```
 
 To learn what each parameter does, see [Parameters](#parameters).
@@ -212,6 +215,11 @@ The file cannot hold comments.
     "worker_count": 4,
     "core_warning_delay": 30
   },
+  "api_key_renewal": {
+    "renew_lead": 0.2,
+    "renew_retry_base_interval": 10,
+    "renew_retry_max_interval": 600
+  },
   "integrations": [
     "arc",
     "ethercat",
@@ -237,6 +245,16 @@ Driver that registered before does this at its first start and keeps its registr
 If that user cannot create Drivers, the Driver keeps logging in with the password and
 tries again at each start. Once a key is saved, the Driver ignores a username and
 password and logs a warning.
+
+### API key renewal
+
+When the key in the state file has an expiry, the Driver gives it a new secret before it
+expires and saves it in the state file. Running tasks continue. The Driver does not
+renew a key from the configuration file, `SYNNAX_DRIVER_API_KEY`, or `--api-key`. Before
+such a key expires, the rack status shows the warning "API key expires soon". Replace
+the key, or run `login` so the Driver saves a key that it renews. If a renewal fails,
+the rack status shows a warning and the Driver tries again. If the Driver cannot save
+the renewed key, or the key expires first, the rack status shows an error.
 
 <Divider.Divider x />
 
@@ -411,6 +429,21 @@ names.
   unreachable, has no valid license, or drops the connection. It then exits. Set it to
   `0` to retry with no limit. After its first run, the Driver waits for the Core with no
   limit. In the configuration file, it goes in `retry`.
+</Field.Item>
+
+<Field.Item name="renew_lead" default="0.2">
+  The part of the API key's lifetime that is left when the Driver renews the key. Use a
+  value between 0 and 1. In the configuration file, it goes in `api_key_renewal`.
+</Field.Item>
+
+<Field.Item name="renew_retry_base_interval" default="10">
+  The number of seconds that the Driver waits after the first failed renewal. Each next
+  wait is two times as long. In the configuration file, it goes in `api_key_renewal`.
+</Field.Item>
+
+<Field.Item name="renew_retry_max_interval" default="600">
+  The maximum number of seconds between two renewal attempts. In the configuration file,
+  it goes in `api_key_renewal`.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">

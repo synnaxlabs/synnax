@@ -119,6 +119,15 @@ TEST_F(RackConfigTest, Default) {
     ASSERT_NE(cfg.rack.name, "");
 }
 
+/// @brief it should renew the key that it enrolled, since it saved the key itself.
+TEST_F(RackConfigTest, RenewsEnrolledKey) {
+    const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
+    ASSERT_TRUE(cfg.api_key_persisted);
+    const auto reloaded = ASSERT_NIL_P(Config::load(args, brk));
+    ASSERT_EQ(reloaded.connection.api_key, cfg.connection.api_key);
+    ASSERT_TRUE(reloaded.api_key_persisted);
+}
+
 /// @brief it should write the version of this Driver to its rack and find a Core of the
 /// same train compatible.
 TEST_F(RackConfigTest, WritesDriverVersionToRack) {
@@ -140,7 +149,7 @@ Config started_config() {
 
 /// @brief it should find no change when the Driver reaches the Core it started with.
 TEST_F(RackConfigTest, CheckCoreFindsTheSameCore) {
-    ASSERT_NIL(started_config().check_core());
+    ASSERT_NIL(started_config().check_core(new_test_client()));
 }
 
 /// @brief it should stop the Driver when the Core is now another cluster.
@@ -148,7 +157,7 @@ TEST_F(RackConfigTest, CheckCoreFindsAnotherCluster) {
     auto cfg = started_config();
     const auto core_key = cfg.remote_info.cluster_key;
     cfg.remote_info.cluster_key = x::uuid::create();
-    const auto err = cfg.check_core();
+    const auto err = cfg.check_core(new_test_client());
     ASSERT_OCCURRED_AS(err, CORE_CHANGED);
     EXPECT_EQ(
         err.data(),
@@ -164,7 +173,7 @@ TEST_F(RackConfigTest, CheckCoreFindsAnotherVersion) {
     auto cfg = started_config();
     cfg.incompatible_core_version = "99.1.0";
     const auto version = new_test_client().connectivity->check().node_version;
-    const auto err = cfg.check_core();
+    const auto err = cfg.check_core(new_test_client());
     ASSERT_OCCURRED_AS(err, CORE_CHANGED);
     EXPECT_EQ(
         err.data(),
@@ -485,6 +494,21 @@ TEST_F(RackConfigTest, APIKeyKeepsEnrollmentAddress) {
     ASSERT_EQ(cfg.connection.host, "fish");
     ASSERT_EQ(cfg.connection.port, 451);
     ASSERT_EQ(cfg.connection.api_key, "syk_saved");
+}
+
+/// @brief it should renew only a key that came from the persisted state.
+TEST_F(RackConfigTest, RenewsOnlyPersistedKey) {
+    ASSERT_NIL(Config::save_api_key(args, key_conn("syk_saved")));
+    const auto saved = ASSERT_NIL_P(Config::resolve(args, brk));
+    EXPECT_EQ(saved.connection.api_key, "syk_saved");
+    EXPECT_TRUE(saved.api_key_persisted);
+    auto flagged = x::args::Parser(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--api-key", "syk_flag"}
+    );
+    const auto from_flag = ASSERT_NIL_P(Config::resolve(flagged, brk));
+    EXPECT_EQ(from_flag.connection.api_key, "syk_flag");
+    EXPECT_FALSE(from_flag.api_key_persisted);
 }
 
 /// @brief it should run as the rack its API key logs in as.
@@ -880,6 +904,43 @@ TEST_F(RackConfigTest, RefuseNonPositiveOutboxSetting) {
         x::env::unset("SYNNAX_DRIVER_OUTBOX_RETRY_INTERVAL");
     });
     ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+}
+
+/// @brief it should load the API key renewal settings from the config file.
+TEST_F(RackConfigTest, LoadKeyRenewalFromFile) {
+    const std::string config_path = DIR + "/renewal-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"api_key_renewal": {
+        "renew_lead": 0.5,
+        "renew_retry_base_interval": 3,
+        "renew_retry_max_interval": 30
+    }})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
+    ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
+    ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
+}
+
+/// @brief it should load the API key renewal settings from environment variables.
+TEST_F(RackConfigTest, LoadKeyRenewalFromEnvironmentVariables) {
+    x::env::set("SYNNAX_DRIVER_RENEW_LEAD", "0.5");
+    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL", "3");
+    x::env::set("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL", "30");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_RENEW_LEAD");
+        x::env::unset("SYNNAX_DRIVER_RENEW_RETRY_BASE_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_RENEW_RETRY_MAX_INTERVAL");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.key_renewal.renew_lead, 0.5);
+    ASSERT_EQ(cfg.key_renewal.retry_base_interval, 3 * x::telem::SECOND);
+    ASSERT_EQ(cfg.key_renewal.retry_max_interval, 30 * x::telem::SECOND);
 }
 
 /// @brief it should load the secrets folder from the config file as an absolute path.

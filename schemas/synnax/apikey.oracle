@@ -38,7 +38,7 @@ APIKey struct {
         @validate required
     }
     created telem.TimeStamp {
-        @doc value "is when the key was created."
+        @doc value "is when the key's current secret was created."
     }
     expires telem.TimeStamp {
         @doc value "is when the key stops logging in. TimeStamp max means never."

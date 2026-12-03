@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
+#include <optional>
 
 #include "gtest/gtest.h"
 
@@ -24,7 +25,7 @@ Client client_with(
     std::unique_ptr<CreateClient> create,
     std::unique_ptr<RetrieveClient> retrieve = nullptr
 ) {
-    return Client(std::move(create), std::move(retrieve), nullptr);
+    return Client(std::move(create), std::move(retrieve), nullptr, nullptr, nullptr);
 }
 }
 
@@ -75,5 +76,39 @@ TEST(TestAPIKeyClient, RetrieveReadsExpiry) {
     ASSERT_EQ(keys.size(), 2);
     ASSERT_EQ(keys[0].expires, x::telem::TimeStamp(42));
     ASSERT_EQ(keys[1].expires, x::telem::TIME_STAMP_MAX);
+}
+
+namespace {
+using CreateMock = freighter::testutil::
+    UnaryClient<grpc::auth::APIKeyCreateRequest, grpc::auth::APIKeyCreateResponse>;
+
+/// @brief returns the request that create sends for expiry.
+grpc::auth::APIKeyCreateRequest sent(const std::optional<Expiry> &expiry) {
+    grpc::auth::APIKeyCreateResponse res;
+    res.mutable_key()->set_key(x::uuid::create().to_string());
+    auto mock = std::make_unique<CreateMock>(res, x::errors::NIL);
+    auto *requests = &mock->requests;
+    const auto client = client_with(std::move(mock));
+    if (expiry.has_value())
+        ASSERT_NIL_P(client.create("key", {}, *expiry));
+    else
+        ASSERT_NIL_P(client.create("key"));
+    return requests->front();
+}
+}
+
+/// @brief it should ask for the longest expiry by default.
+TEST(TestAPIKeyClient, CreateAsksForLongestByDefault) {
+    ASSERT_TRUE(sent(std::nullopt).has_longest());
+}
+
+/// @brief it should send a lifetime.
+TEST(TestAPIKeyClient, CreateSendsLifetime) {
+    ASSERT_EQ(sent(x::telem::DAY).lifetime(), x::telem::DAY.nanoseconds());
+}
+
+/// @brief it should send a time.
+TEST(TestAPIKeyClient, CreateSendsTime) {
+    ASSERT_EQ(sent(x::telem::TimeStamp(42)).at(), 42);
 }
 }

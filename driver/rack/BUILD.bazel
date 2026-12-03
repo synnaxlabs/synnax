@@ -72,6 +72,7 @@ cc_library(
         "//driver/ni:names",
         "//driver/opcua",
         "//driver/outbox",
+        "//driver/rack/key",
         "//driver/rack/status",
         "//driver/secret",
         "//driver/serial:tasks",
