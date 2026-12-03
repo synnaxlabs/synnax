@@ -75,6 +75,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.indexRetains = make(map[channel.Key]func())
 	db.drops.pending = make(set.Set[*unary.DB])
 	db.mu.virtualDirs = set.New[channel.Key]()
+	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
 		return nil, err

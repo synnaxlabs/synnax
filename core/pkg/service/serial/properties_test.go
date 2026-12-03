@@ -34,6 +34,7 @@ var _ = Describe("Properties", func() {
 		Read: map[string]bus.ReadChannels{
 			"entry#message": {Index: 1, Channels: map[string]channel.Key{"/temp": 2}},
 		},
+		Write: map[string]channel.Key{"target#field": 3},
 	}
 	defaults := port.Line{
 		BaudRate:    9600,
@@ -59,6 +60,7 @@ var _ = Describe("Properties", func() {
 					"channels": map[string]any{"/temp": float64(2)},
 				},
 			},
+			"write": map[string]any{"target#field": float64(3)},
 		}))
 	})
 

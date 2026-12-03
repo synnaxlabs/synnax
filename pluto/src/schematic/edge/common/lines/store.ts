@@ -29,6 +29,10 @@ export interface Draft {
   replaces?: string;
   /** branches is the key of the pipe a branch leaves, whose look the draft takes. */
   branches?: string;
+  /** tees are where new tees form when the person lets go. */
+  tees?: xy.XY[];
+  /** heals is the key of the junction that goes away when the person lets go. */
+  heals?: string;
 }
 
 /**
@@ -62,6 +66,11 @@ export interface Store {
   slide: (key: string, positions: schematic.EdgeLabelPosition[]) => void;
   /** release drops the dragged path and the slid labels of a line. */
   release: (key: string) => void;
+  /** subscribeHot notifies when the junction under the pointer changes. */
+  subscribeHot: (onChange: () => void) => () => void;
+  /** hot is the key of the junction under the pointer, whose lines follow its drag. */
+  hot: () => string | null;
+  setHot: (key: string | null) => void;
 }
 
 export const createStore = (): Store => {
@@ -73,6 +82,8 @@ export const createStore = (): Store => {
   let guides: Pen.Guide[] = [];
   let guidesSignature = "[]";
   const guideListeners = new Set<() => void>();
+  let hot: string | null = null;
+  const hotListeners = new Set<() => void>();
   const dragged = new Map<string, xy.XY[]>();
   const slid = new Map<string, schematic.EdgeLabelPosition[]>();
   const outputs = new Set<() => void>();
@@ -144,6 +155,13 @@ export const createStore = (): Store => {
       const a = dragged.delete(key);
       const b = slid.delete(key);
       if (a || b) notify(inputs);
+    },
+    subscribeHot: (f) => listen(hotListeners, f),
+    hot: () => hot,
+    setHot: (next) => {
+      if (next === hot) return;
+      hot = next;
+      notify(hotListeners);
     },
   };
 };

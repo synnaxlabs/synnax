@@ -75,12 +75,6 @@
       "caller": "https://linear.app/synnax/issue/SY-6396"
     },
     {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/query",
-      "name": "NotFound",
-      "caller": "sy-6599-name-every-path-describe-and-refuse-ambiguous-names"
-    },
-    {
       "module": "gorp",
       "package": "github.com/synnaxlabs/gorp",
       "name": "ReferenceID",
@@ -707,6 +701,24 @@
       "package": "github.com/synnaxlabs/x/analyzers/wrapverb",
       "name": "Analyzer",
       "caller": "golangci-lint custom build (.custom-gcl.yaml)"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/math",
+      "name": "ErrOverflow",
+      "caller": "sy-5707-g115-codecs"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/math",
+      "name": "MustNarrow",
+      "caller": "sy-5707-g115-codecs"
+    },
+    {
+      "module": "x/go",
+      "package": "github.com/synnaxlabs/x/math",
+      "name": "Reinterpret",
+      "caller": "sy-5707-g115-codecs"
     },
     {
       "module": "cesium",

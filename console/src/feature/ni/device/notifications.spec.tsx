@@ -64,11 +64,10 @@ describe("NI.Device.useListenForChanges", async () => {
     await waitFor(() =>
       expect(statuses().find((s) => s.message === `${model} connected`)).toBeDefined(),
     );
-    await driver.ni.devices.update(dev.key, {
-      ...ni.device.configurationZ.parse(dev),
-      name: uniqueName("renamed"),
-      group: "configuration",
-    });
+    await driver.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({ path: ["name"], value: uniqueName("renamed") }),
+    );
     const other = uniqueName("model");
     await create(other);
     await waitFor(() =>
@@ -99,11 +98,10 @@ describe("NI.Device.useListenForChanges", async () => {
     const fresh = createTestClient();
     const { statuses } = await renderListener(fresh);
     await fresh.ni.devices.retrieve({ key: dev.key });
-    await driver.ni.devices.update(dev.key, {
-      ...ni.device.configurationZ.parse(dev),
-      name: uniqueName("renamed"),
-      group: "configuration",
-    });
+    await driver.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({ path: ["name"], value: uniqueName("renamed") }),
+    );
     const other = uniqueName("model");
     await create(other);
     await waitFor(() =>

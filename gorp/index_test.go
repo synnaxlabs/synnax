@@ -509,6 +509,22 @@ var _ = Describe("Index", func() {
 				},
 			)
 
+			It("Should return the entries in the order of the values", func(
+				ctx SpecContext,
+			) {
+				for range 20 {
+					var res []indexedEntry
+					Expect(table.NewRetrieve().
+						Where(nameIdx.Filter("c", "b", "a")).
+						Entries(&res).Exec(ctx, idxDB)).To(Succeed())
+					names := make([]string, len(res))
+					for i, e := range res {
+						names[i] = e.Name
+					}
+					Expect(names).To(Equal([]string{"c", "b", "b", "a", "a"}))
+				}
+			})
+
 			It(
 				"Should return an empty result when no values match",
 				func(ctx SpecContext) {

@@ -42,12 +42,6 @@ type (
 		chassis.RetrieveResponse,
 		*pb.RetrieveResponse,
 	]
-	updateServer = grpc.UnaryServer[
-		chassis.UpdateRequest,
-		*UpdateRequest,
-		chassis.UpdateResponse,
-		*UpdateResponse,
-	]
 	dispatchServer = grpc.UnaryServer[
 		chassis.DispatchRequest,
 		*DispatchRequest,
@@ -67,8 +61,6 @@ type (
 	createResponseTranslator   struct{}
 	retrieveRequestTranslator  struct{}
 	retrieveResponseTranslator struct{}
-	updateRequestTranslator    struct{}
-	updateResponseTranslator   struct{}
 	dispatchRequestTranslator  struct{}
 	deleteRequestTranslator    struct{}
 )
@@ -78,8 +70,6 @@ var (
 	_ grpc.ForwardTranslator[chassis.CreateResponse, *CreateResponse]        = createResponseTranslator{}
 	_ grpc.BackwardTranslator[chassis.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
 	_ grpc.ForwardTranslator[chassis.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[chassis.UpdateRequest, *UpdateRequest]         = updateRequestTranslator{}
-	_ grpc.ForwardTranslator[chassis.UpdateResponse, *UpdateResponse]        = updateResponseTranslator{}
 	_ grpc.BackwardTranslator[chassis.DeleteRequest, *DeleteRequest]         = deleteRequestTranslator{}
 )
 
@@ -117,32 +107,6 @@ func (retrieveResponseTranslator) Forward(
 	res chassis.RetrieveResponse,
 ) (*pb.RetrieveResponse, error) {
 	return pb.RetrieveResponseToPB(res)
-}
-
-func (updateRequestTranslator) Backward(
-	_ context.Context,
-	req *UpdateRequest,
-) (chassis.UpdateRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return chassis.UpdateRequest{}, err
-	}
-	update, err := chassispb.UpdateFromPB(req.Update)
-	if err != nil {
-		return chassis.UpdateRequest{}, err
-	}
-	return chassis.UpdateRequest{Key: key, Update: update}, nil
-}
-
-func (updateResponseTranslator) Forward(
-	_ context.Context,
-	res chassis.UpdateResponse,
-) (*UpdateResponse, error) {
-	stored, err := chassispb.ChassisToPB(res.Chassis)
-	if err != nil {
-		return nil, err
-	}
-	return &UpdateResponse{Chassis: stored}, nil
 }
 
 func (deleteRequestTranslator) Backward(
@@ -202,13 +166,6 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.NIChassisRetrieve = retrieve
-	update := &updateServer{
-		RequestTranslator:  updateRequestTranslator{},
-		ResponseTranslator: updateResponseTranslator{},
-		ServiceDesc:        &NIChassisUpdateService_ServiceDesc,
-		Errors:             errs,
-	}
-	t.NIChassisUpdate = update
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
 		ResponseTranslator: grpc.DropTranslator[chassis.DispatchResponse]{},
@@ -223,5 +180,5 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.NIChassisDelete = del
-	return grpc.CompoundBindableTransport{create, retrieve, update, dispatch, del}
+	return grpc.CompoundBindableTransport{create, retrieve, dispatch, del}
 }

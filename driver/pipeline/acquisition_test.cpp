@@ -452,7 +452,7 @@ TEST(AcquisitionPipeline, DoesNotStopStoppedPipeline) {
     );
     ASSERT_TRUE(pipeline.start());
     x::defer::defer stop([&] { pipeline.stop(); });
-    ASSERT_EVENTUALLY_EQ(writes->size(), 0);
+    ASSERT_EVENTUALLY_GE(writes->size(), 1);
     ASSERT_TRUE(pipeline.stop());
     ASSERT_FALSE(pipeline.stop());
 }

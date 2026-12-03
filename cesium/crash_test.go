@@ -200,17 +200,16 @@ var _ = DescribeTable("Crash harness",
 		crash.R1, "durable commit 1 is missing"),
 	Entry("Durable, FullDisk: R1", crash.Durable, crash.FullDisk, uint64(0), crash.R1,
 		"durable commit 1 is missing"),
-	// A crash can tear the counter of a channel's data files, which the open of the
-	// channel reads with no check. Open skips the channel, and the recovery cannot
-	// create its key again.
+	// A crash can tear the meta file of a channel that a create did not finish. Open
+	// skips its directory, and the recovery cannot create its key again.
 	Entry("Durable, Partial: R4", crash.Durable, crash.Partial, uint64(0), crash.R4,
 		"Open skipped a directory with its key"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
 		"Open skipped a directory with its key"),
-	// The Durable and Visible Mixed rows wait on SY-7127: a read fault can make the
-	// counter of a channel's data files huge, and the open loops on it in
-	// scanUnopenedFiles.
-
+	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
+		"Open skipped a directory with its key"),
+	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
+		"Open skipped a directory with its key"),
 	// A meta file has no checksum. Open skips the directory of one that a corruption
 	// damaged, and the recovery refuses to create its key again, as R4 allows on a
 	// damaged image. No commit syncs a file, so an image that it opens loses commits.

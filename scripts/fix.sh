@@ -64,6 +64,9 @@ fix() {
         [ -L "$f" ] && continue
         files+=("$f")
         case "$f" in
+            # A module run of golangci-lint fmt skips testdata, but a file argument does
+            # not. Analyzer fixtures need their long lines for their want comments.
+            testdata/*.go | */testdata/*.go) ;;
             *.go) go+=("$f") ;;
             *.py | *.pyi) py+=("$f") ;;
             *.cpp | *.hpp | *.h | *.cc) cpp+=("$f") ;;

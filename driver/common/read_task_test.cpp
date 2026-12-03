@@ -84,6 +84,7 @@ class BlockingStopSource final : public Source {
 
 public:
     std::atomic<bool> stopping = false;
+    std::atomic<size_t> starts = 0;
 
     BlockingStopSource(
         std::unique_ptr<Source> inner,
@@ -97,6 +98,12 @@ public:
 
     [[nodiscard]] std::vector<synnax::channel::Channel> channels() const override {
         return this->inner->channels();
+    }
+
+    x::errors::Error
+    start(const std::string &cmd_key, x::breaker::Breaker &cancel) override {
+        this->starts++;
+        return this->inner->start(cmd_key, cancel);
     }
 
     ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &data) override {
@@ -317,6 +324,46 @@ TEST(TestCommonReadTask, testCriticalReadErrorSkipsInterrupt) {
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     ASSERT_FALSE(read_task.stop("stop_cmd", true));
     EXPECT_EQ(scripted->interrupts.load(), 0);
+}
+
+/// @brief a start during a self stop should wait for the hardware stop, so the stop
+/// never stops the hardware of the start.
+TEST(TestCommonReadTask, testStartWaitsForSelfStop) {
+    x::breaker::Breaker cancel;
+    synnax::task::Task t;
+    t.key = x::uuid::create();
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    std::promise<void> release;
+    auto source = std::make_unique<BlockingStopSource>(
+        std::make_unique<ScriptedSource>(
+            std::vector<ReadResult>{{.error = errors::CRITICAL_HARDWARE_ERROR}}
+        ),
+        release.get_future().share()
+    );
+    const auto *blocking = source.get();
+    ReadTask read_task(
+        t,
+        ctx,
+        x::breaker::default_config("cat"),
+        std::move(source),
+        std::make_shared<pipeline::testutil::WriterFactory>()
+    );
+    bool released = false;
+    std::thread starter;
+    ASSERT_TRUE(read_task.start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        if (!released) release.set_value();
+        if (starter.joinable()) starter.join();
+        read_task.stop("", false);
+    });
+    ASSERT_EVENTUALLY_TRUE(blocking->stopping.load());
+    starter = std::thread([&] { read_task.start("restart_cmd", cancel); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(blocking->starts.load(), 1);
+    release.set_value();
+    released = true;
+    starter.join();
+    EXPECT_EQ(blocking->starts.load(), 2);
 }
 
 /// @brief a start on a running task should ack the command without reopening
