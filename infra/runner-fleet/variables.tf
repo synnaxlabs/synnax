@@ -30,3 +30,15 @@ variable "nat_subnet" {
   type        = string
   default     = "172.31.255.240/28"
 }
+
+variable "challenge_zone" {
+  description = "Route 53 zone of the Let's Encrypt challenge record of the Core"
+  type        = string
+  default     = "preview.synnaxlabs.com"
+}
+
+variable "challenge_record" {
+  description = "Record that the challenge record of the Core's name is a CNAME to"
+  type        = string
+  default     = "_acme-challenge.runners.preview.synnaxlabs.com"
+}
