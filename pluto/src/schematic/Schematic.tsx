@@ -44,6 +44,7 @@ import {
 } from "@/schematic/queries";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
+import { useConvert } from "@/schematic/useConvert";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
 
@@ -223,6 +224,12 @@ const LineItems = ({ pointed, selected = [] }: LineItemsProps): ReactElement | n
       )}
     </>
   );
+};
+
+/** Convert puts tees at the shared connection points of a schematic a person edits. */
+const Convert = (): null => {
+  useConvert();
+  return null;
 };
 
 const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
@@ -521,6 +528,7 @@ export const Schematic = ({
         {...props}
       >
         {children}
+        {editable && <Convert />}
         {!editable &&
           !tooltipsDisabled &&
           hiders === 0 &&

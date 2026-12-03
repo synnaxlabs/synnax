@@ -197,12 +197,15 @@ interface Rendered {
   key: string;
   stored: () => Promise<schematic.Schematic>;
   undo: () => void;
+  /** edit turns edit mode on or off. */
+  edit: () => void;
 }
 
 const renderSchematic = async (
   nodes: NewNode[],
   edges: NewEdge[] = [],
   selected: string[] = [],
+  editable = true,
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
   const { key } = await client.schematics.create({
@@ -227,12 +230,20 @@ const renderSchematic = async (
   };
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
+    const [edit, setEdit] = useState(editable);
     return (
       <Errors.SuspenseBoundary loading={null}>
         <Schematic.Suspended schematicKey={key}>
           <Undo />
+          <button
+            type="button"
+            onClick={() => setEdit((e) => !e)}
+            style={{ position: "fixed", bottom: 0, left: 80 }}
+          >
+            Edit
+          </button>
           <Schematic.Schematic
-            editable
+            editable={edit}
             visible
             viewport={{ position: xy.ZERO, zoom: 1 }}
             onViewportChange={() => {}}
@@ -268,6 +279,7 @@ const renderSchematic = async (
     key,
     stored: async () => await client.schematics.retrieve({ key }),
     undo: () => fireEvent.click(screen.getByText("Undo")),
+    edit: () => fireEvent.click(screen.getByText("Edit")),
   };
 };
 
@@ -795,6 +807,123 @@ describe("Schematic editing", () => {
       await waitFor(async () =>
         expect((await s.stored()).edges[0].config.label.positions).toHaveLength(1),
       );
+    });
+  });
+
+  describe("conversion", () => {
+    // A copy of the parts of a schematic that v0.62 stored where lines share a
+    // connection point: two valves, and two junctions with all four ports in use.
+    const part = (
+      key: string,
+      x: number,
+      y: number,
+      name: string,
+      orientation: location.Outer,
+    ): NewNode => ({
+      key,
+      position: { x, y },
+      config: { variant: "symbol", spec: { type: "builtin", name }, orientation },
+    });
+    const NODES = [
+      part("n36", 900, 560, "solenoid_valve", "top"),
+      part("n67", 1205, 370, "solenoid_valve", "top"),
+      part("n68", 1065, 790, "cross_junction", "left"),
+      part("n69", 1125, 775, "solenoid_valve", "left"),
+      part("n70", 1280, 765, "vacuum_pump", "left"),
+      part("n71", 1210, 715, "relief_valve", "left"),
+      part("n89", 1665, 230, "compressor", "left"),
+      part("n90", 1565, 290, "solenoid_valve", "left"),
+      part("n91", 1830, 235, "relief_valve", "top"),
+      part("n92", 1475, 370, "cross_junction", "left"),
+      part("n94", 1475, 425, "cross_junction", "left"),
+      part("n95", 1460, 470, "solenoid_valve", "top"),
+      part("n96", 1585, 455, "solenoid_valve", "top"),
+      part("n102", 1460, 810, "solenoid_valve", "top"),
+      part("n126", 1775, 830, "manual_valve", "top"),
+      part("n128", 1475, 935, "cross_junction", "left"),
+      part("n130", 1350, 860, "solenoid_valve", "left"),
+      part("n131", 1325, 925, "solenoid_valve", "left"),
+      part("n132", 1590, 850, "relief_valve", "top"),
+    ].map((n) => ({
+      ...n,
+      position: { x: n.position.x - 850, y: n.position.y - 200 },
+    }));
+    const line = (
+      key: string,
+      source: string,
+      target: string,
+      strokeWidth: number,
+    ): NewEdge => {
+      const [sn, sp] = source.split(":");
+      const [tn, tp] = target.split(":");
+      return pipe(key, [sn, sp], [tn, tp], { strokeWidth });
+    };
+    const EDGES = [
+      line("e81", "n68:2", "n69:1", 2),
+      line("e82", "n69:2", "n70:1", 2),
+      line("e83", "n69:1", "n71:1", 1),
+      line("e107", "n89:4", "n90:2", 2),
+      line("e109", "n91:1", "n90:2", 1),
+      line("e112", "n90:1", "n92:2", 2),
+      line("e114", "n92:3", "n94:4", 3),
+      line("e115", "n67:1", "n94:1", 2),
+      line("e116", "n94:3", "n95:2", 2),
+      line("e117", "n94:2", "n96:2", 2),
+      line("e124", "n36:2", "n94:1", 2),
+      line("e133", "n102:1", "n128:4", 3),
+      line("e134", "n128:2", "n126:1", 3),
+      line("e136", "n128:1", "n131:2", 2),
+      line("e144", "n130:2", "n128:3", 2),
+      line("e145", "n132:2", "n128:2", 1),
+    ];
+
+    /** sharedOf returns each handle that more than one line holds. */
+    const sharedOf = ({ edges }: schematic.Schematic): string[] => {
+      const handles = edges
+        .flatMap((e) => [e.source, e.target])
+        .map(({ node, param }) => `${node}:${param}`);
+      return [...new Set(handles.filter((h, i) => handles.indexOf(h) !== i))].sort();
+    };
+
+    const SHARED = ["n128:2", "n69:1", "n90:2", "n94:1"];
+
+    /** convert renders the schematic for a viewer, then turns on edit mode and waits
+     * for the tees. */
+    const convert = async (): Promise<Rendered> => {
+      const s = await renderSchematic(NODES, EDGES, [], false);
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(sharedOf(await s.stored())).toEqual(SHARED);
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+      return s;
+    };
+
+    it("should put tees at the shared points of a v0.62 schematic only once a person edits it", async () => {
+      const s = await convert();
+      const { nodes, edges } = await s.stored();
+      const added = nodes.filter((n) => !NODES.some((m) => m.key === n.key));
+      expect(added).toHaveLength(4);
+      for (const j of added)
+        expect(
+          edges.filter((e) => e.source.node === j.key || e.target.node === j.key),
+        ).toHaveLength(3);
+    });
+
+    it("should leave the tees when a person undoes", async () => {
+      const s = await convert();
+      const converted = await s.stored();
+      s.undo();
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(await s.stored()).toEqual(converted);
+    });
+
+    it("should change nothing when a person edits the schematic again", async () => {
+      const s = await convert();
+      const converted = await s.stored();
+      s.edit();
+      s.edit();
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(await s.stored()).toEqual(converted);
     });
   });
 
