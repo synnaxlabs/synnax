@@ -104,10 +104,10 @@ channel adds a symbol that shows it:
   one **Valve** for `uint8`, or one **Setpoint** for another numeric type. The symbol
   writes to the `_cmd` channel and shows the `_state` channel.
 
-Index channels add no symbol. Each symbol takes the channel name as its label, and a
-pair takes `<name>`. The first symbol goes with its top left corner at the pointer, and
-the others go below it in a column. The new symbols are selected, the schematic gets the
-keyboard focus, and one undo removes them all.
+Index channels and `uuid` channels add no symbol. Each symbol takes the channel name as
+its label, and a pair takes `<name>`. The first symbol goes with its top left corner at
+the pointer, and the others go below it in a column. The new symbols are selected, the
+schematic gets the keyboard focus, and one undo removes them all.
 
 To bind a symbol that is on the schematic, drop a channel on it. A channel whose name
 ends in `_cmd` becomes its command channel, and another channel becomes its state
