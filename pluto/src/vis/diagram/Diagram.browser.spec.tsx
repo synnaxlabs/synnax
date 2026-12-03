@@ -541,6 +541,108 @@ describe("Diagram", () => {
     });
   });
 
+  describe("background", () => {
+    const GRID_ZOOMS = [0.3, 0.4, 1, 1.5, 2];
+
+    const ZoomTo = (): ReactElement => {
+      const { setViewport } = useReactFlow();
+      return (
+        <>
+          {GRID_ZOOMS.map((zoom) => (
+            <button key={zoom} onClick={() => void setViewport({ x: 0, y: 0, zoom })}>
+              {`${Math.round(zoom * 100)}%`}
+            </button>
+          ))}
+        </>
+      );
+    };
+
+    // Each dot grid of the background: the gap between its dots in diagram units, and
+    // its opacity.
+    const readGrids = (zoom: number): Array<{ gap: number; opacity: number }> =>
+      Array.from(
+        document.querySelectorAll<SVGSVGElement>("svg.react-flow__background"),
+        (svg) => ({
+          gap: Math.round(
+            Number(svg.querySelector("pattern")?.getAttribute("width")) / zoom,
+          ),
+          opacity: svg.style.opacity === "" ? 1 : Number(svg.style.opacity),
+        }),
+      );
+
+    // The spec waits for the first fit, as a fit after a zoom would undo it.
+    const renderBackground = async (disabled: boolean): Promise<void> => {
+      const { onViewportChange } = await renderDiagram(
+        <>
+          <ZoomTo />
+          <Diagram.Background />
+        </>,
+        { snap: { disabled, mode: "box" } },
+      );
+      await waitForFit(onViewportChange);
+    };
+
+    const zoomTo = async (zoom: number): Promise<void> => {
+      fireEvent.click(
+        screen.getByRole("button", { name: `${Math.round(zoom * 100)}%` }),
+      );
+      await waitFor(() =>
+        expect(flowRoot().style.getPropertyValue("--pluto-diagram-zoom")).toBe(
+          `${zoom}`,
+        ),
+      );
+    };
+
+    const MAJOR = Diagram.snap.GRID * 4;
+    const MINOR = Diagram.snap.GRID;
+    // The gap of React Flow's own grid.
+    const PLAIN = 20;
+
+    it.each([
+      { zoom: 0.3, grids: [] },
+      { zoom: 0.4, grids: [{ gap: MAJOR, opacity: 1 / 3 }] },
+      { zoom: 1, grids: [{ gap: MAJOR, opacity: 1 }] },
+      {
+        zoom: 1.5,
+        grids: [
+          { gap: MAJOR, opacity: 1 },
+          { gap: MINOR, opacity: 0.375 },
+        ],
+      },
+      {
+        zoom: 2,
+        grids: [
+          { gap: MAJOR, opacity: 1 },
+          { gap: MINOR, opacity: 0.75 },
+        ],
+      },
+    ])(
+      "should fade the major dots out below 50% and the snap grid in from 100% to 200% at $zoom",
+      async ({ zoom, grids }) => {
+        await renderBackground(false);
+        await zoomTo(zoom);
+        await waitFor(() =>
+          expect(readGrids(zoom)).toEqual(
+            grids.map(({ gap, opacity }) => ({
+              gap,
+              opacity: expect.closeTo(opacity),
+            })),
+          ),
+        );
+      },
+    );
+
+    it("should draw one grid while snapping is off", async () => {
+      await renderBackground(true);
+      for (const zoom of [2, 0.3]) {
+        await zoomTo(zoom);
+        await waitFor(() =>
+          expect(readGrids(zoom)).toEqual([{ gap: PLAIN, opacity: 1 }]),
+        );
+      }
+    });
+  });
+
   describe("zoom reset", () => {
     // The spec waits for the fit, then pans away from it and holds Control over the
     // canvas.
