@@ -86,13 +86,15 @@ var _ = Describe("Reporter", func() {
 		})).To(HaveLen(1))
 	})
 
-	It("Should delete in its first pass each fault status that this start did not "+
+	It("Should delete in its first pass each condition status that this start did not "+
 		"report, and keep the rest", func(ctx SpecContext) {
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			w := layer.Status.NewWriter(tx)
 			for _, key := range []string{
 				"storage_fault/remove",
 				"storage_fault/metadata/7",
+				"storage_fault/torn/9",
+				"storage_fault/other",
 				"channel_kept_data",
 			} {
 				if err := w.Set(ctx, &status.Status[any]{
@@ -118,6 +120,10 @@ var _ = Describe("Reporter", func() {
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
+		Expect(raised(ctx, "storage_fault/torn/9")).
+			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/other")).
+			To(HaveField("Message", "From an earlier run"))
 		reporter.Handle(errors.Wrap(cesium.ErrDeletesDamaged, "later in the run"))
 		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
 			Should(HaveField("Description", ContainSubstring("later in the run")))
