@@ -233,10 +233,11 @@ public:
     /// @brief writer group IDs whose frames should be filtered out by the server. Used
     /// for telemetry bypass deduplication.
     std::vector<std::uint32_t> exclude_groups;
-    /// @brief called by read() when the Core dropped frames because the streamer fell
-    /// behind, on the thread that calls read(). That read() then returns an empty
-    /// frame. The stream continues, and the dropped frames never arrive. The Core
-    /// reports drops only to a streamer opened with this set.
+    /// @brief called by read() when the streamer missed changes, because the Core
+    /// dropped frames when the streamer fell behind or because the caller's access
+    /// changed. It runs on the thread that calls read(), and that read() then returns
+    /// an empty frame. The stream continues, and the missed changes never arrive. The
+    /// Core reports misses only to a streamer opened with this set.
     std::function<void()> on_missed;
 
 private:

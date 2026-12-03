@@ -716,7 +716,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 	if err != nil {
 		return err
 	}
-	records, err := s.newRecordSender(sCtx, subject, stream)
+	records, err := s.newRecordSender(sCtx, subject, req.MissedRequested, stream)
 	if err != nil {
 		return err
 	}
