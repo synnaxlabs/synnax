@@ -187,27 +187,32 @@ export interface TableParams<
 }
 
 /**
- * Retrieves by key are strict: a batch containing any vanished key rejects with
- * NotFound instead of returning the survivors. Splits a rejected batch in halves until
- * each vanished key stands alone, so a few vanished keys cost a few requests, not one
- * per cached key.
+ * Retrieves by key are strict: a batch that holds a vanished key rejects with NotFound,
+ * and one that holds a key the caller cannot retrieve rejects with AccessDenied,
+ * instead of returning the survivors. Splits a rejected batch in halves until each such
+ * key stands alone, so a few such keys cost a few requests, not one per cached key.
+ * @returns the survivors, and the keys that the caller cannot retrieve.
  */
 export const fetchSurvivors = async <Key extends record.Key, Value extends state.State>(
   fetch: NonNullable<TableParams<Key, Value>["fetch"]>,
   keys: Key[],
-): Promise<Array<Keyed<Key, Value>>> => {
+): Promise<{ found: Array<Keyed<Key, Value>>; denied: Key[] }> => {
   try {
-    return await fetch(keys);
+    return { found: await fetch(keys), denied: [] };
   } catch (exc) {
-    if (!NotFoundError.matches(exc)) throw errors.fromUnknown(exc);
+    const denied = AccessDeniedError.matches(exc);
+    if (!denied && !NotFoundError.matches(exc)) throw errors.fromUnknown(exc);
+    if (keys.length === 1) return { found: [], denied: denied ? keys : [] };
   }
-  if (keys.length === 1) return [];
   const mid = Math.ceil(keys.length / 2);
   const halves = await Promise.all([
     fetchSurvivors(fetch, keys.slice(0, mid)),
     fetchSurvivors(fetch, keys.slice(mid)),
   ]);
-  return halves.flat();
+  return {
+    found: halves.flatMap(({ found }) => found),
+    denied: halves.flatMap(({ denied }) => denied),
+  };
 };
 
 const DEFAULT_FETCH_DEBOUNCE = TimeSpan.milliseconds(10);
@@ -995,7 +1000,7 @@ export class Table<
     const keys = this.keys();
     if (keys.length === 0) return;
     await this.track(async (since) => {
-      const values = await fetchSurvivors(async (keys: Key[]) => {
+      const { found: values, denied } = await fetchSurvivors(async (keys: Key[]) => {
         if (this.closed) throw closedError();
         try {
           const fetched = await fetchEntries(keys);
@@ -1005,13 +1010,17 @@ export class Table<
           throw this.closed ? closedError(exc) : errors.fromUnknown(exc);
         }
       }, keys);
-      const present = new Set<Key>(values.map(({ key }) => key));
+      const present = new Set<Key>([...values.map(({ key }) => key), ...denied]);
       const missing = keys.filter((k) => !present.has(k));
       // A missing key deleted here during the fetch gets no delete from the Core.
       missing.forEach((k) => this.pendingDeletes.delete(k));
       const vanished = this.vanished(missing, since);
+      // The Core still holds a denied key, so the table forgets it instead of marking
+      // it deleted, and a fetch after the caller regains access holds it again.
+      const forgotten = this.vanished(denied, since);
       this.batch(() => {
         if (vanished.length > 0) this.remove(vanished, "confirmed");
+        if (forgotten.length > 0) this.remove(forgotten, "evict");
         if (values.length > 0) this.ingest(values, { mode: "set", since });
       });
     });

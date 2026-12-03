@@ -2539,6 +2539,40 @@ describe("mirror", () => {
       expect(table.get("k1")).toEqual({ key: "k1", name: "b" });
     });
   });
+
+  describe("keys the caller cannot retrieve", () => {
+    /** @returns a table whose fetch refuses a batch that holds a key of denied. */
+    const newDenying = (denied: Set<string>) => {
+      const table = new query.Table<string, Doc>({
+        onError: noopError,
+        fetch: async (keys) => {
+          if (keys.some((key) => denied.has(key)))
+            throw new AccessDeniedError("denied");
+          return keys.map((key) => ({ key, name: "fresh" }));
+        },
+      });
+      ["k1", "k2", "k3"].forEach((key) => table.set(key, { key, name: "stale" }));
+      return table;
+    };
+
+    it("should refresh the other keys and evict a denied key on a reconcile", async () => {
+      const table = newDenying(new Set(["k2"]));
+      await table.reconcile();
+      expect(table.get(["k1", "k3"])).toEqual([
+        { key: "k1", name: "fresh" },
+        { key: "k3", name: "fresh" },
+      ]);
+      expect(table.status("k2")).toBe("unknown");
+    });
+
+    it("should hold a denied key again once the caller can retrieve it", async () => {
+      const denied = new Set(["k2"]);
+      const table = newDenying(denied);
+      await table.reconcile();
+      denied.clear();
+      expect(await table.retrieve(["k2"])).toEqual([{ key: "k2", name: "fresh" }]);
+    });
+  });
 });
 
 describe("reset", () => {
