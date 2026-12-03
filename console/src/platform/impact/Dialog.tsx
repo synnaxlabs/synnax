@@ -219,8 +219,8 @@ const createView = (plan: impact.Plan, previous: impact.Plan | null): View => {
 };
 
 /**
- * Returns the records that the entries of plan name. An entry with a path names a
- * deleted channel, so it names no record.
+ * Returns the IDs of the records that the entries of plan name. An entry with a path
+ * names a deleted channel, so it names no record.
  */
 const idsOf = (plan: impact.Plan): resource.ID[] =>
   plan.entries.filter((e) => e.path == null).map((e) => e.record);

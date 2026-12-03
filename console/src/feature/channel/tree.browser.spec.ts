@@ -716,7 +716,7 @@ describe("channel/tree", () => {
       await screen.findByText(renamed);
     });
 
-    it("plans again when a listed record is deleted elsewhere", async () => {
+    it("plans again on Delete after a listed record is deleted elsewhere", async () => {
       const ch = await createVirtualChannel(client);
       const kept = await createPlot(client, ch.key);
       const gone = await createPlot(client, ch.key);
