@@ -66,7 +66,6 @@ cc_library(
         "//driver/ethercat",
         "//driver/file",
         "//driver/http",
-        "//driver/labjack",
         "//driver/labjack:names",
         "//driver/modbus:names",
         "//driver/ni:names",
@@ -90,7 +89,10 @@ cc_library(
         "//x/cpp/uuid",
     ] + select({
         ":nilinuxrt": [],
-        "//conditions:default": ["//driver/modbus"],
+        "//conditions:default": [
+            "//driver/labjack",
+            "//driver/modbus",
+        ],
     }) + select({
         "@platforms//os:macos": [],
         "//conditions:default": ["//driver/ni"],

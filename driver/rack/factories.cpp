@@ -12,13 +12,14 @@
 #include "x/cpp/os/os.h"
 
 #ifndef SYNNAX_NILINUXRT
+#include "driver/labjack/labjack.h"
 #include "driver/modbus/modbus.h"
 #endif
 #include "driver/arc/arc.h"
 #include "driver/ethercat/ethercat.h"
 #include "driver/file/file.h"
 #include "driver/http/http.h"
-#include "driver/labjack/labjack.h"
+#include "driver/labjack/names.h"
 #include "driver/modbus/names.h"
 #include "driver/rack/factories.h"
 #include "driver/rack/rack.h"
@@ -110,19 +111,30 @@ void configure_modbus(const Config &, FactoryList &factories) {
         )
     );
 }
+
+void configure_labjack(const Config &, FactoryList &factories) {
+    factories.push_back(
+        std::make_unique<UnavailableFactory>(
+            labjack::INTEGRATION_NAME,
+            "LabJack tasks do not run on NI Linux Real-Time. Connect the device from a "
+            "Driver on Windows, macOS, or Linux.",
+            labjack::SCAN_TASK_TYPE
+        )
+    );
+}
 #else
 void configure_modbus(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, modbus::INTEGRATION_NAME, []() {
         return std::make_unique<modbus::Factory>();
     });
 }
-#endif
 
 void configure_labjack(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, labjack::INTEGRATION_NAME, [&config]() {
         return labjack::Factory::create(config.timing);
     });
 }
+#endif
 
 void configure_arc(
     const Config &config,

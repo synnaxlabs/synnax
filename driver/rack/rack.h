@@ -131,13 +131,13 @@ inline std::vector<std::string> built_integrations() {
         ethercat::INTEGRATION_NAME,
         http::INTEGRATION_NAME,
         file::INTEGRATION_NAME,
-        labjack::INTEGRATION_NAME,
         serial::INTEGRATION_NAME,
         tcp::INTEGRATION_NAME,
         udp::INTEGRATION_NAME
     };
     std::ranges::copy(platform_integrations(), std::back_inserter(integrations));
 #ifndef SYNNAX_NILINUXRT
+    integrations.push_back(labjack::INTEGRATION_NAME);
     integrations.push_back(modbus::INTEGRATION_NAME);
 #endif
     return integrations;
