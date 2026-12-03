@@ -634,7 +634,7 @@ session with no keychain, set `SYNNAX_HOST` and `SYNNAX_API_KEY` instead.
   <Fragment slot="python">
 
 ```
-NotFoundError: Found no channel where name = "tank_pressure"
+NotFoundError: tank_pressure does not exist
 ```
 
 ```
@@ -646,7 +646,7 @@ NotFoundError: channels not found matching ["tank_pressure"]
   <Fragment slot="typescript">
 
 ```
-Found no channel where name = "tank_pressure"
+tank_pressure does not exist
 ```
 
 ```
@@ -660,7 +660,9 @@ channels not found matching ["tank_pressure"]
 <Problem.Body>
 <Problem.Cause>
 
-No channel has this name or key. Channel names are case sensitive.
+No channel has this name or key. Channel names are case sensitive. When a channel of
+that name is in a folder, the error adds `Did you mean`, followed by the path of that
+channel. Use the path, such as `plant.tank_pressure`.
 
 </Problem.Cause>
 <Problem.Fix>
