@@ -20,6 +20,7 @@ import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Link } from "@/feature/link";
 import { Log } from "@/feature/log";
+import { Modbus } from "@/feature/modbus";
 import { NI } from "@/feature/ni";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
@@ -42,6 +43,8 @@ const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   : useNoLinks;
 const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
 const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
+const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
+const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -62,6 +65,7 @@ const useLinks = (): void => {
       ...useLabJackDeviceLinks(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
+      ...useModbusLinks(),
       ...useNIDeviceLinks(),
       project: Project.useLink(),
       range: Range.useLink(),
