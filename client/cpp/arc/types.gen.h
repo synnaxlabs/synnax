@@ -236,10 +236,12 @@ struct Base {
     /// @brief directory is the key of the directory that holds the Arc.
     std::optional<x::uuid::UUID> directory;
     /// @brief reads are the channels that the Arc reads, as the last compile of its
-    /// source that succeeded found them.
+    /// source that succeeded found them. A graph holds only the channels its functions
+    /// read, since each node config holds its own.
     std::vector<::synnax::channel::Key> reads = {};
     /// @brief writes are the channels that the Arc writes, as the last compile of its
-    /// source that succeeded found them.
+    /// source that succeeded found them. A graph holds only the channels its functions
+    /// write, since each node config holds its own.
     std::vector<::synnax::channel::Key> writes = {};
 
     static Base parse(x::json::Parser parser);

@@ -258,8 +258,8 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 				// the edit stores its lists before the deploy records its own.
 				overwrite(ctx, key, "kb2_other * 2.0 -> kb2_out")
 				Eventually(lists(ctx, key)).Should(Equal(want(other, out)))
-				time.Sleep(300 * time.Millisecond)
-				Expect(lists(ctx, key)()).To(Equal(want(other, out)))
+				Consistently(lists(ctx, key), 300*time.Millisecond).
+					Should(Equal(want(other, out)))
 				return prog, err
 			},
 		}))

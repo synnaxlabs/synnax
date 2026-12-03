@@ -113,11 +113,10 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 	It("Should refuse a module in DeployProgram", func(ctx SpecContext) {
 		key := createArc(ctx, newModule(textBase("kb3_module", "func f() f64 {\n"+
 			"    return 1.0\n}")))
-		_, err := svc.DeployProgram(ctx, key, testRack.Key)
-		Expect(err).To(MatchError(validate.ErrValidation))
-		Expect(err).To(MatchError(ContainSubstring(
-			"modules cannot be deployed independently",
-		)))
+		Expect(svc.DeployProgram(ctx, key, testRack.Key)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("modules cannot be deployed independently")),
+		))
 	})
 
 	It("Should compile and record nothing for a rack when the automation has no "+

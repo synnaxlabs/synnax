@@ -204,10 +204,12 @@ type Base struct {
 	// directory is the key of the directory that holds the Arc.
 	Directory *string `protobuf:"bytes,4,opt,name=directory,proto3,oneof" json:"directory,omitempty"`
 	// reads are the channels that the Arc reads, as the last compile of its source that
-	// succeeded found them.
+	// succeeded found them. A graph holds only the channels its functions read, since
+	// each node config holds its own.
 	Reads []uint32 `protobuf:"varint,5,rep,packed,name=reads,proto3" json:"reads,omitempty"`
 	// writes are the channels that the Arc writes, as the last compile of its source that
-	// succeeded found them.
+	// succeeded found them. A graph holds only the channels its functions write, since
+	// each node config holds its own.
 	Writes        []uint32 `protobuf:"varint,6,rep,packed,name=writes,proto3" json:"writes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

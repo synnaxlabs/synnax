@@ -178,9 +178,11 @@ class Base(BaseModel):
         source: Is the Arc's source code, written as text or drawn as a graph.
         directory: Is the key of the directory that holds the Arc.
         reads: Are the channels that the Arc reads, as the last compile of its source
-            that succeeded found them.
+            that succeeded found them. A graph holds only the channels its functions
+            read, since each node config holds its own.
         writes: Are the channels that the Arc writes, as the last compile of its source
-            that succeeded found them.
+            that succeeded found them. A graph holds only the channels its functions
+            write, since each node config holds its own.
     """
 
     key: Key = Field(default_factory=uuid4)

@@ -15,9 +15,9 @@ Hashes = v0.Hashes
 
 Record struct extends v0.Record {
     reads  channel.Key[] = [] {
-        @doc value "are the channels that the program the Driver last ran reads."
+        @doc value "are the channels that the program the Driver last took reads."
     }
     writes channel.Key[] = [] {
-        @doc value "are the channels that the program the Driver last ran writes."
+        @doc value "are the channels that the program the Driver last took writes."
     }
 }

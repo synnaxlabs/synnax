@@ -40,10 +40,10 @@ Record struct {
         @doc value "is the content the Driver last ran, as far as the Core has seen."
     }
     reads    channel.Key[] = [] {
-        @doc value "are the channels that the program the Driver last ran reads."
+        @doc value "are the channels that the program the Driver last took reads."
     }
     writes   channel.Key[] = [] {
-        @doc value "are the channels that the program the Driver last ran writes."
+        @doc value "are the channels that the program the Driver last took writes."
     }
 
     @doc value  "records what changed in an automation since its task was deployed."

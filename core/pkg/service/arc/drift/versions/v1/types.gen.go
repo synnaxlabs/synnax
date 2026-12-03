@@ -30,8 +30,8 @@ type Record struct {
 	Stored Hashes `json:"stored" msgpack:"stored"`
 	// Deployed is the content the Driver last ran, as far as the Core has seen.
 	Deployed Hashes `json:"deployed" msgpack:"deployed"`
-	// Reads are the channels that the program the Driver last ran reads.
+	// Reads are the channels that the program the Driver last took reads.
 	Reads []channel.Key `json:"reads" msgpack:"reads"`
-	// Writes are the channels that the program the Driver last ran writes.
+	// Writes are the channels that the program the Driver last took writes.
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
 }

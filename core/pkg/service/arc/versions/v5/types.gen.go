@@ -70,10 +70,12 @@ type Base struct {
 	// Directory is the key of the directory that holds the Arc.
 	Directory *uuid.UUID `json:"directory,omitzero" msgpack:"directory,omitempty"`
 	// Reads are the channels that the Arc reads, as the last compile of its source that
-	// succeeded found them.
+	// succeeded found them. A graph holds only the channels its functions read, since
+	// each node config holds its own.
 	Reads []channel.Key `json:"reads" msgpack:"reads"`
 	// Writes are the channels that the Arc writes, as the last compile of its source
-	// that succeeded found them.
+	// that succeeded found them. A graph holds only the channels its functions write,
+	// since each node config holds its own.
 	Writes []channel.Key `json:"writes" msgpack:"writes"`
 }
 
