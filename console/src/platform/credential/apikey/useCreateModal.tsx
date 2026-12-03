@@ -9,7 +9,13 @@
 
 import "@/platform/credential/apikey/useCreateModal.css";
 
-import { type auth, type resource, status, TimeStamp } from "@synnaxlabs/client";
+import {
+  type auth,
+  type resource,
+  status,
+  type TimeSpan,
+  TimeStamp,
+} from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -29,7 +35,6 @@ import {
   type Expiry,
   preselect,
   preselectCustom,
-  reach,
   resolve,
 } from "@/platform/credential/apikey/expiry";
 import { CSS } from "@/platform/css";
@@ -50,29 +55,37 @@ interface NameProps extends CloseProps {
   onCreated: (created: Credential.APIKey.CreateResult) => void;
 }
 
-const LABELS: Record<Expiry, string> = {
+const LABELS: Record<Exclude<Expiry, "longest">, string> = {
   "30d": "30 days",
   "90d": "90 days",
   "1y": "1 year",
   custom: "Custom",
-  never: "No expiry",
 };
+
+const label = (expiry: Expiry, max: TimeSpan | null): string => {
+  if (expiry !== "longest") return LABELS[expiry];
+  return max == null ? "No expiry" : "As long as allowed";
+};
+
+const longestHelp = (max: TimeSpan | null): string =>
+  max == null
+    ? "The key works until you delete it."
+    : `The key works for ${max.toString()}, the longest that the Core allows.`;
 
 const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const [name, setName] = useState("");
   const clock = useClock();
   const [opened] = useState(() => clock());
-  // Each open of the dialog reads the limit and the skew again.
-  const limit = Credential.APIKey.useLifetime({ at: Number(opened.valueOf()) });
+  // Each open of the dialog reads the limit again.
+  const limit = Credential.APIKey.useMaxLifetime({ at: Number(opened.valueOf()) });
   // The choices wait for the limit, so a click never picks one the Core refuses.
   const loaded = limit.variant === "success";
-  const lifetime = loaded ? limit.data : null;
-  const allowed = choices(lifetime);
+  const max = loaded ? limit.data : null;
+  const allowed = choices(max);
   const [picked, setExpiry] = useState<Expiry | null>(null);
-  const expiry =
-    picked != null && allowed.includes(picked) ? picked : preselect(lifetime);
+  const expiry = picked != null && allowed.includes(picked) ? picked : preselect(max);
   const [pickedCustom, setCustom] = useState<number | null>(null);
-  const custom = pickedCustom ?? Number(preselectCustom(opened, lifetime).valueOf());
+  const custom = pickedCustom ?? Number(preselectCustom(opened, max).valueOf());
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();
   const { update, variant } = Credential.APIKey.useCreate({
@@ -87,23 +100,19 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const customAt = new TimeStamp(custom);
   const now = useNow((now) => {
     if (expiry !== "custom" || !customAt.after(now)) return null;
-    const span = reach(now, lifetime);
-    const fitsAt = span == null ? null : customAt.sub(span);
+    const fitsAt = max == null ? null : customAt.sub(max);
     return fitsAt?.after(now) === true ? fitsAt : customAt;
   });
-  const longest = reach(now, lifetime);
   const past = expiry === "custom" && !customAt.after(now);
-  const tooLate =
-    expiry === "custom" && longest != null && customAt.after(now.add(longest));
+  const tooLate = expiry === "custom" && max != null && customAt.after(now.add(max));
   const customError = past
     ? "Expiry must be in the future"
     : tooLate
-      ? `Expiry must be at most ${lifetime?.max.toString()} from now`
+      ? `Expiry must be at most ${max?.toString()} from now`
       : undefined;
   const handleCreate = (): void => {
     if (!loaded || empty || customError != null) return;
-    const expires = resolve(expiry, customAt, clock(), lifetime);
-    update({ subject, name: name.trim(), expires });
+    update({ subject, name: name.trim(), expiry: resolve(expiry, customAt) });
   };
   return (
     <>
@@ -133,14 +142,12 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
         {loaded && (
           <Input.Item
             label="Expiry"
-            helpText={
-              expiry === "never" ? "The key works until you delete it." : undefined
-            }
+            helpText={expiry === "longest" ? longestHelp(max) : undefined}
           >
             <Select.Buttons<Expiry> value={expiry} onChange={setExpiry}>
               {allowed.map((e) => (
                 <Select.Item<Expiry> key={e} itemKey={e}>
-                  {LABELS[e]}
+                  {label(e, max)}
                 </Select.Item>
               ))}
             </Select.Buttons>

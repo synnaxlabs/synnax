@@ -23,7 +23,6 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -87,9 +86,9 @@ type CreateRequest struct {
 	Subject resource.ID `json:"subject"`
 	// Name is a label that tells the subject's keys apart.
 	Name string `json:"name"`
-	// Expires is when the key stops logging in. Zero or [telem.TimeStampMax] means
-	// never.
-	Expires telem.TimeStamp `json:"expires"`
+	// Expiry is when the key stops logging in. A request without one gets the longest
+	// expiry the Core allows.
+	Expiry apikey.Expiry `json:"expiry"`
 }
 
 // CreateResponse is a new API key.
@@ -102,8 +101,7 @@ type CreateResponse struct {
 
 // Create creates an API key for the caller, or for another user or rack. It returns a
 // validation error when the API key method is off, the name is empty, the subject is
-// not a user or rack that exists, the expiry is not in the future, or the expiry is
-// past the maximum key lifetime.
+// not a user or rack that exists, or the expiry is not one the Core allows.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -112,11 +110,12 @@ func (s *Service) Create(
 	if err := s.auth.Accepts(auth.MethodAPIKey); err != nil {
 		return CreateResponse{}, err
 	}
-	if err := s.apiKey.ValidateLifetime(req.Expires); err != nil {
+	expires, err := s.apiKey.Expires(req.Expiry)
+	if err != nil {
 		return CreateResponse{}, err
 	}
 	subject := lo.Ternary(req.Subject.IsZero(), apiauth.GetSubject(ctx), req.Subject)
-	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name, req.Expires)
+	k, token, err := s.apiKey.NewWriter(tx).Create(ctx, subject, req.Name, expires)
 	if err != nil {
 		return CreateResponse{}, err
 	}

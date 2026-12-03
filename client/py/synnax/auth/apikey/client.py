@@ -11,14 +11,13 @@ from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
 from synnax import resource
-from synnax.auth.apikey.types_gen import APIKey, Key
-from x.telem import CrudeTimeStamp, TimeSpan, TimeStamp
+from synnax.auth.apikey.types_gen import APIKey, Expiry, Key, LongestExpiry
 
 
 class _CreateRequest(BaseModel):
     subject: resource.ID | None = None
     name: str
-    expires: Timestamp
+    expiry: Expiry = LongestExpiry()
 
 
 class _CreateResponse(BaseModel):
@@ -38,44 +37,6 @@ class _DeleteRequest(BaseModel):
     keys: list[Key] = []
 
 
-class Lifetime(BaseModel):
-    """The Core's limit on the lifetime of a new key, with the clock skew to the Core.
-
-    :param max: the longest lifetime of a new key.
-    :param skew: how far the Core's clock runs ahead of this client's. Negative when
-        behind.
-    :param uncertainty: how far off skew can be: half the round trip that measured it.
-    """
-
-    max: TimeSpan
-    skew: TimeSpan
-    uncertainty: TimeSpan
-
-
-def measure(
-    max: TimeSpan, sent: TimeStamp, received: TimeStamp, core: TimeStamp
-) -> Lifetime:
-    """Measures the skew to the Core from one request, as NTP does, from the local
-    time before the request, the local time after the response, and the Core's time
-    in the response.
-    """
-    half = TimeSpan((received - sent) // 2)
-    return Lifetime(max=max, skew=TimeSpan(core - (sent + half)), uncertainty=half)
-
-
-def longest_expiry(
-    lifetime: Lifetime | None, now: TimeStamp | None = None
-) -> TimeStamp:
-    """Returns the latest expiry that the Core accepts for a key created at now:
-    TimeStamp.MAX when lifetime is None, else the Core's time plus the limit, less the
-    uncertainty of the skew.
-    """
-    if lifetime is None:
-        return TimeStamp.MAX
-    now = TimeStamp.now() if now is None else now
-    return TimeStamp(now + lifetime.skew + lifetime.max - lifetime.uncertainty)
-
-
 _CREATE_ENDPOINT = "/auth/api-key/create"
 _RETRIEVE_ENDPOINT = "/auth/api-key/retrieve"
 _DELETE_ENDPOINT = "/auth/api-key/delete"
@@ -93,25 +54,25 @@ class Client:
         self,
         name: str,
         subject: resource.ID | None = None,
-        expires: CrudeTimestamp = Timestamp.MAX,
+        expiry: Expiry | None = None,
     ) -> tuple[str, APIKey]:
         """Creates an API key for the subject, or for the caller when none is given.
 
-        :param expires: when the key stops logging in. Defaults to TimeStamp.MAX,
-            which never expires. A Core with a lifetime limit refuses that default: use
-            longest_expiry.
+        :param expiry: when the key stops logging in: a LifetimeExpiry, an AtExpiry, or
+            a LongestExpiry. Defaults to the longest the Core allows: its lifetime
+            limit from now, or never when it sets no limit.
         :returns: the token to log in with, the only copy of its secret, and the key.
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
-        :raises ValidationError: if the name is empty, or expires is not in the
-            future or is later than the Core's lifetime limit allows.
+        :raises ValidationError: if the name is empty, a lifetime is not positive, a
+            time is not in the future, or either is past the Core's lifetime limit.
         """
         res = self._client.send(
             _CREATE_ENDPOINT,
             _CreateRequest(
                 subject=subject,
                 name=name,
-                expires=Timestamp(expires),
+                expiry=LongestExpiry() if expiry is None else expiry,
             ),
             _CreateResponse,
         )

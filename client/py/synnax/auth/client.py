@@ -30,7 +30,6 @@ from synnax.auth import apikey, password, session
 from synnax.auth.types_gen import PasswordProof, Proof, Session
 from synnax.exceptions import ExpiredToken, InvalidToken, SessionEnded
 from synnax.user.types_gen import User
-from x.telem import TimeSpan, TimeStamp
 
 _API_KEY_PREFIX = "syk_"
 
@@ -54,8 +53,6 @@ def api_key_id(token: str) -> UUID:
 
 class _MethodsResponse(BaseModel):
     methods: list[str]
-    api_key_max_lifetime: TimeSpan = TimeSpan(0)
-    now: TimeStamp | None = None
 
 
 class _SessionCreateRequest(BaseModel):
@@ -131,20 +128,6 @@ class Client:
     def retrieve_methods(self) -> list[str]:
         """Returns the login methods the Core accepts. Needs no session."""
         return self.client.send(_METHODS_ENDPOINT, Empty(), _MethodsResponse).methods
-
-    def retrieve_api_key_lifetime(self) -> apikey.Lifetime | None:
-        """Returns the Core's limit on the lifetime of a new API key with the skew
-        between this client's clock and the Core's, or None when the Core sets no
-        limit. Needs no session.
-        """
-        sent = TimeStamp.now()
-        res = self.client.send(_METHODS_ENDPOINT, Empty(), _MethodsResponse)
-        received = TimeStamp.now()
-        if res.api_key_max_lifetime == 0:
-            return None
-        if res.now is None:
-            raise ValueError("the Core set a key lifetime limit without its time")
-        return apikey.measure(res.api_key_max_lifetime, sent, received, res.now)
 
     @property
     def subject(self) -> resource.ID | None:

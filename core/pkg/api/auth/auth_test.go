@@ -129,12 +129,6 @@ var _ = Describe("Disabled methods", func() {
 		Expect(disabled(ctx, auth.MethodOIDC).Methods(ctx, struct{}{})).
 			To(HaveField("Providers", BeEmpty()))
 	})
-	It("Should report the time on the Core", func(ctx SpecContext) {
-		before := telem.Now()
-		res := MustSucceed(apiSvc.Methods(ctx, struct{}{}))
-		Expect(res.Now).To(BeNumerically(">=", before))
-		Expect(res.Now).To(BeNumerically("<=", telem.Now()))
-	})
 	It("Should report no maximum API key lifetime by default", func(ctx SpecContext) {
 		Expect(apiSvc.Methods(ctx, struct{}{})).
 			To(HaveField("APIKeyMaxLifetime", telem.TimeSpan(0)))

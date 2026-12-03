@@ -15,7 +15,6 @@ import pytest
 from keyring.errors import KeyringError
 
 import synnax as sy
-from synnax.auth.client import Client as AuthClient
 from synnax.cli import connect
 from synnax.config import KEYCHAIN_UNAVAILABLE_MSG, Cluster, Clusters, File
 from synnax.exceptions import ConfigurationError
@@ -274,38 +273,6 @@ class TestLogin:
         key = sy.auth.api_key_id(saved.options.api_key)
         [record] = [k for k in client.auth.api_keys.retrieve() if k.key == key]
         assert record.expires == sy.TimeStamp.MAX
-        delete_new_keys(client, before)
-
-    def test_key_lives_as_long_as_the_core_allows(
-        self,
-        clusters: Clusters,
-        login_info: tuple[str, int, str, str],
-        client: sy.Synnax,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Should save a key that expires at the Core's limit."""
-        monkeypatch.setattr(
-            AuthClient,
-            "retrieve_api_key_lifetime",
-            lambda _: sy.auth.apikey.Lifetime(
-                max=sy.TimeSpan.DAY * 7,
-                skew=sy.TimeSpan(0),
-                uncertainty=sy.TimeSpan(0),
-            ),
-        )
-        host, port, username, password = login_info
-        before = {k.key for k in client.auth.api_keys.retrieve()}
-        start = sy.TimeStamp.now()
-        assert connect.login(
-            Scripted(host, port, username, password, "n").prompt, clusters
-        )
-        saved = clusters.get()
-        assert saved is not None
-        key = sy.auth.api_key_id(saved.options.api_key)
-        [record] = [k for k in client.auth.api_keys.retrieve() if k.key == key]
-        lifetime = sy.TimeSpan(record.expires - start)
-        expected = sy.TimeSpan.DAY * 7
-        assert expected <= lifetime < expected + sy.TimeSpan.MINUTE
         delete_new_keys(client, before)
 
     def test_replaces_previous_key(

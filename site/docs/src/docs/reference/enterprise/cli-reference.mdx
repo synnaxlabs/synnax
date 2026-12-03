@@ -244,12 +244,13 @@ Ends a login session after this long with no request from its client.
 
 <Field.Item name="--api-key-max-lifetime" type="duration" default='"0s"' env="SYNNAX_API_KEY_MAX_LIFETIME">
 
-The longest time that a new API key can work. The Core refuses a new key that does not
-expire, or that expires later than this. Zero means no limit. Keys that already exist
-keep their expiry.
+The longest time that a new API key can work. Zero means no limit. Keys that already
+exist keep their expiry. A request for a new key asks for one of three expiries:
 
-Do not set a limit on a Core with remote Drivers. A remote Driver cannot enroll while a
-limit is set, and it cannot renew its key yet, so it stops when its key expires.
+- The longest: the key expires after this lifetime. With no limit, it never expires.
+  Remote Drivers, `sy login`, and Synnax Desktop ask for this one.
+- A lifetime: the Core refuses one longer than this limit.
+- A time: the Core refuses one later than this limit from now.
 
 </Field.Item>
 

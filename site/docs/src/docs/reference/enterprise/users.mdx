@@ -166,11 +166,11 @@ To set a password in TypeScript, call
 `client.auth.passwords.set({ subject, password })`. Leave out `subject` and add
 `currentPassword` to set your own. To create an API key, call
 `client.auth.api_keys.create(name, subject)` in Python or
-`client.auth.apiKeys.create({ name, subject })` in TypeScript. A key never expires
-unless you pass `expires`. On a Core with an API key lifetime limit, pass the latest
-expiry it allows: `apikey.longest_expiry(client.auth.retrieve_api_key_lifetime())` in
-Python or `auth.apiKey.longestExpiry(await client.auth.retrieveAPIKeyLifetime())` in
-TypeScript.
+`client.auth.apiKeys.create({ name, subject })` in TypeScript. A key lives as long as
+the Core allows unless you pass an expiry: a lifetime, such as
+`expiry=apikey.LifetimeExpiry(value=sy.TimeSpan.DAY * 30)` in Python or
+`expiry: { type: "lifetime", value: TimeSpan.days(30) }` in TypeScript, or a time, with
+`AtExpiry` or `type: "at"`.
 
 You cannot delete a role that a user holds. First give its users a different role.
 

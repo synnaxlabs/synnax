@@ -15,7 +15,7 @@ from keyring.errors import KeyringError
 
 from freighter.exceptions import NoTLS, Timeout, Unreachable
 from synnax import Synnax
-from synnax.auth import api_key_id, apikey
+from synnax.auth import api_key_id
 from synnax.cli.prompt import Prompt
 from synnax.config import Cluster, Clusters
 from synnax.exceptions import AuthError, ConfigurationError
@@ -56,10 +56,8 @@ def _save_api_key(
     fails, because the login has succeeded.
     """
     previous = clusters.get()
-    lifetime = client.auth.retrieve_api_key_lifetime()
     token, key = client.auth.api_keys.create(
-        name=f"Python CLI on {socket.gethostname()}",
-        expires=apikey.longest_expiry(lifetime),
+        name=f"Python CLI on {socket.gethostname()}"
     )
     try:
         clusters.set(

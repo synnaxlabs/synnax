@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Context, UnaryClient } from "@synnaxlabs/freighter";
-import { errors, id, TimeSpan, TimeStamp, url, uuid } from "@synnaxlabs/x";
+import { errors, id, TimeSpan, url, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, test, vi } from "vitest";
 
 import { auth } from "@/auth";
@@ -181,13 +181,13 @@ describe("auth", () => {
     });
   });
 
-  describe("retrieveAPIKeyLifetime", () => {
+  describe("retrieveAPIKeyMaxLifetime", () => {
     it("should return null when the Core sets no limit", async () => {
-      expect(await createTestClient().auth.retrieveAPIKeyLifetime()).toBeNull();
+      expect(await createTestClient().auth.retrieveAPIKeyMaxLifetime()).toBeNull();
     });
 
-    // answers the methods request as a Core with the given limit and clock does
-    const createLimitedClient = (maxLifetime: TimeSpan, ahead: TimeSpan): auth.Client =>
+    // answers the methods request as a Core with the given limit does
+    const createLimitedClient = (maxLifetime: TimeSpan): auth.Client =>
       new auth.Client(
         {
           use: () => {},
@@ -196,28 +196,21 @@ describe("auth", () => {
               methods: ["api_key"],
               providers: [],
               apiKeyMaxLifetime: Number(maxLifetime.valueOf()),
-              now: TimeStamp.now().add(ahead).valueOf(),
             }),
         },
         {},
       );
 
-    it("should return the limit and the skew to the Core's clock", async () => {
+    it("should return the limit", async () => {
       const lifetime = await createLimitedClient(
         TimeSpan.days(30),
-        TimeSpan.minutes(5),
-      ).retrieveAPIKeyLifetime();
-      expect(lifetime?.max.equals(TimeSpan.days(30))).toBe(true);
-      const error = lifetime?.skew.sub(TimeSpan.minutes(5)).abs();
-      expect(error?.lessThanOrEqual(lifetime?.uncertainty ?? TimeSpan.ZERO)).toBe(true);
+      ).retrieveAPIKeyMaxLifetime();
+      expect(lifetime?.equals(TimeSpan.days(30))).toBe(true);
     });
 
     it("should return null for a zero limit", async () => {
       expect(
-        await createLimitedClient(
-          TimeSpan.ZERO,
-          TimeSpan.ZERO,
-        ).retrieveAPIKeyLifetime(),
+        await createLimitedClient(TimeSpan.ZERO).retrieveAPIKeyMaxLifetime(),
       ).toBeNull();
     });
   });

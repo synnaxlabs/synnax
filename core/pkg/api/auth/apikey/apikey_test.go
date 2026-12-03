@@ -132,21 +132,39 @@ var _ = Describe("Maximum lifetime", func() {
 			})),
 		}))
 	})
+	It(
+		"Should end a key with no expiry at the maximum lifetime",
+		func(ctx SpecContext) {
+			before := telem.Now()
+			res := MustSucceed(capped.Create(
+				requestCtx(ctx),
+				nil,
+				apiapikey.CreateRequest{Name: "capped"},
+			))
+			Expect(res.Key.Expires).To(BeNumerically(">=", before.Add(maxLifetime)))
+			Expect(
+				res.Key.Expires,
+			).To(BeNumerically("<=", telem.Now().Add(maxLifetime)))
+		},
+	)
 	DescribeTable(
 		"Should refuse a key that outlives the maximum lifetime before it writes",
-		func(ctx SpecContext, expires func() telem.TimeStamp) {
+		func(ctx SpecContext, expiry func() apikey.Expiry) {
 			Expect(capped.Create(
 				requestCtx(ctx),
 				nil,
-				apiapikey.CreateRequest{Name: "capped", Expires: expires()},
-			)).Error().To(MatchError(ContainSubstring("expires: must be at most")))
+				apiapikey.CreateRequest{Name: "capped", Expiry: expiry()},
+			)).Error().To(MatchError(ContainSubstring("expiry.value: must be at most")))
 		},
-		Entry("no expiry", func() telem.TimeStamp { return 0 }),
-		Entry("the maximum timestamp", func() telem.TimeStamp {
-			return telem.TimeStampMax
+		Entry("a lifetime past the maximum", func() apikey.Expiry {
+			return apikey.Expiry{
+				Variant: apikey.LifetimeExpiry{Value: maxLifetime + telem.Hour},
+			}
 		}),
-		Entry("past the lifetime", func() telem.TimeStamp {
-			return telem.Now().Add(maxLifetime + telem.Hour)
+		Entry("a time past the maximum", func() apikey.Expiry {
+			return apikey.Expiry{Variant: apikey.AtExpiry{
+				Value: telem.Now().Add(maxLifetime + telem.Hour),
+			}}
 		}),
 	)
 })
@@ -200,7 +218,10 @@ var _ = Describe("API keys", func() {
 			expires := telem.Now().Add(telem.TimeSpan(time.Hour))
 			res := MustSucceed(createKey(
 				authed(ctx, bobToken),
-				apiapikey.CreateRequest{Name: "ci", Expires: expires},
+				apiapikey.CreateRequest{
+					Name:   "ci",
+					Expiry: apikey.Expiry{Variant: apikey.AtExpiry{Value: expires}},
+				},
 			))
 			Expect(res.Key.Expires).To(Equal(expires))
 			retrieved := MustSucceed(retrieveKeys(
@@ -221,9 +242,12 @@ var _ = Describe("API keys", func() {
 		It("Should reject an expiry in the past", func(ctx SpecContext) {
 			Expect(createKey(
 				authed(ctx, bobToken),
-				apiapikey.CreateRequest{Name: "ci", Expires: telem.TimeStamp(1)},
+				apiapikey.CreateRequest{
+					Name:   "ci",
+					Expiry: apikey.Expiry{Variant: apikey.AtExpiry{Value: 1}},
+				},
 			)).Error().
-				To(MatchError(ContainSubstring("expires: must be in the future")))
+				To(MatchError(ContainSubstring("expiry.value: must be in the future")))
 		})
 		It("Should let an Engineer create a key for a rack", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, engToken, rackID))

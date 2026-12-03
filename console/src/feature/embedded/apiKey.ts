@@ -56,11 +56,7 @@ const create = async (
   client: Synnax,
   replaces: string | null,
 ): Promise<Saved | null> => {
-  const lifetime = await client.auth.retrieveAPIKeyLifetime();
-  const { token, key } = await client.auth.apiKeys.create({
-    name: NAME,
-    expires: auth.apiKey.longestExpiry(lifetime),
-  });
+  const { token, key } = await client.auth.apiKeys.create({ name: NAME });
   let saved: boolean;
   try {
     saved = await saveAPIKey(token, replaces);
