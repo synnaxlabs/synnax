@@ -13,11 +13,13 @@ import (
 	"bytes"
 	"context"
 	"time"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
@@ -598,6 +600,38 @@ var _ = Describe("Service", Ordered, func() {
 				Expect(folderExists(ctx, g)).To(BeFalse())
 			})
 
+			It("Should ungroup a folder whose kept name breaks the name rule", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				g := group.Group{
+					Key:    uuid.New(),
+					Name:   "Stand\tA",
+					Scope:  resource.TypeChannel,
+					Parent: new(p.ResourceID()),
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return gorp.WrapWriter[group.Key, group.Group](tx).Set(ctx, g)
+				})).To(Succeed())
+				ch := create(ctx, UniqueChannelName(), g)
+				MustSucceed(ungroup(ctx, "", g.Key))
+				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&p.Key))
+				Expect(folderExists(ctx, g)).To(BeFalse())
+			})
+
+			It("Should broadcast no action on a folder that it deletes", func(
+				ctx SpecContext,
+			) {
+				p := createFolder(ctx, nil)
+				g := createFolder(ctx, &p)
+				create(ctx, g.Name, g)
+				rec := &Recorder[group.Key, group.Action]{}
+				DeferCleanup(groups.Actions().OnChange(rec.Record))
+				MustSucceed(ungroup(ctx, "", g.Key))
+				Expect(folderExists(ctx, g)).To(BeFalse())
+				Expect(rec.Snapshot()).ToNot(ContainElement(HaveField("Key", g.Key)))
+			})
+
 			It("Should take the channels out of any folder at the top", func(
 				ctx SpecContext,
 			) {
@@ -648,7 +682,7 @@ var _ = Describe("Service", Ordered, func() {
 					p := createFolder(ctx, nil)
 					f := createFolder(ctx, &p)
 					namesake := createNamedFolder(ctx, f.Name, f)
-					aside := createNamedFolder(ctx, f.Name+" (ungrouping)", f)
+					aside := createNamedFolder(ctx, f.Key.String()+" (ungrouping)", f)
 					MustSucceed(ungroup(ctx, "", f.Key))
 					for _, moved := range []group.Group{namesake, aside} {
 						Expect(
@@ -669,7 +703,11 @@ var _ = Describe("Service", Ordered, func() {
 						parent = f
 					}
 					other := createFolder(ctx, &parent)
-					member := createNamedFolder(ctx, f.Name+" (ungrouping)", other)
+					member := createNamedFolder(
+						ctx,
+						f.Key.String()+" (ungrouping)",
+						other,
+					)
 					MustSucceed(ungroup(ctx, "", f.Key, other.Key))
 					Expect(
 						retrieveGroup(ctx, member.Key).Parent,
