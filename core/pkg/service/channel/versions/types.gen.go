@@ -60,3 +60,6 @@ type Tombstone = v2.Tombstone
 // cluster-routing metadata. This type is used internally by the server; clients should
 // use APIChannel instead.
 type Channel = v2.Channel
+
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = v2.CommandStatePair

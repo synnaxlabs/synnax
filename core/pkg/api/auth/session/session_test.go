@@ -288,7 +288,7 @@ var _ = Describe("Sessions", func() {
 		bobToken  string
 		rootToken string
 	)
-	login := func(ctx context.Context, username, pwd string) session.CreateResponse {
+	logIn := func(ctx context.Context, username, pwd string) session.CreateResponse {
 		GinkgoHelper()
 		return MustSucceed(apiSvc.Create(
 			requestCtx(ctx),
@@ -297,8 +297,8 @@ var _ = Describe("Sessions", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
-		bobToken = login(ctx, bob.Name, "p").Token
-		rootToken = login(ctx, creds.Username, creds.Password).Token
+		bobToken = logIn(ctx, bob.Name, "p").Token
+		rootToken = logIn(ctx, creds.Username, creds.Password).Token
 	})
 	Describe("Retrieve", func() {
 		It("Should list the caller's own sessions by default", func(ctx SpecContext) {
@@ -373,7 +373,7 @@ var _ = Describe("Sessions", func() {
 			"Should let a caller that may delete on a subject end its session",
 			func(ctx SpecContext) {
 				eng := createUser(ctx, "eng-"+uuid.New().String(), "p")
-				engToken := login(ctx, eng.Name, "p").Token
+				engToken := logIn(ctx, eng.Name, "p").Token
 				key := MustSucceed(authSvc.Authenticate(ctx, engToken)).Key
 				grant(ctx, bob.Key, access.ActionDelete, eng.ResourceID())
 				Expect(deleteSessions(

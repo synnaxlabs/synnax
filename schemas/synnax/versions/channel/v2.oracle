@@ -22,6 +22,8 @@ OperationType = v0.OperationType
 
 Operation = v0.Operation
 
+CommandStatePair = v1.CommandStatePair
+
 Rewire struct {
     from Key = 0 {
         @doc value """

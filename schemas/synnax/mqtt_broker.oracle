@@ -288,8 +288,8 @@ Broker struct {
         @doc value    "is the keep alive interval, in whole seconds."
         @patch
         @ts type      telem.NumericTimeSpan
-        @validate max 65535000000000
-        @validate min 1000000000
+        @validate max 65535s
+        @validate min 1s
     }
     sparkplug     Sparkplug = {} {
         @doc value "configures how the Core takes part in a Sparkplug B system."

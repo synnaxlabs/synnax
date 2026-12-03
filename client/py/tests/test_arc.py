@@ -485,6 +485,20 @@ class TestArcTask:
         with pytest.raises(sy.NotFoundError):
             client.tasks.retrieve(key=task.key)
 
+    def test_update_task_sets_auto_start(self, client: sy.Synnax) -> None:
+        """Should turn on auto start and keep the performance level."""
+        arc = client.arcs.create(name=f"test-arc-auto-start-{uuid4()}", mode="text")
+        rack = client.racks.create(name=f"test-arc-auto-start-{uuid4()}")
+        first = client.arcs.update_task(arc.key, rack=rack.key, performance="high")
+        assert first is not None
+        assert sy.arc.Task(internal=first).config.auto_start is False
+        task = client.arcs.update_task(arc.key, auto_start=True)
+        assert task is not None
+        assert task.key == first.key
+        config = sy.arc.Task(internal=task).config
+        assert config.auto_start is True
+        assert config.performance == "high"
+
     def test_update_task_rejects_module(self, client: sy.Synnax) -> None:
         """Should raise ValidationError when binding a module to a rack."""
         module = client.arcs.create(

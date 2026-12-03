@@ -8,4 +8,11 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/analytics/Context";
-export { createSink, NOOP, type Sink, type Transport } from "@/platform/analytics/sink";
+export {
+  createSink,
+  type Exception,
+  type Frame,
+  NOOP,
+  type Sink,
+  type Transport,
+} from "@/platform/analytics/sink";

@@ -628,6 +628,18 @@ var _ = Describe("Format", func() {
 			Expect(result).To(ContainSubstring("@validate multiple_of 1m30s"))
 		})
 
+		It("should keep the spelling of a rate default", func() {
+			result := format("Item struct {\n  r telem.Rate = 1.5kHz\n}\n")
+			Expect(result).To(ContainSubstring("r telem.Rate = 1.5kHz"))
+		})
+
+		It("should keep the spelling of a rate rule value", func() {
+			result := format(
+				"Item struct {\n  r telem.Rate { @validate max 1MHz }\n}\n",
+			)
+			Expect(result).To(ContainSubstring("@validate max 1MHz"))
+		})
+
 		It("should format an empty array default", func() {
 			result := format("Item struct {\n  vals float64[] = []\n}\n")
 			Expect(result).To(ContainSubstring("vals float64[] = []"))
@@ -766,6 +778,18 @@ var _ = Describe("Format", func() {
 					"    \"\"\"\n",
 			))
 			Expect(format(result)).To(Equal(result))
+		})
+
+		It("should format a triple-quoted doc with blank lines in CRLF source", func() {
+			source := "Thing struct {\r\n" +
+				"    @doc value \"\"\"\r\n" +
+				"        is an example:\r\n" +
+				"\r\n" +
+				"        more text.\r\n" +
+				"    \"\"\"\r\n" +
+				"}\r\n"
+			lf := strings.ReplaceAll(source, "\r\n", "\n")
+			Expect(format(source)).To(Equal(format(lf)))
 		})
 
 		It("should re-fill short prose lines to the line limit", func() {

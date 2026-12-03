@@ -81,7 +81,7 @@ can carry it. Secrets have no exporter. The Console shows `updated` as "Set on <
 
 | Endpoint              | Caller                                      | Does                                                                                                  |
 | --------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `secret/create`       | Can create secrets                          | Saves a value or file name; fails when the key exists                                                 |
+| `secret/create`       | Can create secrets                          | Saves a value or filename; fails when the key exists                                                  |
 | `secret/retrieve`     | Can retrieve secrets                        | Returns records without values                                                                        |
 | `secret/dispatch`     | Can update secrets                          | Applies edits as actions, such as a rename or a value replace                                         |
 | `secret/delete`       | Can delete secrets                          | Refuses while anything uses the secret                                                                |
@@ -215,7 +215,7 @@ certificate names the path of its certificate and the name of its key file in th
 secrets folder. A file secret names only a file in that folder. An admin sets the folder
 with `secrets_dir` in the Driver's config (`driver/rack/file.cpp`), or with
 `--secrets-dir` on the Core. With no folder set, a file secret fails at connect. The
-Core refuses a file name that is `.` or `..`, or that holds `/`, `\`, or `:` (a Windows
+Core refuses a filename that is `.` or `..`, or that holds `/`, `\`, or `:` (a Windows
 drive), so a file secret cannot reach outside its folder. The same rule holds for the
 key file of a certificate. A secret's bytes go to a server that the user picks, such as
 a Kafka broker, so a path would let the user send any file that the reader can open, the
@@ -316,7 +316,7 @@ key". Each PEM, a Kafka CA or an OPC UA pin, becomes a stored certificate. Each 
 becomes a file certificate on the rack that reads it: the Core's rack for MQTT, and the
 device's rack for OPC UA. A key path, MQTT `key_file` or OPC UA `client_private_key`,
 becomes the key file `<certificate key>.pem`. The certificate key is unique, so two old
-keys with the same file name, such as the `own/private/private.pem` of two OPC UA PKI
+keys with the same filename, such as the `own/private/private.pem` of two OPC UA PKI
 folders, get two names. No other record keeps the old path, so the migration writes the
 warning "Private key file renamed" under `certificate:<key>`, with the old path and the
 new name in the description. Until an admin copies the key into the secrets folder under

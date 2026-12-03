@@ -30,6 +30,10 @@
       "tests": [{ "case": "hitl/modbus_relay" }]
     },
     {
+      "sequence_name": "Serial",
+      "tests": [{ "case": "hitl/nport_serial" }]
+    },
+    {
       "sequence_name": "cRIO",
       "tests": [
         { "case": "hitl/crio_driver" },

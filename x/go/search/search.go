@@ -13,9 +13,12 @@
 package search
 
 import (
+	"math"
 	"slices"
 	"sync"
 	"unicode/utf8"
+
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // The match weights rank an exact word far above a prefix, and a prefix above a word
@@ -118,8 +121,14 @@ func (idx *Index[K]) Set(key K, text ...string) {
 	for _, tok := range tokens {
 		n := idx.trie.insert(tok)
 		postings := &idx.trie.node(n).postings
-		e.terms = append(e.terms, term{node: n, pos: uint32(len(*postings))})
-		*postings = append(*postings, posting{id: id, slot: uint32(len(e.terms) - 1)})
+		e.terms = append(
+			e.terms,
+			term{node: n, pos: xmath.MustNarrow[uint32](len(*postings))},
+		)
+		*postings = append(
+			*postings,
+			posting{id: id, slot: xmath.MustNarrow[uint32](len(e.terms) - 1)},
+		)
 	}
 }
 
@@ -167,7 +176,7 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	}
 	complete := false
 	for _, m := range s.matches {
-		if m.matched == uint32(len(words)) && idx.kept(m.id, q.Except) {
+		if int(m.matched) == len(words) && idx.kept(m.id, q.Except) {
 			s.ranked = append(s.ranked, idx.rank(m.id, m.score))
 			complete = true
 		}
@@ -187,7 +196,7 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 		complete: complete,
 	}
 	for i, r := range kept {
-		res.Keys[i] = idx.entries[uint32(r)].key
+		res.Keys[i] = idx.entries[uint32(r&math.MaxUint32)].key
 		res.ranks[i] = uint32(r >> 32)
 	}
 	for _, m := range s.matches {
@@ -257,7 +266,7 @@ func (s *scratch) add(t *trie, n uint32, weight int32, w uint32) {
 		slot := s.slots[p.id]
 		if slot == 0 {
 			s.matches = append(s.matches, match{id: p.id})
-			slot = uint32(len(s.matches))
+			slot = xmath.MustNarrow[uint32](len(s.matches))
 			s.slots[p.id] = slot
 		}
 		if m := &s.matches[slot-1]; m.word != w {
@@ -286,7 +295,7 @@ func (idx *Index[K]) alloc(key K) uint32 {
 	if n := len(idx.free); n > 0 {
 		id, idx.free = idx.free[n-1], idx.free[:n-1]
 	} else {
-		id = uint32(len(idx.entries))
+		id = xmath.MustNarrow[uint32](len(idx.entries))
 		idx.entries = append(idx.entries, entry[K]{})
 	}
 	idx.entries[id].key = key
