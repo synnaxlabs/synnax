@@ -545,8 +545,9 @@ bound, a log precision, or the line plot X channel.
 - Shift-click adds an item to the selection or removes it. Cmd-click does not.
 - A symbol clicked in the Symbols tab lands at the view center on the grid, selected,
   and the tab stays open. The next one lands right of it by its width plus 24 px, center
-  aligned, while it has not moved and the new one fits in the view. The add and the
-  landing are one undo step.
+  aligned, while it has not moved. At the edge of the view, the next one starts a new
+  row 24 px below, under the first of the row, and lands at the view center when that
+  row leaves the view too. The add and the landing are one undo step.
 - ⌘D and Duplicate, after Paste in the menu of symbols, copy the selection right of
   itself by its width plus 24 px, with each line between two copies, and select the
   copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the

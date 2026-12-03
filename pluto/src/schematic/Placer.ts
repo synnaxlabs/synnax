@@ -38,18 +38,21 @@ interface Landing {
   tx: actions.Transaction<schematic.Action>;
 }
 
-/** The last node landed, and where it landed. */
+/** The last node landed, where it landed, and the row of nodes that it ends. */
 interface Landed {
   key: string;
   position: xy.XY;
+  /** The left edge of the first node of the row, and the bottom of the row. */
+  row: { left: number; bottom: number };
 }
 
 /**
  * Placer lands each node that the views of the schematic add with no position. A node
  * lands to the right of the node landed before it while that node stays where it
- * landed and the new node fits in the view there. Else it lands at the center of the
- * view. It snaps as a drag does. The add and the move are one undo step. Render it
- * inside the diagram.
+ * landed. When the node does not fit in the view there, it starts a new row below,
+ * under the first node of the row. Else it lands at the center of the view. It snaps
+ * as a drag does. The add and the move are one undo step. Render it inside the
+ * diagram.
  */
 export const Placer = ({ ref, onLand }: PlacerProps): null => {
   const key = Scope.use();
@@ -101,22 +104,34 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
       return xy.translate(at, delta);
     };
 
-    const positionOf = (node: InternalNode): xy.XY => {
+    const landingOf = (node: InternalNode): Omit<Landed, "key"> => {
       const { width = 0, height = 0 } = node.measured;
-      const half = { x: width / 2, y: height / 2 };
       const v = view();
-      const landed = landedRef.current;
+      const fits = (at: xy.XY): boolean =>
+        box.contains(v, box.construct(at, { width, height }));
+      const landing = (position: xy.XY, row?: Landed["row"]) => ({
+        position,
+        row: {
+          left: row?.left ?? position.x,
+          bottom: Math.max(row?.bottom ?? -Infinity, position.y + height),
+        },
+      });
+      const last = landedRef.current;
       const prev =
-        landed == null ? undefined : nodesStore.getState().nodeLookup.get(landed.key);
-      if (landed != null && prev != null && xy.equals(prev.position, landed.position)) {
+        last == null ? undefined : nodesStore.getState().nodeLookup.get(last.key);
+      if (last != null && prev != null && xy.equals(prev.position, last.position)) {
         const b = Diagram.internalNodeBox(prev);
         const beside = snapped(node, {
           x: box.right(b) + GAP,
-          y: box.center(b).y - half.y,
+          y: box.center(b).y - height / 2,
         });
-        if (box.contains(v, box.construct(beside, { width, height }))) return beside;
+        if (fits(beside)) return landing(beside, last.row);
+        const below = snapped(node, { x: last.row.left, y: last.row.bottom + GAP });
+        if (fits(below)) return landing(below);
       }
-      return snapped(node, xy.sub(box.center(v), half));
+      return landing(
+        snapped(node, xy.sub(box.center(v), { x: width / 2, y: height / 2 })),
+      );
     };
 
     // Landings go in the order they were added, so each sees the one before it.
@@ -127,10 +142,10 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
         if (node?.measured.width == null) return;
         const { key: nodeKey, tx } = landings[0];
         landings.shift();
-        const position = positionOf(node);
+        const { position, row } = landingOf(node);
         tx.add(schematic.setNodePosition({ key: nodeKey, position }));
         void tx.commit();
-        landedRef.current = { key: nodeKey, position };
+        landedRef.current = { key: nodeKey, position, row };
         onLandRef.current(nodeKey);
       }
     };

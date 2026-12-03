@@ -1069,7 +1069,7 @@ describe("Schematic editing", () => {
       expect(second.position).toEqual(first.position);
     });
 
-    it("should land at the view center when the next spot leaves the view", async () => {
+    it("should start a row under the first when the next spot leaves the view", async () => {
       const s = await renderSchematic(FAR, [], [], BOX);
       const r = query(".react-flow").getBoundingClientRect();
       const view = box.construct(
@@ -1077,13 +1077,20 @@ describe("Schematic editing", () => {
         toFlow({ x: r.right, y: r.bottom }),
       );
       const first = await add(s);
+      const row = [first.key];
       let node = await add(s);
       for (let i = 0; node.position.x > first.position.x; i++) {
         expect(i).toBeLessThan(20);
         expect(box.contains(view, boxOf(node.key))).toBe(true);
+        row.push(node.key);
         node = await add(s);
       }
-      expect(node.position).toEqual(first.position);
+      expect(row.length).toBeGreaterThan(1);
+      expect(node.position.x).toEqual(first.position.x);
+      const bottom = Math.max(...row.map((k) => box.bottom(boxOf(k))));
+      const gap = box.top(boxOf(node.key)) - bottom;
+      expect(Math.abs(gap - 24)).toBeLessThanOrEqual(Diagram.snap.GRID / 2);
+      expect(box.contains(view, boxOf(node.key))).toBe(true);
     });
 
     it("should take back a landed symbol in one undo step", async () => {
