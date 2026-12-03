@@ -169,10 +169,10 @@ describe("Read", () => {
       name: uniqueName("opc_server"),
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
-    // A draft holds no server, which the typed config schema refuses.
+    // A draft with no server leaves the device out, as the create hook does.
     const draft = await client.tasks.create({
       ...ZERO_DRAFT,
-      config: createReadConfig("", []),
+      config: OPCUA.Task.READ_SCHEMAS.config.parse({}),
     });
     await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
       client,
