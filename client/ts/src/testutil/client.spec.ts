@@ -201,8 +201,23 @@ describe("countRequests", () => {
 });
 
 describe("RECONCILE_RETRY", () => {
-  it("should retry a CacheReconciledError and no other error", () => {
-    expect(RECONCILE_RETRY.condition(new CacheReconciledError())).toBe(true);
-    expect(RECONCILE_RETRY.condition(new Error("expected 1 to equal 0"))).toBe(false);
+  let tries = 0;
+  it(
+    "should run a test again when it throws a CacheReconciledError",
+    {
+      retry: RECONCILE_RETRY,
+    },
+    () => {
+      tries++;
+      if (tries === 1) throw new CacheReconciledError();
+      expect(tries).toEqual(2);
+    },
+  );
+
+  it("should match only the message of a CacheReconciledError", () => {
+    expect(RECONCILE_RETRY.condition.test(new CacheReconciledError().message)).toBe(
+      true,
+    );
+    expect(RECONCILE_RETRY.condition.test("expected 1 to equal 0")).toBe(false);
   });
 });

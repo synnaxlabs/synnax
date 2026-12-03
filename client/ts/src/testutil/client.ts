@@ -194,22 +194,23 @@ export const waitForCacheCurrent = async (
   await expect.poll(() => client[field].current).toBe(true);
 };
 
+const RECONCILED =
+  "the cache reconciled during the request count, so the count is void";
+
 /** Thrown by a {@link RequestCount} when the client's cache reconciled during it. */
 export class CacheReconciledError extends Error {
   constructor() {
-    super("the cache reconciled during the request count, so the count is void");
+    super(RECONCILED);
     this.name = CacheReconciledError.name;
   }
 }
 
 /**
  * Retries a test that threw a {@link CacheReconciledError}, and no other error, so the
- * test counts its requests again.
+ * test counts its requests again. The condition is a pattern on the message: under
+ * Node, Vitest does not call a function condition, so it would retry every failure.
  */
-export const RECONCILE_RETRY = {
-  count: 2,
-  condition: (error: { name?: string }) => error.name === CacheReconciledError.name,
-};
+export const RECONCILE_RETRY = { count: 2, condition: new RegExp(`^${RECONCILED}$`) };
 
 /** Longer than the 100 ms debounce of the refetch that a miss or a go-live starts. */
 const QUIET = TimeSpan.milliseconds(250);

@@ -130,7 +130,12 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
   it("should send one channel retrieve when a watch subscribes after its first retrieve", async () => {
     const folder = await createFolder();
     const ch = await createChannel(folder);
-    const client = await connect();
+    // A write the client sees between the retrieve and the subscribe makes the watch
+    // fetch again to reconfirm its answer.
+    const client = await connectAs([
+      group.resourceID(folder.key),
+      channel.resourceID(ch.key),
+    ]);
     await client.channels.retrieve(ch.key);
     const count = await countRequests(client);
     const live = client.channels.watch({
