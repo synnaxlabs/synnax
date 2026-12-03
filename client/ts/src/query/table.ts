@@ -974,16 +974,19 @@ export class Table<
   }
 
   /**
-   * Fetches the keys again in the background and overwrites their entries. Reports a
-   * failure other than a lost connection or a vanished record to the table's error
-   * sink.
+   * Fetches the keys again in the background, as {@link reconcile} does for every key.
+   * Reports a failure other than a lost connection to the table's error sink.
    */
   refetch(keys: Key[]): void {
-    if (this.fetchBatcher == null || keys.length === 0) return;
-    this.retrieve(keys, { refresh: true }).catch((exc: unknown) => {
-      // The reconcile after the next reconnect fetches them, and a delete tombstones a
-      // vanished one.
-      if (isOffline(exc) || NotFoundError.matches(exc)) return;
+    const { fetchBatcher } = this;
+    if (fetchBatcher == null || keys.length === 0) return;
+    const fetch = async (keys: Key[]) => {
+      if (this.closed) throw closedError();
+      return await fetchBatcher.enqueue(keys);
+    };
+    this.refresh(keys, fetch, true).catch((exc: unknown) => {
+      // The reconcile after the next reconnect fetches them.
+      if (isOffline(exc)) return;
       this.onError(new Error("failed to refetch entries", { cause: exc }));
     });
   }
@@ -1000,17 +1003,32 @@ export class Table<
     this.reconciles++;
     const keys = this.keys();
     if (keys.length === 0) return;
-    await this.track(async (since) => {
-      const { found: values, denied } = await fetchSurvivors(async (keys: Key[]) => {
+    const fetch = async (keys: Key[]) => {
+      if (this.closed) throw closedError();
+      try {
+        const fetched = await fetchEntries(keys);
         if (this.closed) throw closedError();
-        try {
-          const fetched = await fetchEntries(keys);
-          if (this.closed) throw closedError();
-          return fetched;
-        } catch (exc) {
-          throw this.closed ? closedError(exc) : errors.fromUnknown(exc);
-        }
-      }, keys);
+        return fetched;
+      } catch (exc) {
+        throw this.closed ? closedError(exc) : errors.fromUnknown(exc);
+      }
+    };
+    await this.refresh(keys, fetch, false);
+  }
+
+  /**
+   * Fetches the keys with fetch, then refreshes the entries it finds, tombstones the
+   * entries that vanished, and evicts the entries that the caller cannot retrieve.
+   * @param changed - Whether the records changed on the Core, as in
+   * {@link IngestOptions}.
+   */
+  private async refresh(
+    keys: Key[],
+    fetch: NonNullable<TableParams<Key, Value>["fetch"]>,
+    changed: boolean,
+  ): Promise<void> {
+    await this.track(async (since) => {
+      const { found: values, denied } = await fetchSurvivors(fetch, keys);
       const present = new Set<Key>([...values.map(({ key }) => key), ...denied]);
       const missing = keys.filter((k) => !present.has(k));
       // A missing key deleted here during the fetch gets no delete from the Core.
@@ -1022,7 +1040,7 @@ export class Table<
       this.batch(() => {
         if (vanished.length > 0) this.remove(vanished, "confirmed");
         if (forgotten.length > 0) this.remove(forgotten, "evict");
-        if (values.length > 0) this.ingest(values, { mode: "set", since });
+        if (values.length > 0) this.ingest(values, { mode: "set", since, changed });
       });
     });
   }
