@@ -643,16 +643,7 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 	var d doc.Doc
 	switch sym.Kind {
 	case symbol.KindFunction:
-		kindDesc := formatFunctionKindDescription(sym)
-		if sym.Deprecated != nil {
-			kindDesc += " (deprecated)"
-		}
-		d = doc.New(doc.TitleWithKind(displayName, kindDesc))
-		d = d.With(doc.Divider())
-		d = d.With(doc.Code("arc", formatFunctionSignatureContent(sym)))
-		if sym.Trigger.Target != "" {
-			d = d.With(doc.Detail("Trigger", sym.Trigger.Target, true))
-		}
+		d = functionDoc(sym, displayName)
 	case symbol.KindModule, symbol.KindModuleAlias:
 		d = doc.New(doc.TitleWithKind(displayName, "Module"))
 		if members := formatModuleMembersList(sym); len(members) > 0 {
@@ -689,6 +680,21 @@ func kindDoc(sym *symbol.Symbol, displayName string) doc.Doc {
 		d = d.With(doc.Detail("Type", sym.Type.String(), true))
 	default:
 		panic("unknown symbol kind " + sym.Kind.String())
+	}
+	return d
+}
+
+// functionDoc returns the hover of the function sym, titled displayName.
+func functionDoc(sym *symbol.Symbol, displayName string) doc.Doc {
+	kindDesc := formatFunctionKindDescription(sym)
+	if sym.Deprecated != nil {
+		kindDesc += " (deprecated)"
+	}
+	d := doc.New(doc.TitleWithKind(displayName, kindDesc))
+	d = d.With(doc.Divider())
+	d = d.With(doc.Code("arc", formatFunctionSignatureContent(sym)))
+	if sym.Trigger.Target != "" {
+		d = d.With(doc.Detail("Trigger", sym.Trigger.Target, true))
 	}
 	return d
 }
