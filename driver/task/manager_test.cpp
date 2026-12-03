@@ -2774,7 +2774,7 @@ TEST_F(TaskManagerTest, StartWithUnchangedConfigDoesNotReconfigure) {
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
-    deploy_tracked_task(*f, task, state);
+    ASSERT_NO_FATAL_FAILURE(deploy_tracked_task(*f, task, state));
 
     // Same stored config: the second start runs the live instance as-is.
     send_start(client, task, "s2");
@@ -2812,7 +2812,7 @@ TEST_F(TaskManagerTest, StartWithStaleCommandHashRedeploys) {
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
-    deploy_tracked_task(*f, task, state);
+    ASSERT_NO_FATAL_FAILURE(deploy_tracked_task(*f, task, state));
     const auto deployed_hash = task.config_hash;
 
     // A start naming the deployed hash cannot hold the fast path once the
@@ -2844,7 +2844,7 @@ TEST_F(TaskManagerTest, StaleCommandHashOnCurrentDeployRunsLiveInstance) {
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
-    deploy_tracked_task(*f, task, state);
+    ASSERT_NO_FATAL_FAILURE(deploy_tracked_task(*f, task, state));
 
     // A disagreeing hash forces the retrieve, and the retrieve proves the
     // deployed config is current: the live instance runs, no rebuild.
@@ -2897,7 +2897,7 @@ TEST_F(TaskManagerTest, PinnedStartWithStaleHashIsRefused) {
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
-    deploy_tracked_task(*f, task, state);
+    ASSERT_NO_FATAL_FAILURE(deploy_tracked_task(*f, task, state));
     const auto seen_hash = task.config_hash;
 
     edit_task(
@@ -3383,7 +3383,7 @@ TEST_F(TaskManagerTest, PinnedStartOnCurrentDeployRunsLiveInstance) {
 
     synnax::task::Task task;
     std::shared_ptr<TrackingTaskState> state;
-    deploy_tracked_task(*f, task, state);
+    ASSERT_NO_FATAL_FAILURE(deploy_tracked_task(*f, task, state));
 
     send_cmd(
         client,
