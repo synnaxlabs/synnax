@@ -15,6 +15,7 @@ import {
   isConnectionError,
   PlanChangedError,
   resource,
+  type Synnax as Client,
 } from "@synnaxlabs/client";
 import { Timeout, Unreachable } from "@synnaxlabs/freighter";
 import { Badge } from "@synnaxlabs/lyra/badge";
@@ -32,11 +33,10 @@ import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
-import { Resource, Synnax } from "@synnaxlabs/pluto";
+import { Synnax } from "@synnaxlabs/pluto";
 import { compare, type record, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import {
   type ReactElement,
-  useDeferredValue,
   useEffect,
   useId,
   useLayoutEffect,
@@ -193,9 +193,10 @@ const reasonOf = (err: unknown, step: Step): string => {
   return `${UNREACHABLE[step]} ${description}`;
 };
 
-/** A plan as the dialog shows it. */
+/** A plan with the records it names, as the dialog shows it. */
 interface View {
   plan: impact.Plan;
+  resources: Map<string, resource.Resource>;
   /** fresh holds each record that the plan lists and the plan before it did not. */
   fresh: Set<string>;
   /** freshHidden holds each effect whose hidden count grew since the plan before. */
@@ -204,8 +205,25 @@ interface View {
 
 const GROUP_EFFECTS: GroupEffect[] = ["restrict", "cascade", "detach", "delete"];
 
-/** Returns the view of plan. A record that previous does not list is fresh. */
-const createView = (plan: impact.Plan, previous: impact.Plan | null): View => {
+/**
+ * Returns the view of plan, with the records that its entries name. It retrieves only
+ * the records that known does not hold. An entry with a path names a deleted channel,
+ * so it names no record to retrieve. A record that previous does not list is fresh.
+ */
+const createView = async (
+  client: Client,
+  plan: impact.Plan,
+  previous: impact.Plan | null,
+  known: Map<string, resource.Resource>,
+): Promise<View> => {
+  const ids = plan.entries.filter((e) => e.path == null).map((e) => e.record);
+  const unknown = ids.filter((id) => !known.has(resource.idToString(id)));
+  const found = unknown.length === 0 ? [] : await client.resources.retrieve(unknown);
+  const resources = new Map(found.map((r) => [resource.idToString(r.id), r]));
+  for (const id of ids) {
+    const r = known.get(resource.idToString(id));
+    if (r != null) resources.set(resource.idToString(id), r);
+  }
   const fresh = new Set<string>();
   const freshHidden = new Set<GroupEffect>();
   if (previous != null) {
@@ -215,28 +233,7 @@ const createView = (plan: impact.Plan, previous: impact.Plan | null): View => {
     for (const effect of GROUP_EFFECTS)
       if (plan.hidden[effect] > previous.hidden[effect]) freshHidden.add(effect);
   }
-  return { plan, fresh, freshHidden };
-};
-
-/**
- * Returns the IDs of the records that the entries of plan name. An entry with a path
- * names a deleted channel, so it names no record.
- */
-const idsOf = (plan: impact.Plan): resource.ID[] =>
-  plan.entries.filter((e) => e.path == null).map((e) => e.record);
-
-interface NamesProps {
-  plan: impact.Plan;
-}
-
-/**
- * Loads the names of the records that plan lists and keeps them current. The dialog
- * renders it with each plan, also while the spinner holds the list back, so the list
- * finds the names loaded when it shows.
- */
-const Names = ({ plan }: NamesProps): null => {
-  Resource.useMultiple({ ids: idsOf(plan) });
-  return null;
+  return { plan, resources, fresh, freshHidden };
 };
 
 interface Row {
@@ -627,12 +624,6 @@ interface EntriesProps extends Pick<
 }
 
 const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
-  const resources = new Map(
-    Resource.useMultiple({ ids: idsOf(view.plan) }).map((r) => [
-      resource.idToString(r.id),
-      r,
-    ]),
-  );
   const many = view.plan.entries.length > MANY_ENTRIES;
   const groups = groupsOf(plural);
   const first = groups.find(
@@ -648,7 +639,7 @@ const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
           .map((entry) => ({
             key: recordKey(entry),
             entry,
-            resource: resources.get(recordKey(entry)),
+            resource: view.resources.get(recordKey(entry)),
             fresh: view.fresh.has(recordKey(entry)),
           }))
           .toSorted(ROW_ORDER);
@@ -756,10 +747,8 @@ const Dialog = ({
   // the next plan marks its new entries against.
   const shownPlan = useRef<impact.Plan | null>(null);
   const [view, setView] = useState<View | null>(null);
-  // Names suspends while the names of a plan's records load, so the dialog keeps
-  // showing the plan before it, or stays unseen, until they arrive.
-  const deferredView = useDeferredValue(view);
-  const stale = deferredView !== view;
+  // known holds the records of the last view, so a later plan retrieves only new ones.
+  const known = useRef(new Map<string, resource.Resource>());
   const [planning, setPlanning] = useState(true);
   /** planError is why the last plan failed. */
   const [planError, setPlanError] = useState<string | null>(null);
@@ -781,12 +770,12 @@ const Dialog = ({
     refocus.current = null;
   }, [applying]);
   Modals.useBusy(applying);
-  const listing = useSpinner(deferredView == null && planError == null);
+  const listing = useSpinner(view == null && planError == null);
   // The dialog stays unseen until its first plan arrives or the spinner shows, so a
   // plan inside the spinner delay opens the dialog at its final size. Lyra places a
   // modal by its size, so it shows two frames later, once that place settles. Once
   // shown, it stays shown, also while a retry plans again.
-  const ready = deferredView != null || planError != null || listing;
+  const ready = view != null || planError != null || listing;
   const [painted, setPainted] = useState(false);
   useEffect(() => {
     if (!ready || painted) return;
@@ -799,7 +788,7 @@ const Dialog = ({
       cancelAnimationFrame(second);
     };
   }, [ready, painted]);
-  const updating = useSpinner((planning || stale) && deferredView != null);
+  const updating = useSpinner(planning && view != null);
   const plural = names.length > 1;
 
   useAsyncEffect(
@@ -814,7 +803,7 @@ const Dialog = ({
           picks: picksOf(request.picks),
           hidden: request.hiddenPick,
         });
-        next = createView(planned, shown);
+        next = await createView(client, planned, shown, known.current);
       } catch (e) {
         failure = e;
       }
@@ -825,6 +814,7 @@ const Dialog = ({
         return;
       }
       shownPlan.current = null;
+      known.current = next.resources;
       const planned = next;
       setPlanError(null);
       dispatch({ type: "keep", plan: planned.plan });
@@ -929,8 +919,8 @@ const Dialog = ({
   // failure shows where its spinner showed: the first plan's in the body, in place of
   // the list, and a later plan's in the footer, under the list it would update.
   const failure = listing || updating ? null : planError;
-  const listFailed = failure != null && deferredView == null;
-  const shown = listing || listFailed ? null : deferredView;
+  const listFailed = failure != null && view == null;
+  const shown = listing || listFailed ? null : view;
   const plan = shown?.plan;
   const status = updating ? UPDATING : footer;
   // Once the first records show, focus goes to the first check, or to Delete when
@@ -970,7 +960,6 @@ const Dialog = ({
           {messageOf(names)}
         </Text.Text>
         <Text.Text weight={450}>{descriptionOf(names, empty)}</Text.Text>
-        {deferredView != null && <Names plan={deferredView.plan} />}
         {listing && (
           <Status.Summary
             variant="loading"
@@ -1057,7 +1046,7 @@ const Dialog = ({
             ref={deleteRef}
             variant="filled"
             status={applying ? "loading" : "error"}
-            disabled={shown == null || failure != null || planning || stale || updating}
+            disabled={shown == null || failure != null || planning || updating}
             trigger={Triggers.SAVE}
             triggerIndicator
             onClick={() => void handleDelete()}

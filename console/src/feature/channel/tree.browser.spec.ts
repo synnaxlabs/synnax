@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  channel as channelClient,
-  DataType,
-  lineplot,
-  NotFoundError,
-  query,
-} from "@synnaxlabs/client";
+import { channel as channelClient, DataType, lineplot } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
@@ -43,13 +37,13 @@ import {
   createReadTask,
   createSchematic,
   createVirtualChannel,
+  expectGone,
+  hostChannels,
   openDelete,
   waitForDelete,
 } from "@/feature/channel/testutil";
 import { findLastButton, findSurface } from "@/platform/modals/testutil";
-import { Tree } from "@/platform/tree";
 import {
-  createHostItems,
   createResource,
   findTreeRow,
   HOST_ID,
@@ -78,11 +72,6 @@ const clickDelete = async () => {
   await waitForDelete();
   fireEvent.click(findLastButton("Delete"));
 };
-
-const expectGone = async (retrieve: () => Promise<unknown>) =>
-  await waitFor(async () => {
-    await expect(retrieve()).rejects.toSatisfy((e) => NotFoundError.matches(e));
-  });
 
 // Clients cannot create built-in channels, so this reads one the Core made.
 const retrieveBuiltInChannel = async (): Promise<channelClient.Channel> => {
@@ -113,16 +102,6 @@ const createChannelUser = async (ch: channelClient.Channel) => {
     grantRetrieve: async () => await grant("retrieve"),
   };
 };
-
-// Hosts the channels under the host root, outside any group.
-const hostChannels = (...channels: { key: channelClient.Key }[]) =>
-  createHostItems((c) => [
-    Tree.createSource(
-      c.channels,
-      query.keysRequest(channels.map((ch) => ch.key)),
-      (ch) => Tree.toResource("channel")(ch.payload),
-    ),
-  ]);
 
 const renderChannelTree = async (
   host: ReturnType<typeof hostChannels>,
@@ -706,16 +685,6 @@ describe("channel/tree", () => {
       expect([...early]).toEqual([]);
     });
 
-    it("shows the new name of a listed record while the dialog is open", async () => {
-      const ch = await createVirtualChannel(client);
-      const plot = await createPlot(client, ch.key);
-      await openDelete(client, [ch]);
-      await screen.findByText(plot.name);
-      const renamed = uniqueName("plot");
-      await client.lineplots.rename(plot.key, renamed);
-      await screen.findByText(renamed);
-    });
-
     it("plans again on Delete after a listed record is deleted elsewhere", async () => {
       const ch = await createVirtualChannel(client);
       const kept = await createPlot(client, ch.key);
@@ -723,12 +692,12 @@ describe("channel/tree", () => {
       await openDelete(client, [ch]);
       await screen.findByText(gone.name);
       await client.lineplots.delete(gone.key);
-      await waitFor(() => expect(screen.queryByText(gone.name)).toBeNull());
-      expect(screen.getByText(kept.name)).toBeVisible();
       await clickDelete();
       await screen.findByText("These records changed. Check them again.");
-      await waitFor(() => expect(screen.queryByText(gone.key)).toBeNull());
+      await waitFor(() => expect(screen.queryByText(gone.name)).toBeNull());
+      expect(screen.queryByText(gone.key)).toBeNull();
       expect(screen.getByText(kept.name)).toBeVisible();
+      expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
     });
 
     it("opens the calculation editor for a calculated channel", async () => {

@@ -11,6 +11,8 @@ import {
   channel,
   DataType,
   type lineplot,
+  NotFoundError,
+  query,
   type schematic,
   type Synnax,
   type task,
@@ -22,7 +24,12 @@ import { expect } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { findLastButton } from "@/platform/modals/testutil";
-import { createResource, renderTreeContextMenu } from "@/platform/tree/testutil";
+import { Tree } from "@/platform/tree";
+import {
+  createHostItems,
+  createResource,
+  renderTreeContextMenu,
+} from "@/platform/tree/testutil";
 
 /** Creates a virtual float channel, which no index or data holds. */
 export const createVirtualChannel = async (client: Synnax): Promise<channel.Channel> =>
@@ -118,3 +125,19 @@ export const waitForDelete = async (): Promise<void> =>
   await waitFor(() =>
     expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull(),
   );
+
+/** Waits until retrieve rejects with a not-found error. */
+export const expectGone = async (retrieve: () => Promise<unknown>): Promise<void> =>
+  await waitFor(async () => {
+    await expect(retrieve()).rejects.toSatisfy((e) => NotFoundError.matches(e));
+  });
+
+/** Returns tree items that host channels under the host root, outside any group. */
+export const hostChannels = (...channels: { key: channel.Key }[]) =>
+  createHostItems((c) => [
+    Tree.createSource(
+      c.channels,
+      query.keysRequest(channels.map((ch) => ch.key)),
+      (ch) => Tree.toResource("channel")(ch.payload),
+    ),
+  ]);
