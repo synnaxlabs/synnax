@@ -27,8 +27,6 @@ import (
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	"github.com/synnaxlabs/synnax/pkg/api/color"
 	"github.com/synnaxlabs/synnax/pkg/api/enumeration"
-	ethercatmaster "github.com/synnaxlabs/synnax/pkg/api/ethercat/master"
-	ethercatslave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/api/group"
 	httpserver "github.com/synnaxlabs/synnax/pkg/api/http/server"
@@ -248,12 +246,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	]{}
 	t.MQTTBrokerDispatch = noop.UnaryServer[mqttbroker.DispatchRequest, struct{}]{}
 	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
-
-	// ETHERCAT MASTER
-	t.EtherCATMasterUpdate = noop.UnaryServer[ethercatmaster.UpdateRequest, struct{}]{}
-
-	// ETHERCAT SLAVE
-	t.EtherCATSlaveUpdate = noop.UnaryServer[ethercatslave.UpdateRequest, struct{}]{}
 
 	// STATUS
 	t.StatusDispatch = noop.UnaryServer[
