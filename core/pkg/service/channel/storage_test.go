@@ -156,6 +156,7 @@ var _ = Describe("Storage", func() {
 			Expect(st.Description).To(SatisfyAll(
 				ContainSubstring(fmt.Sprintf("channels %d (", key)),
 				ContainSubstring("restore the channel records from a backup"),
+				ContainSubstring(fmt.Sprintf("synnax purge %d.", key)),
 				Not(ContainSubstring(fmt.Sprintf("%d", recorded.Key()))),
 			))
 			Expect(node.Storage.TS.Delete([]cesium.ChannelKey{uint32(key)})).

@@ -117,16 +117,21 @@ func (s *Service) checkStorage(ctx context.Context) error {
 	})
 }
 
-// keptDataDescription names each key of kept with its bytes, and says how to keep the
-// data.
+// keptDataDescription names each key of kept with its bytes, and says how to keep or
+// remove the data.
 func keptDataDescription(kept []cesium.StoredKey) string {
 	named := lo.Map(kept, func(k cesium.StoredKey, _ int) string {
 		return fmt.Sprintf("%d (%d bytes)", k.Key, k.Size)
 	})
+	keys := lo.Map(kept, func(k cesium.StoredKey, _ int) string {
+		return strconv.FormatUint(uint64(k.Key), 10)
+	})
 	return fmt.Sprintf(
 		"Storage holds data for channels %s, but no channel record names them. "+
-			"To keep the data, restore the channel records from a backup.",
+			"To keep the data, restore the channel records from a backup. To remove "+
+			"it, stop the Core and run synnax purge %s.",
 		strings.Join(named, ", "),
+		strings.Join(keys, " "),
 	)
 }
 
