@@ -16,15 +16,22 @@ import { useContext } from "@/schematic/menu/context";
 import { Diagram } from "@/vis/diagram";
 
 /**
- * Cut, copy, and paste for a selection, or paste alone for the canvas. Renders nothing
- * in view mode.
+ * Cut, copy, and paste for a selection, and Duplicate for symbols and groups. Paste
+ * alone for the canvas. Renders nothing in view mode.
  */
 export const ClipboardItems = (): ReactElement | null => {
-  const { editable, target, cut, copy, paste } = useContext();
+  const { editable, target, cut, copy, paste, duplicate } = useContext();
   if (!editable) return null;
+  const lines = target === "line" || target === "lines";
   if (target !== "canvas")
     return (
-      <Diagram.Menu.ClipboardItems cut={cut} copy={copy} paste={paste} hasSelection />
+      <Diagram.Menu.ClipboardItems
+        cut={cut}
+        copy={copy}
+        paste={paste}
+        duplicate={lines ? undefined : duplicate}
+        hasSelection
+      />
     );
   return (
     <Menu.Item itemKey="paste" onClick={paste} triggerIndicator={Triggers.PASTE}>

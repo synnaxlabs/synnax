@@ -10,15 +10,16 @@
 import type { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { type location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
+import { box, type location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
+import { Placement } from "@/schematic/placement";
 import { PartsMenu } from "@/schematic/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { Diagram } from "@/vis/diagram";
@@ -59,9 +60,18 @@ const MOUSE = {
   pointerup: "mouseup",
 } as const;
 
+interface Modifiers {
+  altKey?: boolean;
+}
+
 // Sends a pointer event to whatever is drawn at a point, then the mouse event a browser
 // sends after it unless a handler prevents it.
-const fire = (type: keyof typeof MOUSE, at: xy.XY, buttons: number): void => {
+const fire = (
+  type: keyof typeof MOUSE,
+  at: xy.XY,
+  buttons: number,
+  modifiers: Modifiers = {},
+): void => {
   const target = document.elementFromPoint(at.x, at.y) ?? document.body;
   const init = {
     bubbles: true,
@@ -72,6 +82,7 @@ const fire = (type: keyof typeof MOUSE, at: xy.XY, buttons: number): void => {
     button: 0,
     buttons,
     view: window,
+    ...modifiers,
   };
   const event = new PointerEvent(type, {
     ...init,
@@ -90,27 +101,34 @@ const step = async (
   type: keyof typeof MOUSE,
   at: xy.XY,
   buttons: number,
+  modifiers?: Modifiers,
 ): Promise<void> =>
   await act(async () => {
-    fire(type, at, buttons);
+    fire(type, at, buttons, modifiers);
     await frame();
   });
 
 /** glide moves the pointer in even steps, so each frame sees the motion. */
-const glide = async (from: xy.XY, to: xy.XY, buttons: number): Promise<void> => {
+const glide = async (
+  from: xy.XY,
+  to: xy.XY,
+  buttons: number,
+  modifiers?: Modifiers,
+): Promise<void> => {
   const steps = 8;
   for (let i = 1; i <= steps; i++)
     await step(
       "pointermove",
       xy.translate(from, xy.scale(xy.sub(to, from), i / steps)),
       buttons,
+      modifiers,
     );
 };
 
-const drag = async (from: xy.XY, to: xy.XY): Promise<void> => {
-  await step("pointerdown", from, 1);
-  await glide(from, to, 1);
-  await step("pointerup", to, 0);
+const drag = async (from: xy.XY, to: xy.XY, modifiers?: Modifiers): Promise<void> => {
+  await step("pointerdown", from, 1, modifiers);
+  await glide(from, to, 1, modifiers);
+  await step("pointerup", to, 0, modifiers);
 };
 
 const click = async (at: xy.XY): Promise<void> => {
@@ -178,6 +196,11 @@ interface Rendered {
   key: string;
   stored: () => Promise<schematic.Schematic>;
   undo: () => void;
+  /** Adds a valve with no position, as a click in the symbol list does. */
+  add: () => Promise<void>;
+  onSelectionChange: ReturnType<
+    typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
+  >;
 }
 
 const renderSchematic = async (
@@ -207,14 +230,40 @@ const renderSchematic = async (
       </button>
     );
   };
+  const Add = (): ReactElement => {
+    const addNode = Schematic.useAddNode();
+    const handleClick = () =>
+      addNode({
+        key: uuid.create(),
+        config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+      });
+    return (
+      <button
+        type="button"
+        onClick={handleClick}
+        style={{ position: "fixed", bottom: 0, right: 0 }}
+      >
+        Add valve
+      </button>
+    );
+  };
+  const onSelectionChange =
+    vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>();
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
     const [snapState, setSnapState] = useState(snap);
+    const handleSelectionChange: NonNullable<
+      Schematic.SchematicProps["onSelectionChange"]
+    > = (next, options) => {
+      setKeys(next);
+      onSelectionChange(next, options);
+    };
     return (
       <Triggers.Provider>
         <Errors.SuspenseBoundary loading={null}>
           <Schematic.Suspended schematicKey={key}>
             <Undo />
+            <Add />
             <Schematic.Schematic
               editable
               visible
@@ -226,7 +275,7 @@ const renderSchematic = async (
               viewportMode="zoom"
               onViewportModeChange={() => {}}
               selected={keys}
-              onSelectionChange={setKeys}
+              onSelectionChange={handleSelectionChange}
               snap={snapState}
               onSnapChange={setSnapState}
               menu={<PartsMenu />}
@@ -241,7 +290,12 @@ const renderSchematic = async (
     "position: fixed; left: 0; top: 0; width: 1000px; height: 600px";
   document.body.appendChild(container);
   await act(async () => {
-    render(<View />, { wrapper, container });
+    render(
+      <Placement.Provider>
+        <View />
+      </Placement.Provider>,
+      { wrapper, container },
+    );
   });
   await waitFor(() => {
     for (const n of nodes) expect(port(n.key, "1").x).toBeGreaterThan(0);
@@ -256,6 +310,12 @@ const renderSchematic = async (
     key,
     stored: async () => await client.schematics.retrieve({ key }),
     undo: () => fireEvent.click(screen.getByText("Undo")),
+    add: async () =>
+      await act(async () => {
+        fireEvent.click(screen.getByText("Add valve"));
+        await frame();
+      }),
+    onSelectionChange,
   };
 };
 
@@ -664,7 +724,8 @@ describe("Schematic editing", () => {
     };
 
     it("should open the menu over the selection on Shift+F10", async () => {
-      await renderSchematic(NODES, [], ["a"]);
+      // A symbol far below puts a at the top of the view, so the menu fits under it.
+      await renderSchematic([...NODES, valve("c", { x: 400, y: 700 })], [], ["a"]);
       await pressMenuKey();
       const menu = await screen.findByRole("menu", { hidden: true });
       const symbol = query('.react-flow__node[data-id="a"]').getBoundingClientRect();
@@ -858,6 +919,250 @@ describe("Schematic editing", () => {
           106,
         );
       });
+    });
+  });
+
+  // The screen is the diagram at zoom 1, so a box on the screen has the size it has in
+  // the diagram.
+  const boxOf = (key: string): box.Box => {
+    const r = query(`.react-flow__node[data-id="${key}"]`).getBoundingClientRect();
+    return box.construct(
+      toFlow({ x: r.left, y: r.top }),
+      toFlow({ x: r.right, y: r.bottom }),
+    );
+  };
+
+  const nodesOf = async (s: Rendered, count: number): Promise<schematic.Node[]> => {
+    let nodes: schematic.Node[] = [];
+    await waitFor(async () => {
+      nodes = (await s.stored()).nodes;
+      expect(nodes).toHaveLength(count);
+    });
+    return nodes;
+  };
+
+  const focusCanvas = (): void =>
+    (query(".pluto-diagram__container") as HTMLElement).focus();
+
+  const pressDuplicate = async (): Promise<void> =>
+    await act(async () => {
+      const target = document.activeElement ?? document.body;
+      fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
+      fireEvent.keyDown(target, { code: "KeyD", ctrlKey: true });
+      fireEvent.keyUp(target, { code: "KeyD", ctrlKey: true });
+      fireEvent.keyUp(target, { code: "ControlLeft" });
+      await frame();
+    });
+
+  // The copy lands right of the selection by its width and 24 px, on the grid.
+  const besideOf = (width: number): number =>
+    Math.ceil((width + 24) / Diagram.snap.GRID) * Diagram.snap.GRID;
+
+  describe("place", () => {
+    const BOX: Diagram.snap.State = { disabled: false, mode: "box" };
+    // The view fits these when it mounts, so a landing does not move the view.
+    const FAR = [valve("y", { x: 0, y: 0 }), valve("z", { x: 600, y: 402 })];
+
+    const onGrid = ({ x, y }: xy.XY): boolean =>
+      [x, y].every((v) => {
+        const cells = v / Diagram.snap.GRID;
+        return Math.abs(cells - Math.round(cells)) < 1e-3;
+      });
+
+    const landed = (s: Rendered): string[] =>
+      s.onSelectionChange.mock.calls.flatMap(([keys, options]) =>
+        options?.placed === true ? keys : [],
+      );
+
+    const add = async (s: Rendered): Promise<schematic.Node> => {
+      const count = landed(s).length;
+      await s.add();
+      await waitFor(() => expect(landed(s)).toHaveLength(count + 1));
+      const key = landed(s)[count];
+      const node = (await s.stored()).nodes.find((n) => n.key === key);
+      if (node == null) throw new Error(`symbol ${key} did not land`);
+      return node;
+    };
+
+    it("should land a symbol added with no position at the view center, on the grid, and select it", async () => {
+      const s = await renderSchematic(FAR, [], [], BOX);
+      const node = await add(s);
+      expect(onGrid(node.position)).toBe(true);
+      const middle = toFlow(center(query(".react-flow")));
+      expect(xy.distance(box.center(boxOf(node.key)), middle)).toBeLessThan(
+        Diagram.snap.GRID,
+      );
+      expect(s.onSelectionChange).toHaveBeenLastCalledWith([node.key], {
+        placed: true,
+      });
+    });
+
+    it("should land the next symbol right of the last by its width and 24 px", async () => {
+      const s = await renderSchematic(FAR, [], [], BOX);
+      const first = await add(s);
+      const second = await add(s);
+      const gap = box.left(boxOf(second.key)) - box.right(boxOf(first.key));
+      expect(Math.abs(gap - 24)).toBeLessThanOrEqual(Diagram.snap.GRID / 2);
+      expect(box.center(boxOf(second.key)).y).toBeCloseTo(
+        box.center(boxOf(first.key)).y,
+        0,
+      );
+    });
+
+    it("should land at the view center again once the last symbol moves", async () => {
+      const s = await renderSchematic(FAR, [], [], BOX);
+      const first = await add(s);
+      const from = body(first.key);
+      await drag(from, xy.translate(from, { x: 0, y: 120 }));
+      await waitFor(async () => {
+        const moved = (await s.stored()).nodes.find((n) => n.key === first.key);
+        expect(moved?.position).not.toEqual(first.position);
+      });
+      const second = await add(s);
+      expect(second.position).toEqual(first.position);
+    });
+
+    it("should take back a landed symbol in one undo step", async () => {
+      const s = await renderSchematic(FAR, [], [], BOX);
+      await add(s);
+      s.undo();
+      await nodesOf(s, FAR.length);
+    });
+  });
+
+  describe("duplicate", () => {
+    it("should copy the selection to its right on Control+D and select the copy", async () => {
+      const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"]);
+      const { width } = box.dims(boxOf("a"));
+      focusCanvas();
+      await pressDuplicate();
+      const nodes = await nodesOf(s, 2);
+      const copy = nodes.find((n) => n.key !== "a")!;
+      expect(copy.position).toEqual({ x: 102 + besideOf(width), y: 102 });
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([copy.key]),
+      );
+    });
+
+    it("should repeat the person's move of the copy on a second Control+D", async () => {
+      const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"]);
+      focusCanvas();
+      await pressDuplicate();
+      const copy = (await nodesOf(s, 2)).find((n) => n.key !== "a")!;
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([copy.key]),
+      );
+      const from = body(copy.key);
+      await drag(from, xy.translate(from, { x: -30, y: 90 }));
+      let moved = copy.position;
+      await waitFor(async () => {
+        moved = (await s.stored()).nodes.find((n) => n.key === copy.key)!.position;
+        expect(moved).not.toEqual(copy.position);
+      });
+      focusCanvas();
+      await pressDuplicate();
+      const third = (await nodesOf(s, 3)).find(
+        (n) => ![copy.key, "a"].includes(n.key),
+      )!;
+      expect(third.position).toEqual(
+        xy.translate(moved, xy.sub(moved, { x: 102, y: 102 })),
+      );
+    });
+
+    it("should copy each pipe between two copied symbols", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 102, y: 102 }), valve("b", { x: 402, y: 102 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+        ["a", "b"],
+      );
+      focusCanvas();
+      await pressDuplicate();
+      const nodes = await nodesOf(s, 4);
+      const copies = nodes.filter((n) => !["a", "b"].includes(n.key));
+      await waitFor(async () => {
+        const { edges } = await s.stored();
+        expect(edges).toHaveLength(2);
+        const copied = edges.find((e) => e.key !== "e")!;
+        expect(copies.map((n) => n.key)).toContain(copied.source.node);
+        expect(copies.map((n) => n.key)).toContain(copied.target.node);
+      });
+    });
+
+    it("should duplicate from the menu of a symbol", async () => {
+      const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"]);
+      fireEvent.contextMenu(query('.react-flow__node[data-id="a"]'));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /^Duplicate/, hidden: true }),
+      );
+      await nodesOf(s, 2);
+    });
+  });
+
+  describe("Option-drag", () => {
+    const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 100 })];
+    const PIPE = pipe("e", ["a", "2"], ["b", "1"]);
+    const ALT = { altKey: true };
+
+    it("should leave a copy wired to the pipes out of the drag", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      await drag(from, xy.translate(from, { x: 0, y: 120 }), ALT);
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes).toHaveLength(3);
+        const copy = nodes.find((n) => !["a", "b"].includes(n.key))!;
+        expect(copy.position).toEqual({ x: 400, y: 100 });
+        expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(100);
+        expect(ends(edges)).toEqual([`a:2>${copy.key}:1`]);
+      });
+    });
+
+    it("should take back the copy and the move in one undo step", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      await drag(from, xy.translate(from, { x: 0, y: 120 }), ALT);
+      await nodesOf(s, 3);
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.map((n) => [n.key, n.position])).toEqual([
+          ["a", { x: 100, y: 100 }],
+          ["b", { x: 400, y: 100 }],
+        ]);
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+      });
+    });
+
+    it("should repeat the move on the next Control+D", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      await drag(from, xy.translate(from, { x: 0, y: 120 }), ALT);
+      let moved = NODES[1].position;
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes).toHaveLength(3);
+        moved = nodes.find((n) => n.key === "b")!.position;
+        expect(moved.y).toBeGreaterThan(100);
+      });
+      focusCanvas();
+      await pressDuplicate();
+      const nodes = await nodesOf(s, 4);
+      const known = new Set(["a", "b", ...nodes.slice(0, 3).map((n) => n.key)]);
+      const last = nodes.find((n) => !known.has(n.key)) ?? nodes[3];
+      expect(last.position).toEqual(
+        xy.translate(moved, xy.sub(moved, NODES[1].position)),
+      );
+    });
+
+    it("should move a symbol without a copy when Option is not held", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      await drag(from, xy.translate(from, { x: 0, y: 120 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(100);
+      });
+      expect((await s.stored()).nodes).toHaveLength(2);
     });
   });
 

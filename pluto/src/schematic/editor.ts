@@ -11,6 +11,7 @@ import { query, schematic, type Synnax as Client } from "@synnaxlabs/client";
 import { xy } from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
+import { Placement } from "@/schematic/placement";
 import { useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Synnax } from "@/synnax";
@@ -20,21 +21,32 @@ import { Synnax } from "@/synnax";
 
 export interface AddNodeProps<V extends Node.Variant = Node.Variant> {
   key: string;
+  /**
+   * Where the node goes. Without it, the canvas of the schematic lands the node in its
+   * view and selects it, or the node goes to the origin when no canvas shows the
+   * schematic.
+   */
   position?: xy.XY;
   config: Node.Input<V>;
 }
 
 export const useAddNode = () => {
+  const key = Scope.use();
   const dispatch = useSingleDispatch();
+  const placement = Placement.useRegistry();
 
   return <V extends Node.Variant>({
-    key,
+    key: nodeKey,
     position,
     config: input,
   }: AddNodeProps<V>) => {
     const config: Node.Config = Node.createConfig(input);
+    const land = position == null ? placement?.get(key) : undefined;
+    if (land != null) return land({ key: nodeKey, config });
     dispatch(
-      schematic.setNode({ node: { key, position: position ?? xy.ZERO, config } }),
+      schematic.setNode({
+        node: { key: nodeKey, position: position ?? xy.ZERO, config },
+      }),
     );
   };
 };

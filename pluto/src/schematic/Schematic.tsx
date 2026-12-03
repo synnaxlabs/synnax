@@ -32,6 +32,7 @@ import type { Menu } from "@/schematic/menu";
 import { Context } from "@/schematic/menu/context";
 import { targetOf } from "@/schematic/menu/target";
 import { Node } from "@/schematic/node";
+import { Placer, type PlacerHandle } from "@/schematic/Placer";
 import { port } from "@/schematic/port";
 import {
   useAllConfigs,
@@ -47,8 +48,15 @@ import {
 import { Select } from "@/schematic/select";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
+import { useDuplicate } from "@/schematic/useDuplicate";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
+
+/** SelectionOptions tell how a selection came about. */
+export interface SelectionOptions {
+  /** Whether the selection is a node that the canvas landed after an add. */
+  placed?: boolean;
+}
 
 export interface SchematicProps extends Omit<
   BaseDiagram.DiagramProps,
@@ -58,7 +66,10 @@ export interface SchematicProps extends Omit<
   | "onNodesChange"
   | "onEdgesChange"
   | "onChange"
+  | "onSelectionChange"
+  | "onNodeDragStop"
 > {
+  onSelectionChange?: (selected: string[], options?: SelectionOptions) => void;
   enableTriggers?: Triggers.Condition;
   /**
    * The items of the context menu, built from the parts in `Schematic.Menu` and the
@@ -177,11 +188,20 @@ export const Schematic = ({
   const { undo } = useUndo();
   const { redo } = useRedo();
 
-  const { onCopy, onCut, onPaste, copy, cut, paste } = useClipboard({
+  const clipboard = useClipboard({
     selected,
     onCut: onSelectionChange,
     onPaste: onSelectionChange,
     container: ref,
+  });
+  const { onCopy, onCut, onPaste, copy, cut, paste } = clipboard;
+
+  const placerRef = useRef<PlacerHandle>(null);
+  const handlePlace = (key: string) => onSelectionChange?.([key], { placed: true });
+  const duplicating = useDuplicate({
+    selected: selectedRef,
+    copy: clipboard.duplicate,
+    besideOf: (keys) => placerRef.current?.besideOf(keys) ?? null,
   });
 
   const group = useGroup();
@@ -230,6 +250,12 @@ export const Schematic = ({
     });
   };
   const clearHovered = () => setHovered(null);
+  const handleNodeDragStart: NonNullable<
+    BaseDiagram.DiagramProps["onNodeDragStart"]
+  > = (e, _node, dragged) => {
+    clearHovered();
+    duplicating.onDragStart(e, dragged);
+  };
   const [hiders, setHiders] = useState(0);
   const hideTooltip: Tooltip.Hide = () => {
     setHiders((n) => n + 1);
@@ -330,6 +356,7 @@ export const Schematic = ({
     cut,
     copy,
     paste,
+    duplicate: duplicating.duplicate,
     group: handleGroup,
     ungroup: handleUngroup,
     remove: handleDeleteSelected,
@@ -360,7 +387,8 @@ export const Schematic = ({
         onNodeDoubleClick={handleNodeDoubleClick}
         onNodeMouseMove={handleNodeMouseMove}
         onNodeMouseLeave={clearHovered}
-        onNodeDragStart={clearHovered}
+        onNodeDragStart={handleNodeDragStart}
+        onNodeDragStop={duplicating.onDragStop}
         onContextMenu={handleContextMenu}
         onCopy={onCopy}
         onCut={onCut}
@@ -371,8 +399,10 @@ export const Schematic = ({
         {...dropProps}
         {...props}
       >
+        <Placer ref={placerRef} onLand={handlePlace} />
         <Keys
           onSelectAll={handleSelectAll}
+          onDuplicate={duplicating.duplicate}
           onSelectKind={handleSelectKind}
           onClearSelection={handleClearSelection}
           onUndo={undo}
