@@ -213,6 +213,8 @@ interface Rendered {
   undo: () => void;
   /** Adds a valve with no position, as a click in the symbol list does. */
   add: () => Promise<void>;
+  /** Drags the items from outside the schematic and drops them at a point. */
+  haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
   /** Drags the channels from outside the schematic and drops them at a point. */
   drop: (channels: number[], at: xy.XY) => Promise<void>;
   onSelectionChange: ReturnType<
@@ -220,11 +222,17 @@ interface Rendered {
   >;
 }
 
+interface RenderOptions {
+  snap?: Diagram.snap.State;
+  /** Whether the schematic is in edit mode. Defaults to true. */
+  editable?: boolean;
+}
+
 const renderSchematic = async (
   nodes: NewNode[],
   edges: NewEdge[] = [],
   selected: string[] = [],
-  snap?: Diagram.snap.State,
+  { snap, editable = true }: RenderOptions = {},
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
   const { key } = await client.schematics.create({
@@ -307,7 +315,7 @@ const renderSchematic = async (
             <Undo />
             <Add />
             <Schematic.Schematic
-              editable
+              editable={editable}
               visible
               viewport={viewport}
               onViewportChange={setViewport}
@@ -349,6 +357,18 @@ const renderSchematic = async (
     await frame();
     await frame();
   });
+  const haul = async (items: Haul.Item[], at: xy.XY): Promise<void> => {
+    hauled = items;
+    const target = document.elementFromPoint(at.x, at.y) ?? document.body;
+    const dataTransfer = new DataTransfer();
+    const pointer = { clientX: at.x, clientY: at.y, dataTransfer };
+    await act(async () => {
+      fireEvent.dragStart(screen.getByLabelText("Channels"), { dataTransfer });
+      fireEvent.dragOver(target, pointer);
+      fireEvent.drop(target, pointer);
+      await frame();
+    });
+  };
   return {
     key,
     stored: async () => await client.schematics.retrieve({ key }),
@@ -358,18 +378,12 @@ const renderSchematic = async (
         fireEvent.click(screen.getByText("Add valve"));
         await frame();
       }),
-    drop: async (channels, at) => {
-      hauled = channels.map((key) => Channel.createHaulItem(key));
-      const target = document.elementFromPoint(at.x, at.y) ?? document.body;
-      const dataTransfer = new DataTransfer();
-      const pointer = { clientX: at.x, clientY: at.y, dataTransfer };
-      await act(async () => {
-        fireEvent.dragStart(screen.getByLabelText("Channels"), { dataTransfer });
-        fireEvent.dragOver(target, pointer);
-        fireEvent.drop(target, pointer);
-        await frame();
-      });
-    },
+    haul,
+    drop: async (channels, at) =>
+      await haul(
+        channels.map((key) => Channel.createHaulItem(key)),
+        at,
+      ),
     onSelectionChange,
   };
 };
@@ -1003,12 +1017,9 @@ describe("Schematic editing", () => {
       void fireEvent.keyUp(window, { key, code: `${key}Left` });
 
     it("should put a side port on the grid and the box corner on the other axis", async () => {
-      const s = await renderSchematic(
-        [valve("a", { x: 100, y: 100 })],
-        [],
-        [],
-        HANDLES,
-      );
+      const s = await renderSchematic([valve("a", { x: 100, y: 100 })], [], [], {
+        snap: HANDLES,
+      });
       const from = body("a");
       await drag(from, xy.translate(from, { x: 17, y: 23 }));
       await waitFor(async () => {
@@ -1020,12 +1031,9 @@ describe("Schematic editing", () => {
     });
 
     it("should move freely while Command is held", async () => {
-      const s = await renderSchematic(
-        [valve("a", { x: 100, y: 100 })],
-        [],
-        [],
-        HANDLES,
-      );
+      const s = await renderSchematic([valve("a", { x: 100, y: 100 })], [], [], {
+        snap: HANDLES,
+      });
       const from = body("a");
       const before = toFlow(from);
       hold("Control");
@@ -1045,7 +1053,7 @@ describe("Schematic editing", () => {
         [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })],
         [pipe("e", ["a", "2"], ["b", "1"])],
         [],
-        PARTNER,
+        { snap: PARTNER },
       );
       const target = toFlow(port("a", "2")).y;
       const from = body("b");
@@ -1082,12 +1090,9 @@ describe("Schematic editing", () => {
         key: string,
         shift = false,
       ): Promise<number> => {
-        const s = await renderSchematic(
-          [valve("a", { x: 100, y: 100 })],
-          [],
-          ["a"],
+        const s = await renderSchematic([valve("a", { x: 100, y: 100 })], [], ["a"], {
           snap,
-        );
+        });
         (query('.react-flow__node[data-id="a"]') as HTMLElement).focus();
         if (shift) hold("Shift");
         await press(key);
@@ -1183,7 +1188,7 @@ describe("Schematic editing", () => {
     };
 
     it("should land a symbol added with no position at the view center, on the grid, and select it", async () => {
-      const s = await renderSchematic(FAR, [], [], BOX);
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
       const node = await add(s);
       expect(onGrid(node.position)).toBe(true);
       const middle = toFlow(center(query(".react-flow")));
@@ -1196,7 +1201,7 @@ describe("Schematic editing", () => {
     });
 
     it("should land the next symbol right of the last by its width and 24 px", async () => {
-      const s = await renderSchematic(FAR, [], [], BOX);
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
       const first = await add(s);
       const second = await add(s);
       const gap = box.left(boxOf(second.key)) - box.right(boxOf(first.key));
@@ -1208,7 +1213,7 @@ describe("Schematic editing", () => {
     });
 
     it("should land at the view center again once the last symbol moves", async () => {
-      const s = await renderSchematic(FAR, [], [], BOX);
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
       const first = await add(s);
       const from = body(first.key);
       await drag(from, xy.translate(from, { x: 0, y: 120 }));
@@ -1221,7 +1226,7 @@ describe("Schematic editing", () => {
     });
 
     it("should start a row under the first when the next spot leaves the view", async () => {
-      const s = await renderSchematic(FAR, [], [], BOX);
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
       const r = query(".react-flow").getBoundingClientRect();
       const view = box.construct(
         toFlow({ x: r.left, y: r.top }),
@@ -1245,14 +1250,14 @@ describe("Schematic editing", () => {
     });
 
     it("should take back a landed symbol in one undo step", async () => {
-      const s = await renderSchematic(FAR, [], [], BOX);
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
       await add(s);
       s.undo();
       await nodesOf(s, FAR.length);
     });
 
     it("should give the canvas the focus, so Control+D copies the landed symbol", async () => {
-      const s = await renderSchematic(FAR, [], [], BOX);
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
       screen.getByText("Add valve").focus();
       const node = await add(s);
       await waitFor(() =>
@@ -1538,6 +1543,49 @@ describe("Schematic editing", () => {
       expect(node.config).toMatchObject({ variant: "string_display", channel: ch.key });
       const y = (await s.stored()).nodes.find((n) => n.key === "y");
       expect(y?.config).toMatchObject({ states: [] });
+    });
+
+    describe("in view mode", () => {
+      // A refused drop sends nothing, so the specs wait for a send that never comes.
+      const settle = async (): Promise<void> =>
+        await act(async () => await sleep.sleep(TimeSpan.milliseconds(500)));
+
+      it("should add no symbol for channels dropped on the canvas", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        const s = await renderSchematic(FAR, [], [], { editable: false });
+        await s.drop([ch.key], pane());
+        await settle();
+        expect(document.querySelectorAll(".react-flow__node")).toHaveLength(FAR.length);
+        expect((await s.stored()).nodes).toHaveLength(FAR.length);
+      });
+
+      it("should bind no channel to a symbol that the channels drop on", async () => {
+        const [cmd, state] = await createChannels(
+          ["_cmd", DataType.UINT8],
+          ["_state", DataType.UINT8],
+        );
+        const s = await renderSchematic(FAR, [], [], { editable: false });
+        await s.drop([state.key, cmd.key], body("y"));
+        await settle();
+        const { nodes } = await s.stored();
+        expect(nodes.find((n) => n.key === "y")?.config).toMatchObject({ states: [] });
+      });
+
+      it("should add no symbol dropped from the symbol list", async () => {
+        const s = await renderSchematic(FAR, [], [], { editable: false });
+        await s.haul(
+          [
+            Schematic.createHaulItem({
+              key: uuid.create(),
+              config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+            }),
+          ],
+          pane(),
+        );
+        await settle();
+        expect(document.querySelectorAll(".react-flow__node")).toHaveLength(FAR.length);
+        expect((await s.stored()).nodes).toHaveLength(FAR.length);
+      });
     });
 
     it("should give the canvas the focus, so Control+D copies what the drop made", async () => {
