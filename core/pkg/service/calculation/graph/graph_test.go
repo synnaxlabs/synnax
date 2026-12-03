@@ -1945,6 +1945,29 @@ var _ = Describe("Graph", func() {
 				renameFolder(ctx, f.Key, "fc_back")
 				eventuallyExpectNoStatus(ctx, calc.Key())
 			})
+
+		// A v0.62 Core moved a folder with no check of its own chain, so an upgraded
+		// store can hold a cycle of folders.
+		It("Should keep reconciling after an update to a folder in a stored cycle",
+			func(ctx SpecContext) {
+				openGraph(ctx)
+				f := folder(ctx, "fc_loop_stand")
+				createIn(ctx, "fc_loop_x", f.Key)
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name: "fc_loop_calc", DataType: telem.Int64T,
+					Expression: "return fc_loop_stand.fc_loop_x + 1",
+				}))
+				first, second := folder(ctx, "fc_loop_a"), folder(ctx, "fc_loop_b")
+				first.Parent = new(group.ResourceID(second.Key))
+				second.Parent = new(group.ResourceID(first.Key))
+				Expect(gorp.WrapWriter[group.Key, group.Group](db).Set(
+					ctx,
+					first,
+					second,
+				)).To(Succeed())
+				renameFolder(ctx, f.Key, "fc_loop_stand_2")
+				expectStatus(ctx, calc.Key())
+			})
 	})
 
 	Describe("Lifecycle", func() {

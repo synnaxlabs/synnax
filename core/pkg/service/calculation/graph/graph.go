@@ -563,13 +563,15 @@ func (g *Graph) handleFolderChanges(
 	})
 }
 
-// subtree returns keys and the key of each folder under them, as tx holds them.
+// subtree returns keys and the key of each folder under them, as tx holds them. It
+// stops at a folder that it already passed, since an upgraded store can hold a cycle of
+// folders.
 func (g *Graph) subtree(
 	ctx context.Context,
 	tx gorp.Tx,
 	keys []group.Key,
 ) ([]group.Key, error) {
-	all := slices.Clone(keys)
+	passed := set.New(keys...)
 	for level := keys; len(level) > 0; {
 		var children []group.Group
 		if err := g.groups.NewRetrieve().
@@ -578,10 +580,16 @@ func (g *Graph) subtree(
 			Exec(ctx, tx); err != nil {
 			return nil, err
 		}
-		level = group.KeysFromGroups(children)
-		all = append(all, level...)
+		var next []group.Key
+		for _, c := range children {
+			if !passed.Contains(c.Key) {
+				passed.Add(c.Key)
+				next = append(next, c.Key)
+			}
+		}
+		level = next
 	}
-	return all, nil
+	return passed.Slice(), nil
 }
 
 // reconcile reconciles the Graph with the channel changes that read returns from the
