@@ -90,9 +90,10 @@ reached the client, so nothing that holds it breaks.
 
 ### 1.5 Expiry
 
-`--idempotency-ttl`, default 24 hours, as Stripe. Every TTL / 24 a Core routine calls a
-Gorp sweep that deletes older entries from each table's index. A retry after that
-creates again. The docs publish the TTL.
+`--idempotency-ttl`, default 14 days, the top of Adyen's 7 to 14 days. Every TTL / 24,
+14 hours by default, a Core routine calls a Gorp sweep that deletes older entries from
+each table's index. 14 days covers most Driver offline periods; a retry after that can
+still create a second rack. The docs publish the TTL.
 
 ### 1.6 The Driver
 
@@ -106,7 +107,7 @@ or `ErrInProgress` keeps the keys and retries.
 | Lost response or restart | The retry gets the same rack, or the same API key with a new token        |
 | Rack deleted since       | Not found; the Driver ends the enrollment and starts again                |
 | Damaged saved state      | Warn and start with new keys; at most one orphan rack                     |
-| Keys older than 24 hours | Start with new keys and warn that an earlier attempt may have left a rack |
+| Keys older than 14 days  | Start with new keys and warn that an earlier attempt may have left a rack |
 
 An old Core ignores the header. A new Driver against it does not delete the rack on a
 transport error, so a retry can leave one orphan rack and API key.
@@ -144,7 +145,7 @@ idempotency keys in Postgres", EC2 `ClientToken`, Google AIP-155, Adyen, and Pay
 | Mismatch        | IETF 422, AWS `IdempotentParameterMismatch`                  | 422                       |
 | Concurrent call | 409: IETF, Brandur, Adyen                                    | 409                       |
 | Replay returns  | Stored response: Stripe. Current state: PayPal, EC2, AIP-155 | Current state, read again |
-| Retention       | Stripe 24 h, Adyen 7 to 14 days, DynamoDB 10 min             | 24 h                      |
+| Retention       | Stripe 24 h, Adyen 7 to 14 days, DynamoDB 10 min             | 14 days                   |
 
 ## 4 Open questions
 
