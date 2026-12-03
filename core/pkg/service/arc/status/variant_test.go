@@ -15,13 +15,13 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
 	"github.com/synnaxlabs/x/diagnostics"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("CheckVariantLiteral", func() {
 	check := func(source string) *diagnostics.Diagnostics {
 		GinkgoHelper()
-		expr, parseDiags := parser.ParseExpression(source)
-		Expect(parseDiags).To(BeNil())
+		expr := MustSucceed(parser.ParseExpression(source))
 		var diags diagnostics.Diagnostics
 		arcstatus.CheckVariantLiteral(&diags, expr)
 		return &diags
