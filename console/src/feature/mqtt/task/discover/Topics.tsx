@@ -843,7 +843,7 @@ export const TopicPicker = ({
                 value={scopeDraft}
                 onChange={setScopeDraft}
                 size="small"
-                placeholder="plant/line1"
+                placeholder="All topics"
               />
               <Button.Button
                 variant="outlined"

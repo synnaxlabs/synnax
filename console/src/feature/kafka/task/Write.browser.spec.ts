@@ -1192,7 +1192,7 @@ describe("Kafka Write form", () => {
       const name = await screen.findByDisplayValue("Field 2");
       await waitFor(() => expect(document.activeElement).toBe(name));
       screen.getByDisplayValue("/field_2");
-      fireEvent.change(screen.getByPlaceholderText("/temperature"), {
+      fireEvent.change(screen.getByPlaceholderText("Whole document"), {
         target: { value: "/limit" },
       });
       let added: icd.JSONField | undefined;

@@ -324,8 +324,6 @@ export const Mapping = ({ path }: MappingProps): ReactElement | null => {
         label="Enum mapping"
         resourceName="mapping"
         keyField="label"
-        keyPlaceholder="String (e.g. ON)"
-        valuePlaceholder="String (e.g. running)"
         valueType="string"
       />
     );

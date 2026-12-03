@@ -890,7 +890,7 @@ describe("Kafka read form", () => {
         fields: [createField("temperature", "float")],
       });
       fireEvent.click(await screen.findByRole("treeitem", { name: /Topic.*oven/ }));
-      const input = await screen.findByPlaceholderText("sensor-readings");
+      const input = await screen.findByLabelText(/^Name \*$/);
       fireEvent.change(input, { target: { value: "kiln" } });
       fireEvent.blur(input);
       await waitFor(async () =>

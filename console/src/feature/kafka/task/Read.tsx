@@ -80,8 +80,6 @@ const SELECT_DIALOG_PROPS = { className: CSS.BE("kafka-select", "dialog") };
 
 const TEXT_FIELD_CLASS = CSS.BE("kafka-properties", "text");
 
-const TOPIC_INPUT_PROPS = { placeholder: "sensor-readings" } as const;
-
 const useAddDataModal = createDiscoverModal({
   title: "Add data",
   hint: "Select the fields to read. Records that hold the same fields share a message.",
@@ -89,7 +87,7 @@ const useAddDataModal = createDiscoverModal({
   verb: "Read",
 });
 
-const GROUP_INPUT_PROPS = { placeholder: "Derived from the task" } as const;
+const GROUP_INPUT_PROPS = { placeholder: "Auto" } as const;
 
 const RECORD_KEY_INPUT_PROPS = { placeholder: ANY_KEY } as const;
 
@@ -349,12 +347,7 @@ const TopicDetails = ({ path }: { path: deep.Path<ReadTopic> }) => (
   <Flex.Box y grow empty className={CSS.BE("details", "form")}>
     <PForm.Sections>
       <PForm.Section title="Topic">
-        <PForm.TextField
-          path={path.name}
-          label="Name"
-          padHelpText={false}
-          inputProps={TOPIC_INPUT_PROPS}
-        />
+        <PForm.TextField path={path.name} label="Name" padHelpText={false} />
       </PForm.Section>
     </PForm.Sections>
   </Flex.Box>

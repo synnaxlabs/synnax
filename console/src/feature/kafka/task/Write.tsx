@@ -37,8 +37,6 @@ import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<WriteSchemas>>();
 
-const TOPIC_INPUT_PROPS = { placeholder: "synnax-samples" } as const;
-
 const commandPrefix = (
   deviceName: string,
   { topic, recordKey }: Pick<WriteTarget, "topic" | "recordKey">,
@@ -174,7 +172,6 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
             path={path.topic}
             label="Topic"
             padHelpText={false}
-            inputProps={TOPIC_INPUT_PROPS}
             onChange={handleAddressChange}
           />
           <PForm.TextField
