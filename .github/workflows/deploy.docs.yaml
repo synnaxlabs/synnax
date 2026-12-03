@@ -81,8 +81,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # vercel build runs the project's install command.
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
 
       - name: Build X
         run: pnpm build:x
@@ -117,10 +120,12 @@ jobs:
       cancel-in-progress: false
       queue: max
     env:
+      # Older refs read only DOCS_GITHUB_TOKEN for their GitHub release lookups.
+      DOCS_GITHUB_TOKEN: ${{ github.token }}
       DOCS_VERSION: ${{ matrix.version }}
       HOST: ${{ matrix.host }}
       REF: ${{ matrix.ref }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -144,8 +149,11 @@ jobs:
           sparse-checkout: .github/actions/vercel-build
           sparse-checkout-cone-mode: false
 
+      # vercel build runs the project's install command.
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        with:
+          install: "false"
 
       - name: Build
         uses: ./.ci/.github/actions/vercel-build
