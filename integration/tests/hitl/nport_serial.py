@@ -89,7 +89,7 @@ class NPortSerialLoopback(BusDriverCase):
             name="HITL NPort Write",
             device=device.key,
             targets=[
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,
@@ -104,7 +104,7 @@ class NPortSerialLoopback(BusDriverCase):
             name="HITL NPort Read",
             device=device.key,
             entries=[
-                sy.icd.ReadEntry(
+                sy.bus.ReadEntry(
                     icd=ic.key,
                     messages=[
                         sy.icd.ReadMessage(
