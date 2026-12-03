@@ -659,6 +659,14 @@ var _ = Describe("Scan task", func() {
 			}
 		}
 
+		// unixMS is a timestamp field in Unix milliseconds whose last value is ms.
+		unixMS := func(pointer string, ms int64) map[string]any {
+			sample := strconv.FormatInt(ms, 10)
+			f := field(pointer, "number", sample, payload.KindTimestamp)
+			f["time_format"] = "unix_ms"
+			return f
+		}
+
 		// oneShape matches a topic whose messages all have one shape that matches m.
 		oneShape := func(m types.GomegaMatcher) types.GomegaMatcher {
 			return HaveKeyWithValue("shapes", HaveExactElements(m))
@@ -875,17 +883,34 @@ var _ = Describe("Scan task", func() {
 				Expect(topics[0]).To(oneShape(SatisfyAll(
 					HaveKeyWithValue("index", "/ts"),
 					HaveKeyWithValue("fields", []any{
-						map[string]any{
-							"pointer":     "/ts",
-							"type":        "number",
-							"sample":      strconv.FormatInt(ms+1, 10),
-							"kind":        "timestamp",
-							"time_format": "unix_ms",
-							"enum_labels": []any{},
-							"optional":    false,
-						},
+						unixMS("/ts", ms+1),
 						field("/v", "number", "2", payload.KindFloat),
 					}),
+				)))
+			},
+		)
+
+		It("Should keep the index when the broker sends the retained message after a "+
+			"live one",
+			func(ctx SpecContext) {
+				ms := int64(telem.Now() / telem.MillisecondTS)
+				broker.publish("plant/a", fmt.Sprintf(`{"ts":%d,"v":1.5}`, ms), true)
+				live := fmt.Sprintf(`{"ts":%d,"v":2}`, ms+1)
+				broker.publishEarly("plant/a", live)
+				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				topics, ok := stat.Details.Data["topics"].([]any)
+				Expect(ok).To(BeTrue())
+				Expect(topics).To(HaveExactElements(SatisfyAll(
+					HaveKeyWithValue("count", BeEquivalentTo(2)),
+					HaveKeyWithValue("retained", false),
+					HaveKeyWithValue("payload", live),
+					oneShape(SatisfyAll(
+						HaveKeyWithValue("index", "/ts"),
+						HaveKeyWithValue("fields", []any{
+							unixMS("/ts", ms+1),
+							field("/v", "number", "2", payload.KindInteger),
+						}),
+					)),
 				)))
 			},
 		)
@@ -1362,6 +1387,30 @@ var _ = Describe("Scan task", func() {
 			Expect(shape.Sources).To(Equal([]string{"rig/1/temp", "rig/2/temp"}))
 			Expect(shape.Index).To(HaveValue(Equal("/time")))
 		})
+
+		It("Should put first a retained message that the broker sends after a live one",
+			func(ctx SpecContext) {
+				ms := time.Now().UnixMilli()
+				old := fmt.Sprintf(`{"value":1.5,"time":%d}`, ms)
+				live := fmt.Sprintf(`{"value":2.5,"time":%d}`, ms+1)
+				broker.publish("rig/1/temp", old, true)
+				broker.publishEarly("rig/1/temp", live)
+				res := sample(ctx, msgpack.EncodedJSON{
+					"topics": []string{"rig/1/temp"},
+					"count":  2,
+				})
+				Expect(res.Topics).To(HaveLen(1))
+				messages := res.Topics[0].Messages
+				Expect(messages).To(HaveLen(2))
+				Expect(messages[0].Retained).To(BeTrue())
+				Expect(messages[0].Payload).To(Equal(old))
+				Expect(messages[1].Retained).To(BeFalse())
+				Expect(messages[1].Payload).To(Equal(live))
+				Expect(res.Shapes).To(HaveExactElements(
+					HaveField("Index", HaveValue(Equal("/time"))),
+				))
+			},
+		)
 
 		It("Should give the format and payload of each sampled message",
 			func(ctx SpecContext) {

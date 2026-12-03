@@ -47,22 +47,34 @@ export const createTauriDeps = (
   onOpenURL: onOpenUrl,
 });
 
+/** Page is the part of a browser page that holds a web link. */
 export interface Page {
   location: Pick<Location, "href">;
   history: Pick<History, "replaceState">;
 }
 
+const HELD_KEY = "link.held";
+
 /**
  * Binds links to the page address. A link opens in a new page load, so the page holds
- * at most one. Handling it removes it from the address, so a reload does not open it
- * again.
+ * at most one. The tab's session storage keeps the link until it is handled, so a
+ * page load that drops it from the address, such as the return from a provider login,
+ * still opens it. Handling removes it from both, so a reload does not open it again.
  */
-export const createWebDeps = (win: Page = window): Deps => ({
+export const createWebDeps = (
+  win: Page = window,
+  storage: Storage = sessionStorage,
+): Deps => ({
   getCurrentURLs: async () => {
     const { href } = win.location;
-    return parse(href) == null ? null : [href];
+    if (parse(href) != null) storage.setItem(HELD_KEY, href);
+    const held = storage.getItem(HELD_KEY);
+    return held == null ? null : [held];
   },
-  markHandled: () => win.history.replaceState(null, "", strip(win.location.href)),
+  markHandled: () => {
+    storage.removeItem(HELD_KEY);
+    win.history.replaceState(null, "", strip(win.location.href));
+  },
   onOpenURL: async () => () => {},
 });
 

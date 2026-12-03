@@ -12,10 +12,13 @@ package channel
 import (
 	"context"
 	"fmt"
+	"math/bits"
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -61,6 +64,18 @@ func (b *builtInSet) with(k Key) *builtInSet {
 	}
 	next.free[word] |= 1 << (local % 64)
 	return next
+}
+
+// keys returns the keys of b.
+func (b *builtInSet) keys() []Key {
+	keys := slices.Clone(b.leased)
+	for word, mask := range b.free {
+		for ; mask != 0; mask &= mask - 1 {
+			local := LocalKey(word*64 + bits.TrailingZeros64(mask))
+			keys = append(keys, channel.NewKey(node.KeyFree, local))
+		}
+	}
+	return keys
 }
 
 // IsBuiltIn reports whether a Core service declared the channel with key k for its own

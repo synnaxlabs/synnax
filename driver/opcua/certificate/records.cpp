@@ -62,7 +62,7 @@ x::errors::Error Records::sync(const std::string &rack_name) {
     std::vector<std::pair<synnax::certificate::Key, std::string>> renamed;
     for (const auto &record: records) {
         const auto &file = std::get<synnax::certificate::FileCertificate>(record);
-        // A match by file name, not by folder, also finds the records of an earlier
+        // A match by filename, not by folder, also finds the records of an earlier
         // state directory.
         if (!Store::is_cert_file(file.certificate_path)) continue;
         const auto match = std::ranges::find(

@@ -10,6 +10,7 @@
 import { type ReactElement, Suspense } from "react";
 
 import { TABS } from "@/app/settings/tab";
+import { Core } from "@/feature/core";
 import type { Project } from "@/feature/project";
 import { Shell } from "@/feature/shell";
 import { Session } from "@/session";
@@ -20,7 +21,10 @@ const { Content: Settings } = TABS.settings;
 export const Splash = ({ onBack }: Project.SettingsProps): ReactElement => {
   const activeCore = Session.Core.useSelectSelected();
   return (
-    <Shell.Page connection={Session.Runtime.CORE_EMBEDDED ? null : activeCore}>
+    <Shell.Page
+      connection={Session.Runtime.CORE_EMBEDDED ? null : activeCore}
+      connectionMenu={<Core.Menu />}
+    >
       <Suspense fallback={null}>
         <Settings back={{ name: "Projects", onClick: onBack }} />
       </Suspense>

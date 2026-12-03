@@ -1,0 +1,35 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Menu } from "@synnaxlabs/lyra/menu";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
+import type { ReactElement } from "react";
+
+import { useContext } from "@/schematic/menu/context";
+import { Diagram } from "@/vis/diagram";
+
+/**
+ * Cut, copy, and paste for a selection, or paste alone for the canvas. Renders nothing
+ * in view mode.
+ */
+export const ClipboardItems = (): ReactElement | null => {
+  const { editable, target, cut, copy, paste } = useContext();
+  if (!editable) return null;
+  if (target !== "canvas")
+    return (
+      <Diagram.Menu.ClipboardItems cut={cut} copy={copy} paste={paste} hasSelection />
+    );
+  return (
+    <Menu.Item itemKey="paste" onClick={paste} triggerIndicator={Triggers.PASTE}>
+      <Icon.Paste />
+      Paste
+    </Menu.Item>
+  );
+};

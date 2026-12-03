@@ -146,7 +146,8 @@ var _ = Describe("C++ aliases", func() {
 			Panel struct {
 				signal Signal = none
 			}
-		`, "Signal signal = ::synnax::base::NoneSignal{};"),
+		`, "Signal signal = ::synnax::base::Signal{"+
+			"std::in_place_type<::synnax::base::NoneSignal>};"),
 		Entry("a borrowed enum's members", `
 			Proof union on method Method {
 				password Credentials

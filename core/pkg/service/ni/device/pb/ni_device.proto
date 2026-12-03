@@ -13,6 +13,7 @@ syntax = "proto3";
 
 package service.ni_device.pb;
 
+import "core/pkg/service/channel/pb/channel.proto";
 import "core/pkg/service/status/pb/status.proto";
 import "x/go/filter/pb/filter.proto";
 import "x/go/spatial/pb/spatial.proto";
@@ -179,14 +180,6 @@ message Where {
   optional RackKeySet rack = 10;
 }
 
-// CommandStatePair is the pair of channels that writes to one port.
-message CommandStatePair {
-  // command is the channel that commands the port.
-  optional uint32 command = 1;
-  // state is the channel that holds the state of the port.
-  optional uint32 state = 2;
-}
-
 // AnalogInputPorts holds the channels that a device reads analog input into.
 message AnalogInputPorts {
   // index is the index channel of the analog input channels.
@@ -228,7 +221,7 @@ message DigitalOutputChannels {
   // state_index is the index channel of the state channels.
   optional uint32 state_index = 1;
   // lines maps a line number to the channels that write to it.
-  map<uint32, CommandStatePair> lines = 2;
+  map<uint32, .service.channel.pb.CommandStatePair> lines = 2;
 }
 
 // StatusDetails identifies the device and rack that a status pertains to.

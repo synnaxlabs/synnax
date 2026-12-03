@@ -872,18 +872,21 @@ var _ = Describe("Writer", func() {
 					int64(4), int64(4),
 				),
 				Entry(
-					"commit the index and the data after a refused write",
+					"commit the index and the data on the second commit after a "+
+						"refused write",
 					func(w1, w2 *writer.Writer, both, _ frameBuilder) {
 						Expect(w1.Write(both([]int64{5}, 14))).To(BeFalse())
 						Expect(w2.Close()).To(Succeed())
 						_, authorized := MustSucceed2(w1.Commit())
 						Expect(authorized).To(BeFalse(), "reports the refused write")
+						_, authorized = MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeTrue())
 						Expect(w1.Close()).To(Succeed())
 					},
 					int64(4), int64(4),
 				),
 				Entry(
-					"commit the data on a retry after a refused write",
+					"commit the data on the second retry after a refused write",
 					func(w1, w2 *writer.Writer, both, index frameBuilder) {
 						Expect(w1.Write(both([]int64{5}, 20))).To(BeFalse())
 						Expect(w2.Write(index(nil, 14))).To(BeTrue())
@@ -891,6 +894,8 @@ var _ = Describe("Writer", func() {
 						Expect(w2.Close()).To(Succeed())
 						_, authorized := MustSucceed2(w1.Commit())
 						Expect(authorized).To(BeFalse(), "reports the refused write")
+						_, authorized = MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeTrue())
 						Expect(w1.Close()).To(Succeed())
 					},
 					int64(5), int64(4),
@@ -921,8 +926,8 @@ var _ = Describe("Writer", func() {
 				),
 			)
 			It(
-				"Should commit the data written before a refused write once the "+
-					"writer controls the index again",
+				"Should store nothing on the commit after a refused write and store "+
+					"the data written before it on the next commit",
 				func(ctx SpecContext) {
 					w1 := openFirst(ctx)
 					w2 := open(ctx, "second", 200, channel.Keys{keys[0]})
@@ -930,6 +935,9 @@ var _ = Describe("Writer", func() {
 					Expect(w2.Close()).To(Succeed())
 					_, authorized := MustSucceed2(w1.Commit())
 					Expect(authorized).To(BeFalse(), "reports the refused write")
+					expectLengths(ctx, 0, 0)
+					_, authorized = MustSucceed2(w1.Commit())
+					Expect(authorized).To(BeTrue())
 					Expect(w1.Close()).To(Succeed())
 					expectLengths(ctx, 4, 4)
 				},
