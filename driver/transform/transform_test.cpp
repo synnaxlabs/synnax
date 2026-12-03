@@ -156,6 +156,23 @@ TEST_F(TareTests, TareWaitsForChannel) {
     ASSERT_EQ(frame.at<double>(1, 0), 10.0);
 }
 
+/// @brief it should tare every channel of a tare all across separate frames.
+TEST_F(TareTests, TareAllWaitsForEachChannel) {
+    Tare tare(channels);
+    x::json::json::object_t tare_args;
+    ASSERT_NIL(tare.tare(tare_args));
+
+    x::telem::Frame first(1);
+    auto s1 = x::telem::Series(x::telem::FLOAT64_T, 1);
+    s1.write(10.0);
+    first.emplace(1, std::move(s1));
+    ASSERT_NIL(tare.transform(first));
+    ASSERT_EQ(first.at<double>(1, 0), 0.0);
+
+    ASSERT_NIL(tare.transform(frame));
+    ASSERT_EQ(frame.at<float>(2, 0), -5.0f);
+}
+
 /// @brief it should not tare from an empty series.
 TEST_F(TareTests, TareSkipsEmptySeries) {
     Tare tare(channels);
