@@ -586,6 +586,45 @@ bound, a log precision, or the line plot X channel.
 - A line being drawn never moves other lines and never decides where a tee sits.
 - While a person draws or pulls a line, every tee shows as a ring, a filled dot marks
   where a tee forms, and a tee that goes away on release hides.
+- The properties of several items show in tabs: Arrange, Style, Label, Telemetry, and
+  Control, in that order. A tab shows when an item in the selection has a field in it.
+  The form of one symbol puts its label in a Label tab after Style. The picked tab stays
+  for the schematic, in the forms of one item and of several items. When the selection
+  has no field in the picked tab, the first tab shows.
+- A field edits each selected item that has it. A section that edits only some of the
+  items says "N of M" in small gray text. A field whose values differ shows Mixed, a
+  select with different values marks no option, and a switch shows the first item.
+- One Color field sets the main color of each item: a symbol's color, else its stroke,
+  else its fill, else its text. One pick is one undo step. Stroke, Fill, and Text show
+  only for items where they are a second color, such as the fill of a box. Items of
+  different kinds that are all on Auto show Auto.
+- Align keeps one symbol still: the symbol that the menu opened on, or the symbol under
+  the pointer for the ⌥ keys, else a locked top-level symbol in the selection. Align and
+  spacing never move a locked item.
+- Space evenly keeps the first and last symbols still. It lands the first handle of each
+  other symbol on the 6 px grid, so the gaps differ by at most one grid step.
+- Properties › Arrange › Spacing shows for two or more symbols that can move. Its Space
+  evenly buttons are off below three. Each button has a gap field that shows the shared
+  gap when the gaps differ by at most one grid step, negative where symbols overlap, and
+  Mixed otherwise. The gaps include labels and skip empty label slots. A typed gap is
+  exact and stacks from the anchor.
+- A drag on a gap field moves at 1/8 of the default speed. It starts from the shown gap,
+  or the average gap when Mixed. Each gap eases to that value over the first three grid
+  steps, then all gaps move together in grid steps, or in pixels while ⌥ is held.
+- Arrange › Straighten lines shows when the selection holds a line or a line leaves it.
+  It moves a selected symbol to its partner, else the end with fewer lines. A locked
+  symbol never moves. It has no key.
+- Copy properties (⌥⌘C) copies the properties of one item. Paste properties › All (⌥⌘V)
+  pastes them all, and Style, Label, Telemetry, or Control pastes the fields of that
+  tab. The submenu lists only the tabs that change an item in the selection. A paste
+  skips group boxes, the members of a locked group, and each field a target does not
+  have. Color follows the main color rule. Channels, label text, position, and keys are
+  never copied. A paste is one undo step.
+- The copied properties have their own store, so ⌘C and ⌘V keep the copied items. Copy
+  and paste properties show and act only in edit mode, and the keys act only while the
+  canvas has the focus.
+- The canvas names its item Copy properties, an exception to the Copy as JSON rule in
+  "Menus and selects": it copies styles for a paste, not a record.
 
 ### Menus and selects
 
@@ -670,6 +709,8 @@ bound, a log precision, or the line plot X channel.
 - In a group, all items have an icon or none do.
 - "Copy" puts data on the clipboard. "Duplicate" makes a new resource. A menu never
   calls a duplicate "Copy".
+- Copy as JSON in a resource tree copies the stored record of the resource. The
+  schematic canvas keeps Copy properties for its own copy ("Schematic editing").
 - An open select marks the current value and opens scrolled to it. The first arrow key
   moves on from the current value, as in a native dropdown.
 - An open select lists its current values first when it sets `selectedFirst`, as
