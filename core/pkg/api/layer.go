@@ -74,6 +74,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -272,14 +273,12 @@ type Transport struct {
 	// NI DEVICE
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
-	NIDeviceUpdate   freighter.UnaryServer[nidevice.UpdateRequest, nidevice.UpdateResponse]
 	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, nidevice.DispatchResponse]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
 	NIChassisRetrieve freighter.UnaryServer[nichassis.RetrieveRequest, nichassis.RetrieveResponse]
-	NIChassisUpdate   freighter.UnaryServer[nichassis.UpdateRequest, nichassis.UpdateResponse]
 	NIChassisDispatch freighter.UnaryServer[nichassis.DispatchRequest, nichassis.DispatchResponse]
 	NIChassisDelete   freighter.UnaryServer[nichassis.DeleteRequest, struct{}]
 
@@ -701,14 +700,12 @@ func (l *Layer) BindTo(t Transport) {
 		// NI DEVICE
 		t.NIDeviceCreate,
 		t.NIDeviceRetrieve,
-		t.NIDeviceUpdate,
 		t.NIDeviceDispatch,
 		t.NIDeviceDelete,
 
 		// NI CHASSIS
 		t.NIChassisCreate,
 		t.NIChassisRetrieve,
-		t.NIChassisUpdate,
 		t.NIChassisDispatch,
 		t.NIChassisDelete,
 
@@ -1043,14 +1040,12 @@ func (l *Layer) BindTo(t Transport) {
 	// NI DEVICE
 	t.NIDeviceCreate.BindHandler(bind.Write(l.binder, l.NIDevice.Create))
 	t.NIDeviceRetrieve.BindHandler(bind.Read(l.binder, l.NIDevice.Retrieve))
-	t.NIDeviceUpdate.BindHandler(bind.Write(l.binder, l.NIDevice.Update))
 	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
 
 	// NI CHASSIS
 	t.NIChassisCreate.BindHandler(bind.Write(l.binder, l.NIChassis.Create))
 	t.NIChassisRetrieve.BindHandler(bind.Read(l.binder, l.NIChassis.Retrieve))
-	t.NIChassisUpdate.BindHandler(bind.Write(l.binder, l.NIChassis.Update))
 	t.NIChassisDispatch.BindHandler(bind.Write(l.binder, l.NIChassis.Dispatch))
 	t.NIChassisDelete.BindHandler(bind.Write(l.binder, l.NIChassis.Delete))
 
@@ -1194,6 +1189,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Held:        auth.HeldTables(),
 		Owned:       append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces: panel.OwnedPlaces(),
+		Mirrors:     svcchannel.MirrorTables(),
 		Vouched:     secret.Vouched(cfg.Service.Certificate),
 	}); err != nil {
 		return nil, err

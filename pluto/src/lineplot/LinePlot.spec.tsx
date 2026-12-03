@@ -294,12 +294,27 @@ describe("LinePlot", () => {
 
     const components = (): aether.Component[] => roots.flatMap(all);
 
+    const setRelative = async (key: string): Promise<void> => {
+      const { result } = renderHook(() => LinePlot.useDispatch(), { wrapper });
+      await act(async () => {
+        await result.current.dispatchAsync({
+          key,
+          actions: [
+            lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
+          ],
+        });
+      });
+    };
+
     // renderTraces renders a plot of RANGES with one stored line for each label, and
-    // returns a function that renders the plot again with more props.
+    // returns its key and a function that renders the plot again with more props.
     const renderTraces = async (
       props: Partial<LinePlot.LinePlotProps> = {},
       { relative = true, labels = ["pressure"] } = {},
-    ): Promise<(next: Partial<LinePlot.LinePlotProps>) => void> => {
+    ): Promise<{
+      key: string;
+      update: (next: Partial<LinePlot.LinePlotProps>) => void;
+    }> => {
       const index = await client.channels.create({
         name: id.create(),
         dataType: "timestamp",
@@ -316,17 +331,7 @@ describe("LinePlot", () => {
         }),
       );
       const key = await createPlot(lines);
-      if (relative) {
-        const { result } = renderHook(() => LinePlot.useDispatch(), { wrapper });
-        await act(async () => {
-          await result.current.dispatchAsync({
-            key,
-            actions: [
-              lineplotClient.setAxisTimeMode({ key: "x1", timeMode: "relative" }),
-            ],
-          });
-        });
-      }
+      if (relative) await setRelative(key);
       const plot = (p: Partial<LinePlot.LinePlotProps>): ReactElement => (
         <GLHost>
           <LinePlot.Scope.Provider value={key}>
@@ -335,7 +340,7 @@ describe("LinePlot", () => {
         </GLHost>
       );
       const { rerender } = render(plot(props), { wrapper });
-      return (next) => rerender(plot({ ...props, ...next }));
+      return { key, update: (next) => rerender(plot({ ...props, ...next })) };
     };
 
     const traces = (): Map<string, line.Line> =>
@@ -358,18 +363,8 @@ describe("LinePlot", () => {
       expect(trace("line/r1").state.color).toEqual(RED);
     });
 
-    it("should draw a relative x axis as absolute when relative is disabled", async () => {
-      await renderTraces({ relativeDisabled: true });
-      await waitFor(() =>
-        expect([...traces().keys()]).toEqual(["line", "line/1", "line/2"]),
-      );
-      expect(trace("line").state.zero).toBeUndefined();
-      expect(await screen.findByText("pressure")).toBeDefined();
-      expect(screen.queryByText("Range 1")).toBeNull();
-    });
-
     it("should group the traces of a stored line on an absolute axis", async () => {
-      await renderTraces({ relativeDisabled: true });
+      await renderTraces({}, { relative: false });
       await waitFor(() => expect(traces().size).toBe(3));
       [...traces().values()].forEach((t) => expect(t.state.group).toEqual("line"));
     });
@@ -480,7 +475,7 @@ describe("LinePlot", () => {
 
     it("should report no hovered line once the tooltip turns off", async () => {
       const onHoveredChange = vi.fn();
-      const update = await renderTraces({ onHoveredChange });
+      const { update } = await renderTraces({ onHoveredChange });
       await hover("line/r1");
       await waitFor(() =>
         expect(onHoveredChange).toHaveBeenLastCalledWith(
@@ -493,10 +488,10 @@ describe("LinePlot", () => {
 
     it("should report no ranges once the x axis turns relative", async () => {
       const onHasAnnotationsChange = vi.fn();
-      const update = await renderTraces({
-        relativeDisabled: true,
-        rangeProviderProps: { onHasAnnotationsChange },
-      });
+      const { key } = await renderTraces(
+        { rangeProviderProps: { onHasAnnotationsChange } },
+        { relative: false },
+      );
       // The test plot draws no strip, so the spec sets the count that a draw sets.
       const [provider] = components().filter(
         (c): c is range.Provider => c instanceof range.Provider,
@@ -505,7 +500,7 @@ describe("LinePlot", () => {
       await waitFor(() =>
         expect(onHasAnnotationsChange).toHaveBeenLastCalledWith(true),
       );
-      update({ relativeDisabled: false });
+      await setRelative(key);
       await waitFor(() =>
         expect(onHasAnnotationsChange).toHaveBeenLastCalledWith(false),
       );

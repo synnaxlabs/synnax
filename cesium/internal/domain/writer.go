@@ -212,6 +212,10 @@ func (db *DB) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error)
 // Len returns the number of bytes written to the domain.
 func (w *Writer) Len() int64 { return w.len }
 
+// CommitEnd returns the end of the last commit to the domain, or zero when the domain
+// has no commit.
+func (w *Writer) CommitEnd() telem.TimeStamp { return w.prevCommit }
+
 // SetStart sets the start of the domain. It must be called before the first write,
 // and fails if stored data overlaps the domain that begins at start.
 func (w *Writer) SetStart(start telem.TimeStamp) error {

@@ -41,7 +41,6 @@ import { T0 } from "@/feature/lineplot/t0";
 import { Visibility } from "@/feature/lineplot/visibility";
 import { Zoom } from "@/feature/lineplot/zoom";
 import { Sift } from "@/feature/sift";
-import { FLAGS } from "@/flags";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import type { Panel } from "@/platform/panel";
@@ -343,9 +342,7 @@ const ContextMenuContent = ({
           <Menu.Divider />
         </>
       )}
-      {FLAGS.breaks && !breaksHidden && (
-        <BreaksMenuItems breaks={breaks} linePlotRef={linePlotRef} />
-      )}
+      {!breaksHidden && <BreaksMenuItems breaks={breaks} linePlotRef={linePlotRef} />}
       {compare != null && (
         <CompareMenuItems
           menuKey={menuKeys[0] ?? ""}
@@ -411,7 +408,7 @@ const Internal = (): ReactElement => {
   const refs = Base.useRanges();
   const ranges = Session.Range.useResolveRanges(refs, Base.useRangeColors({}));
   const x1 = Base.useXAxis({ axisKey: "x1" });
-  const relative = FLAGS.compare && Base.isRelative(x1);
+  const relative = Base.isRelative(x1);
 
   const derived = Base.useLines();
   const scope: Visibility.Scope = {
@@ -466,8 +463,7 @@ const Internal = (): ReactElement => {
   }));
 
   const { enableTooltip, clickMode, hold } = Session.LinePlot.useSelectControlState();
-  const storedBreaksHidden = Session.LinePlot.useSelectBreaksHidden();
-  const breaksHidden = !FLAGS.breaks || storedBreaksHidden;
+  const breaksHidden = Session.LinePlot.useSelectBreaksHidden();
   const mode = Session.LinePlot.useSelectViewportMode();
   const triggers = Viewport.DEFAULT_TRIGGERS[mode];
   // Only setViewport bumps the trigger. A stored viewport came from the plot itself.
@@ -598,7 +594,6 @@ const Internal = (): ReactElement => {
           onRangeVisibleChange={handleRangeVisibleChange}
           onRangeColorChange={hasUpdatePermission ? handleRangeColorChange : undefined}
           onHoveredChange={handleHoveredChange}
-          relativeDisabled={!FLAGS.compare}
           onZoomedChange={setZoomed}
           hold={hold}
           onHold={handleHold}

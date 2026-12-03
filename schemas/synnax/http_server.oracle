@@ -20,6 +20,7 @@ import "schemas/x/telem"
 
 @cpp output "client/cpp/http/server"
 @go output  "core/pkg/service/http/server"
+@pb
 @py output  "client/py/synnax/http/server"
 @ts output  "client/ts/src/http/server"
 
@@ -301,8 +302,8 @@ Server struct {
         @doc value    "is the timeout of each request."
         @patch
         @ts type      telem.NumericTimeSpan
-        @validate max 3600000000000
-        @validate min 10000000
+        @validate max 1h
+        @validate min 10ms
     }
     max_concurrent_requests uint32 = 6 {
         @doc value    "is the largest number of requests in flight to the server."

@@ -34,7 +34,7 @@ export const COMMANDS: Command.Command[] = [
   CREATE_RACK_COMMAND,
   ...(FLAGS.typedHTTPServers ? HTTP.Server.COMMANDS : HTTP.Device.COMMANDS),
   ...Kafka.Device.COMMANDS,
-  ...Modbus.Device.COMMANDS,
+  ...(FLAGS.typedModbusServers ? Modbus.Server.COMMANDS : Modbus.Device.COMMANDS),
   ...MQTT.Device.COMMANDS,
   ...(FLAGS.typedOPCUAServers ? OPCUA.Server.COMMANDS : OPCUA.Device.COMMANDS),
   ...Sift.Device.COMMANDS,

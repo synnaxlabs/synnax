@@ -78,13 +78,23 @@ jobs:
         with:
           persist-credentials: false
 
+      # GitHub Container Registry sometimes drops the connection.
       - name: Login to GitHub Container Registry
         if: env.FORK != 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin \
+              <<< "$TOKEN"; then
+              break
+            fi
+            if [ "$attempt" = 5 ]; then
+              echo "Could not log in to ghcr.io after 5 attempts" >&2
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
 
       # The tag hashes the Git objects of every path the Dockerfile copies and the files
       # that drive the build. A Dockerfile that copies nothing hashes alone, so only its
@@ -260,7 +270,18 @@ jobs:
           fi
           digest=$DIGEST
           if [ -z "$digest" ]; then
-            digest=$(docker buildx imagetools inspect "$IMAGE" \
-              --format '{{json .Manifest.Digest}}' | tr -d '"')
+            # GitHub Container Registry sometimes drops the connection.
+            for attempt in 1 2 3 4 5; do
+              if digest=$(docker buildx imagetools inspect "$IMAGE" \
+                --format '{{json .Manifest.Digest}}'); then
+                break
+              fi
+              if [ "$attempt" = 5 ]; then
+                echo "Could not resolve the digest of $IMAGE after 5 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 10))
+            done
+            digest=${digest//\"/}
           fi
           echo "image=${IMAGE%:*}@$digest" >> "$GITHUB_OUTPUT"

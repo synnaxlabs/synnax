@@ -15,7 +15,6 @@ import { z } from "zod";
 import { bus } from "@/bus";
 import { channel } from "@/channel";
 import { device } from "@/device";
-import { icd } from "@/icd";
 import { task } from "@/task";
 
 /** Remote is the address that a UDP device sends datagrams to. */
@@ -29,13 +28,13 @@ export interface Remote extends z.infer<typeof remoteZ> {}
 
 export const readConfigZ = task.persistConfigZ.extend({
   device: device.keyZ.default(""),
-  entries: icd.readEntryZ.array().default(() => []),
+  entries: bus.readEntryZ.array().default(() => []),
 });
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 
 export const writeConfigZ = task.startConfigZ.extend({
   device: device.keyZ.default(""),
-  targets: icd.writeTargetZ.array().default(() => []),
+  targets: bus.writeTargetZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 

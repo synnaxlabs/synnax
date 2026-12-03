@@ -130,6 +130,42 @@ const INTEGRATIONS = {
             docker: true,
         },
     },
+    serial: {
+        name: "Serial",
+        href: "/reference/hardware/serial/connect-port",
+        connects: "Devices that send messages on a serial port",
+        platforms: {
+            windows: true,
+            macos: true,
+            linux: true,
+            nilinuxrt: true,
+            docker: false,
+        },
+    },
+    tcp: {
+        name: "TCP",
+        href: "/reference/hardware/tcp/connect-server",
+        connects: "Devices that send messages on a TCP connection",
+        platforms: {
+            windows: true,
+            macos: true,
+            linux: true,
+            nilinuxrt: true,
+            docker: true,
+        },
+    },
+    udp: {
+        name: "UDP",
+        href: "/reference/hardware/udp/connect-socket",
+        connects: "Devices that send messages in UDP datagrams",
+        platforms: {
+            windows: true,
+            macos: true,
+            linux: true,
+            nilinuxrt: true,
+            docker: true,
+        },
+    },
 } satisfies Record<string, Integration>;
 
 export interface Props {

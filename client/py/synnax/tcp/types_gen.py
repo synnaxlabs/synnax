@@ -15,7 +15,7 @@ from typing import Annotated, override as _override
 
 from pydantic import BaseModel, Field
 
-from synnax import bus, channel, device as device_, icd, task
+from synnax import bus, channel, device as device_, task
 
 
 class Properties(BaseModel):
@@ -50,7 +50,7 @@ class ReadConfig(task.PersistConfig):
     """
 
     device: device_.Key = ""
-    entries: list[icd.ReadEntry] = Field(default_factory=list)
+    entries: list[bus.ReadEntry] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:
@@ -67,7 +67,7 @@ class WriteConfig(task.StartConfig):
     """
 
     device: device_.Key = ""
-    targets: list[icd.WriteTarget] = Field(default_factory=list)
+    targets: list[bus.WriteTarget] = Field(default_factory=list)
 
     @_override
     def __hash__(self) -> int:

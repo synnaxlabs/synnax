@@ -17,7 +17,7 @@
 #include <utility>
 #include <vector>
 
-#include "client/cpp/icd/types.gen.h"
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -79,7 +79,7 @@ class Factory final : public task::Factory {
         x::json::Parser parser(task.config);
         const auto cfg = ReadConfig::parse(parser);
         if (cfg.device.empty()) parser.field_err("device", "this field is required");
-        std::vector<synnax::icd::ReadEntry> entries;
+        std::vector<synnax::bus::ReadEntry> entries;
         std::vector<std::size_t> positions;
         for (std::size_t i = 0; i < cfg.entries.size(); i++) {
             if (cfg.entries[i].disabled) continue;
@@ -116,7 +116,7 @@ class Factory final : public task::Factory {
         x::json::Parser parser(task.config);
         const auto cfg = WriteConfig::parse(parser);
         if (cfg.device.empty()) parser.field_err("device", "this field is required");
-        std::vector<synnax::icd::WriteTarget> targets;
+        std::vector<synnax::bus::WriteTarget> targets;
         std::vector<std::size_t> positions;
         for (std::size_t i = 0; i < cfg.targets.size(); i++) {
             if (cfg.targets[i].disabled) continue;
