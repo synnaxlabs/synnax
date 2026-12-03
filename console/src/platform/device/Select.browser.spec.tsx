@@ -132,6 +132,23 @@ describe("Device.Select", () => {
     expect(trigger.querySelector(".lyra-icon--logo-modbus")).not.toBeNull();
   });
 
+  it("should hide its label and use the given trigger variant in a table cell", async () => {
+    const make = uniqueName("make");
+    const dev = await createTestDevice(client, { make, configured: true });
+    await renderSelect({
+      make,
+      onConfigure: vi.fn(),
+      showLabel: false,
+      showHelpText: false,
+      variant: "shadow",
+    });
+    expect(document.querySelector(".lyra-input-label")).toBeNull();
+    const trigger = await findDialogTrigger();
+    expect(trigger.className).toContain("--shadow");
+    await openAndClick(dev.name);
+    await waitFor(() => expect(screen.getByText(`rack:${dev.rack}`)).toBeTruthy());
+  });
+
   it("should show the empty content when no devices match the make", async () => {
     await renderSelect({ make: uniqueName("make"), onConfigure: vi.fn() });
     fireEvent.click(await findDialogTrigger());

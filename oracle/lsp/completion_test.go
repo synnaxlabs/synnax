@@ -592,6 +592,16 @@ var _ = Describe("SemanticTokensFull", func() {
 		Expect(tokenTypeAt(ctx, data, 1, 23)).To(Equal("number"))
 	})
 
+	It("should color a rate literal as a number", func(ctx SpecContext) {
+		openDoc(
+			ctx,
+			"file:///rate.oracle",
+			"Cfg struct {\n    r telem.Rate = 1kHz\n}\n",
+		)
+		data := tokensFor(ctx, "file:///rate.oracle").Data
+		Expect(tokenTypeAt(ctx, data, 1, 19)).To(Equal("number"))
+	})
+
 	DescribeTable(
 		"should color the filter soft keyword by position",
 		func(ctx SpecContext, text string, char uint32, expected string) {

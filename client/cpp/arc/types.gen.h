@@ -210,7 +210,8 @@ struct Change {
 
 /// @brief Order is a sort of arcs.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -231,7 +232,7 @@ struct Base {
     /// @brief name is a human-readable name for the module.
     std::string name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
-    Source source = TextSource{};
+    Source source = Source{std::in_place_type<TextSource>};
     /// @brief directory is the key of the directory that holds the Arc.
     std::optional<x::uuid::UUID> directory;
 
@@ -249,7 +250,7 @@ struct Base {
 struct RetrieveOptions {
     /// @brief search_term keeps the arcs that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the arcs. An absent order sorts them by key.
+    /// @brief order sorts the arcs. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the arcs strictly past this position in their order.
     std::optional<Cursor> after;
@@ -269,7 +270,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the arcs that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the arcs. An absent order sorts them by key.
+    /// @brief order sorts the arcs. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the arcs strictly past this position in their order.
     std::optional<Cursor> after;

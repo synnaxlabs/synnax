@@ -733,7 +733,7 @@ describe("license routes", () => {
       );
     });
 
-    it("should answer the license key, the activation, and the file name", async () => {
+    it("should answer the license key, the activation, and the filename", async () => {
       h.signIn(MEMBER);
       const res = await post(MACHINE);
       expect(res.status).toBe(200);

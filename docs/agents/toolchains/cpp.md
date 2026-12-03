@@ -91,6 +91,8 @@ if (err) return {nullptr, err.wrap("failed to perform operation")};
 
 ## Testing (Google Test + testutil)
 
+Name a test file after its source file (`foo.h` → `foo_test.cpp`), never a feature.
+
 `*_test.cpp` co-located with source. `TEST` / `TEST_F` with `SetUp`/`TearDown` fixtures;
 mock via interface implementations. Utilities from `x/cpp/testutil/testutil.h`:
 

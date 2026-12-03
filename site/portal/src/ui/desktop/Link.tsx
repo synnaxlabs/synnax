@@ -23,7 +23,7 @@ import { Panel } from "@/ui/Panel";
 import { Tile } from "@/ui/Tile";
 import { useAction } from "@/ui/useAction";
 
-/** KEY_FILE is the license key's file name when the browser cannot open the app. */
+/** KEY_FILE is the license key's filename when the browser cannot open the app. */
 const KEY_FILE = "synnax-desktop.lic";
 
 const PRIVACY_URL = "https://www.synnaxlabs.com/privacy";

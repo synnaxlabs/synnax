@@ -642,6 +642,25 @@ describe("Arc queries", () => {
       );
       expect(result.current.running).toBe(false);
       expect(result.current.taskKey).toBe("");
+      expect(result.current.taskAutoStart).toBe(false);
+    });
+
+    it("should report the auto start of the task", async () => {
+      const rck = await client.racks.create({ name: `rack-${id.create()}` });
+      const testArc = await client.arcs.create({
+        name: `arc-auto-start-${id.create()}`,
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await client.arcs.updateTask(testArc.key, { rack: rck.key });
+      const { result } = renderHook(
+        () => Arc.useTaskControls(testArc.key, testArc.name),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.taskKey).not.toBe(""));
+      expect(result.current.taskAutoStart).toBe(false);
+      await client.arcs.updateTask(testArc.key, { autoStart: true });
+      await waitFor(() => expect(result.current.taskAutoStart).toBe(true));
     });
   });
 

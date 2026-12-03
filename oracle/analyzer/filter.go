@@ -593,7 +593,9 @@ func pageFields(
 		fields = append(fields, optionalField(
 			"order",
 			resolution.TypeRef{Name: c.namespace + ".Order"},
-			fmt.Sprintf("sorts the %s. An absent order sorts them by key.", words),
+			fmt.Sprintf(
+				"sorts the %s. An absent order returns them in no set order.", words,
+			),
 		))
 	}
 	if hasCursor {
@@ -875,7 +877,7 @@ func orderTypes(
 			requiredField(
 				"field",
 				resolution.TypeRef{Name: c.namespace + ".OrderField"},
-				"is the field to sort by. Records with equal values sort by key.",
+				"is the field to sort by. Records with equal values sort in storage order.",
 			),
 			defaultField(
 				"descending",

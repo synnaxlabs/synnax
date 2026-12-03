@@ -63,8 +63,10 @@
   port numbers ("X3 48–71"). The tabs wrap to a second line in a narrow pane. The field
   opens on the bank of the channel's port, and the Ports view shows every bank.
 - As the Arc task controls get narrow, the Driver name keeps its space longest. Below
-  450 px, the performance select and redeploy show only their icons. Below 280 px, the
-  Driver select shows only its icon too.
+  450 px, the performance select, auto start, and redeploy show only their icons. Below
+  280 px, the Driver select shows only its icon too.
+- The Arc task controls show the Driver, performance, and auto start as task-wide
+  settings: they stay, read-only, for a user who cannot command the task.
 
 ## Devices
 

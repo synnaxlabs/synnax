@@ -24,6 +24,7 @@ import { User } from "@/feature/user";
 import { answerMethods } from "@/platform/core/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
+import { Session } from "@/session";
 import { createCore, createCoreState } from "@/session/core/testutil";
 import {
   awaitGranted,
@@ -105,6 +106,22 @@ describe("User.ProfileSettings", () => {
     await renderAs(as, <User.ProfileSettings />, createCoreState([core], core.key));
     await screen.findByText("Name");
     expect(screen.queryByText("Username")).toBeNull();
+  });
+
+  it("should log out of the selected Core", async () => {
+    const { as } = await loginAs("Engineer");
+    const core = createCore("Local");
+    const { wrapper, store } = await createConsoleWrapper({
+      client: as,
+      preloadedState: createCoreState([core], core.key),
+    });
+    await act(async () => {
+      render(<User.ProfileSettings />, { wrapper });
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Log out" }));
+    await waitFor(() =>
+      expect(Session.Core.selectSelected(store.getState())).toBeUndefined(),
+    );
   });
 
   it("should change the logged-in user's password", async () => {

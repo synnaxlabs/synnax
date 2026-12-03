@@ -412,9 +412,10 @@ export class Cache {
   }
 
   /**
-   * Re-checks every cached entry against the cluster: refreshes entries that
-   * still exist and tombstones entries that vanished. Runs each time the stream goes
-   * live and after every miss, for tables that declare a fetch.
+   * Re-checks every cached entry against the cluster: refreshes entries that still
+   * exist, tombstones entries that vanished, and evicts entries that the caller cannot
+   * retrieve. Runs each time the stream goes live and after every miss, for tables that
+   * declare a fetch.
    */
   private async reconcile(): Promise<void> {
     await Promise.all(

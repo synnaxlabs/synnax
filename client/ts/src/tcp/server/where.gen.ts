@@ -90,11 +90,11 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = ["key", "rack", "name"];
 
-/** @returns the position of record in key order. */
+/** @returns the position of record in storage order. */
 export const cursor = (record: Server): Cursor => ({ key: record.key });
 
 /**
- * Orders two positions by key, as the Core walks them.
+ * Orders two positions in storage order, as the Core walks them.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.

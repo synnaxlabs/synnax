@@ -20,6 +20,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -976,7 +977,7 @@ type EdgeConfig struct {
 	EdgeNode string `json:"edge_node" msgpack:"edge_node"`
 	// Authority is the control authority, from 0 to 255, of the writes that inbound tag
 	// commands make.
-	Authority uint8 `json:"authority" msgpack:"authority"`
+	Authority control.Authority `json:"authority" msgpack:"authority"`
 	// Tags contains the tags the edge node publishes.
 	Tags []EdgeTag `json:"tags" msgpack:"tags"`
 }
