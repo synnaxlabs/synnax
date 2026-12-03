@@ -114,7 +114,7 @@ TEST_F(KeysTest, RefusesShortRecord) {
 
 /// @brief it should refuse a key record whose name size runs past its end.
 TEST_F(KeysTest, RefusesNameLongerThanRecord) {
-    this->write_record(std::string("\x09\x00\x00\x00ab", 6));
+    this->write_record(std::string{'\x09', '\0', '\0', '\0', 'a', 'b'});
     ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), journal::CORRUPT);
 }
 
