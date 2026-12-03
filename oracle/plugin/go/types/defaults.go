@@ -849,13 +849,21 @@ func itemType(
 }
 
 // itemRules returns the type rules of the items of field, or nil when field is not a
-// collection.
+// collection. A Go pattern of the item type stands in for its portable one.
 func itemRules(field resolution.Field, table *resolution.Table) *validation.Rules {
 	item, _, ok := itemType(field, table)
 	if !ok {
 		return nil
 	}
-	return validation.TypeRules(validation.TypeChain(item, table))
+	chain := validation.TypeChain(item, table)
+	rules := validation.TypeRules(chain)
+	if m := validation.TypeMatches(chain, "go"); m != nil {
+		rules.Pattern, rules.PatternMessage = &m.Pattern, nil
+		if m.Message != "" {
+			rules.PatternMessage = &m.Message
+		}
+	}
+	return rules
 }
 
 // itemChecks returns the checks of the type rules of each item of a list, fixed-size

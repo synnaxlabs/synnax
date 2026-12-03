@@ -1677,6 +1677,10 @@ Node union on variant {
 					pointer Pointer { @validate pattern "^/a$" }
 				}
 			`, "test.Device.pointer has both a @validate and a @go validate pattern rule"),
+			Entry("with a portable pattern on a type whose base sets a Go one", `
+				Pointer = string { @go validate pattern "^/" }
+				Strict = Pointer { @validate pattern "^/a$" }
+			`, "test.Strict has both a @validate and a @go validate pattern rule"),
 			Entry("with a Go pattern on a type whose base sets a portable one", `
 				Host = string { @validate pattern "^h" }
 				Strict = Host { @go validate pattern "^x" }

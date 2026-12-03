@@ -968,6 +968,28 @@ var _ = Describe("SetDefaults and Validate generation", func() {
 			).ToBeValidGoSource()
 		})
 
+		It("Should check the Go pattern of an item type", func() {
+			source := `
+				@go output "core/pkg/service/x"
+
+				Pointer = string { @go validate pattern "^/" "starts with /" }
+
+				Item struct {
+					pointers Pointer[]
+					named    map<string, Pointer>
+				}
+			`
+			resp := MustGenerate(source, "x", loader, goPlugin)
+			ExpectContent(resp, "types.gen.go").ToContain(
+				"for i, item := range it.Pointers {",
+				`v.Ternary("pointers."+strconv.Itoa(i), `+
+					`!validatePattern0.MatchString(string(item)), "starts with /")`,
+				"for key, item := range it.Named {",
+				`v.Ternary("named."+key, `+
+					`!validatePattern0.MatchString(string(item)), "starts with /")`,
+			).ToBeValidGoSource()
+		})
+
 		It("Should not call Validate for an item rule that has no item check", func() {
 			source := `
 				@go output "core/pkg/service/x"

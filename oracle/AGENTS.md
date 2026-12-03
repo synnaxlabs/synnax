@@ -301,8 +301,8 @@ whitespace sets. Use it for a format that every client must refuse, such as a ho
 value that breaks it. Use it for a format that a portable regex cannot state, such as a
 JSON Pointer. On an alias or a distinct string type, such as `payload.Pointer`, it
 applies to every field of that type. The analyzer rejects a field or type with both
-rules, a regex Go cannot compile, and a Go pattern on a field or type whose type
-already sets one.
+rules, a regex Go cannot compile, and a Go pattern on a field or type whose type already
+sets one.
 
 `{Name}` in a pattern stands for the pattern of the type `Name` in the same file,
 without its outer `^` and `$`, as a `(?:...)` group. Write a regex once on a type, such

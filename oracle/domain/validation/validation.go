@@ -176,7 +176,13 @@ func FieldMatches(field resolution.Field, table *resolution.Table, lang string) 
 	if m := Matches(field.Domains, lang); m != nil {
 		return m
 	}
-	for _, t := range TypeChain(field.Type, table) {
+	return TypeMatches(TypeChain(field.Type, table), lang)
+}
+
+// TypeMatches returns the first pattern rule that a type of chain sets for lang, or nil
+// when none sets one.
+func TypeMatches(chain []resolution.Type, lang string) *Match {
+	for _, t := range chain {
 		if m := Matches(t.Domains, lang); m != nil {
 			return m
 		}
