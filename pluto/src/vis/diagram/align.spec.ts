@@ -1076,6 +1076,60 @@ describe("straightenLines", () => {
     expect(moves.size).toBe(0);
   });
 
+  it("should straighten each line of a run from where earlier moves put its ends", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+        {
+          source: createEnd("b", { x: 70, y: 13 }, "right"),
+          target: createEnd("c", { x: 110, y: 16 }, "left"),
+        },
+        {
+          source: createEnd("c", { x: 130, y: 16 }, "right"),
+          target: createEnd("d", { x: 170, y: 19 }, "left"),
+        },
+      ],
+      selected: new Set(),
+      fixed: new Set(),
+      degree: new Map([
+        ["a", 1],
+        ["b", 2],
+        ["c", 2],
+        ["d", 1],
+      ]),
+    });
+    expect(Object.fromEntries(moves)).toEqual({
+      a: { x: 0, y: 3 },
+      c: { x: 0, y: -3 },
+      d: { x: 0, y: -6 },
+    });
+  });
+
+  it("should never bend a line it already straightened", () => {
+    const moves = Diagram.straightenLines({
+      lines: [
+        {
+          source: createEnd("a", { x: 10, y: 10 }, "right"),
+          target: createEnd("b", { x: 50, y: 13 }, "left"),
+        },
+        {
+          source: createEnd("a", { x: 10, y: 30 }, "right"),
+          target: createEnd("b", { x: 50, y: 36 }, "left"),
+        },
+      ],
+      selected: new Set(),
+      fixed: new Set(),
+      degree: new Map([
+        ["a", 2],
+        ["b", 2],
+      ]),
+    });
+    expect(Object.fromEntries(moves)).toEqual({ b: { x: 0, y: -3 } });
+  });
+
   it("should skip a line whose handles do not face each other", () => {
     const moves = Diagram.straightenLines({
       lines: [

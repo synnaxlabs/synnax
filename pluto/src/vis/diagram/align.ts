@@ -309,8 +309,8 @@ const overlapsAcross = (a: box.Box, b: box.Box, dir: direction.Direction): boole
  * @returns how far each mover moves so that lines whose end handles face each other run
  * straight. A line counts only while its two symbols overlap across it, so a wider
  * step stays a bend. A selected mover moves to a partner outside the selection.
- * Otherwise, the mover with fewer lines moves. A fixed mover never moves, and each
- * mover moves at most once.
+ * Otherwise, the mover with fewer lines moves. A fixed mover never moves. Each line
+ * sees the moves before it, and an end of a line already straightened never moves.
  */
 export const straightenLines = ({
   lines,
@@ -319,7 +319,19 @@ export const straightenLines = ({
   degree,
 }: StraightenLinesParams): Map<string, xy.XY> => {
   const moves = new Map<string, xy.XY>();
-  for (const { source, target } of lines) {
+  const held = new Set<string>();
+  const moved = (end: LineEnd): LineEnd => {
+    const shift = moves.get(end.mover);
+    if (shift == null) return end;
+    return {
+      ...end,
+      box: box.translate(end.box, shift),
+      position: xy.translate(end.position, shift),
+    };
+  };
+  for (const line of lines) {
+    const source = moved(line.source);
+    const target = moved(line.target);
     if (source.mover === target.mover || target.side !== location.swap(source.side))
       continue;
     const axis = location.direction(source.side);
@@ -338,10 +350,11 @@ export const straightenLines = ({
         (degree.get(source.mover) ?? 0) < (degree.get(target.mover) ?? 0)
           ? [source, target]
           : [target, source];
-    const end = order.find((e) => !fixed.has(e.mover) && !moves.has(e.mover));
+    const end = order.find((e) => !fixed.has(e.mover) && !held.has(e.mover));
     if (end == null) continue;
     const shift = end === source ? offset : -offset;
-    moves.set(end.mover, xy.set(xy.ZERO, across, shift));
+    moves.set(end.mover, xy.translate(moves.get(end.mover) ?? xy.ZERO, across, shift));
+    held.add(source.mover).add(target.mover);
   }
   return moves;
 };
