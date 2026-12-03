@@ -1534,6 +1534,56 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 
+	Describe("User function named like a module member", func() {
+		It("Should run the user function and the module member", func(ctx SpecContext) {
+			trig := createVirtualCh(ctx, "user_set_trig", telem.Uint8T)
+			out := createVirtualCh(ctx, "user_set_out", telem.Uint8T)
+			name := "user_set_" + uuid.New().String()[:8]
+			responses, closeStreamer := openTestStreamer(
+				ctx,
+				channel.Keys{out.Key()},
+				2,
+			)
+			defer closeStreamer()
+			prog := arc.Text{Raw: fmt.Sprintf(`
+				import status
+
+				func set() {x u8} u8 {
+				    return x * 2
+				}
+
+				%[1]s -> set() -> %[2]s
+				%[1]s == 3 => status.set(key_or_name="%[3]s", message="m", variant="info")
+			`, trig.Name, out.Name, name)}
+			t := newTask(ctx, newTextFactory(ctx, prog))
+			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+			defer func() { Expect(t.Stop()).To(Succeed()) }()
+			time.Sleep(20 * time.Millisecond)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           []channel.Key{trig.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			Expect(
+				w.Write(frame.NewUnary(trig.Key(), telem.NewSeriesV[uint8](3))),
+			).To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			var res framer.StreamerResponse
+			Eventually(responses).Should(Receive(&res))
+			Expect(res.Frame.Get(out.Key()).Series[0].ValueAt[uint8](0)).
+				To(Equal(uint8(6)))
+			Eventually(func(g Gomega) {
+				var stat status.Status[struct{}]
+				g.Expect(statusSvc.NewRetrieve[struct{}]().
+					Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
+						return s.Name == name, nil
+					})).
+					Entry(&stat).Exec(ctx, db)).To(Succeed())
+				g.Expect(stat.Variant).To(Equal(status.VariantInfo))
+			}).Should(Succeed())
+		})
+	})
+
 	Describe("Sequence with consecutive status.set steps", func() {
 		It("Should advance through every status.set step", func(ctx SpecContext) {
 			trig := createVirtualCh(ctx, "seq_status_trig", telem.Uint8T)

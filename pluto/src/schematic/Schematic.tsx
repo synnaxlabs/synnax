@@ -49,6 +49,7 @@ import { Select } from "@/schematic/select";
 import { type Hits, SelectionClicks } from "@/schematic/SelectionClicks";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
+import { useConvert } from "@/schematic/useConvert";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
 
@@ -97,6 +98,12 @@ const lockUnitsOf = (
 
 const isLocked = (units: readonly string[], pinned: ReadonlySet<string>): boolean =>
   units.length > 0 && units.every((k) => pinned.has(k));
+
+/** Convert puts tees at the shared connection points of a schematic a person edits. */
+const Convert = (): null => {
+  useConvert();
+  return null;
+};
 
 const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
@@ -569,6 +576,7 @@ export const Schematic = ({
             onClick={handleSelectionClick}
           />
           {children}
+          {editable && <Convert />}
           {!editable &&
             !tooltipsDisabled &&
             hiders === 0 &&

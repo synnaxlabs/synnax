@@ -2044,6 +2044,19 @@ TEST(MathModuleTest, CreatesDerivativeWithQualifiedTypeViaMultiFactory) {
     ASSERT_NE(node, nullptr);
 }
 
+/// @brief it should create the deprecated bare avg through a MultiFactory.
+TEST(MathModuleTest, CreatesNodeWithBareTypeViaMultiFactory) {
+    TestSetup setup(types::Kind::F64, "avg");
+    auto ir_node = setup.ir.nodes[1];
+    ir_node.type = "avg";
+    auto module = std::make_shared<Module>();
+    runtime::node::MultiFactory multi({module});
+    auto node = ASSERT_NIL_P(
+        multi.create(runtime::node::Config(setup.ir, ir_node, setup.make_target_node()))
+    );
+    ASSERT_NE(node, nullptr);
+}
+
 /// @brief A node missing its input param must fail at construction, not throw at
 /// runtime.
 TEST(MathConstructionTest, ErrorsWhenInputMissing) {
