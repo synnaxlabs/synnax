@@ -60,21 +60,28 @@ a keyed call, inside the transaction:
 1. Derive with HKDF-SHA256 from the key, salted with the subject and the path: a record
    ID, a response key, and a request MAC key.
 2. Look up the record. When one exists and has not expired, compare the MAC of the
-   request. A match returns the decrypted response and writes nothing. A mismatch is a
-   validation error: the key was used for another request.
+   request. A match checks access again (below), then returns the decrypted response and
+   writes nothing. A mismatch is a validation error: the key was used for another
+   request.
 3. Otherwise run `apply` and the RBAC check as today. Then store the record: the MAC of
-   the request, the response encrypted with AES-256-GCM, and the expiry.
+   the request, the access the check needed, the response encrypted with AES-256-GCM,
+   and the expiry.
 
 The record is written after the RBAC check, so the check never sees it. A keyed param on
 an endpoint that did not opt in is a validation error, never a silent no-op.
 
-**Concurrent duplicates wait.** A Gorp transaction holds the write lock of the DB
-(`gorp/gorp.go:89`). A second call with the same key waits for the first to commit, then
-finds its record and replays. No new state, no "in flight" error.
+**Concurrent duplicates wait.** Gorp runs the transactions of one DB one at a time. A
+transaction takes the DB lock alone in `OpenTx` (`gorp/gorp.go:89`) and releases it only
+in `end`, after its writes are visible or rolled back (`gorp/gorp.go:477`). `bind.Write`
+opens its transaction on that DB (`core/pkg/api/bind/write.go`). So a second call with
+the same key blocks in `OpenTx` until the first ends, then finds its record and replays.
+No per-record lock, no conflict retry, no "in flight" error.
 
 **RBAC.** The subject is in the salt, so a key replays only for the subject that made
-the record. A replay does not check access again: it returns a response that the subject
-was already given.
+the record. A replay enforces again the access that the first call needed, against the
+committed policies, with the same enforcer as `bind.check`. When the subject lost that
+access between the two calls, the replay fails with access denied and returns nothing.
+The cost is one RBAC check.
 
 **The response key never stays on the Core.** The secret service encrypts under a key
 that the Core holds (`core/pkg/service/secret/encryption.go:145`); that would let a copy
@@ -120,6 +127,7 @@ Driver needs no per-call derivation. A successful enrollment clears the key.
 | Lost response               | The retry replays the same rack, or the same key and token     |
 | Driver restart              | The saved key replays the same way                             |
 | API key create denied       | Delete the new rack and clear the key, so a retry starts fresh |
+| Replay denied               | Clear the key and return access denied, as today               |
 | Damaged saved state         | Warn, start a new key; at most one orphan rack                 |
 | Host name changed mid-retry | Mismatch error; clear the key and start again                  |
 | Retry after the TTL         | A second rack, as today; the Driver logs it                    |
@@ -174,9 +182,10 @@ Stripe and the IETF draft return 409 because their stores have no such lock.
 needs a key. It could later make enrollment one call, but it is a Driver-only endpoint
 that the general key makes optional.
 
-**5.4 Replay skips the access check.** The subject is in the salt, and the response was
-already given. The trade is real: a revoked create permission still replays within the
-TTL.
+**5.4 Replay checks access again.** Skipping the check would let a subject whose create
+permission was revoked still get the response, an API key token included, for the whole
+TTL. The trade is real: a Driver whose user lost access mid-enrollment gets access
+denied on replay, and its rack stays until an admin deletes it.
 
 **5.5 Prior art.** Stripe sends `Idempotency-Key`, stores the first response for at
 least 24 hours, and errors on a changed body. The IETF draft
