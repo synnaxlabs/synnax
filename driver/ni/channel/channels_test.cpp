@@ -719,7 +719,11 @@ TEST(ChannelsTest, ParseDOChan) {
     ASSERT_NIL(p.error());
     ASSERT_NE(chan, nullptr);
     EXPECT_EQ(chan->enabled, true);
-    EXPECT_EQ(chan->dev_key->to_string(), "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90");
+    ASSERT_TRUE(chan->dev_key.has_value());
+    EXPECT_EQ(
+        chan->dev_key.value().to_string(),
+        "5e1b2f5c-0c3a-4d8e-9f62-3a7d1c4b8e90"
+    );
     chan->bind_remote_info(synnax::channel::Channel(), "cDAQ1Mod2");
     std::shared_ptr<daqmx::MockAPI> mock;
     const auto dmx = mock_dmx(mock);
