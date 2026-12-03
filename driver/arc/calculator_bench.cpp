@@ -26,8 +26,8 @@ namespace driver::arc { namespace {
 /// @brief a calculator for a chain of depth calculated channels over one int64 base
 /// channel, each one the one before it plus one.
 struct Chain {
-    synnax::channel::Key base;
-    synnax::channel::Key last;
+    synnax::channel::Key base = 0;
+    synnax::channel::Key last = 0;
     Calculator calculator;
 };
 
