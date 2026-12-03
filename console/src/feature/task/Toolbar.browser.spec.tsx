@@ -45,7 +45,11 @@ import {
 } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import { createBusSlave, createMaster, STATUS_ENTRY } from "@/feature/ethercat/testutil";
+import {
+  createBusSlave,
+  createMaster,
+  STATUS_ENTRY,
+} from "@/feature/ethercat/testutil";
 import { NI } from "@/feature/ni";
 import { createNIDevice } from "@/feature/ni/task/testutil";
 import { Task } from "@/feature/task";
