@@ -639,6 +639,14 @@ var _ = Describe("Test broker", func() {
 		}()
 		Eventually(stopped).Should(BeClosed())
 	})
+
+	It("Should stop after every other cleanup of the spec", func() {
+		var addr string
+		DeferCleanup(func() {
+			Expect(MustSucceed(net.Dial("tcp", addr)).Close()).To(Succeed())
+		})
+		addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(startBroker(0).port))
+	})
 })
 
 func (b *testBroker) publish(topic, payload string, retained bool) {
