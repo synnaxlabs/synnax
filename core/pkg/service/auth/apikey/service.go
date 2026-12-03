@@ -140,7 +140,10 @@ func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
 			"must be at most %s",
 			maxLifetime,
 		)
-		return now.Add(e.Value), v.Error()
+		if err := v.Error(); err != nil {
+			return 0, err
+		}
+		return now.Add(e.Value), nil
 	case AtExpiry:
 		v.Ternary("expiry.value", e.Value <= now, "must be in the future")
 		v.Ternaryf(
@@ -149,7 +152,10 @@ func (s *Service) Expires(expiry Expiry) (telem.TimeStamp, error) {
 			"must be at most %s from now",
 			maxLifetime,
 		)
-		return e.Value, v.Error()
+		if err := v.Error(); err != nil {
+			return 0, err
+		}
+		return e.Value, nil
 	default:
 		panic(errors.Newf("api_key: unknown expiry %T", e))
 	}
