@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, task } from "@synnaxlabs/client";
+import { ethercat, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -18,17 +18,17 @@ import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
-  createIdentifier,
+  createBusSlave,
+  createMaster,
   createPDOs,
-  createSlaveDevice,
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
 import { Device } from "@/platform/device";
-import { createDeviceResource } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
 import { findButton } from "@/platform/modals/testutil";
 import {
   createBaseProps,
+  createResource,
   createSelection,
   createState,
 } from "@/platform/tree/testutil";
@@ -43,12 +43,12 @@ import {
 const client = createTestClient();
 
 interface SlaveLoaderProps {
-  deviceKey: device.Key;
+  slaveKey: ethercat.slave.Key;
 }
 
-const SlaveLoader = ({ deviceKey }: SlaveLoaderProps): ReactElement | null => {
-  const { data } = EtherCAT.Device.useResultSlave({ key: deviceKey });
-  return data == null ? null : <span>{`loaded:${deviceKey}`}</span>;
+const SlaveLoader = ({ slaveKey }: SlaveLoaderProps): ReactElement | null => {
+  const { data } = EtherCAT.Slave.useRetrieve({ key: slaveKey });
+  return data == null ? null : <span>{`loaded:${slaveKey}`}</span>;
 };
 
 /** The menu items, with Configure opening the dialog as the slave select opens it. */
@@ -65,21 +65,23 @@ const Items = (props: Omit<Device.ContextMenuItemsProps, "onConfigure">) => {
 };
 
 /**
- * Mounts the context menu in two phases: first loads the slaves into the Flux device
+ * Mounts the context menu in two phases: first loads the slaves into the Flux slave
  * cache (the tree does this in production before a menu can open), then mounts the
- * menu items so their enabled/disabled computation sees the cached devices.
+ * menu items so their enabled/disabled computation sees the cached slaves.
  */
-const renderContextMenu = async (devices: EtherCAT.Device.SlaveDevice[]) => {
+const renderContextMenu = async (slaves: ethercat.slave.Slave[]) => {
   const { wrapper, store } = await createConsoleWrapper({ client });
   const proj = await client.projects.create({
     name: uniqueName("proj"),
   });
   store.dispatch(Session.Project.select(proj.key));
-  const keys = devices.map((d) => d.key);
-  const loaders = keys.map((k) => <SlaveLoader key={k} deviceKey={k} />);
+  const keys = slaves.map((s) => s.key);
+  const loaders = keys.map((k) => <SlaveLoader key={k} slaveKey={k} />);
   const result = render(<div>{loaders}</div>, { wrapper });
   for (const k of keys) await screen.findByText(`loaded:${k}`);
-  const resources = devices.map((d) => createDeviceResource(d));
+  const resources = slaves.map((s) =>
+    createResource(ethercat.slave.resourceID(s.key), s.name),
+  );
   const props = {
     ...createBaseProps({ client, store }),
     selection: createSelection({ ids: resources.map((r) => r.id) }),
@@ -101,24 +103,23 @@ const renderContextMenu = async (devices: EtherCAT.Device.SlaveDevice[]) => {
   return { store };
 };
 
+/** Creates a master on a new rack. */
+const createBus = async (): Promise<ethercat.master.Master> => {
+  const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
+  return await createMaster(client, rack.key);
+};
+
 const createSlave = async (
   enabled: boolean,
-  properties: Partial<EtherCAT.Device.SlaveProperties> = {},
-) => {
-  const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-  return await createSlaveDevice(client, rack.key, {
-    identifier: createIdentifier(),
-    network: "eth0",
-    enabled,
-    ...properties,
-  });
-};
+  overrides: Partial<ethercat.slave.New> = {},
+): Promise<ethercat.slave.Slave> =>
+  await createBusSlave(client, await createBus(), { disabled: !enabled, ...overrides });
 
 const createMode = (
   name: string,
   assignActivate: number,
-  sync0Cycle = 0,
-): EtherCAT.Device.OpMode => ({
+  sync0Cycle?: number,
+): ethercat.slave.OpMode => ({
   name,
   assignActivate,
   sync0Cycle,
@@ -172,20 +173,19 @@ const MODE_TEXTS = [
     help: "SYNC0 ticks each bus cycle. SYNC1 ticks every 2 bus cycles.",
   },
 ];
-const STALE_CHOICE = { index: 1, assignActivate: 0x0700, sync0Cycle: 0, sync1Cycle: 0 };
+const STALE_CHOICE = { index: 1, assignActivate: 0x0700 };
 const STALE_ERROR =
   "The device no longer lists this mode, so the network fails to start. Pick a mode.";
 
 /** Whether a save is in flight, which disables the button until the Core answers. */
 const saving = () => findButton("Save").getAttribute("aria-disabled") != null;
 
-const retrieveOpMode = async (key: device.Key) =>
-  (await client.devices.retrieve({ key, schemas: EtherCAT.Device.SLAVE_SCHEMAS }))
-    .properties.opMode;
+const retrieveOpMode = async (key: ethercat.slave.Key) =>
+  (await client.ethercat.slaves.retrieve({ key })).opMode;
 
-/** Opens the Configure dialog from the menu of a slave with the given properties. */
-const openConfigure = async (properties: Partial<EtherCAT.Device.SlaveProperties>) => {
-  const slave = await createSlave(true, properties);
+/** Opens the Configure dialog from the menu of a slave with the given fields. */
+const openConfigure = async (overrides: Partial<ethercat.slave.New>) => {
+  const slave = await createSlave(true, overrides);
   await renderContextMenu([slave]);
   fireEvent.click(await screen.findByText("Configure"));
   await screen.findByText("Sync mode");
@@ -262,16 +262,15 @@ describe("EtherCAT device ContextMenuItems", () => {
 
   describe("several new slaves", () => {
     const renderNewSlaves = async () => {
-      const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-      const create = async (position: number, pdos: EtherCAT.Device.PDOs) =>
-        await createSlaveDevice(
-          client,
-          rack.key,
-          { name: "IOLITEr 6xSTG", network: "eth0", position, pdos },
-          false,
-        );
-      const second = await create(2, createPDOs());
-      const first = await create(1, { inputs: [STATUS_ENTRY], outputs: [] });
+      const master = await createBus();
+      const create = async (pdos: ethercat.slave.PDOs) =>
+        await createBusSlave(client, master, {
+          name: "IOLITEr 6xSTG",
+          identifier: "",
+          pdos,
+        });
+      const first = await create({ inputs: [STATUS_ENTRY], outputs: [] });
+      const second = await create(createPDOs());
       const { store } = await renderContextMenu([second, first]);
       return { first, second, store };
     };
@@ -295,24 +294,19 @@ describe("EtherCAT device ContextMenuItems", () => {
         second.key,
       ]);
       expect(screen.queryByText("Sync mode")).toBeNull();
-      const saved = await client.devices.retrieve({
-        key: [first.key, second.key],
-        schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-      });
-      expect(saved.map((d) => d.configured)).toEqual([true, true]);
-      expect(new Set(saved.map((d) => d.properties.identifier)).size).toBe(2);
+      const saved = await client.ethercat.slaves.retrieve([first.key, second.key]);
+      const identifiers = new Set(saved.map((s) => s.identifier));
+      expect(identifiers.has("")).toBe(false);
+      expect(identifiers.size).toBe(2);
     });
 
-    it("should offer no task for modules on different networks", async () => {
-      const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-      const create = async (network: string) =>
-        await createSlaveDevice(
-          client,
-          rack.key,
-          { network, pdos: createPDOs() },
-          false,
-        );
-      await renderContextMenu([await create("eth0"), await create("eth1")]);
+    it("should offer no task for modules on different masters", async () => {
+      const create = async () =>
+        await createBusSlave(client, await createBus(), {
+          identifier: "",
+          pdos: createPDOs(),
+        });
+      await renderContextMenu([await create(), await create()]);
       expect(await screen.findByText("Disable")).toBeTruthy();
       expect(screen.queryByText("Create read task")).toBeNull();
       expect(screen.queryByText("Create write task")).toBeNull();
@@ -327,9 +321,9 @@ describe("EtherCAT device ContextMenuItems", () => {
         schemas: EtherCAT.Task.WRITE_SCHEMAS,
       });
       expect(write.config.channels.map((ch) => ch.device)).toEqual([second.key]);
-      expect((await client.devices.retrieve({ key: first.key })).configured).toBe(
-        false,
-      );
+      expect(
+        (await client.ethercat.slaves.retrieve({ key: first.key })).identifier,
+      ).toBe("");
     });
   });
 
@@ -339,16 +333,8 @@ describe("EtherCAT device ContextMenuItems", () => {
     await renderContextMenu([slaveA, slaveB]);
     fireEvent.click(await screen.findByText("Disable"));
     await waitFor(async () => {
-      const updatedA = await client.devices.retrieve({
-        key: slaveA.key,
-        schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-      });
-      const updatedB = await client.devices.retrieve({
-        key: slaveB.key,
-        schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-      });
-      expect(updatedA.properties.enabled).toBe(false);
-      expect(updatedB.properties.enabled).toBe(false);
+      const updated = await client.ethercat.slaves.retrieve([slaveA.key, slaveB.key]);
+      expect(updated.map((s) => s.disabled)).toEqual([true, true]);
     });
   });
 
@@ -357,17 +343,13 @@ describe("EtherCAT device ContextMenuItems", () => {
     await renderContextMenu([slave]);
     fireEvent.click(await screen.findByText("Enable"));
     await waitFor(async () => {
-      const updated = await client.devices.retrieve({
-        key: slave.key,
-        schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-      });
-      expect(updated.properties.enabled).toBe(true);
+      const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+      expect(updated.disabled).toBe(false);
     });
   });
 
   it("should offer one Configure item for a new slave", async () => {
-    const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const slave = await createSlaveDevice(client, rack.key, { network: "eth0" }, false);
+    const slave = await createBusSlave(client, await createBus(), { identifier: "" });
     await renderContextMenu([slave]);
     expect(await screen.findAllByText("Configure")).toHaveLength(1);
   });
@@ -397,8 +379,6 @@ describe("EtherCAT device ContextMenuItems", () => {
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 1,
           assignActivate: 0x0300,
-          sync0Cycle: 0,
-          sync1Cycle: 0,
         }),
       );
     });
@@ -424,7 +404,7 @@ describe("EtherCAT device ContextMenuItems", () => {
     it("should put the slave back in auto when the auto mode is picked", async () => {
       const slave = await openConfigure({
         opModes: [SM_MODE, DC_MODE],
-        opMode: { index: 1, assignActivate: 0x0300, sync0Cycle: 0, sync1Cycle: 0 },
+        opMode: { index: 1, assignActivate: 0x0300 },
       });
       fireEvent.click(screen.getByRole("button", { name: /^Mode/ }));
       fireEvent.click(
@@ -469,7 +449,6 @@ describe("EtherCAT device ContextMenuItems", () => {
           index: 0,
           assignActivate: 0x0300,
           sync0Cycle: 300_000,
-          sync1Cycle: 0,
         }),
       );
     });
@@ -484,6 +463,7 @@ describe("EtherCAT device ContextMenuItems", () => {
             index: 0x8020,
             subIndex: 9,
             value: 0,
+            unlisted: false,
             shared: false,
             opMode: {
               index: 1,
@@ -526,7 +506,6 @@ describe("EtherCAT device ContextMenuItems", () => {
           index: 0,
           assignActivate: 0x0300,
           sync0Cycle: 62_600,
-          sync1Cycle: 0,
         }),
       );
     });
@@ -549,8 +528,6 @@ describe("EtherCAT device ContextMenuItems", () => {
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 0,
           assignActivate: 0x0300,
-          sync0Cycle: 0,
-          sync1Cycle: 0,
         }),
       );
     });
@@ -569,7 +546,6 @@ describe("EtherCAT device ContextMenuItems", () => {
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 0,
           assignActivate: 0x0300,
-          sync0Cycle: 0,
           sync1Cycle: 1_000_000_000,
         }),
       );
@@ -650,7 +626,6 @@ describe("EtherCAT device ContextMenuItems", () => {
           index: 0,
           assignActivate: 0x0300,
           sync0Cycle: 300_000,
-          sync1Cycle: 0,
         },
       });
       fireEvent.click(screen.getByRole("button", { name: /^Mode/ }));
@@ -666,7 +641,7 @@ describe("EtherCAT device ContextMenuItems", () => {
     });
 
     it("should not save a chosen mode that gives no SYNC0 cycle", async () => {
-      const smChoice = { index: 0, assignActivate: 0, sync0Cycle: 0, sync1Cycle: 0 };
+      const smChoice = { index: 0, assignActivate: 0 };
       const slave = await openConfigure({
         opModes: [SM_MODE, NO_CYCLE_MODE],
         opMode: smChoice,
@@ -689,7 +664,6 @@ describe("EtherCAT device ContextMenuItems", () => {
           index: 1,
           assignActivate: 0x0300,
           sync0Cycle: 300_000,
-          sync1Cycle: 0,
         }),
       );
     });
@@ -710,8 +684,6 @@ describe("EtherCAT device ContextMenuItems", () => {
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 1,
           assignActivate: 0x0301,
-          sync0Cycle: 0,
-          sync1Cycle: 0,
         }),
       );
     });
@@ -747,8 +719,6 @@ describe("EtherCAT device ContextMenuItems", () => {
         expect(await retrieveOpMode(slave.key)).toEqual({
           index: 1,
           assignActivate: 0x0300,
-          sync0Cycle: 0,
-          sync1Cycle: 0,
         }),
       );
     });
