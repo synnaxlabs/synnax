@@ -142,24 +142,6 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// UpdateRequest names a master and the one field group to write to it.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update master.Update `json:"update" msgpack:"update"`
-	// Key selects the master to update.
-	Key master.Key `json:"key" msgpack:"key"`
-}
-
-// Update writes one field group to a master and keeps the other as stored. It returns
-// a validation error when the request carries no group.
-func (s *Service) Update(
-	ctx context.Context,
-	tx gorp.Tx,
-	req UpdateRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Master.NewWriter(tx).ApplyUpdate(ctx, req.Key, req.Update)
-}
-
 // DispatchRequest carries an action sequence to apply to one master. DispatchKey is a
 // client-generated identifier for the batch, echoed on the broadcast so the sender
 // recognizes its own echo.

@@ -28,7 +28,6 @@ import { Sift } from "@/feature/sift";
 import { devicesOf, getIcon, ownedChannelsOf } from "@/feature/task/types";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
-import { FLAGS } from "@/flags";
 import { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
@@ -43,7 +42,9 @@ const FORMS: Task.Forms = {
   ...OPCUA.Task.FORMS,
   ...PagerDuty.Task.FORMS,
   ...Sift.Task.FORMS,
-  ...(FLAGS.bus ? { ...Serial.Task.FORMS, ...TCP.Task.FORMS, ...UDP.Task.FORMS } : {}),
+  ...Serial.Task.FORMS,
+  ...TCP.Task.FORMS,
+  ...UDP.Task.FORMS,
 };
 
 const Content: Panel.Content = () => {

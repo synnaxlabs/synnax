@@ -28,6 +28,7 @@ from synnax.schematic import symbol
 from x import (
     border,
     color as color__,
+    control as control_,
     filter,
     notation as notation_,
     spatial,
@@ -147,7 +148,7 @@ class ControlStateConfig(BaseModel):
             symbol.
     """
 
-    authority: int | None = Field(default=None, ge=0, le=255)
+    authority: control_.Authority | None = Field(default=None, ge=0, le=255)
     hidden: bool = False
     chip_hidden: bool = False
     indicator_hidden: bool = False
@@ -250,7 +251,7 @@ class Order(BaseModel):
     """Is a sort of schematics.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -427,7 +428,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the schematics to retrieve. An absent where selects all of them.
         search_term: Keeps the schematics that match the term, closest match first.
-        order: Sorts the schematics. An absent order sorts them by key.
+        order: Sorts the schematics. An absent order returns them in no set order.
         after: Starts the schematics strictly past this position in their order.
         limit: Is the most schematics to return.
     """

@@ -46,7 +46,7 @@ var (
 	// The handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apikv.CreateRequest, apikv.CreateResponse]
 	retrieve freighter.UnaryHandler[apikv.RetrieveRequest, apikv.RetrieveResponse]
-	dispatch freighter.UnaryHandler[apikv.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apikv.DispatchRequest, apikv.DispatchResponse]
 	del      freighter.UnaryHandler[apikv.DeleteRequest, struct{}]
 )
 

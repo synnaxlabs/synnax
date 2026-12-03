@@ -623,7 +623,7 @@ struct ZIndex {
 /// @brief CustomScale applies a user-defined scale to the raw measurement.
 struct CustomScale {
     /// @brief custom_scale is the scale applied to the raw measurement.
-    Scale custom_scale = NoneScale{};
+    Scale custom_scale = Scale{std::in_place_type<NoneScale>};
 
     static CustomScale parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -872,7 +872,7 @@ struct AIThermocoupleChannel : public BaseAIChannel, public MinMaxVal {
     /// @brief thermocouple_type selects the thermocouple alloy type.
     std::string thermocouple_type = THERMOCOUPLE_TYPE_J;
     /// @brief cjc is the cold-junction compensation applied to the reading.
-    CJC cjc = BuiltInCJC{};
+    CJC cjc = CJC{std::in_place_type<BuiltInCJC>};
 
     static AIThermocoupleChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

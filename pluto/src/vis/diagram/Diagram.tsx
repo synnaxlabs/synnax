@@ -207,7 +207,8 @@ export interface DiagramProps
   onDelete?: (keys: SelectionKeys) => void;
 }
 
-const DELETE_KEY_CODES: Triggers.Trigger = ["Backspace", "Delete"];
+/** The keys that delete the selection. Menus show the first. */
+export const DELETE_KEYS: Triggers.Key[] = ["Backspace", "Delete"];
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
 
 export const create = ({
@@ -482,7 +483,16 @@ export const create = ({
       zoomActivationKeyCode: zoomTriggers,
     };
 
-    const containerRefs = useCombinedRefs(ref, resizeRef);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    // The focus is on the diagram when it is in the container, outside a text field.
+    const handleHasFocus = (): boolean => {
+      const container = containerRef.current;
+      const active = document.activeElement;
+      if (container == null || active == null || !container.contains(active))
+        return false;
+      return !isInputOrContentEditable({ target: active });
+    };
 
     const ctxValue = {
       visible,
@@ -494,6 +504,7 @@ export const create = ({
       viewportMode,
       onViewportModeChange,
       triggers,
+      hasFocus: handleHasFocus,
     };
 
     const defautlViewport = diagram.translateViewportForward(viewport);
@@ -584,7 +595,7 @@ export const create = ({
                 selectionMode={SelectionMode.Partial}
                 multiSelectionKeyCode={MULTI_SELECT_KEY_CODES}
                 proOptions={PRO_OPTIONS}
-                deleteKeyCode={DELETE_KEY_CODES}
+                deleteKeyCode={DELETE_KEYS}
                 snapToGrid={snapToGrid}
                 forceColorMode={dark ? "dark" : "light"}
                 {...rest}

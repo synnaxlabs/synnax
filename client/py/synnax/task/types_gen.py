@@ -66,7 +66,7 @@ class Order(BaseModel):
     """Is a sort of tasks.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -253,7 +253,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the tasks to retrieve. An absent where selects all of them.
         search_term: Keeps the tasks that match the term, closest match first.
-        order: Sorts the tasks. An absent order sorts them by key.
+        order: Sorts the tasks. An absent order returns them in no set order.
         after: Starts the tasks strictly past this position in their order.
         limit: Is the most tasks to return.
         include_status: Includes the status of each record.

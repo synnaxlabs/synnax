@@ -8,16 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { status } from "@synnaxlabs/client";
-import { Button } from "@synnaxlabs/lyra/button";
 import type { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { deep, type TimeStamp } from "@synnaxlabs/x";
-import type { ReactElement } from "react";
 
 import { Framer } from "@/platform/framer";
 import { Rack } from "@/platform/rack";
 import { Bar } from "@/platform/task/controls/Bar";
+import { Setting } from "@/platform/task/controls/Setting";
 import { useRegistry } from "@/platform/task/registry";
 import { formPath } from "@/platform/task/types";
 import { useDrifted, useUndeployed } from "@/platform/task/useDrifted";
@@ -29,32 +28,9 @@ const path = deep.path<{
   config: { dataSavingDisabled: boolean; autoStart: boolean };
 }>();
 
-interface SettingProps {
-  label: string;
-  onIcon: ReactElement;
-  offIcon: ReactElement;
-  value: boolean;
-  onChange: (value: boolean) => void;
-}
-
-const Setting = ({ label, onIcon, offIcon, value, onChange }: SettingProps) => {
-  const isPreview = useIsPreview();
-  return (
-    <Button.Toggle
-      value={value}
-      onChange={onChange}
-      disabled={isPreview}
-      tooltip={`${label} ${value ? "on" : "off"}`}
-      aria-label={label}
-    >
-      {value ? onIcon : offIcon}
-      {value ? "On" : "Off"}
-    </Button.Toggle>
-  );
-};
-
 // The task-wide settings of the form, for a config that carries them.
 const Settings = () => {
+  const isPreview = useIsPreview();
   const dataSaving = Form.useField(path.config.dataSavingDisabled, {
     optional: true,
   });
@@ -68,6 +44,7 @@ const Settings = () => {
           offIcon={<Icon.DatabaseOff />}
           value={!dataSaving.value}
           onChange={(v) => dataSaving.onChange(!v)}
+          disabled={isPreview}
         />
       )}
       {autoStart != null && (
@@ -77,6 +54,7 @@ const Settings = () => {
           offIcon={<Icon.AutoStartOff />}
           value={autoStart.value}
           onChange={autoStart.onChange}
+          disabled={isPreview}
         />
       )}
     </>

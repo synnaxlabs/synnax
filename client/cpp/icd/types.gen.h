@@ -676,7 +676,8 @@ identifier_from_proto(const ::service::icd::pb::Identifier &pb);
 
 /// @brief Order is a sort of icds.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -916,7 +917,7 @@ framing_from_proto(const ::service::icd::pb::Framing &pb);
 struct RetrieveOptions {
     /// @brief search_term keeps the icds that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the icds. An absent order sorts them by key.
+    /// @brief order sorts the icds. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the icds strictly past this position in their order.
     std::optional<Cursor> after;
@@ -930,7 +931,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the icds that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the icds. An absent order sorts them by key.
+    /// @brief order sorts the icds. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the icds strictly past this position in their order.
     std::optional<Cursor> after;

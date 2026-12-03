@@ -204,7 +204,7 @@ inline CustomScale CustomScale::parse(x::json::Parser parser) {
     return CustomScale{
         .custom_scale = parser.has("custom_scale")
                           ? parse_scale(parser.child("custom_scale"))
-                          : Scale{NoneScale{}},
+                          : Scale{std::in_place_type<NoneScale>},
     };
 }
 
@@ -1127,7 +1127,8 @@ inline AIThermocoupleChannel AIThermocoupleChannel::parse(x::json::Parser parser
     static_cast<MinMaxVal &>(result) = MinMaxVal::parse(parser);
     result.units = parser.field<std::string>("units", "DegC");
     result.thermocouple_type = parser.field<std::string>("thermocouple_type", "J");
-    result.cjc = parser.has("cjc") ? parse_cjc(parser.child("cjc")) : CJC{BuiltInCJC{}};
+    result.cjc = parser.has("cjc") ? parse_cjc(parser.child("cjc"))
+                                   : CJC{std::in_place_type<BuiltInCJC>};
     result.type = parser.field<std::string>("type");
     return result;
 }

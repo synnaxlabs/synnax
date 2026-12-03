@@ -133,4 +133,26 @@ x::errors::Error create_new(
 /// one that a concurrent create_new(path) holds on Windows, stays for a later call.
 /// @returns an error when the directory fails to list.
 x::errors::Error remove_temps(const std::filesystem::path &path);
+
+/// @brief removes the file at path, and returns after the removal is on the disk.
+/// Windows has no directory sync, so there a power loss can undo the removal.
+x::errors::Error remove(const std::filesystem::path &path);
+
+/// @brief an exclusive lock on a directory, so only one process uses it. The lock
+/// releases when the lock is destroyed or the process exits.
+class Lock {
+    std::unique_ptr<File> file;
+    explicit Lock(std::unique_ptr<File> file);
+
+public:
+    /// @brief releases the lock.
+    ~Lock();
+
+    /// @brief takes the lock of dir, which must exist, and calls on_create with the
+    /// lock file when it creates it.
+    /// @returns LOCKED when another holder has the lock, or the error of the lock call
+    /// for any other failure.
+    static std::pair<std::unique_ptr<Lock>, x::errors::Error>
+    open(const std::filesystem::path &dir, const OnCreate &on_create = no_create_hook);
+};
 }

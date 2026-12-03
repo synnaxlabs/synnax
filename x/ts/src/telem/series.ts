@@ -18,23 +18,16 @@ import type { numeric } from "@/numeric";
 import { primitive } from "@/primitive";
 import { bounds } from "@/spatial";
 import { strings } from "@/strings";
+import { type CrudeDataType, DataType } from "@/telem/dataType";
 import {
   type GLBufferController,
   type GLBufferUsage,
   glBufferUsageZ,
 } from "@/telem/gl";
-import {
-  type CrudeDataType,
-  type CrudeTimeStamp,
-  DataType,
-  type NumberArray,
-  Size,
-  type TelemValue,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-  type TypedArray,
-} from "@/telem/telem";
+import { Size } from "@/telem/size";
+import { type CrudeTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@/telem/time";
+import type { NumberArray, TypedArray } from "@/telem/typedArray";
+import type { TelemValue } from "@/telem/value";
 import { uuid } from "@/uuid";
 
 interface GL {

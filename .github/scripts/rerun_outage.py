@@ -95,7 +95,7 @@ def candidates(runs: list[Run], heads: set[str], since: datetime) -> list[Run]:
 
 def _rows(api: Api, path: str, jq: str) -> list[dict[str, Any]]:
     out = api(path, "--paginate", "--jq", f"{jq} | tojson")
-    return [json.loads(line) for line in out.splitlines()]
+    return [json.loads(line) for line in out.split("\n") if line]
 
 
 def _current(api: Api, repo: str, number: int, sha: str) -> bool:

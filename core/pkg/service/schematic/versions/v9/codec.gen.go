@@ -16,6 +16,7 @@ import (
 	symbol "github.com/synnaxlabs/synnax/pkg/service/schematic/symbol/versions/v2"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v1"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
@@ -47,9 +48,13 @@ func (csc *ControlStateConfig) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			var hv uint8
-			if hv, err = r.Uint8(); err != nil {
-				return err
+			var hv control.Authority
+			{
+				rawV, err := r.Uint8()
+				if err != nil {
+					return err
+				}
+				hv = control.Authority(rawV)
 			}
 			csc.Authority = &hv
 		}

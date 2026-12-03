@@ -59,6 +59,9 @@ const (
 // by a reset channel.
 type Operation = v1.Operation
 
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair = v1.CommandStatePair
+
 // Rewire is one past holder of a channel's path.
 type Rewire struct {
 	// From is the channel that held the path, or 0 for a span that no channel held.

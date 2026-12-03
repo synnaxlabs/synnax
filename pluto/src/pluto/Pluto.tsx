@@ -44,6 +44,7 @@ export interface ProviderProps extends PropsWithChildren, Synnax.ProviderProps {
   color?: Color.ProviderProps;
   staleness?: Staleness.ProviderProps;
   code?: Code.ProviderProps;
+  status?: Status.AggregatorProps;
 }
 
 export const Provider = ({
@@ -60,6 +61,7 @@ export const Provider = ({
   color,
   staleness,
   code,
+  status,
 }: ProviderProps): ReactElement => (
   // The drag preview renders beside the children of Haul.Provider, so motion wraps it.
   <Custom.MotionProvider>
@@ -72,7 +74,7 @@ export const Provider = ({
             workerEnabled={workerEnabled}
           >
             <Alamos.Provider {...alamos}>
-              <Status.Aggregator>
+              <Status.Aggregator {...status}>
                 <Synnax.Provider connParams={connParams}>
                   <Theming.Provider {...theming}>
                     <Color.Provider {...color}>

@@ -14,11 +14,13 @@ import { Channel } from "@/feature/channel";
 import { Core } from "@/feature/core";
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
+import { HTTP } from "@/feature/http";
 import { ICD } from "@/feature/icd";
 import { LabJack } from "@/feature/labjack";
 import { LinePlot } from "@/feature/lineplot";
 import { Link } from "@/feature/link";
 import { Log } from "@/feature/log";
+import { Modbus } from "@/feature/modbus";
 import { NI } from "@/feature/ni";
 import { Project } from "@/feature/project";
 import { Range } from "@/feature/range";
@@ -39,6 +41,10 @@ const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLi
 const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   ? useTypedLabJackDeviceLinks
   : useNoLinks;
+const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
+const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
+const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
+const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -54,10 +60,12 @@ const useLinks = (): void => {
       channel: Channel.useLink(),
       device: Device.useLink(),
       ...useEtherCATLinks(),
+      ...useHTTPLinks(),
       icd: ICD.useLink(),
       ...useLabJackDeviceLinks(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
+      ...useModbusLinks(),
       ...useNIDeviceLinks(),
       project: Project.useLink(),
       range: Range.useLink(),
