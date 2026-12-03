@@ -342,6 +342,7 @@ describe("Schematic tab content", () => {
       await open(getPane());
       expect(readMenuLabels()).toEqual([
         ["Paste", "Select all"],
+        ["Zoom to fit", "Zoom to 100%"],
         ["Undo", "Redo"],
         MODES,
       ]);
@@ -379,7 +380,10 @@ describe("Schematic tab content", () => {
         fireEvent.keyUp(getCanvas(), { code: "ShiftLeft" });
       });
       await screen.findByRole("menuitem", { name: /Enable editing/, hidden: true });
-      expect(readMenuLabels()).toEqual([["Enable editing", "Take control"]]);
+      expect(readMenuLabels()).toEqual([
+        ["Zoom to fit"],
+        ["Enable editing", "Take control"],
+      ]);
     });
   });
 
