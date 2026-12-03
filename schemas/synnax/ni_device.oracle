@@ -551,7 +551,7 @@ Hardware struct {
         """
         @ts type         "number"
         @validate finite
-        @validate gt     0
+        @validate gt     0Hz
     }
     ai_max_single_channel_rate telem.Rate?            {
         @doc value """

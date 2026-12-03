@@ -628,6 +628,18 @@ var _ = Describe("Format", func() {
 			Expect(result).To(ContainSubstring("@validate multiple_of 1m30s"))
 		})
 
+		It("should keep the spelling of a rate default", func() {
+			result := format("Item struct {\n  r telem.Rate = 1.5kHz\n}\n")
+			Expect(result).To(ContainSubstring("r telem.Rate = 1.5kHz"))
+		})
+
+		It("should keep the spelling of a rate rule value", func() {
+			result := format(
+				"Item struct {\n  r telem.Rate { @validate max 1MHz }\n}\n",
+			)
+			Expect(result).To(ContainSubstring("@validate max 1MHz"))
+		})
+
 		It("should format an empty array default", func() {
 			result := format("Item struct {\n  vals float64[] = []\n}\n")
 			Expect(result).To(ContainSubstring("vals float64[] = []"))

@@ -316,7 +316,7 @@ func (f *formatter) formatExpressionAligned(
 				f.write(" ")
 			}
 			if val.value == nil {
-				f.write(val.duration)
+				f.write(val.unitLiteral)
 				continue
 			}
 			f.formatExpressionValue(val.value)
@@ -325,10 +325,10 @@ func (f *formatter) formatExpressionAligned(
 }
 
 // expressionValue is one value of an expression: an expression value, or the text of a
-// duration literal.
+// duration or rate literal.
 type expressionValue struct {
-	value    parser.IExpressionValueContext
-	duration string
+	value       parser.IExpressionValueContext
+	unitLiteral string
 }
 
 // expressionValues returns the values of ctx in source order.
@@ -339,7 +339,7 @@ func expressionValues(ctx parser.IExpressionContext) []expressionValue {
 		case parser.IExpressionValueContext:
 			values = append(values, expressionValue{value: v})
 		case antlr.TerminalNode:
-			values = append(values, expressionValue{duration: v.GetText()})
+			values = append(values, expressionValue{unitLiteral: v.GetText()})
 		}
 	}
 	return values
@@ -348,7 +348,7 @@ func expressionValues(ctx parser.IExpressionContext) []expressionValue {
 // expressionValueString renders val on one line.
 func (f *formatter) expressionValueString(val expressionValue) string {
 	if val.value == nil {
-		return val.duration
+		return val.unitLiteral
 	}
 	return f.formatExpressionValueToString(val.value)
 }
@@ -949,6 +949,9 @@ func (f *formatter) formatFieldDefaultPretty(
 	if d := ctx.DURATION_LIT(); d != nil {
 		return d.GetText()
 	}
+	if r := ctx.RATE_LIT(); r != nil {
+		return r.GetText()
+	}
 	if arr := ctx.ArrayDefault(); arr != nil {
 		return f.formatArrayDefaultPretty(arr, col, indentLevel)
 	}
@@ -1281,7 +1284,7 @@ func (f *formatter) formatExpression(ctx parser.IExpressionContext) {
 	for _, val := range values {
 		f.write(" ")
 		if val.value == nil {
-			f.write(val.duration)
+			f.write(val.unitLiteral)
 			continue
 		}
 		f.formatExpressionValue(val.value)
