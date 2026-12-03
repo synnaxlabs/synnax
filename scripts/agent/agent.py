@@ -109,7 +109,7 @@ ATTRIBUTION = {"commit": "", "pr": ""}
 UNSANDBOXED_TOOLS = "Edit,Write,NotebookEdit,WebFetch,WebSearch"
 DOCKER_SOCKET = "/run/docker.sock"
 # The read block re-opens the global Git configuration, which can hold a token.
-GIT_CONFIG = ("~/.gitconfig", "~/.config/git")
+GLOBAL_GIT_CONFIG = ("~/.gitconfig", "~/.config/git")
 # Sandboxed commands never get the logins of the agent CLIs or the secrets of the job.
 SECRETS = (
     "ANTHROPIC_API_KEY",
@@ -293,7 +293,7 @@ def claude_settings(opts: Options) -> dict[str, Any]:
         "allowUnsandboxedCommands": False,
         # Without strictAllowlist, a skipped permission check allows any host.
         "network": {"strictAllowlist": True, "allowedDomains": []},
-        "filesystem": {"denyRead": [DOCKER_SOCKET, *GIT_CONFIG]},
+        "filesystem": {"denyRead": [DOCKER_SOCKET, *GLOBAL_GIT_CONFIG]},
         "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in SECRETS]},
     }
     # The home directories hold the runner registrations, the logins, and the tokens of

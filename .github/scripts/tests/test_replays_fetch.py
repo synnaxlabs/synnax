@@ -648,17 +648,22 @@ class TestWorkflow:
         names = [s.get("name") for s in job["steps"]]
         at = names.index("Run the agent")
         agent = job["steps"][at]
-        exported = {
-            name
+        writes = [
+            re.fullmatch(r'echo "(\w+)=.*" >> "\$GITHUB_ENV"', line.strip())
             for step in job["steps"][:at]
-            for name in re.findall(
-                r'echo "(\w+)=.*>> "\$GITHUB_ENV"$', step.get("run", ""), re.M
-            )
-        }
+            for line in step.get("run", "").splitlines()
+            if "GITHUB_ENV" in line
+        ]
+        # A write in another form could give the agent a variable this test misses.
+        assert None not in writes
+        exported = {m.group(1) for m in writes if m is not None}
+        exported |= set(re.findall(r"^\s*export (\w+)=", agent["run"], re.M))
         unset = set(re.findall(r"env -u (\w+)", agent["run"]))
-        given = (set(job["env"]) | set(agent["env"]) | exported) - unset
+        envs = [workflow.get("env", {}), job.get("env", {}), agent["env"]]
+        given = ({name for env in envs for name in env} | exported) - unset
         public = {
             "AGENT",
+            "AGENT_DEADLINE",
             "AGENT_GIT_EMAIL",
             "AGENT_GIT_NAME",
             "APP_CLIENT_ID",
