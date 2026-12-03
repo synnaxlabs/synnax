@@ -368,7 +368,7 @@ struct SecuredChannel {
     /// for the Driver certificate.
     std::optional<::synnax::certificate::Key> client_certificate;
     /// @brief server_trust is which server certificates the Driver trusts.
-    ServerTrust server_trust = FirstUseServerTrust{};
+    ServerTrust server_trust = ServerTrust{std::in_place_type<FirstUseServerTrust>};
 
     static SecuredChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -513,9 +513,9 @@ struct Connection {
     /// @brief endpoint is the endpoint URL of the server.
     std::string endpoint;
     /// @brief auth is how the Driver logs in.
-    Auth auth = AnonymousAuth{};
+    Auth auth = Auth{std::in_place_type<AnonymousAuth>};
     /// @brief security is the message security of the connection.
-    Security security = NoneSecurity{};
+    Security security = Security{std::in_place_type<NoneSecurity>};
     /// @brief client_timeout is the timeout of each request and connection attempt.
     ::x::telem::TimeSpan client_timeout = ::x::telem::TimeSpan(5000000000);
     /// @brief secure_channel_lifetime is the lifetime of the secure channel.

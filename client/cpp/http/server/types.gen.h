@@ -530,7 +530,9 @@ struct Server {
     std::string name;
     /// @brief transport is how the Driver connects to the server: in plain text or over
     /// TLS.
-    ::synnax::tls::Transport transport = ::synnax::tls::TLSTransport{};
+    ::synnax::tls::Transport transport = ::synnax::tls::Transport{
+        std::in_place_type<::synnax::tls::TLSTransport>
+    };
     /// @brief address is the address of the server. An absent port takes 443 over TLS
     /// and 80 in plain text.
     ::x::net::Address address;
@@ -542,7 +544,7 @@ struct Server {
     /// the server.
     std::uint32_t max_concurrent_requests = 6;
     /// @brief auth holds the credentials that the Driver sends with each request.
-    Auth auth = NoneAuth{};
+    Auth auth = Auth{std::in_place_type<NoneAuth>};
     /// @brief health_check is the request that the Driver checks the server with.
     HealthCheck health_check = {};
     /// @brief reads bind the values that read tasks poll to channels.
