@@ -21,9 +21,9 @@ import (
 	"github.com/synnaxlabs/x/set"
 )
 
-// RemovedFilename names the marker file of a chain whose resource is removed whole,
+// removedFilename names the marker file of a chain whose resource is removed whole,
 // stored data included. It is the only entry of its chain directory.
-const RemovedFilename = "removed"
+const removedFilename = "removed"
 
 // Discover scans repoRoot's schema tree for version chains, keyed by live import path
 // ("schemas/x/telem"). A chain directory may contain only vN.oracle files, or only the
@@ -125,13 +125,13 @@ func readChainDirs(repoRoot string) ([]chainDir, error) {
 // marker has company or if the live file of the chain still exists.
 func isRemoved(repoRoot string, d chainDir) (bool, error) {
 	if !slices.ContainsFunc(d.entries, func(e os.DirEntry) bool {
-		return e.Name() == RemovedFilename
+		return e.Name() == removedFilename
 	}) {
 		return false, nil
 	}
 	if len(d.entries) > 1 {
 		return false, errors.Newf(
-			"%s must contain only its %s marker", d.path, RemovedFilename,
+			"%s must contain only its %s marker", d.path, removedFilename,
 		)
 	}
 	livePath := d.chain.LivePath()

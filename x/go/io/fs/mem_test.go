@@ -38,6 +38,24 @@ var _ = Describe("Mem", func() {
 		})
 	})
 
+	DescribeTable(
+		"Should refuse an empty filename",
+		func(op func(*fs.MemFS) error) {
+			mem := fs.NewMem()
+			MustSucceed(mem.Sub("a"))
+			Expect(op(mem)).To(MatchError(ContainSubstring("empty filename")))
+		},
+		Entry("open", func(mem *fs.MemFS) error {
+			_, err := mem.Open("a/", os.O_CREATE|os.O_RDWR)
+			return err
+		}),
+		Entry("remove", func(mem *fs.MemFS) error { return mem.Remove("a/") }),
+		Entry(
+			"rename from",
+			func(mem *fs.MemFS) error { return mem.Rename("a/", "b") },
+		),
+	)
+
 	Describe("Current directory elements", func() {
 		It("Should refuse a rename onto the root, named by a lone .", func() {
 			mem := fs.NewMem()
