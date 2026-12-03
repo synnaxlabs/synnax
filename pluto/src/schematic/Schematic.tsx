@@ -129,7 +129,7 @@ export const Schematic = ({
   const selectedRef = useSyncedRef(selected);
   const parentOf = useParentOf();
   const parentOfRef = useSyncedRef(parentOf);
-  const lockedNodes = Group.lockMembers(nodes, parentOf, configs);
+  const lockedNodes = Group.lockMembers(nodes, parentOf);
   const dispatch = useSingleDispatch();
   const handleNodesChange = (changes: BaseDiagram.NodeChange[]) =>
     dispatch(Gesture.nodeChangesToActions(changes));
@@ -249,7 +249,11 @@ export const Schematic = ({
     BaseDiagram.DiagramProps["onNodeDoubleClick"]
   > = (e, node) => {
     if (editable) {
-      const drilled = Group.drillIn(node.id, parentOfRef.current, configsRef.current);
+      const drilled = Group.drillIn(
+        node.id,
+        parentOfRef.current,
+        Group.lockedOf(nodesRef.current),
+      );
       if (drilled != null) onSelectionChange?.(drilled);
     }
     onNodeDoubleClick?.(e, node);

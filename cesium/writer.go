@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -35,6 +36,13 @@ type Writer struct {
 	// excluded holds the keys that a Write leaves out, kept between calls so that a
 	// write that skips allocates nothing.
 	excluded []ChannelKey
+	// guard catches a skip predicate that calls into Cesium.
+	guard *skipGuard
+	// skip is the predicate of the running Write, Commit, or EndDomain, which guarded
+	// calls.
+	skip func(ChannelKey) bool
+	// guarded calls skip with the goroutine marked. It is nil in a release build.
+	guarded func(ChannelKey) bool
 }
 
 // ErrWriterClosed is returned by a call to a Writer that is closed.
@@ -63,6 +71,7 @@ func (w *Writer) fail(err error) error {
 // Sync makes the commits of the writer durable. On the old layout, it persists the
 // index of each channel that the writer stores, and syncs no file.
 func (w *Writer) Sync() error {
+	w.guard.check()
 	if err := w.check(); err != nil {
 		return err
 	}
@@ -97,6 +106,7 @@ func (w *Writer) persist() error {
 // commit. It returns the error that broke the writer, if any, joined with any error
 // from the release. A second Close returns the same error.
 func (w *Writer) Close() error {
+	w.guard.check()
 	if w.closed {
 		return w.err
 	}
@@ -126,9 +136,11 @@ func (w *Writer) Write(
 	fr Frame,
 	skip func(ChannelKey) bool,
 ) (Frame, bool, error) {
+	w.guard.check()
 	if err := w.check(); err != nil {
 		return Frame{}, false, err
 	}
+	skip = w.guardSkip(skip)
 	var (
 		err           error
 		commitSkipped bool
@@ -165,9 +177,11 @@ func (w *Writer) Commit(
 	skip func(ChannelKey) bool,
 	indexes ...ChannelKey,
 ) (telem.TimeStamp, bool, error) {
+	w.guard.check()
 	if err := w.check(); err != nil {
 		return 0, false, err
 	}
+	skip = w.guardSkip(skip)
 	var (
 		maxTS   = telem.TimeStampMin
 		skipped bool
@@ -207,9 +221,11 @@ func (w *Writer) EndDomain(
 	skip func(ChannelKey) bool,
 	indexes ...ChannelKey,
 ) (bool, error) {
+	w.guard.check()
 	if err := w.check(); err != nil {
 		return false, err
 	}
+	skip = w.guardSkip(skip)
 	kept := false
 	for _, idx := range w.internal {
 		if !idx.writingToIdx || !slices.Contains(indexes, idx.idx.ch.Key) {
@@ -222,4 +238,21 @@ func (w *Writer) EndDomain(
 		kept = kept || idxKept
 	}
 	return kept, nil
+}
+
+// guardSkip returns skip, called with the goroutine marked in a test build.
+func (w *Writer) guardSkip(skip func(ChannelKey) bool) func(ChannelKey) bool {
+	if !invariants.Enabled || skip == nil {
+		return skip
+	}
+	w.skip = skip
+	return w.guarded
+}
+
+// callSkip calls the skip of the running Write, Commit, or EndDomain with the goroutine
+// marked.
+func (w *Writer) callSkip(key ChannelKey) bool {
+	id := w.guard.enter()
+	defer w.guard.leave(id)
+	return w.skip(key)
 }

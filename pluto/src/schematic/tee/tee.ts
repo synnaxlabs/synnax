@@ -18,7 +18,7 @@ import { Node } from "@/schematic/node";
 const JUNCTION = "cross_junction";
 
 /** HALF is half the size of a junction at scale 1, so its center lands on the tee. */
-const HALF = 16;
+const HALF = Node.JUNCTION_SIZE / 2;
 
 /** PORT is the port of a junction that a pipe leaving it toward each side joins. */
 const PORT: Record<location.Outer, string> = {
@@ -36,9 +36,6 @@ const outward = (a: xy.XY, b: xy.XY): location.Outer => {
   if (Math.abs(a.y - b.y) < EPS) return b.x < a.x ? "left" : "right";
   return b.y < a.y ? "top" : "bottom";
 };
-
-const lengthOf = (points: xy.XY[]): number =>
-  points.reduce((sum, p, i) => (i === 0 ? 0 : sum + xy.distance(points[i - 1], p)), 0);
 
 /**
  * split shares the copies of a pipe's label between the two halves of a cut through the
@@ -124,6 +121,7 @@ export const touch = ({
 export interface NearestParams extends Omit<TouchParams, "pipe" | "points"> {
   /** lines are the drawn paths of pipes, by the keys of the pipes. */
   lines: Iterable<{ key: string; points: xy.XY[] }>;
+  /** pipes are the pipes the cursor may join. Lines of other pipes are left out. */
   pipes: schematic.Edge[];
 }
 
@@ -244,9 +242,9 @@ const halve = (
   const tailPath = [out, ...points.slice(part + 1)];
   const [headLabel, tailLabel] = split(
     config.label,
-    lengthOf(points),
-    lengthOf(headPath),
-    lengthOf(tailPath),
+    Edge.Path.lengthOf(points),
+    Edge.Path.lengthOf(headPath),
+    Edge.Path.lengthOf(tailPath),
   );
   return [
     schematic.removeEdge({ key: pipe.key }),
@@ -262,6 +260,7 @@ const halve = (
         key: id.create(),
         source: tail,
         target: pipe.target,
+        zIndex: pipe.zIndex,
         config: { ...config, bends: bendsOf(tailPath), segments: [], label: tailLabel },
       },
     }),
@@ -362,7 +361,7 @@ const join = (
       : []),
   ];
   return {
-    key: first.key,
+    ...first,
     source: head.end,
     target: tail.end,
     config: { ...first.config, bends, segments: [], label: { ...label, positions } },
@@ -380,7 +379,7 @@ const estimate =
     const [from, to] = [centerOf(a), centerOf(b)];
     if (pipe.config.bends.length === 0)
       return Math.abs(to.x - from.x) + Math.abs(to.y - from.y);
-    return lengthOf([from, ...pipe.config.bends, to]);
+    return Edge.Path.lengthOf([from, ...pipe.config.bends, to]);
   };
 
 // Whether two pipes left on a symbol close up into one when the symbol goes.
@@ -389,6 +388,25 @@ const joinable = (node: string, [a, b]: schematic.Edge[]): boolean => {
   const ends = [a, b].map((e) => (e.source.node === node ? e.target : e.source));
   return ends.every((h) => h.node !== node) && ends[0].node !== ends[1].node;
 };
+
+/** gone is true when a junction left holding pipes goes away: it holds none, or two of
+ * one kind that join into one. */
+const gone = (node: string, pipes: schematic.Edge[]): boolean =>
+  pipes.length === 0 || (pipes.length === 2 && joinable(node, pipes));
+
+/** vanishes is true when the junction node goes away once the pipe with key leaving no
+ * longer ends on it. heal follows the same rule. */
+export const vanishes = (
+  pipes: schematic.Edge[],
+  node: string,
+  leaving: string,
+): boolean =>
+  gone(
+    node,
+    pipes.filter(
+      (e) => e.key !== leaving && (e.source.node === node || e.target.node === node),
+    ),
+  );
 
 /**
  * heal appends to actions what closes up each line they break. A removed symbol that
@@ -438,11 +456,10 @@ export const heal = (
     if (Node.routingOf(node.config) !== "center") continue;
     const pipes = held(node.key);
     // A junction changes only when the actions take a pipe from it.
-    if (pipes.length >= before(node.key)) continue;
-    if (pipes.length === 0) vanished.push(node.key);
-    if (pipes.length !== 2 || !joinable(node.key, pipes)) continue;
-    pipes.forEach((e) => edges.delete(e.key));
+    if (pipes.length >= before(node.key) || !gone(node.key, pipes)) continue;
     vanished.push(node.key);
+    if (pipes.length === 0) continue;
+    pipes.forEach((e) => edges.delete(e.key));
     const pipe = join(node.key, [pipes[0], pipes[1]], centerOf(node), estimate(nodes));
     edges.set(pipe.key, pipe);
   }

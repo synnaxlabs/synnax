@@ -430,6 +430,57 @@ describe("Schematic", () => {
     });
   });
 
+  describe("group lock", () => {
+    const createGroup = (locked: boolean): schematic.New["nodes"] => [
+      {
+        key: "g1",
+        position: { x: -20, y: -40 },
+        locked,
+        config: { variant: "group_box" },
+      },
+      {
+        key: "n1",
+        position: { x: 0, y: 0 },
+        config: { variant: "tank" },
+        parent: "g1",
+      },
+    ];
+
+    it.each([false, true])(
+      "should store the lock of a group box on its node when locked is %s",
+      async (locked) => {
+        const { key, utils } = await renderSchematic(createGroup(locked), {
+          selected: ["g1"],
+        });
+        const send = spyOnSend(client);
+        const chip = await waitFor(() => {
+          const el = utils.container.querySelector<HTMLElement>(
+            ".pluto-group-box__lock",
+          );
+          if (el == null) throw new Error("the group box drew no lock chip");
+          return el;
+        });
+        fireEvent.click(chip);
+        await waitFor(() =>
+          expect(
+            send.mock.calls.find(([target]) => target === "/schematic/dispatch")?.[1],
+          ).toMatchObject({
+            actions: [
+              { type: "set", set: { path: ["nodes", "g1", "locked"], value: !locked } },
+            ],
+          }),
+        );
+        await waitFor(async () =>
+          expect(
+            (await client.schematics.retrieve({ key })).nodes.find(
+              (n) => n.key === "g1",
+            )?.locked,
+          ).toBe(!locked),
+        );
+      },
+    );
+  });
+
   it("should give a tee a grip that moves it", async () => {
     const { utils } = await renderSchematic([
       {

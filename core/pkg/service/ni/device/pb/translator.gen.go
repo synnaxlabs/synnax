@@ -26,7 +26,6 @@ import (
 	xpb "github.com/synnaxlabs/x/pb"
 	spatialpb "github.com/synnaxlabs/x/spatial/pb"
 	"github.com/synnaxlabs/x/telem"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // DeviceToPB converts Device to Device.
@@ -1716,82 +1715,6 @@ func HardwareListFromPB(pbs []*Hardware) ([]device.Hardware, error) {
 	for i, pb := range pbs {
 		var err error
 		result[i], err = HardwareFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdateToPB converts Update to Update.
-func UpdateToPB(r device.Update) (*Update, error) {
-	if r.Variant == nil {
-		return nil, nil
-	}
-	pb := &Update{}
-	switch v := r.Variant.(type) {
-	case device.IdentityUpdate:
-		inner, err := IdentityToPB(v.Identity)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Identity{Identity: inner}
-	case device.ConfigurationUpdate:
-		inner, err := ConfigurationToPB(v.Configuration)
-		if err != nil {
-			return nil, err
-		}
-		pb.Variant = &Update_Configuration{Configuration: inner}
-	default:
-		return nil, errors.Newf("Update: unknown variant %T", r.Variant)
-	}
-	return pb, nil
-}
-
-// UpdateFromPB converts Update to Update.
-func UpdateFromPB(pb *Update) (device.Update, error) {
-	var r device.Update
-	if pb == nil {
-		return r, nil
-	}
-	switch v := pb.Variant.(type) {
-	case *Update_Identity:
-		inner, err := IdentityFromPB(v.Identity)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = device.IdentityUpdate{Identity: inner}
-	case *Update_Configuration:
-		inner, err := ConfigurationFromPB(v.Configuration)
-		if err != nil {
-			return r, err
-		}
-		r.Variant = device.ConfigurationUpdate{Configuration: inner}
-	default:
-		return r, errors.Wrap(validate.ErrValidation, "Update: no variant set")
-	}
-	return r, nil
-}
-
-// UpdatesToPB converts a slice of Update to Update.
-func UpdatesToPB(rs []device.Update) ([]*Update, error) {
-	result := make([]*Update, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = UpdateToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UpdatesFromPB converts a slice of Update to Update.
-func UpdatesFromPB(pbs []*Update) ([]device.Update, error) {
-	result := make([]device.Update, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = UpdateFromPB(pb)
 		if err != nil {
 			return nil, err
 		}

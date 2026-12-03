@@ -16,7 +16,6 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/channel/types.gen.h"
@@ -630,8 +629,7 @@ struct Identity {
     /// @brief chassis is the chassis that holds the device. Absent for a standalone
     /// device.
     std::optional<::synnax::ni::chassis::Key> chassis;
-    /// @brief hardware is what the Driver read from DAQmx about the device. An update
-    /// without it keeps the stored value.
+    /// @brief hardware is what the Driver read from DAQmx about the device.
     std::optional<Hardware> hardware;
 
     static Identity parse(x::json::Parser parser);
@@ -658,45 +656,6 @@ struct RetrieveResponse {
     static std::pair<RetrieveResponse, x::errors::Error>
     from_proto(const ::api::ni_device::pb::RetrieveResponse &pb);
 };
-
-/// @brief IdentityUpdate writes the fields that the scanner owns.
-struct IdentityUpdate : public Identity {
-    std::string group = "identity";
-
-    static IdentityUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::Identity;
-    [[nodiscard]] std::pair<::service::ni_device::pb::Identity, x::errors::Error>
-    to_proto() const;
-    static std::pair<IdentityUpdate, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::Identity &pb);
-};
-
-/// @brief ConfigurationUpdate replaces the fields that the user owns. A client sends
-/// the whole group, because a field it leaves out is cleared.
-struct ConfigurationUpdate : public Configuration {
-    std::string group = "configuration";
-
-    static ConfigurationUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_device::pb::Configuration;
-    [[nodiscard]] std::pair<::service::ni_device::pb::Configuration, x::errors::Error>
-    to_proto() const;
-    static std::pair<ConfigurationUpdate, x::errors::Error>
-    from_proto(const ::service::ni_device::pb::Configuration &pb);
-};
-
-/// @brief Update is a write to one field group of a device.
-using Update = std::variant<IdentityUpdate, ConfigurationUpdate>;
-
-Update parse_update(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Update &value);
-[[nodiscard]] std::pair<::service::ni_device::pb::Update, x::errors::Error>
-to_proto(const Update &value);
-std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ni_device::pb::Update &pb);
 
 const synnax::resource::ID TYPE_RESOURCE_ID("ni_device", "");
 

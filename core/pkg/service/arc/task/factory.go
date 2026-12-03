@@ -18,6 +18,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/arc/stl/wasm"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
@@ -77,6 +78,11 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to runtime.DefaultLoopBudget.
 	LoopBudget int64
+	// BatchCapacity is the guest memory in bytes that each node of a task's program can
+	// take for one call over a series. A longer series runs in slices that fit.
+	//
+	// [OPTIONAL] - Defaults to wasm.DefaultBatchCapacity.
+	BatchCapacity uint32
 	// StatusWindow is the least time between two statuses that show the active scopes
 	// of a task's program. Changes inside the window merge into the last one.
 	//
@@ -88,9 +94,10 @@ type FactoryConfig struct {
 var (
 	_                    config.Config[FactoryConfig] = FactoryConfig{}
 	DefaultFactoryConfig                              = FactoryConfig{
-		Now:          telem.Now,
-		LoopBudget:   runtime.DefaultLoopBudget,
-		StatusWindow: telem.Second,
+		Now:           telem.Now,
+		LoopBudget:    runtime.DefaultLoopBudget,
+		BatchCapacity: wasm.DefaultBatchCapacity,
+		StatusWindow:  telem.Second,
 	}
 )
 
@@ -104,6 +111,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
 	c.Now = override.Nil(c.Now, other.Now)
 	c.LoopBudget = override.Numeric(c.LoopBudget, other.LoopBudget)
+	c.BatchCapacity = override.Numeric(c.BatchCapacity, other.BatchCapacity)
 	c.StatusWindow = override.Numeric(c.StatusWindow, other.StatusWindow)
 	return c
 }

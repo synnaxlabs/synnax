@@ -442,6 +442,7 @@ func (t *impl) instantiate(
 		Strings:       drt.state.strings,
 		Channels:      drt.state.channel,
 		NodeKeySetter: h.stateful,
+		BatchCapacity: t.factoryCfg.BatchCapacity,
 	}, nil
 }
 

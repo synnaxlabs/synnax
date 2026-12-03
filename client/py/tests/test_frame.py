@@ -486,6 +486,28 @@ class TestWriteFrameAdapter:
 
         return adapter, ch
 
+    def test_adapt_a_path_column_of_a_writer_opened_by_key(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should key a column by a path that names a channel of a writer opened by
+        key, and refuse a column that names no channel of the writer.
+        """
+        g = client.groups.create(f"test_{random_name()}", scope="channel")
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            virtual=True,
+            data_type=sy.DataType.FLOAT64,
+            group=g.key,
+        )
+        write_adapter = WriteFrameAdapter(retriever=client.channels._retriever)
+        write_adapter.update(ch.key)
+        series = sy.Series([1.0], data_type=sy.DataType.FLOAT64)
+        path = f"{g.name}.{ch.name}"
+        assert write_adapter.adapt(sy.Frame([path], [series])).channels == [ch.key]
+        for col in (ch.name, f"test_{random_name()}"):
+            with pytest.raises(sy.ValidationError, match="was not provided"):
+                write_adapter.adapt(sy.Frame([col], [series]))
+
     def test_adaptation_of_keys_frame(
         self, adapter: tuple[WriteFrameAdapter, sy.Channel]
     ) -> None:
@@ -885,7 +907,7 @@ class TestReadFrameAdapter:
         adapter = ReadFrameAdapter(client.channels._retriever)
         with pytest.raises(
             sy.NotFoundError,
-            match=r'channels not found matching \["nonexistent_channel_name_12345"\]',
+            match="nonexistent_channel_name_12345 does not exist",
         ):
             adapter.update(["nonexistent_channel_name_12345"])
 
@@ -1057,6 +1079,24 @@ class TestReadFrameAdapter:
         # Data types should be preserved
         assert adapted_frame[ch1.name].data_type == sy.DataType.FLOAT64
         assert adapted_frame[ch2.name].data_type == sy.DataType.INT64
+
+    def test_adapt_by_the_lookup_given(
+        self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]
+    ) -> None:
+        """Should key each channel by the lookup that names it, a channel named by the
+        text of its key by its key, and a channel that two lookups name by the last.
+        """
+        ch1, ch2, _ = channels
+        adapter = ReadFrameAdapter(client.channels._retriever)
+        adapter.update([ch2.key, str(ch1.key), ch2.name])
+        frame = sy.Frame(
+            [ch1.key, ch2.key],
+            [
+                sy.Series([1.0], data_type=sy.DataType.FLOAT64),
+                sy.Series([10], data_type=sy.DataType.INT64),
+            ],
+        )
+        assert adapter.adapt(frame).channels == [ch2.name, ch1.key]
 
     def test_adapt_with_mixed_keys_and_names(
         self, client: sy.Synnax, channels: tuple[sy.Channel, sy.Channel, sy.Channel]

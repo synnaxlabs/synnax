@@ -18,13 +18,17 @@
 #include "x/cpp/env/env.h"
 #include "x/cpp/kv/kv.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/rack/rack.h"
 #include "driver/rack/status/status.h"
 #include "driver/version/version.h"
 
 namespace driver::rack {
-const std::string STATE_PATH = "/tmp/rack-config-test/state.json";
+const std::string DIR = (std::filesystem::temp_directory_path() /
+                         ("rack-config-test-" + x::uuid::create().to_string()))
+                            .string();
+const std::string STATE_PATH = DIR + "/state.json";
 
 synnax::Config key_conn(const std::string &key) {
     auto conn = test_client_config();
@@ -32,17 +36,41 @@ synnax::Config key_conn(const std::string &key) {
     return conn;
 }
 
+/// @brief returns arguments with the state file and the address of the test Core,
+/// followed by extra.
+x::args::Parser core_args(const std::vector<std::string> &extra = {}) {
+    const auto conn = test_client_config();
+    std::vector<std::string> argv{
+        "program",
+        "--state-file",
+        STATE_PATH,
+        "--host",
+        conn.host,
+        "--port",
+        std::to_string(conn.port),
+    };
+    argv.insert(argv.end(), extra.begin(), extra.end());
+    return x::args::Parser(argv);
+}
+
 class RackConfigTest : public ::testing::Test {
 protected:
-    x::args::Parser args;
+    /// @brief points the Driver at the test Core.
+    x::args::Parser args = core_args();
+    /// @brief sets only the state file, so lower sources set the Core address.
+    x::args::Parser state_args{std::vector<std::string>{
+        "program",
+        "--state-file",
+        STATE_PATH,
+    }};
     x::breaker::Breaker brk;
 
     void SetUp() override {
-        args = x::args::Parser(
-            std::vector<std::string>{"program", "--state-file", STATE_PATH}
-        );
+        std::filesystem::create_directories(DIR);
         ASSERT_NIL(Config::clear_persisted_state(args));
     }
+
+    void TearDown() override { std::filesystem::remove_all(DIR); }
 
     /// @brief saves remote info with the key of a rack that needs enrollment.
     static void save_unenrolled_remote_info(
@@ -75,9 +103,10 @@ protected:
 
 /// @brief it should enroll a new rack with the default credentials.
 TEST_F(RackConfigTest, Default) {
+    const auto resolved = ASSERT_NIL_P(Config::resolve(state_args, brk));
+    ASSERT_EQ(resolved.connection.port, 9090);
+    ASSERT_EQ(resolved.connection.host, "localhost");
     const auto cfg = ASSERT_NIL_P(Config::load(args, brk));
-    ASSERT_EQ(cfg.connection.port, 9090);
-    ASSERT_EQ(cfg.connection.host, "localhost");
     ASSERT_FALSE(cfg.connection.api_key.empty());
     ASSERT_TRUE(cfg.connection.username.empty());
     ASSERT_TRUE(cfg.connection.password.empty());
@@ -237,7 +266,7 @@ TEST_F(RackConfigTest, ClearRackFromPersistedState) {
 TEST_F(RackConfigTest, SaveConnParamsToPersistedState) {
     ASSERT_NIL(
         Config::save_conn_params(
-            args,
+            state_args,
             {
                 .host = "dog",
                 .port = 450,
@@ -246,7 +275,7 @@ TEST_F(RackConfigTest, SaveConnParamsToPersistedState) {
             }
         )
     );
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.host, "dog");
     ASSERT_EQ(cfg.connection.port, 450);
     ASSERT_EQ(cfg.connection.username, "cat");
@@ -433,15 +462,15 @@ TEST_F(RackConfigTest, RecreateOnClusterKeyMismatch) {
 TEST_F(RackConfigTest, APIKeyKeepsEnrollmentAddress) {
     ASSERT_NIL(
         Config::save_conn_params(
-            args,
+            state_args,
             {.host = "dog", .port = 450, .username = "cat", .password = "nip"}
         )
     );
     auto conn = key_conn("syk_saved");
     conn.host = "fish";
     conn.port = 451;
-    ASSERT_NIL(Config::save_api_key(args, conn));
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_NIL(Config::save_api_key(state_args, conn));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.host, "fish");
     ASSERT_EQ(cfg.connection.port, 451);
     ASSERT_EQ(cfg.connection.api_key, "syk_saved");
@@ -511,7 +540,7 @@ TEST_F(RackConfigTest, APIKeyWinsOverPassword) {
         std::vector<std::string>{
             "program",
             "--state-file",
-            "/tmp/rack-config-test/state.json",
+            STATE_PATH,
             "--username",
             "arguser",
             "--password",
@@ -529,7 +558,7 @@ TEST_F(RackConfigTest, RefuseSymlinkStateFile) {
 #ifdef _WIN32
     GTEST_SKIP() << "Windows has no O_NOFOLLOW";
 #endif
-    const std::string target = "/tmp/rack-config-test/target.json";
+    const std::string target = DIR + "/target.json";
     std::ofstream(target) << "{}";
     std::filesystem::remove(STATE_PATH);
     std::filesystem::create_symlink(target, STATE_PATH);
@@ -572,7 +601,7 @@ TEST_F(RackConfigTest, DefaultTimingConfig) {
 /// @brief it should load timing configuration from config file.
 TEST_F(RackConfigTest, LoadTimingConfigFromFile) {
     // Create a temporary config file with timing settings
-    const std::string config_path = "/tmp/rack-config-test/config.json";
+    const std::string config_path = DIR + "/config.json";
     std::ofstream config_file(config_path);
     config_file << R"({
         "timing": {
@@ -582,15 +611,7 @@ TEST_F(RackConfigTest, LoadTimingConfigFromFile) {
     config_file.close();
 
     // Set up args with config file
-    x::args::Parser config_args(
-        std::vector<std::string>{
-            "program",
-            "--state-file",
-            "/tmp/rack-config-test/state.json",
-            "--config",
-            config_path
-        }
-    );
+    auto config_args = core_args({"--config", config_path});
 
     // Load config and verify timing settings
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
@@ -602,20 +623,12 @@ TEST_F(RackConfigTest, LoadTimingConfigFromFile) {
 
 /// @brief it should load task manager configuration from config file.
 TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
-    const std::string config_path = "/tmp/rack-config-test/manager-config.json";
+    const std::string config_path = DIR + "/manager-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"manager": {"worker_count": 8, "op_timeout": 15}})";
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<std::string>{
-            "program",
-            "--state-file",
-            "/tmp/rack-config-test/state.json",
-            "--config",
-            config_path
-        }
-    );
+    auto config_args = core_args({"--config", config_path});
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
     ASSERT_EQ(cfg.manager.worker_count, 8);
     ASSERT_EQ(cfg.manager.op_timeout, 15 * x::telem::SECOND);
@@ -623,15 +636,12 @@ TEST_F(RackConfigTest, LoadManagerConfigFromFile) {
 
 /// @brief it should load the secrets folder from the config file as an absolute path.
 TEST_F(RackConfigTest, LoadSecretsDirFromFile) {
-    const std::string config_path = "/tmp/rack-config-test/secrets-config.json";
+    const std::string config_path = DIR + "/secrets-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"secrets_dir": "secrets"})";
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
-    x::args::Parser config_args(
-        std::vector<
-            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
-    );
+    auto config_args = core_args({"--config", config_path});
     const auto cfg = ASSERT_NIL_P(Config::load(config_args, brk));
     ASSERT_EQ(cfg.secrets_dir, std::filesystem::current_path() / "secrets");
 }
@@ -642,7 +652,7 @@ TEST_F(RackConfigTest, LoadFromCommandLineArgs) {
         std::vector<std::string>{
             "program",
             "--state-file",
-            "/tmp/rack-config-test/state.json",
+            STATE_PATH,
             "--host",
             "localhost",
             "--port",
@@ -673,7 +683,7 @@ TEST_F(RackConfigTest, LoadFromEnvironmentVariables) {
         x::env::unset("SYNNAX_DRIVER_USERNAME");
         x::env::unset("SYNNAX_DRIVER_PASSWORD");
     });
-    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    const auto cfg = ASSERT_NIL_P(Config::resolve(state_args, brk));
     ASSERT_EQ(cfg.connection.host, "localhost");
     ASSERT_EQ(cfg.connection.port, 9090);
     ASSERT_EQ(cfg.connection.username, "envuser");
@@ -708,7 +718,7 @@ TEST_F(RackConfigTest, LoadCACertFromCommandLineArgs) {
         std::vector<std::string>{
             "program",
             "--state-file",
-            "/tmp/rack-config-test/state.json",
+            STATE_PATH,
             "--ca-cert",
             "/etc/synnax/ca.pem"
         }
@@ -719,19 +729,14 @@ TEST_F(RackConfigTest, LoadCACertFromCommandLineArgs) {
 
 /// @brief it should load the CA certificate from the config file.
 TEST_F(RackConfigTest, LoadCACertFromConfigFile) {
-    const std::string config_path = "/tmp/rack-config-test/ca-config.json";
+    const std::string config_path = DIR + "/ca-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"connection": {"ca_cert": "/etc/synnax/ca.pem"}})";
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
     x::args::Parser config_args(
-        std::vector<std::string>{
-            "program",
-            "--state-file",
-            "/tmp/rack-config-test/state.json",
-            "--config",
-            config_path
-        }
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
     );
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
     ASSERT_EQ(cfg.connection.ca_cert, "/etc/synnax/ca.pem");
@@ -745,7 +750,7 @@ TEST_F(RackConfigTest, CACertOverridesSavedSecureFalse) {
         std::vector<std::string>{
             "program",
             "--state-file",
-            "/tmp/rack-config-test/state.json",
+            STATE_PATH,
             "--ca-cert",
             "/etc/synnax/ca.pem"
         }
@@ -801,19 +806,14 @@ TEST_F(RackConfigTest, EnvironmentSecureRejectsInvalidValue) {
 
 /// @brief it should load the secure flag from the config file.
 TEST_F(RackConfigTest, LoadSecureFromConfigFile) {
-    const std::string config_path = "/tmp/rack-config-test/secure-config.json";
+    const std::string config_path = DIR + "/secure-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"connection": {"secure": true}})";
     config_file.close();
     x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
     x::args::Parser config_args(
-        std::vector<std::string>{
-            "program",
-            "--state-file",
-            "/tmp/rack-config-test/state.json",
-            "--config",
-            config_path
-        }
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
     );
     const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
     ASSERT_EQ(cfg.connection.secure, true);
@@ -822,13 +822,8 @@ TEST_F(RackConfigTest, LoadSecureFromConfigFile) {
 /// @brief it should load the secure flag from command line arguments.
 TEST_F(RackConfigTest, LoadSecureFromCommandLineArgs) {
     x::args::Parser secure_args(
-        std::vector<std::string>{
-            "program",
-            "--state-file",
-            "/tmp/rack-config-test/state.json",
-            "--secure",
-            "true"
-        }
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--secure", "true"}
     );
     const auto cfg = ASSERT_NIL_P(Config::resolve(secure_args, brk));
     ASSERT_EQ(cfg.connection.secure, true);
@@ -843,7 +838,7 @@ TEST_F(RackConfigTest, LoadSecureFromPersistedState) {
 
 /// @brief it should let command line arguments turn secure off.
 TEST_F(RackConfigTest, ArgsOverrideSecureFromFile) {
-    const std::string config_path = "/tmp/rack-config-test/secure-config.json";
+    const std::string config_path = DIR + "/secure-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"connection": {"secure": true}})";
     config_file.close();
@@ -852,7 +847,7 @@ TEST_F(RackConfigTest, ArgsOverrideSecureFromFile) {
         std::vector<std::string>{
             "program",
             "--state-file",
-            "/tmp/rack-config-test/state.json",
+            STATE_PATH,
             "--config",
             config_path,
             "--secure",
@@ -866,7 +861,7 @@ TEST_F(RackConfigTest, ArgsOverrideSecureFromFile) {
 /// @brief it should respect configuration precedence: args > env > file.
 TEST_F(RackConfigTest, ConfigurationPrecedence) {
     // Create config file
-    const std::string config_path = "/tmp/rack-config-test/config.json";
+    const std::string config_path = DIR + "/config.json";
     std::ofstream config_file(config_path);
     config_file << R"({
         "connection": {
@@ -894,7 +889,7 @@ TEST_F(RackConfigTest, ConfigurationPrecedence) {
         std::vector<std::string>{
             "program",
             "--state-file",
-            "/tmp/rack-config-test/state.json",
+            STATE_PATH,
             "--config",
             config_path,
             "--username",

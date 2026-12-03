@@ -100,10 +100,10 @@ const MultiConfig = ({ configByKey }: MultiElementPropertiesProps): ReactElement
   const parentOf = Schematic.useParentOf();
   const theme = Theming.use();
   const seriesColors = Color.useSeriesValues();
+  const locked = Schematic.useLocked();
   const arrange = useArrange();
-  const { movable, rotatable } = arrangeableOf(selected, configByKey, parentOf);
-  // The selection closure includes group configs, so shielding sees locked flags.
-  const editableByKey = removeShielded(configByKey, parentOf);
+  const { movable, rotatable } = arrangeableOf(selected, configByKey, parentOf, locked);
+  const editableByKey = removeShielded(configByKey, parentOf, locked);
   const symbolsByKey = new Map<string, Schematic.Node.Config>();
   const linesByKey = new Map<string, Schematic.Edge.Config>();
   editableByKey.forEach((cfg, key) => {
