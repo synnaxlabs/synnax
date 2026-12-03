@@ -692,6 +692,10 @@ describe("channel/tree", () => {
       await openDelete(client, [ch]);
       await screen.findByText(gone.name);
       await client.lineplots.delete(gone.key);
+      // The client's cache drops the record, and the dialog keeps the plan's name.
+      await expectGone(() => client.resources.retrieve(lineplot.resourceID(gone.key)));
+      expect(screen.getByText(gone.name)).toBeVisible();
+      expect(screen.queryByText(gone.key)).toBeNull();
       await clickDelete();
       await screen.findByText("These records changed. Check them again.");
       await waitFor(() => expect(screen.queryByText(gone.name)).toBeNull());
