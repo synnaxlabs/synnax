@@ -116,8 +116,7 @@ func (m moveBench) folder(b *testing.B) group.Group {
 }
 
 // create creates a channel named name in g, or in no folder for nil, with a binding
-// that
-// holds it, in tx.
+// that holds it, in tx.
 func (m moveBench) create(
 	b *testing.B,
 	tx gorp.Tx,

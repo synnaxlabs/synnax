@@ -896,8 +896,7 @@ var _ = Describe("Service", func() {
 		)
 		Describe("Heal", func() {
 			// healable creates a folder, a channel in it that a schematic shows and
-			// that
-			// is then deleted, and a channel out of any folder with the deleted
+			// that is then deleted, and a channel out of any folder with the deleted
 			// channel's name. It grants the author retrieve, update, and delete on the
 			// folder and both channels, and returns them with the schematic.
 			healable := func(ctx SpecContext) (

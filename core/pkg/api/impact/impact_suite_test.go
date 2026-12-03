@@ -59,8 +59,7 @@ func folderPlanOf[RQ freighter.Payload](
 }
 
 // movePlanOf returns a handler that answers as h does, with the plan of the channel
-// move
-// that the response of h carries.
+// move that the response of h carries.
 func movePlanOf[RQ freighter.Payload](
 	h freighter.UnaryHandler[RQ, apiimpact.Response],
 ) freighter.UnaryHandler[RQ, impact.Plan] {

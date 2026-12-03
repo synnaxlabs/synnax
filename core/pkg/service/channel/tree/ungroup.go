@@ -63,11 +63,10 @@ func (s *Service) PlanUngroup(
 // ApplyUngroup ungroups the channel folders groups in tx. It moves their channels,
 // child folders, and tombstones to the parent of the outermost of them, heals each
 // tombstone at a new path of a channel, and deletes the folders. It plans the ungroup
-// in tx,
-// as PlanUngroup does, and fails with an impact.PlanChangedError before any write when
-// token names another plan. An empty token skips the check, and the plan it returns
-// then holds no entries. A member whose new path is taken fails the ungroup, as a move
-// does.
+// in tx, as PlanUngroup does, and fails with an impact.PlanChangedError before any
+// write when token names another plan. An empty token skips the check, and the plan it
+// returns then holds no entries. A member whose new path is taken fails the ungroup, as
+// a move does.
 func (s *Service) ApplyUngroup(
 	ctx context.Context,
 	tx gorp.Tx,
