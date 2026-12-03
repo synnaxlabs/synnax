@@ -232,7 +232,40 @@ var _ = Describe("NewArcSymbolResolver", func() {
 				}, nil
 			})
 			Expect(r.Resolve(ctx, ch.Name)).To(HaveField("ID", int(ch.Key())))
-			Expect(r.Resolve(ctx, ch.Key().String())).To(HaveField("ID", int(ch.Key())))
+			Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
+				To(HaveField("ID", int(ch.Key())))
+		})
+
+		It("Should resolve a path to its channel, with the path as the name", func(
+			ctx SpecContext,
+		) {
+			ch := create(ctx, UniqueChannelName(), &folder.Key)
+			path := folder.Name + "." + ch.Name
+			Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, path)).To(SatisfyAll(
+				HaveField("ID", int(ch.Key())),
+				HaveField("Name", path),
+			))
+		})
+
+		It("Should find nothing at a path that no channel is at", func(
+			ctx SpecContext,
+		) {
+			Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, folder.Name+".missing")).
+				Error().To(MatchError(query.ErrNotFound))
+		})
+
+		It("Should find nothing at a path through a folder that the subject cannot "+
+			"see", func(ctx SpecContext) {
+			ch := create(ctx, UniqueChannelName(), &folder.Key)
+			r := svc.NewSubjectResolver(db, func(
+				context.Context,
+			) (func(resource.ID) bool, error) {
+				return func(id resource.ID) bool {
+					return id != folder.ResourceID()
+				}, nil
+			})
+			Expect(r.Resolve(ctx, folder.Name+"."+ch.Name)).Error().
+				To(MatchError(query.ErrNotFound))
 		})
 
 		It("Should resolve the highest key of a bare name in two folders", func(
