@@ -27,7 +27,7 @@ from x.testutil import assert_eventually, untyped
 def _device(rack: sy.rack.Key) -> sy.Device:
     key = str(uuid4())
     return sy.Device(
-        key=key, name=key, rack=rack, location="dev", make="modbus", model="test"
+        key=key, name=key, rack=rack, location="dev", make="tcp", model="test"
     )
 
 
@@ -815,7 +815,7 @@ class TestTaskClient:
         """Should configure a task with no rack onto the rack of its device."""
         rack = client.racks.create(name=str(uuid4()))
         dev = client.devices.create(_device(rack.key))
-        tsk = sy.Task(name="test", type="modbus_read", config={"device": dev.key})
+        tsk = sy.Task(name="test", type="tcp_read", config={"device": dev.key})
         client.tasks.configure(tsk)
         assert tsk.rack == rack.key
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
@@ -921,7 +921,7 @@ class TestTaskClient:
         dev = client.devices.create(_device(rack.key))
         tsk = sy.Task(
             name="test",
-            type="modbus_read",
+            type="tcp_read",
             rack=client.racks.create(name=str(uuid4())).key,
             config={"device": dev.key},
         )
@@ -934,7 +934,7 @@ class TestTaskClient:
         """Should configure a task object that holds an old rack onto the rack that
         its device moved to."""
         dev = client.devices.create(_device(client.racks.create(name="a").key))
-        tsk = sy.Task(name="test", type="modbus_read", config={"device": dev.key})
+        tsk = sy.Task(name="test", type="tcp_read", config={"device": dev.key})
         client.tasks.configure(tsk)
         rack = client.racks.create(name=str(uuid4()))
         client.devices.dispatch(
@@ -951,7 +951,7 @@ class TestTaskClient:
         dev = client.devices.create(_device(rack.key))
         created = client.tasks.create(
             name="test",
-            type="modbus_read",
+            type="tcp_read",
             rack=client.racks.retrieve_embedded_rack().key,
             config={"device": dev.key},
         )
@@ -997,7 +997,7 @@ class TestTaskClient:
 
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""
-        tsk = sy.Task(name="test", type="modbus_read", config={"device": "missing"})
+        tsk = sy.Task(name="test", type="tcp_read", config={"device": "missing"})
         with pytest.raises(sy.PathError, match="device missing does not exist"):
             client.tasks.configure(tsk)
 
