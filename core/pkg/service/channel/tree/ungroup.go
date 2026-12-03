@@ -90,7 +90,7 @@ func (s *Service) ApplyUngroup(
 	if err = w.MoveTombstones(ctx, u.moves); err != nil {
 		return impact.Plan{}, err
 	}
-	if err = w.Heal(ctx, moved...); err != nil {
+	if err = w.Heal(ctx, nil, moved...); err != nil {
 		return impact.Plan{}, err
 	}
 	if err = s.cfg.Group.NewWriter(tx).Delete(ctx, groups...); err != nil {

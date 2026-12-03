@@ -168,9 +168,51 @@ var _ = Describe("Heal", func() {
 			if err := w.SetGroup(ctx, &g.Key, k); err != nil {
 				return err
 			}
-			return w.Heal(ctx, k)
+			return w.Heal(ctx, nil, k)
 		})).To(Succeed())
 	}
+	createCalculated := func(ctx SpecContext, g *group.Key) channel.Channel {
+		GinkgoHelper()
+		idx := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+		calc := channel.Channel{Name: UniqueChannelName(), Group: g}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := svc.NewWriter(tx)
+			if err := w.Create(ctx, &idx); err != nil {
+				return err
+			}
+			data.LocalIndex = idx.LocalKey
+			if err := w.Create(ctx, &data); err != nil {
+				return err
+			}
+			calc.Expression = "return " + data.Name
+			return w.Create(ctx, &calc)
+		})).To(Succeed())
+		return calc
+	}
+	nameOf := func(ctx SpecContext, k channel.Key) string {
+		GinkgoHelper()
+		var ch channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Entry(&ch).
+			Exec(ctx, db)).To(Succeed())
+		return ch.Name
+	}
+
+	It("Should list no heal before Heal runs", func(ctx SpecContext) {
+		g := createFolder(ctx)
+		dead := create(ctx, UniqueChannelName(), g)
+		hold(ctx, dead.Key())
+		del(ctx, dead.Key())
+		live := create(ctx, dead.Name, createFolder(ctx))
+		moves := map[channel.Key]*group.Key{live.Key(): &g.Key}
+		Expect(svc.Heals(ctx, db, moves)).To(BeEmpty())
+	})
 
 	It("Should heal nothing on Writer.Heal before Heal runs", func(ctx SpecContext) {
 		g := createFolder(ctx)
@@ -235,6 +277,108 @@ var _ = Describe("Heal", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(binding.Channel).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
+		})
+
+		It("Should leave the holders that keep accepts on Writer.Heal", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead := create(ctx, UniqueChannelName(), g)
+			kept := hold(ctx, dead.Key())
+			moved := hold(ctx, dead.Key())
+			del(ctx, dead.Key())
+			live := create(ctx, dead.Name, createFolder(ctx))
+			target := gorp.Target{Table: "display", Key: kept}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.SetGroup(ctx, &g.Key, live.Key()); err != nil {
+					return err
+				}
+				return w.Heal(
+					ctx,
+					func(h gorp.Target) bool { return h == target },
+					live.Key(),
+				)
+			})).To(Succeed())
+			Expect(held(ctx, kept)).To(Equal(dead.Key()))
+			Expect(held(ctx, moved)).To(Equal(live.Key()))
+			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
+		})
+
+		Describe("Heals", func() {
+			It("Should list the heal that a move onto a tombstone path makes", func(
+				ctx SpecContext,
+			) {
+				g := createFolder(ctx)
+				dead := create(ctx, UniqueChannelName(), g)
+				display := hold(ctx, dead.Key())
+				binding := bindingHolder{Key: UniqueChannelName(), Channel: dead.Key()}
+				Expect(bindings.NewCreate().Entry(&binding).Exec(ctx, db)).To(Succeed())
+				del(ctx, dead.Key())
+				live := create(ctx, dead.Name, createFolder(ctx))
+				moves := map[channel.Key]*group.Key{live.Key(): &g.Key}
+				heals := MustSucceed(svc.Heals(ctx, db, moves))
+				Expect(heals).To(HaveLen(1))
+				Expect(heals[0].Channel).To(Equal(live.Key()))
+				Expect(heals[0].Tombstone.Key).To(Equal(dead.Key()))
+				Expect(heals[0].Holders).To(Equal(
+					[]gorp.Target{{Table: "display", Key: display}},
+				))
+				Expect(heals[0].Kept).To(Equal(
+					[]gorp.Target{{Table: "binding", Key: binding.Key}},
+				))
+				moveAndHeal(ctx, g, live.Key())
+				Expect(held(ctx, display)).To(Equal(live.Key()))
+			})
+
+			It("Should list no heal for a move onto a free path", func(
+				ctx SpecContext,
+			) {
+				live := create(ctx, UniqueChannelName(), createFolder(ctx))
+				moves := map[channel.Key]*group.Key{
+					live.Key(): new(createFolder(ctx).Key),
+				}
+				Expect(svc.Heals(ctx, db, moves)).To(BeEmpty())
+			})
+
+			It("Should list no heal for a channel that keeps its path", func(
+				ctx SpecContext,
+			) {
+				g := createFolder(ctx)
+				dead := create(ctx, UniqueChannelName(), g)
+				hold(ctx, dead.Key())
+				del(ctx, dead.Key())
+				live := create(ctx, UniqueChannelName(), g)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Rename(ctx, live.Key(), dead.Name, false)
+				})).To(Succeed())
+				moves := map[channel.Key]*group.Key{live.Key(): &g.Key}
+				Expect(svc.Heals(ctx, db, moves)).To(BeEmpty())
+			})
+
+			It(
+				"Should list the heal of the index that a calculated channel takes along",
+				func(ctx SpecContext) {
+					g := createFolder(ctx)
+					calc := createCalculated(ctx, nil)
+					dead := create(ctx, nameOf(ctx, calc.Index()), g)
+					display := hold(ctx, dead.Key())
+					del(ctx, dead.Key())
+					moves := map[channel.Key]*group.Key{calc.Key(): &g.Key}
+					heals := MustSucceed(svc.Heals(ctx, db, moves))
+					Expect(heals).To(HaveLen(1))
+					Expect(heals[0].Channel).To(Equal(calc.Index()))
+					Expect(heals[0].Tombstone.Key).To(Equal(dead.Key()))
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						w := svc.NewWriter(tx)
+						if err := w.SetGroup(ctx, &g.Key, calc.Key()); err != nil {
+							return err
+						}
+						return w.Heal(ctx, nil, calc.Key(), calc.Index())
+					})).To(Succeed())
+					Expect(held(ctx, display)).To(Equal(calc.Index()))
+				},
+			)
 		})
 
 		It("Should leave the tombstone of another folder's path", func(
