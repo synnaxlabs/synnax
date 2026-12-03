@@ -29,15 +29,10 @@ export const SparkplugNodeFields = ({
       <PForm.TextField
         path={node.group}
         label="Group"
-        inputProps={autoFocus ? FOCUSED_GROUP_INPUT_PROPS : GROUP_INPUT_PROPS}
+        inputProps={autoFocus ? FOCUSED_GROUP_INPUT_PROPS : undefined}
         grow
       />
-      <PForm.TextField
-        path={node.edgeNode}
-        label="Edge node"
-        inputProps={EDGE_NODE_INPUT_PROPS}
-        grow
-      />
+      <PForm.TextField path={node.edgeNode} label="Edge node" grow />
     </Flex.Box>
   );
 };
@@ -60,18 +55,12 @@ export const SparkplugTagFields = ({ path }: SparkplugTagFieldsProps) => {
           inputProps={DEVICE_INPUT_PROPS}
           grow
         />
-        <PForm.TextField path={tag.tag} label="Tag" inputProps={TAG_INPUT_PROPS} grow />
+        <PForm.TextField path={tag.tag} label="Tag" grow />
       </Flex.Box>
     </>
   );
 };
 
-const GROUP_INPUT_PROPS = { placeholder: "plant" } as const;
+const FOCUSED_GROUP_INPUT_PROPS = { autoFocus: true } as const;
 
-const FOCUSED_GROUP_INPUT_PROPS = { ...GROUP_INPUT_PROPS, autoFocus: true } as const;
-
-const EDGE_NODE_INPUT_PROPS = { placeholder: "line1" } as const;
-
-const DEVICE_INPUT_PROPS = { placeholder: "Optional" } as const;
-
-const TAG_INPUT_PROPS = { placeholder: "oven/temperature" } as const;
+const DEVICE_INPUT_PROPS = { placeholder: "None" } as const;

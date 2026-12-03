@@ -133,7 +133,6 @@ const SyncFields = ({ path }: SyncFieldsProps): ReactElement => (
       <ICD.FormattedField<Uint8Array>
         path={path.sync}
         label="Sync bytes"
-        placeholder="AA 55"
         format={ICD.formatHexBytes}
         parse={(text) => ICD.orError(ICD.parseHexBytes(text), SYNC_ERROR)}
       />
@@ -204,7 +203,6 @@ export const Framing = (): ReactElement => {
               <ICD.FormattedField<string>
                 path={deep.variant(path, "type", "delimited").delimiter}
                 label="Delimiter"
-                placeholder="\n"
                 format={ICD.formatEscaped}
                 parse={(text) => ICD.orError(ICD.parseEscaped(text), DELIMITER_ERROR)}
               />

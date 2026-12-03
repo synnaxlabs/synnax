@@ -134,7 +134,7 @@ const TagListItem = (props: Task.ChannelListItemProps) => {
   );
 };
 
-const NAME_INPUT_PROPS = { placeholder: "oven/temperature" } as const;
+const NAME_INPUT_PROPS = { "aria-label": "Tag name" } as const;
 
 const listItem = Component.renderProp(TagListItem);
 

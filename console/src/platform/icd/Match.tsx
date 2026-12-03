@@ -53,7 +53,7 @@ const BOOLEANS = { false: false, true: true } as const;
 
 type BooleanKey = keyof typeof BOOLEANS;
 
-const POINTER_INPUT_PROPS = { placeholder: "/type" } as const;
+const POINTER_INPUT_PROPS = { placeholder: "Whole document" } as const;
 
 interface ValueProps {
   path: deep.Target<icd.JSONMatch | undefined>;

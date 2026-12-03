@@ -190,7 +190,6 @@ const PlainTargetPane = ({
           path={path.topic}
           label="Topic"
           padHelpText={false}
-          inputProps={TOPIC_INPUT_PROPS}
           onChange={handleTopicChange}
         />
         <QoSField path={path.qos} />
@@ -216,8 +215,6 @@ const PlainTargetPane = ({
     </PForm.Sections>
   );
 };
-
-const TOPIC_INPUT_PROPS = { placeholder: "plant/line1/valve/set" } as const;
 
 interface TargetPaneProps
   extends
