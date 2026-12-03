@@ -28,7 +28,7 @@ export interface PlacerHandle {
 
 export interface PlacerProps {
   ref?: Ref<PlacerHandle>;
-  /** Called with the key of each node the placer lands. */
+  /** Called with the key of each node the placer lands, on the next frame. */
   onLand: (key: string) => void;
 }
 
@@ -79,6 +79,7 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
   useEffect(() => {
     if (registry == null) return;
     const landings: Landing[] = [];
+    const frames = new Set<number>();
 
     const view = (): box.Box => {
       const { transform, width, height } = viewportStore.getState();
@@ -146,7 +147,13 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
         tx.add(schematic.setNodePosition({ key: nodeKey, position }));
         void tx.commit();
         landedRef.current = { key: nodeKey, position, row };
-        onLandRef.current(nodeKey);
+        // React Flow measures a node in a ResizeObserver callback. A selection there
+        // changes the layout in the same frame, which WebKit reports as a loop.
+        const frame = requestAnimationFrame(() => {
+          frames.delete(frame);
+          onLandRef.current(nodeKey);
+        });
+        frames.add(frame);
       }
     };
 
@@ -162,6 +169,7 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
       remove();
       unsubscribe();
       landings.forEach(({ tx }) => tx.abort());
+      frames.forEach(cancelAnimationFrame);
     };
   }, [registry, key, nodesStore, viewportStore, beginTransaction, snapRef, onLandRef]);
   return null;
