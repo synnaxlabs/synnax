@@ -237,12 +237,12 @@ const problemsOf = (
 };
 
 /**
- * Checks the channels of a task against their slaves as the user edits: one network for
+ * Checks the channels of a task against their slaves as the user edits: one master for
  * every slave, no other slave with the serial number or identifier of a slave, a
  * configured slave for each channel, and for each enabled channel its entry and, on
- * inputs, the settings of the input it reads. A channel whose
- * slave has not loaded is not checked, so a deploy runs {@link checkSlaves} too. The
- * deploy config schema checks that each channel has a device and an entry.
+ * inputs, the settings of the input it reads. A channel whose slave has not loaded is
+ * not checked, so a deploy runs {@link checkSlaves} too. The deploy config schema
+ * checks that each channel has a device and an entry.
  * @param slaves - The slaves that the channels of the task use.
  * @param onRack - The slaves on the rack of the task.
  */
