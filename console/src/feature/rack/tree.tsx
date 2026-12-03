@@ -284,6 +284,15 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
+    ...(FLAGS.typedModbusServers
+      ? [
+          Tree.createSource(
+            client.modbus.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("modbus_server"),
+          ),
+        ]
+      : []),
   ],
   canDrop: (props) =>
     props.moved.every(({ id }) => DROPPABLE_TYPES.has(id.type)) &&

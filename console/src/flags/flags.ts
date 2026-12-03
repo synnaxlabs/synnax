@@ -16,15 +16,9 @@
 // release turns on a flag whose expression is true when `DESKTOP` is. Each entry names
 // its owner, its Linear umbrella issue, and the release that removes it.
 //
-// Keep each flag its own `export const`: the bundler folds `FLAGS.breaks` to a literal,
-// but not a property of an object.
+// Keep each flag its own `export const`: the bundler folds `FLAGS.typedNIDevices` to a
+// literal, but not a property of an object.
 
-// Owner: Emiliano Bonilla. Umbrella: SY-6601. On in Desktop. Removed in 0.64.
-export const breaks =
-  IS_DEV || DESKTOP || import.meta.env.VITE_FLAGS_ENABLED === "true";
-// Owner: Emiliano Bonilla. Umbrella: SY-3942. On in Desktop. Removed in 0.64.
-export const compare =
-  IS_DEV || DESKTOP || import.meta.env.VITE_FLAGS_ENABLED === "true";
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads NI devices from
 // their typed tables. Turns on when the Driver writes them.
 export const typedNIDevices = false;
@@ -50,6 +44,9 @@ export const typedEtherCATDevices = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads LabJack devices
 // from their typed table. Turns on when the Console switches LabJack over.
 export const typedLabJackDevices = false;
+// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes Modbus
+// servers in their typed table. Turns on when the Driver reads them.
+export const typedModbusServers = false;
 // Owner: Emiliano Bonilla. Umbrella: SY-6757. Removed in 0.64.
 export const symbolMotion = IS_DEV || import.meta.env.VITE_FLAGS_ENABLED === "true";
 // Owner: Emiliano Bonilla. Umbrella: SY-6323. Removed in 0.64.

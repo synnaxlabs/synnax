@@ -194,14 +194,14 @@ var _ = Describe("Service", func() {
 				svc,
 				"sy_ethercat_slave_action_set",
 			)
-			MustSucceed(create(
+			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
 				apislave.CreateRequest{
 					Slaves:      []slave.Slave{newSlave()},
 					DispatchKey: "dk-create",
 				},
 			))
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Slaves[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {

@@ -36,8 +36,8 @@ type HeldError struct {
 	// Holders holds the Config.Holder of each claim of the region, in no set order. It
 	// is empty for a hold.
 	Holders []any
-	// reached is the part of the refused time range that TimeRange holds.
-	reached telem.TimeRange
+	// Reached is the part of the refused time range that TimeRange holds.
+	Reached telem.TimeRange
 	resize  bool
 }
 
@@ -50,7 +50,7 @@ func heldBy[R any](r *region[R], tr telem.TimeRange, resize bool) HeldError {
 	return HeldError{
 		TimeRange: r.timeRange,
 		Holders:   holders,
-		reached:   tr.Intersection(r.timeRange),
+		Reached:   tr.Intersection(r.timeRange),
 		resize:    resize,
 	}
 }
@@ -59,12 +59,12 @@ func (e HeldError) Error() string {
 	if e.resize {
 		return fmt.Sprintf(
 			"time range %v: %v: %v",
-			e.reached,
+			e.Reached,
 			ErrHeld,
 			validate.ErrValidation,
 		)
 	}
-	return fmt.Sprintf("time range %v: %v", e.reached, ErrHeld)
+	return fmt.Sprintf("time range %v: %v", e.Reached, ErrHeld)
 }
 
 func (e HeldError) Unwrap() []error {
@@ -378,7 +378,7 @@ func (s *Set[R]) resize(r *region[R], grown telem.TimeRange) error {
 	if h := s.holdAt(grown); h != nil {
 		return HeldError{
 			TimeRange: h.timeRange,
-			reached:   grown.Intersection(h.timeRange),
+			Reached:   grown.Intersection(h.timeRange),
 			resize:    true,
 		}
 	}

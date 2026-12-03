@@ -275,8 +275,9 @@ export class Client {
   }
 
   private replaceSession(token: string, replacement: Session): void {
-    if (this.ownedSession != null && this.session?.key === this.ownedSession)
-      this.ownedSession = replacement.key;
+    // with no session held, the request's session ended and this one succeeds it
+    const succeeds = this.session == null || this.session.key === this.ownedSession;
+    if (this.ownedSession != null && succeeds) this.ownedSession = replacement.key;
     this.authState = { authenticated: true, token, session: replacement };
     if (this.resumeToken != null) this.resumeToken = token;
     this.observer.onSuccess?.(replacement.key);
@@ -438,9 +439,10 @@ export class Client {
    * attempt needs a proof; a Core that cannot be reached has not rejected it.
    */
   private async login(): Promise<Error | null> {
-    // a login issued before a setCredentials is stale: its result must not touch the
-    // state or reach the observer
+    // a login is stale once a setCredentials or the new session of a password change
+    // overtakes it: its result must not touch the state or reach the observer
     const generation = this.generation;
+    const stale = (): boolean => generation !== this.generation || this.authenticated;
     try {
       let state: AuthState;
       let owned: string | undefined;
@@ -454,7 +456,7 @@ export class Client {
           const err = errors.fromUnknown(e);
           throw new APIKeyUnavailableError(err.message, { cause: err });
         }
-        if (generation !== this.generation) return null;
+        if (stale()) return null;
         this.apiKey = key;
       }
       const proof = this.proof();
@@ -487,7 +489,7 @@ export class Client {
         throw new MissingCredentialsError(
           "no credentials, API key, token, or cookie to log in with",
         );
-      if (generation !== this.generation) return null;
+      if (stale()) return null;
       // a code works once, so a later login resumes the session it opened
       if (spentCode) {
         this.oidcCredentials = undefined;
@@ -500,7 +502,7 @@ export class Client {
       return null;
     } catch (err) {
       const parsed = errors.fromUnknown(err);
-      if (generation !== this.generation) return null;
+      if (stale()) return null;
       this.authState = { authenticated: false };
       if (AuthError.matches(parsed)) {
         // the Core spent or refused the code; a Core that was not reached did neither

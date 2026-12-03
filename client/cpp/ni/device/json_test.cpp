@@ -53,21 +53,6 @@ TEST(Configuration, ParsesMissingPortGroups) {
     ASSERT_TRUE(parsed.digital_output.empty());
 }
 
-/// @brief it should keep the field group of an update through JSON.
-TEST(Update, RoundTripsGroup) {
-    IdentityUpdate identity;
-    identity.rack = 1;
-    identity.serial = "01A";
-    identity.resource_name = "Mod1";
-    identity.model = "PXI-6255";
-    const auto j = to_json(Update(identity));
-    ASSERT_EQ(j["group"], "identity");
-    x::json::Parser parser(j);
-    const auto parsed = parse_update(parser);
-    ASSERT_TRUE(parser.ok());
-    ASSERT_EQ(std::get<IdentityUpdate>(parsed).serial, "01A");
-}
-
 /// @brief it should write an empty object for a port map with no ports.
 TEST(Configuration, SerializesEmptyPortMapsAsObjects) {
     const auto j = Configuration{}.to_json();

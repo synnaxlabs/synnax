@@ -332,10 +332,7 @@ Identity struct {
         """
     }
     hardware      Hardware?       {
-        @doc value """
-            is what the Driver read from DAQmx about the device. An update without it
-            keeps the stored value.
-        """
+        @doc value "is what the Driver read from DAQmx about the device."
     }
 
     @doc value "holds the device fields that the scanner owns."
@@ -370,20 +367,6 @@ Configuration struct {
     }
 
     @doc value "holds the device fields that the user owns."
-}
-
-Update union on group {
-    identity      Identity {
-        @doc value "writes the fields that the scanner owns."
-    }
-    configuration Configuration {
-        @doc value """
-            replaces the fields that the user owns. A client sends the whole group,
-            because a field it leaves out is cleared.
-        """
-    }
-
-    @doc value "is a write to one field group of a device."
 }
 
 TerminalConfig enum {

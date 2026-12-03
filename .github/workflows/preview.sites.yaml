@@ -9,7 +9,8 @@
 
 # Deploys a Vercel preview of a site for each pull request with the site's preview
 # label, and again on each push while the label stays. Fork pull requests never deploy:
-# their code must not reach the Vercel token.
+# their code must not reach the Vercel token. Portal builds on Vercel: its build
+# migrates the preview database, whose URL Vercel does not reveal.
 
 name: Preview - Sites
 
@@ -29,7 +30,9 @@ jobs:
       label: preview/docs
       project: prj_G9x2ZoIrsFQym5DqbqZIM8jUsSer
       title: Docs
+      prebuilt: true
     secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
   foundation:
@@ -41,7 +44,9 @@ jobs:
       label: preview/foundation
       project: prj_plE67kbtkjRiCik08iGvDTcValXJ
       title: Foundation
+      prebuilt: true
     secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
   landing:
@@ -53,7 +58,9 @@ jobs:
       label: preview/landing
       project: prj_WYVMLkCJBhccVrmuYikwgc9QzW46
       title: Landing
+      prebuilt: true
     secrets:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
       VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
 
   portal:

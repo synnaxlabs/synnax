@@ -9,6 +9,7 @@
 
 import { schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
+import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
@@ -34,6 +35,7 @@ import {
   useAllNodes,
   useConfigs,
   useElementConfig,
+  useLocked,
   useParentOf,
   useSingleDispatch,
 } from "@/schematic/queries";
@@ -60,6 +62,11 @@ const useConfig = <T extends ElementConfig>(
   return [config as T | undefined, handleChange];
 };
 
+const [LockedContext, useLockedContext] = context.create<ReadonlySet<string>>({
+  defaultValue: new Set(),
+  displayName: "Schematic.LockedContext",
+});
+
 const NodeRenderer = ({
   position,
   nodeKey,
@@ -67,6 +74,10 @@ const NodeRenderer = ({
   draggable,
 }: Base.NodeProps): ReactElement | null => {
   const [config, handleChange] = useConfig<Node.Config>(nodeKey);
+  const locked = useLockedContext().has(nodeKey);
+  const dispatch = useSingleDispatch();
+  const handleLockChange = (next: boolean) =>
+    dispatch(schematic.set({ path: ["nodes", nodeKey, "locked"], value: next }));
   // React Flow re-measures handles only on a resize. A symbol change may not resize.
   const updateNodeInternals = useUpdateNodeInternals();
   const symbolKey = config == null ? null : Node.symbolKey(config);
@@ -95,6 +106,8 @@ const NodeRenderer = ({
       nodeKey={nodeKey}
       selected={selected}
       draggable={draggable}
+      locked={locked}
+      onLockChange={handleLockChange}
     />
   );
 };
@@ -342,9 +355,12 @@ const drawOf = (variant: string): Edge.Draw => Edge.resolveSpec(variant).draw;
 const Provider = ({ children }: PropsWithChildren): ReactElement => {
   const parentOf = useParentOf();
   const members = Group.childrenOf(parentOf);
+  const locked = useLocked();
   return (
     <Node.GroupBox.MembersProvider value={members}>
-      <LinesProvider>{children}</LinesProvider>
+      <LockedContext value={locked}>
+        <LinesProvider>{children}</LinesProvider>
+      </LockedContext>
     </Node.GroupBox.MembersProvider>
   );
 };
