@@ -58,6 +58,22 @@ TEST(TestAuth, LoginHappyPath) {
     ASSERT_EQ(mw->current_session().subject.type, "user");
 }
 
+/// @brief it should log in by the deadline of the request that needs the session.
+TEST(TestAuth, LoginUsesTheDeadlineOfTheRequest) {
+    auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
+        grpc::auth::SessionCreateRequest,
+        grpc::auth::SessionCreateResponse>>(session_response("abc"), x::errors::NIL);
+    auto *create = mock_create_client.get();
+    const auto mw = middleware_with(std::move(mock_create_client));
+    auto mock_client = freighter::testutil::UnaryClient<int, int>{1, x::errors::NIL};
+    mock_client.use(mw);
+    auto v = 1;
+    const auto deadline = std::chrono::system_clock::now() + std::chrono::seconds(10);
+    ASSERT_NIL_P(mock_client.send_until("", v, deadline));
+    ASSERT_EQ(create->deadlines.size(), 1);
+    ASSERT_EQ(create->deadlines[0], deadline);
+}
+
 /// @brief it should send a password proof when logging in.
 TEST(TestAuth, LoginSendsPasswordProof) {
     auto mock_create_client = std::make_unique<freighter::testutil::UnaryClient<
