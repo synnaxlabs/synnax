@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
@@ -200,12 +200,15 @@ interface Rendered {
   key: string;
   stored: () => Promise<schematic.Schematic>;
   undo: () => void;
+  /** edit turns edit mode on or off. */
+  edit: () => void;
 }
 
 const renderSchematic = async (
   nodes: NewNode[],
   edges: NewEdge[] = [],
   selected: string[] = [],
+  editable = true,
   snap?: Diagram.snap.State,
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
@@ -231,14 +234,22 @@ const renderSchematic = async (
   };
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
+    const [edit, setEdit] = useState(editable);
     const [snapState, setSnapState] = useState(snap);
     return (
       <Triggers.Provider>
         <Errors.SuspenseBoundary loading={null}>
           <Schematic.Suspended schematicKey={key}>
             <Undo />
+            <button
+              type="button"
+              onClick={() => setEdit((e) => !e)}
+              style={{ position: "fixed", bottom: 0, left: 80 }}
+            >
+              Edit
+            </button>
             <Schematic.Schematic
-              editable
+              editable={edit}
               visible
               viewport={{ position: xy.ZERO, zoom: 1 }}
               onViewportChange={() => {}}
@@ -278,6 +289,7 @@ const renderSchematic = async (
     key,
     stored: async () => await client.schematics.retrieve({ key }),
     undo: () => fireEvent.click(screen.getByText("Undo")),
+    edit: () => fireEvent.click(screen.getByText("Edit")),
   };
 };
 
@@ -651,6 +663,36 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should never turn another line at a tee while an end is pulled", async () => {
+      // Both pipes hook back over the tee at (350, 300). p1 turns to the top first, so
+      // p2 turns to the left.
+      await renderSchematic(
+        [
+          valve("c", { x: 500, y: 182 }),
+          valve("d", { x: 100, y: 100 }),
+          junction("j", { x: 350, y: 300 }),
+        ],
+        [
+          pipe("p1", ["j", "3"], ["c", "1"], { bends: [{ x: 350, y: 200 }] }),
+          pipe("p2", ["j", "2"], ["d", "2"], {
+            bends: [
+              { x: 330, y: 180 },
+              { x: 250, y: 180 },
+              { x: 250, y: 118 },
+            ],
+          }),
+        ],
+      );
+      const before = pointsOf("p2");
+      expect(before[1].x).toBeLessThan(before[0].x - 1);
+      const from = port("c", "1");
+      const to = { x: 700, y: 500 };
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      expect(pointsOf("p2")).toEqual(before);
+      await step("pointerup", to, 0);
+    });
+
     it("should take a press within 9 screen pixels of a pipe", async () => {
       await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
       const zone = query(
@@ -887,6 +929,214 @@ describe("Schematic editing", () => {
     });
   });
 
+  describe("conversion", () => {
+    // A copy of the parts of a schematic that v0.62 stored where lines share a
+    // connection point: two valves, and two junctions with all four ports in use.
+    const part = (
+      key: string,
+      x: number,
+      y: number,
+      name: string,
+      orientation: location.Outer,
+    ): NewNode => ({
+      key,
+      position: { x, y },
+      config: { variant: "symbol", spec: { type: "builtin", name }, orientation },
+    });
+    const NODES = [
+      part("n36", 900, 560, "solenoid_valve", "top"),
+      part("n67", 1205, 370, "solenoid_valve", "top"),
+      part("n68", 1065, 790, "cross_junction", "left"),
+      part("n69", 1125, 775, "solenoid_valve", "left"),
+      part("n70", 1280, 765, "vacuum_pump", "left"),
+      part("n71", 1210, 715, "relief_valve", "left"),
+      part("n89", 1665, 230, "compressor", "left"),
+      part("n90", 1565, 290, "solenoid_valve", "left"),
+      part("n91", 1830, 235, "relief_valve", "top"),
+      part("n92", 1475, 370, "cross_junction", "left"),
+      part("n94", 1475, 425, "cross_junction", "left"),
+      part("n95", 1460, 470, "solenoid_valve", "top"),
+      part("n96", 1585, 455, "solenoid_valve", "top"),
+      part("n102", 1460, 810, "solenoid_valve", "top"),
+      part("n126", 1775, 830, "manual_valve", "top"),
+      part("n128", 1475, 935, "cross_junction", "left"),
+      part("n130", 1350, 860, "solenoid_valve", "left"),
+      part("n131", 1325, 925, "solenoid_valve", "left"),
+      part("n132", 1590, 850, "relief_valve", "top"),
+    ].map((n) => ({
+      ...n,
+      position: { x: n.position.x - 850, y: n.position.y - 200 },
+    }));
+    const line = (
+      key: string,
+      source: string,
+      target: string,
+      strokeWidth: number,
+    ): NewEdge => {
+      const [sn, sp] = source.split(":");
+      const [tn, tp] = target.split(":");
+      return pipe(key, [sn, sp], [tn, tp], { strokeWidth });
+    };
+    const EDGES = [
+      line("e81", "n68:2", "n69:1", 2),
+      line("e82", "n69:2", "n70:1", 2),
+      line("e83", "n69:1", "n71:1", 1),
+      line("e107", "n89:4", "n90:2", 2),
+      line("e109", "n91:1", "n90:2", 1),
+      line("e112", "n90:1", "n92:2", 2),
+      line("e114", "n92:3", "n94:4", 3),
+      line("e115", "n67:1", "n94:1", 2),
+      line("e116", "n94:3", "n95:2", 2),
+      line("e117", "n94:2", "n96:2", 2),
+      line("e124", "n36:2", "n94:1", 2),
+      line("e133", "n102:1", "n128:4", 3),
+      line("e134", "n128:2", "n126:1", 3),
+      line("e136", "n128:1", "n131:2", 2),
+      line("e144", "n130:2", "n128:3", 2),
+      line("e145", "n132:2", "n128:2", 1),
+    ];
+
+    /** sharedOf returns each handle that more than one line holds. */
+    const sharedOf = ({ edges }: schematic.Schematic): string[] => {
+      const handles = edges
+        .flatMap((e) => [e.source, e.target])
+        .map(({ node, param }) => `${node}:${param}`);
+      return [...new Set(handles.filter((h, i) => handles.indexOf(h) !== i))].sort();
+    };
+
+    const SHARED = ["n128:2", "n69:1", "n90:2", "n94:1"];
+
+    /** convert renders the schematic for a viewer, then turns on edit mode and waits
+     * for the tees. */
+    const convert = async (): Promise<Rendered> => {
+      const s = await renderSchematic(NODES, EDGES, [], false);
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(sharedOf(await s.stored())).toEqual(SHARED);
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+      return s;
+    };
+
+    it("should put tees at the shared points of a v0.62 schematic only once a person edits it", async () => {
+      const s = await convert();
+      const { nodes, edges } = await s.stored();
+      const added = nodes.filter((n) => !NODES.some((m) => m.key === n.key));
+      expect(added).toHaveLength(4);
+      for (const j of added)
+        expect(
+          edges.filter((e) => e.source.node === j.key || e.target.node === j.key),
+        ).toHaveLength(3);
+    });
+
+    it("should give no line the color of the symbol it leaves", async () => {
+      // A new pipe out of a colored tank takes its color. A converted line keeps none.
+      const red = { type: "fixed", value: "#ff0000" } as const;
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: xy.ZERO,
+            config: { variant: "tank", strokeColor: red },
+          },
+          valve("v1", { x: 400, y: 0 }),
+          valve("v2", { x: 400, y: 200 }),
+        ],
+        [pipe("q1", ["t", "8"], ["v1", "1"]), pipe("q2", ["t", "8"], ["v2", "1"])],
+        [],
+        false,
+      );
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+      const { edges } = await s.stored();
+      expect(edges).toHaveLength(3);
+      expect(edges.filter((e) => e.config.strokeColor != null)).toEqual([]);
+    });
+
+    it("should put tees at the shared points once a symbol with no lines measures last", async () => {
+      // React Flow measures a symbol only once its box has a size. An important rule in
+      // the first layer beats the important border Pluto gives every symbol.
+      const hidden = document.createElement("style");
+      hidden.textContent = `@layer lyra.base {
+        .react-flow__node[data-id="late"] {
+          width: 0 !important;
+          height: 0 !important;
+          border: 0 !important;
+        }
+      }`;
+      document.head.appendChild(hidden);
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 400, y: 0 }),
+          valve("c", { x: 400, y: 200 }),
+          valve("late", { x: 700, y: 400 }),
+        ],
+        [pipe("p1", ["a", "2"], ["b", "1"]), pipe("p2", ["a", "2"], ["c", "1"])],
+      );
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(sharedOf(await s.stored())).toEqual(["a:2"]);
+      hidden.remove();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+    });
+
+    it("should put tees at the shared points when the router finds no path for a line", async () => {
+      // Four tanks wall valve d in, so no path reaches it.
+      const wall = (
+        key: string,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+      ) => ({
+        key,
+        position: { x, y },
+        config: { variant: "tank" as const, dimensions: { width, height } },
+      });
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 400, y: 0 }),
+          valve("c", { x: 400, y: 200 }),
+          wall("top", 400, 380, 300, 40),
+          wall("bottom", 400, 580, 300, 40),
+          wall("left", 400, 380, 40, 240),
+          wall("right", 660, 380, 40, 240),
+          valve("d", { x: 500, y: 480 }),
+          valve("e", { x: 900, y: 480 }),
+        ],
+        [pipe("p1", ["a", "2"], ["b", "1"]), pipe("p2", ["a", "2"], ["c", "1"])],
+        [],
+        false,
+      );
+      // The render waits for every line to draw, so the line that cannot comes after.
+      await client.schematics.dispatch(s.key, [
+        schematic.addEdge({ edge: pipe("q", ["d", "2"], ["e", "1"]) }),
+      ]);
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(document.querySelector(`.react-flow__edge[data-id="q"] path`)).toBeNull();
+      expect(sharedOf(await s.stored())).toEqual(["a:2"]);
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+    });
+
+    it("should leave the tees when a person undoes", async () => {
+      const s = await convert();
+      const converted = await s.stored();
+      s.undo();
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(await s.stored()).toEqual(converted);
+    });
+
+    it("should change nothing when a person edits the schematic again", async () => {
+      const s = await convert();
+      const converted = await s.stored();
+      s.edit();
+      s.edit();
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(await s.stored()).toEqual(converted);
+    });
+  });
+
   describe("snap", () => {
     const HANDLES: Diagram.snap.State = { disabled: false, mode: "handles" };
     const PARTNER: Diagram.snap.State = { disabled: false, mode: "partner" };
@@ -913,6 +1163,7 @@ describe("Schematic editing", () => {
         [valve("a", { x: 100, y: 100 })],
         [],
         [],
+        true,
         HANDLES,
       );
       const from = body("a");
@@ -930,6 +1181,7 @@ describe("Schematic editing", () => {
         [valve("a", { x: 100, y: 100 })],
         [],
         [],
+        true,
         HANDLES,
       );
       const from = body("a");
@@ -951,6 +1203,7 @@ describe("Schematic editing", () => {
         [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })],
         [pipe("e", ["a", "2"], ["b", "1"])],
         [],
+        true,
         PARTNER,
       );
       const target = toFlow(port("a", "2")).y;
@@ -992,6 +1245,7 @@ describe("Schematic editing", () => {
           [valve("a", { x: 100, y: 100 })],
           [],
           ["a"],
+          true,
           snap,
         );
         (query('.react-flow__node[data-id="a"]') as HTMLElement).focus();

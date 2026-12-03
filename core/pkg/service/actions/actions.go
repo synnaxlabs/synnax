@@ -19,11 +19,13 @@ package actions
 
 import (
 	"context"
+	"slices"
 	"sync/atomic"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -92,6 +94,8 @@ func NoneAdded[A any](err error) (DispatchResponse[A], error) {
 type State[K comparable, A any] struct {
 	db       *gorp.DB
 	attached *gorp.Attachment[Scoped[K, A]]
+	// dropped holds the keys whose batches a commit leaves out.
+	dropped *gorp.Attachment[K]
 	// seq is the number of the last batch attached. A batch attaches under the write
 	// lock of db, so the numbers rise in commit order.
 	seq atomic.Uint64
@@ -99,13 +103,27 @@ type State[K comparable, A any] struct {
 
 // NewState constructs a State on db.
 func NewState[K comparable, A any](db *gorp.DB) *State[K, A] {
-	return &State[K, A]{db: db, attached: gorp.NewAttachment[Scoped[K, A]]()}
+	return &State[K, A]{
+		db:       db,
+		attached: gorp.NewAttachment[Scoped[K, A]](),
+		dropped:  gorp.NewAttachment[K](),
+	}
 }
 
 // Of returns the action batches that the transaction of c attached, in the order that
-// it attached them. The readers of c share the batches, so a reader must not modify
-// them.
-func (s *State[K, A]) Of(c gorp.Commit) []Scoped[K, A] { return s.attached.Of(c) }
+// it attached them, without the batches on the keys that it dropped. The readers of c
+// share the batches, so a reader must not modify them.
+func (s *State[K, A]) Of(c gorp.Commit) []Scoped[K, A] {
+	batches := s.attached.Of(c)
+	dropped := s.dropped.Of(c)
+	if len(dropped) == 0 {
+		return batches
+	}
+	gone := set.New(dropped...)
+	return slices.DeleteFunc(slices.Clone(batches), func(b Scoped[K, A]) bool {
+		return gone.Contains(b.Key)
+	})
+}
 
 // OnChange calls handler with each batch that Of returns for each commit of the DB. The
 // handler runs on the committing goroutine, as the readers of gorp.DB.Observe do. The
@@ -151,4 +169,12 @@ func (d Dispatcher[K, A]) Attach(tx gorp.Tx, key K, actions ...A) uint64 {
 		Actions:     actions,
 	})
 	return seq
+}
+
+// Drop leaves out of the commit of tx each batch on the entries with keys, including
+// the batches that tx attaches after the call. Call it when tx deletes the entries, so
+// that no reader applies an action to an entry that the commit removes. It panics when
+// tx is a DB.
+func (d Dispatcher[K, A]) Drop(tx gorp.Tx, keys ...K) {
+	d.state.dropped.Add(tx, keys...)
 }
