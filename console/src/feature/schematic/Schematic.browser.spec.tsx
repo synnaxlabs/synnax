@@ -448,6 +448,30 @@ describe("Schematic tab content", () => {
       });
     });
 
+    it("should never move a locked symbol when aligning", async () => {
+      const { key } = await renderMenu(["a", "b", "c"], {
+        nodes: [
+          { ...tank("a", 0), locked: true },
+          { ...tank("b", 200), position: { x: 200, y: 300 } },
+          tank("c", 400),
+        ],
+        edges: [],
+      });
+      await open(getElement("c"));
+      clickItem("Arrange");
+      clickItem("Align");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Left", hidden: true }),
+      );
+      await waitFor(async () =>
+        expect(await positionsOf(key)).toEqual({
+          a: { x: 0, y: 0 },
+          b: { x: 400, y: 300 },
+          c: { x: 400, y: 0 },
+        }),
+      );
+    });
+
     it("should move a selected symbol so that its line runs straight", async () => {
       const line = schematic.edgeZ.parse({
         key: "ab",

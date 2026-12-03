@@ -272,18 +272,20 @@ const createOperations = ({
   const editableByKey = removeShielded(selected, parentOf, locked);
   // Grouped symbols never move alone: boxes align, the dispatch fans out to members.
   const { movable } = arrangeableOf(keys, selected, parentOf, locked);
+  // A locked item never moves. Other items can still align to it as the anchor.
+  const moving = movable.filter((k) => !locked.has(k));
 
   // The anchor stays still: the item the person points at, or a locked item.
   const pointedRoot = pointed == null ? null : rootOf(parentOf, pointed);
   const anchor =
     pointedRoot != null && movable.includes(pointedRoot)
       ? pointedRoot
-      : keys.find((k) => nodesByKey.has(k) && !parentOf.has(k) && locked.has(k));
+      : movable.find((k) => locked.has(k));
   // The items to measure: those that move, and the anchor, which others move around.
   const measured =
-    anchor == null || movable.includes(anchor) ? movable : [...movable, anchor];
+    anchor == null || moving.includes(anchor) ? moving : [...moving, anchor];
 
-  const getLayoutsForAlignment = (from: string[] = movable): Diagram.NodeLayout[] =>
+  const getLayoutsForAlignment = (from: string[] = moving): Diagram.NodeLayout[] =>
     from
       .map((nodeKey) => {
         const node = nodesByKey.get(nodeKey);
@@ -310,7 +312,7 @@ const createOperations = ({
       .filter((el) => el !== null);
 
   const getLayoutsForDistribution = (
-    from: string[] = movable,
+    from: string[] = moving,
   ): {
     layouts: Diagram.NodeLayout[];
     adjustPosition: (key: string, pos: xy.XY) => xy.XY;
@@ -340,7 +342,7 @@ const createOperations = ({
 
   const nodePositionActions = (layouts: Diagram.NodeLayout[]): schematic.Action[] =>
     layouts
-      .filter((n) => movable.includes(n.key))
+      .filter((n) => moving.includes(n.key))
       .map((n) =>
         schematic.setNodePosition({ key: n.key, position: box.topLeft(n.box) }),
       );
