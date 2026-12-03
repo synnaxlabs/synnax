@@ -2027,13 +2027,9 @@ func (p *Plugin) processEnumForTranslation(
 	for _, v := range form.Values {
 		cppValueName := naming.EnumConstant(e.Name, v.Name)
 		if form.IsIntEnum {
-			cppValueName = cppName + "::" + lo.PascalCase(v.Name)
+			cppValueName = cppName + "::" + keywords.Escape(lo.PascalCase(v.Name))
 		}
-		pbValueName := fmt.Sprintf(
-			"%s_%s",
-			naming.ScreamingSnake(e.Name),
-			naming.ScreamingSnake(v.Name),
-		)
+		pbValueName := enum.PBValueName(e.Name, v.Name)
 
 		values = append(values, enumValueTranslatorData{
 			CppValue: cppValueName,

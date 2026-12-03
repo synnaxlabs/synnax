@@ -102,7 +102,11 @@ func (r Renderer) Literal(
 // generate as enum classes and are referenced Enum::Variant. String enums generate as
 // ENUM_VARIANT string constants.
 func (r Renderer) EnumVariant(ev validation.EnumVariant) string {
-	ref := fmt.Sprintf("%s::%s", ev.Type.Name, lo.PascalCase(ev.Variant.Name))
+	ref := fmt.Sprintf(
+		"%s::%s",
+		ev.Type.Name,
+		keywords.Escape(lo.PascalCase(ev.Variant.Name)),
+	)
 	if form, ok := ev.Type.Form.(resolution.EnumForm); ok && !form.IsIntEnum {
 		ref = cppnaming.EnumConstant(ev.Type.Name, ev.Variant.Name)
 	}
