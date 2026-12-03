@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { http, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { deep } from "@synnaxlabs/x";
@@ -18,7 +19,11 @@ import { HTTP } from "@/feature/http";
 import { createHTTPServer } from "@/feature/http/testutil";
 import { renderWithDeviceForm } from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
-import { findDialogTrigger } from "@/testutil";
+import {
+  awaitGranted,
+  createTestClientWithGrants,
+  findDialogTrigger,
+} from "@/testutil";
 
 const path = deep.path<{ rack: number }>();
 
@@ -30,14 +35,14 @@ const RackProbe = (): ReactElement => {
 };
 RackProbe.displayName = "RackProbe";
 
-const renderSelect = async () =>
+const renderSelect = async (c: Synnax = client) =>
   await renderWithDeviceForm(
     <>
       <HTTP.Server.Select />
       <RackProbe />
       <Modals.Stack />
     </>,
-    { deviceKey: "", client },
+    { deviceKey: "", client: c },
   );
 
 // Other specs share the Core, so the first page of the list can leave the server out.
@@ -60,6 +65,17 @@ describe("HTTP.Server.Select", () => {
     fireEvent.click(await findDialogTrigger());
     fireEvent.click(await screen.findByText("Connect HTTP server"));
     expect(await screen.findByLabelText("Name")).toBeTruthy();
+  });
+
+  it("should offer the connect form to a user who may create only servers", async () => {
+    const restricted = await createTestClientWithGrants(client, {
+      retrieve: [http.server.TYPE_RESOURCE_ID],
+      create: [http.server.TYPE_RESOURCE_ID],
+    });
+    await awaitGranted(restricted, http.server.TYPE_RESOURCE_ID);
+    await renderSelect(restricted);
+    fireEvent.click(await findDialogTrigger());
+    expect(await screen.findByText("Connect HTTP server")).toBeTruthy();
   });
 
   it("should show the address of a server and set the rack of the task", async () => {
