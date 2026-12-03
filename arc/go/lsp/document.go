@@ -62,7 +62,7 @@ type contentTokens struct {
 }
 
 // tokenCache holds the tokens of one content until the content changes, so that the
-// analysis, the semantic tokens, a rename, and each lookup by position share one lex.
+// semantic tokens, a rename, and each lookup by position share one lex.
 type tokenCache struct {
 	// cfg is the lexer configuration of the content.
 	cfg     parser.Config
