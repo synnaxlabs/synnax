@@ -240,7 +240,11 @@ protected:
                     {"offset_sub_index", 0x14},
                     {"divisor", 1}}}}}}}}},
         };
-        this->set_saved("settings", settings);
+        this->set_saved(
+            "settings",
+            synnax::ethercat::slave::Settings::parse(x::json::Parser(settings))
+                .to_json()
+        );
     }
 
     /// @brief returns a config that reads the entry at 0x6000:02 into data_ch, with the
