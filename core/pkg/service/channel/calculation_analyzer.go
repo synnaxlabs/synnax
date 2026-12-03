@@ -91,9 +91,9 @@ func (r *resolver) Resolve(ctx context.Context, name string) (*symbol.Symbol, er
 
 // NewCalculationRoot returns the root that a calculation's expression resolves in: the
 // channels that resolver gives and the standard library with no module that a program
-// can import, since a calculation imports none.
-func NewCalculationRoot(resolver arc.SymbolResolver) *symbol.Symbol {
-	return symbol.NewRoot(resolver, calculationSymbols())
+// can import, since a calculation imports none. cfg is how the expression is lexed.
+func NewCalculationRoot(resolver arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
+	return symbol.NewRoot(resolver, calculationSymbols(), symbol.WithParserConfig(cfg))
 }
 
 func calculationSymbols() []*symbol.Symbol {
@@ -135,7 +135,7 @@ func (a *CalculationAnalyzer) Analyze(
 	if a.stl == nil {
 		a.stl = calculationSymbols()
 	}
-	root := symbol.NewRoot(a.resolver, a.stl)
+	root := symbol.NewRoot(a.resolver, a.stl, symbol.WithParserConfig(a.cfg))
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
 	if a.resolver.readErr != nil {

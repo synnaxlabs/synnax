@@ -423,6 +423,41 @@ func (n Name) KeywordSegment() bool {
 	return n.Tail != "" && (n.Head == LiteralAUTHORITY || n.Tail == LiteralFOR)
 }
 
+// UnreadableHint returns the hint for the dotted name of a channel with a segment that
+// cfg cannot lex as one identifier, such as a keyword, a name with a space, or a name
+// with a leading digit. The hint offers a rename of the folder or the channel that the
+// first such segment names. It returns false when cfg lexes each segment.
+func UnreadableHint(name string, cfg Config) (string, bool) {
+	segments := strings.Split(name, ".")
+	for i, segment := range segments {
+		if !readable(segment, cfg) {
+			return unreadableHint(segment, i < len(segments)-1), true
+		}
+	}
+	return "", false
+}
+
+func unreadableHint(segment string, folder bool) string {
+	if folder {
+		return fmt.Sprintf(
+			"folder %q cannot be read in Arc yet. rename the folder",
+			segment,
+		)
+	}
+	return fmt.Sprintf(
+		"channel name %q cannot be read in Arc yet. rename the channel",
+		segment,
+	)
+}
+
+// readable reports whether cfg lexes segment as one identifier.
+func readable(segment string, cfg Config) bool {
+	lexer := NewLexer(segment, cfg)
+	lexer.RemoveErrorListeners()
+	t := lexer.NextToken()
+	return t.GetTokenType() == ArcLexerIDENTIFIER && t.GetText() == segment
+}
+
 // String returns the joined name: head and tail with a dot between. It returns "" for
 // the zero Name.
 func (n Name) String() string {

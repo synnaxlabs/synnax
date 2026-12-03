@@ -105,7 +105,12 @@ func (l *Loader) load(ctx context.Context, path string) (*unit, error) {
 	if l.cfg.Ambient != nil {
 		ambient = l.cfg.Ambient()
 	}
-	root := symbol.NewRoot(l.cfg.Channels, ambient, symbol.WithModules(l))
+	root := symbol.NewRoot(
+		l.cfg.Channels,
+		ambient,
+		symbol.WithModules(l),
+		symbol.WithParserConfig(l.cfg.Config),
+	)
 	root.Name, root.UserDefined = path, true
 	u, diag := analyzeUnit(ctx, parsed, root, true, []parser.Config{l.cfg.Config})
 	if diag != nil && !diag.Ok() {

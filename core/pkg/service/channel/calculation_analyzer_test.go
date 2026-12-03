@@ -44,7 +44,7 @@ func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error)
 var _ = Describe("NewCalculationRoot", func() {
 	It("Should hold no module that a program can import and keep the internal ones",
 		func(ctx SpecContext) {
-			root := channel.NewCalculationRoot(StaticResolver{})
+			root := channel.NewCalculationRoot(StaticResolver{}, parser.Config{})
 			Expect(root.IsAmbientModule("math")).To(BeFalse())
 			Expect(root.Resolve(ctx, "series", symbol.IncludeInternal)).
 				To(HaveField("Kind", symbol.KindModule))

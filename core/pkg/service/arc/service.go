@@ -213,14 +213,20 @@ func (s *Service) newRoot(
 	source func(context.Context, string) (arctext.Text, error),
 	paths func(context.Context) ([]string, error),
 ) *symbol.Symbol {
+	cfg := parser.Config{AllowDashedNames: s.AllowDashedNames()}
 	modules := arctext.NewLoader(arctext.LoaderConfig{
 		Source:   source,
 		Paths:    paths,
 		Channels: channels,
 		Ambient:  standardSymbols,
-		Config:   parser.Config{AllowDashedNames: s.AllowDashedNames()},
+		Config:   cfg,
 	})
-	return symbol.NewRoot(channels, standardSymbols(), symbol.WithModules(modules))
+	return symbol.NewRoot(
+		channels,
+		standardSymbols(),
+		symbol.WithModules(modules),
+		symbol.WithParserConfig(cfg),
+	)
 }
 
 func standardSymbols() []*symbol.Symbol {

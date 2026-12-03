@@ -80,38 +80,24 @@ func (e *UndefinedSymbolError) Error() string {
 	return "undefined symbol: " + e.Name
 }
 
-// keywordHint returns the hint for path, a dotted name with a keyword segment.
-func keywordHint(path string) string {
-	folder, name, _ := strings.Cut(path, ".")
-	if folder == parser.LiteralAUTHORITY {
-		return fmt.Sprintf(
-			"folder %q cannot be read in Arc yet. rename the folder",
-			folder,
-		)
-	}
-	return fmt.Sprintf(
-		"channel name %q cannot be read in Arc yet. rename the channel",
-		name,
-	)
-}
-
 func isUndefined(err error) bool {
 	_, undefined := errors.AsType[*UndefinedSymbolError](err)
 	return undefined || errors.Is(err, query.ErrNotFound)
 }
 
-// GetHint implements the hint interface of diagnostics. It looks for two kinds of
-// helpful information: (1) similar names visible in scope, surfaced as a
-// "did you mean ...?" suggestion; and (2) when the name (or its dotted
-// prefix) matches a module symbol available in the ambient prelude but
-// not imported by the user, a hint to add the import.
+// GetHint implements the hint interface of diagnostics. It suggests similar names in
+// scope ("did you mean ...?"), or the import that a module name needs. It never
+// suggests a channel that Arc cannot read by its path. When that channel is the closest
+// match, the hint offers a rename of its folder or of the channel instead.
 func (e *UndefinedSymbolError) GetHint() string {
 	head := e.Name
 	if dot := strings.IndexByte(head, '.'); dot > 0 {
 		head = head[:dot]
 	}
+	cfg := e.scope.Root().parserConfig
 	if e.keyword {
-		return keywordHint(e.Name)
+		hint, _ := parser.UnreadableHint(e.Name, cfg)
+		return hint
 	}
 	if !e.channel && e.scope.IsAmbientModule(head) {
 		return fmt.Sprintf(
@@ -124,9 +110,20 @@ func (e *UndefinedSymbolError) GetHint() string {
 	if e.channel {
 		keep = func(s *Symbol) bool { return s.Kind == KindChannel }
 	}
-	suggestions := e.scope.suggestSimilar(e.ctx, e.Name, 2, keep)
-	if len(suggestions) > 0 {
-		return fmt.Sprintf("did you mean: %s?", strings.Join(suggestions, ", "))
+	var names []string
+	for i, sym := range e.scope.suggestSimilar(e.ctx, e.Name, 2, keep) {
+		if sym.Kind == KindChannel {
+			if hint, unreadable := parser.UnreadableHint(sym.Name, cfg); unreadable {
+				if i == 0 {
+					return hint
+				}
+				continue
+			}
+		}
+		names = append(names, sym.Name)
+	}
+	if len(names) > 0 {
+		return fmt.Sprintf("did you mean: %s?", strings.Join(names, ", "))
 	}
 	return ""
 }

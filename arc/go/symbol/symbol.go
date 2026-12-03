@@ -280,6 +280,8 @@ type Symbol struct {
 	globalResolver Resolver
 	// moduleResolver supplies the modules the ambient prelude does not hold.
 	moduleResolver ModuleResolver
+	// parserConfig is how the programs of the root are lexed. Set on the root only.
+	parserConfig parser.Config
 }
 
 // RootOption configures a root built by NewRoot.
@@ -288,6 +290,12 @@ type RootOption func(*Symbol)
 // WithModules resolves import paths missing from the ambient prelude through r.
 func WithModules(r ModuleResolver) RootOption {
 	return func(root *Symbol) { root.moduleResolver = r }
+}
+
+// WithParserConfig sets how the programs of the root are lexed, so that a hint names a
+// channel only by a path that Arc can read. The default is the zero parser.Config.
+func WithParserConfig(cfg parser.Config) RootOption {
+	return func(root *Symbol) { root.parserConfig = cfg }
 }
 
 // ErrModuleNotFound is returned by a module resolver when no module has the path.

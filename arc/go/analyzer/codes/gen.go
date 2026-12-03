@@ -78,7 +78,12 @@ func newRoot() *symbol.Symbol {
 		},
 		Ambient: stl.NewSymbols,
 	})
-	root := symbol.NewRoot(nil, stl.NewSymbols(), symbol.WithModules(loader))
+	root := symbol.NewRoot(
+		nil,
+		stl.NewSymbols(),
+		symbol.WithModules(loader),
+		symbol.WithParserConfig(cfg),
+	)
 	for i := range channels {
 		ch := channels[i]
 		root.Parent.AddChild(&ch)
