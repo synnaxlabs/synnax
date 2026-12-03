@@ -11,8 +11,8 @@ package task
 
 import (
 	"context"
-	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -22,21 +22,24 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/telem"
 )
 
-// blocked tracks the channels whose last write another writer refused. A channel stops
-// being blocked when no other writer controls it. Safe for concurrent use.
+// blocked tracks the written channels of a task that other writers control. Safe for
+// concurrent use.
 type blocked struct {
-	// subject is the key of the writer whose writes blocked tracks.
+	// subject is the key of the writer of the task.
 	subject string
-	// names holds the name of each channel that the writer writes.
+	// keys holds the written channels in key order.
+	keys channel.Keys
+	// names holds the name of each written channel.
 	names map[channel.Key]string
 	mu    sync.Mutex
-	// holders holds the subject of each written channel that another writer controls.
-	holders map[channel.Key]control.Subject
-	// channels holds the holder of each blocked channel.
-	channels map[channel.Key]control.Subject
+	// holders holds the control state of each written channel that a writer controls.
+	holders map[channel.Key]control.State
+	// running is true once start runs, and makes changes of holders reach channels.
+	running bool
+	// channels holds the state of each blocked channel, in key order.
+	channels []control.State
 	// changed holds a signal while a change of channels waits for the reader.
 	changed chan struct{}
 	// applied holds the channels that apply recorded before the seed, which skips them
@@ -53,12 +56,12 @@ func (t *impl) openBlocked(
 	closers *xio.MultiCloser,
 ) (*blocked, error) {
 	b := &blocked{
-		subject:  t.task.Key.String(),
-		names:    make(map[channel.Key]string, len(deps.Writes)),
-		holders:  make(map[channel.Key]control.Subject),
-		channels: make(map[channel.Key]control.Subject),
-		changed:  make(chan struct{}, 1),
-		applied:  make(set.Set[channel.Key]),
+		subject: t.task.Key.String(),
+		keys:    slices.Sorted(slices.Values(deps.Writes.Slice())),
+		names:   make(map[channel.Key]string, len(deps.Writes)),
+		holders: make(map[channel.Key]control.State),
+		changed: make(chan struct{}, 1),
+		applied: make(set.Set[channel.Key]),
 	}
 	for k := range deps.Writes {
 		b.names[k] = deps.Names[k]
@@ -82,29 +85,44 @@ func (t *impl) openBlocked(
 	return b, nil
 }
 
-// set records that s controls key, or that no other writer does when s is nil.
-// Requires mu.
+// start checks the channels now and on each change of control. Call it once the writer
+// opens and the task runs.
+func (b *blocked) start() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.running = true
+	b.refresh()
+}
+
+// set records that s controls key, or that no writer does when s is nil. Requires mu.
 func (b *blocked) set(key channel.Key, s *control.State) {
 	if _, ok := b.names[key]; !ok {
 		return
 	}
-	if s == nil || s.Subject.Key == b.subject {
+	if s == nil {
 		delete(b.holders, key)
-		if _, ok := b.channels[key]; ok {
-			delete(b.channels, key)
-			b.notify()
-		}
-		return
+	} else {
+		b.holders[key] = *s
 	}
-	b.holders[key] = s.Subject
-	if h, ok := b.channels[key]; ok && h != s.Subject {
-		b.channels[key] = s.Subject
-		b.notify()
-	}
+	b.refresh()
 }
 
-// notify signals a change of channels. It never blocks. Requires mu.
-func (b *blocked) notify() {
+// refresh sets channels to the written channels that another writer controls, and
+// signals when they change. Requires mu.
+func (b *blocked) refresh() {
+	if !b.running {
+		return
+	}
+	var next []control.State
+	for _, key := range b.keys {
+		if h, ok := b.holders[key]; ok && h.Subject.Key != b.subject {
+			next = append(next, h)
+		}
+	}
+	if slices.Equal(next, b.channels) {
+		return
+	}
+	b.channels = next
 	select {
 	case b.changed <- struct{}{}:
 	default:
@@ -133,22 +151,6 @@ func (b *blocked) apply(_ context.Context, u control.Update) {
 	}
 }
 
-// wrote records a write of fr.
-func (b *blocked) wrote(fr telem.Frame[uint32]) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if len(b.holders) == 0 {
-		return
-	}
-	for k := range fr.Keys() {
-		key := channel.Key(k)
-		if h, ok := b.holders[key]; ok && b.channels[key] != h {
-			b.channels[key] = h
-			b.notify()
-		}
-	}
-}
-
 // warning returns the warning for the blocked channels, or an empty warning when no
 // channel is blocked.
 func (b *blocked) warning() driver.Warning {
@@ -161,12 +163,14 @@ func (b *blocked) warning() driver.Warning {
 		holders  []control.Subject
 		channels = make(map[control.Subject][]string)
 	)
-	for _, key := range slices.Sorted(maps.Keys(b.channels)) {
-		h := b.channels[key]
-		if _, ok := channels[h]; !ok {
-			holders = append(holders, h)
+	for _, s := range b.channels {
+		if _, ok := channels[s.Subject]; !ok {
+			holders = append(holders, s.Subject)
 		}
-		channels[h] = append(channels[h], b.names[key])
+		channels[s.Subject] = append(
+			channels[s.Subject],
+			b.names[s.Resource]+"["+strconv.Itoa(int(s.Authority))+"]",
+		)
 	}
 	sentences := make([]string, 0, len(holders)+1)
 	for _, h := range holders {
@@ -181,7 +185,7 @@ func (b *blocked) warning() driver.Warning {
 	}
 	sentences = append(
 		sentences,
-		"The task cannot write to these channels until it gets control.",
+		"Release these channels or raise the authority of the task.",
 	)
 	return driver.Warning{
 		Message:     "Writes blocked",

@@ -254,7 +254,12 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 		in.closeSignal,
 	)
 	t.closer, closers = closers, nil
-	return func() { pipeline.Flow(sCtx, opts...) }, nil
+	return func() {
+		if drt.blocked != nil {
+			drt.blocked.start()
+		}
+		pipeline.Flow(sCtx, opts...)
+	}, nil
 }
 
 // newWASMRuntime returns the WASM runtime of the program and adds its closer to
@@ -1020,7 +1025,6 @@ func (d *dataRuntime) next(
 	fr, highest, changed := d.state.channel.Flush(telem.Frame[uint32]{}, cycle.Now)
 	d.clock.Advance(highest)
 	if changed && d.Out != nil {
-		d.blocked.wrote(fr)
 		req := framer.WriterRequest{
 			Frame:   frame.NewFromStorage(fr),
 			Command: framer.WriterCommandWrite,

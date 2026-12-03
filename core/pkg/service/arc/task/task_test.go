@@ -2227,6 +2227,8 @@ var _ = Describe("Task", Ordered, func() {
 		})
 	})
 	Describe("Blocked writes", func() {
+		const advice = "Release these channels or raise the authority of the task."
+
 		retrieveStatus := func(ctx context.Context, key task.Key) (task.Status, error) {
 			var stat task.Status
 			err := statusSvc.NewRetrieve[task.StatusDetails]().
@@ -2251,17 +2253,13 @@ var _ = Describe("Task", Ordered, func() {
 			}))
 		}
 
-		// startTask starts a task whose program writes ch once, at authority a.
-		startTask := func(
-			ctx SpecContext,
-			ch *channel.Channel,
-			a control.Authority,
-		) task.Key {
+		named := func(name string) control.Subject {
+			return control.Subject{Key: uuid.New().String(), Name: name}
+		}
+
+		// startProgram starts a task that runs raw, and stops it at cleanup.
+		startProgram := func(ctx SpecContext, raw string) (task.Key, driver.Task) {
 			GinkgoHelper()
-			prog := arc.Text{Raw: fmt.Sprintf(`
-				authority %d
-				42 -> %s
-			`, a, ch.Name)}
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-blocked-writes",
@@ -2270,11 +2268,43 @@ var _ = Describe("Task", Ordered, func() {
 			}
 			createTask(ctx, svcTask)
 			t := MustSucceed(
-				newTextFactory(ctx, prog).ConfigureTask(ctx, svcTask, "cmd-1"),
+				newTextFactory(ctx, arc.Text{Raw: raw}).
+					ConfigureTask(ctx, svcTask, "cmd-1"),
 			)
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-			DeferCleanup(func() { Expect(t.Stop(true)).To(Succeed()) })
-			return svcTask.Key
+			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+			return svcTask.Key, t
+		}
+
+		// startTask starts a task whose program writes ch once, at authority a.
+		startTask := func(
+			ctx SpecContext,
+			ch *channel.Channel,
+			a control.Authority,
+		) task.Key {
+			GinkgoHelper()
+			key, _ := startProgram(ctx, fmt.Sprintf(`
+				authority %d
+				42 -> %s
+			`, a, ch.Name))
+			return key
+		}
+
+		// startIdle starts a task at authority a that writes chs only when trig gets a
+		// sample, which no spec sends.
+		startIdle := func(
+			ctx SpecContext,
+			a control.Authority,
+			extra string,
+			chs ...*channel.Channel,
+		) (task.Key, driver.Task) {
+			GinkgoHelper()
+			trig := createVirtualCh(ctx, "blocked_trig", telem.Uint8T)
+			raw := fmt.Sprintf("authority %d\n%s", a, extra)
+			for _, ch := range chs {
+				raw += fmt.Sprintf("%s -> %s\n", trig.Name, ch.Name)
+			}
+			return startProgram(ctx, raw)
 		}
 
 		matchBlocked := func(
@@ -2303,23 +2333,111 @@ var _ = Describe("Task", Ordered, func() {
 
 		It(
 			"Should warn while a writer at equal authority holds control, and clear "+
-				"when it releases with no further write",
+				"when it releases",
 			func(ctx SpecContext) {
 				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
-				holder := openHolder(
-					ctx,
-					ch,
-					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
-					100,
-				)
+				holder := openHolder(ctx, ch, named("Schematic 1"), 100)
 				key := startTask(ctx, ch, 100)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s. The task cannot write to these "+
-						"channels until it gets control.",
-					ch.Name,
+					"Schematic 1 controls %s[100]. %s", ch.Name, advice,
 				))).Should(Succeed())
 				Expect(holder.Close()).To(Succeed())
 				Eventually(matchClear(ctx, key)).Should(Succeed())
+			},
+		)
+
+		It("Should warn at start before the task writes", func(ctx SpecContext) {
+			ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+			holder := openHolder(ctx, ch, named("Schematic 1"), 200)
+			defer func() { Expect(holder.Close()).To(Succeed()) }()
+			key, _ := startIdle(ctx, 100, "", ch)
+			Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+				"Schematic 1 controls %s[200]. %s", ch.Name, advice,
+			))).Should(Succeed())
+		})
+
+		It(
+			"Should warn when another writer takes control while the task runs",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				key, _ := startIdle(ctx, 100, "", ch)
+				Consistently(matchClear(ctx, key), 100*time.Millisecond).
+					Should(Succeed())
+				holder := openHolder(ctx, ch, named("Schematic 1"), 200)
+				defer func() { Expect(holder.Close()).To(Succeed()) }()
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Schematic 1 controls %s[200]. %s", ch.Name, advice,
+				))).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should group the channels of each holder, and update the warning when "+
+				"one holder releases",
+			func(ctx SpecContext) {
+				first := createVirtualCh(ctx, "blocked_first", telem.Uint8T)
+				second := createVirtualCh(ctx, "blocked_second", telem.Uint8T)
+				a := openHolder(ctx, first, named("Schematic 1"), 150)
+				b := openHolder(
+					ctx,
+					second,
+					control.Subject{Key: uuid.New().String()},
+					200,
+				)
+				defer func() { Expect(b.Close()).To(Succeed()) }()
+				key, _ := startIdle(ctx, 100, "", first, second)
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Schematic 1 controls %s[150]. Another writer controls %s[200]. %s",
+					first.Name, second.Name, advice,
+				))).Should(Succeed())
+				Expect(a.Close()).To(Succeed())
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Another writer controls %s[200]. %s", second.Name, advice,
+				))).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should clear the warning when the task raises its authority above the "+
+				"holder",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				holder := openHolder(ctx, ch, named("Schematic 1"), 150)
+				defer func() { Expect(holder.Close()).To(Succeed()) }()
+				key, _ := startIdle(
+					ctx,
+					100,
+					"import time\ntime.wait(duration=500ms) -> set_authority(value=200)\n",
+					ch,
+				)
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Schematic 1 controls %s[150]. %s", ch.Name, advice,
+				))).Should(Succeed())
+				Eventually(matchClear(ctx, key)).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should clear the warning on a stop, and show none after a start that "+
+				"is not blocked",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				holder := openHolder(ctx, ch, named("Schematic 1"), 200)
+				key, t := startIdle(ctx, 100, "", ch)
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Schematic 1 controls %s[200]. %s", ch.Name, advice,
+				))).Should(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
+				Eventually(func(g Gomega) {
+					stat, err := retrieveStatus(ctx, key)
+					g.Expect(err).ToNot(HaveOccurred())
+					g.Expect(stat.Message).To(Equal("Stopped task"))
+					g.Expect(stat.Details.Running).To(BeFalse())
+				}).Should(Succeed())
+				Expect(holder.Close()).To(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
+				Consistently(matchClear(ctx, key), 200*time.Millisecond).
+					Should(Succeed())
 			},
 		)
 
@@ -2336,9 +2454,7 @@ var _ = Describe("Task", Ordered, func() {
 				defer func() { Expect(holder.Close()).To(Succeed()) }()
 				key := startTask(ctx, ch, 100)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Another writer controls %s. The task cannot write to these "+
-						"channels until it gets control.",
-					ch.Name,
+					"Another writer controls %s[100]. %s", ch.Name, advice,
 				))).Should(Succeed())
 			},
 		)
@@ -2370,7 +2486,8 @@ var _ = Describe("Task", Ordered, func() {
 		)
 
 		It(
-			"Should show no warning of a failed run after a restart",
+			"Should name only the current holder after a restart that follows a "+
+				"failed run",
 			func(ctx SpecContext) {
 				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
 				send := createVirtualCh(ctx, "blocked_send", telem.Uint8T)
@@ -2413,7 +2530,7 @@ var _ = Describe("Task", Ordered, func() {
 					arctask.FactoryConfig{LoopBudget: 1000},
 				).ConfigureTask(ctx, svcTask, "cmd-1"))
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				defer func() { Expect(t.Stop(false)).To(Succeed()) }()
+				defer func() { Expect(t.Stop()).To(Succeed()) }()
 				trigger := func(c *channel.Channel) {
 					GinkgoHelper()
 					w := openHolder(
@@ -2430,9 +2547,9 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				trigger(send)
 				Eventually(matchBlocked(ctx, svcTask.Key, fmt.Sprintf(
-					"Schematic 1 controls %s. The task cannot write to these "+
-						"channels until it gets control.",
+					"Schematic 1 controls %s[100]. %s",
 					ch.Name,
+					advice,
 				))).Should(Succeed())
 				trigger(fail)
 				failed := func(g Gomega) {
@@ -2451,12 +2568,9 @@ var _ = Describe("Task", Ordered, func() {
 				defer func() { Expect(second.Close()).To(Succeed()) }()
 				Consistently(failed, 200*time.Millisecond).Should(Succeed())
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
-				Consistently(func(g Gomega) {
-					stat, err := retrieveStatus(ctx, svcTask.Key)
-					g.Expect(err).ToNot(HaveOccurred())
-					g.Expect(stat.Variant).To(Equal(status.VariantSuccess))
-					g.Expect(stat.Details.Running).To(BeTrue())
-				}, 200*time.Millisecond).Should(Succeed())
+				Eventually(matchBlocked(ctx, svcTask.Key, fmt.Sprintf(
+					"Schematic 2 controls %s[150]. %s", ch.Name, advice,
+				))).Should(Succeed())
 			},
 		)
 	})
