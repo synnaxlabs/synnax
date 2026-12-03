@@ -97,7 +97,7 @@ TEST(ChannelsTest, ParseAIAccelChargeChan) {
         {"device", "cDAQ1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIAccelChargeChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIAccelChargeChan", call));
     EXPECT_EQ(call["args"]["sensitivity"], 100);
     EXPECT_EQ(call["args"]["sensitivityUnits"], DAQmx_Val_PicoCoulombsPerG);
     EXPECT_EQ(call["args"]["units"], DAQmx_Val_g);
@@ -121,7 +121,7 @@ TEST(ChannelsTest, ParseAIBridgeChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIBridgeChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIBridgeChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 1);
@@ -143,7 +143,7 @@ TEST(ChannelsTest, ParseAICurrentChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAICurrentChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAICurrentChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["terminalConfig"], DAQmx_Val_Cfg_Default);
     EXPECT_EQ(call["args"]["minVal"], 0);
@@ -174,7 +174,7 @@ TEST(ChannelsTest, ParseAIForceBridgeTableChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIForceBridgeTableChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIForceBridgeTableChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 1);
@@ -204,7 +204,7 @@ TEST(ChannelsTest, ParseAIForceBridgeTwoPointLinChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIForceBridgeTwoPointLinChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIForceBridgeTwoPointLinChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 1);
@@ -229,7 +229,7 @@ TEST(ChannelsTest, ParseAIForceIEPEChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIForceIEPEChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIForceIEPEChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["terminalConfig"], DAQmx_Val_Cfg_Default);
     EXPECT_EQ(call["args"]["minVal"], 0);
@@ -254,7 +254,7 @@ TEST(ChannelsTest, ParseAIMicrophoneChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIMicrophoneChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIMicrophoneChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["terminalConfig"], DAQmx_Val_Cfg_Default);
     EXPECT_EQ(call["args"]["micSensitivity"], 0);
@@ -283,7 +283,7 @@ TEST(ChannelsTest, ParseAIPressureBridgeTableChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIPressureBridgeTableChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIPressureBridgeTableChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 1);
@@ -313,7 +313,9 @@ TEST(ChannelsTest, ParseAIPressureBridgeTwoPointLinChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIPressureBridgeTwoPointLinChan", call);
+    ASSERT_NO_FATAL_FAILURE(
+        apply_input(j, "CreateAIPressureBridgeTwoPointLinChan", call)
+    );
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 1);
@@ -337,7 +339,7 @@ TEST(ChannelsTest, ParseAIRTDChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIRTDChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIRTDChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["resistanceConfig"], DAQmx_Val_2Wire);
     EXPECT_EQ(call["args"]["minVal"], 0);
@@ -367,7 +369,7 @@ TEST(ChannelsTest, ParseAIStrainGaugeChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIStrainGageChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIStrainGageChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["strainConfig"], DAQmx_Val_HalfBridgeII);
     EXPECT_EQ(call["args"]["minVal"], 0);
@@ -390,7 +392,7 @@ TEST(ChannelsTest, ParseAITempBuiltInChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAITempBuiltInSensorChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAITempBuiltInSensorChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/_boardTempSensor_vs_aignd");
     EXPECT_EQ(call["args"]["units"], DAQmx_Val_DegC);
 }
@@ -511,7 +513,7 @@ TEST(ChannelsTest, ParseAITorqueBridgeTableChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAITorqueBridgeTableChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAITorqueBridgeTableChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 1);
@@ -541,7 +543,9 @@ TEST(ChannelsTest, ParseAITorqueBridgeTwoPointLinChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAITorqueBridgeTwoPointLinChan", call);
+    ASSERT_NO_FATAL_FAILURE(
+        apply_input(j, "CreateAITorqueBridgeTwoPointLinChan", call)
+    );
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["minVal"], 0);
     EXPECT_EQ(call["args"]["maxVal"], 1);
@@ -566,7 +570,7 @@ TEST(ChannelsTest, ParseAIVelocityIEPEChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIVelocityIEPEChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIVelocityIEPEChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["terminalConfig"], DAQmx_Val_Cfg_Default);
     EXPECT_EQ(call["args"]["minVal"], 0);
@@ -588,7 +592,7 @@ TEST(ChannelsTest, ParseAIVoltageChan) {
         {"device", "cdaq1Mod2"}
     };
     nlohmann::json call;
-    apply_input(j, "CreateAIVoltageChan", call);
+    ASSERT_NO_FATAL_FAILURE(apply_input(j, "CreateAIVoltageChan", call));
     EXPECT_EQ(call["args"]["physicalChannel"], "cDAQ1Mod2/ai0");
     EXPECT_EQ(call["args"]["terminalConfig"], DAQmx_Val_Cfg_Default);
     EXPECT_EQ(call["args"]["minVal"], 0);
