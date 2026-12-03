@@ -50,6 +50,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 			statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 			svc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 				Channel: node.Channel,
+				Framer:  node.Framer,
 				TS:      node.Storage.TS,
 				DB:      db,
 				HostKey: node.Identity.HostKey,
