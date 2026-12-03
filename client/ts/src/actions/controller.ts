@@ -157,6 +157,12 @@ export interface Options<State, Action> {
    * (e.g. diagram geometry). Runs against the cached doc before replay.
    */
   preprocess?: Preprocess<State, Action>;
+  /**
+   * unrecorded makes the dispatch record no undo entry, for a change that is not the
+   * user's own edit. Earlier entries that touch what it changes go stale, as they do
+   * for a change from another writer.
+   */
+  unrecorded?: boolean;
 }
 
 /** The action-dispatch surface a document domain client exposes. */
@@ -969,7 +975,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
 
   /**
    * Apply an action batch to the cached doc and send it to the server, recording an
-   * undoable entry. Removes the local apply and rethrows on send failure.
+   * undoable entry unless the options say it is unrecorded. Removes the local apply and
+   * rethrows on send failure.
    * @returns true.
    * @throws {NotCachedError} if the doc isn't cached, before any change.
    */
@@ -980,8 +987,10 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): Promise<boolean> {
     this.cached(key);
     if (actions.length === 0) return true;
-    const { preprocess } = opts;
-    const commitStack = this.stackRecorder(key);
+    const { preprocess, unrecorded = false } = opts;
+    const commitStack: Prepared<Action>["commitStack"] = unrecorded
+      ? ({ targets }) => this.markRemoteTouched(key, targets)
+      : this.stackRecorder(key);
     return await this.applySend(key, (current) => ({
       actions: this.encodeOn(
         current,

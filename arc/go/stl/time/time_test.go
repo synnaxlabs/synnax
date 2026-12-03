@@ -689,6 +689,27 @@ var _ = Describe("Time", func() {
 				Expect(n).ToNot(BeNil())
 			},
 		)
+		It(
+			"Should create node for the deprecated bare interval via CompoundFactory",
+			func() {
+				compound := node.CompoundFactory{factory}
+				cfg := node.Config{
+					Node: ir.Node{
+						Type: "interval",
+						Inputs: types.Params{
+							{
+								Name:  "period",
+								Type:  types.TimeSpan(),
+								Value: telem.Second,
+							},
+						},
+					},
+					State: s.Node("interval_1"),
+				}
+				n := MustSucceed(compound.Create(cfg))
+				Expect(n).ToNot(BeNil())
+			},
+		)
 		It("Should return NotFound for unknown type", func() {
 			cfg := node.Config{
 				Node:  ir.Node{Type: "unknown"},
