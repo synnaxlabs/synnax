@@ -14,6 +14,7 @@
 #include <chrono>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -187,12 +188,17 @@ public:
     }
 
     /// @brief opens a session with the proof provided when constructing the Synnax
-    /// client.
-    x::errors::Error authenticate() {
+    /// client, and gives up at deadline when one is set.
+    x::errors::Error authenticate(
+        const std::optional<std::chrono::system_clock::time_point> deadline = {}
+    ) {
         std::lock_guard lock(mu);
         grpc::auth::SessionCreateRequest req;
         *req.mutable_proof() = this->proof;
-        auto [res, err] = create_client->send("/auth/session/create", req);
+        const std::string target = "/auth/session/create";
+        auto [res, err] = deadline.has_value()
+                            ? create_client->send_until(target, req, *deadline)
+                            : create_client->send(target, req);
         if (err) return err;
         auto [session, session_err] = session_from_pb(res.session());
         if (session_err) return session_err;
@@ -245,7 +251,8 @@ public:
     std::pair<freighter::Context, x::errors::Error>
     operator()(freighter::Context context, freighter::Next &next) override {
         if (!this->authenticated)
-            if (const auto err = this->authenticate()) return {context, err};
+            if (const auto err = this->authenticate(context.deadline))
+                return {context, err};
         const auto sent = this->current_token();
         context.set(HEADER_KEY, HEADER_VALUE_PREFIX + sent);
         auto [res_ctx, err] = next(context);
