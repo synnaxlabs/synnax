@@ -80,6 +80,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		})).To(Succeed())
 	}
 	hasStatus := func(ctx SpecContext, key channel.Key) bool {
+		GinkgoHelper()
 		var statuses []calculation.Status
 		Expect(pstatus.NewRetrieve[struct{}]().
 			Where(status.MatchOwners[struct{}](channel.ResourceID(key))).
