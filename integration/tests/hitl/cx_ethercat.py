@@ -27,7 +27,7 @@ from tests.driver.task import (
     delete_channels,
 )
 from tests.hitl.cx_case import CXCase
-from tests.hitl.ethercat import START_TIMEOUT, slave_key, wait_for_slaves
+from tests.hitl.ethercat import START_TIMEOUT, wait_for_slaves
 
 EL1008 = 2
 EL2008 = 3
@@ -67,20 +67,11 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
     """The raw values to write to the outputs, in turn."""
     tolerance: float
     """How far the mean of a frame of an input can be from its level."""
-    slaves: dict[int, sy.Device]
+    slaves: dict[int, sy.ethercat.slave.Slave]
 
-    def retrieve_device(self) -> sy.Device:
+    def create_task(self) -> sy.ethercat.ReadTask:
         self.slaves = wait_for_slaves(self.client, self.rack.key, SLAVES)
-        return self.slaves[self.input_slave]
-
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.ethercat.ReadTask:
+        device = self.slaves[self.input_slave]
         idx = create_index(self.client, f"hitl_cx_{self.kind}_in_time")
         channels: list[sy.ethercat.ReadChannel] = []
         for i, (pdo_name, name) in enumerate(self.input_entries, 1):
@@ -88,7 +79,7 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
             data_type = sy.DataType(entry.data_type)
             channels.append(
                 sy.ethercat.EntryReadChannel(
-                    device=slave_key(self.client, device),
+                    device=device.key,
                     index=entry.index,
                     sub_index=entry.sub_index,
                     data_type=data_type,
@@ -101,9 +92,9 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
                 )
             )
         return sy.ethercat.ReadTask(
-            name=task_name,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
+            name=self.task_name,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
             channels=channels,
         )
 
@@ -157,7 +148,7 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
             data_type = sy.DataType(entry.data_type)
             channels.append(
                 sy.ethercat.EntryWriteChannel(
-                    device=slave_key(self.client, device),
+                    device=device.key,
                     index=entry.index,
                     sub_index=entry.sub_index,
                     data_type=data_type,

@@ -699,7 +699,7 @@ class TaskCase[TaskT: Task](TestCase):
 
     Provides setup/cleanup, channel key extraction, and generic assertions.
     Subclasses must set task_name, and device_name unless they override
-    retrieve_device.
+    retrieve_device. They implement create, or build when the task reads no device.
     """
 
     task_name: str
