@@ -204,10 +204,10 @@ type testBroker struct {
 	// watching is true once a spec waits on subscribed. Until then the subscribe hook
 	// does nothing, so it adds no work to the subscribes of other specs.
 	watching atomic.Bool
-	// subscribed is closed once the broker has sent the first client that subscribes
-	// each retained message of its filters.
+	// subscribed is closed once the broker has sent the first network client that
+	// subscribes each retained message of its filters.
 	subscribed chan struct{}
-	// subscriber is the ID of the first client that subscribes.
+	// subscriber is the ID of the first network client that subscribes.
 	subscriber string
 	// unsent is the number of retained messages that subscriber has yet to get.
 	unsent int
@@ -220,9 +220,10 @@ func (b *testBroker) publishEarly(topic, payload string) {
 }
 
 // subscribeHook publishes the early message of a test broker as a client subscribes,
-// and closes the subscribed channel of the broker once it has sent the first client
-// that subscribes its retained messages. Mochi adds a subscription before it sends the
-// retained messages, so a message published between the two reaches the client first.
+// and closes the subscribed channel of the broker once it has sent the first network
+// client that subscribes its retained messages. Mochi adds a subscription before it
+// sends the retained messages, so a message published between the two reaches the
+// client first.
 type subscribeHook struct {
 	mochi.HookBase
 	broker *testBroker
@@ -245,7 +246,9 @@ func (h *subscribeHook) OnSubscribed(
 		Expect(b.server.Publish(early.topic, []byte(early.payload), false, 0)).
 			To(Succeed())
 	}
-	if !b.watching.Load() {
+	// Mochi sends the retained messages of an inline subscription without
+	// OnRetainPublished.
+	if !b.watching.Load() || cl.Net.Inline {
 		return
 	}
 	retained := 0

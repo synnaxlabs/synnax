@@ -301,7 +301,7 @@ func answered(ctx context.Context, t task.Task, cmdKey string) task.Status {
 }
 
 // publishUntilDone publishes payload to topic every 10 ms until the spec ends. It
-// starts once the broker has sent the first client that subscribes its retained
+// starts once the broker has sent the first network client that subscribes its retained
 // messages, so that client hears them before any message published here.
 func publishUntilDone(b *testBroker, topic, payload string) {
 	GinkgoHelper()
