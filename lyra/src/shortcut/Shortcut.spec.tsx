@@ -204,6 +204,16 @@ describe("Shortcut", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it("should block the default of a held chord it bound, and run it once", () => {
+      const handler = bind({ "palette.open": ["Mod+P"] });
+      expect(press({ key: "p", code: "KeyP", ctrlKey: true })).toBe(false);
+      expect(press({ key: "p", code: "KeyP", ctrlKey: true, repeat: true })).toBe(
+        false,
+      );
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(press({ key: "o", code: "KeyO", ctrlKey: true, repeat: true })).toBe(true);
+    });
+
     it("should skip a character typed with AltGr", () => {
       const handler = bind({ select: ["Mod+Alt+Q"] });
       press({

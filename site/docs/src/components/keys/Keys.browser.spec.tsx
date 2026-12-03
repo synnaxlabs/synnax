@@ -34,7 +34,7 @@ describe("Keys", () => {
       </Button.Button>,
     );
     const button = find(container, "button");
-    const chip = find(container, ".docs-keys__mac .lyra-triggers__keys");
+    const chip = find(container, ".docs-keys__mac .lyra-shortcut__keys");
     expect(center(chip)).toBeCloseTo(center(button), 0);
   });
 

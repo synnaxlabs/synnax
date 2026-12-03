@@ -278,11 +278,18 @@ export const Provider = ({
     return started != null;
   };
 
+  // A held key repeats. A repeat runs nothing, but it still blocks the default of a
+  // chord that the first press claimed, so the browser does not act on it.
+  const claims = (chords: Chord[]): boolean =>
+    chords.some(
+      (c) => winner(parsed.byBinding.get(format([c])) ?? []) != null || continues([c]),
+    );
+
   const handleKeyDown = (e: KeyboardEvent): void => {
-    if (e.repeat) return;
     let chords = eventChords(e, os);
     if (isInputOrContentEditable(e)) chords = chords.filter(reachesCommands);
-    if (chords.length === 0 || !press(chords)) return;
+    if (chords.length === 0) return;
+    if (!(e.repeat ? claims(chords) : press(chords))) return;
     e.preventDefault();
     e.stopPropagation();
   };
