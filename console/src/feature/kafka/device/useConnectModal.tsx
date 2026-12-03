@@ -211,7 +211,6 @@ const SASLFields = () => {
             path={credentials.username}
             label="Username"
             padHelpText={false}
-            inputProps={USERNAME_INPUT_PROPS}
           />
           <Form.TextField
             path={credentials.password}
@@ -309,14 +308,12 @@ const NAME_INPUT_PROPS = {
   autoFocus: true,
 } as const;
 
-const BROKER_INPUT_PROPS = { placeholder: "localhost:9092" } as const;
+const BROKER_INPUT_PROPS = { "aria-label": "Broker" } as const;
 
 const CA_INPUT_PROPS = {
-  placeholder: "-----BEGIN CERTIFICATE-----",
+  placeholder: "System roots",
   area: true,
   className: CSS.BE("kafka-connect", "ca"),
 } as const;
-
-const USERNAME_INPUT_PROPS = { placeholder: "username" } as const;
 
 const PASSWORD_INPUT_PROPS = { type: "password" } as const;

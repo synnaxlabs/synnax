@@ -352,7 +352,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("opc.tcp://localhost:4840"), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint/), {
       target: { value: "opc.tcp://localhost:4840" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
@@ -371,7 +371,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("opc.tcp://localhost:4840"), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint/), {
       target: { value: "opc.tcp://localhost:4840" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
@@ -391,7 +391,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       client,
       analytics,
     });
-    fireEvent.change(screen.getByPlaceholderText("opc.tcp://localhost:4840"), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint/), {
       target: { value: "opc.tcp://localhost:4840" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
@@ -422,7 +422,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     await renderModalOpener(OPCUA.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("opc.tcp://localhost:4840"), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint/), {
       target: { value: "opc.tcp://localhost:4840" },
     });
     const { answered } = await answerNextCommand(client, scan, {
@@ -1114,7 +1114,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     await renderModalOpener(OPCUA.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("opc.tcp://localhost:4840"), {
+    fireEvent.change(screen.getByLabelText(/^Endpoint/), {
       target: { value: "opc.tcp://localhost:4840" },
     });
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5s"), "100ms");

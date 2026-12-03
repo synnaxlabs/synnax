@@ -77,7 +77,10 @@ const INITIAL_VALUES: Device = {
   make: "opc",
   model: "OPC UA server",
   location: "",
-  properties: ZERO_PROPERTIES,
+  properties: {
+    ...ZERO_PROPERTIES,
+    connection: { ...ZERO_PROPERTIES.connection, endpoint: "opc.tcp://" },
+  },
   rack: 0,
   configured: true,
 };
@@ -511,10 +514,7 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const ENDPOINT_INPUT_PROPS = {
-  placeholder: "opc.tcp://localhost:4840",
-  autoFocus: true,
-} as const;
+const ENDPOINT_INPUT_PROPS = { autoFocus: true } as const;
 
 const TIMING_BOUNDS = { lower: TimeSpan.MILLISECOND };
 

@@ -194,13 +194,13 @@ export const Connect = ({
                     path={properties.certFile}
                     label="Client certificate"
                     padHelpText={false}
-                    inputProps={CERT_FILE_INPUT_PROPS}
+                    inputProps={NONE_INPUT_PROPS}
                   />
                   <Form.TextField
                     path={properties.keyFile}
                     label="Client key"
                     padHelpText={false}
-                    inputProps={KEY_FILE_INPUT_PROPS}
+                    inputProps={NONE_INPUT_PROPS}
                   />
                   <Text.Text level="small" color={9}>
                     Certificate and key files are paths on the Core host. An empty CA
@@ -277,19 +277,14 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const HOST_INPUT_PROPS = {
-  autoFocus: true,
-  placeholder: "broker.example.com",
-} as const;
+const HOST_INPUT_PROPS = { autoFocus: true } as const;
 
 // An empty port selects the default, which the placeholder names.
 const PORT_INPUT_PROPS = { placeholder: "1883", showDragHandle: false } as const;
 
 const SECURE_PORT_INPUT_PROPS = { ...PORT_INPUT_PROPS, placeholder: "8883" } as const;
 
-const CLIENT_ID_INPUT_PROPS = {
-  placeholder: "Derived from the device when empty",
-} as const;
+const CLIENT_ID_INPUT_PROPS = { placeholder: "Auto" } as const;
 
 const KEEP_ALIVE_INPUT_PROPS = { placeholder: "30s" } as const;
 
@@ -297,11 +292,9 @@ const USERNAME_INPUT_PROPS = { placeholder: "Anonymous" } as const;
 
 const PASSWORD_INPUT_PROPS = { type: "password", placeholder: "None" } as const;
 
-const CA_FILE_INPUT_PROPS = { placeholder: "/etc/ssl/certs/ca.pem" } as const;
+const CA_FILE_INPUT_PROPS = { placeholder: "System roots" } as const;
 
-const CERT_FILE_INPUT_PROPS = { placeholder: "/etc/ssl/certs/client.pem" } as const;
-
-const KEY_FILE_INPUT_PROPS = { placeholder: "/etc/ssl/private/client.key" } as const;
+const NONE_INPUT_PROPS = { placeholder: "None" } as const;
 
 const HOST_ID_INPUT_PROPS = { placeholder: "Passive host" } as const;
 
