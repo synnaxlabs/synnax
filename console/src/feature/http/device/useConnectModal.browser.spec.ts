@@ -150,9 +150,9 @@ describe("useConnectModal", () => {
     clickTab("Health check");
     fireEvent.click(getSwitchInput("Validate body"));
     await screen.findByLabelText(/^JSON pointer/);
-    await screen.findByLabelText(/^Expected value/);
+    const text = await screen.findByLabelText(/^Expected value/);
     fireEvent.click(screen.getByRole("button", { name: "Number" }));
-    await waitFor(() => expect(screen.queryByLabelText(/^Expected value/)).toBeNull());
+    await waitFor(() => expect(text.isConnected).toBe(false));
     fireEvent.click(screen.getByRole("button", { name: "Boolean" }));
     await waitFor(() => expect(getSwitchInput("Expected value")).toBeTruthy());
     fireEvent.click(getSwitchInput("Validate body"));
