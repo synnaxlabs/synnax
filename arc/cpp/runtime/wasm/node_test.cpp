@@ -3554,16 +3554,31 @@ UnaryRun run_unary(
         client,
         body + "\n" + input_ch.name + " -> " + fn + " -> " + output_ch.name
     );
-    const auto wasm_mod = ASSERT_NIL_P(wasm::Module::open({.program = mod}));
+    const std::vector<state::ChannelDigest> digests{
+        {index_ch.key, x::telem::TIMESTAMP_T, 0},
+        {input_ch.key, in_type, index_ch.key},
+        {output_ch.key, out_type, index_ch.key}
+    };
+    auto channel_st = std::make_shared<stl::channels::State>(digests);
+    auto str_st = std::make_shared<stl::strings::State>();
+    auto series_st = std::make_shared<stl::series::State>();
+    auto var_st = std::make_shared<stl::stateful::Variables>();
+    const auto wasm_mod = ASSERT_NIL_P(
+        wasm::Module::open(
+            {.program = mod,
+             .modules = build_stl_modules(channel_st, str_st, series_st, var_st)}
+        )
+    );
     const auto state = ASSERT_NIL_P(
         state::State::open(
             state::Config{
                 .ir = static_cast<const arc::ir::IR &>(mod),
-                .channels =
-                    {{index_ch.key, x::telem::TIMESTAMP_T, 0},
-                     {input_ch.key, in_type, index_ch.key},
-                     {output_ch.key, out_type, index_ch.key}}
+                .channels = digests,
             },
+            channel_st,
+            str_st,
+            series_st,
+            var_st,
             arc::runtime::errors::noop_handler
         )
     );
