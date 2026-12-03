@@ -515,16 +515,18 @@ bound, a log precision, or the line plot X channel.
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,
   one line, several lines, or the empty canvas. A selection of symbols and lines gets
-  the menu of several symbols, and Arrange moves only its symbols. Cut, Copy, Paste,
-  Undo, and Redo show grayed when they do not apply. Other items hide.
+  the menu of several symbols, and Arrange moves only its symbols. Paste shows on every
+  target. Undo and Redo show grayed when there is nothing to undo or redo. Other items
+  hide when they do not apply.
 - A right click outside the selection selects the item and its group. A right click in
   the selection keeps it, and one on the empty canvas clears it. The target stays the
   same while the menu is open.
 - The Console builds the menu from the parts in `Schematic.Menu` and its own parts:
   Arrange, Open line plot, and the mode items. Each part shows only for its targets and
   in its mode. A new item is a new part, never a slot.
-- One symbol that reads a channel has Open line plot first, in edit and view mode. The
-  plot shows the channels that the symbol reads, not the channels it sends commands to.
+- One symbol that reads a numeric channel has Open line plot first, in edit and view
+  mode. The plot shows the numeric channels that the symbol reads, not the channels it
+  sends commands to.
 - Arrange › has Align › for two or more items that can move, Space evenly › for three or
   more, then Rotate right and Rotate left. Rotate turns the selection around its center
   when two or more items can move. Otherwise it turns each item in place.
@@ -533,8 +535,9 @@ bound, a log precision, or the line plot X channel.
   junctions, and the next click adds the system: each pipe and symbol joined to it.
   Select same kind adds each symbol that draws the same symbol and each pipe of the same
   variant. Neither adds a group box.
-- The editing keys act only in edit mode and only while the canvas has the focus. R
-  rotates the selection on the canvas, and opens the Ranges toolbar everywhere else.
+- The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌥⌘A, and the menu keys act
+  only while the canvas has the focus, so R opens the Ranges toolbar everywhere else.
+  ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, and ⇧⌘Z act anywhere in the focused tab.
 - Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
   align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
   Menu key open the menu at the selection, or at the center of the canvas when nothing
