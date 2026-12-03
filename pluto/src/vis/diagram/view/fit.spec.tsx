@@ -118,6 +118,47 @@ describe("View.useFit", () => {
     expect(result.current.flow.getViewport()).toEqual({ x: 415, y: 125, zoom: 1 });
   });
 
+  describe("selected", () => {
+    const TWO: Node[] = [
+      { id: "a", type: "custom", position: { x: 100, y: 100 }, data: {} },
+      {
+        id: "b",
+        type: "custom",
+        position: { x: 400, y: 100 },
+        data: {},
+        selected: true,
+      },
+    ];
+
+    const layout = (): void => {
+      for (const [id, x] of [
+        ["a", 100],
+        ["b", 400],
+      ] as const) {
+        const node = document.querySelector(`[data-id="${id}"]`);
+        if (node == null) throw new Error(`node ${id} not rendered`);
+        rect(node, x, 100, 50, 50);
+        rect(node.querySelector('[data-testid="label"]')!, x, 100, 50, 50);
+      }
+    };
+
+    it("fits only the selected nodes", () => {
+      const { result } = renderFitView({ defaultNodes: TWO });
+      layout();
+      act(() => result.current.fitView({ padding: 0, selected: true }));
+      expect(result.current.flow.getViewport()).toEqual({ x: 75, y: 125, zoom: 1 });
+    });
+
+    it("fits every node when nothing is selected", () => {
+      const { result } = renderFitView({
+        defaultNodes: TWO.map((n) => ({ ...n, selected: false })),
+      });
+      layout();
+      act(() => result.current.fitView({ padding: 0, selected: true }));
+      expect(result.current.flow.getViewport()).toEqual({ x: 225, y: 125, zoom: 1 });
+    });
+  });
+
   it("leaves the viewport alone when no node is rendered", () => {
     const { result } = renderFitView({ defaultNodes: [] });
     act(() => result.current.fitView({ padding: 0 }));

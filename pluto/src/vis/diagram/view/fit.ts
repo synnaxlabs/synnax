@@ -19,19 +19,26 @@ import { useEffect, useRef } from "react";
 import type { diagram } from "@/vis/diagram/aether";
 import { selectNodesScreenBounds } from "@/vis/diagram/util";
 
+export interface FitOptions extends diagram.FitViewOptions {
+  /** Fits the selected nodes and edges, or every node when nothing is selected. */
+  selected?: boolean;
+}
+
 /**
  * Returns a replacement for React Flow's fitView that fits the viewport around
  * everything the nodes render, not just their measured boxes, so content placed
  * outside a node (a label) stays in view. Options follow React Flow's fitView.
  */
-export const useFit = (): ((options?: diagram.FitViewOptions) => void) => {
+export const useFit = (): ((options?: FitOptions) => void) => {
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const { screenToFlowPosition, setViewport } = useReactFlow();
-  return (options?: diagram.FitViewOptions) => {
+  return (options?: FitOptions) => {
     const { domNode, minZoom, maxZoom } = optionsStore.getState();
     const { width, height } = viewportStore.getState();
     if (domNode == null) return;
-    const screen = selectNodesScreenBounds(domNode);
+    const screen =
+      (options?.selected === true ? selectNodesScreenBounds(domNode, true) : null) ??
+      selectNodesScreenBounds(domNode);
     if (screen == null) return;
     const toFlow = (p: xy.XY) => screenToFlowPosition(p, { snapToGrid: false });
     const min = toFlow(box.topLeft(screen));

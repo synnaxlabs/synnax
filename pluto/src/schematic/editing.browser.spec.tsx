@@ -21,6 +21,7 @@ import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
 import { PartsMenu } from "@/schematic/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
+import { Diagram } from "@/vis/diagram";
 import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { symbolNode } from "@/vis/symbolNode/aether";
@@ -183,6 +184,7 @@ const renderSchematic = async (
   nodes: NewNode[],
   edges: NewEdge[] = [],
   selected: string[] = [],
+  snap?: Diagram.snap.State,
 ): Promise<Rendered> => {
   const project = await client.projects.create({ name: `project_${uuid.create()}` });
   const { key } = await client.schematics.create({
@@ -207,6 +209,7 @@ const renderSchematic = async (
   };
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
+    const [snapState, setSnapState] = useState(snap);
     return (
       <Triggers.Provider>
         <Errors.SuspenseBoundary loading={null}>
@@ -224,6 +227,8 @@ const renderSchematic = async (
               onViewportModeChange={() => {}}
               selected={keys}
               onSelectionChange={setKeys}
+              snap={snapState}
+              onSnapChange={setSnapState}
               menu={<PartsMenu />}
             />
           </Schematic.Suspended>
@@ -694,6 +699,145 @@ describe("Schematic editing", () => {
       await waitFor(async () =>
         expect((await s.stored()).edges[0].config.label.positions).toHaveLength(1),
       );
+    });
+  });
+
+  describe("snap", () => {
+    const HANDLES: Diagram.snap.State = { disabled: false, mode: "handles" };
+    const PARTNER: Diagram.snap.State = { disabled: false, mode: "partner" };
+
+    const onGrid = (v: number): boolean => {
+      const cells = v / Diagram.snap.GRID;
+      return Math.abs(cells - Math.round(cells)) < 1e-3;
+    };
+
+    const positionOf = async (s: Rendered, key: string): Promise<xy.XY> => {
+      const n = (await s.stored()).nodes.find((n) => n.key === key);
+      if (n == null) throw new Error(`no node ${key}`);
+      return n.position;
+    };
+
+    const hold = (key: string): void =>
+      void fireEvent.keyDown(window, { key, code: `${key}Left` });
+
+    const release = (key: string): void =>
+      void fireEvent.keyUp(window, { key, code: `${key}Left` });
+
+    it("should put a side port on the grid and the box corner on the other axis", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 })],
+        [],
+        [],
+        HANDLES,
+      );
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 17, y: 23 }));
+      await waitFor(async () => {
+        const { x } = await positionOf(s, "a");
+        expect(x).not.toBe(100);
+        expect(onGrid(x)).toBe(true);
+      });
+      expect(onGrid(toFlow(port("a", "1")).y)).toBe(true);
+    });
+
+    it("should move freely while Command is held", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 })],
+        [],
+        [],
+        HANDLES,
+      );
+      const from = body("a");
+      const before = toFlow(from);
+      hold("Control");
+      await drag(from, xy.translate(from, { x: 17, y: 23 }));
+      release("Control");
+      const moved = xy.sub(toFlow(body("a")), before);
+      expect(onGrid(100 + moved.x)).toBe(false);
+      await waitFor(async () => {
+        const { x, y } = await positionOf(s, "a");
+        expect(x).toBeCloseTo(100 + moved.x);
+        expect(y).toBeCloseTo(100 + moved.y);
+      });
+    });
+
+    it("should line a port up with the port at the other end of its pipe", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+        [],
+        PARTNER,
+      );
+      const target = toFlow(port("a", "2")).y;
+      const from = body("b");
+      // 4 px off the line through the partner port, in diagram pixels.
+      const zoom = new DOMMatrix(
+        getComputedStyle(query(".react-flow__viewport")).transform,
+      ).a;
+      const to = {
+        x: from.x,
+        y: from.y + port("a", "2").y - port("b", "1").y + 4 * zoom,
+      };
+      await step("pointerdown", from, 1);
+      // The diagram starts a drag once the pointer moves 5 px, and measures the drag
+      // from there.
+      const lead = { x: 0, y: 6 };
+      await step("pointermove", xy.translate(from, lead), 1);
+      await glide(xy.translate(from, lead), xy.translate(to, lead), 1);
+      // The guide runs through the partner port, out to the moved one.
+      const guide = query(".pluto-diagram__snap-guide--x").getBoundingClientRect();
+      expect(Math.abs(guide.top - port("a", "2").y)).toBeLessThan(1);
+      expect(guide.height).toBeLessThan(2);
+      // A guide ends at the outer edge of each port.
+      expect(Math.abs(guide.left - port("a", "2").x)).toBeLessThan(4);
+      expect(Math.abs(guide.right - port("b", "1").x)).toBeLessThan(4);
+      await step("pointerup", xy.translate(to, lead), 0);
+      expect(document.querySelector(".pluto-diagram__snap-guide--x")).toBeNull();
+      expect(toFlow(port("b", "1")).y).toBeCloseTo(target);
+      await waitFor(async () => expect((await positionOf(s, "b")).y).not.toBe(300));
+    });
+
+    describe("arrow keys", () => {
+      const nudge = async (
+        snap: Diagram.snap.State,
+        key: string,
+        shift = false,
+      ): Promise<number> => {
+        const s = await renderSchematic(
+          [valve("a", { x: 100, y: 100 })],
+          [],
+          ["a"],
+          snap,
+        );
+        (query('.react-flow__node[data-id="a"]') as HTMLElement).focus();
+        if (shift) hold("Shift");
+        await press(key);
+        if (shift) release("Shift");
+        let x = 100;
+        await waitFor(async () => {
+          x = (await positionOf(s, "a")).x;
+          expect(x).not.toBe(100);
+        });
+        return x;
+      };
+
+      it("should move to the next grid line with snapping on", async () => {
+        expect(await nudge(HANDLES, "ArrowRight")).toBe(102);
+      });
+
+      it("should move 1 px on Shift with snapping on", async () => {
+        expect(await nudge(HANDLES, "ArrowLeft", true)).toBe(99);
+      });
+
+      it("should move 1 px with snapping off", async () => {
+        expect(await nudge({ ...HANDLES, disabled: true }, "ArrowRight")).toBe(101);
+      });
+
+      it("should move one grid step on Shift with snapping off", async () => {
+        expect(await nudge({ ...HANDLES, disabled: true }, "ArrowRight", true)).toBe(
+          106,
+        );
+      });
     });
   });
 
