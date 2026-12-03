@@ -105,7 +105,7 @@ var _ = Describe("StructurallyEqual", func() {
 		analyzeSpan := func(def string) *resolution.Table {
 			GinkgoHelper()
 			table := resolution.NewTable()
-			diag := analyzer.AnalyzeSeeded(
+			diag := analyzer.AnalyzeShipped(
 				"import \"schemas/x/telem\"\nRow struct {\n\tt telem.TimeSpan = "+
 					def+"\n}\n",
 				"schemas/synnax/channel.oracle", "channel", loader, table,

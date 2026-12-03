@@ -225,8 +225,9 @@ A `telem.TimeSpan` default or `@validate` value takes Go-style units: `ns`, `us`
 `staleness_timeout telem.TimeSpan = 5s`, never `= 5000000000`. A `telem.Rate` value
 takes `Hz`, `kHz`, or `MHz`: `sample_rate telem.Rate = 1kHz`. Struct and array literals
 take no units. The analyzer stores nanoseconds and Hz, so generated code does not
-change. It rejects a unit on any other type and a duration that is not whole
-nanoseconds.
+change. It rejects a number without a unit on these types, a unit on any other type, and
+a duration that is not whole nanoseconds. The `versions` gate reads a shipped release's
+files without the unit rule, because those files cannot change.
 
 ## Union discriminators
 

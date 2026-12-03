@@ -219,9 +219,9 @@ var _ = Describe("TS aliases", func() {
 		Entry("a now default on a distinct type over an alias of a timestamp",
 			"created Moment = now", "created: momentZ.default(() => TimeStamp.now()),"),
 		Entry("a zero default on an alias of a timespan",
-			"span Span = 0", "span: spanZ.default(TimeSpan.ZERO),"),
+			"span Span = 0s", "span: spanZ.default(TimeSpan.ZERO),"),
 		Entry("a numeric default on an alias of a timespan",
-			"span Span = 5", "span: spanZ.default(new TimeSpan(5)),"),
+			"span Span = 5ns", "span: spanZ.default(new TimeSpan(5)),"),
 		Entry(
 			"a numeric default on an alias hand-written as a number",
 			"span telem.NumericTimeSpan = 5ns",
