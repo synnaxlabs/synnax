@@ -108,9 +108,10 @@ together.
 ## Rule 4: Criteria come from written law — load, don't restate
 
 Assemble the criteria in force for the touched areas and treat every rule in them as a
-review criterion. A rule is a SHOULD unless it says MUST (root `AGENTS.md`, "How rules
-work"). A break of a SHOULD rule with its case written in the plan or PR description is
-not a finding. A break with no written case, or any break of a MUST rule, is:
+review criterion. A rule is a SHOULD unless it says MUST or MAY (root `AGENTS.md`, "How
+rules work"). A break of a MAY rule is never a finding. A break of a SHOULD rule with
+its case written in the plan or PR description is not a finding, and neither is a break
+of a MUST rule that a maintainer waived for the case named. Any other break is:
 
 - Root `AGENTS.md` (MUST rules, writing code, architecture, prose, and commits and PRs)
   and the component `AGENTS.md`s for every touched directory.
