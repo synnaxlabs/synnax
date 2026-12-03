@@ -13,7 +13,7 @@ import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
-import { location } from "@synnaxlabs/x";
+import { location, type xy } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -72,12 +72,18 @@ class ValueStub extends aether.Leaf<typeof stateZ> {
   override schema = stateZ;
 }
 
+class StringValueStub extends aether.Leaf<typeof stateZ> {
+  static readonly TYPE = "StringValue";
+  override schema = stateZ;
+}
+
 const REGISTRY = {
   [DiagramStub.TYPE]: DiagramStub,
   [ControllerStub.TYPE]: ControllerStub,
   [LegendStub.TYPE]: LegendStub,
   [SymbolNodeStub.TYPE]: SymbolNodeStub,
   [ValueStub.TYPE]: ValueStub,
+  [StringValueStub.TYPE]: StringValueStub,
 };
 
 const EDIT: Grants = {
@@ -214,21 +220,43 @@ describe("Schematic tab content", () => {
       return { ch, node };
     };
 
+    // The item shows once the data types of the symbol's channels load.
+    const findOpenLinePlot = async (): Promise<HTMLElement> =>
+      await screen.findByRole("menuitem", { name: "Open line plot", hidden: true });
+
     it("should lead with Open line plot for a symbol that reads a channel", async () => {
       const label = uniqueName("Pressure");
       const { ch, node } = await createValue(label);
       const { store } = await renderMenu(["v"], { nodes: [node], edges: [] });
       store.dispatch(Session.Project.select(await testProjectKey()));
       await open(getElement("v"));
+      const item = await findOpenLinePlot();
       expect(readMenuLabels()[0]).toEqual(["Open line plot"]);
-      fireEvent.click(
-        screen.getByRole("menuitem", { name: "Open line plot", hidden: true }),
-      );
+      fireEvent.click(item);
       await waitFor(async () => {
         const [plot] = await client.lineplots.retrieve({ searchTerm: label });
         expect(plot?.name).toBe(label);
         expect(plot?.channels.y1).toEqual([ch.key]);
       });
+    });
+
+    it("should leave out Open line plot for a symbol that reads no numeric channel", async () => {
+      const ch = await client.channels.create({
+        name: uniqueName("status"),
+        dataType: DataType.STRING,
+        virtual: true,
+      });
+      const node = schematic.nodeZ.parse({
+        key: "s",
+        position: { x: 0, y: 0 },
+        config: PSchematic.Node.createConfig({
+          variant: "string_display",
+          channel: ch.key,
+        }),
+      });
+      await renderMenu(["s"], { nodes: [node], edges: [] });
+      await open(getElement("s"));
+      expect(readMenuLabels()[0]).toEqual(["Cut", "Copy", "Paste"]);
     });
 
     it("should change and edit a custom symbol", async () => {
@@ -313,6 +341,27 @@ describe("Schematic tab content", () => {
       ]);
     });
 
+    it("should offer Ungroup for a selection of two groups", async () => {
+      const box = (key: string): schematic.Node =>
+        schematic.nodeZ.parse({
+          key,
+          position: { x: 0, y: 0 },
+          config: PSchematic.Node.createConfig({ variant: "group_box" }),
+        });
+      await renderMenu(["g", "a", "b", "h", "c"], {
+        nodes: [
+          box("g"),
+          box("h"),
+          { ...NODES[0], parent: "g" },
+          { ...NODES[1], parent: "g" },
+          { ...NODES[2], parent: "h" },
+        ],
+        edges: [],
+      });
+      await open(getElement("a"));
+      expect(readMenuLabels()[1]).toContain("Ungroup");
+    });
+
     it("should act on one line", async () => {
       await renderMenu(["ab"]);
       await waitFor(() => getElement("ab"));
@@ -363,6 +412,7 @@ describe("Schematic tab content", () => {
       await renderMenu([], { nodes: [node, NODES[0]], edges: [], editable: false });
       const VIEW_MODES = ["Enable editing", "Take control"];
       await open(getElement("v"));
+      await findOpenLinePlot();
       expect(readMenuLabels()).toEqual([["Open line plot"], VIEW_MODES]);
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
       await open(getElement("a"));
@@ -377,6 +427,17 @@ describe("Schematic tab content", () => {
         fireEvent.keyDown(getCanvas(), { code: "F10", shiftKey: true });
         fireEvent.keyUp(getCanvas(), { code: "F10", shiftKey: true });
         fireEvent.keyUp(getCanvas(), { code: "ShiftLeft" });
+      });
+      await screen.findByRole("menuitem", { name: /Enable editing/, hidden: true });
+      expect(readMenuLabels()).toEqual([["Enable editing", "Take control"]]);
+    });
+
+    it("should open the view-mode menu on the Menu key in the canvas", async () => {
+      await renderMenu([], { editable: false });
+      getCanvas().focus();
+      await act(async () => {
+        fireEvent.keyDown(getCanvas(), { code: "ContextMenu" });
+        fireEvent.keyUp(getCanvas(), { code: "ContextMenu" });
       });
       await screen.findByRole("menuitem", { name: /Enable editing/, hidden: true });
       expect(readMenuLabels()).toEqual([["Enable editing", "Take control"]]);
@@ -490,6 +551,70 @@ describe("Schematic tab content", () => {
         expect(nodes.map((n) => n.position.x)).toEqual([0, 0]);
       });
     });
+
+    it("should rotate the selection left on Shift+R while the canvas has the focus", async () => {
+      const { key } = await renderSchematic(Content, {
+        schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: TANK }] },
+        sessionState: { editable: true, selected: ["a"] },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("a"));
+      getCanvas().focus();
+      await act(async () => {
+        fireEvent.keyDown(getCanvas(), { code: "ShiftLeft", shiftKey: true });
+        fireEvent.keyDown(getCanvas(), { code: "KeyR", shiftKey: true });
+        fireEvent.keyUp(getCanvas(), { code: "KeyR", shiftKey: true });
+        fireEvent.keyUp(getCanvas(), { code: "ShiftLeft" });
+      });
+      await waitFor(async () =>
+        expect((await retrieveConfigs(key)).a).toMatchObject({
+          orientation: location.rotate(TANK.orientation, "counterclockwise"),
+        }),
+      );
+    });
+
+    it.each([
+      { trigger: "Alt+Shift+H", code: "KeyH", axis: "x" },
+      { trigger: "Alt+Shift+V", code: "KeyV", axis: "y" },
+    ] as const)(
+      "should space the selection evenly along $axis on $trigger",
+      async ({ code, axis }) => {
+        const at = (offset: number): xy.XY => ({ x: 0, y: 0, [axis]: offset });
+        const { key } = await renderSchematic(Content, {
+          schematic: {
+            nodes: [
+              { key: "a", position: at(0), config: TANK },
+              { key: "b", position: at(100), config: TANK },
+              { key: "c", position: at(400), config: TANK },
+            ],
+          },
+          sessionState: { editable: true, selected: ["a", "b", "c"] },
+          additionalRegistry: REGISTRY,
+          visible: true,
+        });
+        await waitFor(() => getElement("c"));
+        getCanvas().focus();
+        await act(async () => {
+          const held = { altKey: true, shiftKey: true };
+          fireEvent.keyDown(getCanvas(), { code: "AltLeft", altKey: true });
+          fireEvent.keyDown(getCanvas(), { code: "ShiftLeft", ...held });
+          fireEvent.keyDown(getCanvas(), { code, ...held });
+          fireEvent.keyUp(getCanvas(), { code, ...held });
+          fireEvent.keyUp(getCanvas(), { code: "ShiftLeft", altKey: true });
+          fireEvent.keyUp(getCanvas(), { code: "AltLeft" });
+        });
+        await waitFor(async () => {
+          const { nodes } = await client.schematics.retrieve(key);
+          const position = (k: string) => nodes.find((n) => n.key === k)?.position;
+          expect([position("a"), position("b"), position("c")]).toEqual([
+            at(0),
+            at(200),
+            at(400),
+          ]);
+        });
+      },
+    );
 
     it("should rotate the selection as it is when R fires", async () => {
       const { key, store } = await renderSchematic(Content, {

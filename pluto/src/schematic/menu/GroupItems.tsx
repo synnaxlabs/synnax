@@ -15,8 +15,8 @@ import { useAllConfigs, useAllNodes, useParentOf } from "@/schematic/queries";
 import { Diagram } from "@/vis/diagram";
 
 /**
- * Group, for several symbols that can group, and Ungroup, for a group. Renders nothing
- * otherwise and in view mode.
+ * Group, for several symbols that can group, and Ungroup, for a selection that holds a
+ * group. Renders nothing otherwise and in view mode.
  */
 export const GroupItems = (): ReactElement | null => {
   const { editable, target, keys, group, ungroup } = useContext();
@@ -25,7 +25,7 @@ export const GroupItems = (): ReactElement | null => {
   const parentOf = useParentOf();
   if (!editable) return null;
   const canGroup = target === "symbols" && Group.canGroup(keys, nodes, parentOf);
-  const canUngroup = target === "group" && Group.canUngroup(keys, configs);
+  const canUngroup = Group.canUngroup(keys, configs);
   if (!canGroup && !canUngroup) return null;
   return (
     <Diagram.Menu.GroupItems
