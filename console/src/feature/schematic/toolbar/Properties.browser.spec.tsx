@@ -341,7 +341,8 @@ describe("Schematic toolbar Properties", () => {
         sessionState: { selected: nodeKeys },
       });
       await screen.findByText("Rotate");
-      expect(screen.queryByText("Align")).toBeNull();
+      // The free symbol can align to the locked group, which never moves.
+      expect(screen.getByText("Align")).toBeDefined();
       fireEvent.click(getIconButton(result.container, "rotate-group-cw"));
       await expect
         .poll(async () => (await retrieveConfig(key, "n3")).orientation)

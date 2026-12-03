@@ -49,8 +49,8 @@ interface Drag {
 /** @returns whether the Arrange tab has a field for the selection. */
 export const hasArrange = (
   configs: Map<string, Schematic.ElementConfig>,
-  { movable, rotatable }: Arrangeable,
-): boolean => movable.length >= 2 || rotatable || linesOf(configs).size > 0;
+  { alignable, rotatable }: Arrangeable,
+): boolean => alignable || rotatable || linesOf(configs).size > 0;
 
 export interface ArrangeTabProps extends TabProps, Arrangeable {
   /** The keys of the selection. */
@@ -85,6 +85,7 @@ export const ArrangeTab = ({
   total,
   keys,
   movable,
+  alignable,
   rotatable,
 }: ArrangeTabProps): ReactElement => {
   const arrange = useArrange();
@@ -123,9 +124,9 @@ export const ArrangeTab = ({
   const lines = linesOf(configs);
   return (
     <Form.Sections x>
-      {(movable.length >= 2 || rotatable) && (
+      {(alignable || rotatable) && (
         <Form.Section title="Arrange">
-          {movable.length >= 2 && (
+          {alignable && (
             <Input.Item label="Align">
               <Flex.Box x>
                 <Button.Button

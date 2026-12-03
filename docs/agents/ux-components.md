@@ -618,8 +618,8 @@ bound, a log precision, or the line plot X channel.
   only for items where they are a second color, such as the fill of a box. Items of
   different kinds that are all on Auto show Auto.
 - Align keeps one symbol still: the symbol that the menu opened on, or the symbol under
-  the pointer for the ⌥ keys. Align, spacing, and Straighten lines skip what a lock
-  holds.
+  the pointer for the ⌥ keys, else a locked top-level item in the selection. Align never
+  moves what a lock holds. Spacing and Straighten lines skip it.
 - Space evenly keeps the first and last symbols still. It lands the first handle of each
   other symbol on the 6 px grid, so the gaps differ by at most one grid step.
 - Properties › Arrange › Spacing shows for two or more symbols that can move. Its Space

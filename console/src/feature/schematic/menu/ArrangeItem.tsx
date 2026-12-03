@@ -79,16 +79,15 @@ export const ArrangeItem = (): ReactElement | null => {
   const pinned = Schematic.usePinned();
   const edges = Schematic.useAllEdges();
   const arrange = useCanvasArrange();
-  const { movable, rotatable, flippable, orderable } = arrangeableOf(
+  const { movable, alignable, rotatable, flippable, orderable } = arrangeableOf(
     selected,
     configs,
     parentOf,
     pinned,
   );
-  const align = movable.length >= 2;
   const space = movable.length >= 3;
   const straighten = straightenableOf(selected, edges, parentOf, pinned).length > 0;
-  if (!align && !straighten && !rotatable && !flippable && !orderable) return null;
+  if (!alignable && !straighten && !rotatable && !flippable && !orderable) return null;
   const renderEntry = ({ command, icon, label }: Entry): ReactElement => (
     <Menu.Item
       key={command}
@@ -108,7 +107,7 @@ export const ArrangeItem = (): ReactElement | null => {
       </Menu.SubTrigger>
       <Menu.Dialog aria-label="Arrange">
         <Menu.Menu gap="small">
-          {align && (
+          {alignable && (
             <Menu.Sub itemKey="align" textValue="Align">
               <Menu.SubTrigger>
                 <Icon.Align.XCenter />

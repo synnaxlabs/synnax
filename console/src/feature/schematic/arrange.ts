@@ -113,6 +113,10 @@ export const straightenableOf = (
 export interface Arrangeable {
   /** The selected symbols and groups that can move: those in no group or lock. */
   movable: string[];
+  /** The selected symbols and groups in no group that a lock holds in place. */
+  anchors: string[];
+  /** Whether Align applies: an item can move, and a second can move or is an anchor. */
+  alignable: boolean;
   /** Whether a selected symbol has an orientation to rotate. */
   rotatable: boolean;
   /** Whether a selected symbol can flip. */
@@ -132,12 +136,14 @@ export const arrangeableOf = (
   parentOf: Map<string, string>,
   pinned: ReadonlySet<string>,
 ): Arrangeable => {
-  const movable = keys.filter((k) => {
+  const outer = keys.filter((k) => {
     const cfg = configs.get(k);
-    return (
-      cfg != null && Schematic.Node.isConfig(cfg) && !parentOf.has(k) && !pinned.has(k)
-    );
+    return cfg != null && Schematic.Node.isConfig(cfg) && !parentOf.has(k);
   });
+  const movable = outer.filter((k) => !pinned.has(k));
+  // A locked item never moves, but other items can align to it.
+  const anchors = outer.filter((k) => pinned.has(k));
+  const alignable = movable.length >= 2 || (movable.length === 1 && anchors.length > 0);
   // Grouped members turn in place, so they rotate when they cannot move alone.
   const rotatable = [...removePinned(configs, pinned).values()].some(
     (cfg) =>
@@ -147,7 +153,7 @@ export const arrangeableOf = (
   const free = [...removePinned(configs, pinned).values()];
   const flippable = free.some(Schematic.Mirror.appliesTo);
   const orderable = free.some(Schematic.Order.appliesTo);
-  return { movable, rotatable, flippable, orderable };
+  return { movable, anchors, alignable, rotatable, flippable, orderable };
 };
 
 /** The gap that the items share along each direction, or null where they share none. */
@@ -299,15 +305,21 @@ const createOperations = ({
   // A turn moves a symbol, so it skips what a lock holds.
   const turnable = removePinned(selected, pinned);
   // Grouped symbols never move alone: boxes align, the dispatch fans out to members.
-  const { movable } = arrangeableOf(keys, selected, parentOf, pinned);
+  const { movable, anchors } = arrangeableOf(keys, selected, parentOf, pinned);
 
-  // The item that the person points at stays still.
+  // The anchor stays still: the item that the person points at, else a locked item.
   const pointedRoot = pointed == null ? null : rootOf(parentOf, pointed);
   const anchor =
-    pointedRoot != null && movable.includes(pointedRoot) ? pointedRoot : undefined;
+    pointedRoot != null &&
+    (movable.includes(pointedRoot) || anchors.includes(pointedRoot))
+      ? pointedRoot
+      : anchors.at(0);
+  // Align measures a locked anchor too, so that the others align to it.
+  const aligned =
+    anchor == null || movable.includes(anchor) ? movable : [...movable, anchor];
 
-  const getLayoutsForAlignment = (): Diagram.NodeLayout[] =>
-    movable
+  const getLayoutsForAlignment = (from: string[]): Diagram.NodeLayout[] =>
+    from
       .map((nodeKey) => {
         const node = nodesByKey.get(nodeKey);
         if (node == null) return null;
@@ -360,9 +372,11 @@ const createOperations = ({
   };
 
   const nodePositionActions = (layouts: Diagram.NodeLayout[]): schematic.Action[] =>
-    layouts.map((n) =>
-      schematic.setNodePosition({ key: n.key, position: box.topLeft(n.box) }),
-    );
+    layouts
+      .filter((n) => movable.includes(n.key))
+      .map((n) =>
+        schematic.setNodePosition({ key: n.key, position: box.topLeft(n.box) }),
+      );
 
   const applyNodePositions = (layouts: Diagram.NodeLayout[]): void => {
     const actions = nodePositionActions(layouts);
@@ -387,7 +401,7 @@ const createOperations = ({
   const rotateTogether = (dir: direction.Angular): void => {
     const actions = [
       ...nodePositionActions(
-        Diagram.rotateNodesAroundCenter(getLayoutsForAlignment(), dir),
+        Diagram.rotateNodesAroundCenter(getLayoutsForAlignment(movable), dir),
       ),
       ...rotateOrientationActions(dir),
     ];
@@ -395,7 +409,7 @@ const createOperations = ({
   };
 
   const alignWith = (align: (layouts: Diagram.NodeLayout[]) => void): void => {
-    const layouts = getLayoutsForAlignment();
+    const layouts = getLayoutsForAlignment(aligned);
     const at = layouts.find((l) => l.key === anchor)?.box;
     align(layouts);
     if (anchor != null && at != null)

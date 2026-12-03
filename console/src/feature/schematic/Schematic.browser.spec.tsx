@@ -450,7 +450,7 @@ describe("Schematic tab content", () => {
       });
     });
 
-    it("should skip a locked symbol when aligning", async () => {
+    it("should never move a locked symbol when aligning", async () => {
       const { key } = await renderMenu(["a", "b", "c"], {
         nodes: [
           { ...tank("a", 0), locked: true },
@@ -986,6 +986,31 @@ describe("Schematic tab content", () => {
         for (const m of [...modifiers].reverse())
           fireEvent.keyUp(getCanvas(), { code: `${m}Left` });
       });
+
+    it("should align a symbol to a locked symbol on Alt+A", async () => {
+      const { key } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [
+            { key: "t", position: { x: 100, y: 0 }, config: TANK, locked: true },
+            { key: "v", position: { x: 300, y: 200 }, config: createValveNode() },
+          ],
+        },
+        sessionState: { editable: true, selected: ["t", "v"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("v"));
+      getCanvas().focus();
+      await pressWith("KeyA", ["Alt"]);
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        const position = (k: string) => nodes.find((n) => n.key === k)?.position;
+        expect([position("t"), position("v")]).toEqual([
+          { x: 100, y: 0 },
+          { x: 100, y: 200 },
+        ]);
+      });
+    });
 
     it("should flip the selection on Shift+H while the canvas has the focus", async () => {
       const { key } = await renderSchematic(Content, {
