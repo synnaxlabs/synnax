@@ -24,7 +24,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Kept name clash breaker", func() {
+var _ = Describe("Kept name clash", func() {
 	var (
 		db  *gorp.DB
 		svc *channel.Service
