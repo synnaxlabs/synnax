@@ -46,7 +46,7 @@ describe("impact dialog round 2 ui check", () => {
     await waitForDelete();
     expect(hidden).toHaveFocus();
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
-    await screen.findByText("Failed to delete channel");
+    await screen.findByText(`Cannot delete channel ${ch.name}`);
     expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
   });
 

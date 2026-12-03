@@ -541,7 +541,7 @@ describe("channel/tree", () => {
       expect(screen.queryByRole("region", { name: "Blocks the delete" })).toBeNull();
     });
 
-    it("lists the deleted channel that a delete replaces at its path", async () => {
+    it("lists an older deleted channel with the name that the delete takes", async () => {
       const dead = await createVirtualChannel(client);
       await createSchematic(client, dead.key);
       await client.channels.delete(dead.key);
@@ -549,11 +549,14 @@ describe("channel/tree", () => {
       await createSchematic(client, live.key);
       await client.channels.rename(live.key, dead.name);
       await openDelete(client, [await client.channels.retrieve(live.key)]);
-      const replaced = await screen.findByRole("region", {
-        name: "Replaced at the same path",
+      const older = await screen.findByRole("region", {
+        name: "Older deleted channel",
       });
-      within(replaced).getByText(dead.name);
-      expect(within(replaced).queryByRole("checkbox")).toBeNull();
+      within(older).getByText(dead.name);
+      within(older).getByText(
+        "A new channel with its name will not reconnect the records that show it.",
+      );
+      expect(within(older).queryByRole("checkbox")).toBeNull();
       await clickDelete();
       await expectGone(async () => await client.channels.retrieve(live.key));
     });

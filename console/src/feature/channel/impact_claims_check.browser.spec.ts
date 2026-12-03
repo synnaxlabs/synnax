@@ -65,7 +65,9 @@ describe("impact dialog claims check", () => {
       ],
     });
     await openDelete(client, [ch]);
-    await screen.findByText("1 more record keeps a link and does not change.");
+    await screen.findByText(
+      "1 more record keeps a link and shows the channel as deleted.",
+    );
     expect(
       screen.getByText(
         "Deletes the channel and its data. This action cannot be undone.",
@@ -185,10 +187,12 @@ describe("impact dialog claims check", () => {
     );
     await waitForDelete();
     fireEvent.click(findLastButton("Delete"));
-    await screen.findByText("Failed to delete channel");
-    await screen.findByText(
-      /^Your role cannot change a record that this delete changes\. Ask an admin for access, or cancel\. /,
+    await screen.findByText(`Cannot delete channel ${ch.name}`);
+    screen.getByText(
+      "Your role cannot change a record that this delete changes. Ask an admin for " +
+        "access or to delete it for you, or cancel.",
     );
+    expect(screen.queryByText(/access denied/)).toBeNull();
     expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
   });
 });

@@ -24,9 +24,11 @@
     transition: none;
 }
 
+/* a list that ends hands its scroll on to the body, which keeps it */
 .console-impact__body {
     -webkit-user-select: text;
     user-select: text;
+    overscroll-behavior: contain;
 }
 
 /*
@@ -55,8 +57,6 @@
 }
 
 .console-impact__scroll {
-    overscroll-behavior: contain;
-
     &:focus-visible {
         outline: 1px solid var(--pluto-primary-z);
     }
@@ -65,7 +65,7 @@
 /* a row is not a control: it keeps no hover or press tint */
 .console-impact__entry {
     padding-inline: 1.5rem;
-    height: 6rem;
+    height: var(--pluto-height-large);
     cursor: default;
 
     --pluto-hover-bg: transparent;
@@ -74,6 +74,10 @@
 
 .console-impact__error {
     color: var(--pluto-error-text);
+}
+
+.console-impact__note {
+    padding: 1rem 1.5rem 0;
 }
 
 .console-impact__pick {
@@ -93,7 +97,7 @@
 /* the list's 1rem padding plus a row's own, so the checks line up with the list's */
 .console-impact__all {
     padding-inline: 2.5rem;
-    height: 6rem;
+    height: var(--pluto-height-large);
 
     /* a scrolling list's rows end 1rem sooner, at its scrollbar */
     &.console--scrolls {

@@ -20,6 +20,7 @@ import {
 import { Timeout, Unreachable } from "@synnaxlabs/freighter";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Header } from "@synnaxlabs/lyra/header";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
@@ -55,7 +56,7 @@ export interface DialogParams {
   names: string[];
 }
 
-const ITEM_HEIGHT = 36;
+const ITEM_HEIGHT = Component.HEIGHTS.large;
 const DISPLAY_ITEMS = 8;
 /** Past this many entries, every group but the first starts closed. */
 const MANY_ENTRIES = 100;
@@ -70,6 +71,8 @@ type GroupEffect = "restrict" | "cascade" | "detach" | "delete";
 interface GroupSpec {
   effect: GroupEffect;
   title: string;
+  /** note says what the group's effect means, under its records. */
+  note?: string;
 }
 
 const groupsOf = (plural: boolean): GroupSpec[] => [
@@ -78,7 +81,10 @@ const groupsOf = (plural: boolean): GroupSpec[] => [
   { effect: "detach", title: plural ? "Loses a channel" : "Loses the channel" },
   {
     effect: "delete",
-    title: plural ? "Replaced at the same paths" : "Replaced at the same path",
+    title: plural ? "Older deleted channels" : "Older deleted channel",
+    note: plural
+      ? "A new channel with one of their names will not reconnect the records that show them."
+      : "A new channel with its name will not reconnect the records that show it.",
   },
 ];
 
@@ -86,6 +92,9 @@ const groupsOf = (plural: boolean): GroupSpec[] => [
 type Picks = Record<string, impact.Effect>;
 
 const recordKey = (e: impact.Entry): string => resource.idToString(e.record);
+
+/** Reports whether the caller may pick to delete the record of e with the change. */
+const deletable = (e: impact.Entry): boolean => e.choices.includes("delete");
 
 const picksOf = (picks: Picks): impact.Pick[] =>
   Object.entries(picks).map(([key, effect]) => ({
@@ -109,8 +118,30 @@ const descriptionOf = (names: string[], empty: boolean): string => {
 const failureOf = (names: string[]): string =>
   names.length === 1 ? "Failed to delete channel" : "Failed to delete channels";
 
+const deniedOf = (names: string[]): string =>
+  names.length === 1
+    ? `Cannot delete channel ${names[0]}`
+    : `Cannot delete ${names.length} channels`;
+
 const blockedOf = (count: number): string =>
   count === 1 ? "1 record blocks the delete" : `${count} records block the delete`;
+
+/**
+ * Returns what to do about count blockers, of which stuck offer no delete. The user
+ * removes the channel from those.
+ */
+const blockedNextOf = (count: number, stuck: number, plural: boolean): string => {
+  const channel = plural ? "channels" : "channel";
+  if (stuck === 0)
+    return count === 1
+      ? `Check "${PICK_LABEL}", or cancel.`
+      : `Check "${PICK_LABEL}" on each one, or cancel.`;
+  if (stuck === count)
+    return count === 1
+      ? `Remove the ${channel} from it, or cancel.`
+      : `Remove the ${channel} from each one, or cancel.`;
+  return `Check "${PICK_LABEL}" where it shows, remove the ${channel} from the rest, or cancel.`;
+};
 
 /** What failed: listing the records, or the delete itself. */
 type Step = "plan" | "apply";
@@ -121,7 +152,7 @@ const DENIED: Record<Step, string> = {
     "then try again.",
   apply:
     "Your role cannot change a record that this delete changes. Ask an admin for " +
-    "access, or cancel.",
+    "access or to delete it for you, or cancel.",
 };
 
 const UNREACHABLE: Record<Step, string> = {
@@ -139,11 +170,12 @@ const unanswered = (err: unknown): boolean =>
 
 /**
  * Returns why err failed step: our sentence with the next step when one helps, then the
- * error's own text and cause chain, as Status.fromException gives them.
+ * error's own text and cause chain, as Status.fromException gives them. A denial gives
+ * our sentence alone, since its text names users and records by key.
  */
 const reasonOf = (err: unknown, step: Step): string => {
+  if (AccessDeniedError.matches(err)) return DENIED[step];
   const { description } = Status.fromException(err, "");
-  if (AccessDeniedError.matches(err)) return `${DENIED[step]} ${description}`;
   if (!isConnectionError(err)) return description;
   if (step === "apply" && unanswered(err)) return `${UNANSWERED} ${description}`;
   return `${UNREACHABLE[step]} ${description}`;
@@ -249,6 +281,9 @@ const useSpinner = (loading: boolean): boolean => {
 /** The label of every check that deletes a blocking record too. */
 const PICK_LABEL = "Delete too";
 
+/** The mark of a record that blocked a delete. */
+const USES = "Uses the channel";
+
 interface CheckProps {
   label: string;
   /** nameID is the id of the text that names the record, read before the label. */
@@ -347,16 +382,23 @@ const Entry = ({
         {name}
       </Text.Text>
       {fresh && <Badge.Badge status="warning">New</Badge.Badge>}
-      {entry.effect === "restrict" && (
-        <Check
-          label={PICK_LABEL}
-          nameID={`${id}-name`}
-          picked={picked}
-          mark={unpicked ? "Uses the channel" : undefined}
-          disabled={disabled}
-          onChange={(v) => onPick([key], v)}
-        />
-      )}
+      {entry.effect === "restrict" &&
+        (deletable(entry) ? (
+          <Check
+            label={PICK_LABEL}
+            nameID={`${id}-name`}
+            picked={picked}
+            mark={unpicked ? USES : undefined}
+            disabled={disabled}
+            onChange={(v) => onPick([key], v)}
+          />
+        ) : (
+          unpicked && (
+            <Text.Text level="small" className={CSS.BE("impact", "error")}>
+              {USES}
+            </Text.Text>
+          )
+        ))}
     </List.Item>
   );
 };
@@ -406,6 +448,7 @@ const HiddenEntry = ({
 
 interface GroupProps {
   title: string;
+  note?: string;
   rows: Row[];
   picks: Picks;
   unpicked: Set<string>;
@@ -433,6 +476,7 @@ interface HiddenCheck {
 
 const Group = ({
   title,
+  note,
   rows,
   picks,
   unpicked,
@@ -453,9 +497,10 @@ const Group = ({
   });
   // The hidden records share one check, so they count as one pick.
   const hiddenPicks = pickable && hidden > 0 ? 1 : 0;
-  const pickCount = rows.length + hiddenPicks;
+  const pickRows = pickable ? rows.filter((r) => deletable(r.entry)) : [];
+  const pickCount = pickRows.length + hiddenPicks;
   const pickedCount =
-    rows.filter((r) => picks[r.key] === "delete").length +
+    pickRows.filter((r) => picks[r.key] === "delete").length +
     (hiddenPicks > 0 && hiddenCheck.picked ? 1 : 0);
   const scrolls = items.length > DISPLAY_ITEMS;
   const scrollsClass = scrolls && CSS.M("scrolls");
@@ -482,7 +527,7 @@ const Group = ({
             disabled={disabled}
             onChange={(v) => {
               onPick(
-                rows.map((r) => r.key),
+                pickRows.map((r) => r.key),
                 v,
               );
               if (hiddenPicks > 0) hiddenCheck.onChange(v);
@@ -521,7 +566,7 @@ const Group = ({
                             picked: hiddenCheck.picked,
                             mark: hiddenCheck.unpicked
                               ? hidden === 1
-                                ? "Uses the channel"
+                                ? USES
                                 : "Use the channel"
                               : undefined,
                             disabled,
@@ -547,6 +592,11 @@ const Group = ({
           </List.Scroll>
         </List.Frame>
       )}
+      {open && note != null && (
+        <Text.Text level="small" color={9} className={CSS.BE("impact", "note")}>
+          {note}
+        </Text.Text>
+      )}
     </section>
   );
 };
@@ -569,7 +619,7 @@ const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
   );
   return (
     <Flex.Box y gap="small" className={CSS.BE("impact", "entries")}>
-      {groups.map(({ effect, title }) => {
+      {groups.map(({ effect, title, note }) => {
         const rows = view.plan.entries
           .filter((e) => e.effect === effect)
           .map((entry) => ({
@@ -586,6 +636,7 @@ const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
           <Group
             key={effect}
             title={title}
+            note={note}
             rows={rows}
             pickable={effect === "restrict"}
             hidden={hidden}
@@ -691,6 +742,8 @@ const Dialog = ({
   const [footer, setFooter] = useState<FooterStatus | null>(null);
   const [hiddenUnpicked, setHiddenUnpicked] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
+  const deleteRef = useRef<HTMLButtonElement>(null);
+  const focused = useRef(false);
   const titleID = useId();
   // The checks lock while an apply runs, which takes the focus from a focused check.
   // It goes back once the apply ends.
@@ -792,15 +845,15 @@ const Dialog = ({
     const hiddenBlockers = hiddenPicked ? 0 : view.plan.hidden.restrict;
     const blocking = blockers.length + hiddenBlockers;
     if (blocking > 0) {
+      const stuck = view.plan.entries.filter(
+        (e) => e.effect === "restrict" && !deletable(e),
+      ).length;
       setUnpicked(new Set(blockers));
       setHiddenUnpicked(hiddenBlockers > 0);
       setFooter({
         variant: "error",
         message: blockedOf(blocking),
-        description:
-          blocking === 1
-            ? `Check "${PICK_LABEL}", or cancel.`
-            : `Check "${PICK_LABEL}" on each one, or cancel.`,
+        description: blockedNextOf(blocking, stuck, plural),
       });
       return;
     }
@@ -827,7 +880,11 @@ const Dialog = ({
     if (!(failure instanceof PlanChangedError)) {
       setFooter({
         variant: "error",
-        message: unanswered(failure) ? "No answer from the Core" : failureOf(names),
+        message: AccessDeniedError.matches(failure)
+          ? deniedOf(names)
+          : unanswered(failure)
+            ? "No answer from the Core"
+            : failureOf(names),
         description: reasonOf(failure, "apply"),
       });
       return;
@@ -849,6 +906,16 @@ const Dialog = ({
   const shown = listing || listFailed ? null : view;
   const plan = shown?.plan;
   const status = updating ? UPDATING : footer;
+  // Once the first records show, focus goes to the first check, or to Delete when
+  // there is none.
+  useEffect(() => {
+    if (focused.current || !painted || shown == null) return;
+    focused.current = true;
+    const check = frameRef.current?.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    );
+    (check ?? deleteRef.current)?.focus();
+  }, [painted, shown]);
   const empty =
     plan != null &&
     plan.entries.length === 0 &&
@@ -920,8 +987,8 @@ const Dialog = ({
         {plan != null && plan.kept > 0 && (
           <Text.Text level="small" color={9}>
             {plan.kept === 1
-              ? "1 more record keeps a link and does not change."
-              : `${plan.kept} more records keep a link and do not change.`}
+              ? `1 more record keeps a link and shows ${plural ? "a" : "the"} channel as deleted.`
+              : `${plan.kept} more records keep a link and show ${plural ? "a" : "the"} channel as deleted.`}
           </Text.Text>
         )}
       </Modal.Body>
@@ -961,6 +1028,7 @@ const Dialog = ({
             Cancel
           </Button.Button>
           <Button.Button
+            ref={deleteRef}
             variant="filled"
             status={applying ? "loading" : "error"}
             disabled={shown == null || failure != null || planning || updating}
