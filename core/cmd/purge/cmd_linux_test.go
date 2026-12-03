@@ -36,7 +36,9 @@ func owners(dir string) map[string]uint32 {
 		if err != nil {
 			return err
 		}
-		found[path] = info.Sys().(*syscall.Stat_t).Uid
+		st, ok := info.Sys().(*syscall.Stat_t)
+		Expect(ok).To(BeTrue())
+		found[path] = st.Uid
 		return nil
 	})).To(Succeed())
 	return found

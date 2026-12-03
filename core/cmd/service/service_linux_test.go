@@ -149,6 +149,12 @@ log-file-max-size: 50
 	})
 
 	Describe("MatchOwner", func() {
+		uid := func(path string) uint32 {
+			GinkgoHelper()
+			st, ok := MustSucceed(os.Stat(path)).Sys().(*syscall.Stat_t)
+			Expect(ok).To(BeTrue())
+			return st.Uid
+		}
 		It("Should change nothing when a user other than root runs it", func() {
 			if os.Geteuid() == 0 {
 				Skip("root gives its files to the owner of the directory")
@@ -157,8 +163,7 @@ log-file-max-size: 50
 			file := filepath.Join(dir, "f")
 			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
 			Expect(service.MatchOwner(dir)).To(Succeed())
-			Expect(MustSucceed(os.Stat(file)).Sys().(*syscall.Stat_t).Uid).
-				To(BeEquivalentTo(os.Geteuid()))
+			Expect(uid(file)).To(BeEquivalentTo(os.Geteuid()))
 		})
 
 		It("Should give the owner of the directory each file that root owns", func() {
@@ -174,8 +179,7 @@ log-file-max-size: 50
 			Expect(os.WriteFile(file, nil, 0o600)).To(Succeed())
 			Expect(service.MatchOwner(dir)).To(Succeed())
 			for _, path := range []string{sub, file} {
-				Expect(MustSucceed(os.Stat(path)).Sys().(*syscall.Stat_t).Uid).
-					To(BeEquivalentTo(nobody), path)
+				Expect(uid(path)).To(BeEquivalentTo(nobody), path)
 			}
 		})
 	})
