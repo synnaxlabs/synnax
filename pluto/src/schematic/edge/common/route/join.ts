@@ -37,6 +37,19 @@ interface Arm {
   rigid: boolean;
 }
 
+/** Choice is a rigid arm that bids to place the junctions of a column or row. */
+interface Choice {
+  at: number;
+  /** off is how far the arm's run lies from its junction's center. */
+  off: number;
+  line: string;
+}
+
+/** before orders bids by distance from the center, then by line key, so the order of
+ * the lines never moves a tee. */
+const before = (a: Choice, b: Choice): boolean =>
+  a.off !== b.off ? a.off < b.off : a.line !== b.line ? a.line < b.line : a.at < b.at;
+
 /** armOf reads the arm of a path that starts at a junction. */
 const armOf = (pts: xy.XY[]): Arm => {
   const stepped = pts.length > 2 && xy.distance(pts[0], pts[1]) < SNAP;
@@ -103,8 +116,8 @@ export const join = (
     else if (Math.abs(path[0].y - path[1].y) < 0.01) rows.union(first, last);
   }
   // Each column (row) takes the x (y) of a straight arm through it, else a stepped one.
-  const fixed = new Map<string, number>();
-  const stepped = new Map<string, number>();
+  const fixed = new Map<string, Choice>();
+  const stepped = new Map<string, Choice>();
   for (const [line, e] of ends) {
     if (links.has(line)) continue;
     for (const [key, pts] of [
@@ -116,7 +129,14 @@ export const join = (
       if (!arm.rigid) continue;
       const group = arm.vertical ? `x:${columns.find(key)}` : `y:${rows.find(key)}`;
       const into = arm.stepped ? stepped : fixed;
-      if (!into.has(group)) into.set(group, arm.at);
+      const center = at.get(key)!;
+      const bid = {
+        at: arm.at,
+        off: Math.abs(arm.at - (arm.vertical ? center.x : center.y)),
+        line,
+      };
+      const prev = into.get(group);
+      if (prev == null || before(bid, prev)) into.set(group, bid);
     }
   }
   const hubOf = (key: string): xy.XY => {
@@ -124,8 +144,8 @@ export const join = (
     const x = `x:${columns.find(key)}`;
     const y = `y:${rows.find(key)}`;
     return {
-      x: fixed.get(x) ?? stepped.get(x) ?? c.x,
-      y: fixed.get(y) ?? stepped.get(y) ?? c.y,
+      x: (fixed.get(x) ?? stepped.get(x))?.at ?? c.x,
+      y: (fixed.get(y) ?? stepped.get(y))?.at ?? c.y,
     };
   };
   const out = new Map(paths);

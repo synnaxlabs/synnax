@@ -92,6 +92,7 @@ func (db *DB) DeleteChannel(ch ChannelKey) error {
 // channels are detached and removes their data in the background. Close waits for the
 // removal to finish.
 func (db *DB) DeleteChannels(chs []ChannelKey) error {
+	db.guard.check()
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	// Close waits for removals under db.mu, so the check must hold the lock.
@@ -231,6 +232,7 @@ func (db *DB) DeleteTimeRange(
 	chs []ChannelKey,
 	tr telem.TimeRange,
 ) error {
+	db.guard.check()
 	changes, err := db.deleteTimeRange(ctx, chs, tr)
 	for _, c := range changes {
 		db.historyChanges.Notify(ctx, c)

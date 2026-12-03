@@ -20,6 +20,12 @@ import { BUILT_INS } from "@/schematic/node/vessels/symbols";
 /** JUNCTIONS are the built-in symbols where lines meet at the center. */
 export const JUNCTIONS: ReadonlySet<string> = new Set(Object.keys(BUILT_INS));
 
+/** JUNCTION_SIZE is the width and height of a junction's box at scale 1. A junction
+ * placed half of it up and left of a point centers on the point. */
+export const JUNCTION_SIZE = 32;
+
+const SIZE = CSS.variable("junction-size");
+
 export interface JunctionProps {
   config: schematic.SymbolNodeConfig;
 }
@@ -37,7 +43,10 @@ export const Junction = ({
       : undefined;
   if (drawing == null) return null;
   return (
-    <Primitive.Div className={CSS.B("junction")}>
+    <Primitive.Div
+      className={CSS.B("junction")}
+      style={{ [SIZE]: `${JUNCTION_SIZE * scale}px` }}
+    >
       <Custom.Drawing spec={drawing} builtIn orientation={orientation} scale={scale} />
     </Primitive.Div>
   );

@@ -35,6 +35,7 @@ const metaWrites = 128
 // durable when it returns. It writes and syncs the channels' files with no lock held,
 // so reads and writes of other channels go on meanwhile.
 func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
+	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -122,6 +123,7 @@ func (db *DB) RetrieveChannels(
 	ctx context.Context,
 	keys ...ChannelKey,
 ) ([]Channel, error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
@@ -140,6 +142,7 @@ func (db *DB) RetrieveChannels(
 
 // RetrieveChannel retrieves one channel from the database.
 func (db *DB) RetrieveChannel(ctx context.Context, key ChannelKey) (Channel, error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return Channel{}, ErrDBClosed
 	}
