@@ -586,6 +586,29 @@ bound, a log precision, or the line plot X channel.
 - A line being drawn never moves other lines and never decides where a tee sits.
 - While a person draws or pulls a line, every tee shows as a ring, a filled dot marks
   where a tee forms, and a tee that goes away on release hides.
+- A click on a symbol in a group selects the outermost group, its members, and the lines
+  it holds. A group holds a line when both ends are in it. Members and held lines show
+  no ring, fill, grips, or ends of their own; the group box draws the ring. A press on a
+  junction takes only the junction.
+- A double-click goes into a group and selects the member, and a dashed outline marks
+  the group. A drag then moves that member alone, and the box refits on all four sides.
+  Esc selects the group again. Out of a group, a drag on a member moves its outermost
+  selected group, or its whole group when none is selected.
+- With several items selected, no item shows its edit controls. A click in the selection
+  keeps only the item under the pointer, Shift-click takes it out, and a click on the
+  empty canvas clears the selection.
+- In edit mode a locked symbol or group acts as the canvas: a click or drag passes
+  through it, so a box selection can start on it. Box selection, ⌘A, Select connected,
+  and Select same kind skip it. Its ports stay live, and a selected locked group keeps
+  its lock chip. A lock has no effect in view mode.
+- A right click selects a locked item. Its menu has Copy, Unlock, and the symbol items,
+  with no Cut, Paste, Delete, Group, Arrange, or Select items. In a mixed selection,
+  Delete, Cut, Ungroup, Align, Space evenly, and Rotate skip the locked items.
+- Lock and Unlock are on the symbol and group menus. ⇧⌘L locks the selection, or unlocks
+  it when all of it is locked, anywhere in the focused tab. The empty canvas menu has
+  Unlock all while an item is locked.
+- A locked symbol, and each member of a locked group, stays editable in Properties.
+  Paste makes unlocked copies.
 
 ### Menus and selects
 
