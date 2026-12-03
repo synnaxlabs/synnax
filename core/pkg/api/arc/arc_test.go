@@ -1442,6 +1442,26 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It(
+			"Should set auto start with task update permission",
+			func(ctx SpecContext) {
+				a := createArc(ctx, "auto-start-ok")
+				deploy(ctx, a)
+				grantUpdateOn(
+					ctx,
+					author.ResourceID(),
+					resource.ID{Type: resource.TypeTask},
+				)
+				res := MustSucceed(
+					updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
+						Key:       a.Base().Key,
+						AutoStart: new(true),
+					}),
+				)
+				Expect(res.Task.Config).To(HaveKeyWithValue("auto_start", true))
+			},
+		)
+
 		It("Should bubble up not found for a nonexistent arc", func(ctx SpecContext) {
 			Expect(updateTask(AuthedCtx(ctx, author), apiarc.UpdateTaskRequest{
 				Key:  uuid.New(),

@@ -251,6 +251,8 @@ type (
 		Rack *rack.Key `json:"rack,omitempty"`
 		// Performance sets how closely the task's runtime holds timer deadlines.
 		Performance *arctask.Performance `json:"performance,omitempty"`
+		// AutoStart sets whether the task starts when its Driver starts.
+		AutoStart *bool `json:"auto_start,omitempty"`
 	}
 	// UpdateTaskResponse carries the arc's task, or a null Task after an unbind.
 	UpdateTaskResponse struct {
@@ -285,6 +287,7 @@ func (s *Service) UpdateTask(
 	tsk, err := s.internal.NewWriter(tx).UpdateTask(ctx, req.Key, arc.TaskUpdate{
 		Rack:        req.Rack,
 		Performance: req.Performance,
+		AutoStart:   req.AutoStart,
 		Build:       b,
 	})
 	if err != nil {
