@@ -2398,13 +2398,7 @@ func (p *Plugin) generateEnumTranslator(
 
 		goValue := fmt.Sprintf("%s.%s%s", goAlias, goName, valueName)
 
-		enumPrefix := toScreamingSnake(enumRef.Name) + "_"
-		pbValueName := fmt.Sprintf(
-			"%s_%s%s",
-			enumRef.Name,
-			enumPrefix,
-			toScreamingSnake(v.Name),
-		)
+		pbValueName := enumRef.Name + "_" + enum.PBValueName(enumRef.Name, v.Name)
 
 		values = append(values, enumValueTranslatorData{
 			GoValue: goValue,
@@ -2595,10 +2589,6 @@ func primitiveToProtoType(primitive string) string {
 
 func primitiveNeedsConversion(primitive string) bool {
 	return primitiveToProtoType(primitive) != primitive
-}
-
-func toScreamingSnake(s string) string {
-	return strings.ToUpper(lo.SnakeCase(s))
 }
 
 // dealiasPrimitive returns the primitive ref stands for through aliases, or ref itself

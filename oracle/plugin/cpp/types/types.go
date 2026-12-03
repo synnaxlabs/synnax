@@ -389,7 +389,7 @@ func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 	values := make([]enumValueData, 0, len(form.Values))
 	for _, v := range form.Values {
 		// Use snake_case for string enum constants, PascalCase for int enums
-		name := lo.PascalCase(v.Name)
+		name := keywords.Escape(lo.PascalCase(v.Name))
 		if !form.IsIntEnum {
 			name = casing.FieldSnake(v.Name)
 		}

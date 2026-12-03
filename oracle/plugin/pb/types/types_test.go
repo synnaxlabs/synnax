@@ -419,6 +419,27 @@ var _ = Describe("Plugin", func() {
 				)
 			})
 
+			It("Should escape an enum value that a platform macro names", func() {
+				resp := MustGenerate(`
+					@go output "core/pkg/service/serial"
+					@pb
+
+					Parity enum {
+						none = "none"
+						even = "even"
+					}
+
+					Port struct {
+						parity Parity
+					}
+				`, "test", loader, p)
+				ExpectContent(resp, ".proto").ToContain(
+					"PARITY_UNSPECIFIED = 0;",
+					"PARITY_NONE_VALUE = 1;",
+					"PARITY_EVEN_VALUE = 2;",
+				)
+			})
+
 			DescribeTable("Should keep shipped numbers for @pb legacy_numbers",
 				func(enum string, expected ...string) {
 					resp := MustGenerate(`

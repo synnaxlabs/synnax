@@ -629,6 +629,31 @@ var _ = Describe("C++ PB Plugin", func() {
 				},
 			)
 
+			It("Should pair escaped C++ and protobuf enum value names", func() {
+				source := `
+					@cpp output "client/cpp/serial"
+					@pb output "core/pkg/service/serial/pb"
+
+					Parity enum {
+						none = "none"
+					}
+
+					BaudRate enum {
+						b9600 = 9600
+					}
+
+					Port struct {
+						parity Parity
+						baud_rate BaudRate
+					}
+				`
+				resp := MustGenerate(source, "serial", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"{PARITY_NONE_, pb::PARITY_NONE_VALUE}",
+					"case BaudRate::B9600_: return {pb::BAUD_RATE_B_9600",
+				)
+			})
+
 			It(
 				"Should return error for unrecognized string enum values",
 				func() {

@@ -1241,6 +1241,25 @@ var _ = Describe("C++ Types Plugin", func() {
 			},
 		)
 
+		It("Should escape an int enum member that a termios macro names", func() {
+			source := `
+				@cpp output "client/cpp/serial"
+
+				BaudRate enum {
+					b1200 = 1200
+					b9600 = 9600
+				}
+
+				Connection struct {
+					baud_rate BaudRate = b9600
+				}
+			`
+			resp := MustGenerate(source, "serial", loader, cppPlugin)
+			ExpectContent(resp, "types.gen.h").
+				ToContain("B1200_ = 1200,").
+				ToContain("BaudRate baud_rate = BaudRate::B9600_;")
+		})
+
 		It(
 			"Should handle int enums with uint8_t underlying type",
 			func() {

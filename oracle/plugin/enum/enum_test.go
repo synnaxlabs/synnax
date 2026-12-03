@@ -881,3 +881,14 @@ var _ = Describe("CollectOutputEnums", func() {
 		)
 	})
 })
+
+var _ = Describe("PBValueName", func() {
+	It("Should prefix the value with the enum name in screaming snake case", func() {
+		Expect(enum.PBValueName("WriteFunction", "multiple")).
+			To(Equal("WRITE_FUNCTION_MULTIPLE"))
+	})
+
+	It("Should escape a name that a Windows SDK macro holds", func() {
+		Expect(enum.PBValueName("Parity", "none")).To(Equal("PARITY_NONE_VALUE"))
+	})
+})

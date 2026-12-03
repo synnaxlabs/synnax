@@ -381,7 +381,7 @@ func processEnum(e resolution.Type) enumData {
 			number = int(v.IntValue())
 		}
 		ed.Values = append(ed.Values, enumValueData{
-			Name:   prefix + toScreamingSnake(v.Name),
+			Name:   enum.PBValueName(e.Name, v.Name),
 			Number: number,
 		})
 	}
