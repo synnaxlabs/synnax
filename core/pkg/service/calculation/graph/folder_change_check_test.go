@@ -59,6 +59,7 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 				DB:      db,
 				Channel: svc,
 				Status:  statusSvc,
+				Group:   groups,
 			}))
 		})
 		folder := func(ctx SpecContext, name string) group.Group {
