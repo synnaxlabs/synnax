@@ -12,6 +12,7 @@ import { deep, record, unique } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { NAMES } from "@/schematic/node/builtIns";
+import { withCommand } from "@/schematic/node/command";
 import { General } from "@/schematic/node/general";
 import { GroupBox } from "@/schematic/node/groupBox";
 import type { Routing, Spec } from "@/schematic/node/spec";
@@ -180,7 +181,8 @@ export const slotsIn = (config: Config, spec?: Bindable): Slot[] => {
 
 /**
  * @returns the config with each slot that slots names bound to its channel. A slot
- * that the config lacks stays out, and the other slots keep their channels.
+ * that the config lacks stays out, and the other slots keep their channels. A bound
+ * command enables a setpoint, an input, or a select.
  * @param spec - The symbol of a symbol node, whose first state the slots bind.
  */
 export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable): C => {
@@ -207,8 +209,8 @@ export const bind = <C extends Config>(config: C, slots: Slots, spec?: Bindable)
   }
   const next: Record<string, unknown> = { ...config };
   if (state != null) next["channel" in config ? "channel" : "stateChannel"] = state;
-  if (command != null) next.commandChannel = command;
-  return next as C;
+  if (command == null) return next as C;
+  return withCommand(next as { commandChannel: channel.Key }, command) as C;
 };
 
 /**

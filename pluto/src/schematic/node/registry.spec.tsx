@@ -379,6 +379,25 @@ describe("Schematic.Node.bind", () => {
     expect(config).not.toHaveProperty("commandChannel");
   });
 
+  it.each(["setpoint", "input", "select"] as const)(
+    "should enable the %s when a command binds to it",
+    (variant) => {
+      const config = Node.createConfig({ variant, commandChannel: 0, disabled: true });
+      expect(Node.bind(config, { command: 5 })).toMatchObject({
+        commandChannel: 5,
+        disabled: false,
+      });
+    },
+  );
+
+  it.each(["setpoint", "input", "select"] as const)(
+    "should keep the %s disabled when only its state binds",
+    (variant) => {
+      const config = Node.createConfig({ variant, commandChannel: 0, disabled: true });
+      expect(Node.bind(config, { state: 4 })).toMatchObject({ disabled: true });
+    },
+  );
+
   it("should bind the first state of a valve and keep its other fields", () => {
     const config = createSymbol("valve", [
       schematic.stateBindingZ.parse({
