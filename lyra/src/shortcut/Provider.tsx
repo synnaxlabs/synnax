@@ -18,7 +18,7 @@ import {
 } from "react";
 
 import { context } from "@/context";
-import { useSyncedRef } from "@/hooks/ref";
+import { useCombinedStateAndRef, useSyncedRef } from "@/hooks";
 import {
   AreaContext,
   type AreaContextValue,
@@ -26,7 +26,7 @@ import {
   type Node,
 } from "@/shortcut/Area";
 import { type Binding, type Chord, eventChords, format, parse } from "@/shortcut/chord";
-import { isInputOrContentEditable } from "@/util/event";
+import { isInputOrContentEditable } from "@/util";
 
 /** How long a sequence waits for its next chord. */
 export const SEQUENCE_TIMEOUT = TimeSpan.seconds(1);
@@ -138,11 +138,9 @@ export const Provider = ({
   children,
 }: ProviderProps): ReactElement => {
   const parsed = index(bindings);
-  const parsedRef = useSyncedRef(parsed);
   const handlers = useRef(new Map<string, Handler[]>());
   const order = useRef(0);
-  const [pending, setPending] = useState<Binding>([]);
-  const pendingRef = useRef<Binding>([]);
+  const [pending, setPending, pendingRef] = useCombinedStateAndRef<Binding>([]);
   const timeout = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const [area] = useState<AreaContextValue>(() => ({
@@ -175,14 +173,14 @@ export const Provider = ({
   };
 
   const runBinding = (binding: Binding): boolean => {
-    const h = winner(parsedRef.current.byBinding.get(format(binding)) ?? []);
+    const h = winner(parsed.byBinding.get(format(binding)) ?? []);
     h?.run.current();
     return h != null;
   };
 
   const continues = (binding: Binding): boolean => {
     const prefix = `${format(binding)} `;
-    for (const [text, commands] of parsedRef.current.byBinding)
+    for (const [text, commands] of parsed.byBinding)
       if (text.startsWith(prefix) && winner(commands) != null) return true;
     return false;
   };
@@ -190,7 +188,6 @@ export const Provider = ({
   const wait = (binding: Binding): void => {
     if (binding.length === 0 && pendingRef.current.length === 0) return;
     clearTimeout(timeout.current);
-    pendingRef.current = binding;
     setPending(binding);
     if (binding.length === 0) return;
     timeout.current = setTimeout(() => wait([]), SEQUENCE_TIMEOUT.milliseconds);

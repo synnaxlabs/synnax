@@ -18,7 +18,7 @@ import {
 } from "react";
 
 import { context } from "@/context";
-import { useSyncedRef } from "@/hooks/ref";
+import { useSyncedRef } from "@/hooks";
 
 /** A part of the page that provides commands. Areas nest. */
 export interface Node {

@@ -22,6 +22,7 @@ import {
 } from "vitest";
 
 import { Shortcut } from "@/shortcut";
+import { createRenderCounter } from "@/testutil";
 
 interface ProvidesProps extends PropsWithChildren {
   command: string;
@@ -213,6 +214,13 @@ describe("Shortcut", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it("should keep Alt chords and macOS Control chords in the field", () => {
+      const handler = bind({ select: ["Alt+A"], "line.start": ["Control+A"] }, "macOS");
+      press({ key: "å", code: "KeyA", altKey: true }, input);
+      press({ key: "a", code: "KeyA", ctrlKey: true }, input);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
     it("should keep the field's own Mod chords in the field", () => {
       const handler = bind({
         copy: ["Mod+C"],
@@ -283,6 +291,33 @@ describe("Shortcut", () => {
       press({ key: "p", code: "KeyP", ctrlKey: true });
       press({ key: "h", code: "KeyH" });
       expect(handler.mock.calls).toEqual([["palette.open"]]);
+    });
+
+    it("should start over after a press that continues nothing", () => {
+      const handler = bind({ "go.home": ["G H"] });
+      press({ key: "g", code: "KeyG" });
+      press({ key: "x", code: "KeyX" });
+      press({ key: "h", code: "KeyH" });
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("should not render a reader of the context again while a sequence waits", () => {
+      const { Counted, counts } = createRenderCounter();
+      const Reader = (): ReactNode => {
+        Shortcut.useContext();
+        return null;
+      };
+      render(
+        <Shortcut.Provider bindings={{ "go.home": ["G H"] }} os="Windows">
+          <Provides command="go.home" handler={vi.fn()} />
+          <Counted id="reader">
+            <Reader />
+          </Counted>
+        </Shortcut.Provider>,
+      );
+      press({ key: "g", code: "KeyG" });
+      press({ key: "h", code: "KeyH" });
+      expect(counts.get("reader")).toBeUndefined();
     });
 
     it("should not render again for a press that starts nothing", () => {
