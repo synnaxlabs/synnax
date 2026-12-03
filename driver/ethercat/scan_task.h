@@ -201,9 +201,9 @@ private:
     struct Found {
         /// @brief the slaves to save, with their keys and statuses.
         std::vector<SlaveResource> slaves;
-        /// @brief whether each slave on the bus is in slaves, so that the bus order
-        /// holds the position of each one.
-        bool complete = true;
+        /// @brief the index in slaves of the slave at each bus position, or none for a
+        /// slave that the scan left out.
+        std::vector<std::optional<std::size_t>> positions;
         /// @brief why the scan left out each slave that it cannot add, by position.
         std::map<uint16_t, std::string> unidentified;
         /// @brief whether an enabled slave needs another discovery.
@@ -222,6 +222,9 @@ private:
         const std::vector<SlaveResource> &stored_slaves,
         const std::vector<SlaveResource> &rack
     ) const;
+
+    /// @brief writes the status of s after a user enables or disables it.
+    void set_enabled_status(const SlaveResource &s) const;
 
     /// @brief handles the test_interface command.
     void test_interface(const synnax::task::Command &cmd) const;
