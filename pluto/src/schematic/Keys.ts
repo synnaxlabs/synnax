@@ -7,15 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { box, type xy } from "@synnaxlabs/x";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
+import { useEffect } from "react";
 
 import { Edge } from "@/schematic/edge";
 import { Diagram } from "@/vis/diagram";
-
-// Shift+F10 and the Menu key open the context menu from the keyboard.
-const MENU_TRIGGERS: Triggers.Trigger[] = [["Shift", "F10"], ["ContextMenu"]];
 
 export interface KeysProps extends Diagram.UseTriggersProps {
   /** The keys of the items that the menu key opens the menu on. */
@@ -27,9 +26,16 @@ export interface KeysProps extends Diagram.UseTriggersProps {
   onOpenMenu?: (keys: string[], at: xy.XY) => void;
 }
 
+// The bounds of a straight line have no area, so the test is on the edges.
+const overlaps = (a: box.Box, b: box.Box): boolean =>
+  box.left(a) <= box.right(b) &&
+  box.left(b) <= box.right(a) &&
+  box.top(a) <= box.bottom(b) &&
+  box.top(b) <= box.bottom(a);
+
 /**
- * Binds the keys of a schematic. The menu key works in edit and view mode, and only
- * while the diagram has the focus. Render it inside the diagram.
+ * Binds the keys of a schematic. Shift+F10 and the Menu key work in edit and view mode,
+ * and only while the diagram has the focus. Render it inside the diagram.
  */
 export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): null => {
   Diagram.useTriggers(rest);
@@ -55,18 +61,37 @@ export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): null => {
     );
   };
 
-  Triggers.use({
-    triggers: MENU_TRIGGERS,
-    enabled: hasFocus,
-    callback: ({ stage }) => {
-      const { domNode } = store.optionsStore.getState();
-      if (stage !== "start" || onOpenMenu == null || domNode == null) return;
-      const canvas = box.construct(domNode);
-      const selection = boundsOf(menuKeys);
-      const visible =
-        selection == null ? box.ZERO : box.intersection(selection, canvas);
-      onOpenMenu(menuKeys, box.center(box.area(visible) > 0 ? visible : canvas));
-    },
-  });
+  // Opens the menu at the visible part of the selection, or at the canvas center.
+  const openMenu = (): void => {
+    const { domNode } = store.optionsStore.getState();
+    if (onOpenMenu == null || domNode == null) return;
+    const canvas = box.construct(domNode);
+    const selection = boundsOf(menuKeys);
+    const at =
+      selection != null && overlaps(selection, canvas)
+        ? box.intersection(selection, canvas)
+        : canvas;
+    onOpenMenu(menuKeys, box.center(at));
+  };
+  const openMenuRef = useSyncedRef(openMenu);
+  const canOpen = onOpenMenu != null;
+
+  // The keys lose their default, so the webview does not open its own menu too.
+  useEffect(() => {
+    if (!canOpen) return;
+    const open = (): void => openMenuRef.current();
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (hasFocus()) Menu.menuKeyDown(e, open);
+    };
+    const handleKeyUp = (e: KeyboardEvent): void => {
+      if (hasFocus()) Menu.menuKeyUp(e, open);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keyup", handleKeyUp);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keyup", handleKeyUp);
+    };
+  }, [canOpen, hasFocus, openMenuRef]);
   return null;
 };

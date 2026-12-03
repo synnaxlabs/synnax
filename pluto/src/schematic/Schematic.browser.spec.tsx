@@ -250,13 +250,18 @@ describe("Schematic", () => {
       expect(onSelectionChange).not.toHaveBeenCalled();
     });
 
-    const pressMenuKey = async (target: Element): Promise<void> =>
+    // fireEvent returns false when a handler prevents the default, which keeps the
+    // webview from opening its own menu.
+    const pressMenuKey = async (target: Element): Promise<boolean> => {
+      let kept = true;
       await act(async () => {
         fireEvent.keyDown(target, { code: "ShiftLeft", shiftKey: true });
-        fireEvent.keyDown(target, { code: "F10", shiftKey: true });
+        kept = fireEvent.keyDown(target, { code: "F10", shiftKey: true });
         fireEvent.keyUp(target, { code: "F10", shiftKey: true });
         fireEvent.keyUp(target, { code: "ShiftLeft" });
       });
+      return kept;
+    };
 
     it("should open the menu of the selection on Shift+F10 in the canvas", async () => {
       const { utils } = await renderSchematic(PUMP, { selected: ["n1"] });
@@ -266,7 +271,26 @@ describe("Schematic", () => {
       );
       if (container == null) throw new Error("the schematic drew no container");
       container.focus();
-      await pressMenuKey(container);
+      expect(await pressMenuKey(container)).toBe(false);
+      expect(
+        await utils.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      ).toBeTruthy();
+    });
+
+    it("should open the menu on the Menu key in the canvas", async () => {
+      const { utils } = await renderSchematic(PUMP, { selected: ["n1"] });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      const kept: boolean[] = [];
+      await act(async () => {
+        kept.push(fireEvent.keyDown(container, { code: "ContextMenu" }));
+        kept.push(fireEvent.keyUp(container, { code: "ContextMenu" }));
+      });
+      expect(kept).toEqual([false, false]);
       expect(
         await utils.findByRole("menuitem", { name: /^Delete/, hidden: true }),
       ).toBeTruthy();
@@ -278,7 +302,7 @@ describe("Schematic", () => {
       const outside = document.createElement("button");
       document.body.appendChild(outside);
       outside.focus();
-      await pressMenuKey(outside);
+      expect(await pressMenuKey(outside)).toBe(true);
       outside.remove();
       expect(utils.queryByRole("menuitem", { hidden: true })).toBeNull();
     });

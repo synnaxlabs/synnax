@@ -645,8 +645,7 @@ describe("Schematic editing", () => {
       expect(selected("x")).toBe(false);
     });
 
-    it("should open the menu over the selection on Shift+F10", async () => {
-      await renderSchematic(NODES, [], ["a"]);
+    const pressMenuKey = async (): Promise<void> => {
       const canvas = query(".pluto-diagram__container");
       if (!(canvas instanceof HTMLElement)) throw new Error("no canvas to focus");
       canvas.focus();
@@ -657,6 +656,11 @@ describe("Schematic editing", () => {
         fireEvent.keyUp(canvas, { code: "ShiftLeft" });
         await frame();
       });
+    };
+
+    it("should open the menu over the selection on Shift+F10", async () => {
+      await renderSchematic(NODES, [], ["a"]);
+      await pressMenuKey();
       const menu = await screen.findByRole("menu", { hidden: true });
       const symbol = query('.react-flow__node[data-id="a"]').getBoundingClientRect();
       const { left, top } = menu.getBoundingClientRect();
@@ -664,6 +668,22 @@ describe("Schematic editing", () => {
       expect(left).toBeLessThan(symbol.right);
       expect(top).toBeGreaterThan(symbol.top);
       expect(top).toBeLessThan(symbol.bottom);
+    });
+
+    it("should open the menu over a selected straight line on Shift+F10", async () => {
+      await renderSchematic(
+        [...NODES, valve("c", { x: 400, y: 100 })],
+        [pipe("h", ["a", "2"], ["c", "1"])],
+        ["h"],
+      );
+      const [from, to] = pointsOf("h");
+      expect(to.y).toBeCloseTo(from.y);
+      await pressMenuKey();
+      const menu = await screen.findByRole("menu", { hidden: true });
+      const { left, top } = menu.getBoundingClientRect();
+      expect(left).toBeGreaterThan(from.x);
+      expect(left).toBeLessThan(to.x);
+      expect(top).toBeCloseTo(from.y, 0);
     });
 
     it("should route a drawn pipe automatically", async () => {
