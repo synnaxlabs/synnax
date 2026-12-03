@@ -14,8 +14,8 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { location, type xy } from "@synnaxlabs/x";
-import { uniqueName } from "@synnaxlabs/x/testutil";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -35,6 +35,7 @@ import {
   readMenuLabels,
   renderSchematic,
   retrieveConfigs,
+  TabToolbar,
   testProjectKey,
 } from "@/feature/schematic/testutil";
 import { Nav } from "@/platform/nav";
@@ -751,6 +752,56 @@ describe("Schematic tab content", () => {
       });
       await waitFor(() => expect(getElement("a").style.transform).toContain("80px"));
       expect(counts.get("keys")).toBeUndefined();
+    });
+  });
+
+  describe("place from the symbols tab", () => {
+    const WithSymbols = (): ReactElement => (
+      <>
+        <Content />
+        <TabToolbar />
+      </>
+    );
+
+    it("should give the canvas the focus, so Control+D copies the placed symbol", async () => {
+      const tank = PSchematic.Node.createConfig({ variant: "tank" });
+      const { key } = await renderSchematic(WithSymbols, {
+        schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: tank }] },
+        sessionState: {
+          editable: true,
+          toolbar: {
+            selectedTab: "symbols",
+            selectedSymbolGroup: "general",
+            changing: false,
+          },
+        },
+        additionalRegistry: REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("a"));
+      const symbols = await waitFor(() => {
+        const el = document.querySelector<HTMLElement>(".console-schematic__symbols");
+        assertDefined(el);
+        return el;
+      });
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      fireEvent.click(await within(symbols).findByText("Box", { selector: "small" }));
+      await waitFor(async () =>
+        expect((await client.schematics.retrieve(key)).nodes).toHaveLength(2),
+      );
+      await waitFor(() =>
+        expect(getCanvas().contains(document.activeElement)).toBe(true),
+      );
+      await act(async () => {
+        const target = document.activeElement ?? document.body;
+        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
+        fireEvent.keyDown(target, { code: "KeyD", ctrlKey: true });
+        fireEvent.keyUp(target, { code: "KeyD", ctrlKey: true });
+        fireEvent.keyUp(target, { code: "ControlLeft" });
+      });
+      await waitFor(async () =>
+        expect((await client.schematics.retrieve(key)).nodes).toHaveLength(3),
+      );
     });
   });
 });

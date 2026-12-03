@@ -21,7 +21,6 @@ import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
-import { Placement } from "@/schematic/placement";
 import { PartsMenu } from "@/schematic/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
@@ -324,10 +323,8 @@ const renderSchematic = async (
   await act(async () => {
     render(
       <Haul.Provider>
-        <Placement.Provider>
-          <Source />
-          <View />
-        </Placement.Provider>
+        <Source />
+        <View />
       </Haul.Provider>,
       { wrapper, container },
     );
@@ -1099,6 +1096,17 @@ describe("Schematic editing", () => {
       s.undo();
       await nodesOf(s, FAR.length);
     });
+
+    it("should give the canvas the focus, so Control+D copies the landed symbol", async () => {
+      const s = await renderSchematic(FAR, [], [], BOX);
+      screen.getByText("Add valve").focus();
+      const node = await add(s);
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
+      );
+      await pressDuplicate();
+      await nodesOf(s, FAR.length + 2);
+    });
   });
 
   describe("duplicate", () => {
@@ -1376,6 +1384,19 @@ describe("Schematic editing", () => {
       expect(node.config).toMatchObject({ variant: "string_display", channel: ch.key });
       const y = (await s.stored()).nodes.find((n) => n.key === "y");
       expect(y?.config).toMatchObject({ states: [] });
+    });
+
+    it("should give the canvas the focus, so Control+D copies what the drop made", async () => {
+      const [ch] = await createChannels(["", DataType.FLOAT32]);
+      const s = await renderSchematic(FAR);
+      screen.getByText("Add valve").focus();
+      await s.drop([ch.key], pane());
+      const [node] = await made(s, 1);
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
+      );
+      await pressDuplicate();
+      await made(s, 2);
     });
   });
 

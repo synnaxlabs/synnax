@@ -547,7 +547,8 @@ bound, a log precision, or the line plot X channel.
   and the tab stays open. The next one lands right of it by its width plus 24 px, center
   aligned, while it has not moved. At the edge of the view, the next one starts a new
   row 24 px below, under the first of the row, and lands at the view center when that
-  row leaves the view too. The add and the landing are one undo step.
+  row leaves the view too. The add and the landing are one undo step. The canvas takes
+  the focus, so ⌘D, R, and the arrow keys act on the new symbol at once.
 - ⌘D and Duplicate, after Paste in the menu of symbols, copy the selection right of
   itself by its width plus 24 px, with each line between two copies, and select the
   copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the
@@ -559,7 +560,7 @@ bound, a log precision, or the line plot X channel.
   `<base>`. Index and UUID channels make none. Symbols stack in a column from the
   pointer, are selected, and undo in one step. A drop on a symbol fills its state or
   command slot, by the `_cmd` name, and never changes its type. A misfit falls through
-  to the canvas.
+  to the canvas. A drop gives the canvas the focus.
 - Change symbol keeps the channels in the state and command slots, across shapes:
   `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
   to its command.

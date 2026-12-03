@@ -164,6 +164,12 @@ export const Schematic = ({
       viewportRef.current,
     );
   };
+  // An add from outside the canvas gives it the focus, so its keys act on the add.
+  const focusCanvas = () => {
+    const el = ref.current;
+    if (el == null || el.contains(document.activeElement)) return;
+    el.focus({ preventScroll: true });
+  };
 
   const dropChannels = useDropChannels({ onSelectionChange });
   const handleDrop = ({ items, event }: Haul.OnDropProps): Haul.Item[] => {
@@ -183,6 +189,7 @@ export const Schematic = ({
         target ?? undefined,
       );
     }
+    focusCanvas();
     return [...valid, ...channels];
   };
 
@@ -212,7 +219,10 @@ export const Schematic = ({
   const { onCopy, onCut, onPaste, copy, cut, paste } = clipboard;
 
   const placerRef = useRef<PlacerHandle>(null);
-  const handlePlace = (key: string) => onSelectionChange?.([key], { placed: true });
+  const handlePlace = (key: string) => {
+    onSelectionChange?.([key], { placed: true });
+    focusCanvas();
+  };
   const duplicating = useDuplicate({
     selected: selectedRef,
     copy: clipboard.duplicate,
