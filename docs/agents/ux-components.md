@@ -587,6 +587,9 @@ bound, a log precision, or the line plot X channel.
   canvas goes back. A new line let go there places a corner, and the pen goes on.
 - A connection point holds one line. A line dropped on a connection point in use joins
   that point's line through a new tee 24 px out, one major grid step.
+- An old schematic's shared connection points become tees 24 px out when an editor first
+  turns on edit mode, in one change that undo does not take back. A viewer never
+  converts.
 - A line being drawn never moves other lines and never decides where a tee sits.
 - While a person draws or pulls a line, every tee shows as a ring, a filled dot marks
   where a tee forms, and a tee that goes away on release hides.

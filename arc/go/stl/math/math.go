@@ -373,6 +373,14 @@ func NewHost(ctx context.Context, rt wazero.Runtime) (*Host, error) {
 	return h, nil
 }
 
+// ModuleName implements the node module lookup.
+func (*Host) ModuleName() string { return name }
+
+// BareNames returns the deprecated bare names that the Host still creates nodes for.
+func (*Host) BareNames() []string {
+	return []string{avgSymbolName, minSymbolName, maxSymbolName, derivativeSymbolName}
+}
+
 func (*Host) Create(nodeCfg node.Config) (node.Node, error) {
 	if nodeCfg.Node.Type == derivativeSymbolName {
 		return createDerivative(nodeCfg)

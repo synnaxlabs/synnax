@@ -30,6 +30,16 @@ Change union on type {
 
         @doc value "deletes channel folders and the tombstones in them."
     }
+    ungroup_groups {
+        groups group.Key[] {
+            @doc value "are the channel folders to ungroup."
+        }
+
+        @doc value """
+            moves the channels, folders, and tombstones in channel folders to their
+            parents, then deletes the folders.
+        """
+    }
 
     @doc value "is a change that a plan covers."
 }
@@ -48,6 +58,13 @@ Response union on type {
         }
 
         @doc value "answers a delete of channel folders."
+    }
+    ungroup_groups {
+        plan impact.Plan {
+            @doc value "is the plan of the ungroup."
+        }
+
+        @doc value "answers an ungroup of channel folders."
     }
 
     @doc value "is the plan of a change, under the type of the change."

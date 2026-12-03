@@ -256,14 +256,14 @@ export class WriteAdapter {
         throw new ValidationError(`
         Received an array of channel names or keys but no array of series.
         `);
+      if (series.length !== columnsOrData.length)
+        throw new ValidationError(
+          `Received ${columnsOrData.length} channels but ${series.length} series.`,
+        );
       const cols = [];
       const data = [];
       for (let i = 0; i < columnsOrData.length; i++) {
         const pld = await this.fetchChannel(columnsOrData[i]);
-        if (i >= series.length)
-          throw new ValidationError(`
-          Received an array of channel names or keys but not enough series.
-          `);
 
         const s = new Series({
           data: series[i] as CrudeSeries,

@@ -523,64 +523,73 @@ var _ = Describe("StableFor", func() {
 		})
 	})
 	Describe("Factory", func() {
-		It(
-			"Should create node for stable.for via CompoundFactory",
-			func(ctx SpecContext) {
-				g := graph.Graph{
-					Nodes: []graph.Node{
-						{Key: "source"},
-						{Key: "stable"},
+		var (
+			analyzed ir.IR
+			state    *node.ProgramState
+		)
+		BeforeEach(func(ctx SpecContext) {
+			g := graph.Graph{
+				Nodes: []graph.Node{
+					{Key: "source"},
+					{Key: "stable"},
+				},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"source": {"type": "source"},
+					"stable": {
+						"type":     "stable_for",
+						"duration": int(telem.Second),
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
-						"source": {"type": "source"},
-						"stable": {
-							"type":     "stable_for",
-							"duration": int(telem.Second),
+				},
+				Edges: graph.Edges{
+					{
+						Source: ir.Handle{
+							Node:  "source",
+							Param: ir.DefaultOutputParam,
+						},
+						Target: ir.Handle{
+							Node:  "stable",
+							Param: ir.DefaultInputParam,
 						},
 					},
-					Edges: graph.Edges{
-						{
-							Source: ir.Handle{
-								Node:  "source",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{
-								Node:  "stable",
-								Param: ir.DefaultInputParam,
-							},
+				},
+				Functions: []ir.Function{
+					{
+						Key: "source",
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.U8()},
 						},
 					},
-					Functions: []ir.Function{
-						{
-							Key: "source",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.U8()},
-							},
+					{
+						Key: "stable_for",
+						Inputs: types.Params{
+							{Name: "duration", Type: types.TimeSpan()},
+							{Name: ir.DefaultInputParam, Type: types.U8()},
 						},
-						{
-							Key: "stable_for",
-							Inputs: types.Params{
-								{Name: "duration", Type: types.TimeSpan()},
-								{Name: ir.DefaultInputParam, Type: types.U8()},
-							},
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.U8()},
-							},
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.U8()},
 						},
 					},
-				}
-				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := MustSucceed(node.New(analyzed))
+				},
+			}
+			a, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			analyzed = a
+			state = MustSucceed(node.New(analyzed))
+		})
+		DescribeTable(
+			"Should create a node through a CompoundFactory",
+			func(nodeType string) {
 				compound := node.CompoundFactory{stable.NewHost()}
 				irNode := analyzed.Nodes[1]
-				irNode.Type = "stable.for"
+				irNode.Type = nodeType
 				n := MustSucceed(compound.Create(node.Config{
 					Node:  irNode,
-					State: s.Node("stable"),
+					State: state.Node("stable"),
 				}))
 				Expect(n).ToNot(BeNil())
 			},
+			Entry("for the qualified stable.for", "stable.for"),
+			Entry("for the deprecated bare stable_for", "stable_for"),
 		)
 	})
 

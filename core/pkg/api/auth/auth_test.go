@@ -201,7 +201,9 @@ var _ = Describe("Middleware", func() {
 			errs <- err
 		}()
 		Consistently(errs).ShouldNot(Receive())
-		Expect(authSvc.Logout(ctx, key)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return authSvc.NewWriter(tx).Delete(ctx, key)
+		})).To(Succeed())
 		Eventually(errs).Should(Receive(MatchError(auth.ErrSessionEnded)))
 		Expect(oCtx).To(BeZero())
 	})
