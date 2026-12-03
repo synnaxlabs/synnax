@@ -54,6 +54,7 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build the Console
         env:

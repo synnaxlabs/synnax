@@ -155,6 +155,7 @@ jobs:
 
       - name: Set up pnpm
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build the TypeScript client
         run: pnpm build:client
