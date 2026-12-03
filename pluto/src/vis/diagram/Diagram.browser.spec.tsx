@@ -419,6 +419,17 @@ describe("Diagram", () => {
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(2));
     });
 
+    it("should fit at no more than 100% on Shift+2 with nothing selected", async () => {
+      const onViewportChange = await renderFocused();
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
+      container().focus();
+      fireEvent.keyDown(container(), { code: "ShiftLeft", shiftKey: true });
+      pressKeys("Digit2", { shiftKey: true });
+      fireEvent.keyUp(container(), { code: "ShiftLeft" });
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
+    });
+
     it("should zoom to 100% on Shift+0", async () => {
       const onViewportChange = await renderFocused();
       fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));

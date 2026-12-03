@@ -20,26 +20,26 @@ import type { diagram } from "@/vis/diagram/aether";
 import { selectNodesScreenBounds } from "@/vis/diagram/util";
 
 export interface FitOptions extends diagram.FitViewOptions {
-  /** Fits the selected nodes and edges, or every node when nothing is selected. */
+  /** Fits only the selected nodes and edges. */
   selected?: boolean;
 }
 
 /**
  * Returns a replacement for React Flow's fitView that fits the viewport around
  * everything the nodes render, not just their measured boxes, so content placed
- * outside a node (a label) stays in view. Options follow React Flow's fitView.
+ * outside a node (a label) stays in view. Options follow React Flow's fitView, and the
+ * fit stays inside the zoom range of the diagram. The function returns false when there
+ * is nothing to fit.
  */
-export const useFit = (): ((options?: FitOptions) => void) => {
+export const useFit = (): ((options?: FitOptions) => boolean) => {
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const { screenToFlowPosition, setViewport } = useReactFlow();
   return (options?: FitOptions) => {
     const { domNode, minZoom, maxZoom } = optionsStore.getState();
     const { width, height } = viewportStore.getState();
-    if (domNode == null) return;
-    const screen =
-      (options?.selected === true ? selectNodesScreenBounds(domNode, true) : null) ??
-      selectNodesScreenBounds(domNode);
-    if (screen == null) return;
+    if (domNode == null) return false;
+    const screen = selectNodesScreenBounds(domNode, options?.selected);
+    if (screen == null) return false;
     const toFlow = (p: xy.XY) => screenToFlowPosition(p, { snapToGrid: false });
     const min = toFlow(box.topLeft(screen));
     const max = toFlow(box.bottomRight(screen));
@@ -49,15 +49,17 @@ export const useFit = (): ((options?: FitOptions) => void) => {
       width: max.x - min.x,
       height: max.y - min.y,
     };
+    // React Flow limits the zoom of a gesture to its range, but not of setViewport.
     const viewport = getViewportForBounds(
       bounds,
       width,
       height,
-      options?.minZoom ?? minZoom,
-      options?.maxZoom ?? maxZoom,
+      Math.max(options?.minZoom ?? minZoom, minZoom),
+      Math.min(options?.maxZoom ?? maxZoom, maxZoom),
       options?.padding ?? "4.5%",
     );
     void setViewport(viewport, options);
+    return true;
   };
 };
 

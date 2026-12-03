@@ -46,7 +46,8 @@ export const ZOOM_TRIGGERS: Record<ZoomCommand, Triggers.Trigger> = {
 
 /**
  * @returns a function that zooms the diagram. In and out step through the zoom stops,
- * fit and selection fit with fitViewOptions, and actual goes to 100%.
+ * fit fits with fitViewOptions, selection fits the selection up to 200% or does a
+ * fit when nothing is selected, and actual goes to 100%.
  */
 export const useZoom = (
   fitViewOptions: diagram.FitViewOptions = diagram.FIT_VIEW_OPTIONS,
@@ -58,20 +59,18 @@ export const useZoom = (
     if (next != null) void zoomTo(next, { duration: DURATION });
   };
   return (command) => {
+    const options = { ...fitViewOptions, duration: DURATION };
     switch (command) {
       case "in":
         return step(1);
       case "out":
         return step(-1);
       case "fit":
-        return fit({ ...fitViewOptions, duration: DURATION });
+        return void fit(options);
       case "selection":
-        return fit({
-          ...fitViewOptions,
-          maxZoom: SELECTION_MAX_ZOOM,
-          selected: true,
-          duration: DURATION,
-        });
+        if (!fit({ ...options, maxZoom: SELECTION_MAX_ZOOM, selected: true }))
+          fit(options);
+        return;
       case "actual":
         return void zoomTo(1, { duration: DURATION });
     }
