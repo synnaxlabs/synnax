@@ -587,4 +587,87 @@ func main() {
 			},
 		)
 	})
+
+	Describe("A channel that a path names", func() {
+		var renamed []int
+		pathContent := `func test() {
+    x f32 := pt_01 + 1.0
+    y := stand.pt_01 * 2.0
+}`
+		BeforeEach(func(ctx SpecContext) {
+			renamed = nil
+			pt01 := symbol.Symbol{
+				Name:       "pt_01",
+				Type:       types.Chan(types.F32()),
+				Kind:       symbol.KindChannel,
+				ID:         7,
+				Renameable: true,
+			}
+			inStand := pt01
+			inStand.Name = "stand.pt_01"
+			server = MustSucceed(lsp.New(lsp.Config{
+				NewRoot: func() *symbol.Symbol {
+					return NewRoot(StaticResolver{pt01, inStand})
+				},
+				OnRename: func(
+					_ context.Context,
+					sym *symbol.Symbol,
+					_, _ string,
+				) error {
+					renamed = append(renamed, sym.ID)
+					return nil
+				},
+			}))
+			server.SetClient(&MockClient{})
+			OpenArcDocument(server, ctx, uri, pathContent)
+		})
+
+		DescribeTable(
+			"Should rename the bare name and the last segment of the path",
+			func(ctx SpecContext, at protocol.Position) {
+				result := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					Position:     at,
+					NewName:      "pt_02",
+				}))
+				Expect(result).ToNot(BeNil())
+				Expect(result.Changes[uri]).To(Equal([]protocol.TextEdit{
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 1, Character: 13},
+							End:   protocol.Position{Line: 1, Character: 18},
+						},
+						NewText: "pt_02",
+					},
+					{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 2, Character: 15},
+							End:   protocol.Position{Line: 2, Character: 20},
+						},
+						NewText: "pt_02",
+					},
+				}))
+				Expect(renamed).To(Equal([]int{7}))
+			},
+			Entry("from the bare name", protocol.Position{Line: 1, Character: 14}),
+			Entry("from the path", protocol.Position{Line: 2, Character: 16}),
+		)
+
+		It(
+			"Should not rename the channel from the folder segment of its path",
+			func(ctx SpecContext) {
+				at := protocol.Position{Line: 2, Character: 10}
+				Expect(server.PrepareRename(ctx, &protocol.PrepareRenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					Position:     at,
+				})).To(BeNil())
+				Expect(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					Position:     at,
+					NewName:      "bay",
+				})).To(BeNil())
+				Expect(renamed).To(BeEmpty())
+			},
+		)
+	})
 })
