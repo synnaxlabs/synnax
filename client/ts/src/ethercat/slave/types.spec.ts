@@ -76,6 +76,8 @@ describe("slaveZ", () => {
   const ENTRY = { name: "Value", index: 0x6000, subIndex: 1, dataType: "int16" };
   const INVALID: [string, Record<string, unknown>][] = [
     ["an empty name", { name: "" }],
+    ["a negative serial", { serial: -1 }],
+    ["a fractional serial", { serial: 1.5 }],
     [
       "an entry without bits",
       { pdos: { inputs: [{ ...ENTRY, pdoIndex: 0x1a00, bitLength: 0 }] } },
