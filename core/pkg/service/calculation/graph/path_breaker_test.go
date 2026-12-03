@@ -20,6 +20,7 @@ import (
 	graph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -40,7 +41,10 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		pdb = node.DB
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: pdb}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        pdb,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: pdb}))
 		pstatus = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: pdb}))
 		psvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{

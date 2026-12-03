@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -44,7 +45,10 @@ var _ = Describe(
 			ShouldNotLeakGoroutines()
 			node := testutil.NewNode(ctx)
 			pdb = node.DB
-			groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: pdb}))
+			groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
+				DB:        pdb,
+				NameRules: NameRules(),
+			}))
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: pdb}))
 			statusSvc := MustOpen(
 				status.OpenService(ctx, status.ServiceConfig{DB: pdb}),
