@@ -122,7 +122,7 @@ func newBundle(name string) apiproject.ImportRequest {
 
 func importCtx(ctx SpecContext, u user.User) freighter.Context {
 	fctx := AuthedCtx(ctx, u)
-	fctx.Set("params", `{"file_name":"Imported.zip"}`)
+	fctx.Set("params", `{"filename":"Imported.zip"}`)
 	return fctx
 }
 
@@ -169,6 +169,16 @@ var _ = Describe("Import", func() {
 		delete(files, "Metrics.json")
 		res := MustSucceed(importBundle(importCtx(ctx, u), files))
 		Expect(res.Project.Name).To(Equal("Foldered"))
+	})
+	It("Should name an unnamed project from the legacy file_name param", func(
+		ctx SpecContext,
+	) {
+		u := createUser(ctx)
+		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType, logType)
+		fctx := AuthedCtx(ctx, u)
+		fctx.Set("params", `{"file_name":"Legacy.zip"}`)
+		res := MustSucceed(importBundle(fctx, newBundle("")))
+		Expect(res.Project.Name).To(Equal("Legacy"))
 	})
 	It("Should reject a request with no params", func(ctx SpecContext) {
 		u := createUser(ctx)

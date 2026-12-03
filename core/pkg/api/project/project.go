@@ -12,6 +12,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 
@@ -237,7 +238,11 @@ type importParams struct {
 	// Filename is the name of the uploaded archive or picked directory, e.g.
 	// "Test Stand 12.zip". Its extension-stripped form names the project when the
 	// bundle carries no name.
-	Filename string `json:"file_name"`
+	Filename string `json:"filename"`
+	// LegacyFilename is the key that clients before v0.63 send for Filename.
+	//
+	// Deprecated: remove in v0.64.
+	LegacyFilename string `json:"file_name"`
 }
 
 // parseImportParams decodes the required "params" request param — a JSON object
@@ -256,10 +261,11 @@ func parseImportParams(ctx context.Context) (string, error) {
 			"params",
 		)
 	}
-	if params.Filename == "" {
-		return "", validate.PathedError(validate.ErrRequired, "file_name")
+	filename := cmp.Or(params.Filename, params.LegacyFilename)
+	if filename == "" {
+		return "", validate.PathedError(validate.ErrRequired, "filename")
 	}
-	return params.Filename, nil
+	return filename, nil
 }
 
 type DeleteRequest struct {

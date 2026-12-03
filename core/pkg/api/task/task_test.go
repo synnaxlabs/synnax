@@ -979,7 +979,7 @@ var _ = Describe("Import", func() {
 				name,
 			), &env)).To(Succeed())
 			fctx := AuthedCtx(ctx, u)
-			fctx.Set("params", `{"file_name":"Legacy.json"}`)
+			fctx.Set("params", `{"filename":"Legacy.json"}`)
 			return importFile(fctx, env)
 		}
 		It("Should move the plain key of a legacy alert file into a new secret", func(
@@ -1007,7 +1007,7 @@ var _ = Describe("Import", func() {
 			routingKey secret.Key,
 		) (apiproject.ImportResponse, error) {
 			fctx := AuthedCtx(ctx, u)
-			fctx.Set("params", `{"file_name":"Alerts.zip"}`)
+			fctx.Set("params", `{"filename":"Alerts.zip"}`)
 			return importBundle(fctx, zip.Files{
 				"manifest.json": fmt.Appendf(nil,
 					`{"version":1,"type":"project","name":%q}`, name,

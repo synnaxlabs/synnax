@@ -12,6 +12,7 @@
 package imex
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -123,7 +124,11 @@ func (s *Service) Import(
 
 type importParams struct {
 	// Filename is the name of the file the envelope was read from, e.g. "table.json".
-	Filename string `json:"file_name"`
+	Filename string `json:"filename"`
+	// LegacyFilename is the key that clients before v0.63 send for Filename.
+	//
+	// Deprecated: remove in v0.64.
+	LegacyFilename string `json:"file_name"`
 	// Parent carries the compact "type:key" string form clients send, or is empty for
 	// none.
 	Parent string `json:"parent"`
@@ -151,12 +156,13 @@ func parseImportOptions(ctx context.Context) (imex.ImportOptions, error) {
 			"params",
 		)
 	}
-	if params.Filename == "" {
+	filename := cmp.Or(params.Filename, params.LegacyFilename)
+	if filename == "" {
 		return imex.ImportOptions{}, validate.PathedError(
-			validate.ErrRequired, "file_name",
+			validate.ErrRequired, "filename",
 		)
 	}
-	opts := imex.ImportOptions{Filename: params.Filename, Group: params.Group}
+	opts := imex.ImportOptions{Filename: filename, Group: params.Group}
 	if params.Parent == "" {
 		return opts, nil
 	}
