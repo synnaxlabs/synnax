@@ -151,8 +151,14 @@ const pollBothOrientations = async (key: string, rotated: string): Promise<void>
 };
 
 // Opens a tab of the properties. A tab draws only its own fields.
+// The toolbar has its own Control tab, so the search stays in the Properties tabs.
 const openTab = async (name: string): Promise<void> => {
-  fireEvent.click(await screen.findByRole("tab", { name }));
+  const rail = await waitFor(() => {
+    const el = document.querySelector<HTMLElement>(".pluto-properties-tabs");
+    assertDefined(el);
+    return el;
+  });
+  fireEvent.click(await within(rail).findByRole("tab", { name }));
 };
 
 preloadTab();
@@ -736,6 +742,42 @@ describe("Schematic toolbar Properties", () => {
         .poll(async () => (await retrieveConfig(key, "n1")).stalenessTimeout)
         .toBe(TimeSpan.seconds(7).nanoseconds);
       expect((await retrieveConfig(key, "n2")).stalenessTimeout).toBeUndefined();
+    });
+
+    it("shows Mixed when the selected timeouts differ", async () => {
+      const { result } = await renderProperties({
+        nodeKeys: ["n1", "n2"],
+        createConfig: (key) => ({
+          ...createValveConfig(),
+          stalenessTimeout: TimeSpan.seconds(key === "n1" ? 3 : 7).nanoseconds,
+        }),
+      });
+      await openTab("Telemetry");
+      await screen.findByText("Staleness");
+      const input = getInputByItemLabel(result.container, "Timeout");
+      expect(input.value).toBe("");
+      expect(input.placeholder).toBe("Mixed");
+    });
+
+    it("hides the control chip of every selected symbol that has one", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1", "n2", "n3"],
+        createConfig: (key) =>
+          key === "n3"
+            ? createBoxConfig()
+            : PSchematic.Node.createConfig({ variant: "button" }),
+      });
+      await openTab("Control");
+      await screen.findByText("2 of 3");
+      fireEvent.click(getInputByItemLabel(result.container, "Control chip"));
+      await expect
+        .poll(async () =>
+          Promise.all(
+            ["n1", "n2"].map(async (k) => (await retrieveConfig(key, k)).control),
+          ),
+        )
+        .toMatchObject([{ hidden: true }, { hidden: true }]);
+      expect((await retrieveConfig(key, "n3")).control).toBeUndefined();
     });
 
     it("hides the Telemetry tab when no selected symbol has staleness", async () => {

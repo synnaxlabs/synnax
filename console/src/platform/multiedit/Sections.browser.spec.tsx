@@ -90,4 +90,16 @@ describe("StalenessSection", () => {
     await renderWithConsole(<MultiEdit.StalenessSection onTimeoutChange={vi.fn()} />);
     expect(field().value).toBe("5s");
   });
+
+  it("should show Mixed when the timeouts differ", async () => {
+    await renderWithConsole(
+      <MultiEdit.StalenessSection
+        timeout={Number(TimeSpan.seconds(3).valueOf())}
+        mixed
+        onTimeoutChange={vi.fn()}
+      />,
+    );
+    expect(field().value).toBe("");
+    expect(field().placeholder).toBe("Mixed");
+  });
 });

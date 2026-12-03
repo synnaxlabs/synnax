@@ -40,6 +40,8 @@ export const ColorsSection = ({
 export interface StalenessSectionProps extends SectionProps, PropsWithChildren {
   /** The timeout in nanoseconds. */
   timeout?: number;
+  /** Whether the timeouts differ across the elements, so the field shows Mixed. */
+  mixed?: boolean;
   onTimeoutChange: (value: number) => void;
 }
 
@@ -47,6 +49,7 @@ export interface StalenessSectionProps extends SectionProps, PropsWithChildren {
 export const StalenessSection = ({
   children,
   timeout,
+  mixed = false,
   onTimeoutChange,
   actions,
 }: StalenessSectionProps): ReactElement => (
@@ -55,7 +58,8 @@ export const StalenessSection = ({
     <Input.Item label="Timeout" align="start" padHelpText={false}>
       <Input.TimeSpan
         inline
-        value={timeout ?? Staleness.DEFAULT_TIMEOUT}
+        value={mixed ? undefined : (timeout ?? Staleness.DEFAULT_TIMEOUT)}
+        placeholder="Mixed"
         onChange={onTimeoutChange}
         check={Staleness.checkTimeout}
       />

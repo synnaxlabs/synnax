@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Form } from "@synnaxlabs/lyra/form";
-import type { Schematic } from "@synnaxlabs/pluto";
+import { type Schematic, Staleness } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import {
@@ -26,7 +26,9 @@ export const hasTelemetry = (configs: Map<string, Schematic.ElementConfig>): boo
 /** The staleness and number format of several elements. */
 export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
   const selection = useSelection(configs);
-  const timeouts = selection.values("stalenessTimeout");
+  const timeouts = selection
+    .values("stalenessTimeout")
+    .map((t) => t ?? Staleness.DEFAULT_TIMEOUT);
   const notations = selection.values("notation").map((n) => n ?? "standard");
   const precisions = selection.values("precision").map((p) => p ?? 2);
   return (
@@ -35,6 +37,7 @@ export const TelemetryTab = ({ configs, total }: TabProps): ReactElement => {
         <MultiEdit.StalenessSection
           actions={<Reach count={timeouts.length} total={total} />}
           timeout={selection.first("stalenessTimeout")}
+          mixed={MultiEdit.common(timeouts) == null}
           onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
         />
       )}

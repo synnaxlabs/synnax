@@ -136,6 +136,21 @@ describe("Category", () => {
       expect(Category.paste(source, target, ["style"])).not.toHaveProperty("fillColor");
     });
 
+    it("should paste the control settings and keep the command channel", () => {
+      const source = {
+        ...Schematic.Node.createConfig({ variant: "button" }),
+        control: schematic.controlStateConfigZ.parse({ hidden: true, authority: 100 }),
+      };
+      const target = {
+        ...Schematic.Node.createConfig({ variant: "button" }),
+        commandChannel: 9,
+      };
+      expect(Category.paste(source, target, ["control"])).toMatchObject({
+        control: { hidden: true, authority: 100 },
+        commandChannel: 9,
+      });
+    });
+
     it("should change only the given categories", () => {
       expect(Category.paste(createValve(), createPipe(), ["label"])).not.toHaveProperty(
         "strokeColor",
