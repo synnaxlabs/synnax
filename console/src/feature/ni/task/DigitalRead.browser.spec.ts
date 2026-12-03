@@ -227,7 +227,9 @@ describe("DigitalRead devices", () => {
         createChannel(0, 0, { device: b.key }),
       ]),
     );
-    fireEvent.click(await findChannelListItem(`${a.properties.identifier}_di_0_0`));
+    const row = await findChannelListItem(`${a.properties.identifier}_di_0_0`);
+    fireEvent.click(within(row).getByRole("checkbox", { name: "Select" }));
+    await waitFor(() => expect(row.getAttribute("aria-selected")).toBe("true"));
     expect(await addAndRead(draft.key)).toEqual([a.key, b.key, a.key]);
   });
 

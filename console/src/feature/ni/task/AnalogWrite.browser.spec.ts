@@ -348,10 +348,12 @@ describe("AnalogWrite devices", () => {
   it("should create the state index and channels of each device on deploy", async () => {
     const a = await createDevice();
     const b = await createDevice(a.rack);
+    // Each takes its device's default names, so the two do not collide.
+    const unnamed = { cmdChannelName: "", stateChannelName: "" };
     const rendered = await renderAnalogWrite(
       createConfig([
-        createChannel("ao_voltage", 0, { device: a.key }),
-        createChannel("ao_voltage", 0, { device: b.key }),
+        createChannel("ao_voltage", 0, { device: a.key, ...unnamed }),
+        createChannel("ao_voltage", 0, { device: b.key, ...unnamed }),
       ]),
     );
     const { config } = await deployAndAwaitTask(
