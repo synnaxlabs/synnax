@@ -322,6 +322,20 @@ TEST_F(FileTest, RemovesFile) {
     EXPECT_FALSE(std::filesystem::exists(path));
 }
 
+/// @brief it should fail to remove a directory that holds a file.
+TEST_F(FileTest, RemoveFailsForANonEmptyDirectory) {
+    const auto sub = this->dir / "sub";
+    std::filesystem::create_directories(sub);
+    std::ofstream(sub / "file") << "x";
+    ASSERT_OCCURRED_AS(x::fs::remove(sub), FS_ERROR);
+    EXPECT_TRUE(std::filesystem::exists(sub / "file"));
+}
+
+/// @brief it should fail to lock a directory that does not exist.
+TEST_F(FileTest, DirectoryLockFailsWithoutTheDirectory) {
+    ASSERT_OCCURRED_AS_P(Lock::open(this->dir / "missing"), FS_ERROR);
+}
+
 /// @brief it should refuse a second lock on a directory until the first releases.
 TEST_F(FileTest, DirectoryLockIsExclusive) {
     auto lock = ASSERT_NIL_P(Lock::open(this->dir));
