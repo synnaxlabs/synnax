@@ -267,7 +267,7 @@ func (s *Service) Replaced(
 	}
 	paths := make([]path, len(deleted))
 	for i, c := range deleted {
-		paths[i], _ = tombstonePath(&Tombstone{Name: c.Name, Group: c.Group})
+		paths[i] = pathOf(c.Name, c.Group)
 	}
 	var out []Tombstone
 	if err := s.tombstones.table.NewRetrieve().

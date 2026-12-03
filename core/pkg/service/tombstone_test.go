@@ -241,10 +241,20 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	})
 
 	Describe("A channel delete plan", func() {
+		// renameOnto puts ch at the path of name with a plain rename. A create there
+		// would heal the tombstone at that path.
+		renameOnto := func(ctx SpecContext, ch channel.Channel, name string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+			})).To(Succeed())
+		}
+
 		It("Should list the tombstone that the delete replaces", func(ctx SpecContext) {
 			g := createFolder(ctx)
 			dead := deleteShown(ctx, g)
-			live := createShown(ctx, g, dead.Name)
+			live := createShown(ctx, g, UniqueChannelName())
+			renameOnto(ctx, live, dead.Name)
 			plan := MustSucceed(layer.Impact.Plan(
 				ctx,
 				db,
@@ -264,7 +274,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			g := createFolder(ctx)
 			dead := deleteShown(ctx, g)
 			live := channel.Channel{
-				Name:     dead.Name,
+				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -272,6 +282,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &live)
 			})).To(Succeed())
+			renameOnto(ctx, live, dead.Name)
 			plan := MustSucceed(layer.Impact.Plan(
 				ctx,
 				db,
