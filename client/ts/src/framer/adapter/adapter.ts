@@ -12,7 +12,7 @@ import { type CrudeSeries, errors, Series } from "@synnaxlabs/x";
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
 import { Codec } from "@/framer/codec";
-import { addTime, type CrudeFrame, Frame, recordColumn } from "@/framer/frame";
+import { addTime, type CrudeFrame, Frame } from "@/framer/frame";
 
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
@@ -297,7 +297,7 @@ export class WriteAdapter {
     const kvs = Object.entries(columnsOrData);
     for (let i = 0; i < kvs.length; i++) {
       const [k, v] = kvs[i];
-      const pld = await this.fetchChannel(recordColumn(k));
+      const pld = await this.fetchChannel(channel.lookupOf(k));
       const s = new Series({ data: v, dataType: pld.dataType });
       cols.push(pld.key);
       data.push(s);
