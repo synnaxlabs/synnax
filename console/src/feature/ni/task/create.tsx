@@ -25,6 +25,7 @@ import {
   DIGITAL_READ_TYPE,
   DIGITAL_WRITE_TYPE,
   digitalReadConfigZ,
+  type DigitalChannel,
   type DigitalReadSchemas,
   digitalWriteConfigZ,
   type DigitalWriteSchemas,
@@ -112,23 +113,32 @@ export const CounterReadSelectable: Selector.Selectable = {
   useOnSelect: useCreateCounterRead,
 };
 
-const retrieveDevice = async (
+// One channel on each device the task is created for, so later rows copy its device.
+const createFirstChannels = async <C extends DigitalChannel>(
   client: Synnax,
-  key: device.Key | undefined,
-): Promise<Device.View | undefined> =>
-  key == null ? undefined : (await Device.retrieveViews(client, [key]))[0];
+  deviceKeys: device.Key[],
+  createNext: (
+    channels: C[],
+    placement: Channel.LinePlacement,
+    devices: Device.View[],
+  ) => C,
+): Promise<C[]> => {
+  if (deviceKeys.length === 0) return [createNext([], {}, [])];
+  const devices = await Device.retrieveViews(client, deviceKeys);
+  const channels: C[] = [];
+  for (const device of deviceKeys)
+    channels.push(createNext(channels, { device }, devices));
+  return channels;
+};
 
 const getDigitalReadInitialValues: Task.GetInitialValues<DigitalReadSchemas> = async ({
   client,
-  deviceKey,
+  deviceKeys,
   config,
 }) => {
   const cfg = digitalReadConfigZ.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
   if (config == null)
-    cfg.channels = [
-      Channel.createNextDI([], {}, await retrieveDevice(client, deviceKey)),
-    ];
+    cfg.channels = await createFirstChannels(client, deviceKeys, Channel.createNextDI);
   return { name: "NI digital read task", type: DIGITAL_READ_TYPE, config: cfg };
 };
 
@@ -147,13 +157,10 @@ export const DigitalReadSelectable: Selector.Selectable = {
 
 const getDigitalWriteInitialValues: Task.GetInitialValues<
   DigitalWriteSchemas
-> = async ({ client, deviceKey, config }) => {
+> = async ({ client, deviceKeys, config }) => {
   const cfg = digitalWriteConfigZ.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
   if (config == null)
-    cfg.channels = [
-      Channel.createNextDO([], {}, await retrieveDevice(client, deviceKey)),
-    ];
+    cfg.channels = await createFirstChannels(client, deviceKeys, Channel.createNextDO);
   return { name: "NI digital write task", type: DIGITAL_WRITE_TYPE, config: cfg };
 };
 

@@ -8,8 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { device, ni, Synnax } from "@synnaxlabs/client";
-import { Form } from "@synnaxlabs/lyra/form";
-import { deep, primitive } from "@synnaxlabs/x";
+import { primitive } from "@synnaxlabs/x";
 
 import { useTypedByKeys } from "@/feature/ni/device/queries";
 
@@ -56,15 +55,3 @@ const NO_KEYS: device.Key[] = [];
 /** The view of the device with the key, or undefined for an empty key. */
 export const useView = (key: device.Key): View | undefined =>
   useViews(primitive.isNonZero(key) ? [key] : NO_KEYS)?.[0];
-
-const path = deep.path<{ config: { device: device.Key } }>();
-
-/** The key of the device the form's config names, or no keys when it names none. */
-export const useConfigDeviceKeys = (): device.Key[] => {
-  const key = Form.useFieldValue(path.config.device, { optional: true }) ?? "";
-  return primitive.isNonZero(key) ? [key] : NO_KEYS;
-};
-
-/** The view of the device the form's config names. */
-export const useViewFromConfig = (): View | undefined =>
-  useViews(useConfigDeviceKeys())?.[0];
