@@ -318,7 +318,7 @@ const createOperations = ({
           topOffsets.set(nodeKey, lift);
           return layout;
         } catch (e) {
-          handleError(e, "Failed to distribute symbols");
+          handleError(e, "Failed to space symbols");
         }
         return null;
       })

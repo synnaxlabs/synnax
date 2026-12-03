@@ -44,7 +44,7 @@ export interface LineSectionProps {
   note?: ReactNode;
 }
 
-const useEdit = ({ configs, onChange }: LineSectionProps) => {
+const editorOf = ({ configs, onChange }: LineSectionProps) => {
   const all = [...configs.values()];
   const edit = (fn: (config: Config) => Config): void =>
     onChange(Array.from(configs, ([key, base]) => ({ key, base, next: fn(base) })));
@@ -53,7 +53,7 @@ const useEdit = ({ configs, onChange }: LineSectionProps) => {
 
 /** Sets the type and width of every selected line. A field that differs shows Mixed. */
 export const LineStyleSection = (props: LineSectionProps): ReactElement => {
-  const { all, edit } = useEdit(props);
+  const { all, edit } = editorOf(props);
   return (
     <Form.Section title="Line style" actions={props.note}>
       <Input.Item label="Type" padHelpText={false}>
@@ -79,7 +79,7 @@ export const LineStyleSection = (props: LineSectionProps): ReactElement => {
 
 /** Sets the label text and size of every selected line. */
 export const LineLabelSection = (props: LineSectionProps): ReactElement => {
-  const { all, edit } = useEdit(props);
+  const { all, edit } = editorOf(props);
   const editLabel = (label: Partial<schematic.EdgeLabel>): void =>
     edit((c) => ({ ...c, label: { ...c.label, ...label } }));
   const labelText = MultiEdit.common(all.map((c) => c.label.text));
@@ -105,7 +105,7 @@ export const LineLabelSection = (props: LineSectionProps): ReactElement => {
 
 /** Tells whether the selected lines have paths that a person set, and resets them. */
 export const LineRouteSection = (props: LineSectionProps): ReactElement => {
-  const { all, edit } = useEdit(props);
+  const { all, edit } = editorOf(props);
   const manualCount = all.filter(manualOf).length;
   return (
     <Schematic.Edge.Segmented.RouteSection

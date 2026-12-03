@@ -1157,8 +1157,7 @@ describe("Schematic toolbar Properties", () => {
       await waitFor(() =>
         expect(
           statuses.some(
-            (st) =>
-              st.variant === "error" && st.message === "Failed to distribute symbols",
+            (st) => st.variant === "error" && st.message === "Failed to space symbols",
           ),
         ).toBe(true),
       );
@@ -1175,7 +1174,7 @@ describe("Schematic toolbar Properties", () => {
           expect.arrayContaining([
             expect.objectContaining({
               variant: "error",
-              message: "Failed to distribute symbols",
+              message: "Failed to space symbols",
             }),
           ]),
         ),

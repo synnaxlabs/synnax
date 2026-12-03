@@ -57,8 +57,10 @@ export interface ArrangeTabProps extends TabProps, Arrangeable {
 }
 
 // The gaps that the selection shares, measured after the canvas draws a change.
-const useGaps = (keys: string[]): Gaps => {
-  const operations = useOperations();
+const useGaps = (
+  keys: string[],
+  operations: ReturnType<typeof useOperations>,
+): Gaps => {
   const nodes = Schematic.useNodes({ keys });
   const configs = Schematic.useConfigs({ keys });
   const [gaps, setGaps] = useState<Gaps>({ x: null, y: null });
@@ -89,7 +91,7 @@ export const ArrangeTab = ({
   const arrange = useArrange();
   const operations = useOperations();
   const handleChange = useChange();
-  const gaps = useGaps(keys);
+  const gaps = useGaps(keys, operations);
   const alt = Triggers.useHeldRef({ triggers: ALT, loose: true });
   const drag = useRef<Drag | null>(null);
   // The gap that a drag sets, shown until the drag ends.

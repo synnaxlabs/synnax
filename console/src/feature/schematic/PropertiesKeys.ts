@@ -26,9 +26,6 @@ const CONFIG: Triggers.ModeConfig<keyof typeof PROPERTIES_TRIGGERS | "none"> = {
 
 const FLATTENED = Triggers.flattenConfig(CONFIG);
 
-// Above the canvas's own copy and paste keys.
-const PRIORITY = 1;
-
 /**
  * Binds ⌥⌘C, which copies the properties of the one selected element, and ⌥⌘V, which
  * pastes all copied properties onto the selection. They act only while the canvas has
@@ -40,13 +37,11 @@ export const PropertiesKeys = (): null => {
   const { copy, paste } = useClipboard();
   Triggers.use({
     triggers: FLATTENED,
-    priority: PRIORITY,
     enabled: hasFocus,
-    callback: ({ triggers, stage, stopPropagation }) => {
+    callback: ({ triggers, stage }) => {
       if (stage !== "start") return;
       const mode = Triggers.determineMode(CONFIG, triggers);
       if (mode === "none") return;
-      stopPropagation();
       const { selected } = getState();
       if (mode === "copy") copy(selected);
       else paste(selected, Category.KEYS);
