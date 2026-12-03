@@ -173,7 +173,7 @@ func (s *clientStream[RQ, RS]) Send(req RQ) error {
 	}
 	err := s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
 	if err != nil {
-		_ = s.setPeerError(err)
+		s.setPeerError(err)
 	}
 	return err
 }

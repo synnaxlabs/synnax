@@ -111,15 +111,13 @@ func (c *streamCore[I, O]) peerError() error {
 	return c.peerCloseErr
 }
 
-// setPeerError stores err unless a peer error is already set, and returns the
-// error that is kept.
-func (c *streamCore[I, O]) setPeerError(err error) error {
+// setPeerError stores err unless a peer error is already set.
+func (c *streamCore[I, O]) setPeerError(err error) {
 	c.peerMu.Lock()
 	defer c.peerMu.Unlock()
 	if c.peerCloseErr == nil {
 		c.peerCloseErr = err
 	}
-	return c.peerCloseErr
 }
 
 func (c *streamCore[I, O]) setWriteDeadline() error {
@@ -176,14 +174,16 @@ func (c *streamCore[I, O]) Receive() (I, error) {
 		}
 		peerErr = errors.WithStack(peerErr)
 		var i I
-		return i, c.setPeerError(peerErr)
+		c.setPeerError(peerErr)
+		return i, c.peerError()
 	}
 	if msg.Type == WSMessageTypeClose {
 		peerErr := c.errs.Decode(msg.Err)
 		if peerErr == nil {
 			peerErr = io.EOF
 		}
-		return msg.Payload, c.setPeerError(peerErr)
+		c.setPeerError(peerErr)
+		return msg.Payload, c.peerError()
 	}
 	return msg.Payload, nil
 }
