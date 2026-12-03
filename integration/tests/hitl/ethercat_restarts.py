@@ -58,7 +58,7 @@ class _Restart(TestCase):
     """Kills the Driver of the Core under test."""
 
     rack: sy.Rack
-    slaves: dict[int, sy.Device]
+    slaves: dict[int, sy.ethercat.slave.Slave]
     tasks: list[sy.ethercat.ReadTask]
 
     def setup(self) -> None:

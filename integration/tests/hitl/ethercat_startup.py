@@ -17,7 +17,6 @@ from tests.hitl.ethercat import (
     STGS,
     create_read_task,
     prepare_bus,
-    slave_key,
 )
 
 MISSING = sy.ethercat.StartupParameter(
@@ -47,7 +46,7 @@ class EtherCATRefusedStartupParameter(TestCase):
             stream_rate=25 * sy.Rate.HZ,
             startup_parameters=[
                 sy.ethercat.SlaveStartupParameters(
-                    device=slave_key(self.client, self.stg), parameters=[MISSING]
+                    device=self.stg.key, parameters=[MISSING]
                 )
             ],
         )

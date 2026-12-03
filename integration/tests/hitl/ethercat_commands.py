@@ -27,7 +27,6 @@ from tests.hitl.ethercat import (
     STGS,
     create_read_task,
     prepare_bus,
-    slave_key,
 )
 
 _START_LIMIT = 45 * sy.TimeSpan.SECOND
@@ -50,7 +49,7 @@ parameters."""
 class _Command(TestCase):
     """Sends commands to read tasks of the first 6xSTG."""
 
-    stg: sy.Device
+    stg: sy.ethercat.slave.Slave
     tasks: list[sy.ethercat.ReadTask]
 
     def setup(self) -> None:
@@ -126,7 +125,7 @@ class EtherCATStopKeepsStartError(_Command):
             "Bad Parameter",
             startup_parameters=[
                 sy.ethercat.SlaveStartupParameters(
-                    device=slave_key(self.client, self.stg), parameters=[_BAD_ADDRESS]
+                    device=self.stg.key, parameters=[_BAD_ADDRESS]
                 )
             ],
         )
