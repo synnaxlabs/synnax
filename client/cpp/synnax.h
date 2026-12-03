@@ -28,6 +28,7 @@
 #include "client/cpp/http/client.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
+#include "client/cpp/modbus/client.h"
 #include "client/cpp/ni/client.h"
 #include "client/cpp/opcua/client.h"
 #include "client/cpp/rack/rack.h"
@@ -228,6 +229,8 @@ public:
     ::synnax::opcua::Client opcua;
     /// @brief Clients for managing HTTP servers.
     ::synnax::http::Client http;
+    /// @brief Clients for managing Modbus servers.
+    ::synnax::modbus::Client modbus;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -349,6 +352,12 @@ public:
             .servers = ::synnax::http::server::Client(
                 std::move(this->t.http_server_create),
                 std::move(this->t.http_server_retrieve)
+            ),
+        },
+        modbus{
+            .servers = ::synnax::modbus::server::Client(
+                std::move(this->t.modbus_server_create),
+                std::move(this->t.modbus_server_retrieve)
             ),
         },
         statuses(
