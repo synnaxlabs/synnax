@@ -21,12 +21,13 @@ import (
 // Key is a unique identifier for an invite.
 type Key = uuid.UUID
 
-// Invite lets one provider account link to a user without a session. A user holds at
-// most one invite, and it works once.
+// Invite lets a user without a session link one provider account or set a first
+// password. A user holds at most one invite, and it works once.
 type Invite struct {
 	// Key is the unique identifier for this invite.
 	Key Key `json:"key" msgpack:"key"`
-	// User is the user a provider account links to when it redeems the invite.
+	// User is the user that redeeming the invite links a provider account or sets a
+	// first password for.
 	User user.Key `json:"user" msgpack:"user"`
 	// Hash is the SHA-256 hash of the secret in the invite's token.
 	Hash []byte `json:"-" msgpack:"-"`
