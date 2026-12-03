@@ -277,11 +277,12 @@ func (t *Table[K, E]) delete(
 	planned *DeleteEffects,
 	held HeldFunc[K, E],
 ) error {
-	keys := make([]K, len(entries))
-	for i, e := range entries {
-		keys[i] = e.GorpKey()
-	}
-	if t.registered {
+	if t.registered &&
+		t.db.registry.needsPlan(t.name, len(entries), t.db.MaxDeleteSize) {
+		keys := make([]K, len(entries))
+		for i, e := range entries {
+			keys[i] = e.GorpKey()
+		}
 		var (
 			plan *deletePlan
 			err  error
@@ -316,7 +317,7 @@ func (t *Table[K, E]) delete(
 		}
 	}
 	w := t.writer(tx, 0)
-	return w.Delete(ctx, keys...)
+	return w.deleteEntries(ctx, entries)
 }
 
 // callHeld calls held with each entry of the table that the delete of plan removes and
