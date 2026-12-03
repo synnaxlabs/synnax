@@ -399,7 +399,7 @@ func (t *impl) newFactory(
 	if err != nil {
 		return nil, err
 	}
-	// Two more slots hold the WASM guest and the program module.
+	// One more slot holds the WASM guest when the program has one.
 	f := make(node.CompoundFactory, 0, 14)
 	f = append(
 		f,
@@ -413,19 +413,18 @@ func (t *impl) newFactory(
 		stable.NewHost(),
 		statusMod,
 		rangesMod,
+		programMod,
 		stlcontrol.NewHost(drt.state.authority),
 		h.math,
 	)
-	if len(t.prog.Program.WASM) != 0 {
-		guest, err := t.instantiate(ctx, wasmRT, h, drt, closers)
-		if err != nil {
-			return nil, err
-		}
-		f = append(f, guest)
+	if len(t.prog.Program.WASM) == 0 {
+		return f, nil
 	}
-	// The program module comes after the guest, so a user function named exit
-	// creates its own node.
-	return append(f, programMod), nil
+	guest, err := t.instantiate(ctx, wasmRT, h, drt, closers)
+	if err != nil {
+		return nil, err
+	}
+	return append(f, guest), nil
 }
 
 // instantiate instantiates the WASM guest of the program and adds its closer to

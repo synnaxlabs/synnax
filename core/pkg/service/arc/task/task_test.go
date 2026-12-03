@@ -1878,6 +1878,41 @@ var _ = Describe("Task", Ordered, func() {
 			Expect(stat.Details.Running).To(BeTrue())
 		})
 
+		It(
+			"Should run a user function named exit next to program.exit",
+			func(ctx SpecContext) {
+				trig := createVirtualCh(ctx, "exit_both_trig", telem.Uint8T)
+				out := createVirtualCh(ctx, "exit_both_out", telem.Uint8T)
+				responses, closeStreamer := openTestStreamer(
+					ctx,
+					channel.Keys{out.Key()},
+					2,
+				)
+				defer closeStreamer()
+				t := startExitTask(ctx, fmt.Sprintf(`
+				func exit() {x u8} u8 {
+				    return x * 2
+				}
+				%[1]s -> exit() -> %[2]s
+				%[1]s == 9 => program.exit(message="Done")
+			`, trig.Name, out.Name))
+				write(ctx, trig, 3)
+				var res framer.StreamerResponse
+				Eventually(responses).Should(Receive(&res))
+				Expect(res.Frame.Get(out.Key()).Series[0].ValueAt[uint8](0)).
+					To(Equal(uint8(6)))
+				var stat task.Status
+				Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+				Expect(stat.Details.Running).To(BeTrue())
+				write(ctx, trig, 9)
+				Eventually(func(g Gomega) {
+					g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+					g.Expect(stat.Details.Running).To(BeFalse())
+					g.Expect(stat.Message).To(Equal("Done"))
+				}).Should(Succeed())
+			},
+		)
+
 		It("Should report an unknown variant as an error", func(ctx SpecContext) {
 			trig := createVirtualCh(ctx, "exit_variant_trig", telem.Uint8T)
 			t := startExitTask(ctx, fmt.Sprintf(`
