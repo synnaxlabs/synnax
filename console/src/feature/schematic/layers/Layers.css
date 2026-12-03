@@ -65,6 +65,7 @@
     bottom: 1rem;
     height: auto;
     border-radius: var(--pluto-border-radius-large);
+
     /* The duration and curve of --pluto-dialog-animation. */
     animation: console-schematic-layers-unfold 0.1s ease-in-out;
 }
