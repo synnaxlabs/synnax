@@ -157,6 +157,12 @@ export const redeemInvite = async (
 };
 
 /**
+ * UnsavedSessionError is thrown when the Core redeemed an invite, but the desktop
+ * Console could not save the session's token. The username and password then work.
+ */
+export class UnsavedSessionError extends Error {}
+
+/**
  * Gives the invited user its first username and password and opens a session, without
  * a logged-in client. The desktop Console saves the session's token in the keychain.
  * @param invite - The invite code.
@@ -165,6 +171,7 @@ export const redeemInvite = async (
  * @throws {Error} with a message for the person, caused by the Core's error, when the
  * Core refuses the invite code.
  * @throws the Core's error when it refuses the username or password.
+ * @throws {UnsavedSessionError} when the desktop Console cannot save the token.
  */
 export const redeemInviteWithPassword = async (
   core: Pick<Session.Core.Core, "key" | "host" | "port" | "secure">,
@@ -183,8 +190,12 @@ export const redeemInviteWithPassword = async (
     if (!InvalidCredentialsError.matches(e)) throw errors.fromUnknown(e);
     throw new Error(INVITE_REFUSED, { cause: e });
   }
-  if (Session.Runtime.ENGINE === "tauri")
+  if (Session.Runtime.ENGINE !== "tauri") return token;
+  try {
     await writeToken({ ...core, username: "" }, token);
+  } catch (e) {
+    throw new UnsavedSessionError(errors.fromUnknown(e).message, { cause: e });
+  }
   return token;
 };
 

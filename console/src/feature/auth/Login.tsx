@@ -267,6 +267,7 @@ export const Login = (): ReactElement => {
   // a provider list that is still loading, or failed to load, says nothing yet
   const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
   const handleError = Status.useErrorHandler();
+  const addStatus = Status.useAdder();
   const providersShown = providers.length > 0 && window.isSecureContext;
   // An invite needs OIDC on, though a password can redeem one. A linked invite keeps
   // its field, so the person can cancel it on any Core.
@@ -355,7 +356,18 @@ export const Login = (): ReactElement => {
       } catch (e) {
         if (!mounted.current) return;
         setRedeeming(false);
-        // a keychain save that fails after the redeem is no refusal of it
+        // the Core used up the invite, so only a password login is left
+        if (e instanceof Core.UnsavedSessionError) {
+          setInviteRevealed(false);
+          setInviteCode("");
+          dispatch(Session.Link.clearInvite());
+          addStatus({
+            variant: "error",
+            message: "Failed to save session",
+            description: `Your username and password work now. Log in with them. ${e.message}`,
+          });
+          return;
+        }
         if (!refused(e)) throw errors.fromUnknown(e);
         if (attempt === attempts.current) setRedeemRefusal(refusalMessage(e));
         return;

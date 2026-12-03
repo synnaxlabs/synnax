@@ -1206,7 +1206,7 @@ describe("Auth login", () => {
       });
     });
 
-    it("should report a keychain failure after a redeem as no refusal", async () => {
+    it("should offer a password login after a keychain failure on a redeem", async () => {
       const { core } = await serveInvites({ methods: ["password", "oidc"] });
       fakeDesktop(undefined, undefined, true);
       const { container, statuses } = await renderLogin(core, createConsoleWrapper);
@@ -1219,10 +1219,20 @@ describe("Auth login", () => {
       });
       fireEvent.click(screen.getByText("Redeem invite"));
       await vi.waitFor(() =>
-        expect(statuses().map((s) => s.message)).toContain(
-          "Failed to redeem invite code",
+        expect(statuses()).toContainEqual(
+          expect.objectContaining({
+            message: "Failed to save session",
+            description: expect.stringMatching(
+              /^Your username and password work now\. Log in with them\. /,
+            ),
+          }),
         ),
       );
+      expect(statuses().map((s) => s.message)).not.toContain(
+        "Failed to redeem invite code",
+      );
+      expect(screen.queryByText("Redeem invite")).toBeNull();
+      expect(screen.getByText("Log in")).toBeDefined();
       expect(getBySelector(container, ERROR).classList).toContain(GHOST);
     });
 
