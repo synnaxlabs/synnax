@@ -69,8 +69,9 @@ TEST(ProgramModuleTest, RecordsFirstExit) {
     ASSERT_NIL(first_node->next(ctx));
     ASSERT_NIL(second_node->next(ctx));
     ASSERT_TRUE(exit->requested().has_value());
-    EXPECT_EQ(exit->requested()->message, "Done");
-    EXPECT_EQ(exit->requested()->variant, "info");
+    const auto requested = exit->requested().value();
+    EXPECT_EQ(requested.message, "Done");
+    EXPECT_EQ(requested.variant, "info");
     EXPECT_FALSE(first_node->is_output_truthy(0));
     exit->clear();
     EXPECT_FALSE(exit->requested().has_value());
