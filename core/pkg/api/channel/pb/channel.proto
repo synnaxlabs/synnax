@@ -82,7 +82,7 @@ message Cursor {
 
 // Order is a sort of channels.
 message Order {
-  // field is the field to sort by. Records with equal values sort by key.
+  // field is the field to sort by. Records with equal values sort in storage order.
   OrderField field = 1;
   // descending sorts from the greatest value to the least.
   bool descending = 2;
@@ -95,7 +95,7 @@ message RetrieveRequest {
   optional .service.channel.pb.Where where = 1;
   // search_term keeps the channels that match the term, closest match first.
   string search_term = 2;
-  // order sorts the channels. An absent order sorts them by key.
+  // order sorts the channels. An absent order returns them in no set order.
   optional Order order = 3;
   // after starts the channels strictly past this position in their order.
   optional Cursor after = 4;

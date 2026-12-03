@@ -21,7 +21,7 @@ namespace driver::bus {
 Source::Source(
     Acquire acquire,
     std::unique_ptr<Holders::Claim> claim,
-    icd::Receiver receiver,
+    Receiver receiver,
     std::vector<synnax::channel::Channel> bound,
     const bool data_saving_disabled
 ):
@@ -71,7 +71,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
-    const std::vector<synnax::icd::ReadEntry> &entries,
+    const std::vector<synnax::bus::ReadEntry> &entries,
     const std::vector<std::size_t> &positions,
     const std::string &device,
     Acquire acquire,
@@ -88,7 +88,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     }
     auto [resources, retrieve_err] = icd::retrieve(*ctx->client, icds, channels);
     if (retrieve_err) return {common::ConfigureResult{}, retrieve_err};
-    auto [receiver, receiver_err] = icd::Receiver::create(
+    auto [receiver, receiver_err] = Receiver::create(
         entries,
         positions,
         resources.icds,

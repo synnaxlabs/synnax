@@ -24,6 +24,7 @@ from classify import (
     Raise,
     Surface,
     fence,
+    gh_lines,
     needs_human,
     plan_labels,
     read_raise,
@@ -307,6 +308,18 @@ class FakeGH:
             return "".join(json.dumps(c) + "\n" for c in self.comments)
         self.writes.append((args, stdin))
         return ""
+
+
+class TestGHLines:
+    """Tests reading one JSON value per line of `gh --jq` output."""
+
+    def test_reads_a_value_with_a_unicode_line_separator(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        rows = [{"body": "a\u2028b\u2029c"}, {"body": "d"}]
+        out = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+        monkeypatch.setattr(classify, "gh", lambda *_: out)
+        assert gh_lines("api") == rows
 
 
 class TestMain:

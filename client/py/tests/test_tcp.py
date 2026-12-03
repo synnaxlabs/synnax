@@ -45,7 +45,7 @@ class TestTCPReadTask:
             device="some-server",
             data_saving_disabled=True,
             entries=[
-                sy.icd.ReadEntry(
+                sy.bus.ReadEntry(
                     icd=ic.key,
                     messages=[
                         sy.icd.ReadMessage(
@@ -55,7 +55,7 @@ class TestTCPReadTask:
                             ],
                         )
                     ],
-                    poll=sy.icd.Poll(query=b"\x01", rate=sy.Rate(5)),
+                    poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
                 )
             ],
         )
@@ -63,7 +63,7 @@ class TestTCPReadTask:
         client.tasks.configure(task)
         parsed = sy.tcp.ReadTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.data_saving_disabled is True
-        assert parsed.config.entries[0].poll == sy.icd.Poll(
+        assert parsed.config.entries[0].poll == sy.bus.Poll(
             query=b"\x01", rate=sy.Rate(5)
         )
         assert parsed.config.entries == task.config.entries
@@ -94,7 +94,7 @@ class TestTCPWriteTask:
             name="Write",
             device="some-server",
             targets=[
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,

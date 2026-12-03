@@ -118,7 +118,7 @@ type Transport struct {
 	// CHANNEL
 	ChannelCreate   freighter.UnaryServer[channel.CreateRequest, channel.CreateResponse]
 	ChannelRetrieve freighter.UnaryServer[channel.RetrieveRequest, channel.RetrieveResponse]
-	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, struct{}]
+	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, channel.DeleteResponse]
 	// ImpactPlan returns what a delete of records would do.
 	ImpactPlan freighter.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]
 	// ImpactApply carries out a delete of records with the caller's picks.
@@ -156,7 +156,7 @@ type Transport struct {
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
 	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
 	// KVDispatch applies path actions to a range key-value pair.
-	KVDispatch freighter.UnaryServer[kv.DispatchRequest, struct{}]
+	KVDispatch freighter.UnaryServer[kv.DispatchRequest, kv.DispatchResponse]
 	// RESOURCE
 	ResourceSearch   freighter.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]
 	ResourceRetrieve freighter.UnaryServer[apiresource.RetrieveRequest, apiresource.RetrieveResponse]
@@ -1282,6 +1282,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	if l.Impact, err = apiimpact.NewService(apiimpact.ServiceConfig{
 		RBAC:   cfg.Service.RBAC,
 		Impact: cfg.Service.Impact,
+		Tree:   cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}

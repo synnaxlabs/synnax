@@ -23,6 +23,7 @@ cc_library(
         "frame.h",
         "mono_clock.h",
         "series.h",
+        "size.h",
         "telem.h",
         "types.gen.h",
     ],
@@ -30,6 +31,7 @@ cc_library(
     deps = [
         "//x/cpp/binary",
         "//x/cpp/date",
+        "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/pb",
         "//x/cpp/strings",
@@ -58,6 +60,7 @@ cc_test(
         "frame_test.cpp",
         "mono_clock_test.cpp",
         "series_test.cpp",
+        "size_test.cpp",
         "telem_test.cpp",
     ],
     deps = [

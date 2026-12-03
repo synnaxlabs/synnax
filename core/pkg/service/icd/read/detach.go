@@ -101,27 +101,6 @@ func DetachEach[T any](
 	return changed, nil
 }
 
-// DetachEntries detaches the reads of each of entries as DetachEach does.
-func (r Resolver) DetachEntries(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	entries []icd.ReadEntry,
-) (bool, error) {
-	return DetachEach(
-		ctx,
-		snap,
-		r,
-		entries,
-		func(e icd.ReadEntry) (icd.Key, []icd.ReadMessage, bool) {
-			return e.ICD, e.Messages, true
-		},
-		func(e icd.ReadEntry, msgs []icd.ReadMessage) icd.ReadEntry {
-			e.Messages = msgs
-			return e
-		},
-	)
-}
-
 // CheckBound returns a validation error at the path of the first message of reads that
 // binds no fields, since a task cannot start with one. It reads each ICD through snap,
 // and skips a read of a JSON message with no fields, which only a deploy refuses, and a

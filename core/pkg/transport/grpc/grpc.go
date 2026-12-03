@@ -160,7 +160,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]{}
-	t.ChannelDelete = noop.UnaryServer[apichannel.DeleteRequest, struct{}]{}
+	t.ChannelDelete = noop.UnaryServer[apichannel.DeleteRequest, apichannel.DeleteResponse]{}
 
 	// FRAME
 	t.FrameRead = noop.UnaryServer[apiframer.ReadRequest, apiframer.ReadResponse]{}
@@ -278,7 +278,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.KVCreate = noop.UnaryServer[apikv.CreateRequest, apikv.CreateResponse]{}
 	t.KVRetrieve = noop.UnaryServer[apikv.RetrieveRequest, apikv.RetrieveResponse]{}
 	t.KVDelete = noop.UnaryServer[apikv.DeleteRequest, struct{}]{}
-	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, struct{}]{}
+	t.KVDispatch = noop.UnaryServer[apikv.DispatchRequest, apikv.DispatchResponse]{}
 
 	// SCHEMATIC
 	t.SchematicCreate = noop.UnaryServer[schematic.CreateRequest, schematic.CreateResponse]{}
