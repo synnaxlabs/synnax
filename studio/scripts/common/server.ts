@@ -105,7 +105,7 @@ export const MQTT: Server = {
   title: "MQTT broker",
   name: "Plant broker",
   fill: async (session, modal) => {
-    await session.click(modal.getByPlaceholder("broker.example.com").first());
+    await session.click(modal.getByLabel(/^Host/).first());
     await session.type("127.0.0.1");
   },
 };

@@ -77,10 +77,7 @@ const INITIAL_VALUES: Device = {
   make: "opc",
   model: "OPC UA server",
   location: "",
-  properties: {
-    ...ZERO_PROPERTIES,
-    connection: { ...ZERO_PROPERTIES.connection, endpoint: "opc.tcp://" },
-  },
+  properties: ZERO_PROPERTIES,
   rack: 0,
   configured: true,
 };
