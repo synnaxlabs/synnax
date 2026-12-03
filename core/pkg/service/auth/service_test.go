@@ -139,7 +139,7 @@ var _ = Describe("Service", func() {
 	)
 	login := func(ctx SpecContext) (auth.Session, string) {
 		GinkgoHelper()
-		return MustSucceed2(svc.Login(ctx, proof(username, "secret")))
+		return MustSucceed2(svc.LogIn(ctx, proof(username, "secret")))
 	}
 	BeforeEach(func(ctx SpecContext) {
 		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
@@ -199,11 +199,11 @@ var _ = Describe("Service", func() {
 			Expect(string(stored.Hash)).ToNot(ContainSubstring(token))
 		})
 		It("Should return the authenticator's error", func(ctx SpecContext) {
-			Expect(svc.Login(ctx, proof(username, "wrong"))).Error().
+			Expect(svc.LogIn(ctx, proof(username, "wrong"))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should reject a proof with no method", func(ctx SpecContext) {
-			Expect(svc.Login(ctx, auth.Proof{})).Error().
+			Expect(svc.LogIn(ctx, auth.Proof{})).Error().
 				To(MatchError(validate.ErrValidation))
 		})
 		Describe("With no authenticator for the method", func() {
@@ -211,7 +211,7 @@ var _ = Describe("Service", func() {
 				authenticators = map[auth.Method]auth.Authenticator{"other": pw}
 			})
 			It("Should reject the proof", func(ctx SpecContext) {
-				Expect(svc.Login(ctx, proof(username, "secret"))).Error().
+				Expect(svc.LogIn(ctx, proof(username, "secret"))).Error().
 					To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(ContainSubstring("not accepted")),
@@ -267,7 +267,7 @@ var _ = Describe("Service", func() {
 					auth.MethodPassword: otherPw,
 				},
 			}))
-			session, token := MustSucceed2(on.Login(ctx, proof(username, "secret")))
+			session, token := MustSucceed2(on.LogIn(ctx, proof(username, "secret")))
 			Expect(on.Close()).To(Succeed())
 			off := MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
 				DB: other,
@@ -372,7 +372,7 @@ var _ = Describe("Service", func() {
 			"Should reject the token of a session that was logged out",
 			func(ctx SpecContext) {
 				session, token := login(ctx)
-				Expect(svc.Logout(ctx, session.Key)).To(Succeed())
+				Expect(svc.LogOut(ctx, session.Key)).To(Succeed())
 				Expect(
 					svc.Authenticate(ctx, token),
 				).Error().
@@ -443,7 +443,7 @@ var _ = Describe("Service", func() {
 	})
 	Describe("Logout", func() {
 		It("Should ignore unknown keys", func(ctx SpecContext) {
-			Expect(svc.Logout(ctx, uuid.New())).To(Succeed())
+			Expect(svc.LogOut(ctx, uuid.New())).To(Succeed())
 		})
 	})
 	Describe("Hold", func() {
@@ -497,7 +497,7 @@ var _ = Describe("Service", func() {
 						Create(ctx, alice, "expiring", expires)
 					return err
 				})).To(Succeed())
-				session, sessionToken := MustSucceed2(svc.Login(ctx, auth.Proof{
+				session, sessionToken := MustSucceed2(svc.LogIn(ctx, auth.Proof{
 					Variant: auth.APIKeyProof{
 						APIKeyCredentials: auth.APIKeyCredentials{Key: token},
 					},
@@ -539,7 +539,7 @@ var _ = Describe("Service", func() {
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				Consistently(ended).ShouldNot(BeClosed())
-				Expect(svc.Logout(ctx, session.Key)).To(Succeed())
+				Expect(svc.LogOut(ctx, session.Key)).To(Succeed())
 				Eventually(ended).Should(BeClosed())
 			},
 		)
@@ -574,7 +574,7 @@ var _ = Describe("Service", func() {
 				second, releaseSecond := MustSucceed2(svc.Hold(ctx, session.Key))
 				releaseFirst()
 				releaseFirst()
-				Expect(svc.Logout(ctx, session.Key)).To(Succeed())
+				Expect(svc.LogOut(ctx, session.Key)).To(Succeed())
 				Eventually(first).Should(BeClosed())
 				Eventually(second).Should(BeClosed())
 				releaseSecond()
@@ -698,7 +698,7 @@ var _ = Describe("Service", func() {
 					var wg sync.WaitGroup
 					wg.Go(func() {
 						defer GinkgoRecover()
-						Expect(svc.Logout(ctx, ended.Key)).To(Succeed())
+						Expect(svc.LogOut(ctx, ended.Key)).To(Succeed())
 					})
 					Expect(svc.Sweep(ctx)).To(Succeed())
 					wg.Wait()
@@ -736,7 +736,7 @@ var _ = Describe("Service", func() {
 					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 						return pw.NewWriter(tx).Set(ctx, bob, bobName, hash(pw, "p"))
 					})).To(Succeed())
-					_, bobToken := MustSucceed2(svc.Login(ctx, proof(bobName, "p")))
+					_, bobToken := MustSucceed2(svc.LogIn(ctx, proof(bobName, "p")))
 					deleteSubject(ctx, alice)
 					Expect(svc.Authenticate(ctx, token)).Error().
 						To(MatchError(auth.ErrInvalidToken))
@@ -783,7 +783,7 @@ var _ = Describe("Service", func() {
 					return pw.NewWriter(tx).Set(ctx, bob, bobName, hash(pw, "secret"))
 				})).To(Succeed())
 				b, bToken := MustSucceed2(
-					svc.Login(ctx, proof(bobName, "secret")),
+					svc.LogIn(ctx, proof(bobName, "secret")),
 				)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return svc.NewWriter(tx).RevokeCredential(
