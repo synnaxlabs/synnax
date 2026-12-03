@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { serial } from "@/serial";
-import { createTestClient } from "@/testutil";
+import { createTestClient, expectLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -63,6 +63,12 @@ describe("Serial port", async () => {
       const retrieved = await client.serial.ports.retrieve({ key: s.key });
       expect(retrieved.name).toBe(s.name);
     });
+
+    it("should throw a ValidationError for a missing rack", async () => {
+      await expect(
+        client.serial.ports.create({ ...createNew(), rack: 999_999 }),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
   });
 
   describe("retrieve", () => {
@@ -88,7 +94,71 @@ describe("Serial port", async () => {
     });
   });
 
+  describe("optimistic writes", () => {
+    const WRITE_FAILED = new Error("write failed");
+    const fail = () => {
+      throw WRITE_FAILED;
+    };
+
+    it("should drop the optimistic port when the write fails", async () => {
+      const key = uuid.create();
+      await expect(
+        client.serial.ports.create({ ...createNew(), key }, { onOptimistic: fail }),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(client.serial.ports.watch(key).getCached()).toBeUndefined();
+    });
+
+    it("should restore the port when a delete fails", async () => {
+      const s = await create();
+      await expect(
+        client.serial.ports.delete(s.key, { onOptimistic: fail }),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(expectLive(client.serial.ports.watch(s.key).getCached()).name).toBe(
+        s.name,
+      );
+    });
+  });
+
   describe("dispatch", () => {
+    it("should apply the actions to the cached port before the Core replies", async () => {
+      const s = await create();
+      await client.serial.ports.retrieve({ key: s.key });
+      const sent = client.serial.ports.dispatch(
+        s.key,
+        serial.port.set({ path: ["name"], value: "Pending" }),
+      );
+      expect(expectLive(client.serial.ports.watch(s.key).getCached()).name).toBe(
+        "Pending",
+      );
+      await sent;
+    });
+
+    it("should roll the cached port back when the Core refuses", async () => {
+      const s = await create();
+      await client.serial.ports.retrieve({ key: s.key });
+      await expect(
+        client.serial.ports.dispatch(
+          s.key,
+          serial.port.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(expectLive(client.serial.ports.watch(s.key).getCached()).name).toBe(
+        s.name,
+      );
+    });
+
+    it("should refuse an action the cached port cannot hold", async () => {
+      const s = await create();
+      await client.serial.ports.retrieve({ key: s.key });
+      await expect(
+        client.serial.ports.dispatch(
+          s.key,
+          serial.port.set({ path: ["key"], value: uuid.create() }),
+        ),
+      ).rejects.toThrow();
+      expect((await client.serial.ports.retrieve({ key: s.key })).key).toBe(s.key);
+    });
+
     it("should apply the actions and keep the other fields", async () => {
       const s = await create();
       await client.serial.ports.dispatch(s.key, [
