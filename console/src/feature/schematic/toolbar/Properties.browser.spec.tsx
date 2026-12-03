@@ -771,10 +771,11 @@ describe("Schematic toolbar Properties", () => {
       await screen.findByText("2 of 3");
       fireEvent.click(getInputByItemLabel(result.container, "Control chip"));
       await expect
-        .poll(async () =>
-          Promise.all(
-            ["n1", "n2"].map(async (k) => (await retrieveConfig(key, k)).control),
-          ),
+        .poll(
+          async () =>
+            await Promise.all(
+              ["n1", "n2"].map(async (k) => (await retrieveConfig(key, k)).control),
+            ),
         )
         .toMatchObject([{ hidden: true }, { hidden: true }]);
       expect((await retrieveConfig(key, "n3")).control).toBeUndefined();

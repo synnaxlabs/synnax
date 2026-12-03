@@ -59,7 +59,7 @@ export const StalenessSection = ({
       <Input.TimeSpan
         inline
         value={mixed ? undefined : (timeout ?? Staleness.DEFAULT_TIMEOUT)}
-        placeholder="Mixed"
+        placeholder={mixed ? "Mixed" : undefined}
         onChange={onTimeoutChange}
         check={Staleness.checkTimeout}
       />

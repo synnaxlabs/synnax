@@ -89,6 +89,7 @@ describe("StalenessSection", () => {
   it("should show the default timeout when no element has one", async () => {
     await renderWithConsole(<MultiEdit.StalenessSection onTimeoutChange={vi.fn()} />);
     expect(field().value).toBe("5s");
+    expect(field().placeholder).not.toBe("Mixed");
   });
 
   it("should show Mixed when the timeouts differ", async () => {
