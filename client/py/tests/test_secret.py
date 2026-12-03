@@ -63,7 +63,7 @@ class TestSecret:
         with pytest.raises(
             sy.ValidationError,
             match=(
-                r"A secret needs a name and exactly one of a value or a file name "
+                r"A secret needs a name and exactly one of a value or a filename "
                 r"and rack\."
             ),
         ):
