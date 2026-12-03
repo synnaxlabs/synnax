@@ -137,6 +137,20 @@ var _ = Describe("Dispatch", func() {
 		Expect(retrieve(ctx).OpMode).To(BeNil())
 	})
 
+	It("Should set the catalog settings and refuse an invalid bus", func(
+		ctx SpecContext,
+	) {
+		settings := slave.Settings{
+			Mode: &slave.CatalogMode{Value: 1, Bus: new(uint8(2))},
+		}
+		Expect(dispatch(ctx, s.Key, set([]string{"settings"}, settings))).To(Succeed())
+		Expect(retrieve(ctx).Settings.Mode.Bus).To(Equal(new(uint8(2))))
+		settings.Mode.Bus = new(uint8(3))
+		Expect(dispatch(ctx, s.Key, set([]string{"settings"}, settings))).
+			To(MatchError(validate.ErrValidation))
+		Expect(retrieve(ctx).Settings.Mode.Bus).To(Equal(new(uint8(2))))
+	})
+
 	It("Should refuse a remove of a required field", func(ctx SpecContext) {
 		Expect(dispatch(ctx, s.Key, slave.NewRemoveAction(slave.RemovePayload{
 			Key: "name",
