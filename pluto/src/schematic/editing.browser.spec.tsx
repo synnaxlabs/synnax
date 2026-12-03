@@ -1069,6 +1069,23 @@ describe("Schematic editing", () => {
       expect(second.position).toEqual(first.position);
     });
 
+    it("should land at the view center when the next spot leaves the view", async () => {
+      const s = await renderSchematic(FAR, [], [], BOX);
+      const r = query(".react-flow").getBoundingClientRect();
+      const view = box.construct(
+        toFlow({ x: r.left, y: r.top }),
+        toFlow({ x: r.right, y: r.bottom }),
+      );
+      const first = await add(s);
+      let node = await add(s);
+      for (let i = 0; node.position.x > first.position.x; i++) {
+        expect(i).toBeLessThan(20);
+        expect(box.contains(view, boxOf(node.key))).toBe(true);
+        node = await add(s);
+      }
+      expect(node.position).toEqual(first.position);
+    });
+
     it("should take back a landed symbol in one undo step", async () => {
       const s = await renderSchematic(FAR, [], [], BOX);
       await add(s);

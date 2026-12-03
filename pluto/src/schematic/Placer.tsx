@@ -46,9 +46,10 @@ interface Landed {
 
 /**
  * Placer lands each node that the views of the schematic add with no position. A node
- * lands at the center of the view, or to the right of the node landed before it while
- * that node stays where it landed and in view. It snaps as a drag does. The add and the
- * move are one undo step. Render it inside the diagram.
+ * lands to the right of the node landed before it while that node stays where it
+ * landed and the new node fits in the view there. Else it lands at the center of the
+ * view. It snaps as a drag does. The add and the move are one undo step. Render it
+ * inside the diagram.
  */
 export const Placer = ({ ref, onLand }: PlacerProps): null => {
   const key = Scope.use();
@@ -107,14 +108,13 @@ export const Placer = ({ ref, onLand }: PlacerProps): null => {
       const landed = landedRef.current;
       const prev =
         landed == null ? undefined : nodesStore.getState().nodeLookup.get(landed.key);
-      if (
-        landed != null &&
-        prev != null &&
-        xy.equals(prev.position, landed.position) &&
-        box.contains(v, landed.position)
-      ) {
+      if (landed != null && prev != null && xy.equals(prev.position, landed.position)) {
         const b = Diagram.internalNodeBox(prev);
-        return snapped(node, { x: box.right(b) + GAP, y: box.center(b).y - half.y });
+        const beside = snapped(node, {
+          x: box.right(b) + GAP,
+          y: box.center(b).y - half.y,
+        });
+        if (box.contains(v, box.construct(beside, { width, height }))) return beside;
       }
       return snapped(node, xy.sub(box.center(v), half));
     };
