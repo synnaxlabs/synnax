@@ -17,8 +17,9 @@ import { createWithHook } from "@/platform/task/testutil";
 const client = createTestClient();
 
 // A module whose inputs and outputs are on separate ports, as on the NI 9375.
-const createDIOModule = async (inputPort: number, outputPort: number) =>
+const createDIOModule = async (inputPort: number, outputPort: number, rack?: number) =>
   await createNIDevice(client, {
+    rack,
     properties: {
       hardware: {
         ...createHardware(),
@@ -114,7 +115,8 @@ describe("NI.Task create", () => {
 
   it("should start a digital write task with one channel on each given device", async () => {
     const a = await createDIOModule(0, 1);
-    const b = await createDIOModule(0, 2);
+    // The Core takes a task only when its devices share a rack.
+    const b = await createDIOModule(0, 2, a.rack);
     const tsk = await createWithHook(
       NI.Task.useCreateDigitalWrite,
       NI.Task.DIGITAL_WRITE_SCHEMAS,

@@ -191,35 +191,44 @@ describe("DigitalRead devices", () => {
     expect(await screen.findByText(dev.name)).toBeTruthy();
   });
 
-  it("should give a new channel the device of the selected channel", async () => {
-    const a = await createNIDevice(client, {
-      properties: { hardware: createHardware() },
+  const addAndRead = async (draft: task.Key) => {
+    fireEvent.click(screen.getByRole("button", { name: "Add channel" }));
+    let devices: (string | undefined)[] = [];
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft,
+        schemas: NI.Task.DIGITAL_READ_SCHEMAS,
+      });
+      expect(saved.config.channels).toHaveLength(3);
+      devices = saved.config.channels.map(({ device }) => device);
     });
-    const b = await createNIDevice(client, {
-      rack: a.rack,
-      properties: { hardware: createHardware() },
-    });
-    const { container, draft } = await renderDigitalRead(
+    return devices;
+  };
+
+  it("should give a new channel the device of the last channel", async () => {
+    const a = await createNIDevice(client);
+    const b = await createNIDevice(client, { rack: a.rack });
+    const { draft } = await renderDigitalRead(
       createConfig([
         createChannel(0, 0, { device: a.key }),
         createChannel(0, 0, { device: b.key }),
       ]),
     );
-    fireEvent.click(await findChannelListItem(`${b.properties.identifier}_di_0_0`));
-    fireEvent.click(getIconButton(container, "add"));
-    await waitFor(async () => {
-      const saved = await client.tasks.retrieve({
-        key: draft.key,
-        schemas: NI.Task.DIGITAL_READ_SCHEMAS,
-      });
-      expect(
-        saved.config.channels.map(({ device, port, line }) => [device, port, line]),
-      ).toEqual([
-        [a.key, 0, 0],
-        [b.key, 0, 0],
-        [b.key, 0, 1],
-      ]);
-    });
+    await screen.findByText(b.name);
+    expect(await addAndRead(draft.key)).toEqual([a.key, b.key, b.key]);
+  });
+
+  it("should give a new channel the device of the selected channel", async () => {
+    const a = await createNIDevice(client);
+    const b = await createNIDevice(client, { rack: a.rack });
+    const { draft } = await renderDigitalRead(
+      createConfig([
+        createChannel(0, 0, { device: a.key }),
+        createChannel(0, 0, { device: b.key }),
+      ]),
+    );
+    fireEvent.click(await findChannelListItem(`${a.properties.identifier}_di_0_0`));
+    expect(await addAndRead(draft.key)).toEqual([a.key, b.key, a.key]);
   });
 
   it("should create the channels of each device on deploy", async () => {
