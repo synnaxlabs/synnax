@@ -127,7 +127,7 @@ struct TLSConfig {
     std::string certificate_authority;
     /// @brief the PEM certificate chain that the Driver presents. Empty presents none.
     std::string certificate;
-    /// @brief the PEM private key of certificate.
+    /// @brief the PEM private key of certificate. Empty reads the key from certificate.
     std::string private_key;
 };
 
