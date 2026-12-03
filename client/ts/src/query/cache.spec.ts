@@ -725,12 +725,7 @@ describe("Cache", () => {
     });
 
     it("should reconcile again after a failed reconcile until one succeeds", async () => {
-      const { opener } = missingOpener();
-      const cache = new query.Cache({
-        openStreamer: opener,
-        breaker: { baseInterval: TimeSpan.milliseconds(1) },
-        onError: vi.fn(),
-      });
+      const cache = makeEngine();
       let refusals = 1;
       const fetch = vi.fn(async (keys: string[]) => {
         if (refusals-- > 0) throw new Error("refused");
@@ -747,11 +742,7 @@ describe("Cache", () => {
 
     it("should stay behind once its reconcile retries run out until one succeeds", async () => {
       const { state, opener } = missingOpener();
-      const cache = new query.Cache({
-        openStreamer: opener,
-        breaker: { baseInterval: TimeSpan.milliseconds(1), maxRetries: 2 },
-        onError: vi.fn(),
-      });
+      const cache = makeEngine(opener, { maxRetries: 2 });
       let refused = true;
       const fetch = vi.fn(async (keys: string[]) => {
         if (refused) throw new Error("refused");
@@ -763,10 +754,57 @@ describe("Cache", () => {
       await expect.poll(() => fetch.mock.calls.length).toBe(3);
       await sleep.sleep(TimeSpan.milliseconds(20));
       expect(fetch).toHaveBeenCalledTimes(3);
+      expect(cache.onError).toHaveBeenCalledTimes(3);
       expect(cache.current).toBe(false);
       refused = false;
       state.onMissed?.();
       await expect.poll(() => cache.current).toBe(true);
+      await cache.close();
+    });
+
+    it("should restore its reconcile retries once a reconcile succeeds", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener, { maxRetries: 1 });
+      let refusals = 1;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refusals-- > 0) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => cache.current).toBe(true);
+      refusals = 1;
+      state.onMissed?.();
+      await expect.poll(() => cache.current).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      await cache.close();
+    });
+
+    it("should restore its reconcile retries once the stream reopens", async () => {
+      const streams: MockStreamer[] = [];
+      const cache = makeEngine(
+        async () => {
+          const stream = new MockStreamer();
+          streams.push(stream);
+          return stream;
+        },
+        { maxRetries: 1 },
+      );
+      let refusals = 2;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refusals-- > 0) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      refusals = 1;
+      streams[0].drop();
+      await expect.poll(() => cache.epoch).toBe(2);
+      await expect.poll(() => cache.current).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(4);
       await cache.close();
     });
 
