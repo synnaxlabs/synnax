@@ -96,7 +96,7 @@ static std::string validate_health_response(
     const std::optional<ExpectedResponseConfig> &expected_response,
     const Response &resp
 ) {
-    if (!expected_response.has_value() || expected_response->pointer.empty()) return "";
+    if (!expected_response.has_value()) return "";
     const auto &er = *expected_response;
     x::json::json body;
     try {
