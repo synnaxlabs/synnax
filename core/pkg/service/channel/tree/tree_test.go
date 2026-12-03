@@ -658,6 +658,28 @@ var _ = Describe("Service", Ordered, func() {
 				},
 			)
 
+			DescribeTable(
+				"Should move a member named like the aside name of another folder "+
+					"that the ungroup names",
+				func(ctx SpecContext, nested bool) {
+					p := createFolder(ctx, nil)
+					f := createFolder(ctx, &p)
+					parent := p
+					if nested {
+						parent = f
+					}
+					other := createFolder(ctx, &parent)
+					member := createNamedFolder(ctx, f.Name+" (ungrouping)", other)
+					MustSucceed(ungroup(ctx, "", f.Key, other.Key))
+					Expect(
+						retrieveGroup(ctx, member.Key).Parent,
+					).To(Equal(new(p.ResourceID())))
+					Expect(folderExists(ctx, f)).To(BeFalse())
+				},
+				Entry("in a sibling folder", false),
+				Entry("in a folder inside it", true),
+			)
+
 			It("Should leave a folder as it was when a move fails", func(
 				ctx SpecContext,
 			) {
