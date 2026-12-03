@@ -19,7 +19,6 @@ import {
   createTestClient,
   RECONCILE_RETRY,
   retrievesOf,
-  waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -93,15 +92,14 @@ describe("channel paths shared with the Core", () => {
       // The change stream told this client of no folder and no channel.
       const local = createTestClient();
       await waitForStreamLive(local.connection);
-      await waitForCacheCurrent(local);
-      const count = countRequests(local);
+      const count = await countRequests(local);
       const [first] = await local.channels.lookUp([path]);
       expect(first.key).toEqual(ch.key);
       expect(retrievesOf(count, [ch.key])).toHaveLength(1);
       // The client reads the folders on the path after the Core answers.
       if (parent != null)
         await expect.poll(() => local.groups.getCachedPath(parent.key)).toBeDefined();
-      count.clear();
+      await count.clear();
       const [again] = await local.channels.lookUp([path], { includePath: true });
       expect(again.key).toEqual(ch.key);
       expect(again.path).toEqual(path);

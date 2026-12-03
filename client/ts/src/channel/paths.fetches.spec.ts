@@ -95,7 +95,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
     await settle();
-    const count = countRequests(client);
+    const count = await countRequests(client);
     const outside = await createChannel(folder);
     await expect.poll(() => client.channels.store.has(outside.key)).toBe(true);
     await settle();
@@ -115,7 +115,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
     await settle();
-    const count = countRequests(client);
+    const count = await countRequests(client);
     for (let i = 0; i < 3; i++) {
       const name = `path_${id.create()}`;
       await remote.channels.rename(outside.key, name);
@@ -132,7 +132,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     const ch = await createChannel(folder);
     const client = await connect();
     await client.channels.retrieve(ch.key);
-    const count = countRequests(client);
+    const count = await countRequests(client);
     const live = client.channels.watch({
       where: { key: { in: [ch.key] } },
       includePath: true,
@@ -160,7 +160,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
     await settle();
-    const count = countRequests(client);
+    const count = await countRequests(client);
     await remote.groups.delete(other.key);
     await expect.poll(() => client.groups.store.has(other.key)).toBe(false);
     await settle();
@@ -182,7 +182,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
     await settle();
-    const count = countRequests(client);
+    const count = await countRequests(client);
     const created = await createFolder("channel", createdKey);
     await expect.poll(() => client.groups.store.has(created.key)).toBe(true);
     await settle();
@@ -198,7 +198,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
       where: { key: { in: [ch.key] } },
       includePath: true,
     });
-    const count = countRequests(client);
+    const count = await countRequests(client);
     const got = await client.channels.retrieve({ key: ch.key, includePath: true });
     expect(got.path).toEqual(`${folder.name}.${ch.name}`);
     expect(retrievesOf(count, [ch.key])).toEqual([]);
@@ -210,7 +210,7 @@ describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
     const keys = chs.map(({ key }) => key);
     const client = await connect();
     await client.channels.retrieve(keys);
-    const count = countRequests(client);
+    const count = await countRequests(client);
     const got = await Promise.all(
       keys.map((key) => client.channels.retrieve({ key, includePath: true })),
     );

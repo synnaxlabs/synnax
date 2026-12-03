@@ -29,7 +29,6 @@ import {
   RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
-  waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
 
@@ -518,8 +517,7 @@ describe("Secret", () => {
         const off = list.onChange(() => {});
         try {
           await list.retrieve();
-          await waitForCacheCurrent(client);
-          const count = countRequests(client);
+          const count = await countRequests(client);
           const created = await client.secrets.create({
             name: `${prefix}-0`,
             source: "stored",

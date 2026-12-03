@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
@@ -131,8 +131,7 @@ describe("countRequests", () => {
     async () => {
       const ch = await newVirtualChannel(createTestClient());
       const client = createTestClient();
-      await waitForCacheCurrent(client);
-      const count = countRequests(client);
+      const count = await countRequests(client);
       await client.channels.retrieve(ch.key);
       expect(retrievesOf(count, [ch.key])).toHaveLength(1);
     },
@@ -145,8 +144,7 @@ describe("countRequests", () => {
       onRetry: () => {},
     });
     await client.channels.retrieve(ch.key);
-    await waitForCacheCurrent(client);
-    const count = countRequests(client);
+    const count = await countRequests(client);
     await proxy.sever();
     await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
     await proxy.restore();
@@ -165,17 +163,37 @@ describe("countRequests", () => {
         onRetry: () => {},
       });
       await client.channels.retrieve(ch.key);
-      await waitForCacheCurrent(client);
-      const count = countRequests(client);
+      const count = await countRequests(client);
       await proxy.sever();
       await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
       await proxy.restore();
-      await waitForCacheCurrent(client);
-      count.clear();
+      await count.clear();
       await client.channels.retrieve(ch.key);
       expect(retrievesOf(count, [ch.key])).toEqual([]);
     },
   );
+
+  it("should start after the refetch that a reconnect before it started", async () => {
+    const { proxy, client } = await createProxiedTestClient({
+      retry: FAST_RETRY,
+      onRetry: () => {},
+    });
+    const name = id.create();
+    const list = client.channels.watch({ where: { name: { in: [name] } } });
+    onTestFinished(list.onChange(() => {}));
+    await list.retrieve();
+    await waitForCacheCurrent(client);
+    await proxy.sever();
+    await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
+    await proxy.restore();
+    await waitForCacheCurrent(client);
+    const count = await countRequests(client);
+    await sleep.sleep(TimeSpan.milliseconds(300));
+    const byName = count
+      .to("/channel/retrieve")
+      .filter((req) => (req as { where?: { name?: unknown } }).where?.name != null);
+    expect(byName).toEqual([]);
+  });
 });
 
 describe("RECONCILE_RETRY", () => {

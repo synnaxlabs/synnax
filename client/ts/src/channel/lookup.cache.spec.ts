@@ -21,9 +21,12 @@ import {
 } from "@/index";
 import { task } from "@/task";
 import {
+  countRequests,
   createTestClient,
   failRequests,
   holdRequests,
+  RECONCILE_RETRY,
+  type RequestCount,
   requestsTo,
   spyOnSend,
   waitForCacheCurrent,
@@ -42,9 +45,8 @@ const createCurrentClient = async (
   return c;
 };
 
-/** @returns how many channel retrieves the spied client sent. */
-const retrieves = (send: ReturnType<typeof spyOnSend>): number =>
-  requestsTo(send, "/channel/retrieve").length;
+/** @returns how many channel retrieves the client sent during the count. */
+const retrieves = (count: RequestCount): number => count.to("/channel/retrieve").length;
 
 /** Waits until the client holds each folder above the folder, which a lookup reads. */
 const waitForFolders = async (c: Synnax, folder?: group.Group): Promise<void> => {
@@ -71,35 +73,35 @@ const createChannel = async (
     group: folder?.key,
   });
 
-describe("channel lookup cache", () => {
+describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
   beforeAll(async () => await waitForStreamLive(remote.connection));
 
   it("should look up a top-level channel that the client created with no request", async () => {
     const local = await createCurrentClient();
     const ch = await createChannel(local);
-    const send = spyOnSend(local);
+    const count = await countRequests(local);
     const found = await local.channels.lookUp([ch.name, ch.key, String(ch.key)]);
     expect(found.map(({ key }) => key)).toEqual([ch.key, ch.key, ch.key]);
     expect((await local.channels.retrieve(ch.name)).key).toEqual(ch.key);
-    expect(retrieves(send)).toEqual(0);
+    expect(retrieves(count)).toEqual(0);
   });
 
   it("should look up text of digits with zeros before them as a cached key", async () => {
     const local = await createCurrentClient();
     const ch = await createChannel(local);
-    const send = spyOnSend(local);
+    const count = await countRequests(local);
     const [found] = await local.channels.lookUp([`00${ch.key}`]);
     expect(found.key).toEqual(ch.key);
-    expect(retrieves(send)).toEqual(0);
+    expect(retrieves(count)).toEqual(0);
   });
 
   it("should send text of digits past the key range to the Core, which reads it as a path", async () => {
     const local = await createCurrentClient();
-    const send = spyOnSend(local);
+    const count = await countRequests(local);
     await expect(local.channels.lookUp(["4294967296"])).rejects.toThrow(
       new NotFoundError("4294967296 does not exist"),
     );
-    expect(retrieves(send)).toEqual(1);
+    expect(retrieves(count)).toEqual(1);
   });
 
   it("should look up text in another normal form from the cache", async () => {
@@ -113,10 +115,10 @@ describe("channel lookup cache", () => {
     // can hold a letter with a mark.
     const ch = await createChannel(local, undefined, folder);
     await local.channels.lookUp([`Caf\u00E9_${suffix}.${ch.name}`]);
-    const send = spyOnSend(local);
+    const count = await countRequests(local);
     const [found] = await local.channels.lookUp([`Cafe\u0301_${suffix}.${ch.name}`]);
     expect(found.key).toEqual(ch.key);
-    expect(retrieves(send)).toEqual(0);
+    expect(retrieves(count)).toEqual(0);
   });
 
   it("should send a path through a folder that the client does not hold to the Core once", async () => {
@@ -126,14 +128,14 @@ describe("channel lookup cache", () => {
     // This client holds the channel, but not its folder.
     const local = await createCurrentClient();
     await local.channels.retrieve(ch.key);
-    const send = spyOnSend(local);
+    const count = await countRequests(local);
     await local.channels.lookUp([path]);
-    expect(retrieves(send)).toEqual(1);
+    expect(retrieves(count)).toEqual(1);
     await waitForFolders(local, folder);
-    send.mockClear();
+    await count.clear();
     const [found] = await local.channels.lookUp([path]);
     expect(found.key).toEqual(ch.key);
-    expect(retrieves(send)).toEqual(0);
+    expect(retrieves(count)).toEqual(0);
   });
 
   it("should send a cached key with no known path to the Core when the lookup asks for paths", async () => {
@@ -143,12 +145,12 @@ describe("channel lookup cache", () => {
     const local = await createCurrentClient();
     await local.channels.retrieve(ch.key);
     const top = await createChannel(local);
-    const send = spyOnSend(local);
+    const count = await countRequests(local);
     const [, found] = await local.channels.lookUp([top.name, ch.key], {
       includePath: true,
     });
     expect(found.path).toEqual(`${folder.name}.${ch.name}`);
-    expect(retrieves(send)).toEqual(1);
+    expect(retrieves(count)).toEqual(1);
     await waitForFolders(local, folder);
   });
 
@@ -185,7 +187,7 @@ describe("channel lookup cache", () => {
     const send = spyOnSend(local);
     await local.channels.lookUp([ch.name]);
     await local.channels.lookUp([ch.name]);
-    expect(retrieves(send)).toEqual(2);
+    expect(requestsTo(send, "/channel/retrieve")).toHaveLength(2);
   });
 
   it("should send a path that the Core has not sent for its channel to the Core once", async () => {
@@ -197,14 +199,14 @@ describe("channel lookup cache", () => {
     await waitForFolders(local, folder);
     // The client holds the folder, and holds the second channel only by its key.
     await local.channels.retrieve(second.key);
-    const send = spyOnSend(local);
+    const count = await countRequests(local);
     const path = `${folder.name}.${second.name}`;
     await local.channels.lookUp([path]);
-    expect(retrieves(send)).toEqual(1);
-    send.mockClear();
+    expect(retrieves(count)).toEqual(1);
+    await count.clear();
     const [found] = await local.channels.lookUp([path]);
     expect(found.key).toEqual(second.key);
-    expect(retrieves(send)).toEqual(0);
+    expect(retrieves(count)).toEqual(0);
   });
 
   it("should keep the answer of the Core when the read of the folders fails", async () => {
@@ -229,15 +231,15 @@ describe("channel lookup cache", () => {
     const local = await createCurrentClient();
     const ch = await createChannel(local);
     const other = await createChannel(local);
+    const count = await countRequests(local);
     // A Core with no name rule can hold two channels of one name, and a cache that lags
     // can too.
     local.channels.store.set([
       new channel.Channel({ ...other.payload, name: ch.name }),
     ]);
-    const send = spyOnSend(local);
     const [found] = await local.channels.lookUp([ch.name]);
     expect(found.key).toEqual(ch.key);
-    expect(retrieves(send)).toEqual(1);
+    expect(retrieves(count)).toEqual(1);
   });
 
   it("should send every lookup in order to the Core when one lookup misses", async () => {
@@ -245,11 +247,11 @@ describe("channel lookup cache", () => {
     const missed = await createChannel(remote);
     const local = await createCurrentClient();
     const cached = await createChannel(local);
-    const send = spyOnSend(local);
+    const count = await countRequests(local);
     const lookups = [cached.name, missed.name, cached.key];
     const found = await local.channels.lookUp(lookups);
     expect(found.map(({ key }) => key)).toEqual([cached.key, missed.key, cached.key]);
-    expect(requestsTo(send, "/channel/retrieve")).toEqual([
+    expect(count.to("/channel/retrieve")).toEqual([
       {
         where: {
           or: [
@@ -275,10 +277,10 @@ describe("channel lookup cache", () => {
       await expect
         .poll(() => local.channels.store.get(ch.key)?.name)
         .toEqual(other.name);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       const [found] = await local.channels.lookUp([other.name]);
       expect(found.key).toEqual(other.key);
-      expect(retrieves(send)).toEqual(1);
+      expect(retrieves(count)).toEqual(1);
       hold.release();
       await expect(renaming).rejects.toThrow(
         new PathError(
@@ -301,12 +303,12 @@ describe("channel lookup cache", () => {
       await expect
         .poll(() => local.groups.store.get(folder.key)?.name)
         .toEqual(renamed);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       const moved = `${renamed}.${ch.name}`;
       await expect(local.channels.lookUp([moved])).rejects.toThrow(
         new NotFoundError(`${moved} does not exist. Did you mean ${path}?`),
       );
-      expect(retrieves(send)).toEqual(1);
+      expect(retrieves(count)).toEqual(1);
       hold.release();
       await renaming;
     });
@@ -332,14 +334,14 @@ describe("channel lookup cache", () => {
       const renamed = `ch_${id.create()}`;
       await remote.channels.rename(ch.key, renamed);
       await expect.poll(() => local.channels.store.get(ch.key)?.name).toEqual(renamed);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       const [found] = await local.channels.lookUp([`${folder.name}.${renamed}`]);
       expect(found.key).toEqual(ch.key);
-      expect(retrieves(send)).toEqual(0);
+      expect(retrieves(count)).toEqual(0);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
         new NotFoundError(`${path} does not exist`),
       );
-      expect(retrieves(send)).toEqual(1);
+      expect(retrieves(count)).toEqual(1);
     });
 
     it("should send the old path of a channel moved to another folder to the Core, where it fails", async () => {
@@ -350,17 +352,17 @@ describe("channel lookup cache", () => {
       await expect
         .poll(() => local.channels.store.get(ch.key)?.group)
         .toEqual(into.key);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
         new NotFoundError(`${path} does not exist. Did you mean ${moved}?`),
       );
-      expect(retrieves(send)).toEqual(1);
+      expect(retrieves(count)).toEqual(1);
       expect((await local.channels.lookUp([moved]))[0].key).toEqual(ch.key);
       await waitForFolders(local, into);
-      send.mockClear();
+      await count.clear();
       const [found] = await local.channels.lookUp([moved]);
       expect(found.key).toEqual(ch.key);
-      expect(retrieves(send)).toEqual(0);
+      expect(retrieves(count)).toEqual(0);
     });
 
     it("should send the old path of a renamed folder to the Core, where it fails", async () => {
@@ -370,17 +372,17 @@ describe("channel lookup cache", () => {
       await expect
         .poll(() => local.groups.store.get(folder.key)?.name)
         .toEqual(renamed);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
         new NotFoundError(
           `${path} does not exist. Did you mean ${renamed}.${ch.name}?`,
         ),
       );
-      expect(retrieves(send)).toEqual(1);
-      send.mockClear();
+      expect(retrieves(count)).toEqual(1);
+      await count.clear();
       const [found] = await local.channels.lookUp([`${renamed}.${ch.name}`]);
       expect(found.key).toEqual(ch.key);
-      expect(retrieves(send)).toEqual(0);
+      expect(retrieves(count)).toEqual(0);
     });
 
     it("should send the old path of a moved folder to the Core, where it fails", async () => {
@@ -391,28 +393,28 @@ describe("channel lookup cache", () => {
       await expect
         .poll(() => local.groups.store.get(folder.key)?.parent?.key)
         .toEqual(into.key);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
         new NotFoundError(`${path} does not exist. Did you mean ${moved}?`),
       );
-      expect(retrieves(send)).toEqual(1);
+      expect(retrieves(count)).toEqual(1);
       expect((await local.channels.lookUp([moved]))[0].key).toEqual(ch.key);
       await waitForFolders(local, folder);
-      send.mockClear();
+      await count.clear();
       const [found] = await local.channels.lookUp([moved]);
       expect(found.key).toEqual(ch.key);
-      expect(retrieves(send)).toEqual(0);
+      expect(retrieves(count)).toEqual(0);
     });
 
     it("should send the path of a deleted channel to the Core, where it fails", async () => {
       const { local, ch, path } = await createLookedUp();
       await remote.channels.delete(ch.key);
       await expect.poll(() => local.channels.store.has(ch.key)).toBe(false);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       await expect(local.channels.lookUp([path])).rejects.toThrow(
         new NotFoundError(`${path} does not exist`),
       );
-      expect(retrieves(send)).toEqual(1);
+      expect(retrieves(count)).toEqual(1);
     });
   });
 
@@ -420,9 +422,9 @@ describe("channel lookup cache", () => {
     it("should open a writer to the task command channel again with no lookup", async () => {
       const local = await createCurrentClient();
       await (await local.openWriter(task.COMMAND_CHANNEL_NAME)).close();
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       await (await local.openWriter(task.COMMAND_CHANNEL_NAME)).close();
-      expect(retrieves(send)).toEqual(0);
+      expect(retrieves(count)).toEqual(0);
     });
 
     it("should open a streamer on a path again with no lookup", async () => {
@@ -432,10 +434,10 @@ describe("channel lookup cache", () => {
       const local = await createCurrentClient();
       (await local.openStreamer([path])).close();
       await waitForFolders(local, folder);
-      const send = spyOnSend(local);
+      const count = await countRequests(local);
       const streamer = await local.openStreamer([path]);
       streamer.close();
-      expect(retrieves(send)).toEqual(0);
+      expect(retrieves(count)).toEqual(0);
     });
   });
 });

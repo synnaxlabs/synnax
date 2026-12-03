@@ -794,8 +794,7 @@ describe("cached reads", () => {
         const created = [await createVirtual(), await createVirtual()];
         const keys = created.map(({ key }) => key);
         const local = createTestClient();
-        await waitForCacheCurrent(local);
-        const count = countRequests(local);
+        const count = await countRequests(local);
         const res = await Promise.all(
           keys.map(async (key) => await local.channels.retrieve(key)),
         );
@@ -839,8 +838,7 @@ describe("cached reads", () => {
         );
         const keys = created.map(({ key }) => key);
         const local = createTestClient();
-        await waitForCacheCurrent(local);
-        const count = countRequests(local);
+        const count = await countRequests(local);
         const res = await Promise.all(
           keys.map(async (key) => await local.channels.retrieve(key)),
         );
@@ -874,8 +872,7 @@ describe("cached reads", () => {
 
     it("answers a keys query without a fetch", { retry: RECONCILE_RETRY }, async () => {
       const ch = await createVirtual();
-      await waitForCacheCurrent(client);
-      const count = countRequests(client);
+      const count = await countRequests(client);
       const res = await client.channels.retrieve({ key: [ch.key] });
       expect(res.map(({ key }) => key)).toEqual([ch.key]);
       expect(count.to("/channel/retrieve")).not.toContainEqual(
@@ -909,7 +906,7 @@ describe("cached reads", () => {
         const local = createTestClient();
         await waitForCacheCurrent(local);
         await local.channels.retrieve(created.map(({ key }) => key));
-        const count = countRequests(local);
+        const count = await countRequests(local);
         const keys = [created[1].key, created[0].key, created[1].key];
         const found = await local.channels.lookUp(keys);
         expect(found.map(({ key }) => key)).toEqual(keys);
@@ -1084,11 +1081,9 @@ describe("cached reads", () => {
         const name = `qry_wanted_${id.create()}`;
         const list = client.channels.watch({ where: { name: { in: [name] } } });
         const off = list.onChange(vi.fn());
-        const count = countRequests(client);
         try {
           expect((await list.retrieve()).records).toEqual([]);
-          await waitForCacheCurrent(client);
-          count.clear();
+          const count = await countRequests(client);
           await client.channels.rename(ch.key, name);
           expect(list.getCached()?.records.map((c) => c.key)).toEqual([ch.key]);
           await sleep.sleep(TimeSpan.milliseconds(250));
@@ -1204,8 +1199,7 @@ describe("cached reads", () => {
         const calc = await createCalculatedWithoutStatus();
         const local = createTestClient();
         await local.channels.retrieve([calc.key]);
-        await waitForCacheCurrent(local);
-        const count = countRequests(local);
+        const count = await countRequests(local);
         const stop = local.channels.watch(calc.key).onChange(() => {});
         try {
           const retrieved = await local.channels.retrieve(calc.key);
@@ -1232,8 +1226,7 @@ describe("cached reads", () => {
       const keys = calcs.map(({ key }) => key);
       const local = createTestClient();
       await local.channels.retrieve(keys);
-      await waitForCacheCurrent(local);
-      const count = countRequests(local);
+      const count = await countRequests(local);
       const stops = keys.map((key) => local.channels.watch(key).onChange(() => {}));
       try {
         await Promise.all(keys.map(async (key) => await local.channels.retrieve(key)));
@@ -1271,8 +1264,7 @@ describe("cached reads", () => {
         ).map(({ key }) => key);
         const local = createTestClient();
         await local.channels.retrieve(keys);
-        await waitForCacheCurrent(local);
-        const count = countRequests(local);
+        const count = await countRequests(local);
         const stops = keys.map((key) => local.channels.watch(key).onChange(() => {}));
         try {
           for (const key of keys) {

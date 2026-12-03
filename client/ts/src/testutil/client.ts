@@ -203,34 +203,40 @@ export class CacheReconciledError extends Error {
 }
 
 /**
- * Retries a test that threw a {@link CacheReconciledError}, and no other. Each try
- * makes its client again, so its count starts on a cache that is current.
+ * Retries a test that threw a {@link CacheReconciledError}, and no other error, so the
+ * test counts its requests again.
  */
 export const RECONCILE_RETRY = {
   count: 2,
   condition: (error: { name?: string }) => error.name === CacheReconciledError.name,
 };
 
+/** Longer than the 100 ms debounce of the refetch that a miss or a go-live starts. */
+const QUIET = TimeSpan.milliseconds(250);
+
 /** The requests that a client sent while its cache stayed current. */
 export interface RequestCount {
   /**
    * @returns the bodies of the requests to target since the count started.
-   * @throws {CacheReconciledError} if the cache was not current through the count.
+   * @throws {CacheReconciledError} if the change stream missed changes or dropped
+   * during the count.
    */
   to: (target: string) => unknown[];
-  /** Starts the count again from now. */
-  clear: () => void;
+  /** Starts the count again, as {@link countRequests} starts it. */
+  clear: () => Promise<void>;
 }
 
 /**
- * Counts the requests that the client sends from now until the test finishes. A miss or
- * a drop of the change stream starts a reconcile that fetches what the cache holds, so
- * the count then holds requests that the spec did not cause, and is void.
+ * Counts the requests that the client sends until the test finishes. The count starts
+ * when the cache is current and no miss or drop came for longer than a refetch
+ * debounce, so a refetch that a miss or a reconnect started is not in it. A miss or a
+ * drop during the count starts a reconcile that fetches what the cache holds, so the
+ * count is then void.
  */
-export const countRequests = (
+export const countRequests = async (
   client: Synnax,
   field: "cache" = "cache",
-): RequestCount => {
+): Promise<RequestCount> => {
   const cache = client[field];
   const send = spyOnSend(client);
   let reconciled = false;
@@ -242,11 +248,15 @@ export const countRequests = (
     stops.forEach((stop) => stop());
     send.mockRestore();
   });
-  const clear = (): void => {
+  const clear = async (): Promise<void> => {
+    do {
+      await waitForCacheCurrent(client, field);
+      reconciled = false;
+      await sleep.sleep(QUIET);
+    } while (reconciled || !cache.current);
     send.mockClear();
-    reconciled = !cache.current;
   };
-  clear();
+  await clear();
   return {
     to: (target) => {
       if (reconciled) throw new CacheReconciledError();
