@@ -41,8 +41,10 @@ struct OutageConfig {
     /// passes.
     size_t forward_size = size_t{256} * 1024;
 
-    /// @brief reads the fields that p sets. Binds a field error to a size or interval
-    /// of 0 or less, and to a negative drain timeout, and keeps the value before it.
+    /// @brief reads the fields that p sets. An interval is a number of seconds or text
+    /// such as "500ms". Binds a field error to a size or interval of 0 or less, to a
+    /// negative drain timeout, and to an interval out of range, and keeps the value
+    /// before it.
     template<typename Parser>
     void override(Parser &p) {
         const auto bytes = [&p](const std::string &name, size_t &value) {
@@ -60,15 +62,15 @@ struct OutageConfig {
                               x::telem::TimeSpan &value,
                               const bool zero_allowed
                           ) {
-            const auto s = p.field(name, value.seconds());
-            if (s < 0 || (s == 0 && !zero_allowed)) {
+            const auto s = x::telem::span_field(p, name, value, x::telem::SECOND);
+            if (s.nanoseconds() < 0 || (s.nanoseconds() == 0 && !zero_allowed)) {
                 p.field_err(
                     name,
                     zero_allowed ? "must not be negative" : "must be greater than 0"
                 );
                 return;
             }
-            value = x::telem::TimeSpan(static_cast<int64_t>(s * 1e9));
+            value = s;
         };
         span("drain_timeout", this->drain_timeout, true);
         span("drop_report_interval", this->drop_report_interval, false);
