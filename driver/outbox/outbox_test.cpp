@@ -523,7 +523,9 @@ TEST_F(OutboxTest, RemovesSentSegments) {
         std::chrono::seconds(10),
         std::chrono::milliseconds(5)
     );
-    ASSERT_EVENTUALLY_FALSE(std::filesystem::exists(this->segment()));
+    // Windows denies a stat of a file that waits for its last handle to close.
+    std::error_code ec;
+    ASSERT_EVENTUALLY_FALSE(std::filesystem::exists(this->segment(), ec));
     ASSERT_TRUE(std::filesystem::exists(this->dir / "1.calls"));
 }
 
