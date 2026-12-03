@@ -262,6 +262,7 @@ import {
   TbArrowsSplit,
   TbArrowUp,
   TbBaselineDensitySmall,
+  TbBorderCornerSquare,
   TbBoxAlignTopLeft,
   TbBoxModel2,
   TbChartArcs,
@@ -277,6 +278,7 @@ import {
   TbLayoutSidebar,
   TbLetterE,
   TbLivePhoto,
+  TbMagnet,
   TbMathFunction,
   TbPlugConnected,
   TbPlugConnectedX,
@@ -284,6 +286,7 @@ import {
   TbRowInsertBottom,
   TbRowInsertTop,
   TbRowRemove,
+  TbShape,
   TbStack2Filled,
   TbVariable,
 } from "react-icons/tb";
@@ -536,6 +539,9 @@ export const Keyboard = {
   Shift: wrapSVGIcon(BsShift, "keyboard-shift"),
 };
 export const Tooltip = wrapSVGIcon(MdInsights, "tooltip");
+export const Snap = wrapSVGIcon(TbMagnet, "snap");
+export const Corner = wrapSVGIcon(TbBorderCornerSquare, "corner");
+export const Handles = wrapSVGIcon(TbShape, "handles");
 export const Annotate = wrapSVGIcon(MdLabel, "annotate");
 export const Zoom = wrapSVGIcon(PiMagnifyingGlassBold, "zoom");
 export const Selection = wrapSVGIcon(PiSelectionPlusBold, "selection");

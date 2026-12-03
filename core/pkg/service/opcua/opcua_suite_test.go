@@ -92,6 +92,7 @@ func openEnv(ctx SpecContext) *env {
 		DB:      e.db,
 		HostKey: node.Identity.HostKey,
 		Status:  e.statuses,
+		Framer:  node.Framer,
 	}))
 	e.certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      e.db,

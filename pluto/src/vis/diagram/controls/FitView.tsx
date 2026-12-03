@@ -14,7 +14,6 @@ import { location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Viewport as BaseViewport } from "@/viewport";
-import { diagram } from "@/vis/diagram/aether";
 import { useContext } from "@/vis/diagram/Context";
 import { View } from "@/vis/diagram/view";
 
@@ -27,11 +26,11 @@ export interface FitViewProps extends Omit<
 
 export const FitView = ({ onClick, ...rest }: FitViewProps): ReactElement => {
   const fitView = View.useFit();
-  const { fitViewOnResize, setFitViewOnResize } = useContext();
+  const { fitViewOnResize, setFitViewOnResize, fitViewOptions } = useContext();
   return (
     <Button.Toggle
       onClick={(e) => {
-        fitView(diagram.FIT_VIEW_OPTIONS);
+        fitView(fitViewOptions);
         onClick?.(e);
       }}
       tooltip={tooltip}

@@ -114,6 +114,7 @@ var _ = Describe("ReadMigration", func() {
 					DB:      db,
 					HostKey: node.Identity.HostKey,
 					Status:  statuses,
+					Framer:  node.Framer,
 				})),
 				ICD:         icds,
 				Enumeration: enumerations,
