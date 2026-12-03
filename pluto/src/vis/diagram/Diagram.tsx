@@ -166,6 +166,7 @@ export interface DiagramProps
       | "onNodeDragStart"
       | "edgesReconnectable"
       | "isValidConnection"
+      | "elevateNodesOnSelect"
     > {
   edges: diagram.Edge[];
   nodes: diagram.Node[];

@@ -572,6 +572,42 @@ describe("schematic queries", () => {
         }),
       );
     });
+
+    it("should keep a member that the batch holds in place when its group moves", async () => {
+      const schem = await createTestSchematic(proj.key);
+      await loadSchematic(Wrapper, schem.key);
+      const { result } = renderHook(
+        () => ({
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          dispatch: Schematic.useDispatch(),
+        }),
+        { wrapper: Wrapper },
+      );
+      const dispatch = async (...actions: schematic.Action[]): Promise<void> =>
+        await act(async () => {
+          await result.current.dispatch.dispatchAsync({ key: schem.key, actions });
+        });
+      const at = (key: string) => result.current.nodes.find((n) => n.key === key);
+      await dispatch(
+        schematic.setNode({
+          node: {
+            key: "g",
+            position: { x: -20, y: -40 },
+            zIndex: -1,
+            config: { variant: "group_box", name: "" },
+          },
+        }),
+        schematic.set({ path: ["nodes", "n1", "parent"], value: "g" }),
+        schematic.set({ path: ["nodes", "n2", "parent"], value: "g" }),
+      );
+      await waitFor(() => expect(at("n2")?.parent).toEqual("g"));
+      await dispatch(
+        schematic.setNodePosition({ key: "g", position: { x: 80, y: -40 } }),
+        schematic.setNodePosition({ key: "n1", position: { x: 0, y: 0 } }),
+      );
+      await waitFor(() => expect(at("n2")?.position).toEqual({ x: 110, y: 10 }));
+      expect(at("n1")?.position).toEqual({ x: 0, y: 0 });
+    });
   });
 
   describe("useDispatch — edge stroke preprocess", () => {

@@ -357,6 +357,7 @@ export const Schematic = ({
         viewport={viewport}
         onSelectionChange={handleSelectionChange}
         edgesReconnectable={false}
+        elevateNodesOnSelect={false}
         isValidConnection={isValidConnection}
         onDelete={handleDelete}
         editable={editable}

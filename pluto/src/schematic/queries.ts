@@ -20,6 +20,7 @@ import { Flux } from "@/flux";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { Order } from "@/schematic/order";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
 import { Synnax } from "@/synnax";
@@ -291,8 +292,9 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
   domain: (client) => client.schematics,
-  // Group fan-out runs first so member moves also get edge path updates, and heal runs
-  // last so it sees every pipe the batch removes.
+  // Group fan-out runs before the edge paths so member moves also get edge path
+  // updates, and heal runs last so it sees every pipe the batch removes. Still moves
+  // drop after the fan-out, so a member that the batch holds in place stays there.
   preprocess: (current, actions) =>
     tee.heal(
       current,
@@ -300,7 +302,10 @@ export const {
         current,
         augmentWithEdgePaths(
           current,
-          Group.fanOutMoves(current, dropStillMoves(current, actions)),
+          dropStillMoves(
+            current,
+            Group.fanOutMoves(current, Order.stackNew(current, actions)),
+          ),
         ),
       ),
     ),
