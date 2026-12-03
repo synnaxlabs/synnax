@@ -28,11 +28,10 @@ only the report encrypted to the GPG public key file KEY, as the `report` step o
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
 discarded. It uses the agent's login in place.
 
---sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap,
-socat, and a global install of @anthropic-ai/sandbox-runtime for its seccomp filter.
-They get no network, no Unix socket, no privilege change, and none of SECRETS. Outside
-the working directory, the agent's output directory, and each --add-dir directory, they
-read no home directory, and Claude's file tools read nothing. They write only to those
+--sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
+and socat. They get no network, no privilege change, and none of SECRETS. Outside the
+working directory, the agent's output directory, and each --add-dir directory, they read
+no home directory, and Claude's file tools read nothing. They write only to those
 directories and a temporary directory. The tools that write files or reach the network
 outside the sandbox are off: Edit, Write, NotebookEdit, WebFetch, and WebSearch.
 
