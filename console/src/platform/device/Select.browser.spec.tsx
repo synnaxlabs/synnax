@@ -142,7 +142,7 @@ describe("Device.Select", () => {
       showHelpText: false,
       variant: "shadow",
     });
-    expect(screen.queryByText("Device")).toBeNull();
+    expect(document.querySelector(".lyra-input-label")).toBeNull();
     const trigger = await findDialogTrigger();
     expect(trigger.className).toContain("--shadow");
     await openAndClick(dev.name);
