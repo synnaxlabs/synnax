@@ -127,6 +127,15 @@ export const deleteGroups = (keys: group.Key[]): Change => ({
   groups: keys,
 });
 
+/**
+ * Returns the change that moves the channels, folders, and tombstones in the channel
+ * folders with keys to their parents, then deletes the folders.
+ */
+export const ungroupGroups = (keys: group.Key[]): Change => ({
+  type: "ungroup_groups",
+  groups: keys,
+});
+
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>
   planZ.parse(caseconv.snakeToCamel(JSON.parse(error.plan), { schema: planZ }));

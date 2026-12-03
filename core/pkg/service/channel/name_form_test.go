@@ -27,7 +27,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Name breaker", Ordered, ContinueOnFailure, func() {
+var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func() {
 	var (
 		db   *gorp.DB
 		bsvc *channel.Service

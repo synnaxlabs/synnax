@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Sibling breaker", Ordered, ContinueOnFailure, func() {
+var _ = Describe("Sibling renames", Ordered, ContinueOnFailure, func() {
 	var (
 		db  *gorp.DB
 		svc *group.Service

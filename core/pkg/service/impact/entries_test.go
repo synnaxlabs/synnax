@@ -151,13 +151,18 @@ var _ = Describe("Entries", func() {
 		}
 
 		It("Should change when the path of an entry changes", func() {
-			Expect(impact.Token(records, withPath(new("a.b")))).
-				ToNot(Equal(impact.Token(records, withPath(new("a.c")))))
+			Expect(impact.Token("delete", records, withPath(new("a.b")))).
+				ToNot(Equal(impact.Token("delete", records, withPath(new("a.c")))))
 		})
 
 		It("Should tell an absent path from an empty one", func() {
-			Expect(impact.Token(records, withPath(nil))).
-				ToNot(Equal(impact.Token(records, withPath(new("")))))
+			Expect(impact.Token("delete", records, withPath(nil))).
+				ToNot(Equal(impact.Token("delete", records, withPath(new("")))))
+		})
+
+		It("Should give each kind of change its own token", func() {
+			Expect(impact.Token("delete_groups", records, impact.Plan{})).
+				ToNot(Equal(impact.Token("ungroup_groups", records, impact.Plan{})))
 		})
 	})
 })

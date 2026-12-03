@@ -20,7 +20,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Folder rule breaker", func() {
+var _ = Describe("Folder rule upgrade", func() {
 	DescribeTable("Should move a channel folder whose name the upgrade wrote",
 		func(ctx SpecContext, stored, upgraded string) {
 			n := testutil.NewNode(ctx)

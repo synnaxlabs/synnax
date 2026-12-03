@@ -51,6 +51,15 @@ export interface ContextValue {
   ungroup: () => void;
   /** Deletes the selection. */
   remove: () => void;
+  /**
+   * Whether a lock holds each item the menu acts on in place. Copy, the symbol items,
+   * and Unlock are the edits such a selection takes.
+   */
+  locked: boolean;
+  /** Locks what the menu acts on, or unlocks it when all of it is locked. */
+  toggleLock: () => void;
+  /** Unlocks every locked symbol and group. */
+  unlockAll: () => void;
 }
 
 const [Context, useContextBase] = context.create<ContextValue>({
