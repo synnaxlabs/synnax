@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	apicalculation "github.com/synnaxlabs/synnax/pkg/api/calculation"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -37,6 +36,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -113,7 +113,7 @@ var _ = Describe("Calculation grants upgrade", func() {
 })
 
 var _ = Describe("Calculated channels of a channel-only subject after upgrade", func() {
-	It("Should let the subject create, retrieve, and edit through both APIs", func(
+	It("Should let the subject create, retrieve, and edit through the channel API", func(
 		ctx SpecContext,
 	) {
 		n := testutil.NewNode(ctx)
@@ -171,13 +171,6 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			Status:      l.Status,
 			Calculation: l.Calculation,
 		}))
-		apiCalculations := MustSucceed(apicalculation.NewService(
-			apicalculation.ServiceConfig{
-				Calculation: l.Calculation,
-				Status:      l.Status,
-				RBAC:        l.RBAC,
-			},
-		))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 			DB:   n.DB,
 			RBAC: l.RBAC,
@@ -194,15 +187,19 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 				Expression: "return 3",
 			}}},
 		)).Channels[0]
-		retrieved := MustSucceed(bind.Read(binder, apiCalculations.Retrieve)(
+		retrieved := MustSucceed(bind.Read(binder, apiChannels.Retrieve)(
 			authed,
-			apicalculation.RetrieveRequest{},
-		)).Calculations
-		outputs := make([]channel.Key, len(retrieved))
-		for i, c := range retrieved {
-			outputs[i] = c.Output
+			apichannel.RetrieveRequest{Where: &channel.Where{
+				Key: &filter.Set[channel.Key]{
+					In: channel.Keys{doubled.Key(), created.Key},
+				},
+			}},
+		)).Channels
+		expressions := make([]string, len(retrieved))
+		for i, ch := range retrieved {
+			expressions[i] = ch.Expression
 		}
-		Expect(outputs).To(ContainElements(doubled.Key(), created.Key))
+		Expect(expressions).To(ConsistOf("return 2", "return 3"))
 
 		Expect(bind.Write(binder, apiChannels.Dispatch)(
 			authed,
@@ -214,16 +211,8 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 				})},
 			},
 		)).Error().To(Succeed())
-		set := calculation.NewSetAction(
-			calculation.SetPayload{Path: []string{"expression"}, Value: "return 5"},
-		)
-		Expect(bind.Write(binder, apiCalculations.Dispatch)(
-			authed,
-			apicalculation.DispatchRequest{
-				Key:     calculationOf(ctx, n, l.Calculation, doubled.Key()).Key,
-				Actions: []calculation.Action{set},
-			},
-		)).Error().To(Succeed())
+		Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
+			To(Equal("return 4"))
 	})
 })
 
