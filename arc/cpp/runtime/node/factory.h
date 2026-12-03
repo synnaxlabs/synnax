@@ -100,7 +100,7 @@ public:
     }
 
 private:
-    /// @brief returns the first factory that owns accepts, or null.
+    /// @brief returns the first factory for which owns returns true, or null.
     template<typename Owns>
     [[nodiscard]] Factory *find(Owns owns) const {
         for (const auto &factory: this->factories)
