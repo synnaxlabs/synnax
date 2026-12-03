@@ -1339,7 +1339,7 @@ func (f *formatter) writeTripleString(text string) {
 	}
 	dedented := make([]string, len(lines))
 	for i, line := range lines {
-		trimmed := strings.TrimRight(line, " \t")
+		trimmed := strings.TrimRight(line, " \t\r")
 		if trimmed == "" {
 			continue
 		}
