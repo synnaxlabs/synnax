@@ -114,7 +114,9 @@ func (c *streamCore[I, O]) peerError() error {
 func (c *streamCore[I, O]) setPeerError(err error) {
 	c.peerMu.Lock()
 	defer c.peerMu.Unlock()
-	c.peerCloseErr = err
+	if c.peerCloseErr == nil {
+		c.peerCloseErr = err
+	}
 }
 
 func (c *streamCore[I, O]) setWriteDeadline() error {
