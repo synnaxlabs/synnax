@@ -701,6 +701,63 @@ describe("Cache", () => {
       await cache.close();
     });
 
+    it("should be current only once each reconcile ends", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener);
+      let gate = Promise.withResolvers<void>();
+      const fetch = vi.fn(async (keys: string[]) => {
+        await gate.promise;
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      expect(cache.live).toBe(true);
+      expect(cache.current).toBe(false);
+      gate.resolve();
+      await expect.poll(() => cache.current).toBe(true);
+      gate = Promise.withResolvers<void>();
+      state.onMissed?.();
+      expect(cache.current).toBe(false);
+      gate.resolve();
+      await expect.poll(() => cache.current).toBe(true);
+      await cache.close();
+    });
+
+    it("should stay behind after a failed reconcile until one succeeds", async () => {
+      const { state, opener } = missingOpener();
+      const onError = vi.fn();
+      const cache = new query.Cache({
+        openStreamer: opener,
+        breaker: { baseInterval: TimeSpan.milliseconds(1) },
+        onError,
+      });
+      let refused = true;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refused) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => onError.mock.calls.length).toBe(1);
+      expect(cache.live).toBe(true);
+      expect(cache.current).toBe(false);
+      refused = false;
+      state.onMissed?.();
+      await expect.poll(() => cache.current).toBe(true);
+      await cache.close();
+    });
+
+    it("should not be current while epoch listeners run", async () => {
+      const cache = makeEngine();
+      const seen: boolean[] = [];
+      cache.onEpoch(() => seen.push(cache.current));
+      await cache.ensureStreaming();
+      expect(seen).toEqual([false]);
+      await cache.close();
+    });
+
     it("runs one more reconcile for misses during a reconcile", async () => {
       const { state, opener } = missingOpener();
       const cache = makeEngine(opener);

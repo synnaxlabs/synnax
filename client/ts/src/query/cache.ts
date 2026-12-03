@@ -137,6 +137,9 @@ export class Cache {
   private epochCount = 0;
   private reconciling: Promise<void> | null = null;
   private reconcileQueued = false;
+  // Set from the moment the stream goes live or reports a miss until a reconcile that
+  // follows succeeds. Until then, a table can lack a change that the stream skipped.
+  private behind = false;
   private unmaintained = false;
   /** Whether the change stream is live, so tables may drop records. */
   private _live = false;
@@ -343,6 +346,7 @@ export class Cache {
         // still arrive.
         onMissed: () => {
           if (this.streamer !== streamer) return;
+          this.behind = true;
           this.scheduleReconcile();
           this.missedObserver.notify();
         },
@@ -383,6 +387,16 @@ export class Cache {
     return this._live;
   }
 
+  /**
+   * Whether the change stream is live and no table lacks a change that the stream
+   * skipped. The stream skips the changes made while it is down and the changes that
+   * the Core drops, so the cache is not current from the moment the stream goes live or
+   * reports a miss until a reconcile that follows succeeds.
+   */
+  get current(): boolean {
+    return this._live && !this.behind;
+  }
+
   /** Subscribes to epoch changes. Returns a destructor that unsubscribes. */
   onEpoch(callback: (epoch: number) => void): destructor.Destructor {
     return this.epochObserver.onChange(callback);
@@ -415,19 +429,25 @@ export class Cache {
    * Re-checks every cached entry against the cluster: refreshes entries that
    * still exist and tombstones entries that vanished. Runs each time the stream goes
    * live and after every miss, for tables that declare a fetch.
+   * @returns whether every table reconciled.
    */
-  private async reconcile(): Promise<void> {
-    await Promise.all(
+  private async reconcile(): Promise<boolean> {
+    const reconciled = await Promise.all(
       this.tables.map(async ({ name, reconcile }) => {
-        if (reconcile == null) return;
+        if (reconcile == null) return true;
         try {
           await reconcile();
+          return true;
         } catch (exc) {
-          if (isOffline(exc)) return;
-          this.onError(new Error(`failed to reconcile ${name} cache`, { cause: exc }));
+          if (!isOffline(exc))
+            this.onError(
+              new Error(`failed to reconcile ${name} cache`, { cause: exc }),
+            );
+          return false;
         }
       }),
     );
+    return reconciled.every((ok) => ok);
   }
 
   /**
@@ -466,6 +486,7 @@ export class Cache {
   private goLive(): void {
     this.clearPendingDeletes();
     this._live = true;
+    this.behind = true;
     this.epochCount++;
     this.epochObserver.notify(this.epochCount);
     this.scheduleReconcile();
@@ -480,14 +501,19 @@ export class Cache {
       return;
     }
     this.reconciling = this.reconcile()
-      .catch((exc: unknown) =>
-        this.onError(new Error("failed to reconcile caches", { cause: exc })),
-      )
-      .finally(() => {
+      .catch((exc: unknown) => {
+        this.onError(new Error("failed to reconcile caches", { cause: exc }));
+        return false;
+      })
+      .then((reconciled) => {
         this.reconciling = null;
-        if (!this.reconcileQueued) return;
-        this.reconcileQueued = false;
-        this.scheduleReconcile();
+        if (this.reconcileQueued) {
+          this.reconcileQueued = false;
+          this.scheduleReconcile();
+          return;
+        }
+        // A failed reconcile keeps the cache behind until the next go-live or miss.
+        if (reconciled) this.behind = false;
       });
   }
 

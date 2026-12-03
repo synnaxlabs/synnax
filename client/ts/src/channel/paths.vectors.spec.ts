@@ -14,7 +14,13 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { group } from "@/group";
-import { createTestClient, requestsTo, spyOnSend, waitForStreamLive } from "@/testutil";
+import {
+  createTestClient,
+  requestsTo,
+  spyOnSend,
+  waitForCacheCurrent,
+  waitForStreamLive,
+} from "@/testutil";
 
 const remote = createTestClient();
 
@@ -85,6 +91,7 @@ describe("channel paths shared with the Core", () => {
       // The change stream told this client of no folder and no channel.
       const local = createTestClient();
       await waitForStreamLive(local.connection);
+      await waitForCacheCurrent(local);
       const send = spyOnSend(local);
       const [first] = await local.channels.lookUp([path]);
       expect(first.key).toEqual(ch.key);
