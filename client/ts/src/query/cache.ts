@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type breaker,
+  breaker,
   type destructor,
   errors,
   observe,
@@ -137,6 +137,9 @@ export class Cache {
   private epochCount = 0;
   private reconciling: Promise<void> | null = null;
   private reconcileQueued = false;
+  // Retries a reconcile that failed while the stream stayed live, since no go-live or
+  // miss then follows to reconcile again.
+  private readonly reconcileRetries: breaker.Breaker;
   // Set from the moment the stream goes live or reports a miss until a reconcile that
   // follows succeeds. Until then, a table can lack a change that the stream skipped.
   private behind = false;
@@ -154,6 +157,7 @@ export class Cache {
   constructor(params: CacheParams) {
     this.params = params;
     this.onError = params.onError ?? console.error;
+    this.reconcileRetries = new breaker.Breaker(params.breaker);
   }
 
   /**
@@ -487,6 +491,7 @@ export class Cache {
     this.clearPendingDeletes();
     this._live = true;
     this.behind = true;
+    this.reconcileRetries.reset();
     this.epochCount++;
     this.epochObserver.notify(this.epochCount);
     this.scheduleReconcile();
@@ -512,9 +517,23 @@ export class Cache {
           this.scheduleReconcile();
           return;
         }
-        // A failed reconcile keeps the cache behind until the next go-live or miss.
-        if (reconciled) this.behind = false;
+        if (!reconciled) {
+          void this.retryReconcile();
+          return;
+        }
+        this.behind = false;
+        this.reconcileRetries.reset();
       });
+  }
+
+  /**
+   * Waits out the retry interval, then reconciles again if the cache is still behind.
+   * Once the retries run out, the cache stays behind until the next go-live or miss.
+   */
+  private async retryReconcile(): Promise<void> {
+    if (!(await this.reconcileRetries.wait())) return;
+    // A go-live, a miss, a drop, or a close during the wait settles it instead.
+    if (this._live && this.behind && this.reconciling == null) this.scheduleReconcile();
   }
 
   /**

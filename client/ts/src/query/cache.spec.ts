@@ -724,13 +724,33 @@ describe("Cache", () => {
       await cache.close();
     });
 
-    it("should stay behind after a failed reconcile until one succeeds", async () => {
-      const { state, opener } = missingOpener();
-      const onError = vi.fn();
+    it("should reconcile again after a failed reconcile until one succeeds", async () => {
+      const { opener } = missingOpener();
       const cache = new query.Cache({
         openStreamer: opener,
         breaker: { baseInterval: TimeSpan.milliseconds(1) },
-        onError,
+        onError: vi.fn(),
+      });
+      let refusals = 1;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refusals-- > 0) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => cache.current).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(table.get("k")).toEqual({ key: "k", name: "fresh" });
+      await cache.close();
+    });
+
+    it("should stay behind once its reconcile retries run out until one succeeds", async () => {
+      const { state, opener } = missingOpener();
+      const cache = new query.Cache({
+        openStreamer: opener,
+        breaker: { baseInterval: TimeSpan.milliseconds(1), maxRetries: 2 },
+        onError: vi.fn(),
       });
       let refused = true;
       const fetch = vi.fn(async (keys: string[]) => {
@@ -740,8 +760,9 @@ describe("Cache", () => {
       const table = cache.createTable<string, Doc>({ name: "docs", fetch });
       table.set("k", { key: "k", name: "stale" });
       await cache.ensureStreaming();
-      await expect.poll(() => onError.mock.calls.length).toBe(1);
-      expect(cache.live).toBe(true);
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(fetch).toHaveBeenCalledTimes(3);
       expect(cache.current).toBe(false);
       refused = false;
       state.onMissed?.();
