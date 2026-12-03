@@ -162,9 +162,11 @@ func outerParent(
 	return f.Parent, nil, nil
 }
 
-// renameAside renames each of folders in tx to a name that no sibling and no member of
-// any of folders holds, so that a member of the same name can move into a parent before
-// the ungroup deletes the folders. The names never commit.
+// renameAside renames each of folders in tx to a name made from its key that no sibling
+// and no member of any of folders holds, so that a member of the same name can move
+// into a parent before the ungroup deletes the folders. A name from the key passes the
+// folder name rule when the stored name does not. The names never commit, and the
+// delete of the folders drops the batches of the renames.
 func (s *Service) renameAside(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -178,7 +180,7 @@ func (s *Service) renameAside(
 	}
 	w := s.cfg.Group.NewWriter(tx)
 	for _, f := range folders {
-		aside := asideName(f.Name, taken)
+		aside := asideName(f.Key.String(), taken)
 		taken.Add(aside)
 		if err := w.Rename(ctx, f.Key, aside); err != nil {
 			return err
