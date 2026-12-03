@@ -124,7 +124,9 @@ var _ = Describe("Channel moves", Ordered, func() {
 			Where(schematic.MatchKeys(k)).
 			Entry(&s).
 			Exec(ctx, db)).To(Succeed())
-		return MustBeOk(s.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)).Channel
+		value, ok := s.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+		Expect(ok).To(BeTrue())
+		return value.Channel
 	}
 	groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
 		GinkgoHelper()
