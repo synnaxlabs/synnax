@@ -684,6 +684,59 @@ var _ = Describe("Open after a bad read", func() {
 	})
 })
 
+var _ = Describe("Open with a skipped channel that names a deleted index", func() {
+	// createDeletedIndex writes data to an index channel and a data channel on disk,
+	// deletes the index while the data channel keeps it, and makes the metadata of the
+	// data channel fail its check while it still decodes, so the next Open skips it.
+	createDeletedIndex := func(ctx SpecContext, disk fs.FS) (idx, data cesium.ChannelKey) {
+		GinkgoHelper()
+		idx, data = createIndexed(ctx, disk)
+		db := openDBOnFS(ctx, disk)
+		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{idx, data},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](1, 2),
+			},
+		))).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{idx})).To(Succeed())
+		Expect(db.Close()).To(Succeed())
+		setMeta(disk, data, map[string]any{"data_type": ""})
+		return idx, data
+	}
+
+	It(
+		"Should keep the index while the skipped channel names it",
+		func(ctx SpecContext) {
+			disk := fs.NewMem()
+			idx, data := createDeletedIndex(ctx, disk)
+			db, errs := openReporting(ctx, disk)
+			Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
+			// Close waits for the removals that Open started.
+			Expect(db.Close()).To(Succeed())
+			Expect(disk.Exists(channelKeyToPath(idx))).To(BeTrue())
+			setMeta(disk, data, map[string]any{"data_type": "int64"})
+			db = openDBOnFS(ctx, disk)
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(fr.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2)))
+			Expect(db.Close()).To(Succeed())
+		},
+	)
+
+	It("Should remove the index once a delete removes the skipped channel", func(
+		ctx SpecContext,
+	) {
+		disk := fs.NewMem()
+		idx, data := createDeletedIndex(ctx, disk)
+		db, errs := openReporting(ctx, disk)
+		Expect(errs).To(Receive(beMarked(cesium.ErrMetaInvalid)))
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		Expect(db.Close()).To(Succeed())
+		Expect(disk.Exists(channelKeyToPath(data))).To(BeFalse())
+		Expect(disk.Exists(channelKeyToPath(idx))).To(BeFalse())
+	})
+})
+
 var _ = Describe("Open after a torn index", func() {
 	It("Should report the domain pointers that it drops, with the key of the channel",
 		func(ctx SpecContext) {
