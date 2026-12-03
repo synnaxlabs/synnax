@@ -43,17 +43,18 @@ Core passes the subject as the scope, so two users' equal keys do not collide.
 
 ### 2.2 Create and replay
 
-The API layer hashes the request with HMAC-SHA256 under a Core-held key, without the key
-and `dispatch_key`, so a stored hash cannot test guesses of a secret value or password.
-It and passes the subject, key, and hash to the service writer's create. In its
-transaction the writer:
+The API layer hashes the request with HMAC-SHA256 under a key derived with HKDF from the
+persisted `SecretsKey` (`core/pkg/service/layer.go:164`), so the hash survives restarts,
+without the key and `dispatch_key`, so a stored hash cannot test guesses of a secret
+value or password. It passes the subject, key, and hash to the service writer's create.
+In its transaction the writer:
 
 1. Looks up the key. On a miss, it creates as today and writes the index entry.
 2. On a hit with another hash, returns a validation error.
 3. On a hit with the same hash, retrieves the stored keys from its own table, typed, and
    returns them without a write. A deleted entity is a not-found error, as with any
-   read. A replay writes nothing, so the API layer checks retrieve access on the
-   returned keys, as `bind.Returns` does.
+   read. A replay writes nothing, so each converted create response implements
+   `bind.Returns`, and `bind.Write` checks retrieve access on the returned keys.
 
 The TS client makes a new `dispatch_key` on every call
 (`client/ts/src/rack/client.ts:253`), so the hash leaves it out. A replay sends no
@@ -116,22 +117,23 @@ API key response would hold a token in plain text.
 
 ## 3 Implementation phases
 
-| Phase | Scope                                                      | Touches                                                                                                                                                                            | Depends on          |
-| ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| 1     | Add an idempotency index to every Gorp table               | `gorp`                                                                                                                                                                             | -                   |
-| 2     | Hash keyed requests and sweep expired idempotency entries  | `core/pkg/api/bind`, `core/pkg/service`, `core/cmd`, `site/docs`                                                                                                                   | 1                   |
-| 3     | Take an idempotency key on rack and API key creates        | `core/pkg/service/rack`, `core/pkg/service/auth/apikey`, `core/pkg/api/rack`, `core/pkg/api/auth/apikey`, `core/pkg/transport/grpc`                                                | 2                   |
-| 4     | Take an idempotency key on channel, range, and KV creates  | `core/pkg/api/channel`, `core/pkg/api/ranger`, `core/pkg/api/ranger/kv`                                                                                                            | 2                   |
-| 5     | Take an idempotency key on workspace creates               | `core/pkg/api/project`, `core/pkg/api/schematic`, `core/pkg/api/lineplot`, `core/pkg/api/panel`, `core/pkg/api/log`, `core/pkg/api/table`, `core/pkg/api/view`, `core/pkg/api/icd` | 2                   |
-| 6     | Take an idempotency key on label, group, and color creates | `core/pkg/api/label`, `core/pkg/api/group`, `core/pkg/api/color`, `core/pkg/api/enumeration`, `core/pkg/api/arc`                                                                   | 2                   |
-| 7     | Take an idempotency key on device and task creates         | `core/pkg/api/device`, `core/pkg/api/task`, `core/pkg/api/ni`, `core/pkg/api/labjack`, `core/pkg/api/ethercat`                                                                     | 2                   |
-| 8     | Take an idempotency key on server and broker creates       | `core/pkg/api/opcua`, `core/pkg/api/modbus`, `core/pkg/api/http`, `core/pkg/api/kafka`, `core/pkg/api/mqtt`                                                                        | 2                   |
-| 9     | Take an idempotency key on secret and certificate creates  | `core/pkg/api/secret`, `core/pkg/api/certificate`                                                                                                                                  | 2                   |
-| 10    | Send an idempotency key in C++ rack and key creates        | `client/cpp/rack`, `client/cpp/auth/apikey`                                                                                                                                        | 3                   |
-| 11    | Send saved enrollment keys when the Driver enrolls         | `driver/rack`                                                                                                                                                                      | 10                  |
-| 12    | Send an idempotency key on every create in TS and Python   | `client/ts`, `client/py`                                                                                                                                                           | 3, 4, 5, 6, 7, 8, 9 |
+| Phase | Scope                                                      | Touches                                                                                                                                                                            | Depends on              |
+| ----- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| 1     | Add an idempotency index to every Gorp table               | `gorp`                                                                                                                                                                             | -                       |
+| 2     | Hash keyed requests and sweep expired idempotency entries  | `core/pkg/api/bind`, `core/pkg/service`, `core/cmd`, `site/docs`                                                                                                                   | 1                       |
+| 3     | Take an idempotency key on rack and API key creates        | `core/pkg/service/rack`, `core/pkg/service/auth/apikey`, `core/pkg/api/rack`, `core/pkg/api/auth/apikey`, `core/pkg/transport/grpc`                                                | 2                       |
+| 4     | Take an idempotency key on channel, range, and KV creates  | `core/pkg/api/channel`, `core/pkg/api/ranger`, `core/pkg/api/ranger/kv`                                                                                                            | 2                       |
+| 5     | Take an idempotency key on workspace creates               | `core/pkg/api/project`, `core/pkg/api/schematic`, `core/pkg/api/lineplot`, `core/pkg/api/panel`, `core/pkg/api/log`, `core/pkg/api/table`, `core/pkg/api/view`, `core/pkg/api/icd` | 2                       |
+| 6     | Take an idempotency key on label, group, and color creates | `core/pkg/api/label`, `core/pkg/api/group`, `core/pkg/api/color`, `core/pkg/api/enumeration`, `core/pkg/api/arc`                                                                   | 2                       |
+| 7     | Take an idempotency key on device and task creates         | `core/pkg/api/device`, `core/pkg/api/task`, `core/pkg/api/ni`, `core/pkg/api/labjack`, `core/pkg/api/ethercat`                                                                     | 2                       |
+| 8     | Take an idempotency key on server and broker creates       | `core/pkg/api/opcua`, `core/pkg/api/modbus`, `core/pkg/api/http`, `core/pkg/api/kafka`, `core/pkg/api/mqtt`                                                                        | 2                       |
+| 9     | Take an idempotency key on secret and certificate creates  | `core/pkg/api/secret`, `core/pkg/api/certificate`                                                                                                                                  | 2                       |
+| 10    | Take an idempotency key on user, access, and Sift creates  | `core/pkg/api/user`, `core/pkg/api/access`, `core/pkg/api/sift`                                                                                                                    | 2                       |
+| 11    | Send an idempotency key in C++ rack and key creates        | `client/cpp/rack`, `client/cpp/auth/apikey`                                                                                                                                        | 3                       |
+| 12    | Send saved enrollment keys when the Driver enrolls         | `driver/rack`                                                                                                                                                                      | 11                      |
+| 13    | Send an idempotency key on every create in TS and Python   | `client/ts`, `client/py`                                                                                                                                                           | 3, 4, 5, 6, 7, 8, 9, 10 |
 
-Phases 4 to 9 also touch the service writer of each create.
+Phases 4 to 10 also touch the service writer of each create.
 
 ## 4 Open questions
 
