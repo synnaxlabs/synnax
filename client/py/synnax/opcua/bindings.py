@@ -53,18 +53,6 @@ def _normalize_node(node: str) -> str:
     return _normalize_identifier(node)
 
 
-def _same_node(stored: str, node: str) -> bool:
-    stored, node = _normalize_node(stored), _normalize_node(node)
-    if stored == node:
-        return True
-    # The scan task resolves ns=<index> to nsu=<uri> and keeps the identifier.
-    return (
-        _UNRESOLVED.match(node) is not None
-        and stored.startswith("nsu=")
-        and stored.split(";", 1)[1] == node.split(";", 1)[1]
-    )
-
-
 def _bind(
     stored: list[server.Read | server.Write],
     binding: server.Read | server.Write,
@@ -84,7 +72,10 @@ def _bind(
         )
     ]
     if any(
-        b.channel == binding.channel and _same_node(b.node, binding.node) for b in same
+        b.channel == binding.channel
+        and _normalize_node(b.node) == node
+        and (b.field if isinstance(b, server.Read) else "") == field
+        for b in same
     ):
         return []
     actions = [
