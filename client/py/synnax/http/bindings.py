@@ -92,7 +92,7 @@ def _identity(b: server.Read | server.Write) -> tuple[object, ...]:
     r = b.request
     if isinstance(b, server.Read):
         return _request(r.method, r.path, r.query), b.pointer
-    return _request(r.method, r.path, r.query), ""
+    return _request(r.method, r.path, r.query), b.field
 
 
 def _value(b: server.Read | server.Write) -> tuple[object, ...]:
@@ -108,12 +108,8 @@ def _bind(
 ) -> tuple[list[server.Action], list[server.Read | server.Write]]:
     """Returns the actions that bind binding, and stored once they apply."""
     identity = _identity(binding)
-    # Write bindings can share a request, so only a read binding owns its request.
     same = [
-        b
-        for b in stored
-        if b.channel == binding.channel
-        or (isinstance(b, server.Read) and _identity(b) == identity)
+        b for b in stored if b.channel == binding.channel or _identity(b) == identity
     ]
     if any(_value(b) == _value(binding) for b in same):
         return [], list(stored)

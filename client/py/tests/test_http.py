@@ -583,6 +583,17 @@ class TestHTTPWriteTask:
                 field=value.key,
             )
         ]
+        replaced = client.channels.create(
+            name=random_name(), data_type=sy.DataType.FLOAT64, virtual=True
+        )
+        msg = task.config.endpoints[0].message
+        assert msg is not None
+        binding = msg.bindings[0]
+        assert isinstance(binding, sy.icd.ChannelWriteBinding)
+        binding.channel = replaced.key
+        client.tasks.configure(task)
+        server = client.http.servers.retrieve(key=http_server)
+        assert [w.channel for w in server.writes] == [replaced.key]
 
 
 class TestHTTPRequestRows:
