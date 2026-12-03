@@ -173,6 +173,7 @@ func (db *DB) openUnary(
 		OnHistoryChange: func(ctx context.Context, tr telem.TimeRange) {
 			db.historyChanges.Notify(ctx, HistoryChange{Key: ch.Key, TimeRange: tr})
 		},
+		ErrorHandler: func(err error) { db.errorHandler(channel.Wrap(ch.Key, err)) },
 	})
 	if err != nil {
 		return err

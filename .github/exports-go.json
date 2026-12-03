@@ -743,6 +743,12 @@
       "package": "github.com/synnaxlabs/cesium",
       "name": "ErrMetaInvalid",
       "caller": "sy-6397-pending-drops"
+    },
+    {
+      "module": "cesium",
+      "package": "github.com/synnaxlabs/cesium",
+      "name": "ErrTornDomains",
+      "caller": "sy-6397-pending-drops"
     }
   ]
 }

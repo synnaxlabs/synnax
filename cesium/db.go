@@ -19,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -57,6 +58,9 @@ var (
 	// directory whose metadata is missing or invalid, or whose index Open could not
 	// load.
 	ErrMetaInvalid = meta.ErrInvalid
+	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
+	// channel that a crash left torn, with their data.
+	ErrTornDomains = domain.ErrTorn
 )
 
 // HeldError is the refusal of a writer open, a commit, or a delete that reaches the

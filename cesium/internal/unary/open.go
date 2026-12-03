@@ -72,6 +72,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
+	// ErrorHandler receives each error that Open survives and does not return. See
+	// domain.Config.ErrorHandler.
+	//
+	// [OPTIONAL]
+	ErrorHandler func(error)
 	// Clock times the AutoIndexPersistInterval of each writer. See domain.Config.Clock.
 	//
 	// [OPTIONAL] Default: xtime.Real
@@ -100,6 +105,7 @@ func (cfg Config) Override(other Config) Config {
 	cfg.GCThreshold = override.Numeric(cfg.GCThreshold, other.GCThreshold)
 	cfg.MetaCodec = override.Nil(cfg.MetaCodec, other.MetaCodec)
 	cfg.OnHistoryChange = override.Nil(cfg.OnHistoryChange, other.OnHistoryChange)
+	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	return cfg
 }
@@ -128,6 +134,7 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 		FileSize:        cfg.FileSize,
 		GCThreshold:     cfg.GCThreshold,
 		OnHistoryChange: cfg.OnHistoryChange,
+		ErrorHandler:    cfg.ErrorHandler,
 		Clock:           cfg.Clock,
 	})
 	if err != nil {

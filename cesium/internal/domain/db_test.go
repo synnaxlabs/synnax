@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -335,6 +336,33 @@ var _ = Describe("DB", func() {
 					Expect(db.Close()).To(Succeed())
 				},
 			)
+			It("Should pass the error handler the count of the pointers that it drops",
+				func(ctx SpecContext) {
+					mem := fs.NewMem()
+					db := open(mem)
+					for _, tr := range ranges {
+						Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).
+							To(Succeed())
+					}
+					Expect(db.Close()).To(Succeed())
+					b := MustSucceed(fs.ReadFile(mem, "index.domain"))
+					torn := slices.Concat(b, make([]byte, 26))
+					Expect(fs.WriteFile(mem, "index.domain", torn)).To(Succeed())
+					errs := make(chan error, 2)
+					db = MustSucceed(domain.Open(domain.Config{
+						FS:              mem,
+						Instrumentation: PanicLogger(),
+						ErrorHandler:    func(err error) { errs <- err },
+					}))
+					Expect(errs).To(Receive(SatisfyAll(
+						Satisfy(func(err error) bool {
+							return errors.Is(err, domain.ErrTorn)
+						}),
+						MatchError(ContainSubstring("dropped 1 of 3 domain pointers")),
+					)))
+					Expect(errs).ToNot(Receive())
+					Expect(db.Close()).To(Succeed())
+				})
 			// pointer encodes a pointer over tr to size bytes at offset of data file 1.
 			pointer := func(tr telem.TimeRange, offset, size uint32) []byte {
 				b := make([]byte, 26)
