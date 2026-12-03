@@ -115,7 +115,7 @@ paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
 path = "docs/agents/ux/symbols.md"
-description = "UI rules: symbols"
+description = "UI rules: symbols and schematic editing"
 paths = ["console/**", "pluto/**", "lyra/**", "site/**"]
 
 [[context]]
