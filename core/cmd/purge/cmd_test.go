@@ -143,7 +143,7 @@ var _ = Describe("Purge", func() {
 	It("Should remove a channel whose torn domains the open drops, and print the "+
 		"drop", func() {
 		f := MustSucceed(os.OpenFile(
-			filepath.Join(dir, "cesium", "12", "index.domain"),
+			filepath.Clean(filepath.Join(dir, "cesium", "12", "index.domain")),
 			os.O_WRONLY,
 			0,
 		))
