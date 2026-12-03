@@ -194,6 +194,68 @@ export const waitForCacheCurrent = async (
   await expect.poll(() => client[field].current).toBe(true);
 };
 
+/** Thrown by a {@link RequestCount} when the client's cache reconciled during it. */
+export class CacheReconciledError extends Error {
+  constructor() {
+    super("the cache reconciled during the request count, so the count is void");
+    this.name = CacheReconciledError.name;
+  }
+}
+
+/**
+ * Retries a test that threw a {@link CacheReconciledError}, and no other. Each try
+ * makes its client again, so its count starts on a cache that is current.
+ */
+export const RECONCILE_RETRY = {
+  count: 2,
+  condition: (error: { name?: string }) => error.name === CacheReconciledError.name,
+};
+
+/** The requests that a client sent while its cache stayed current. */
+export interface RequestCount {
+  /**
+   * @returns the bodies of the requests to target since the count started.
+   * @throws {CacheReconciledError} if the cache was not current through the count.
+   */
+  to: (target: string) => unknown[];
+  /** Starts the count again from now. */
+  clear: () => void;
+}
+
+/**
+ * Counts the requests that the client sends from now until the test finishes. A miss or
+ * a drop of the change stream starts a reconcile that fetches what the cache holds, so
+ * the count then holds requests that the spec did not cause, and is void.
+ */
+export const countRequests = (
+  client: Synnax,
+  field: "cache" = "cache",
+): RequestCount => {
+  const cache = client[field];
+  const send = spyOnSend(client);
+  let reconciled = false;
+  const reconcile = (): void => {
+    reconciled = true;
+  };
+  const stops = [cache.onMissed(reconcile), cache.onStreamDown(reconcile)];
+  onTestFinished(() => {
+    stops.forEach((stop) => stop());
+    send.mockRestore();
+  });
+  const clear = (): void => {
+    send.mockClear();
+    reconciled = !cache.current;
+  };
+  clear();
+  return {
+    to: (target) => {
+      if (reconciled) throw new CacheReconciledError();
+      return requestsTo(send, target);
+    },
+    clear,
+  };
+};
+
 export interface RequestHold {
   /** Holds each matching request while engaged. Give it to the client as middleware. */
   middleware: Middleware;

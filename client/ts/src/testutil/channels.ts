@@ -11,7 +11,7 @@ import { DataType, id } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
 import type Synnax from "@/client";
-import { requestsTo, type spyOnSend } from "@/testutil/client";
+import type { RequestCount, spyOnSend } from "@/testutil/client";
 
 export const newIndexedPair = async (
   client: Synnax,
@@ -88,16 +88,14 @@ export const builtInsFetches = (
   );
 
 /**
- * @returns the channel retrieves that send saw and that can name one of keys: each one
- * not by key, and each one by key that names one of them. A client fetches a channel
- * that it does not hold when another spec file renames or moves it, so a retrieve of
- * other keys alone does not count.
+ * @returns the channel retrieves in count that can name one of keys: each one not by
+ * key, and each one by key that names one of them. A client fetches a channel that it
+ * does not hold when another spec file renames or moves it, so a retrieve of other keys
+ * alone does not count.
+ * @throws {CacheReconciledError} where {@link RequestCount.to} does.
  */
-export const retrievesOf = (
-  send: ReturnType<typeof spyOnSend>,
-  keys: channel.Key[],
-): unknown[] =>
-  requestsTo(send, "/channel/retrieve").filter((req) => {
+export const retrievesOf = (count: RequestCount, keys: channel.Key[]): unknown[] =>
+  count.to("/channel/retrieve").filter((req) => {
     const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
     return named == null || named.some((key) => keys.includes(key));
   });

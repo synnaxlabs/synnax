@@ -13,10 +13,18 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { AuthError, type Synnax } from "@/index";
 import {
+  CacheReconciledError,
+  countRequests,
+  createProxiedTestClient,
   createRequestHold,
   createTestClient,
+  FAST_RETRY,
   holdRequests,
+  newVirtualChannel,
+  RECONCILE_RETRY,
   rejectRequests,
+  retrievesOf,
+  waitForCacheCurrent,
 } from "@/testutil";
 
 describe("createTestClient", () => {
@@ -113,5 +121,66 @@ describe("rejectRequests", () => {
     onTestFinished(() => spy.mockRestore());
     await expect(client.ranges.retrieve({ searchTerm: "rng" })).rejects.toThrow("boom");
     await expect(client.channels.retrieve(["no-such-channel"])).resolves.toEqual([]);
+  });
+});
+
+describe("countRequests", () => {
+  it(
+    "should return the requests to a target that the client sent during the count",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const ch = await newVirtualChannel(createTestClient());
+      const client = createTestClient();
+      await waitForCacheCurrent(client);
+      const count = countRequests(client);
+      await client.channels.retrieve(ch.key);
+      expect(retrievesOf(count, [ch.key])).toHaveLength(1);
+    },
+  );
+
+  it("should throw when the change stream reconnects during the count", async () => {
+    const ch = await newVirtualChannel(createTestClient());
+    const { proxy, client } = await createProxiedTestClient({
+      retry: FAST_RETRY,
+      onRetry: () => {},
+    });
+    await client.channels.retrieve(ch.key);
+    await waitForCacheCurrent(client);
+    const count = countRequests(client);
+    await proxy.sever();
+    await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
+    await proxy.restore();
+    await waitForCacheCurrent(client);
+    // The reconcile after the reconnect fetched the cached channel.
+    expect(() => retrievesOf(count, [ch.key])).toThrow(CacheReconciledError);
+  });
+
+  it(
+    "should count again from a clear once the cache is current",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const ch = await newVirtualChannel(createTestClient());
+      const { proxy, client } = await createProxiedTestClient({
+        retry: FAST_RETRY,
+        onRetry: () => {},
+      });
+      await client.channels.retrieve(ch.key);
+      await waitForCacheCurrent(client);
+      const count = countRequests(client);
+      await proxy.sever();
+      await expect.poll(() => client.connection.status.details.streamLive).toBe(false);
+      await proxy.restore();
+      await waitForCacheCurrent(client);
+      count.clear();
+      await client.channels.retrieve(ch.key);
+      expect(retrievesOf(count, [ch.key])).toEqual([]);
+    },
+  );
+});
+
+describe("RECONCILE_RETRY", () => {
+  it("should retry a CacheReconciledError and no other error", () => {
+    expect(RECONCILE_RETRY.condition(new CacheReconciledError())).toBe(true);
+    expect(RECONCILE_RETRY.condition(new Error("expected 1 to equal 0"))).toBe(false);
   });
 });

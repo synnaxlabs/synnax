@@ -17,11 +17,11 @@ import type { Synnax } from "@/index";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import {
+  countRequests,
   createTestClient,
   createTestClientWithPolicy,
-  requestsTo,
+  RECONCILE_RETRY,
   retrievesOf,
-  spyOnSend,
   waitForCacheCurrent,
 } from "@/testutil";
 
@@ -81,7 +81,7 @@ const connectAs = async (resources: resource.ID[]): Promise<Synnax> => {
   return client;
 };
 
-describe("channel path fetches", () => {
+describe("channel path fetches", { retry: RECONCILE_RETRY }, () => {
   beforeAll(async () => await remote.connect());
 
   it("should not fetch a watched answer again when a channel outside it is created in a folder the client has not read", async () => {
@@ -95,11 +95,11 @@ describe("channel path fetches", () => {
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
     await settle();
-    const send = spyOnSend(client);
+    const count = countRequests(client);
     const outside = await createChannel(folder);
     await expect.poll(() => client.channels.store.has(outside.key)).toBe(true);
     await settle();
-    expect(retrievesOf(send, [watched.key, outside.key])).toEqual([]);
+    expect(retrievesOf(count, [watched.key, outside.key])).toEqual([]);
   });
 
   it("should not fetch a watched answer again each time a channel outside it is renamed", async () => {
@@ -115,7 +115,7 @@ describe("channel path fetches", () => {
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
     await settle();
-    const send = spyOnSend(client);
+    const count = countRequests(client);
     for (let i = 0; i < 3; i++) {
       const name = `path_${id.create()}`;
       await remote.channels.rename(outside.key, name);
@@ -124,7 +124,7 @@ describe("channel path fetches", () => {
         .toEqual(name);
       await settle();
     }
-    expect(retrievesOf(send, [watched.key, outside.key])).toEqual([]);
+    expect(retrievesOf(count, [watched.key, outside.key])).toEqual([]);
   });
 
   it("should send one channel retrieve when a watch subscribes after its first retrieve", async () => {
@@ -132,7 +132,7 @@ describe("channel path fetches", () => {
     const ch = await createChannel(folder);
     const client = await connect();
     await client.channels.retrieve(ch.key);
-    const send = spyOnSend(client);
+    const count = countRequests(client);
     const live = client.channels.watch({
       where: { key: { in: [ch.key] } },
       includePath: true,
@@ -140,7 +140,7 @@ describe("channel path fetches", () => {
     await live.retrieve();
     onTestFinished(live.onChange(() => {}));
     await settle();
-    expect(retrievesOf(send, [ch.key])).toHaveLength(1);
+    expect(retrievesOf(count, [ch.key])).toHaveLength(1);
   });
 
   it("should not fetch an answer that filters by path again when a folder of another scope is deleted", async () => {
@@ -160,11 +160,11 @@ describe("channel path fetches", () => {
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
     await settle();
-    const send = spyOnSend(client);
+    const count = countRequests(client);
     await remote.groups.delete(other.key);
     await expect.poll(() => client.groups.store.has(other.key)).toBe(false);
     await settle();
-    expect(requestsTo(send, "/channel/retrieve")).toEqual([]);
+    expect(count.to("/channel/retrieve")).toEqual([]);
   });
 
   it("should fetch an answer that filters by path again when a channel folder new to the client appears", async () => {
@@ -182,13 +182,13 @@ describe("channel path fetches", () => {
     onTestFinished(live.onChange(() => {}));
     await live.retrieve();
     await settle();
-    const send = spyOnSend(client);
+    const count = countRequests(client);
     const created = await createFolder("channel", createdKey);
     await expect.poll(() => client.groups.store.has(created.key)).toBe(true);
     await settle();
     // A new folder and a rename of a folder that the client never read reach the group
     // table alike, and the rename can change what the path matches.
-    expect(requestsTo(send, "/channel/retrieve")).toHaveLength(1);
+    expect(count.to("/channel/retrieve")).toHaveLength(1);
   });
   it("should answer a single query for a path from the cache once a fetch has read the path", async () => {
     const folder = await createFolder();
@@ -198,10 +198,10 @@ describe("channel path fetches", () => {
       where: { key: { in: [ch.key] } },
       includePath: true,
     });
-    const send = spyOnSend(client);
+    const count = countRequests(client);
     const got = await client.channels.retrieve({ key: ch.key, includePath: true });
     expect(got.path).toEqual(`${folder.name}.${ch.name}`);
-    expect(retrievesOf(send, [ch.key])).toEqual([]);
+    expect(retrievesOf(count, [ch.key])).toEqual([]);
   });
 
   it("should read the paths of the single queries of one tick in one fetch", async () => {
@@ -210,14 +210,14 @@ describe("channel path fetches", () => {
     const keys = chs.map(({ key }) => key);
     const client = await connect();
     await client.channels.retrieve(keys);
-    const send = spyOnSend(client);
+    const count = countRequests(client);
     const got = await Promise.all(
       keys.map((key) => client.channels.retrieve({ key, includePath: true })),
     );
     expect(got.map(({ path }) => path)).toEqual(
       chs.map((ch, i) => `${folders[i].name}.${ch.name}`),
     );
-    expect(retrievesOf(send, keys)).toHaveLength(1);
+    expect(retrievesOf(count, keys)).toHaveLength(1);
   });
 
   it("should compose the path of a watched single query again after a folder rename", async () => {
