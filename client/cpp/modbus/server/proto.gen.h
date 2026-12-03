@@ -90,9 +90,9 @@ inline std::pair<::service::modbus_server::pb::Parity, x::errors::Error>
 parity_to_pb(const std::string &cpp) {
     static const std::unordered_map<std::string, ::service::modbus_server::pb::Parity>
         kMap = {
-            {PARITY_NONE_, ::service::modbus_server::pb::PARITY_NONE_},
-            {PARITY_EVEN_, ::service::modbus_server::pb::PARITY_EVEN_},
-            {PARITY_ODD_, ::service::modbus_server::pb::PARITY_ODD_},
+            {PARITY_NONE_, ::service::modbus_server::pb::PARITY_NONE_VALUE},
+            {PARITY_EVEN_, ::service::modbus_server::pb::PARITY_EVEN_VALUE},
+            {PARITY_ODD_, ::service::modbus_server::pb::PARITY_ODD_VALUE},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -103,11 +103,11 @@ parity_to_pb(const std::string &cpp) {
 inline std::pair<std::string, x::errors::Error>
 parity_from_pb(::service::modbus_server::pb::Parity pb) {
     switch (pb) {
-        case ::service::modbus_server::pb::PARITY_NONE_:
+        case ::service::modbus_server::pb::PARITY_NONE_VALUE:
             return {PARITY_NONE_, x::errors::NIL};
-        case ::service::modbus_server::pb::PARITY_EVEN_:
+        case ::service::modbus_server::pb::PARITY_EVEN_VALUE:
             return {PARITY_EVEN_, x::errors::NIL};
-        case ::service::modbus_server::pb::PARITY_ODD_:
+        case ::service::modbus_server::pb::PARITY_ODD_VALUE:
             return {PARITY_ODD_, x::errors::NIL};
         default:
             return {{}, x::errors::Error("unrecognized Parity protobuf value")};
