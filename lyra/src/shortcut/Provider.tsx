@@ -82,6 +82,8 @@ export interface ContextValue {
   available: (command: string) => boolean;
   /** @returns the bindings of the command. */
   bindings: (command: string) => Binding[];
+  /** The platform that decides what Mod means. */
+  os: runtime.OS | undefined;
 }
 
 const [Context, useContextValue] = context.create<ContextValue>({
@@ -248,6 +250,7 @@ export const Provider = ({
     },
     available: (command) => winner([command]) != null,
     bindings: (command) => parsed.byCommand.get(command) ?? [],
+    os,
   };
 
   return (

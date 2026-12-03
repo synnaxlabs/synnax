@@ -59,53 +59,6 @@ const ZERO_OPTIONS: Monaco.editor.IEditorConstructionOptions = {
   autoClosingQuotes: "always",
 };
 
-const disableMonacoCommandPalette = (
-  mon: Pick<typeof Monaco, "editor" | "KeyMod" | "KeyCode">,
-): void => {
-  const NOOP_COMMAND = "noop";
-  mon.editor.addKeybindingRule({
-    keybinding: mon.KeyMod.CtrlCmd | mon.KeyCode.KeyP,
-    command: NOOP_COMMAND,
-  });
-  mon.editor.addKeybindingRule({
-    keybinding: mon.KeyMod.CtrlCmd | mon.KeyCode.KeyP | mon.KeyMod.Shift,
-    command: NOOP_COMMAND,
-  });
-};
-
-const hasGlobalModifier = (e: KeyboardEvent): boolean =>
-  e.ctrlKey || e.metaKey || e.altKey;
-
-const redispatchToWindow = (e: KeyboardEvent): void => {
-  const synthetic = new KeyboardEvent(e.type, {
-    key: e.key,
-    code: e.code,
-    ctrlKey: e.ctrlKey,
-    shiftKey: e.shiftKey,
-    altKey: e.altKey,
-    metaKey: e.metaKey,
-    bubbles: true,
-  });
-  window.dispatchEvent(synthetic);
-};
-
-const forwardGlobalTriggers = (
-  editor: Monaco.editor.IStandaloneCodeEditor,
-): Monaco.IDisposable => {
-  const downDispose = editor.onKeyDown((e) => {
-    if (hasGlobalModifier(e.browserEvent)) redispatchToWindow(e.browserEvent);
-  });
-  const upDispose = editor.onKeyUp((e) => {
-    if (hasGlobalModifier(e.browserEvent)) redispatchToWindow(e.browserEvent);
-  });
-  return {
-    dispose: () => {
-      downDispose.dispose();
-      upDispose.dispose();
-    },
-  };
-};
-
 // applyMinimalEdit reflects next into the model as the single contiguous edit that
 // turns its current value into it, so the local cursor and selection survive a
 // programmatic set.
@@ -442,14 +395,11 @@ const use = ({
     editorRef.current = editor;
     setEditor(editor);
 
-    disableMonacoCommandPalette(monaco);
-
     const contentDispose = editor.onDidChangeModelContent((e) => {
       if (suppressChange.current) return;
       onValueChangeRef.current?.(editor.getValue());
       onEditRef.current?.(e.changes);
     });
-    const triggerDispose = forwardGlobalTriggers(editor);
     const contextMenuDispose = editor.onContextMenu((e) =>
       openContextMenuRef.current?.({
         clientX: e.event.posx,
@@ -470,7 +420,6 @@ const use = ({
 
     return () => {
       contentDispose.dispose();
-      triggerDispose.dispose();
       contextMenuDispose.dispose();
       extensionDisposables.forEach((d) => d.dispose());
       editor.dispose();

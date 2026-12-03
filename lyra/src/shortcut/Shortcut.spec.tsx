@@ -554,6 +554,80 @@ describe("Shortcut", () => {
     });
   });
 
+  describe("Text", () => {
+    const capName = (cap: Element): string =>
+      cap
+        .querySelector("svg")
+        ?.getAttribute("class")
+        ?.match(/--(?:keyboard-)?(\w+)/)?.[1] ??
+      cap.textContent ??
+      "";
+
+    const renderText = (
+      bindings: Record<string, string[]>,
+      text: ReactElement,
+      os: runtime.OS = "Windows",
+    ): HTMLElement =>
+      render(
+        <Shortcut.Provider bindings={bindings} os={os}>
+          {text}
+        </Shortcut.Provider>,
+      ).container;
+
+    const capsOf = (container: HTMLElement): string[] =>
+      Array.from(container.querySelectorAll(".lyra-text--keyboard"), capName);
+
+    const ALL = { find: ["Mod+Control+Alt+Shift+K"] };
+
+    it("should follow Apple's order and symbols on macOS", () => {
+      const c = renderText(ALL, <Shortcut.Text command="find" />, "macOS");
+      expect(capsOf(c)).toEqual(["control", "option", "shift", "command", "K"]);
+    });
+
+    it("should spell out modifiers on Windows, with Control as Ctrl once", () => {
+      const c = renderText(ALL, <Shortcut.Text command="find" />, "Windows");
+      expect(capsOf(c)).toEqual(["Ctrl", "Alt", "Shift", "K"]);
+    });
+
+    it("should print only the first binding", () => {
+      const c = renderText(
+        { open: ["Mod+P", "F1"] },
+        <Shortcut.Text command="open" />,
+        "Linux",
+      );
+      expect(capsOf(c)).toEqual(["Ctrl", "P"]);
+    });
+
+    it("should print each chord of a sequence as its own chip", () => {
+      const c = renderText({ go: ["G D"] }, <Shortcut.Text command="go" />, "Windows");
+      expect(c.querySelectorAll(".lyra-shortcut__keys")).toHaveLength(2);
+      expect(c.textContent).toBe("GthenD");
+    });
+
+    it("should name keys the way each platform labels them", () => {
+      const keys = { back: ["Backspace"], plus: ["Mod+Plus"], esc: ["Escape"] };
+      const mac = renderText(keys, <Shortcut.Text command="back" />, "macOS");
+      expect(mac.textContent).toBe("⌫");
+      const windows = renderText(keys, <Shortcut.Text command="back" />, "Windows");
+      expect(windows.textContent).toBe("Backspace");
+      const plus = renderText(keys, <Shortcut.Text command="plus" />, "Windows");
+      expect(capsOf(plus)).toEqual(["Ctrl", "+"]);
+      const esc = renderText(keys, <Shortcut.Text command="esc" />, "Windows");
+      expect(esc.textContent).toBe("Esc");
+    });
+
+    it("should show only the label of a command with no binding", () => {
+      const labeled = renderText(
+        {},
+        <Shortcut.Text command="close">Close</Shortcut.Text>,
+      );
+      expect(labeled.textContent).toBe("Close");
+      expect(labeled.querySelector(".lyra-shortcut__keys")).toBeNull();
+      const bare = renderText({}, <Shortcut.Text command="close" />);
+      expect(bare.innerHTML).toBe("");
+    });
+  });
+
   it("should throw when a command is provided outside a Provider", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(() => renderHook(() => Shortcut.useCommand("close", vi.fn()))).toThrow(

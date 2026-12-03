@@ -180,7 +180,7 @@ describe("Diagram", () => {
         await waitFor(() => {
           const tip = document.querySelector(".lyra-tooltip");
           if (tip == null) throw new Error("tooltip did not open");
-          expect(tip.querySelectorAll(".lyra-triggers__keys > *")).toHaveLength(keys);
+          expect(tip.querySelectorAll(".lyra-shortcut__keys > *")).toHaveLength(keys);
         });
       },
     );

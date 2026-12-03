@@ -57,7 +57,7 @@
 
     /* A list prints its shortcuts as plain text, a step dimmer than the label. The
        extra .lyra-text outranks the chip and gap defaults. */
-    & .lyra-triggers__keys.lyra-text {
+    & .lyra-shortcut__keys.lyra-text {
         --pluto-keycap-bg: none;
         --pluto-keycap-border-color: transparent;
         --pluto-keycap-color: var(--pluto-gray-l8);

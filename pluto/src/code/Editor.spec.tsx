@@ -137,7 +137,6 @@ interface Marker {
 const createFakeEditor = (model: FakeModel) => {
   const content = makeEmitter<{ changes: unknown[] }>();
   const keyDown = makeEmitter<{ browserEvent: KeyboardEvent }>();
-  const keyUp = makeEmitter<{ browserEvent: KeyboardEvent }>();
   const contextMenu = makeEmitter<{
     event: {
       posx: number;
@@ -181,7 +180,6 @@ const createFakeEditor = (model: FakeModel) => {
     getSelection: () => selection,
     onDidChangeModelContent: content.on,
     onKeyDown: keyDown.on,
-    onKeyUp: keyUp.on,
     onContextMenu: contextMenu.on,
     onDidChangeCursorPosition: cursor.on,
     focus: vi.fn(),
@@ -198,7 +196,6 @@ const createFakeEditor = (model: FakeModel) => {
       content.emit({ changes: [{ text: next }] });
     },
     emitKeyDown: keyDown.emit,
-    emitKeyUp: keyUp.emit,
     emitCursor: cursor.emit,
     listeners: { content: content.listeners, keyDown: keyDown.listeners },
   };
@@ -242,7 +239,6 @@ const createFakeMonaco = () => {
       return lastCreatedModel;
     }),
     setTheme: vi.fn(),
-    addKeybindingRule: vi.fn(),
     InjectedTextCursorStops: { Both: 0, Right: 1, Left: 2, None: 3 },
   };
   return {
@@ -310,21 +306,6 @@ describe("Editor", () => {
         automaticLayout: true,
         formatOnType: true,
       });
-    });
-
-    it("should disable the monaco command palette keybindings", () => {
-      renderEditor();
-      const bindings = monaco.editor.addKeybindingRule.mock.calls.map(
-        (c) => c[0].keybinding,
-      );
-      // Ctrl+P and Ctrl+Shift+P both routed to a noop.
-      expect(bindings).toContain(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP);
-      expect(bindings).toContain(
-        monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyP | monaco.KeyMod.Shift,
-      );
-      monaco.editor.addKeybindingRule.mock.calls.forEach((c) =>
-        expect(c[0].command).toEqual("noop"),
-      );
     });
 
     it("should always auto-close quotes so f-string prefixes close", () => {
@@ -457,33 +438,15 @@ describe("Editor", () => {
     });
   });
 
-  describe("global trigger forwarding", () => {
-    it("should redispatch modifier key events to the window", () => {
+  describe("keys", () => {
+    // A key press bubbles from the editor to the window once. A second copy would run
+    // a command such as closing a tab twice.
+    it("should not send a key press to the window a second time", () => {
       renderEditor();
-      const editor = monaco.editorInstance;
-      const onWindowKeyDown = vi.fn();
-      const onWindowKeyUp = vi.fn();
-      window.addEventListener("keydown", onWindowKeyDown);
-      window.addEventListener("keyup", onWindowKeyUp);
-      editor.emitKeyDown({
-        browserEvent: new KeyboardEvent("keydown", { ctrlKey: true, key: "p" }),
-      });
-      editor.emitKeyUp({
-        browserEvent: new KeyboardEvent("keyup", { metaKey: true, key: "p" }),
-      });
-      expect(onWindowKeyDown).toHaveBeenCalledTimes(1);
-      expect(onWindowKeyUp).toHaveBeenCalledTimes(1);
-      window.removeEventListener("keydown", onWindowKeyDown);
-      window.removeEventListener("keyup", onWindowKeyUp);
-    });
-
-    it("should not redispatch key events without a modifier", () => {
-      renderEditor();
-      const editor = monaco.editorInstance;
       const onWindowKeyDown = vi.fn();
       window.addEventListener("keydown", onWindowKeyDown);
-      editor.emitKeyDown({
-        browserEvent: new KeyboardEvent("keydown", { key: "a" }),
+      monaco.editorInstance.emitKeyDown({
+        browserEvent: new KeyboardEvent("keydown", { ctrlKey: true, key: "w" }),
       });
       expect(onWindowKeyDown).not.toHaveBeenCalled();
       window.removeEventListener("keydown", onWindowKeyDown);

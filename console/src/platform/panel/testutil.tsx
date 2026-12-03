@@ -67,7 +67,7 @@ export const createResourceTab = async (
 
 export interface PanelWrapperParams extends Pick<
   CreateConsoleWrapperParams,
-  "skipPermissionLoad"
+  "skipPermissionLoad" | "bindings"
 > {
   client: Synnax;
   store?: TestStore;
@@ -90,6 +90,7 @@ export const createPanelWrapper = async ({
   tabKey,
   project,
   skipPermissionLoad,
+  bindings,
 }: PanelWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -98,6 +99,7 @@ export const createPanelWrapper = async ({
     client,
     store,
     skipPermissionLoad,
+    bindings,
   });
   const projectKey =
     project ?? (await client.projects.create({ name: uniqueName("project") })).key;

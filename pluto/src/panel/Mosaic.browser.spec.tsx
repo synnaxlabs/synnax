@@ -14,9 +14,9 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { map, TimeSpan, uuid } from "@synnaxlabs/x";
 import {
   act,
@@ -170,13 +170,15 @@ describe("Panel.Mosaic", () => {
     wrapper = await createAsyncSynnaxWrapper({ client });
   });
 
+  const CREATE_TAB_BINDINGS = { [Panel.CREATE_TAB_COMMAND]: ["Mod+T"] };
+
   const renderMosaic = async ({
     panelKey,
-    reserved = [],
+    bindings = CREATE_TAB_BINDINGS,
     ...props
   }: Omit<Panel.MosaicProps, "children"> & {
     panelKey: panel.Key;
-    reserved?: Triggers.Trigger[];
+    bindings?: Record<string, string[]>;
   }): Promise<RenderResult> => {
     let bootstrap!: RenderResult;
     await act(async () => {
@@ -195,11 +197,11 @@ describe("Panel.Mosaic", () => {
       utils = render(
         <Errors.SuspenseBoundary loading={<div>loading</div>}>
           <Panel.Suspended panelKey={panelKey}>
-            <Triggers.Provider reserved={reserved}>
+            <Shortcut.Provider bindings={bindings}>
               <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
                 <Panel.Mosaic {...props}>{children}</Panel.Mosaic>
               </Tooltip.Config>
-            </Triggers.Provider>
+            </Shortcut.Provider>
           </Panel.Suspended>
         </Errors.SuspenseBoundary>,
         { wrapper },
@@ -437,13 +439,13 @@ describe("Panel.Mosaic", () => {
       expect(tip.textContent?.toLowerCase()).toContain("t");
     });
 
-    it("should open no create tooltip when the host reserves the shortcut", async () => {
+    it("should open no create tooltip when the host binds no key to create", async () => {
       const tab = resourceTab();
       const p = await createPanel(tab);
       const utils = await renderMosaic({
         panelKey: p.key,
         selected: [tab.key],
-        reserved: [Panel.CREATE_TAB_TRIGGER],
+        bindings: {},
       });
       await waitFor(() => expect(utils.getByText(contentText(tab))).toBeTruthy());
       const [create] = createButtons(utils);
@@ -492,17 +494,19 @@ describe("Panel.Mosaic", () => {
       const p = await splitPanel(a1, a2, b1, b2);
 
       const make = (selected: string[]): ReactElement => (
-        <Errors.SuspenseBoundary loading={<div>loading</div>}>
-          <Panel.Suspended panelKey={p.key}>
-            <Panel.Mosaic
-              selected={selected}
-              onSelect={stableOnSelect}
-              tabName={countingTabName}
-            >
-              {children}
-            </Panel.Mosaic>
-          </Panel.Suspended>
-        </Errors.SuspenseBoundary>
+        <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+          <Errors.SuspenseBoundary loading={<div>loading</div>}>
+            <Panel.Suspended panelKey={p.key}>
+              <Panel.Mosaic
+                selected={selected}
+                onSelect={stableOnSelect}
+                tabName={countingTabName}
+              >
+                {children}
+              </Panel.Mosaic>
+            </Panel.Suspended>
+          </Errors.SuspenseBoundary>
+        </Shortcut.Provider>
       );
 
       let bootstrap!: RenderResult;
@@ -877,18 +881,20 @@ describe("Panel.Mosaic", () => {
       let utils!: RenderResult;
       await act(async () => {
         utils = render(
-          <Haul.Provider>
-            <Errors.SuspenseBoundary loading={<div>loading</div>}>
-              <Panel.Suspended panelKey={a.key}>
-                <Panel.Mosaic tabName={tabName}>{children}</Panel.Mosaic>
-              </Panel.Suspended>
-              <Panel.Suspended panelKey={b.key}>
-                <Panel.Mosaic tabName={tabName} onSelect={onSelectB}>
-                  {children}
-                </Panel.Mosaic>
-              </Panel.Suspended>
-            </Errors.SuspenseBoundary>
-          </Haul.Provider>,
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={a.key}>
+                  <Panel.Mosaic tabName={tabName}>{children}</Panel.Mosaic>
+                </Panel.Suspended>
+                <Panel.Suspended panelKey={b.key}>
+                  <Panel.Mosaic tabName={tabName} onSelect={onSelectB}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
           { wrapper },
         );
       });
@@ -908,14 +914,16 @@ describe("Panel.Mosaic", () => {
       let utils!: RenderResult;
       await act(async () => {
         utils = render(
-          <Haul.Provider>
-            <DragProbe />
-            <Errors.SuspenseBoundary loading={<div>loading</div>}>
-              <Panel.Suspended panelKey={a.key}>
-                <Panel.Mosaic tabName={tabName}>{children}</Panel.Mosaic>
-              </Panel.Suspended>
-            </Errors.SuspenseBoundary>
-          </Haul.Provider>,
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <DragProbe />
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={a.key}>
+                  <Panel.Mosaic tabName={tabName}>{children}</Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
           { wrapper },
         );
       });
@@ -1000,15 +1008,17 @@ describe("Panel.Mosaic", () => {
       let utils!: RenderResult;
       await act(async () => {
         utils = render(
-          <Haul.Provider>
-            <Errors.SuspenseBoundary loading={<div>loading</div>}>
-              <Panel.Suspended panelKey={p.key}>
-                <Panel.Mosaic tabName={() => <TabKeyNameProbe />} onSelect={onSelect}>
-                  {children}
-                </Panel.Mosaic>
-              </Panel.Suspended>
-            </Errors.SuspenseBoundary>
-          </Haul.Provider>,
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic tabName={() => <TabKeyNameProbe />} onSelect={onSelect}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
           { wrapper },
         );
       });
@@ -1042,15 +1052,17 @@ describe("Panel.Mosaic", () => {
       let utils!: RenderResult;
       await act(async () => {
         utils = render(
-          <Haul.Provider>
-            <Errors.SuspenseBoundary loading={<div>loading</div>}>
-              <Panel.Suspended panelKey={p.key}>
-                <Panel.Mosaic tabName={() => <TabKeyNameProbe />} onSelect={onSelect}>
-                  {children}
-                </Panel.Mosaic>
-              </Panel.Suspended>
-            </Errors.SuspenseBoundary>
-          </Haul.Provider>,
+          <Shortcut.Provider bindings={CREATE_TAB_BINDINGS}>
+            <Haul.Provider>
+              <Errors.SuspenseBoundary loading={<div>loading</div>}>
+                <Panel.Suspended panelKey={p.key}>
+                  <Panel.Mosaic tabName={() => <TabKeyNameProbe />} onSelect={onSelect}>
+                    {children}
+                  </Panel.Mosaic>
+                </Panel.Suspended>
+              </Errors.SuspenseBoundary>
+            </Haul.Provider>
+          </Shortcut.Provider>,
           { wrapper },
         );
       });

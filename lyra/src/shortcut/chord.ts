@@ -119,7 +119,8 @@ const formatChord = (chord: Chord): string =>
 /** @returns the canonical text of a binding, with modifiers in a fixed order. */
 export const format = (binding: Binding): string => binding.map(formatChord).join(" ");
 
-const isMac = (os?: runtime.OS): boolean => os === "macOS";
+/** @returns whether Mod means Command on the platform. */
+export const isMac = (os?: runtime.OS): boolean => os === "macOS";
 
 const typedKey = (key: string): string | null => {
   if (key === " ") return "Space";
