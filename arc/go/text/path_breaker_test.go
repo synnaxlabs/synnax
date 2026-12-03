@@ -157,12 +157,14 @@ var _ = Describe("Bare channel paths (breaker)", func() {
 		Expect(diagnostics.Ok()).To(BeFalse())
 	})
 
-	It("P1 probe: an authority entry that names a function", func(ctx SpecContext) {
-		inter, diagnostics := analyze(
+	It("P1 keeps a bare authority entry that names a function, as v0.62 did", func(
+		ctx SpecContext,
+	) {
+		_, diagnostics := analyze(
 			ctx,
-			"func g() f64 {\n    return 1.0\n}\nauthority (g 200)\n"+
+			"authority (g 200)\nfunc g() f64 {\n    return 1.0\n}\n"+
 				"stand.sensors.pt_01 -> stand.valve_cmd",
 		)
-		Expect(diagnostics.Ok()).To(BeFalse(), "authorities: %v", inter.Authorities)
+		Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 	})
 })
