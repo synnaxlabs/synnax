@@ -102,7 +102,7 @@ typeface, and the icon set.
 - `forms.md`: modals, forms, auto values, table input
 - `tasks.md`: task forms, devices, port maps
 - `shared-items.md`: shared items, pickers, color picker
-- `symbols.md`: symbol motion, symbol editor
+- `symbols.md`: symbol motion, symbol editor, schematic editing
 - `menus.md`: menus and selects
 - `lists.md`: lists with checkboxes, carets, group headings, record tables
 - `explorers.md`: explorer bars, view tabs, filter chips, record headers, page sections,
