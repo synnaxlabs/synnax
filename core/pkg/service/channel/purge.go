@@ -50,9 +50,31 @@ func Purge(
 	if err != nil {
 		return nil, err
 	}
-	kept, err := keptData(ctx, db, stored)
+	removed, empty, err := splitKeys(ctx, db, stored, keys)
 	if err != nil {
 		return nil, err
+	}
+	if err = checkIndexes(ctx, ts, stored, removed); err != nil {
+		return nil, err
+	}
+	if err = ts.Delete(removed.Uint32()); err != nil {
+		return nil, err
+	}
+	return empty, nil
+}
+
+// splitKeys returns the keys of keys whose data KeptData lists, and the keys that hold
+// no data. It refuses a key with a channel record and a key whose data a pending drop
+// holds.
+func splitKeys(
+	ctx context.Context,
+	db *gorp.DB,
+	stored []cesium.StoredKey,
+	keys []Key,
+) (removed, empty Keys, err error) {
+	kept, err := keptData(ctx, db, stored)
+	if err != nil {
+		return nil, nil, err
 	}
 	keptKeys := set.New(lo.Map(kept, func(k cesium.StoredKey, _ int) Key {
 		return Key(k.Key)
@@ -61,7 +83,6 @@ func Purge(
 	held := set.New(lo.FilterMap(stored, func(k cesium.StoredKey, _ int) (Key, bool) {
 		return Key(k.Key), !k.Deleted
 	})...)
-	var removed, empty Keys
 	for _, k := range keys {
 		if keptKeys.Contains(k) {
 			removed = append(removed, k)
@@ -72,10 +93,10 @@ func Purge(
 			SkipMissingKeys().
 			Exists(ctx, db)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if recorded {
-			return nil, errors.Wrapf(
+			return nil, nil, errors.Wrapf(
 				validate.ErrValidation,
 				"channel %d has a channel record. To remove its data, delete the "+
 					"channel",
@@ -84,7 +105,7 @@ func Purge(
 		}
 		// Data with no record that KeptData does not list belongs to a pending drop.
 		if held.Contains(k) {
-			return nil, errors.Wrapf(
+			return nil, nil, errors.Wrapf(
 				validate.ErrValidation,
 				"channel %d has a delete in progress. Start the Core to finish it",
 				k,
@@ -92,6 +113,17 @@ func Purge(
 		}
 		empty = append(empty, k)
 	}
+	return removed, empty, nil
+}
+
+// checkIndexes refuses a purge of removed when it holds the index of another stored
+// channel, which keeps its data.
+func checkIndexes(
+	ctx context.Context,
+	ts *cesium.DB,
+	stored []cesium.StoredKey,
+	removed Keys,
+) error {
 	purged := set.New(removed...)
 	for _, k := range stored {
 		if k.Deleted || purged.Contains(Key(k.Key)) {
@@ -103,10 +135,10 @@ func Purge(
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !ch.IsIndex && purged.Contains(Key(ch.Index)) {
-			return nil, errors.Wrapf(
+			return errors.Wrapf(
 				validate.ErrValidation,
 				"channel %d is the index of channel %d, which keeps its data. Purge "+
 					"both channels together",
@@ -115,10 +147,7 @@ func Purge(
 			)
 		}
 	}
-	if err = ts.Delete(removed.Uint32()); err != nil {
-		return nil, err
-	}
-	return empty, nil
+	return nil
 }
 
 // keptData returns each key of stored that holds data with no channel record in db and
