@@ -1671,6 +1671,20 @@ Node union on variant {
 					host Host { @go validate pattern "^x" }
 				}
 			`, "test.Device.host has both a @validate and a @go validate pattern rule"),
+			Entry("with a portable pattern that its type's Go pattern hides", `
+				Pointer = string { @go validate pattern "^/" }
+				Device struct {
+					pointer Pointer { @validate pattern "^/a$" }
+				}
+			`, "test.Device.pointer has both a @validate and a @go validate pattern rule"),
+			Entry("with a Go pattern on a type whose base sets a portable one", `
+				Host = string { @validate pattern "^h" }
+				Strict = Host { @go validate pattern "^x" }
+			`, "test.Strict has both a @validate and a @go validate pattern rule"),
+			Entry("with a Go pattern on a type whose base sets one", `
+				Pointer = string { @go validate pattern "^/" }
+				Strict = Pointer { @go validate pattern "^/a" }
+			`, "test.Strict has a pattern rule, but its type already sets one"),
 			Entry("with a portable pattern in RE2-only syntax", `
 				Device struct {
 					name string { @validate pattern "(?i)^a$" }
