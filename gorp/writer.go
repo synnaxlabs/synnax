@@ -273,9 +273,9 @@ func (w *Writer[K, E]) find(
 
 // storedLinks returns the links that the record with key k holds at its first write in
 // tx, and whether the index of every reference gave them. It reads them from the index
-// of each reference that has loaded, and else from e, or from stored, the encoded
-// record, when e is nil. A record that cannot be decoded fails the write, so that no
-// change misses a removed link.
+// of each reference that has loaded, and else from e. When e is nil, it decodes e from
+// stored, the encoded record. A record that cannot be decoded fails the write, so that
+// no change misses a removed link.
 func (w *Writer[K, E]) storedLinks(k K, e *E, stored []byte) ([]Link, bool, error) {
 	var (
 		links   []Link
