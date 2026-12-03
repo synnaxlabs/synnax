@@ -49,6 +49,17 @@ cc_library(
 )
 
 cc_test(
+    name = "blocked_test",
+    srcs = ["blocked_test.cpp"],
+    deps = [
+        "//driver/arc",
+        "//driver/control",
+        "//x/cpp/control",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "arc_test",
     srcs = ["arc_test.cpp"],
     tags = ["requires-core"],
