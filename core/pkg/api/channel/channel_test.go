@@ -979,13 +979,35 @@ var _ = Describe("Service", func() {
 				},
 			)
 			It(
-				"Should refuse a move that heals a schematic the author cannot update",
+				"Should name a schematic that the author can retrieve but not update",
 				func(ctx SpecContext) {
 					g, dead, live, s := healable(ctx)
+					grantOn(
+						ctx,
+						author.ResourceID(),
+						[]access.Action{access.ActionRetrieve},
+						schematic.ResourceID(s),
+					)
 					Expect(move(ctx, g, live)).Error().To(denied(
 						author.ResourceID(),
 						access.ActionUpdate,
 						schematic.ResourceID(s),
+					))
+					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())
+					Expect(shown(ctx, s)).To(Equal(dead.Key()))
+				},
+			)
+			It(
+				"Should name no record when the heal changes a schematic the author cannot retrieve",
+				func(ctx SpecContext) {
+					g, dead, live, s := healable(ctx)
+					Expect(move(ctx, g, live)).Error().To(SatisfyAll(
+						MatchError(access.ErrDenied),
+						MatchError(fmt.Sprintf(
+							"%s cannot update a record that it cannot retrieve: %s",
+							author.ResourceID(),
+							access.ErrDenied,
+						)),
 					))
 					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())
 					Expect(shown(ctx, s)).To(Equal(dead.Key()))

@@ -532,7 +532,7 @@ var _ = Describe("Move", func() {
 
 		It("Should refuse a folder that does not exist", func(ctx SpecContext) {
 			live := create(ctx, UniqueChannelName(), nil)
-			missing := group.Group{Key: group.Key(uuid.New())}
+			missing := group.Group{Key: uuid.New()}
 			Expect(move(
 				ctx,
 				[]channel.Key{live.Key()},

@@ -62,7 +62,9 @@ type Returns interface {
 // no resource type must be placed in exactly one record, unless it is a mirror
 // (ServiceConfig.Mirrors), whose changes need nothing. A write that changes only
 // mirrors fails. Policies are read from committed state, so a policy or role that apply
-// stages grants nothing. A denial wraps access.ErrDenied and names the record.
+// stages grants nothing. A denial wraps access.ErrDenied and names the record, unless
+// only Gorp's derived updates changed the record, as a heal or a detach does, and the
+// subject cannot retrieve it.
 func Write[RQ, RS freighter.Payload](
 	s *Service,
 	apply func(context.Context, gorp.Tx, RQ) (RS, error),
@@ -257,9 +259,12 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 	subject := auth.GetSubject(ctx)
 	changes := gorp.ChangesOf(tx)
 	createdOrDeleted := make(set.Set[gorp.Target], len(changes))
+	derived := make(set.Set[resource.ID])
 	for _, c := range changes {
 		if c.Kind != gorp.ChangeUpdate {
 			createdOrDeleted.Add(c.Record)
+		} else if id, ok := resourceOf(c.Record); ok && c.Derived {
+			derived.Add(id)
 		}
 	}
 	mirrored, checked := false, false
@@ -293,10 +298,30 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 			Action:  action,
 			Objects: lo.Uniq(objects),
 		}); err != nil {
-			return err
+			return s.hide(ctx, subject, derived, err)
 		}
 	}
 	return nil
+}
+
+// hide returns err, or for a denial on a record of derived that subject cannot
+// retrieve, a denial that names no record.
+func (s *Service) hide(
+	ctx context.Context,
+	subject resource.ID,
+	derived set.Set[resource.ID],
+	err error,
+) error {
+	denied, ok := errors.AsType[access.DeniedError](err)
+	if !ok || !derived.Contains(denied.Object) {
+		return err
+	}
+	allowed, aErr := s.cfg.RBAC.NewEnforcer(s.cfg.DB).
+		Allowed(ctx, subject, access.ActionRetrieve)
+	if aErr != nil {
+		return aErr
+	}
+	return Redact(err, allowed)
 }
 
 // accessNeeds maps each action to the resources that a write needs it on.

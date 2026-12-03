@@ -395,8 +395,11 @@ var _ = Describe("Write", func() {
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Label.NewWriter(tx).Delete(ctx, l.Key)
 				},
-				granted: []need{{access.ActionDelete, l.ResourceID()}},
-				needed:  need{access.ActionUpdate, holder.ResourceID()},
+				granted: []need{
+					{access.ActionDelete, l.ResourceID()},
+					{access.ActionRetrieve, holder.ResourceID()},
+				},
+				needed: need{access.ActionUpdate, holder.ResourceID()},
 			}
 		}),
 		Entry(
@@ -815,6 +818,27 @@ var _ = Describe("Write", func() {
 					}).
 					Exec(ctx, tx)
 			})).To(denied(u, access.ActionUpdate, other.ResourceID()))
+		},
+	)
+
+	It(
+		"Should name no record in a denial on a detached record that the subject cannot retrieve",
+		func(ctx SpecContext) {
+			l := createLabel(ctx)
+			createRange(ctx, nil, l.Key)
+			u := newUser(ctx)
+			grant(ctx, u, access.ActionDelete, l.ResourceID())
+			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+				return svc.Label.NewWriter(tx).Delete(ctx, l.Key)
+			})).To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(fmt.Sprintf(
+					"%s cannot update a record that it cannot retrieve: %s",
+					u.ResourceID(),
+					access.ErrDenied,
+				)),
+			))
+			Expect(labelExists(ctx, l.Key)).To(BeTrue())
 		},
 	)
 

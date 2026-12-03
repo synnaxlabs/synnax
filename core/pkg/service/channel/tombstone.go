@@ -578,9 +578,9 @@ func (s *Service) arrivals(
 	to := maps.Clone(moves)
 	var taken Keys
 	for _, c := range moving {
-		next := c
-		next.Group = moves[c.Key()]
-		takes, err := s.takesIndex(ctx, snap, c.Key(), c.Group, next)
+		from := c.Group
+		c.Group = moves[c.Key()]
+		takes, err := s.takesIndex(ctx, snap, c.Key(), from, c)
 		if err != nil {
 			return nil, err
 		}
@@ -590,7 +590,7 @@ func (s *Service) arrivals(
 		if _, ok := moves[c.Index()]; !ok {
 			taken = append(taken, c.Index())
 		}
-		to[c.Index()] = next.Group
+		to[c.Index()] = c.Group
 	}
 	if len(taken) > 0 {
 		var indexes []Channel
