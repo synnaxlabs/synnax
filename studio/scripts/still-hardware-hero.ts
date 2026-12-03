@@ -82,7 +82,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       },
     });
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Hardware", { exact: true }).first());
     await session.waitFor(page.locator(".console-task-configure:visible").first());
     await capture.openToolbar(session, "device");

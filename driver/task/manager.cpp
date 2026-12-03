@@ -273,9 +273,9 @@ x::errors::Error Manager::serve(const std::function<void()> &on_started) {
         // The stream stays open, so the frames after the drop still apply.
         if (this->missed) {
             this->missed = false;
-            LOG(WARNING) << "the Core dropped task changes because the Driver fell "
-                            "behind. Reading the tasks, control state, and rack name "
-                            "again.";
+            LOG(WARNING) << "the Driver missed task changes because it fell behind "
+                            "or because its access changed. Reading the tasks, "
+                            "control state, and rack name again.";
             // The bus filters local writes with the control mirror, so it holds them
             // while the mirror is read first. A failed read keeps the last mirror
             // and leaves the read to the monitor loop. A failed sync ends the run with

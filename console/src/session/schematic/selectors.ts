@@ -16,6 +16,7 @@ import {
   type LegendState,
   SLICE_NAME,
   type SliceState,
+  type SnapState,
   type State,
   type StoreState,
   type ToolbarState,
@@ -124,6 +125,10 @@ const selectTooltipsDisabled = (params: KeyedSelectorParams): boolean =>
   selectState(params).tooltipsDisabled;
 
 export const useSelectTooltipsDisabled = createSelector(selectTooltipsDisabled);
+
+const selectSnap = (params: KeyedSelectorParams): SnapState => selectState(params).snap;
+
+export const useSelectSnap = createSelector(selectSnap);
 
 const selectViewport = (params: KeyedSelectorParams): Viewport =>
   selectState(params).viewport;

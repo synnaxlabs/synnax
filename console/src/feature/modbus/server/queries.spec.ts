@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { modbus } from "@synnaxlabs/client";
+import { modbus } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -37,7 +37,9 @@ describe("Modbus server queries", async () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.data?.name).toBe(server.name));
-      expect(result.current.data?.status).toBeDefined();
+      expect(result.current.data?.status?.owner).toEqual(
+        modbus.server.resourceID(server.key),
+      );
     });
   });
 

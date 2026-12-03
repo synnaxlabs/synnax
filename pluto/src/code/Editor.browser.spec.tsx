@@ -255,6 +255,50 @@ describe("Editor", () => {
     );
   });
 
+  describe("global triggers", () => {
+    /** @returns the key downs of the code that the window sees while keys are typed. */
+    const keyDowns = async (keys: string, code: string): Promise<KeyboardEvent[]> => {
+      const editor = await renderEditor();
+      editor.focus();
+      const seen: KeyboardEvent[] = [];
+      const record = (e: KeyboardEvent): void => {
+        if (e.code === code) seen.push(e);
+      };
+      window.addEventListener("keydown", record);
+      onTestFinished(() => window.removeEventListener("keydown", record));
+      await userEvent.keyboard(keys);
+      return seen;
+    };
+
+    // Monaco binds Control+P to a no-op, and leaves Control+S and Control+= alone.
+    it.each([
+      ["p", "KeyP"],
+      ["s", "KeyS"],
+      ["=", "Equal"],
+    ])(
+      "should send Control+%s to the window once",
+      async (key, code) => {
+        expect(await keyDowns(`{Control>}${key}{/Control}`, code)).toHaveLength(1);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should send the repeats of a held Control+P to the window as repeats",
+      async () => {
+        const seen = await keyDowns("{Control>}{p>3}{/p}{/Control}", "KeyP");
+        expect(seen.map((e) => e.repeat)).toEqual([false, true, true]);
+      },
+      MONACO_TIMEOUT,
+    );
+
+    it(
+      "should keep a key the editor binds with no modifier from the window",
+      async () => expect(await keyDowns("{Tab}", "Tab")).toHaveLength(0),
+      MONACO_TIMEOUT,
+    );
+  });
+
   describe("view problem", () => {
     it(
       "should show the linked code before the message",

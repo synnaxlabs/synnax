@@ -22,8 +22,6 @@ export interface NavProps {
   connection?: Shell.ConnectionCore | null;
   /** A menu that the connection island opens on click. */
   connectionMenu?: ReactNode;
-  /** Content of an island after the version, such as a back button. */
-  start?: ReactNode;
   /** Buttons that share the island of the theme toggle. */
   actions?: ReactNode;
 }
@@ -36,7 +34,6 @@ export interface NavProps {
 export const Nav = ({
   connection,
   connectionMenu,
-  start,
   actions,
 }: NavProps): ReactElement => {
   const os = OS.use();
@@ -50,7 +47,6 @@ export const Nav = ({
             <Version.Badge />
           </Shell.Island>
         )}
-        {start != null && <Shell.Island>{start}</Shell.Island>}
       </Flex.Box>
       <Flex.Box x align="center" gap="medium">
         <Shell.Connection core={connection} menu={connectionMenu} />

@@ -35,12 +35,12 @@ class UserLoginLogout(ConsoleCase):
         self.log("User registered, now logging out...")
 
         # Log out
-        self.console.access.logout()
+        self.console.access.log_out()
         self.log("Logged out successfully")
 
         # Log in as the new user
         self.log(f"Logging in as {username}...")
-        self.console.access.login(username=username, password=password)
+        self.console.access.log_in(username=username, password=password)
 
         # Verify we're logged in by checking for the name in the user badge
         user_badge = self.page.get_by_text(name, exact=True)

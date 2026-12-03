@@ -12,6 +12,7 @@ import { fireEvent, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
 
 const noop = () => {};
@@ -32,6 +33,11 @@ const wrapper = ({ children }: PropsWithChildren): ReactElement => (
 
 const renderTriggers = (props: Partial<Diagram.UseTriggersProps>): void => {
   renderHook(() => Diagram.useTriggers({ ...defaultProps, ...props }), { wrapper });
+};
+
+const press = (...codes: string[]): void => {
+  codes.forEach((code) => fireEvent.keyDown(document.body, { code }));
+  [...codes].reverse().forEach((code) => fireEvent.keyUp(document.body, { code }));
 };
 
 describe("Diagram.useTriggers", () => {
@@ -139,11 +145,6 @@ describe("Diagram.useTriggers", () => {
   });
 
   describe("read-only diagrams", () => {
-    const press = (...codes: string[]): void => {
-      codes.forEach((code) => fireEvent.keyDown(document.body, { code }));
-      [...codes].reverse().forEach((code) => fireEvent.keyUp(document.body, { code }));
-    };
-
     it("should withhold the shortcuts that change the diagram", () => {
       const onUndo = vi.fn();
       const onRedo = vi.fn();
@@ -178,6 +179,50 @@ describe("Diagram.useTriggers", () => {
       expect(onCopy).toHaveBeenCalledOnce();
       expect(onSelectAll).toHaveBeenCalledOnce();
       expect(onClearSelection).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("snap", () => {
+    const SNAP: Diagram.snap.State = { disabled: false, mode: "partner" };
+
+    const renderSnap = (props: Partial<Diagram.UseTriggersProps>) => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      const value: Diagram.ContextValue = {
+        editable: true,
+        visible: true,
+        onEditableChange: noop,
+        viewportMode: "select",
+        onViewportModeChange: noop,
+        triggers: Viewport.DEFAULT_TRIGGERS.select,
+        fitViewOnResize: false,
+        setFitViewOnResize: noop,
+        fitViewOptions: {},
+        hasFocus: () => false,
+        zoom: noop,
+        snap: SNAP,
+        onSnapChange,
+      };
+      const SnapWrapper = ({ children }: PropsWithChildren): ReactElement => (
+        <Triggers.Provider>
+          <Diagram.Context value={value}>{children}</Diagram.Context>
+        </Triggers.Provider>
+      );
+      renderHook(() => Diagram.useTriggers({ ...defaultProps, ...props }), {
+        wrapper: SnapWrapper,
+      });
+      return onSnapChange;
+    };
+
+    it("should turn snapping off on Control+Quote", () => {
+      const onSnapChange = renderSnap({});
+      press("ControlLeft", "Quote");
+      expect(onSnapChange).toHaveBeenCalledExactlyOnceWith({ ...SNAP, disabled: true });
+    });
+
+    it("should leave snapping alone on a read-only diagram", () => {
+      const onSnapChange = renderSnap({ editable: false });
+      press("ControlLeft", "Quote");
+      expect(onSnapChange).not.toHaveBeenCalled();
     });
   });
 });

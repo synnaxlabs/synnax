@@ -32,5 +32,5 @@ export * from "@/session/store";
 export * from "@/session/synchronizer";
 export * from "@/session/table";
 export * from "@/session/theme";
-export * from "@/session/useLogout";
+export * from "@/session/useLogOut";
 export * from "@/session/version";

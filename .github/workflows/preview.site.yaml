@@ -69,6 +69,7 @@ jobs:
       - name: Set up pnpm and Node.js
         if: inputs.prebuilt
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           install: "false"
 

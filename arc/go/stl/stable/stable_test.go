@@ -86,6 +86,18 @@ var _ = Describe("StableFor", func() {
 		s = MustSucceed(node.New(analyzed))
 	})
 
+	oneSecondCfg := func() node.Config {
+		return node.Config{
+			Node: ir.Node{
+				Type: "stable_for",
+				Inputs: types.Params{
+					{Name: "duration", Type: types.TimeSpan(), Value: telem.SecondTS},
+				},
+			},
+			State: s.Node("stable"),
+		}
+	}
+
 	Describe("Factory.Create", func() {
 		It("Should create node for stable_for type", func() {
 			n := MustSucceed(module.Create(node.Config{
@@ -155,19 +167,7 @@ var _ = Describe("StableFor", func() {
 		)
 
 		It("Should emit when value is stable for duration", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send value 5 at time 1s
@@ -209,19 +209,7 @@ var _ = Describe("StableFor", func() {
 		})
 
 		It("Should reset timer when value changes", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send value 5 at time 0
@@ -287,19 +275,7 @@ var _ = Describe("StableFor", func() {
 		})
 
 		It("Should not emit same value twice", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send value 5 at time 1
@@ -346,19 +322,7 @@ var _ = Describe("StableFor", func() {
 		})
 
 		It("Should emit different value after stable period", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send value 5
@@ -422,19 +386,7 @@ var _ = Describe("StableFor", func() {
 		})
 
 		It("Should handle multiple values in single input", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send multiple values, ending with 7 at 0.4s (400ms)
@@ -480,19 +432,7 @@ var _ = Describe("StableFor", func() {
 		It(
 			"Should stamp the output with the newest input sample, not the cycle",
 			func(ctx SpecContext) {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "stable_for",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.TimeSpan(),
-								Value: telem.SecondTS,
-							},
-						},
-					},
-					State: s.Node("stable"),
-				}
+				cfg := oneSecondCfg()
 				source := s.Node("source")
 				currentTime = 0
 				*source.Output(0) = telem.NewSeriesV[uint8](5)
@@ -529,19 +469,7 @@ var _ = Describe("StableFor", func() {
 		)
 
 		It("Should handle same value repeated in input", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send same value multiple times

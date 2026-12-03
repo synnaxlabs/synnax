@@ -1088,6 +1088,22 @@ var _ = Describe("Time", func() {
 			Expect(diagnostics.Ok()).To(BeTrue())
 			s = MustSucceed(node.New(analyzed))
 		})
+		createWait := func() (node.Node, *node.State) {
+			GinkgoHelper()
+			n := MustSucceed(factory.Create(node.Config{
+				Node: ir.Node{
+					Type: "wait",
+					Inputs: types.Params{
+						{Name: "duration", Type: types.TimeSpan(), Value: telem.Second},
+					},
+				},
+				State: s.Node("wait_1"),
+			}))
+			waitNode := s.Node("wait_1")
+			*waitNode.Output(0) = telem.NewSeriesV[uint8]()
+			*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+			return n, waitNode
+		}
 		It("Should create node for wait type", func() {
 			cfg := node.Config{
 				Node: ir.Node{
@@ -1410,23 +1426,7 @@ var _ = Describe("Time", func() {
 		It(
 			"Should start timing from channel input that activates the stage",
 			func(ctx SpecContext) {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "wait",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.TimeSpan(),
-								Value: telem.Second,
-							},
-						},
-					},
-					State: s.Node("wait_1"),
-				}
-				n := MustSucceed(factory.Create(cfg))
-				waitNode := s.Node("wait_1")
-				*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-				*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+				n, _ := createWait()
 
 				// Simulate stage activation via channel input at elapsed=5s.
 				// The wait should record this as its start time even though it
@@ -1529,23 +1529,7 @@ var _ = Describe("Time", func() {
 		It(
 			"Should call MarkSelfChanged when active but not yet fired",
 			func(ctx SpecContext) {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "wait",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.TimeSpan(),
-								Value: telem.Second,
-							},
-						},
-					},
-					State: s.Node("wait_1"),
-				}
-				n := MustSucceed(factory.Create(cfg))
-				waitNode := s.Node("wait_1")
-				*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-				*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+				n, _ := createWait()
 
 				selfChangedCalls := 0
 				// First tick at 0: starts timer, should call MarkSelfChanged
@@ -1602,23 +1586,7 @@ var _ = Describe("Time", func() {
 		It(
 			"Should call MarkSelfChanged on channel input to survive non-tick cycles",
 			func(ctx SpecContext) {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "wait",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.TimeSpan(),
-								Value: telem.Second,
-							},
-						},
-					},
-					State: s.Node("wait_1"),
-				}
-				n := MustSucceed(factory.Create(cfg))
-				waitNode := s.Node("wait_1")
-				*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-				*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+				n, _ := createWait()
 
 				selfChangedCalls := 0
 				// First tick at 0: starts timer
@@ -1675,23 +1643,7 @@ var _ = Describe("Time", func() {
 		It(
 			"Should not fire on channel input even when duration elapsed",
 			func(ctx SpecContext) {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "wait",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.TimeSpan(),
-								Value: telem.Second,
-							},
-						},
-					},
-					State: s.Node("wait_1"),
-				}
-				n := MustSucceed(factory.Create(cfg))
-				waitNode := s.Node("wait_1")
-				*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-				*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+				n, _ := createWait()
 
 				// First tick at 0 to set start time
 				n.Next(node.Context{
@@ -2072,8 +2024,9 @@ var _ = Describe("Time", func() {
 				factory = MustSucceed(time.NewHost(ctx, nil, nil, nil))
 				s = newState(ctx, telem.Second)
 			})
-			It("Should set deadline to startTime + duration", func(ctx SpecContext) {
-				cfg := node.Config{
+			createWait := func() (node.Node, *node.State) {
+				GinkgoHelper()
+				n := MustSucceed(factory.Create(node.Config{
 					Node: ir.Node{
 						Type: "wait",
 						Inputs: types.Params{
@@ -2085,11 +2038,14 @@ var _ = Describe("Time", func() {
 						},
 					},
 					State: s.Node("wait_1"),
-				}
-				n := MustSucceed(factory.Create(cfg))
+				}))
 				waitNode := s.Node("wait_1")
 				*waitNode.Output(0) = telem.NewSeriesV[uint8]()
 				*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+				return n, waitNode
+			}
+			It("Should set deadline to startTime + duration", func(ctx SpecContext) {
+				n, _ := createWait()
 
 				var deadline telem.TimeSpan
 				n.Next(node.Context{
@@ -2129,23 +2085,7 @@ var _ = Describe("Time", func() {
 				Expect(deadline).To(Equal(telem.TimeSpanMax))
 			})
 			It("Should not set deadline after firing", func(ctx SpecContext) {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "wait",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.TimeSpan(),
-								Value: telem.Second,
-							},
-						},
-					},
-					State: s.Node("wait_1"),
-				}
-				n := MustSucceed(factory.Create(cfg))
-				waitNode := s.Node("wait_1")
-				*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-				*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+				n, _ := createWait()
 
 				n.Next(node.Context{
 					Context:         ctx,
@@ -2178,23 +2118,7 @@ var _ = Describe("Time", func() {
 			It(
 				"Should not set a deadline on the pass that fires",
 				func(ctx SpecContext) {
-					cfg := node.Config{
-						Node: ir.Node{
-							Type: "wait",
-							Inputs: types.Params{
-								{
-									Name:  "duration",
-									Type:  types.TimeSpan(),
-									Value: telem.Second,
-								},
-							},
-						},
-						State: s.Node("wait_1"),
-					}
-					n := MustSucceed(factory.Create(cfg))
-					waitNode := s.Node("wait_1")
-					*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-					*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+					n, waitNode := createWait()
 
 					n.Next(node.Context{
 						Context:         ctx,
@@ -2218,23 +2142,7 @@ var _ = Describe("Time", func() {
 				},
 			)
 			It("Should set correct deadline after reset", func(ctx SpecContext) {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "wait",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.TimeSpan(),
-								Value: telem.Second,
-							},
-						},
-					},
-					State: s.Node("wait_1"),
-				}
-				n := MustSucceed(factory.Create(cfg))
-				waitNode := s.Node("wait_1")
-				*waitNode.Output(0) = telem.NewSeriesV[uint8]()
-				*waitNode.OutputTime(0) = telem.NewSeriesV[telem.TimeStamp]()
+				n, _ := createWait()
 
 				n.Next(node.Context{
 					Context:         ctx,
