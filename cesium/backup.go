@@ -127,23 +127,12 @@ func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
 		if err != nil {
 			return nil, err
 		}
-		exists, err := dir.Exists(meta.File)
+		idx, err := namedIndex(context.Background(), dir, codec)
 		if err != nil {
 			return nil, err
 		}
-		if !exists {
-			continue
-		}
-		ch, err := meta.Read(context.Background(), dir, codec)
-		// Open skips a channel whose metadata does not decode, so it keeps no index.
-		if errors.Is(err, meta.ErrInvalid) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if !ch.IsIndex && ch.Index != 0 && in.has(ch.Index) {
-			kept.Add(ch.Index)
+		if idx != 0 && in.has(idx) {
+			kept.Add(idx)
 		}
 	}
 	return kept, nil

@@ -1778,7 +1778,5 @@ var _ = Describe("Background removal", func() {
 	It("Should not delete a channel once the DB is closed", func() {
 		Expect(db.Close()).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{key})).To(MatchError(cesium.ErrDBClosed))
-		Expect(db.Delete([]cesium.ChannelKey{key})).
-			To(MatchError(cesium.ErrDBClosed))
 	})
 })
