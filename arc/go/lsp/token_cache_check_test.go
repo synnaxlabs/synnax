@@ -76,6 +76,7 @@ var _ = Describe("Check: the tokens of a request by position", func() {
 	) (uint64, uint64) {
 		GinkgoHelper()
 		measure := func() uint64 {
+			GinkgoHelper()
 			var start, end runtime.MemStats
 			runtime.GC()
 			runtime.ReadMemStats(&start)
