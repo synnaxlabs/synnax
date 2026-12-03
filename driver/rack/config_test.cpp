@@ -310,7 +310,7 @@ TEST_F(RackConfigTest, LoginKeepsSavedRack) {
         x::uuid::UUID::parse(client.connectivity->check().cluster_key)
     );
     save_unenrolled_remote_info(rack.key, cluster_key.to_string());
-    const auto cfg = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto cfg = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_EQ(cfg.rack.key, rack.key);
     const auto loaded = ASSERT_NIL_P(Config::load(args, brk));
     ASSERT_EQ(loaded.rack.key, rack.key);
@@ -322,8 +322,8 @@ TEST_F(RackConfigTest, LoginKeepsSavedRack) {
 /// @brief it should log in as the rack that the saved API key logs in as, so a second
 /// login keeps the rack.
 TEST_F(RackConfigTest, LoginKeepsEnrolledRack) {
-    const auto first = ASSERT_NIL_P(Config::login(args, test_client_config()));
-    const auto second = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
+    const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_EQ(second.rack.key, first.rack.key);
     ASSERT_NE(second.connection.api_key, first.connection.api_key);
     const auto loaded = ASSERT_NIL_P(Config::load(args, brk));
@@ -333,42 +333,42 @@ TEST_F(RackConfigTest, LoginKeepsEnrolledRack) {
 /// @brief it should log in as the rack of the saved API key when the saved state has no
 /// cluster key.
 TEST_F(RackConfigTest, LoginKeepsEnrolledRackWithoutClusterKey) {
-    const auto first = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_NIL(Config::save_remote_info(args, RemoteInfo{}));
-    const auto second = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_EQ(second.rack.key, first.rack.key);
 }
 
 /// @brief it should not send the saved API key to a Core at another address.
 TEST_F(RackConfigTest, LoginSkipsSavedKeyAtOtherAddress) {
-    const auto first = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     auto other = key_conn(first.connection.api_key);
     other.port = 1;
     ASSERT_NIL(Config::save_api_key(args, other));
-    const auto second = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_NE(second.rack.key, first.rack.key);
 }
 
 /// @brief it should not send the saved API key without TLS when it was saved with TLS.
 TEST_F(RackConfigTest, LoginSkipsSavedKeyWithoutTLS) {
-    const auto first = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     auto secure = key_conn(first.connection.api_key);
     secure.secure = true;
     ASSERT_NIL(Config::save_api_key(args, secure));
-    const auto second = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_NE(second.rack.key, first.rack.key);
 }
 
 /// @brief it should not send the saved API key without TLS when it was saved with a CA
 /// certificate.
 TEST_F(RackConfigTest, LoginSkipsSavedKeyWithCACert) {
-    const auto first = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     auto saved = key_conn(first.connection.api_key);
     saved.ca_cert = "/etc/synnax/ca.pem";
     ASSERT_NIL(Config::save_api_key(args, saved));
     auto conn = test_client_config();
     conn.secure = false;
-    const auto second = ASSERT_NIL_P(Config::login(args, conn));
+    const auto second = ASSERT_NIL_P(Config::log_in(args, conn));
     ASSERT_NE(second.rack.key, first.rack.key);
 }
 
@@ -377,16 +377,16 @@ TEST_F(RackConfigTest, LoginSkipsSavedKeyWithCACert) {
 TEST_F(RackConfigTest, LoginIgnoresClientCACertWhenSecureIsSet) {
     auto conn = test_client_config();
     conn.secure = false;
-    const auto first = ASSERT_NIL_P(Config::login(args, conn));
+    const auto first = ASSERT_NIL_P(Config::log_in(args, conn));
     x::env::set("SYNNAX_CA_CERT", "/etc/synnax/ca.pem");
     x::defer::defer unset_env([] { x::env::unset("SYNNAX_CA_CERT"); });
-    const auto second = ASSERT_NIL_P(Config::login(args, conn));
+    const auto second = ASSERT_NIL_P(Config::log_in(args, conn));
     ASSERT_EQ(second.rack.key, first.rack.key);
 }
 
 /// @brief it should create a new rack when the Core rejects the saved API key.
 TEST_F(RackConfigTest, LoginCreatesRackWhenSavedKeyRevoked) {
-    const auto first = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto first = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     const auto client = new_test_client();
     const auto keys = ASSERT_NIL_P(
         client.api_keys.retrieve({{"rack", std::to_string(first.rack.key)}})
@@ -395,7 +395,7 @@ TEST_F(RackConfigTest, LoginCreatesRackWhenSavedKeyRevoked) {
     for (const auto &k: keys)
         key_ids.push_back(k.key);
     ASSERT_NIL(client.api_keys.del(key_ids));
-    const auto second = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto second = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_NE(second.rack.key, 0);
     ASSERT_NE(second.rack.key, first.rack.key);
 }
@@ -410,7 +410,7 @@ TEST_F(RackConfigTest, LoginKeepsSavedRackWithUserKey) {
     );
     save_unenrolled_remote_info(rack.key, cluster_key.to_string());
     ASSERT_NIL(Config::save_api_key(args, key_conn(user_key.token)));
-    const auto cfg = ASSERT_NIL_P(Config::login(args, test_client_config()));
+    const auto cfg = ASSERT_NIL_P(Config::log_in(args, test_client_config()));
     ASSERT_EQ(cfg.rack.key, rack.key);
 }
 

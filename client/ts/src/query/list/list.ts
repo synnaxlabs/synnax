@@ -70,6 +70,11 @@ export interface List<D extends Data, C> {
    */
   getCached: () => Window<D, C> | undefined;
   /**
+   * Returns whether the query matches the cached record of key, with no network. Null
+   * when the cache holds no record of key, or only the Core can match the query.
+   */
+  matches: (key: record.Key) => boolean | null;
+  /**
    * Subscribes to changes in the window. The window is maintained while a subscriber
    * exists, and for a grace window after the last one leaves. A window that stops short
    * of the list's limit does not reach the handler. Returns a destructor that
@@ -255,6 +260,11 @@ export class Lists<
         return window != null && this.triggersCover(entry) && this.covers(entry, limit)
           ? window
           : undefined;
+      },
+      matches: (key) => {
+        const record = this.config.table.get(key as K);
+        if (record == null || entry.ranked) return null;
+        return this.config.matches?.(record, entry.query) ?? null;
       },
       onChange: (handler) => this.subscribe(entry, limit, handler),
     }));

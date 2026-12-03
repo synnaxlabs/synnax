@@ -201,6 +201,12 @@ or `false`.
   The number of threads that run task operations, from 1 to 64.
 </Field.Item>
 
+<Field.Item name="--startup-timeout" default="10800">
+  The number of seconds that the Driver retries before its first run when it cannot use
+  the Core. It then exits. Set it to `0` to retry with no limit. After its first run,
+  the Driver waits for the Core with no limit.
+</Field.Item>
+
 <Field.Item name="--enable-integrations">
   The only integrations to run, separated by commas: `arc`, `ethercat`, `file`, `http`,
   `labjack`, `modbus`, `ni`, or `opc`. For example, `--enable-integrations http`. You

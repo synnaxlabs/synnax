@@ -106,6 +106,21 @@ describe("OPCUA.Server.TYPED_SOURCE", async () => {
     await waitFor(() => expect(trigger.textContent).toContain("Disconnected"));
   });
 
+  it("should prompt to select a server when a typed server exists", async () => {
+    await create();
+    await renderWithDeviceForm(
+      <Device.NoneSelected
+        make={OPCUA.Device.MAKE}
+        emptyContent="No OPC UA servers connected"
+        connect={{ title: "OPC UA", open: vi.fn() }}
+        source={OPCUA.Server.TYPED_NONE_SELECTED_SOURCE}
+        onConfigure={vi.fn()}
+      />,
+      { deviceKey: "", client },
+    );
+    await screen.findByText("No device selected");
+  });
+
   it("should badge the selected server from its connected flag", async () => {
     const server = await create();
     await renderSelect(vi.fn());
