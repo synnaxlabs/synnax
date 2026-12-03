@@ -186,6 +186,23 @@ With two or more symbols selected, the **Properties** tab shows:
 To group symbols, select them and press **Ctrl+G**. Double-click a symbol in a group to
 select it alone.
 
+### Order and flip symbols
+
+Right-click a symbol or a line and open **Arrange** for the order and flip actions:
+
+- **Bring to front** and **Send to back** -> move the selection over every other symbol,
+  or under the lines.
+- **Bring forward** and **Send backward** -> move the selection one step past the next
+  symbol or group that it overlaps, or past the lines.
+- **Flip horizontal** and **Flip vertical** -> draw each symbol mirrored. One symbol
+  flips in place, and its lines stay where they are. Two or more symbols also trade
+  places across the center of the selection.
+
+On a line, **Arrange** holds only the order actions. Where two lines cross, the line in
+front draws over the other. A new symbol lands over the symbols of its kind. A locked
+symbol, or a symbol in a locked group, does not move in the order or flip. The order and
+flip keys work only while the schematic has the focus.
+
 ### Snap to the grid
 
 While editing is on, a symbol snaps to a 6 px grid when you drag it. Click <Icon.Snap />
@@ -437,6 +454,9 @@ These work while editing is on. On macOS, use **Cmd** for **Ctrl** and **Option*
 | Alt+A, Alt+H, Alt+D      | Align left, center, and right.                |
 | Alt+W, Alt+V, Alt+S      | Align top, middle, and bottom.                |
 | Alt+Shift+H, Alt+Shift+V | Space evenly across and down.                 |
+| Shift+H, Shift+V         | Flip horizontal and vertical.                 |
+| ], [                     | Bring to front and send to back.              |
+| Alt+], Alt+[             | Bring forward and send backward.              |
 | Shift+F10, Menu          | Open the menu of the selection.               |
 | Delete, Backspace        | Delete the selection.                         |
 | Ctrl+'                   | Turn snapping on or off.                      |
