@@ -27,7 +27,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -76,7 +75,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status:  svc.Status,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
+		Holders: svc.TaskHolders,
 		DB:      node.DB,
 		RBAC:    svc.RBAC,
 		Held:    apiauth.HeldTables(),

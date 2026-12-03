@@ -15,8 +15,6 @@ import (
 	"github.com/onsi/gomega"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/arc"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -38,7 +36,7 @@ func BenchmarkDelete(b *testing.B) {
 		}
 	}()
 	svc, err := apichannel.NewService(apichannel.ServiceConfig{
-		Holders: taskconfig.NewHolders(arc.DriftTable),
+		Holders: layer.TaskHolders,
 		DB:      node.DB,
 		RBAC:    layer.RBAC,
 		Channel: layer.Channel,

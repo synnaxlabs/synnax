@@ -26,7 +26,6 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -67,7 +66,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Log: svc.Log,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    svc.RBAC,
 		Held:    apiauth.HeldTables(),

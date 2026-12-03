@@ -31,7 +31,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -59,7 +58,7 @@ var _ = Describe("Routes breaker", Ordered, ContinueOnFailure, func() {
 			Tree:   layer.Tree,
 		}))
 		binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-			Holders: taskconfig.NewHolders(),
+			Holders: layer.TaskHolders,
 			DB:      db,
 			RBAC:    layer.RBAC,
 			Held:    apiauth.HeldTables(),

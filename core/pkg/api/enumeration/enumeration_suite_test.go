@@ -28,7 +28,6 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -71,7 +70,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Enumeration: svc.Enumeration,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
+		Holders: svc.TaskHolders,
 		DB:      node.DB,
 		RBAC:    svc.RBAC,
 		Held:    apiauth.HeldTables(),

@@ -36,7 +36,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	thttp "github.com/synnaxlabs/synnax/pkg/transport/http"
@@ -97,7 +96,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Errors:       errs,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(),
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    svc.RBAC,
 		Held:    apiauth.HeldTables(),

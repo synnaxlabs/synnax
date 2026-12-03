@@ -37,7 +37,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -115,7 +114,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	arcSvc = svc.Arc
 	statusSvc = svc.Status
 	apiChannelSvc := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-		Holders: taskconfig.NewHolders(arc.DriftTable),
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    rbacSvc,
 		Channel: channelSvc,
@@ -123,7 +122,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Impact:  svc.Impact,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(arc.DriftTable),
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    rbacSvc,
 		Held:    apiauth.HeldTables(),

@@ -24,9 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -65,7 +63,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apisecret.NewService(apisecret.ServiceConfig{
-		Holders:     taskconfig.NewHolders(arc.DriftTable),
+		Holders:     svc.TaskHolders,
 		Secret:      svc.Secret,
 		RBAC:        svc.RBAC,
 		Task:        svc.Task,
@@ -74,7 +72,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          node.DB,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(arc.DriftTable),
+		Holders: svc.TaskHolders,
 		DB:      node.DB,
 		RBAC:    svc.RBAC,
 		Held:    apiauth.HeldTables(),
