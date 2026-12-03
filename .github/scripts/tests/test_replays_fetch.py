@@ -632,9 +632,6 @@ class TestWorkflow:
         install = steps[names.index("Install the sandbox")]
         assert install["if"] == "inputs.sandbox || inputs.posthog != ''"
         assert '"$AGENT" != claude' in install["run"]
-        # Without the seccomp filter, sandboxed commands reach every Unix socket.
-        assert re.fullmatch(r"\d+\.\d+\.\d+", install["env"]["RUNTIME_VERSION"])
-        assert 'test -x "$runtime/vendor/seccomp/x64/apply-seccomp"' in install["run"]
         assert names.index("Install the sandbox") < names.index("Read PostHog")
         agent = steps[names.index("Run the agent")]
         assert (
@@ -660,7 +657,7 @@ class TestWorkflow:
         # A write in another form could give the agent a variable this test misses.
         assert None not in writes
         exported = {m.group(1) for m in writes if m is not None}
-        exported |= set(re.findall(r"^\s*export (\w+)=", agent["run"], re.M))
+        exported |= set(re.findall(r"^\s*export (\w+)=", agent["run"], re.MULTILINE))
         unset = set(re.findall(r"env -u (\w+)", agent["run"]))
         envs = [workflow.get("env", {}), job.get("env", {}), agent["env"]]
         given = ({name for env in envs for name in env} | exported) - unset

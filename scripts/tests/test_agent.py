@@ -227,8 +227,8 @@ class TestAgentCommand:
         settings = json.loads(cmd[cmd.index("--settings") + 1])
         dirs = settings["permissions"]["additionalDirectories"]
         assert dirs == [str(tmp_path / "out"), str(tmp_path / "posthog")]
-        # An --add-dir directory is a source of skills, which a sandboxed command
-        # could write.
+        # An --add-dir directory is a source of skills, which a sandboxed command could
+        # write.
         assert "--add-dir" not in cmd
 
     def test_should_build_a_codex_command(self, tmp_path: Path) -> None:
