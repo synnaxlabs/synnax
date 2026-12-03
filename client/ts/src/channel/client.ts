@@ -21,6 +21,7 @@ import {
   sync,
   TimeSpan,
   type TypedArray,
+  unique,
   zod,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -317,6 +318,25 @@ const listWhere = (lookups: Lookup[]): Where => {
   const paths = lookups.filter((l): l is Name => typeof l === "string");
   if (keys.length === 0) return { path: { in: paths } };
   return { or: [{ key: { in: keys } }, { path: { in: paths } }] };
+};
+
+/**
+ * @returns the channel of payloads that each of lookups finds, each channel once, at
+ * the first lookup that finds it. Text of digits finds a key, and other text finds a
+ * path in NFC.
+ */
+const inLookupOrder = (lookups: Lookup[], payloads: Payload[]): Payload[] => {
+  const byKey = new Map(payloads.map((p) => [p.key, p]));
+  const byPath = new Map(payloads.map((p) => [p.path, p]));
+  const found = lookups.flatMap((l) => {
+    const lookup = typeof l === "number" ? l : lookupOf(l);
+    const p =
+      typeof lookup === "number"
+        ? byKey.get(lookup)
+        : byPath.get(lookup.normalize("NFC"));
+    return p == null ? [] : [p];
+  });
+  return unique.by(found, ({ key }) => key);
 };
 
 /**
@@ -645,10 +665,12 @@ export class Client extends query.Retriever<
    * Retrieves multiple channels from the database using the provided keys, the
    * provided paths, or a request that selects them.
    * @param params - The keys or the paths of the channels to retrieve, or a request.
-   * The Core reads each path as one channel; a path matches exactly, never as a
-   * pattern. A key or a path that no channel holds returns no channel. To match a
-   * pattern, pass `{ where: { name: { regex } } }`. An empty array retrieves no
-   * channels. To retrieve every channel, pass `{}`.
+   * Each string is read as {@link lookUp} reads it, from the cache first, and a path
+   * matches exactly, never as a pattern. A key or a path that no channel holds returns
+   * no channel. To match a pattern, pass `{ where: { name: { regex } } }`. An empty
+   * array retrieves no channels. To retrieve every channel, pass `{}`.
+   * @returns For a list of strings, each channel once, at the first string that finds
+   * it.
    */
   override async retrieve(
     params: PrimitiveParams | Payload[] | query.RequestInput<typeof retrieveParamsZ>,
@@ -670,8 +692,12 @@ export class Client extends query.Retriever<
     if (typeof params === "number") return await super.retrieve({ key: params });
     if (typeof params === "string") return (await this.lookUp([params]))[0];
     const refs = lookups(params);
-    if (refs.some((l) => typeof l === "string"))
-      return await super.retrieve({ where: listWhere(refs) });
+    if (refs.some((l) => typeof l === "string")) {
+      const cached = this.lookUpCached(refs, false);
+      if (cached != null) return unique.by(cached, ({ key }) => key);
+      const payloads = await this.fetchWithPaths({ where: listWhere(refs) });
+      return inLookupOrder(refs, payloads).map((p) => this.sugar(stripComposed(p)));
+    }
     const keys = (refs as Key[]).filter((k) => k !== 0);
     if (keys.length === 0) return [];
     return await super.retrieve({ where: { key: { in: keys } } });
@@ -718,20 +744,10 @@ export class Client extends query.Retriever<
     }
     const cached = this.lookUpCached(lookups, includePath);
     if (cached != null) return cached;
-    const payloads = await this.store.track(async (since) => {
-      const found = await this.execRetrieve({
-        where: lookupWhere(lookups),
-        strict: true,
-        includePath: true,
-      });
-      this.store.ingest(
-        found.map((p) => this.sugar(stripComposed(p))),
-        { since },
-      );
-      return found;
+    const payloads = await this.fetchWithPaths({
+      where: lookupWhere(lookups),
+      strict: true,
     });
-    // The paths make the next lookup of each channel a cache hit.
-    this.paths.fillInBackground(payloads);
     return payloads.map(({ path, ...p }) =>
       this.sugar({ ...stripComposed(p), path: includePath ? path : undefined }),
     );
@@ -757,6 +773,24 @@ export class Client extends query.Retriever<
       );
     }
     return found;
+  }
+
+  /**
+   * Sends req to the Core with the path of each channel, and stores the channels. The
+   * client reads the folders on each path in the background, so the next lookup of each
+   * channel is a cache hit.
+   */
+  private async fetchWithPaths(req: RetrieveRequest): Promise<Payload[]> {
+    const payloads = await this.store.track(async (since) => {
+      const found = await this.execRetrieve({ ...req, includePath: true });
+      this.store.ingest(
+        found.map((p) => this.sugar(stripComposed(p))),
+        { since },
+      );
+      return found;
+    });
+    this.paths.fillInBackground(payloads);
+    return payloads;
   }
 
   /**

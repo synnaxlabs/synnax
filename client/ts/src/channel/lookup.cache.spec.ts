@@ -262,6 +262,127 @@ describe("channel lookup cache", () => {
     ]);
   });
 
+  describe("lists", () => {
+    it("should retrieve a list of paths that the Core answered again with no request", async () => {
+      const folder = await createFolder(remote);
+      const first = await createChannel(remote, undefined, folder);
+      const second = await createChannel(remote, undefined, folder);
+      const top = await createChannel(remote);
+      const local = await createLiveClient();
+      const paths = [
+        `${folder.name}.${first.name}`,
+        top.name,
+        `${folder.name}.${second.name}`,
+      ];
+      const send = spyOnSend(local);
+      const fromCore = await local.channels.retrieve(paths);
+      expect(fromCore.map(({ key }) => key)).toEqual([first.key, top.key, second.key]);
+      expect(retrieves(send)).toEqual(1);
+      await waitForFolders(local, folder);
+      send.mockClear();
+      const cached = await local.channels.retrieve(paths);
+      expect(cached.map(({ payload }) => payload)).toEqual(
+        fromCore.map(({ payload }) => payload),
+      );
+      expect(retrieves(send)).toEqual(0);
+    });
+
+    it("should return each channel once, at the first lookup that finds it", async () => {
+      const suffix = id.create();
+      const folder = await remote.groups.create({
+        name: `Caf\u00E9_${suffix}`,
+        scope: "channel",
+      });
+      const first = await createChannel(remote, undefined, folder);
+      const top = await createChannel(remote);
+      const last = await createChannel(remote, undefined, folder);
+      // The Core reads text of digits as a key, and returns no order for a list that
+      // holds keys and paths.
+      const lookups = [
+        `Cafe\u0301_${suffix}.${first.name}`,
+        top.name,
+        String(last.key),
+        `${folder.name}.${first.name}`,
+        `${folder.name}.${last.name}`,
+        top.name,
+      ];
+      const want = [first.key, top.key, last.key];
+      const keysOf = async (c: Synnax) =>
+        (await c.channels.retrieve(lookups)).map(({ key }) => key);
+      expect(await keysOf(createTestClient({ cache: false }))).toEqual(want);
+      const local = await createLiveClient();
+      expect(await keysOf(local)).toEqual(want);
+      await waitForFolders(local, folder);
+      const send = spyOnSend(local);
+      expect(await keysOf(local)).toEqual(want);
+      expect(retrieves(send)).toEqual(0);
+    });
+
+    it("should send the whole list to the Core when a path misses the cache", async () => {
+      // The change stream never tells the client of a channel made before it connects.
+      const missed = await createChannel(remote);
+      const local = await createLiveClient();
+      const cached = await createChannel(local);
+      const absent = `ch_${id.create()}`;
+      const send = spyOnSend(local);
+      const found = await local.channels.retrieve([cached.name, missed.name, absent]);
+      expect(found.map(({ key }) => key)).toEqual([cached.key, missed.key]);
+      expect(requestsTo(send, "/channel/retrieve")).toEqual([
+        {
+          where: { path: { in: [cached.name, missed.name, absent] } },
+          includePath: true,
+        },
+      ]);
+    });
+
+    it("should send the whole list to the Core when two cached channels match a path", async () => {
+      const local = await createLiveClient();
+      const ch = await createChannel(local);
+      const other = await createChannel(local);
+      const top = await createChannel(local);
+      local.channels.store.set([
+        new channel.Channel({ ...other.payload, name: ch.name }),
+      ]);
+      const send = spyOnSend(local);
+      const found = await local.channels.retrieve([top.name, ch.name]);
+      expect(found.map(({ key }) => key)).toEqual([top.key, ch.key]);
+      expect(retrieves(send)).toEqual(1);
+    });
+
+    it("should send the whole list to the Core when a pending rename gives a name", async () => {
+      // The change stream never tells the client of a channel made before it connects.
+      const other = await createChannel(remote);
+      const local = await createLiveClient();
+      const ch = await createChannel(local);
+      const top = await createChannel(local);
+      const hold = holdRequests(local, "/channel/dispatch");
+      const renaming = local.channels.rename(ch.key, other.name);
+      await expect
+        .poll(() => local.channels.store.get(ch.key)?.name)
+        .toEqual(other.name);
+      const send = spyOnSend(local);
+      const found = await local.channels.retrieve([top.name, other.name]);
+      expect(found.map(({ key }) => key)).toEqual([top.key, other.key]);
+      expect(retrieves(send)).toEqual(1);
+      hold.release();
+      await expect(renaming).rejects.toThrow(
+        new PathError(
+          ["0", "name"],
+          new ValidationError(`channel with name '${other.name}' already exists`),
+        ),
+      );
+    });
+
+    it("should send each list to the Core when the client has no change stream", async () => {
+      const local = createTestClient({ cache: false });
+      const ch = await createChannel(local);
+      const send = spyOnSend(local);
+      await local.channels.retrieve([ch.name]);
+      await local.channels.retrieve([ch.name]);
+      expect(retrieves(send)).toEqual(2);
+    });
+  });
+
   describe("edits that the Core has not applied", () => {
     it("should send a name that a pending rename gives to the Core", async () => {
       // The change stream never tells the client of a channel made before it connects.

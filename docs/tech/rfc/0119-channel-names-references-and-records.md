@@ -289,12 +289,13 @@ Rewire struct {
   whose path the Core sent while it sat in its current folder. No edit on the channel or
   its folders may wait for the Core. Change events keep the folders and channels
   current, so a rename or a move makes the old path miss. Otherwise the client sends the
-  whole request to the Core. A folder that the caller can no longer retrieve stays in
-  the cache until a fetch with paths finds the path absent. The Core's path spec and the
-  client's lookup spec run one set of cases. No other client splits, resolves, or
-  normalizes the channels of a request. A delete and a data delete look up and act in
-  one transaction. A stream does one lookup before it opens, since the client needs the
-  data type of each channel for the frame codec, and that lookup takes the same input.
+  whole request to the Core. A list returns each channel once, at the first lookup that
+  finds it. A folder that the caller can no longer retrieve stays in the cache until a
+  fetch with paths finds the path absent. The Core's path spec and the client's lookup
+  spec run one set of cases. No other client splits, resolves, or normalizes the
+  channels of a request. A delete and a data delete look up and act in one transaction.
+  A stream does one lookup before it opens, since the client needs the data type of each
+  channel for the frame codec, and that lookup takes the same input.
 - **Not found**: The error names the fix: "pt_01 does not exist. Did you mean
   stand_a.pt_01?" It lists only channels that the caller can retrieve.
 - **Search**: The explorer's search filter, `names` (`MatchNames`,
