@@ -12,6 +12,7 @@ import {
   type KeyboardEventHandler,
   type MouseEventHandler,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -38,6 +39,14 @@ export interface UseHoldReturn<E extends Element> {
   /** Paints the pressed state for Space and Enter. Never starts a hold. */
   onKeyDown: KeyboardEventHandler<E>;
   onKeyUp: KeyboardEventHandler<E>;
+  /**
+   * Starts a hold for a press the element does not receive, such as a shortcut. When
+   * the hold completes, it calls click, which must click the element; onClick gets
+   * that click. Does nothing without a delay.
+   */
+  press: (click: () => void) => void;
+  /** Ends the hold in progress without firing it. */
+  release: () => void;
 }
 
 // A native drag and a window that loses focus both swallow the mouseup.
@@ -48,11 +57,11 @@ const releaseTargets = (): [EventTarget, string][] => [
 ];
 
 /**
- * Gates onClick behind a press-and-hold of onClickDelay. Only a primary press that the
+ * Gates onClick behind a press-and-hold of onClickDelay. A primary press that the
  * element owns starts the hold, so a press on a nested control or in a portal does not.
- * A release, drag, window blur, unmount, or disable cancels it. The hold releases
- * itself when it fires, so the control does not read as pressed after the actuation
- * changes its state.
+ * A caller can also start one with press, for a held shortcut. A release, drag, window
+ * blur, unmount, or disable cancels it. The hold releases itself when it fires, so the
+ * control does not read as pressed after the actuation changes its state.
  */
 export const useHold = <E extends Element>({
   onClick,
@@ -74,16 +83,16 @@ export const useHold = <E extends Element>({
 
   useEffect(() => destructors.cleanup, [disabled, destructors]);
 
+  // True only while a completed press dispatches its click, so that click gets through.
+  const actuatingRef = useRef(false);
+
   const handleClick: MouseEventHandler<E> = (e) => {
-    if (delay.isZero) onClick?.(e);
+    if (delay.isZero || actuatingRef.current) onClick?.(e);
   };
 
-  const handleMouseDown: MouseEventHandler<E> = (e) => {
-    onMouseDown?.(e);
-    if (disabled || e.button !== 0 || !ownsEvent(e)) return;
+  const start = (fire: () => void, targets: [EventTarget, string][]): void => {
     destructors.cleanup();
     setPressed(true);
-    const targets = releaseTargets();
     let timeout: ReturnType<typeof setTimeout> | null = null;
     const release = (): void => {
       setPressed(false);
@@ -94,10 +103,26 @@ export const useHold = <E extends Element>({
       timeout = setTimeout(() => {
         timeout = null;
         release();
-        onClickRef.current?.(e);
+        fire();
       }, delay.milliseconds);
     for (const [target, ev] of targets) target.addEventListener(ev, release);
     destructors.set(release);
+  };
+
+  const handleMouseDown: MouseEventHandler<E> = (e) => {
+    onMouseDown?.(e);
+    if (disabled || e.button !== 0 || !ownsEvent(e)) return;
+    start(() => onClickRef.current?.(e), releaseTargets());
+  };
+
+  // The caller owns the release, so the hold listens for nothing of its own.
+  const press = (click: () => void): void => {
+    if (disabled || delay.isZero) return;
+    start(() => {
+      actuatingRef.current = true;
+      click();
+      actuatingRef.current = false;
+    }, []);
   };
 
   const handleKeyDown: KeyboardEventHandler<E> = (e) => {
@@ -117,5 +142,7 @@ export const useHold = <E extends Element>({
     onMouseDown: handleMouseDown,
     onKeyDown: handleKeyDown,
     onKeyUp: handleKeyUp,
+    press,
+    release: destructors.cleanup,
   };
 };

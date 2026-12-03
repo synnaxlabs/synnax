@@ -45,7 +45,8 @@ export interface ExtensionProps
   extends Omit<Text.ExtensionProps, "variant">, Tooltip.ExtensionProps {
   /** The rest-state emphasis. Defaults to "outlined". */
   variant?: Variant;
-  /** A keyboard trigger that clicks the button while it is mounted. */
+  /** A keyboard trigger that clicks the button while it is mounted. With onClickDelay,
+   * the keys must be held for the delay. */
   trigger?: Triggers.Trigger;
   /** Renders the trigger's keys beside the label. true shows `trigger`; a trigger of
    * its own shows that instead, for a button whose real shortcut lives elsewhere. */
@@ -197,8 +198,12 @@ export const Button = <E extends ElementType = "button">(
   Triggers.use({
     triggers: trigger,
     callback: ({ stage }: Triggers.UseEvent) => {
-      if (stage !== "end" || isDisabled || preview === true) return;
-      elRef.current?.click();
+      if (isDisabled || preview === true) return;
+      const click = () => elRef.current?.click();
+      if (hold.delay.isZero) {
+        if (stage === "end") click();
+      } else if (stage === "start") hold.press(click);
+      else if (stage === "end") hold.release();
     },
   });
 
