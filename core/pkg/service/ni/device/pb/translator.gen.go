@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channelpb "github.com/synnaxlabs/synnax/pkg/service/channel/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
@@ -557,63 +558,6 @@ func WheresFromPB(pbs []*Where) ([]device.Where, error) {
 	return result, nil
 }
 
-// CommandStatePairToPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairToPB(r device.CommandStatePair) (*CommandStatePair, error) {
-	pb := &CommandStatePair{}
-	if r.Command != nil {
-		v := uint32(*r.Command)
-		pb.Command = &v
-	}
-	if r.State != nil {
-		v := uint32(*r.State)
-		pb.State = &v
-	}
-	return pb, nil
-}
-
-// CommandStatePairFromPB converts CommandStatePair to CommandStatePair.
-func CommandStatePairFromPB(pb *CommandStatePair) (device.CommandStatePair, error) {
-	var r device.CommandStatePair
-	if pb == nil {
-		return r, nil
-	}
-	if pb.Command != nil {
-		v := channel.Key(*pb.Command)
-		r.Command = &v
-	}
-	if pb.State != nil {
-		v := channel.Key(*pb.State)
-		r.State = &v
-	}
-	return r, nil
-}
-
-// CommandStatePairsToPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsToPB(rs []device.CommandStatePair) ([]*CommandStatePair, error) {
-	result := make([]*CommandStatePair, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = CommandStatePairToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// CommandStatePairsFromPB converts a slice of CommandStatePair to CommandStatePair.
-func CommandStatePairsFromPB(pbs []*CommandStatePair) ([]device.CommandStatePair, error) {
-	result := make([]device.CommandStatePair, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = CommandStatePairFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // AnalogInputPortsToPB converts AnalogInputPorts to AnalogInputPorts.
 func AnalogInputPortsToPB(r device.AnalogInputPorts) (*AnalogInputPorts, error) {
 	pb := &AnalogInputPorts{}
@@ -892,9 +836,9 @@ func DigitalOutputChannelsToPB(r device.DigitalOutputChannels) (*DigitalOutputCh
 		pb.StateIndex = &v
 	}
 	if r.Lines != nil {
-		pb.Lines = make(map[uint32]*CommandStatePair, len(r.Lines))
+		pb.Lines = make(map[uint32]*channelpb.CommandStatePair, len(r.Lines))
 		for k, v := range r.Lines {
-			converted, err := CommandStatePairToPB(v)
+			converted, err := channelpb.CommandStatePairToPB(v)
 			if err != nil {
 				return nil, err
 			}
@@ -919,13 +863,13 @@ func DigitalOutputChannelsFromPB(pb *DigitalOutputChannels) (device.DigitalOutpu
 		r.StateIndex = &v
 	}
 	if pb.Lines != nil {
-		r.Lines = make(map[uint8]device.CommandStatePair, len(pb.Lines))
+		r.Lines = make(map[uint8]channel.CommandStatePair, len(pb.Lines))
 		for k, v := range pb.Lines {
 			key, err := xpb.Narrow[uint8](k)
 			if err != nil {
 				return device.DigitalOutputChannels{}, err
 			}
-			converted, err := CommandStatePairFromPB(v)
+			converted, err := channelpb.CommandStatePairFromPB(v)
 			if err != nil {
 				return device.DigitalOutputChannels{}, err
 			}

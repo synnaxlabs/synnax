@@ -25,6 +25,7 @@
 #include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/ethercat/client.h"
 #include "client/cpp/framer/framer.h"
+#include "client/cpp/http/client.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
 #include "client/cpp/ni/client.h"
@@ -104,10 +105,12 @@ struct Config {
             this->secure = secure;
             this->ca_cert = ca_cert;
         }
-        this->clock_skew_threshold = x::telem::TimeSpan(parser.field(
+        this->clock_skew_threshold = x::telem::span_field(
+            parser,
             "clock_skew_threshold",
-            this->clock_skew_threshold.nanoseconds()
-        ));
+            this->clock_skew_threshold,
+            x::telem::NANOSECOND
+        );
         this->max_retries = parser.field("max_retries", this->max_retries);
         this->api_key = parser.field("api_key", this->api_key);
     }
@@ -223,6 +226,8 @@ public:
     ::synnax::ethercat::Client ethercat;
     /// @brief Clients for managing OPC UA servers.
     ::synnax::opcua::Client opcua;
+    /// @brief Clients for managing HTTP servers.
+    ::synnax::http::Client http;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -340,6 +345,12 @@ public:
                 std::move(this->t.opcua_server_dispatch)
             ),
         },
+        http{
+            .servers = ::synnax::http::server::Client(
+                std::move(this->t.http_server_create),
+                std::move(this->t.http_server_retrieve)
+            ),
+        },
         statuses(
             this->t.status_retrieve,
             this->t.status_set,
@@ -354,7 +365,7 @@ public:
             this->t.certificate_dispatch,
             this->t.certificate_delete
         ),
-        arcs(this->t.arc_retrieve, this->t.arc_create),
+        arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_calculations),
         control(this->t.control_retrieve),
         icds(this->t.icd_create, this->t.icd_retrieve),
         enumerations(this->t.enumeration_retrieve) {

@@ -35,6 +35,8 @@ cc_library(
         "//client/cpp/ethercat/master",
         "//client/cpp/ethercat/slave",
         "//client/cpp/framer",
+        "//client/cpp/http:client",
+        "//client/cpp/http/server",
         "//client/cpp/icd",
         "//client/cpp/labjack:client",
         "//client/cpp/labjack/device",

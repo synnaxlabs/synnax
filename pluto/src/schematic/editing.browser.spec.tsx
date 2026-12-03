@@ -9,6 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useState } from "react";
@@ -18,6 +19,7 @@ import { page } from "vitest/browser";
 import { CSS } from "@/css";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
+import { PartsMenu } from "@/schematic/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
 import { canvasTest } from "@/vis/render/testutil";
@@ -228,24 +230,27 @@ const renderSchematic = async (
   const View = (): ReactElement => {
     const [keys, setKeys] = useState(selected);
     return (
-      <Errors.SuspenseBoundary loading={null}>
-        <Schematic.Suspended schematicKey={key}>
-          <Undo />
-          <Schematic.Schematic
-            editable
-            visible
-            viewport={{ position: xy.ZERO, zoom: 1 }}
-            onViewportChange={() => {}}
-            onEditableChange={() => {}}
-            fitViewOnResize={false}
-            setFitViewOnResize={() => {}}
-            viewportMode="zoom"
-            onViewportModeChange={() => {}}
-            selected={keys}
-            onSelectionChange={setKeys}
-          />
-        </Schematic.Suspended>
-      </Errors.SuspenseBoundary>
+      <Triggers.Provider>
+        <Errors.SuspenseBoundary loading={null}>
+          <Schematic.Suspended schematicKey={key}>
+            <Undo />
+            <Schematic.Schematic
+              editable
+              visible
+              viewport={{ position: xy.ZERO, zoom: 1 }}
+              onViewportChange={() => {}}
+              onEditableChange={() => {}}
+              fitViewOnResize={false}
+              setFitViewOnResize={() => {}}
+              viewportMode="zoom"
+              onViewportModeChange={() => {}}
+              selected={keys}
+              onSelectionChange={setKeys}
+              menu={<PartsMenu />}
+            />
+          </Schematic.Suspended>
+        </Errors.SuspenseBoundary>
+      </Triggers.Provider>
     );
   };
   const container = document.createElement("div");
@@ -735,6 +740,115 @@ describe("Schematic editing", () => {
       await waitFor(async () =>
         expect((await s.stored()).edges[0].config.bends).toHaveLength(2),
       );
+    });
+
+    it("should make every corner of the selected lines 45°", async () => {
+      const s = await renderSchematic(
+        [...NODES, valve("c", { x: 500, y: 100 }), valve("d", { x: 800, y: 300 })],
+        [
+          BENT,
+          pipe("f", ["c", "2"], ["d", "1"], {
+            bends: [
+              { x: 700, y: 118 },
+              { x: 700, y: 318 },
+            ],
+          }),
+        ],
+        ["e", "f"],
+      );
+      await open(midpoint("e"));
+      await pick(/Make corners 45°/);
+      await waitFor(async () =>
+        expect(
+          (await s.stored()).edges.map((e) => e.config.bends.length).sort(),
+        ).toEqual([4, 4]),
+      );
+      await open(midpoint("e"));
+      await pick(/Make corners square/);
+      await waitFor(async () =>
+        expect(
+          (await s.stored()).edges.map((e) => e.config.bends.length).sort(),
+        ).toEqual([2, 2]),
+      );
+    });
+
+    it("should select the symbols and lines joined to a line", async () => {
+      await renderSchematic(
+        [...NODES, valve("x", { x: 700, y: 100 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+      );
+      await open(midpoint("e"));
+      await pick(/Select connected/);
+      const selected = (key: string): boolean =>
+        query(`.react-flow__node[data-id="${key}"]`).classList.contains("selected");
+      await waitFor(() => expect(selected("a") && selected("b")).toBe(true));
+      expect(selected("x")).toBe(false);
+    });
+
+    it("should select each symbol of the same kind from a symbol's menu", async () => {
+      await renderSchematic(
+        [
+          ...NODES,
+          {
+            key: "x",
+            position: { x: 700, y: 100 },
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "ball_valve" },
+              orientation: "left",
+            },
+          },
+        ],
+        [],
+        ["a"],
+      );
+      await open(center(query('.react-flow__node[data-id="a"]')));
+      await pick(/Select same kind/);
+      const selected = (key: string): boolean =>
+        query(`.react-flow__node[data-id="${key}"]`).classList.contains("selected");
+      await waitFor(() => expect(selected("b")).toBe(true));
+      expect(selected("x")).toBe(false);
+    });
+
+    const pressMenuKey = async (): Promise<void> => {
+      const canvas = query(".pluto-diagram__container");
+      if (!(canvas instanceof HTMLElement)) throw new Error("no canvas to focus");
+      canvas.focus();
+      await act(async () => {
+        fireEvent.keyDown(canvas, { code: "ShiftLeft", shiftKey: true });
+        fireEvent.keyDown(canvas, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { code: "ShiftLeft" });
+        await frame();
+      });
+    };
+
+    it("should open the menu over the selection on Shift+F10", async () => {
+      await renderSchematic(NODES, [], ["a"]);
+      await pressMenuKey();
+      const menu = await screen.findByRole("menu", { hidden: true });
+      const symbol = query('.react-flow__node[data-id="a"]').getBoundingClientRect();
+      const { left, top } = menu.getBoundingClientRect();
+      expect(left).toBeGreaterThan(symbol.left);
+      expect(left).toBeLessThan(symbol.right);
+      expect(top).toBeGreaterThan(symbol.top);
+      expect(top).toBeLessThan(symbol.bottom);
+    });
+
+    it("should open the menu over a selected straight line on Shift+F10", async () => {
+      await renderSchematic(
+        [...NODES, valve("c", { x: 400, y: 100 })],
+        [pipe("h", ["a", "2"], ["c", "1"])],
+        ["h"],
+      );
+      const [from, to] = pointsOf("h");
+      expect(to.y).toBeCloseTo(from.y);
+      await pressMenuKey();
+      const menu = await screen.findByRole("menu", { hidden: true });
+      const { left, top } = menu.getBoundingClientRect();
+      expect(left).toBeGreaterThan(from.x);
+      expect(left).toBeLessThan(to.x);
+      expect(top).toBeCloseTo(from.y, 0);
     });
 
     it("should route a drawn pipe automatically", async () => {

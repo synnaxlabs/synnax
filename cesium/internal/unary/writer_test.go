@@ -1667,6 +1667,119 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							))).To(BeTrue())
 						},
 					)
+					Specify(
+						"Held commit that another writer of the claim already stored",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(11*telem.SecondTS + 1))
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
+								ctx,
+								10*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeTrue())
+							Expect(skipped).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					Specify(
+						"Held commit after another writer rolled the file over",
+						func(ctx SpecContext) {
+							rolled := MustOpen(unary.Open(ctx, unary.Config{
+								FS:        openFS(),
+								MetaCodec: json.Codec,
+								Channel: channel.Channel{
+									Key:      3,
+									DataType: telem.TimestampT,
+									IsIndex:  true,
+								},
+								FileSize:        telem.Size(telem.TimestampT.Density()),
+								Instrumentation: PanicLogger(),
+							}))
+							w1 := MustSucceed(rolled.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+							)
+							w2 := MustSucceed(rolled.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							Expect(
+								MustSucceed(w2.Commit(ctx)),
+							).To(Equal(11*telem.SecondTS + 1))
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
+								ctx,
+								11*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeTrue())
+							Expect(skipped).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+						},
+					)
+					Specify("Held commit that no other writer stored", func(
+						ctx SpecContext,
+					) {
+						w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(
+							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+						)
+						left, skipped := MustSucceed2(w.CommitHeldUnless(
+							ctx,
+							11*telem.SecondTS+1,
+							nil,
+							nil,
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeFalse())
+						Expect(w.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							db,
+							(10 * telem.SecondTS).Range(11*telem.SecondTS+1),
+						))).To(BeTrue())
+					})
+					Specify("Held commit of a channel that skip holds", func(
+						ctx SpecContext,
+					) {
+						w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+							Start: 10 * telem.SecondTS,
+						}))
+						MustSucceed2(
+							w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
+						)
+						left, skipped := MustSucceed2(w.CommitHeldUnless(
+							ctx,
+							11*telem.SecondTS+1,
+							nil,
+							func(channel.Key) bool { return true },
+						))
+						Expect(left).To(BeFalse())
+						Expect(skipped).To(BeTrue())
+						Expect(w.Close()).To(Succeed())
+						Expect(MustSucceed(hasDataFor(
+							ctx,
+							db,
+							(10 * telem.SecondTS).Range(11*telem.SecondTS+1),
+						))).To(BeFalse())
+					})
 				})
 				Describe("Waiting for a file descriptor", func() {
 					var (

@@ -224,7 +224,7 @@ export class Client extends query.Retriever<
   /**
    * Exports every symbol in the group as a bundle: a zip archive holding one JSON file
    * per symbol beside a manifest.json naming the group. Two symbols that take the same
-   * file name keep distinct names through a numeric suffix, and children that are not
+   * filename keep distinct names through a numeric suffix, and children that are not
    * symbols are skipped. The caller pipes the stream wherever it likes without the
    * client buffering the whole archive.
    * @param options - the export options, including the serialization member files are

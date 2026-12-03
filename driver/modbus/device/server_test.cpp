@@ -46,7 +46,7 @@ TEST(FromServer, DefaultTCPPort) {
 TEST(FromServer, RTU) {
     srv::RtuConnection rtu;
     rtu.serial_port = "/dev/ttyUSB0";
-    rtu.baud_rate = srv::BaudRate::B115200;
+    rtu.baud_rate = srv::BaudRate::B115200_;
     rtu.parity = srv::PARITY_NONE_;
     rtu.stop_bits = srv::StopBits::Two;
     rtu.unit_id = 17;

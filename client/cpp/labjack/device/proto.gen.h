@@ -17,6 +17,8 @@
 #include <utility>
 #include <variant>
 
+#include "client/cpp/channel/json.gen.h"
+#include "client/cpp/channel/proto.gen.h"
 #include "client/cpp/labjack/device/json.gen.h"
 #include "client/cpp/labjack/device/types.gen.h"
 #include "client/cpp/status/json.gen.h"
@@ -1111,23 +1113,6 @@ rack_key_set_from_proto(const ::service::labjack_device::pb::RackKeySet &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::labjack_device::pb::CommandStatePair, x::errors::Error>
-CommandStatePair::to_proto() const {
-    ::service::labjack_device::pb::CommandStatePair pb;
-    pb.set_command(this->command);
-    if (this->state.has_value()) pb.set_state(*this->state);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<CommandStatePair, x::errors::Error> CommandStatePair::from_proto(
-    const ::service::labjack_device::pb::CommandStatePair &pb
-) {
-    CommandStatePair cpp;
-    cpp.command = pb.command();
-    if (pb.has_state()) cpp.state = pb.state();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::service::labjack_device::pb::StatusDetails, x::errors::Error>
 StatusDetails::to_proto() const {
     ::service::labjack_device::pb::StatusDetails pb;
@@ -1476,7 +1461,7 @@ T4Ports::from_proto(const ::service::labjack_device::pb::PortsT4Payload &pb) {
     for (const auto &[k, v]: pb.analog_output()) {
         if (auto key_err = x::pb::member(k, {"DAC0", "DAC1"}); key_err)
             return {{}, key_err};
-        auto [cpp_v, err] = CommandStatePair::from_proto(v);
+        auto [cpp_v, err] = ::synnax::channel::CommandStatePair::from_proto(v);
         if (err) return {{}, err};
         cpp.analog_output[k] = cpp_v;
     }
@@ -1526,7 +1511,7 @@ T4Ports::from_proto(const ::service::labjack_device::pb::PortsT4Payload &pb) {
             );
             key_err)
             return {{}, key_err};
-        auto [cpp_v, err] = CommandStatePair::from_proto(v);
+        auto [cpp_v, err] = ::synnax::channel::CommandStatePair::from_proto(v);
         if (err) return {{}, err};
         cpp.digital_output[k] = cpp_v;
     }
@@ -1583,7 +1568,7 @@ T7Ports::from_proto(const ::service::labjack_device::pb::PortsT7Payload &pb) {
     for (const auto &[k, v]: pb.analog_output()) {
         if (auto key_err = x::pb::member(k, {"DAC0", "DAC1"}); key_err)
             return {{}, key_err};
-        auto [cpp_v, err] = CommandStatePair::from_proto(v);
+        auto [cpp_v, err] = ::synnax::channel::CommandStatePair::from_proto(v);
         if (err) return {{}, err};
         cpp.analog_output[k] = cpp_v;
     }
@@ -1607,7 +1592,7 @@ T7Ports::from_proto(const ::service::labjack_device::pb::PortsT7Payload &pb) {
             );
             key_err)
             return {{}, key_err};
-        auto [cpp_v, err] = CommandStatePair::from_proto(v);
+        auto [cpp_v, err] = ::synnax::channel::CommandStatePair::from_proto(v);
         if (err) return {{}, err};
         cpp.digital_output[k] = cpp_v;
     }
@@ -1649,7 +1634,7 @@ T8Ports::from_proto(const ::service::labjack_device::pb::PortsT8Payload &pb) {
     for (const auto &[k, v]: pb.analog_output()) {
         if (auto key_err = x::pb::member(k, {"DAC0", "DAC1"}); key_err)
             return {{}, key_err};
-        auto [cpp_v, err] = CommandStatePair::from_proto(v);
+        auto [cpp_v, err] = ::synnax::channel::CommandStatePair::from_proto(v);
         if (err) return {{}, err};
         cpp.analog_output[k] = cpp_v;
     }
@@ -1671,7 +1656,7 @@ T8Ports::from_proto(const ::service::labjack_device::pb::PortsT8Payload &pb) {
                                              "DIO16", "DIO17", "DIO18", "DIO19"});
             key_err)
             return {{}, key_err};
-        auto [cpp_v, err] = CommandStatePair::from_proto(v);
+        auto [cpp_v, err] = ::synnax::channel::CommandStatePair::from_proto(v);
         if (err) return {{}, err};
         cpp.digital_output[k] = cpp_v;
     }

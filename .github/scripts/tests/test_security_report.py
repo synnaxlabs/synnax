@@ -11,7 +11,6 @@ import json
 import shutil
 import subprocess
 import sys
-import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,7 +18,8 @@ from typing import Any
 
 import pytest
 
-from security_report import LINEAR_URL, Finding, Send, main, read_findings
+from linear_app import LINEAR_URL, Send
+from security_report import Finding, main, read_findings
 
 
 def result(rule: str, level: str, uri: str, line: int) -> dict[str, Any]:
@@ -215,20 +215,6 @@ class TestPublish:
                 {"text": "Weekly security audit: 0 findings, 0 failed scans."},
             )
         ]
-
-
-@pytest.fixture
-def key() -> Iterator[tuple[list[str], str]]:
-    """A gpg command with a fresh key pair, and the armored private key."""
-    # A short home, since the gpg-agent socket path has a length limit.
-    with tempfile.TemporaryDirectory(dir="/tmp") as home:
-        gpg = ["gpg", "--homedir", home, "--batch", "--quiet", "--passphrase", ""]
-        uid = "Report <report@example.com>"
-        generate = [*gpg, "--quick-gen-key", uid, "default", "default", "never"]
-        subprocess.run(generate, check=True, capture_output=True)
-        export = [*gpg, "--pinentry-mode", "loopback", "--armor"]
-        yield gpg, subprocess.check_output([*export, "--export-secret-keys"], text=True)
-        subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], check=True)
 
 
 @pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")

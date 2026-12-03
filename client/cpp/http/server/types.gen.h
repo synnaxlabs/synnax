@@ -424,7 +424,8 @@ struct Read {
 
 /// @brief Order is a sort of servers.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -472,7 +473,7 @@ struct HealthCheck {
 struct RetrieveOptions {
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
@@ -489,7 +490,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
@@ -530,7 +531,9 @@ struct Server {
     std::string name;
     /// @brief transport is how the Driver connects to the server: in plain text or over
     /// TLS.
-    ::synnax::tls::Transport transport = ::synnax::tls::TLSTransport{};
+    ::synnax::tls::Transport transport = ::synnax::tls::Transport{
+        std::in_place_type<::synnax::tls::TLSTransport>
+    };
     /// @brief address is the address of the server. An absent port takes 443 over TLS
     /// and 80 in plain text.
     ::x::net::Address address;
@@ -542,7 +545,7 @@ struct Server {
     /// the server.
     std::uint32_t max_concurrent_requests = 6;
     /// @brief auth holds the credentials that the Driver sends with each request.
-    Auth auth = NoneAuth{};
+    Auth auth = Auth{std::in_place_type<NoneAuth>};
     /// @brief health_check is the request that the Driver checks the server with.
     HealthCheck health_check = {};
     /// @brief reads bind the values that read tasks poll to channels.
