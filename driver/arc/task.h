@@ -299,8 +299,6 @@ class Task final : public task::Task {
                 std::lock_guard lock(this->task.state_mu);
                 this->task.state.error(err, "Failed to run Arc program");
             }
-            // The error is the final status, so a pending exit gives way to it.
-            this->task.cancel_exit();
             this->task.stop("", true);
         }
     };
@@ -376,7 +374,7 @@ class Task final : public task::Task {
             std::lock_guard lock(this->state_mu);
             if (!this->exiting) return;
         }
-        this->stop("", false);
+        this->halt();
         std::lock_guard lock(this->state_mu);
         // A pipeline that failed while the stop wrote the last outputs cancels the
         // exit.
@@ -396,16 +394,6 @@ class Task final : public task::Task {
             if (!this->runtime->running()) past = std::move(this->exit_thread);
         }
         if (past.joinable()) past.join();
-    }
-
-    /// @brief cancels the stop of a pending exit call, since a stop command comes
-    /// first.
-    void cancel_exit() {
-        {
-            std::lock_guard lock(this->state_mu);
-            this->exiting = false;
-        }
-        this->exit_cv.notify_all();
     }
 
     /// @brief starts the runtime and the pipeline that writes its outputs.
@@ -615,7 +603,8 @@ public:
         return started;
     }
 
-    bool stop(const std::string &cmd_key, const bool propagate_state) {
+    /// @brief stops the pipelines and the runtime, and clears the state of the run.
+    bool halt() {
         auto control_stopped = true;
         if (this->control) control_stopped = this->control->stop();
         this->runtime->close_outputs();
@@ -635,8 +624,21 @@ public:
         }
         this->scopes.reset();
         this->state.set_data(std::nullopt);
-        if (propagate_state) this->state.send_stop(cmd_key);
         return control_stopped && acq_stopped && runtime_stopped;
+    }
+
+    /// @brief stops the task and cancels a pending exit call, whose status then gives
+    /// way to this one.
+    bool stop(const std::string &cmd_key, const bool propagate_state) {
+        const auto stopped = this->halt();
+        {
+            std::lock_guard lock(this->state_mu);
+            // The runtime has stopped, so no later cycle can ask for an exit again.
+            this->exiting = false;
+            if (propagate_state) this->state.send_stop(cmd_key);
+        }
+        this->exit_cv.notify_all();
+        return stopped;
     }
 
     void exec(synnax::task::Command &cmd, x::breaker::Breaker &) override {
@@ -645,7 +647,6 @@ public:
             std::lock_guard lock(this->lifecycle_mu);
             this->start(cmd.key);
         } else if (cmd.type == synnax::task::STOP_CMD_TYPE) {
-            this->cancel_exit();
             std::lock_guard lock(this->lifecycle_mu);
             this->stop(cmd.key, true);
         } else
@@ -653,7 +654,6 @@ public:
     }
 
     void stop(const bool will_reconfigure) override {
-        this->cancel_exit();
         std::lock_guard lock(this->lifecycle_mu);
         if (will_reconfigure) this->state.close();
         this->stop("", !will_reconfigure);
@@ -668,7 +668,11 @@ public:
         }
         this->scopes_cv.notify_one();
         if (this->scopes_thread.joinable()) this->scopes_thread.join();
-        this->cancel_exit();
+        {
+            std::lock_guard lock(this->state_mu);
+            this->exiting = false;
+        }
+        this->exit_cv.notify_all();
         if (this->exit_thread.joinable()) this->exit_thread.join();
     }
 };
