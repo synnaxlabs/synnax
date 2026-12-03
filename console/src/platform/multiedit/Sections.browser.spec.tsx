@@ -31,6 +31,28 @@ describe("NumberFormatSection", () => {
     fireEvent.blur(input);
     expect(onPrecisionChange).toHaveBeenLastCalledWith(3);
   });
+
+  it("should show Mixed and select no notation for fields that differ", () => {
+    const onNotationChange = vi.fn();
+    const { getByText } = render(
+      <MultiEdit.NumberFormatSection
+        notation="scientific"
+        precision={4}
+        mixed={{ notation: true, precision: true }}
+        onNotationChange={onNotationChange}
+        onPrecisionChange={vi.fn()}
+      />,
+    );
+    const input = getByText("Precision")
+      .closest(".lyra-input__item")
+      ?.querySelector("input");
+    assert(input != null);
+    expect(input.value).toBe("");
+    expect(input.placeholder).toBe("Mixed");
+    const notation = getByText("Notation").closest(".lyra-input__item");
+    assert(notation != null);
+    expect(notation.querySelector(".lyra--selected")).toBeNull();
+  });
 });
 
 describe("StalenessSection", () => {

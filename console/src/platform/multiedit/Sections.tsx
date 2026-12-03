@@ -13,21 +13,31 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Notation, Staleness } from "@synnaxlabs/pluto";
 import { notation } from "@synnaxlabs/x";
-import type { PropsWithChildren, ReactElement } from "react";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
+
+interface SectionProps {
+  /** Shown in the header after the title, such as how many elements it edits. */
+  actions?: ReactNode;
+}
+
+export interface ColorsSectionProps extends SectionProps, PropsWithChildren {}
 
 /**
  * Holds the color controls of several elements. The label column keeps its width as
  * the Selection control appears and leaves.
  */
-export const ColorsSection = ({ children }: PropsWithChildren): ReactElement => (
-  <Form.Section title="Colors" className={CSS.B("multiedit-colors")}>
+export const ColorsSection = ({
+  children,
+  actions,
+}: ColorsSectionProps): ReactElement => (
+  <Form.Section title="Colors" className={CSS.B("multiedit-colors")} actions={actions}>
     {children}
   </Form.Section>
 );
 
-export interface StalenessSectionProps extends PropsWithChildren {
+export interface StalenessSectionProps extends SectionProps, PropsWithChildren {
   /** The timeout in nanoseconds. */
   timeout?: number;
   onTimeoutChange: (value: number) => void;
@@ -38,8 +48,9 @@ export const StalenessSection = ({
   children,
   timeout,
   onTimeoutChange,
+  actions,
 }: StalenessSectionProps): ReactElement => (
-  <Form.Section title="Staleness">
+  <Form.Section title="Staleness" actions={actions}>
     {children}
     <Input.Item label="Timeout" align="start" padHelpText={false}>
       <Input.TimeSpan
@@ -52,9 +63,11 @@ export const StalenessSection = ({
   </Form.Section>
 );
 
-export interface NumberFormatSectionProps {
+export interface NumberFormatSectionProps extends SectionProps {
   notation?: notation.Notation;
   precision?: number;
+  /** The fields whose values differ across the elements, which show as Mixed. */
+  mixed?: { notation?: boolean; precision?: boolean };
   onNotationChange: (value: notation.Notation) => void;
   onPrecisionChange: (value: number) => void;
 }
@@ -63,16 +76,22 @@ export interface NumberFormatSectionProps {
 export const NumberFormatSection = ({
   notation: selected = "standard",
   precision = 2,
+  mixed,
   onNotationChange,
   onPrecisionChange,
+  actions,
 }: NumberFormatSectionProps): ReactElement => (
-  <Form.Section title="Number format">
+  <Form.Section title="Number format" actions={actions}>
     <Input.Item label="Notation" align="start" padHelpText={false}>
-      <Notation.Select value={selected} onChange={onNotationChange} />
+      <Notation.Select
+        value={mixed?.notation === true ? undefined : selected}
+        onChange={onNotationChange}
+      />
     </Input.Item>
     <Input.Item label="Precision" align="start" padHelpText={false}>
       <Input.Numeric
-        value={precision}
+        value={mixed?.precision === true ? undefined : precision}
+        placeholder="Mixed"
         onChange={onPrecisionChange}
         integer
         bounds={notation.PRECISION_BOUNDS}

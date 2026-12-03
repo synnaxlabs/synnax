@@ -29,11 +29,11 @@ const PRIORITY = 1;
 
 /**
  * Binds the arrange keys of a schematic in edit mode. They act only while the canvas
- * has the focus, so R opens the Ranges toolbar everywhere else. Render inside the
- * schematic.
+ * has the focus, so R opens the Ranges toolbar everywhere else. The symbol under the
+ * pointer stays still. Render inside the schematic.
  */
 export const ArrangeKeys = (): null => {
-  const { hasFocus } = Diagram.useContext();
+  const { hasFocus, hoveredNode } = Diagram.useContext();
   const getState = Session.Schematic.useGet();
   const arrange = useArrange();
   Triggers.use({
@@ -46,7 +46,7 @@ export const ArrangeKeys = (): null => {
       const command = Triggers.determineMode(CONFIG, triggers);
       if (command === "none") return;
       stopPropagation();
-      arrange(command, getState().selected);
+      arrange(command, getState().selected, hoveredNode());
     },
   });
   return null;

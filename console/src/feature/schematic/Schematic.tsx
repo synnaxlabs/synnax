@@ -21,6 +21,7 @@ import { Controls } from "@/feature/schematic/Controls";
 import { Legend } from "@/feature/schematic/Legend";
 import { ContextMenu } from "@/feature/schematic/menu/ContextMenu";
 import { Navigate } from "@/feature/schematic/navigate";
+import { PropertiesKeys } from "@/feature/schematic/PropertiesKeys";
 import { Empty } from "@/platform/empty";
 import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
@@ -114,6 +115,7 @@ const Internal = (): ReactElement => {
       >
         {isCurrentlyEditable && <Diagram.Background />}
         {isCurrentlyEditable && <ArrangeKeys />}
+        {isCurrentlyEditable && <PropertiesKeys />}
         <Controls />
       </Base.Schematic>
       <Legend />

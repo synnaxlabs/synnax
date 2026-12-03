@@ -57,6 +57,22 @@ const selectState = ({ state, key }: KeyedSelectorParams): State =>
 
 export const useGet = createGetter(selectState);
 
+const selectCopied = (state: StoreState): schematic.ElementConfig | null =>
+  selectSliceState(state).copied;
+
+/** @returns the config of the element whose properties were copied last, or null. */
+export const useSelectCopied = (): schematic.ElementConfig | null =>
+  Select.useMemo(selectCopied, []);
+
+/**
+ * @returns a function that reads the config of the element whose properties were
+ * copied last, or null, when it runs.
+ */
+export const useGetCopied = (): (() => schematic.ElementConfig | null) => {
+  const store = useStore<StoreState>();
+  return () => selectCopied(store.getState());
+};
+
 const selectSelected = (params: KeyedSelectorParams): string[] =>
   selectState(params)?.selected;
 

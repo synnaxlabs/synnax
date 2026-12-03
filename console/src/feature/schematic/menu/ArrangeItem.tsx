@@ -12,7 +12,12 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { arrangeableOf, TRIGGERS, useArrange } from "@/feature/schematic/arrange";
+import {
+  arrangeableOf,
+  straightenableOf,
+  TRIGGERS,
+  useArrange,
+} from "@/feature/schematic/arrange";
 
 interface Entry {
   command: keyof typeof TRIGGERS;
@@ -43,27 +48,33 @@ const ROTATE: Entry[] = [
 ];
 
 /**
- * The Arrange submenu for symbols and groups in edit mode: Align and Space evenly for
- * two and three symbols that can move, then Rotate. Renders nothing for other targets,
- * or when no command applies.
+ * The Arrange submenu in edit mode: Align and Space evenly for two and three symbols
+ * that can move, Straighten lines for the lines in or leaving the selection, then
+ * Rotate. The symbol that the menu opened on stays still. Renders nothing on the
+ * canvas, or when no command applies.
  */
 export const ArrangeItem = (): ReactElement | null => {
-  const { editable, target, keys } = Schematic.Menu.useContext();
+  const { editable, target, keys, node } = Schematic.Menu.useContext();
   const nodeTarget = target === "symbol" || target === "symbols" || target === "group";
   const selected = editable && nodeTarget ? keys : [];
   const configs = Schematic.useConfigs({ keys: selected });
   const parentOf = Schematic.useParentOf();
   const locked = Schematic.useLocked();
+  const edges = Schematic.useAllEdges();
   const arrange = useArrange();
   const { movable, rotatable } = arrangeableOf(selected, configs, parentOf, locked);
   const align = movable.length >= 2;
   const space = movable.length >= 3;
-  if (!align && !rotatable) return null;
+  const straighten =
+    editable &&
+    target !== "canvas" &&
+    straightenableOf(keys, edges, parentOf).length > 0;
+  if (!align && !straighten && !rotatable) return null;
   const renderEntry = ({ command, icon, label }: Entry): ReactElement => (
     <Menu.Item
       key={command}
       itemKey={command}
-      onClick={() => arrange(command, keys)}
+      onClick={() => arrange(command, keys, node)}
       triggerIndicator={TRIGGERS[command]}
     >
       {icon}
@@ -103,6 +114,12 @@ export const ArrangeItem = (): ReactElement | null => {
                 <Menu.Menu gap="small">{SPACE.map(renderEntry)}</Menu.Menu>
               </Menu.Dialog>
             </Menu.Sub>
+          )}
+          {straighten && (
+            <Menu.Item itemKey="straighten" onClick={() => arrange("straighten", keys)}>
+              <Icon.Straighten />
+              Straighten lines
+            </Menu.Item>
           )}
           <Menu.Divider />
           {rotatable && ROTATE.map(renderEntry)}

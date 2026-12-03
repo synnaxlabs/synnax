@@ -7,13 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, framer, panel, project, schematic } from "@synnaxlabs/client";
+import {
+  type color as clientColor,
+  DataType,
+  framer,
+  panel,
+  project,
+  schematic,
+} from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { Diagram, Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
-import { location, type xy } from "@synnaxlabs/x";
+import { color, location, type xy } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -192,13 +199,14 @@ describe("Schematic tab content", () => {
       await renderMenu(["a"]);
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
-        ["Cut", "Copy", "Paste"],
+        ["Cut", "Copy", "Paste", "Copy properties"],
         ["Arrange", "Change symbol", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
       fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
       expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
+        ["Straighten lines"],
         ["Rotate right", "Rotate left"],
       ]);
     });
@@ -257,7 +265,7 @@ describe("Schematic tab content", () => {
       });
       await renderMenu(["s"], { nodes: [node], edges: [] });
       await open(getElement("s"));
-      expect(readMenuLabels()[0]).toEqual(["Cut", "Copy", "Paste"]);
+      expect(readMenuLabels()[0]).toEqual(["Cut", "Copy", "Paste", "Copy properties"]);
     });
 
     it("should change and edit a custom symbol", async () => {
@@ -308,7 +316,7 @@ describe("Schematic tab content", () => {
       ]);
       fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
       expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
-        ["Align"],
+        ["Align", "Straighten lines"],
         ["Rotate right", "Rotate left"],
       ]);
     });
@@ -368,10 +376,14 @@ describe("Schematic tab content", () => {
       await waitFor(() => getElement("ab"));
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
-        ["Cut", "Copy", "Paste"],
-        ["Select connected", "Select same kind"],
+        ["Cut", "Copy", "Paste", "Copy properties"],
+        ["Arrange", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
+      ]);
+      fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
+        ["Straighten lines"],
       ]);
     });
 
@@ -381,7 +393,7 @@ describe("Schematic tab content", () => {
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Select connected", "Select same kind"],
+        ["Arrange", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
@@ -407,6 +419,152 @@ describe("Schematic tab content", () => {
           .flat()
           .filter(({ icon }) => !icon),
       ).toEqual([]);
+    });
+
+    const clickItem = (name: string): void => {
+      fireEvent.click(screen.getByRole("menuitem", { name, hidden: true }));
+    };
+
+    const positionsOf = async (key: string): Promise<Record<string, xy.XY>> =>
+      Object.fromEntries(
+        (await client.schematics.retrieve(key)).nodes.map((n) => [n.key, n.position]),
+      );
+
+    it("should keep the symbol that the menu opened on still when aligning", async () => {
+      const { key } = await renderMenu(["a", "b"], {
+        nodes: [tank("a", 0), { ...tank("b", 200), position: { x: 200, y: 300 } }],
+        edges: [],
+      });
+      await open(getElement("b"));
+      clickItem("Arrange");
+      clickItem("Align");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Left", hidden: true }),
+      );
+      await waitFor(async () => {
+        const positions = await positionsOf(key);
+        expect([positions.a.x, positions.b]).toEqual([200, { x: 200, y: 300 }]);
+      });
+    });
+
+    it("should move a selected symbol so that its line runs straight", async () => {
+      const line = schematic.edgeZ.parse({
+        key: "ab",
+        source: { node: "a", param: "8" },
+        target: { node: "b", param: "7" },
+        config: { variant: "pipe" },
+      });
+      const { key } = await renderMenu(["b"], {
+        nodes: [tank("a", 0), { ...tank("b", 200), position: { x: 200, y: 12 } }],
+        edges: [line],
+      });
+      await open(getElement("b"));
+      clickItem("Arrange");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Straighten lines", hidden: true }),
+      );
+      await waitFor(async () =>
+        expect(await positionsOf(key)).toEqual({
+          a: { x: 0, y: 0 },
+          b: { x: 200, y: 0 },
+        }),
+      );
+    });
+
+    describe("properties", () => {
+      type Store = Awaited<ReturnType<typeof renderSchematic>>["store"];
+      const RED: clientColor.Ref = { type: "fixed", value: color.construct("#ff0000") };
+      const NODES_WITH_RED = [
+        tank("a", 0, { strokeColor: RED }),
+        tank("b", 200),
+        tank("c", 400),
+      ];
+
+      const copyFromA = async (key: string, store: Store): Promise<void> => {
+        await open(getElement("a"));
+        clickItem("Copy properties");
+        act(() => {
+          store.dispatch(Session.Schematic.setSelected({ key, selected: ["b", "c"] }));
+        });
+      };
+
+      it("should paste the copied style onto every selected symbol", async () => {
+        const { key, store } = await renderMenu(["a"], {
+          nodes: NODES_WITH_RED,
+          edges: [],
+        });
+        await copyFromA(key, store);
+        await open(getElement("b"));
+        expect(readMenuLabels()[0]).toEqual([
+          "Cut",
+          "Copy",
+          "Paste",
+          "Paste properties",
+        ]);
+        clickItem("Paste properties");
+        expect(await waitFor(() => readMenuLabels("Paste properties"))).toEqual([
+          ["All"],
+          ["Style", "Label", "Telemetry"],
+        ]);
+        clickItem("Style");
+        await waitFor(async () => {
+          const configs = await retrieveConfigs(key);
+          expect([configs.b, configs.c]).toMatchObject([
+            { strokeColor: RED },
+            { strokeColor: RED },
+          ]);
+        });
+      });
+
+      it("should undo a paste onto several symbols in one step", async () => {
+        const { key, store } = await renderMenu(["a"], {
+          nodes: NODES_WITH_RED,
+          edges: [],
+        });
+        await copyFromA(key, store);
+        await open(getElement("b"));
+        clickItem("Paste properties");
+        fireEvent.click(
+          await screen.findByRole("menuitem", { name: "All", hidden: true }),
+        );
+        await waitFor(async () =>
+          expect((await retrieveConfigs(key)).c).toMatchObject({ strokeColor: RED }),
+        );
+        await open(getPane());
+        clickItem("Undo");
+        await waitFor(async () => {
+          const { b, c } = await retrieveConfigs(key);
+          expect(["strokeColor" in b, "strokeColor" in c]).toEqual([false, false]);
+        });
+      });
+
+      it("should copy on Cmd+Alt+C and paste on Cmd+Alt+V in the canvas", async () => {
+        const { key, store } = await renderMenu(["a"], {
+          nodes: NODES_WITH_RED,
+          edges: [],
+        });
+        const held = { ctrlKey: true, metaKey: true, altKey: true };
+        const tap = async (code: string): Promise<void> =>
+          await act(async () => {
+            fireEvent.keyDown(getCanvas(), { code, ...held });
+            fireEvent.keyUp(getCanvas(), { code, ...held });
+          });
+        // A second press of a modifier inside 300 ms reads as a double press, so the
+        // modifiers stay down for both keys.
+        getCanvas().focus();
+        fireEvent.keyDown(getCanvas(), { code: "ControlLeft", ...held });
+        fireEvent.keyDown(getCanvas(), { code: "AltLeft", ...held });
+        await tap("KeyC");
+        act(() => {
+          store.dispatch(Session.Schematic.setSelected({ key, selected: ["b"] }));
+        });
+        await tap("KeyV");
+        fireEvent.keyUp(getCanvas(), { code: "AltLeft", ctrlKey: true });
+        fireEvent.keyUp(getCanvas(), { code: "ControlLeft" });
+        await waitFor(async () =>
+          expect((await retrieveConfigs(key)).b).toMatchObject({ strokeColor: RED }),
+        );
+      });
     });
 
     it("should act on the symbol under the pointer in view mode", async () => {
@@ -681,11 +839,13 @@ describe("Schematic tab content", () => {
         await waitFor(async () => {
           const { nodes } = await client.schematics.retrieve(key);
           const position = (k: string) => nodes.find((n) => n.key === k)?.position;
-          expect([position("a"), position("b"), position("c")]).toEqual([
-            at(0),
-            at(200),
-            at(400),
-          ]);
+          expect([position("a"), position("c")]).toEqual([at(0), at(400)]);
+          // The middle symbol lands its first handle on the grid, near the even spot.
+          const b = position("b");
+          expect(b?.[axis === "x" ? "y" : "x"]).toBe(0);
+          expect(Math.abs((b?.[axis] ?? Infinity) - 200)).toBeLessThanOrEqual(
+            Diagram.snap.GRID / 2,
+          );
         });
       },
     );
