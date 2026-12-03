@@ -33,6 +33,14 @@ import {
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
+const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
+  client,
+  { rack, limit },
+) =>
+  (await client.ni.devices.retrieve(rack == null ? { limit } : { rack, limit })).map(
+    ({ key, identifier }) => ({ key, configured: identifier != null }),
+  );
+
 const getAnalogReadInitialValues: Task.GetInitialValues<AnalogReadSchemas> = async ({
   client,
   deviceKeys,
@@ -53,7 +61,7 @@ const getAnalogReadInitialValues: Task.GetInitialValues<AnalogReadSchemas> = asy
 
 export const useCreateAnalogRead = Task.createUseCreate({
   getInitialValues: getAnalogReadInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const AnalogReadSelectable: Selector.Selectable = {
@@ -75,7 +83,7 @@ const getAnalogWriteInitialValues: Task.GetInitialValues<AnalogWriteSchemas> = (
 
 export const useCreateAnalogWrite = Task.createUseCreate({
   getInitialValues: getAnalogWriteInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const AnalogWriteSelectable: Selector.Selectable = {
@@ -102,7 +110,7 @@ const getCounterReadInitialValues: Task.GetInitialValues<CounterReadSchemas> = (
 
 export const useCreateCounterRead = Task.createUseCreate({
   getInitialValues: getCounterReadInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const CounterReadSelectable: Selector.Selectable = {
@@ -144,7 +152,7 @@ const getDigitalReadInitialValues: Task.GetInitialValues<DigitalReadSchemas> = a
 
 export const useCreateDigitalRead = Task.createUseCreate({
   getInitialValues: getDigitalReadInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const DigitalReadSelectable: Selector.Selectable = {
@@ -166,7 +174,7 @@ const getDigitalWriteInitialValues: Task.GetInitialValues<
 
 export const useCreateDigitalWrite = Task.createUseCreate({
   getInitialValues: getDigitalWriteInitialValues,
-  deviceMake: Device.MAKE,
+  retrieveDevices,
 });
 
 export const DigitalWriteSelectable: Selector.Selectable = {

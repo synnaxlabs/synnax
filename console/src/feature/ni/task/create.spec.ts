@@ -8,10 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
-import { createHardware, createNIDevice } from "@/feature/ni/task/testutil";
+import {
+  createHardware,
+  createNIDevice,
+  createTypedNIDevice,
+} from "@/feature/ni/task/testutil";
 import { createWithHook } from "@/platform/task/testutil";
 
 const client = createTestClient();
@@ -31,7 +36,36 @@ const createDIOModule = async (inputPort: number, outputPort: number, rack?: num
     },
   });
 
+const createOnRack = async (rack: number) =>
+  await createWithHook(NI.Task.useCreateAnalogWrite, NI.Task.ANALOG_WRITE_SCHEMAS, {
+    rackKey: rack,
+  });
+
 describe("NI.Task create", () => {
+  describe("with no device given", () => {
+    it("should start on the only configured NI device of the rack", async () => {
+      const rack = await client.racks.create({ name: uniqueName("ni_rack") });
+      const dev = await createTypedNIDevice(client, rack.key);
+      const tsk = await createOnRack(rack.key);
+      expect(tsk.config.channels[0].device).toBe(dev.key);
+    });
+
+    it("should leave the device empty when the rack has two NI devices", async () => {
+      const rack = await client.racks.create({ name: uniqueName("ni_rack") });
+      await createTypedNIDevice(client, rack.key);
+      await createTypedNIDevice(client, rack.key);
+      const tsk = await createOnRack(rack.key);
+      expect(tsk.config.channels[0].device).toBeUndefined();
+    });
+
+    it("should leave the device empty when the only NI device is not configured", async () => {
+      const rack = await client.racks.create({ name: uniqueName("ni_rack") });
+      await createTypedNIDevice(client, rack.key, { identifier: undefined });
+      const tsk = await createOnRack(rack.key);
+      expect(tsk.config.channels[0].device).toBeUndefined();
+    });
+  });
+
   it("should keep the channels of the given analog read config", async () => {
     const config = NI.Task.analogReadConfigZ.parse({
       channels: [{ ...NI.Task.createAIChannel(), key: "kept" }],
