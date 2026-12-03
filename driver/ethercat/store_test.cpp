@@ -73,11 +73,11 @@ TEST(Store, SlaveMergeKeepsSettings) {
     stored.settings = synnax::ethercat::slave::Settings{.mode = mode};
     SlaveResource found{.serial = 7};
     ASSERT_EQ(
-        merge_identity(stored, found).settings->to_json(),
-        stored.settings->to_json()
+        merge_identity(stored, found).settings.value().to_json(),
+        stored.settings.value().to_json()
     );
     found.settings = synnax::ethercat::slave::Settings{};
-    ASSERT_FALSE(merge_identity(stored, found).settings->mode.has_value());
+    ASSERT_FALSE(merge_identity(stored, found).settings.value().mode.has_value());
 }
 
 /// @brief it should match a master by its rack and interface.
