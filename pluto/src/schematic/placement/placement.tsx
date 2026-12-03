@@ -17,14 +17,14 @@ import {
   useState,
 } from "react";
 
-/** Land adds a node where it lands in the view of a schematic's canvas, and selects it. */
+/** Land adds a node in the view of a schematic's canvas, and selects it. */
 export type Land = (node: Pick<schematic.Node, "key" | "config">) => void;
 
 /** Registry holds the land function of each schematic that shows on a canvas. */
 export interface Registry {
   /** @returns a function that removes the land function again. */
   set: (key: schematic.Key, land: Land) => destructor.Destructor;
-  /** @returns the land function of the schematic, or undefined when no canvas shows it. */
+  /** @returns the schematic's land function, or undefined when no canvas shows it. */
   get: (key: schematic.Key) => Land | undefined;
 }
 

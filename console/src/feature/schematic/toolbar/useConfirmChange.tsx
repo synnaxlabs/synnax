@@ -168,8 +168,9 @@ const sameLosses = (a: LosingNode[], b: LosingNode[]): boolean =>
  * @returns a callback that resolves true when a change to the item that input names may
  * go ahead. read returns the configs to change, and spec is the spec of a symbol. It
  * asks first when the change gives a node a different variant, or removes a binding
- * from a symbol node. A binding whose channels the new symbol keeps is not removed. It asks again if what the nodes lose changes while it asks. With
- * no spec, the new item takes no bindings, so a change to it removes each one.
+ * from a symbol node. A binding whose channels the new item keeps is not removed. It
+ * asks again if what the nodes lose changes while it asks. With no spec, the new item
+ * keeps only the channels of the state and command slots.
  */
 export const useConfirmChange = () => {
   const confirm = useConfirm();
