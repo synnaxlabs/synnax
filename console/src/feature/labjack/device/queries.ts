@@ -41,6 +41,21 @@ export const { use: useSuspended, useResult: useRetrieve } = Flux.createRetrieve
   getCached: ({ client, query }) => client.labjack.devices.watch(query).getCached(),
 });
 
+/** The LabJack devices that the request selects, with their statuses. */
+export const { useResult: useRetrieveMultiple } = Flux.createRetrieve<
+  labjack.device.RetrieveRequest,
+  labjack.device.Device[]
+>({
+  name: "LabJack devices",
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) =>
+    (await client.labjack.devices.watch(query).retrieve()).records,
+  onChange: ({ client, query }, handler) =>
+    client.labjack.devices.watch(query).onChange((w) => handler(w?.records)),
+  getCached: ({ client, query }) =>
+    client.labjack.devices.watch(query).getCached()?.records,
+});
+
 export interface RenameParams extends Pick<labjack.device.Device, "key" | "name"> {}
 
 export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({

@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -31,7 +32,7 @@
 #include "driver/transport/connection.h"
 #include "driver/transport/transport.h"
 
-namespace driver::icd {
+namespace driver::bus {
 /// @brief Sender sends the messages of the targets of a task on one transport. A target
 /// with no period sends a message for each row of commands, and a target with a period
 /// sends the last good command of each field once per period. Each message goes out in
@@ -40,7 +41,7 @@ namespace driver::icd {
 class Sender {
     /// @brief Delivery sends the message of one target.
     struct Delivery {
-        Writer writer;
+        icd::Writer writer;
         /// @brief framer frames each payload, and is null when the ICD has no framing.
         std::unique_ptr<codec::framing::Framer> framer;
         std::optional<x::telem::TimeSpan> period;
@@ -68,9 +69,9 @@ public:
     /// with no framing holds one message.
     /// @param now is the steady clock that schedules the targets with a period.
     /// @returns CONFIGURATION_ERROR when icds has no ICD that a target names, a stream
-    /// ICD has no framing, or the Writer or framer of a target fails to create.
+    /// ICD has no framing, or the icd::Writer or framer of a target fails to create.
     static std::pair<Sender, x::errors::Error> create(
-        const std::vector<synnax::icd::WriteTarget> &targets,
+        const std::vector<synnax::bus::WriteTarget> &targets,
         const std::vector<std::size_t> &positions,
         const std::vector<synnax::icd::ICD> &icds,
         const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
@@ -80,8 +81,8 @@ public:
     );
 
     /// @brief sends on t the messages of fr for each target with no period, as
-    /// Writer::write encodes them, and keeps the last good command of each field of a
-    /// target with a period.
+    /// icd::Writer::write encodes them, and keeps the last good command of each field
+    /// of a target with a period.
     /// @param t the open transport, or the error that closed it, as
     /// transport::Connection::Guard::transport returns them. A closed transport sends
     /// nothing, and each field still keeps its last good command in fr.

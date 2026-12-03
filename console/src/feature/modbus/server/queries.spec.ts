@@ -9,6 +9,7 @@
 
 import type { modbus } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -51,6 +52,56 @@ describe("Modbus server queries", async () => {
       await expect(
         client.modbus.servers.retrieve({ where: { key: { eq: server.key } } }),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe("useForm", () => {
+    it("should keep one key across a retried create", async () => {
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("modbus_server");
+      const missingRack = 4_000_000;
+      const { result } = renderHook(
+        () =>
+          Modbus.Server.useForm({
+            query: null,
+            initialValues: { ...Modbus.Server.INITIAL_VALUES, name, rack: missingRack },
+          }),
+        { wrapper },
+      );
+      const { formPath } = Modbus.Server;
+      act(() =>
+        result.current.form.set(
+          deep.variant(formPath.connection, "transport", "tcp").address.host,
+          "plc.local",
+        ),
+      );
+      expect(await act(async () => await result.current.saveAsync())).toBe(false);
+      const key = result.current.form.get(formPath.key).value;
+      expect(key).not.toBe("");
+      act(() => result.current.form.set(formPath.rack, rack.key));
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      expect(result.current.form.get(formPath.key).value).toBe(key);
+      const servers = await client.modbus.servers.retrieve({
+        where: { name: { eq: name } },
+      });
+      expect(servers.map((s) => s.key)).toEqual([key]);
+    });
+
+    it("should update a server whose create committed before a lost reply", async () => {
+      const server = await createServer();
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("renamed");
+      const { result } = renderHook(
+        () =>
+          Modbus.Server.useForm({
+            query: null,
+            initialValues: { ...Modbus.Server.formSchema.parse(server), name },
+          }),
+        { wrapper },
+      );
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      const stored = await client.modbus.servers.retrieve({ key: server.key });
+      expect(stored.name).toBe(name);
     });
   });
 });

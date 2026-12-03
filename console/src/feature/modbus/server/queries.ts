@@ -7,9 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { modbus } from "@synnaxlabs/client";
+import { actions, modbus, rack, resource } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { verbs } from "@synnaxlabs/x";
+import { deep, primitive, uuid, verbs } from "@synnaxlabs/x";
+import { z } from "zod";
 
 const RESOURCE_NAME = "Modbus server";
 
@@ -39,4 +40,104 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
     await client.modbus.servers.delete(data);
     return data;
   },
+});
+
+const IDENTITY_FIELDS = ["rack", "name", "connection", "requestPolicy"] as const;
+
+const PICKED = {
+  rack: true,
+  name: true,
+  connection: true,
+  requestPolicy: true,
+} as const;
+
+/** The fields of a server that its connect form edits. An empty key is a new server. */
+export const formSchema = modbus.server.serverZ.pick(PICKED).extend({
+  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  key: modbus.server.keyZ.or(z.literal("")),
+  status: modbus.server.statusZ.optional(),
+});
+
+export type FormValues = z.infer<typeof formSchema>;
+
+export const formPath = deep.path<FormValues>();
+
+const BASE_CONNECTION = modbus.server.baseConnectionZ.parse({});
+
+/**
+ * The connection that a server starts with on each transport. The address is blank, so
+ * the form asks for it.
+ */
+export const INITIAL_CONNECTIONS: Record<
+  modbus.server.ConnectionType,
+  modbus.server.Connection
+> = {
+  tcp: {
+    ...BASE_CONNECTION,
+    transport: "tcp",
+    address: { host: "", port: 502 },
+    unitId: 255,
+  },
+  rtu: {
+    ...BASE_CONNECTION,
+    transport: "rtu",
+    serialPort: "",
+    baudRate: modbus.server.BaudRate.b19200,
+    parity: "even",
+    stopBits: modbus.server.StopBits.one,
+    unitId: 1,
+  },
+};
+
+export const INITIAL_VALUES: FormValues = {
+  key: "",
+  rack: 0,
+  name: "Modbus server",
+  connection: INITIAL_CONNECTIONS.tcp,
+  requestPolicy: modbus.server.requestPolicyZ.parse({}),
+};
+
+/**
+ * The connect form of a Modbus server. A save creates the server when the Core has no
+ * server with the form's key, else sets each identity field that changed.
+ */
+export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
+  name: RESOURCE_NAME,
+  schema: formSchema,
+  initialValues: INITIAL_VALUES,
+  normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
+  retrieve: async ({ client, query }) => await client.modbus.servers.retrieve(query),
+  update: async ({ client, value, set, stored }) => {
+    const { key: formKey, status: _, ...identity } = value();
+    let key = formKey;
+    let base: Partial<modbus.server.Server> | undefined = stored;
+    if (base == null)
+      if (primitive.isZero(key)) {
+        key = uuid.create();
+        set(formPath.key, key);
+      } else
+        // An earlier create with this key may have committed before its reply was lost.
+        [base] = await client.modbus.servers.retrieve({ where: { key: { eq: key } } });
+    if (base == null) {
+      await client.modbus.servers.create({ ...identity, key });
+      return;
+    }
+    const edits = actions.diffFields(modbus.server.serverZ, base, identity, [
+      ...IDENTITY_FIELDS,
+    ]);
+    if (edits.length > 0) await client.modbus.servers.dispatch(key, edits);
+  },
+  mountListeners: ({ client, query: { key }, get, reset, set }) => [
+    client.modbus.servers.onSet((changed) => {
+      if (changed.key !== key) return;
+      const status = get(formPath.status, { optional: true })?.value;
+      reset(formSchema.parse({ ...changed, status }));
+    }),
+    client.statuses.onSet((changed) => {
+      const { owner } = changed;
+      if (owner == null || !resource.idsEqual(owner, modbus.server.resourceID(key)))
+        return;
+      set(formPath.status, modbus.server.statusZ.parse(changed));
+    }),
+  ],
 });

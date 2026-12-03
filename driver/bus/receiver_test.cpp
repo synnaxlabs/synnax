@@ -23,6 +23,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
@@ -32,14 +33,14 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/receiver.h"
 #include "driver/codec/framing/framing.h"
 #include "driver/errors/errors.h"
 #include "driver/icd/reader.h"
-#include "driver/icd/receiver.h"
 #include "driver/transport/errors.h"
 #include "driver/transport/transport.h"
 
-namespace driver::icd {
+namespace driver::bus {
 namespace {
 const x::telem::TimeStamp ARRIVED(1000);
 
@@ -155,15 +156,15 @@ struct Config {
     }
 
     /// @brief returns the entry that reads the message, and sends poll.
-    [[nodiscard]] synnax::icd::ReadEntry
-    entry(std::optional<synnax::icd::Poll> poll = std::nullopt) const {
+    [[nodiscard]] synnax::bus::ReadEntry
+    entry(std::optional<synnax::bus::Poll> poll = std::nullopt) const {
         return {.icd = this->ic.key, .messages = {this->read}, .poll = std::move(poll)};
     }
 };
 
 /// @returns Receiver::create of entries, which are every entry of their task.
 std::pair<Receiver, x::errors::Error> receiver(
-    const std::vector<synnax::icd::ReadEntry> &entries,
+    const std::vector<synnax::bus::ReadEntry> &entries,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
     const bool datagram,
@@ -188,7 +189,7 @@ std::pair<Receiver, x::errors::Error> receiver(
 /// @brief returns the receiver of the entry of cfg on a stream.
 Receiver create(
     const Config &cfg,
-    std::optional<synnax::icd::Poll> poll = std::nullopt,
+    std::optional<synnax::bus::Poll> poll = std::nullopt,
     transport::Clock now = std::chrono::steady_clock::now
 ) {
     return ASSERT_NIL_P(receiver(
@@ -202,7 +203,7 @@ Receiver create(
 
 /// @brief returns the error of creating a receiver of entries on a stream.
 x::errors::Error refused(
-    const std::vector<synnax::icd::ReadEntry> &entries,
+    const std::vector<synnax::bus::ReadEntry> &entries,
     const std::vector<synnax::icd::ICD> &icds,
     const std::map<synnax::channel::Key, synnax::channel::Channel> &channels = {}
 ) {
@@ -314,7 +315,7 @@ struct Steady {
 Receiver polling(Steady &clock) {
     return create(
         pairs(),
-        synnax::icd::Poll{.query = {0xAA, 0x01}, .rate = x::telem::Rate(10)},
+        synnax::bus::Poll{.query = {0xAA, 0x01}, .rate = x::telem::Rate(10)},
         clock.clock()
     );
 }
@@ -700,7 +701,7 @@ TEST(Receiver, FramesQuery) {
     Steady clock;
     auto r = create(
         lines(),
-        synnax::icd::Poll{.query = {'?'}, .rate = x::telem::Rate(10)},
+        synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(10)},
         clock.clock()
     );
     Memory t;
@@ -715,7 +716,7 @@ TEST(Receiver, NamesEntryByPositionInTask) {
     const auto
         err = Receiver::create(
                   {cfg.entry(
-                      synnax::icd::Poll{.query = {1, 2, 3}, .rate = x::telem::Rate(10)}
+                      synnax::bus::Poll{.query = {1, 2, 3}, .rate = x::telem::Rate(10)}
                   )},
                   {3},
                   {cfg.ic},
@@ -736,7 +737,7 @@ TEST(Receiver, NamesEntryByPositionInTask) {
 TEST(Receiver, RejectsQueryThatFramingCannotHold) {
     const auto cfg = pairs();
     const auto err = refused(
-        {cfg.entry(synnax::icd::Poll{.query = {1, 2, 3}, .rate = x::telem::Rate(10)})},
+        {cfg.entry(synnax::bus::Poll{.query = {1, 2, 3}, .rate = x::telem::Rate(10)})},
         {cfg.ic},
         cfg.channels
     );
@@ -965,7 +966,7 @@ TEST(Receiver, ReadsEntriesOfOneICDWithDifferentMessages) {
     auto a = lines("A", 2, 1);
     const auto b = lines("B", 3, 4);
     a.ic.messages.push_back(b.ic.messages.front());
-    const synnax::icd::ReadEntry second{.icd = a.ic.key, .messages = {b.read}};
+    const synnax::bus::ReadEntry second{.icd = a.ic.key, .messages = {b.read}};
     auto r = ASSERT_NIL_P(
         receiver({a.entry(), second}, {a.ic}, merged(a.channels, b.channels), false)
     );
@@ -983,8 +984,8 @@ Receiver polling_two(Steady &clock, const double a_hz, const double b_hz) {
     const auto a = lines("A", 2, 1, "first");
     const auto b = lines("B", 3, 4, "second");
     return ASSERT_NIL_P(receiver(
-        {a.entry(synnax::icd::Poll{.query = {'a'}, .rate = x::telem::Rate(a_hz)}),
-         b.entry(synnax::icd::Poll{.query = {'b'}, .rate = x::telem::Rate(b_hz)})},
+        {a.entry(synnax::bus::Poll{.query = {'a'}, .rate = x::telem::Rate(a_hz)}),
+         b.entry(synnax::bus::Poll{.query = {'b'}, .rate = x::telem::Rate(b_hz)})},
         {a.ic, b.ic},
         merged(a.channels, b.channels),
         false,
@@ -1259,7 +1260,7 @@ TEST(Receiver, ReadsEachDatagramAsOneMessage) {
     const auto cfg = pairs(std::nullopt);
     Steady clock;
     auto r = ASSERT_NIL_P(receiver(
-        {cfg.entry(synnax::icd::Poll{.query = {0xAA}, .rate = x::telem::Rate(10)})},
+        {cfg.entry(synnax::bus::Poll{.query = {0xAA}, .rate = x::telem::Rate(10)})},
         {cfg.ic},
         cfg.channels,
         true,
