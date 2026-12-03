@@ -14,8 +14,8 @@ import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
 An NI analog write task writes the values of command channels to the analog outputs of
-one NI device. For example, a setpoint on a schematic can drive a proportional valve
-from `ao0` of a USB-6343.
+NI devices. For example, a setpoint on a schematic can drive a proportional valve from
+`ao0` of a USB-6343.
 
 Each output has a command channel and a
 [state channel](/reference/hardware/tasks#write-tasks). Each command writes the last
@@ -87,9 +87,9 @@ cmd = client.channels.create(
 
 task = ni.AnalogWriteTask(
     name="Valve setpoint",
-    device=dev.key,
     channels=[
         ni.AOVoltageChannel(
+            device=dev.key,
             port=0,
             range=spatial.ClosedBounds(lower=0, upper=10),
             cmd_channel=cmd.key,
@@ -115,9 +115,9 @@ const task = await client.tasks.create({
   rack: dev.rack,
   type: "ni_analog_write",
   config: ni.analogWriteConfigZ.parse({
-    device: dev.key,
     channels: [
       {
+        device: dev.key,
         type: "ao_voltage",
         port: 0,
         range: { lower: 0, upper: 10 },
@@ -139,7 +139,6 @@ await task.start();
 
 | Console label     | Python field           | Default | Notes                                                     |
 | ----------------- | ---------------------- | ------- | --------------------------------------------------------- |
-| Device            | `device`               |         | The key of the device.                                    |
 | State update rate | `state_rate`           | 10 Hz   | Up to 50,000 Hz in the Console.                           |
 | Data saving       | `data_saving_disabled` | On      | See [data saving](/reference/hardware/tasks#data-saving). |
 | Auto start        | `auto_start`           | Off     | Starts the task each time the Driver starts.              |
@@ -148,7 +147,8 @@ await task.start();
 
 ## Channel reference
 
-Every channel has a `port` (**Port**), a `cmd_channel`, and a `state_channel`.
+Every channel has a `device`, the key of the NI device (**Device**), a `port`
+(**Port**), a `cmd_channel`, and a `state_channel`.
 
 Each table shows the Console label of a setting, with its Python field under it. Voltage
 and current channels also have **Custom scaling**.
