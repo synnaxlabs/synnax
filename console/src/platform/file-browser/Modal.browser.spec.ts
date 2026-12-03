@@ -21,6 +21,7 @@ await vi.hoisted(async () => {
   pinOS("Windows");
 });
 
+import { Command } from "@/platform/command";
 import { createRunningRack } from "@/platform/device/testutil";
 import { FileBrowser } from "@/platform/file-browser";
 import {
@@ -31,6 +32,8 @@ import {
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 
 const client = createTestClient();
+
+const BINDINGS = Command.createBindings(FileBrowser.COMMANDS);
 
 afterEach(() => cleanup());
 
@@ -130,7 +133,7 @@ const openBrowser = async (
   const handle = await renderModalOpener(
     FileBrowser.useModal,
     [{ rack: files.rack.key, path }],
-    { client },
+    { client, bindings: BINDINGS },
   );
   return { ...handle, rack: files.rack, served };
 };
@@ -483,7 +486,7 @@ describe("FileBrowser.useModal", () => {
 
     it.each([
       ["Alt", { altKey: true }, "ArrowLeft", "ArrowRight"],
-      ["Cmd", { metaKey: true }, "[", "]"],
+      ["Mod", { ctrlKey: true }, "[", "]"],
     ])("should go up, back, and forward on %s keys", async (_, mod, back, forward) => {
       await openBrowser(LISTINGS);
       await openEtc();

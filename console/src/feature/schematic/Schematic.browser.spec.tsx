@@ -10,7 +10,6 @@
 import { DataType, framer, panel, project, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether, canvas } from "@synnaxlabs/pluto/ether";
 import { location, type xy } from "@synnaxlabs/x";
@@ -445,17 +444,20 @@ describe("Schematic tab content", () => {
   });
 
   describe("arrange keys", () => {
-    // The nav bar binds R to the Ranges toolbar at the default priority.
+    // The nav bar binds R to the Ranges toolbar, outside any area.
+    const RANGES: Nav.Toolbar = {
+      key: "ranges",
+      content: <div />,
+      icon: <Icon.Range />,
+      tooltip: "Ranges",
+      keys: ["R"],
+    };
+    const NAV_BINDINGS = { [Nav.toggleCommand(RANGES)]: RANGES.keys };
+
     const Bench = ({ onToggle }: { onToggle: () => void }): ReactElement => (
-      <Triggers.Provider>
+      <>
         <Nav.Menu
-          items={{
-            key: "ranges",
-            content: <div />,
-            icon: <Icon.Range />,
-            tooltip: "Ranges",
-            trigger: ["R"],
-          }}
+          items={RANGES}
           onSelect={() => {}}
           onStartHover={() => {}}
           onStopHover={() => {}}
@@ -463,7 +465,7 @@ describe("Schematic tab content", () => {
           onPin={() => {}}
         />
         <Content />
-      </Triggers.Provider>
+      </>
     );
 
     const TANK = PSchematic.Node.createConfig({ variant: "tank" });
@@ -477,6 +479,7 @@ describe("Schematic tab content", () => {
     it("should rotate the selection on R while the canvas has the focus", async () => {
       const onToggle = vi.fn();
       const { key } = await renderSchematic(() => <Bench onToggle={onToggle} />, {
+        bindings: NAV_BINDINGS,
         schematic: {
           nodes: [
             {
@@ -504,6 +507,7 @@ describe("Schematic tab content", () => {
     it("should open the Ranges toolbar on R outside the canvas", async () => {
       const onToggle = vi.fn();
       const { key } = await renderSchematic(() => <Bench onToggle={onToggle} />, {
+        bindings: NAV_BINDINGS,
         schematic: {
           nodes: [
             {

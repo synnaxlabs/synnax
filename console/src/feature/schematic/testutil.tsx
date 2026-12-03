@@ -42,6 +42,7 @@ import { beforeAll } from "vitest";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
@@ -137,7 +138,11 @@ export interface RenderSchematicOptions {
    * contents.
    */
   visible?: boolean;
+  /** Keys bound beside the schematic's own commands, by command. */
+  bindings?: Record<string, string[]>;
 }
+
+const BINDINGS = Command.createBindings(Schematic.COMMANDS);
 
 /**
  * renderSchematic creates a schematic on the server, mounts Component inside the panel
@@ -153,6 +158,7 @@ export const renderSchematic = async (
     additionalRegistry,
     as = client,
     visible = false,
+    bindings,
   }: RenderSchematicOptions = {},
 ) => {
   const created = await createSchematic(overrides);
@@ -160,6 +166,7 @@ export const renderSchematic = async (
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
     additionalRegistry,
+    bindings: { ...BINDINGS, ...bindings },
   });
   await loadSchematic(Wrapper, created.key);
   const { panelKey, tabKey } = await createResourceTab(

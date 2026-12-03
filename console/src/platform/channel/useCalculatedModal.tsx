@@ -18,6 +18,7 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, Channel, Code } from "@synnaxlabs/pluto";
@@ -28,7 +29,6 @@ import { Analytics } from "@/platform/analytics";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = Channel.calculatedFormPath;
 
@@ -167,8 +167,8 @@ const Calculated = ({
           <Flex.Box x align="center">
             <Button.Button
               status={status.keepVariants(variant, "loading")}
-              trigger={Triggers.SAVE}
-              triggerIndicator
+              command={Shortcut.SUBMIT_COMMAND}
+              shortcut
               variant="filled"
               onClick={() => save()}
             >

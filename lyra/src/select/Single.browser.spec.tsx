@@ -8,7 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
-import { type CSSProperties, type ReactElement, useState } from "react";
+import {
+  type CSSProperties,
+  type PropsWithChildren,
+  type ReactElement,
+  useState,
+} from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Component } from "@/component";
@@ -19,9 +24,17 @@ import { Input } from "@/input";
 import { List } from "@/list";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
 import { Triggers } from "@/triggers";
+
+// Shortcut closes the dialog and menu on Escape; Triggers moves through the options.
+const Providers = ({ children }: PropsWithChildren): ReactElement => (
+  <Shortcut.Provider>
+    <Triggers.Provider>{children}</Triggers.Provider>
+  </Shortcut.Provider>
+);
 
 describe("Select.Single", () => {
   beforeAll(() => mockGeometry(100, 100));
@@ -101,7 +114,7 @@ describe("Select.Single", () => {
 
   it("should close the selection dialog on one Escape from the search field", () => {
     const { SelectSingle } = createSelectSingle();
-    const c = render(<SelectSingle />, { wrapper: Triggers.Provider });
+    const c = render(<SelectSingle />, { wrapper: Providers });
     fireEvent.click(c.getByText("Test Item"));
     fireEvent.keyDown(c.getByRole("textbox"), { key: "Escape", code: "Escape" });
     expect(c.queryByRole("option", { name: "First Item Option" })).toBeNull();
@@ -777,7 +790,7 @@ describe("Select.Single", () => {
     const openDialog = (props: Partial<Select.SingleProps<string, TestEntry>> = {}) => {
       const { SelectSingle, onChange } = createSelectSingle();
       const c = render(<SelectSingle virtual={false} {...props} />, {
-        wrapper: Triggers.Provider,
+        wrapper: Providers,
       });
       fireEvent.click(c.getByText("Test Item"));
       return { c, onChange };

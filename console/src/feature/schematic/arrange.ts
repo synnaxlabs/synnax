@@ -9,7 +9,6 @@
 
 import { query, schematic } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram, Schematic, Synnax } from "@synnaxlabs/pluto";
 import { box, type dimensions, type direction, location, xy } from "@synnaxlabs/x";
 
@@ -31,20 +30,6 @@ export type Command =
   | "rotateEachLeft"
   | "rotateTogetherRight"
   | "rotateTogetherLeft";
-
-/** The keys of the arrange commands. The canvas binds them, and the menu shows them. */
-export const TRIGGERS = {
-  rotateRight: ["R"],
-  rotateLeft: ["Shift", "R"],
-  alignLeft: ["Alt", "A"],
-  alignCenter: ["Alt", "H"],
-  alignRight: ["Alt", "D"],
-  alignTop: ["Alt", "W"],
-  alignMiddle: ["Alt", "V"],
-  alignBottom: ["Alt", "S"],
-  spaceAcross: ["Alt", "Shift", "H"],
-  spaceDown: ["Alt", "Shift", "V"],
-} satisfies Partial<Record<Command, Triggers.Trigger>>;
 
 /** @returns the configs without the members of locked groups. */
 export const removeShielded = (

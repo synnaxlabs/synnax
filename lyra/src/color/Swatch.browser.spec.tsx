@@ -16,6 +16,7 @@ import { page, userEvent } from "vitest/browser";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Haul } from "@/haul";
+import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
 import { theme } from "@/theme";
@@ -26,9 +27,11 @@ import { Triggers } from "@/triggers";
 describe("Swatch", () => {
   it("should give the focus back to the swatch when its picker closes", async () => {
     await renderThemed(
-      <Triggers.Provider>
-        <Color.Swatch value="#ff0000" onChange={() => {}} aria-label="Fill" />
-      </Triggers.Provider>,
+      <Shortcut.Provider>
+        <Triggers.Provider>
+          <Color.Swatch value="#ff0000" onChange={() => {}} aria-label="Fill" />
+        </Triggers.Provider>
+      </Shortcut.Provider>,
     );
     const swatch = page.getByRole("button", { name: "Fill" }).element();
     assert(swatch instanceof HTMLElement);
@@ -44,9 +47,11 @@ describe("Swatch", () => {
 
   it("should close its picker on a second click", async () => {
     await renderThemed(
-      <Triggers.Provider>
-        <Color.Swatch value="#ff0000" onChange={() => {}} aria-label="Fill" />
-      </Triggers.Provider>,
+      <Shortcut.Provider>
+        <Triggers.Provider>
+          <Color.Swatch value="#ff0000" onChange={() => {}} aria-label="Fill" />
+        </Triggers.Provider>
+      </Shortcut.Provider>,
     );
     const swatch = page.getByRole("button", { name: "Fill" });
     await userEvent.click(swatch);
@@ -58,14 +63,16 @@ describe("Swatch", () => {
 
   it("should draw the auto icon so it reads over a translucent fallback", async () => {
     await renderThemed(
-      <Triggers.Provider>
-        <Color.Swatch
-          value={undefined}
-          fallback="#00000033"
-          onChange={() => {}}
-          aria-label="Fill"
-        />
-      </Triggers.Provider>,
+      <Shortcut.Provider>
+        <Triggers.Provider>
+          <Color.Swatch
+            value={undefined}
+            fallback="#00000033"
+            onChange={() => {}}
+            aria-label="Fill"
+          />
+        </Triggers.Provider>
+      </Shortcut.Provider>,
     );
     const icon = page
       .getByRole("button", { name: "Fill" })
@@ -77,14 +84,16 @@ describe("Swatch", () => {
 
   it("should pick the icon over the checkerboard a translucent fill shows", async () => {
     await renderThemed(
-      <Triggers.Provider>
-        <Color.Swatch
-          value={undefined}
-          fallback="#00000080"
-          onChange={() => {}}
-          aria-label="Fill"
-        />
-      </Triggers.Provider>,
+      <Shortcut.Provider>
+        <Triggers.Provider>
+          <Color.Swatch
+            value={undefined}
+            fallback="#00000080"
+            onChange={() => {}}
+            aria-label="Fill"
+          />
+        </Triggers.Provider>
+      </Shortcut.Provider>,
     );
     const icon = page
       .getByRole("button", { name: "Fill" })
@@ -97,14 +106,16 @@ describe("Swatch", () => {
   describe("shadow", () => {
     const renderShadow = async (): Promise<HTMLElement> => {
       await renderThemed(
-        <Triggers.Provider>
-          <Color.Swatch
-            variant="shadow"
-            value="#ff0000"
-            onChange={() => {}}
-            aria-label="Fill"
-          />
-        </Triggers.Provider>,
+        <Shortcut.Provider>
+          <Triggers.Provider>
+            <Color.Swatch
+              variant="shadow"
+              value="#ff0000"
+              onChange={() => {}}
+              aria-label="Fill"
+            />
+          </Triggers.Provider>
+        </Shortcut.Provider>,
       );
       const swatch = page.getByRole("button", { name: "Fill" }).element();
       assert(swatch instanceof HTMLElement);
@@ -139,9 +150,11 @@ describe("Swatch", () => {
   const TEXT_VAR = CSS.variable("swatch", "text");
 
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <Triggers.Provider>
-      <Theming.Provider>{children}</Theming.Provider>
-    </Triggers.Provider>
+    <Shortcut.Provider>
+      <Triggers.Provider>
+        <Theming.Provider>{children}</Theming.Provider>
+      </Triggers.Provider>
+    </Shortcut.Provider>
   );
 
   const swatchOf = (c: RenderResult): HTMLElement => {
@@ -158,7 +171,7 @@ describe("Swatch", () => {
   };
 
   const closePicker = (c: RenderResult): void => {
-    fireEvent.keyDown(c.container, { code: "Escape" });
+    fireEvent.keyDown(c.container, { key: "Escape", code: "Escape" });
   };
 
   describe("onChange", () => {
@@ -201,9 +214,11 @@ describe("Swatch", () => {
           <Color.Swatch fallback={color.TRANSPARENT} onChange={vi.fn()} />,
           {
             wrapper: ({ children }) => (
-              <Triggers.Provider>
-                <Theming.Provider theme={{ key }}>{children}</Theming.Provider>
-              </Triggers.Provider>
+              <Shortcut.Provider>
+                <Triggers.Provider>
+                  <Theming.Provider theme={{ key }}>{children}</Theming.Provider>
+                </Triggers.Provider>
+              </Shortcut.Provider>
             ),
           },
         );

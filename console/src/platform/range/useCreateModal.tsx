@@ -17,6 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Color, Ranger, Synnax } from "@synnaxlabs/pluto";
 import { primitive, uuid } from "@synnaxlabs/x";
@@ -27,7 +28,6 @@ import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = Ranger.createFormPath;
 
@@ -148,8 +148,8 @@ const Create = ({
             onClick={() => save()}
             disabled={!clientExists}
             status={variant}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

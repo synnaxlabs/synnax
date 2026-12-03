@@ -34,7 +34,7 @@ const Provides = ({ command, handler, children }: ProvidesProps): ReactNode => {
   return children;
 };
 
-const press = (init: KeyboardEventInit, target: Element | Window = window): boolean =>
+const press = (init: KeyboardEventInit, target: Element = document.body): boolean =>
   fireEvent.keyDown(target, init);
 
 const bind = (bindings: Record<string, string[]>, os: runtime.OS = "Windows"): Mock => {
@@ -90,6 +90,17 @@ describe("Shortcut", () => {
       expect(press({ key: "o", code: "KeyO", ctrlKey: true })).toBe(true);
     });
 
+    it("should keep a press that runs a command from the window", () => {
+      bind({ "palette.open": ["Mod+P"] });
+      const reached = vi.fn();
+      window.addEventListener("keydown", reached);
+      onTestFinished(() => window.removeEventListener("keydown", reached));
+      press({ key: "p", code: "KeyP", ctrlKey: true });
+      expect(reached).not.toHaveBeenCalled();
+      press({ key: "o", code: "KeyO", ctrlKey: true });
+      expect(reached).toHaveBeenCalledOnce();
+    });
+
     it("should require the modifiers to match exactly", () => {
       const handler = bind({ "palette.open": ["Mod+P"] });
       press({ key: "P", code: "KeyP", ctrlKey: true, shiftKey: true });
@@ -107,6 +118,12 @@ describe("Shortcut", () => {
       press({ key: "p", code: "KeyP", metaKey: true });
       press({ key: "a", code: "KeyA", ctrlKey: true });
       expect(handler.mock.calls).toEqual([["palette.open"], ["line.start"]]);
+    });
+
+    it("should read Control as Ctrl off macOS", () => {
+      const handler = bind({ "path.edit": ["Control+L"] }, "Windows");
+      press({ key: "l", code: "KeyL", ctrlKey: true });
+      expect(handler.mock.calls).toEqual([["path.edit"]]);
     });
 
     it("should read Mod as Ctrl when the OS is unknown", () => {
@@ -465,6 +482,25 @@ describe("Shortcut", () => {
       expect(inner).not.toHaveBeenCalled();
     });
 
+    it("should read an area's active getter when the key runs", () => {
+      const outer = vi.fn();
+      const inner = vi.fn();
+      let focused = false;
+      renderAreas(
+        <Provides command="close" handler={outer}>
+          <Shortcut.Area active={() => focused}>
+            <Provides command="close" handler={inner} />
+          </Shortcut.Area>
+        </Provides>,
+      );
+      escape();
+      expect(outer).toHaveBeenCalledOnce();
+      focused = true;
+      escape();
+      expect(inner).toHaveBeenCalledOnce();
+      expect(outer).toHaveBeenCalledOnce();
+    });
+
     it("should stop running a command once its provider unmounts", () => {
       const outer = vi.fn();
       const inner = vi.fn();
@@ -628,10 +664,66 @@ describe("Shortcut", () => {
     });
   });
 
-  it("should throw when a command is provided outside a Provider", () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(() => renderHook(() => Shortcut.useCommand("close", vi.fn()))).toThrow(
-      "Shortcut.useCommand must be used within Shortcut.Provider",
-    );
+  describe("defaults", () => {
+    const renderCancel = (bindings: Record<string, string[]>): Mock => {
+      const handler = vi.fn();
+      render(
+        <Shortcut.Provider bindings={bindings} os="Windows">
+          <Provides command={Shortcut.CANCEL_COMMAND} handler={handler} />
+        </Shortcut.Provider>,
+      );
+      return handler;
+    };
+
+    it("should bind cancel to Escape", () => {
+      const handler = renderCancel({});
+      press({ key: "Escape", code: "Escape" });
+      expect(handler).toHaveBeenCalledOnce();
+    });
+
+    it("should bind submit to Mod+Enter, in a text field too", () => {
+      const handler = vi.fn();
+      render(
+        <Shortcut.Provider os="Windows">
+          <Provides command={Shortcut.SUBMIT_COMMAND} handler={handler} />
+        </Shortcut.Provider>,
+      );
+      const input = document.body.appendChild(document.createElement("input"));
+      press({ key: "Enter", code: "Enter" }, input);
+      expect(handler).not.toHaveBeenCalled();
+      press({ key: "Enter", code: "Enter", ctrlKey: true }, input);
+      expect(handler).toHaveBeenCalledOnce();
+      input.remove();
+    });
+
+    it("should leave Mod+C to a native copy when no area provides copy", () => {
+      const { result } = renderHook(() => Shortcut.useContext(), {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider os="Windows">{children}</Shortcut.Provider>
+        ),
+      });
+      expect(result.current.bindings(Shortcut.COPY_COMMAND)).toHaveLength(1);
+      expect(press({ key: "c", code: "KeyC", ctrlKey: true })).toBe(true);
+    });
+
+    it("should let the host replace the keys of cancel", () => {
+      const handler = renderCancel({ [Shortcut.CANCEL_COMMAND]: ["Mod+."] });
+      press({ key: "Escape", code: "Escape" });
+      expect(handler).not.toHaveBeenCalled();
+      press({ key: ".", code: "Period", ctrlKey: true });
+      expect(handler).toHaveBeenCalledOnce();
+    });
+
+    it("should run nothing outside a Provider", () => {
+      const handler = vi.fn();
+      const { result } = renderHook(() => {
+        Shortcut.useCommand("close", handler);
+        return Shortcut.useContext();
+      });
+      expect(result.current.run("close")).toBe(false);
+      expect(result.current.bindings("close")).toEqual([]);
+      press({ key: "Escape", code: "Escape" });
+      expect(handler).not.toHaveBeenCalled();
+    });
   });
 });

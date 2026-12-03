@@ -28,7 +28,7 @@ import { Window } from "@/platform/window";
 const BottomToggleButton = (): ReactElement => {
   const { select, toggle, pin, startHover, stopHover } = useBottomActions();
   const { onClick, onMouseEnter, onMouseLeave } = PlatformNav.useItem({
-    trigger: Toolbars.BOTTOM.trigger,
+    command: PlatformNav.toggleCommand(Toolbars.BOTTOM),
     bar: "top",
     onStartHover: startHover,
     onStopHover: stopHover,
@@ -49,7 +49,7 @@ const BottomToggleButton = (): ReactElement => {
       justify="center"
       color={9}
       weight={450}
-      triggerIndicator={Toolbars.BOTTOM.trigger}
+      shortcut={PlatformNav.toggleCommand(Toolbars.BOTTOM)}
     >
       {Toolbars.BOTTOM.icon}
       Controls

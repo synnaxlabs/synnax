@@ -16,6 +16,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep } from "@synnaxlabs/x";
 import type { ComponentType, ReactElement } from "react";
@@ -33,7 +34,6 @@ import {
   nameZ,
 } from "@/platform/device/types";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = deep.path<z.infer<ConfigurablePropertiesZ>>();
 
@@ -145,8 +145,8 @@ const Internal = ({
             status={status.keepVariants(variant, "loading")}
             onClick={() => void save(false)}
             variant="filled"
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
             type="submit"
           >
             Save

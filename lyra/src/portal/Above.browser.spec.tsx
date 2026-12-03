@@ -13,6 +13,7 @@ import { page, userEvent } from "vitest/browser";
 
 import { Dialog } from "@/dialog";
 import { Portal } from "@/portal";
+import { Shortcut } from "@/shortcut";
 import { renderThemed } from "@/styletest";
 import { Triggers } from "@/triggers";
 
@@ -35,12 +36,14 @@ const renderAbove = async (modal: ReactElement): Promise<HTMLElement> => {
   const host = document.createElement("div");
   document.body.appendChild(host);
   await renderThemed(
-    <Triggers.Provider>
-      <Portal.Above element={host}>
-        <Counter />
-      </Portal.Above>
-      {modal}
-    </Triggers.Provider>,
+    <Shortcut.Provider>
+      <Triggers.Provider>
+        <Portal.Above element={host}>
+          <Counter />
+        </Portal.Above>
+        {modal}
+      </Triggers.Provider>
+    </Shortcut.Provider>,
   );
   return host;
 };

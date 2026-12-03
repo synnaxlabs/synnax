@@ -15,7 +15,7 @@ import type { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Secret, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -23,7 +23,6 @@ import { z } from "zod";
 
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 // The form holds the fields of both sources, so a switch keeps what was entered.
 const fieldsZ = z.object({
@@ -105,7 +104,7 @@ const Footer = ({ label, variant, onCancel, onSave }: FooterProps): ReactElement
           variant="outlined"
           onClick={onCancel}
           disabled={busy}
-          triggerIndicator={PTriggers.ESCAPE}
+          shortcut={Shortcut.CANCEL_COMMAND}
         >
           Cancel
         </Button.Button>
@@ -114,8 +113,8 @@ const Footer = ({ label, variant, onCancel, onSave }: FooterProps): ReactElement
           status={status.keepVariants(variant, "loading")}
           disabled={client == null}
           onClick={onSave}
-          trigger={Triggers.SAVE}
-          triggerIndicator
+          command={Shortcut.SUBMIT_COMMAND}
+          shortcut
         >
           {label}
         </Button.Button>

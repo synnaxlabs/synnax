@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
+import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Schematic as PSchematic } from "@synnaxlabs/pluto";
 
 import { Command } from "@/platform/command";
@@ -21,4 +22,71 @@ const CreateCommand = Command.create({
   useVisible: () => Access.useCreateGranted(schematic.TYPE_RESOURCE_ID),
 });
 
-export const COMMANDS = [CreateCommand];
+/**
+ * The commands that move or turn the selected symbols. The canvas provides them while it
+ * has the focus, and the Arrange menu shows their keys.
+ */
+export const ARRANGE_COMMANDS = {
+  alignLeft: Command.create({
+    key: "schematic_align_left",
+    name: "Align left",
+    icon: <Icon.Align.Left />,
+    keys: ["Alt+A"],
+  }),
+  alignCenter: Command.create({
+    key: "schematic_align_center",
+    name: "Align center",
+    icon: <Icon.Align.XCenter />,
+    keys: ["Alt+H"],
+  }),
+  alignRight: Command.create({
+    key: "schematic_align_right",
+    name: "Align right",
+    icon: <Icon.Align.Right />,
+    keys: ["Alt+D"],
+  }),
+  alignTop: Command.create({
+    key: "schematic_align_top",
+    name: "Align top",
+    icon: <Icon.Align.Top />,
+    keys: ["Alt+W"],
+  }),
+  alignMiddle: Command.create({
+    key: "schematic_align_middle",
+    name: "Align middle",
+    icon: <Icon.Align.YCenter />,
+    keys: ["Alt+V"],
+  }),
+  alignBottom: Command.create({
+    key: "schematic_align_bottom",
+    name: "Align bottom",
+    icon: <Icon.Align.Bottom />,
+    keys: ["Alt+S"],
+  }),
+  spaceAcross: Command.create({
+    key: "schematic_space_across",
+    name: "Space evenly across",
+    icon: <Icon.Distribute.X />,
+    keys: ["Alt+Shift+H"],
+  }),
+  spaceDown: Command.create({
+    key: "schematic_space_down",
+    name: "Space evenly down",
+    icon: <Icon.Distribute.Y />,
+    keys: ["Alt+Shift+V"],
+  }),
+  rotateRight: Command.create({
+    key: "schematic_rotate_right",
+    name: "Rotate right",
+    icon: <Icon.RotateGroup.CW />,
+    keys: ["R"],
+  }),
+  rotateLeft: Command.create({
+    key: "schematic_rotate_left",
+    name: "Rotate left",
+    icon: <Icon.RotateGroup.CCW />,
+    keys: ["Shift+R"],
+  }),
+};
+
+export const COMMANDS = [CreateCommand, ...Object.values(ARRANGE_COMMANDS)];

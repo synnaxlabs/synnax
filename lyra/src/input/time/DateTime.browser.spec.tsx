@@ -12,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
+import { Shortcut } from "@/shortcut";
 import { renderThemed, treatment } from "@/styletest";
 import { preloadTimeLanguage } from "@/testutil";
 import { Triggers } from "@/triggers";
@@ -73,9 +74,11 @@ describe("Input.DateTime", () => {
   it("should discard an edit on Escape when triggers are listening", () => {
     const onChange = vi.fn();
     const { container } = render(
-      <Triggers.Provider>
-        <Input.DateTime value={VALUE} onChange={onChange} />
-      </Triggers.Provider>,
+      <Shortcut.Provider>
+        <Triggers.Provider>
+          <Input.DateTime value={VALUE} onChange={onChange} />
+        </Triggers.Provider>
+      </Shortcut.Provider>,
     );
     const field = open(container);
     type(field, "2026-08-23 15:30");

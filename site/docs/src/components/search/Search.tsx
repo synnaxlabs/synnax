@@ -9,6 +9,7 @@
 
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement } from "react";
@@ -23,31 +24,33 @@ const TRIGGER: Triggers.Trigger = ["Control", "K"];
  * the results' styles in the page, and the island hydrates on its first click.
  */
 export const Search = (): ReactElement => (
-  <Triggers.Provider>
-    <Dialog.Frame variant="modal" className="search-box">
-      <Dialog.Trigger
-        variant="outlined"
-        justify="center"
-        size="medium"
-        textColor={8}
-        trigger={TRIGGER}
-      >
-        <Icon.Search />
-        Search
-        <Keys trigger={TRIGGER} className="search-box__keys" />
-      </Dialog.Trigger>
-      <Dialog.Dialog
-        bordered={false}
-        pack
-        rounded={1}
-        className="search-results__content"
-      >
-        {/* Follows the system theme, as the page styles do. A null el leaves the page
+  <Shortcut.Provider>
+    <Triggers.Provider>
+      <Dialog.Frame variant="modal" className="search-box">
+        <Dialog.Trigger
+          variant="outlined"
+          justify="center"
+          size="medium"
+          textColor={8}
+          trigger={TRIGGER}
+        >
+          <Icon.Search />
+          Search
+          <Keys trigger={TRIGGER} className="search-box__keys" />
+        </Dialog.Trigger>
+        <Dialog.Dialog
+          bordered={false}
+          pack
+          rounded={1}
+          className="search-results__content"
+        >
+          {/* Follows the system theme, as the page styles do. A null el leaves the page
             alone. */}
-        <Theming.Provider el={null}>
-          <Results />
-        </Theming.Provider>
-      </Dialog.Dialog>
-    </Dialog.Frame>
-  </Triggers.Provider>
+          <Theming.Provider el={null}>
+            <Results />
+          </Theming.Provider>
+        </Dialog.Dialog>
+      </Dialog.Frame>
+    </Triggers.Provider>
+  </Shortcut.Provider>
 );

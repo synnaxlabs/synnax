@@ -15,15 +15,14 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
 import { Credential } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { Code } from "@/platform/code";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 export interface CreateModalParams {
   /** The user who owns the new key. */
@@ -81,7 +80,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
             variant="outlined"
             onClick={() => close()}
             disabled={busy}
-            triggerIndicator={PTriggers.ESCAPE}
+            shortcut={Shortcut.CANCEL_COMMAND}
           >
             Cancel
           </Button.Button>
@@ -90,8 +89,8 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
             status={status.keepVariants(variant, "loading")}
             disabled={empty}
             onClick={handleCreate}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

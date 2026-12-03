@@ -149,6 +149,8 @@ export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtE
   provider?: FC<PropsWithChildren>;
   /** Builds the console stack. Defaults to createConsoleWrapper. */
   createWrapper?: typeof createConsoleWrapper;
+  /** The keys of the commands the modal provides, for its Shortcut.Provider. */
+  bindings?: Record<string, string[]>;
 }
 
 export interface ModalOpenerHandle<R> {
@@ -182,12 +184,14 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     extra,
     provider: HookProvider,
     createWrapper = createConsoleWrapper,
+    bindings,
   } = options;
   const { wrapper: Console, store: resolvedStore } = await createWrapper({
     client,
     preloadedState,
     store,
     additionalRegistry,
+    bindings,
   });
   const wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>

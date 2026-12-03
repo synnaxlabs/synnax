@@ -25,7 +25,14 @@ import {
   isActive,
   type Node,
 } from "@/shortcut/Area";
-import { type Binding, type Chord, eventChords, format, parse } from "@/shortcut/chord";
+import {
+  type Binding,
+  type Chord,
+  eventChords,
+  format,
+  isMac,
+  parse,
+} from "@/shortcut/chord";
 import { isInputOrContentEditable } from "@/util";
 
 /** How long a sequence waits for its next chord. */
@@ -86,13 +93,51 @@ export interface ContextValue {
   os: runtime.OS | undefined;
 }
 
-const [Context, useContextValue] = context.create<ContextValue>({
+// Outside a provider, no command runs and none has keys.
+const INERT: ContextValue = {
+  run: () => false,
+  available: () => false,
+  bindings: () => [],
+  os: undefined,
+};
+
+const [Context, useContext] = context.create<ContextValue>({
+  defaultValue: INERT,
   displayName: "Shortcut.Context",
-  providerName: "Shortcut.Provider",
 });
 
 /** @returns the commands the {@link Provider} knows and the means to run them. */
-export const useContext = (): ContextValue => useContextValue("Shortcut.useContext");
+export { useContext };
+
+/**
+ * Closes the dialog or menu on top. Each open dialog and context menu provides it, and
+ * its keys default to Escape.
+ */
+export const CANCEL_COMMAND = "cancel";
+/** Submits the open form, as its primary button does. Its keys default to Mod+Enter. */
+export const SUBMIT_COMMAND = "submit";
+/** Undoes the last change of the focused document. Its keys default to Mod+Z. */
+export const UNDO_COMMAND = "undo";
+/** Redoes the last undone change. Its keys default to Mod+Shift+Z. */
+export const REDO_COMMAND = "redo";
+/**
+ * Cuts, copies, or pastes the selection. Their keys default to Mod+X, Mod+C, and Mod+V.
+ * Where no area provides one, its keys stay with the page, as a native cut, copy, or
+ * paste.
+ */
+export const CUT_COMMAND = "cut";
+export const COPY_COMMAND = "copy";
+export const PASTE_COMMAND = "paste";
+
+const DEFAULT_BINDINGS: Record<string, string[]> = {
+  [CANCEL_COMMAND]: ["Escape"],
+  [SUBMIT_COMMAND]: ["Mod+Enter"],
+  [UNDO_COMMAND]: ["Mod+Z"],
+  [REDO_COMMAND]: ["Mod+Shift+Z"],
+  [CUT_COMMAND]: ["Mod+X"],
+  [COPY_COMMAND]: ["Mod+C"],
+  [PASTE_COMMAND]: ["Mod+V"],
+};
 
 const [PendingContext, usePending] = context.create<Binding>({
   defaultValue: [],
@@ -106,11 +151,17 @@ interface Index {
   byBinding: Map<string, string[]>;
 }
 
-const index = (bindings: Record<string, string[]>): Index => {
+// Off macOS, Control is the Ctrl key, the same key as Mod.
+const foldControl = (chord: Chord): Chord =>
+  chord.control ? { ...chord, mod: true, control: false } : chord;
+
+const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
   const byCommand = new Map<string, Binding[]>();
   const byBinding = new Map<string, string[]>();
   for (const [command, texts] of Object.entries(bindings)) {
-    const list = texts.map(parse);
+    const list = texts.map((text) =>
+      mac ? parse(text) : parse(text).map(foldControl),
+    );
     byCommand.set(command, list);
     for (const binding of list) {
       const text = format(binding);
@@ -122,24 +173,29 @@ const index = (bindings: Record<string, string[]>): Index => {
 
 /** Props for {@link Provider}. */
 export interface ProviderProps extends PropsWithChildren {
-  /** The bindings of each command, such as { "palette.open": ["Mod+P"] }. */
-  bindings: Record<string, string[]>;
+  /**
+   * The bindings of each command, such as { "palette.open": ["Mod+P"] }. They replace
+   * the default bindings of the same command, such as Escape for
+   * {@link CANCEL_COMMAND}. Defaults to none.
+   */
+  bindings?: Record<string, string[]>;
   /** The platform that decides what Mod means. Defaults to the one the page runs on. */
   os?: runtime.OS;
 }
 
 /**
- * Listens for keydown on the window and runs the command a press is bound to. In a
- * text field, only Escape and Mod chords reach commands, and the field keeps its own
- * Mod chords: copy, paste, undo, redo, select all, and the caret and delete keys.
- * Mount one near the root.
+ * Listens for keydown on the document and runs the command a press is bound to. A key
+ * that runs a command or starts a sequence goes no further, so a listener on the
+ * window does not see it. In a text field, only Escape and Mod chords reach commands,
+ * and the field keeps its own Mod chords: copy, paste, undo, redo, select all, and the
+ * caret and delete keys. Mount one near the root.
  */
 export const Provider = ({
-  bindings,
+  bindings = {},
   os = runtime.getOS(),
   children,
 }: ProviderProps): ReactElement => {
-  const parsed = index(bindings);
+  const parsed = index({ ...DEFAULT_BINDINGS, ...bindings }, isMac(os));
   const handlers = useRef(new Map<string, Handler[]>());
   const order = useRef(0);
   const [pending, setPending, pendingRef] = useCombinedStateAndRef<Binding>([]);
@@ -226,17 +282,19 @@ export const Provider = ({
     if (e.repeat) return;
     let chords = eventChords(e, os);
     if (isInputOrContentEditable(e)) chords = chords.filter(reachesCommands);
-    if (chords.length > 0 && press(chords)) e.preventDefault();
+    if (chords.length === 0 || !press(chords)) return;
+    e.preventDefault();
+    e.stopPropagation();
   };
   const handleKeyDownRef = useSyncedRef(handleKeyDown);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => handleKeyDownRef.current(e);
     const onBlur = () => wait([]);
-    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
     window.addEventListener("blur", onBlur);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("blur", onBlur);
       clearTimeout(timeout.current);
     };

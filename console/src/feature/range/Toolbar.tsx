@@ -19,7 +19,7 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Range />,
   content: <Content />,
   tooltip: "Ranges",
-  trigger: ["R"],
+  keys: ["R"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
   useVisible: () => Access.useRetrieveGranted(ranger.TYPE_RESOURCE_ID),

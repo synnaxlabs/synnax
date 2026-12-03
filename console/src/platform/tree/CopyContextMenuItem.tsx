@@ -9,7 +9,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { ReactElement } from "react";
 
 import type { ContextMenuProps } from "@/platform/tree/types";
@@ -32,7 +32,7 @@ export const CopyContextMenuItem = ({
   return (
     <Menu.Item
       itemKey="copy"
-      triggerIndicator={Triggers.COPY}
+      shortcut={Shortcut.COPY_COMMAND}
       onClick={() => toClipboard(resources)}
     >
       <Icon.Copy />

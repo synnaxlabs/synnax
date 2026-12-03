@@ -22,8 +22,11 @@ const useOpenNewWindow = () => {
   return () => openWindow(getSelected());
 };
 
+/** Opens a new window on the selected panel. */
+export const OPEN_WINDOW_COMMAND = "panel_open_window";
+
 const OpenWindowCommand = Command.create({
-  key: "panel_open_window",
+  key: OPEN_WINDOW_COMMAND,
   name: "Open new window",
   icon: <Icon.OpenInNewWindow />,
   useOnSelect: useOpenNewWindow,

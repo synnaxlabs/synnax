@@ -20,11 +20,14 @@ import {
 import { context } from "@/context";
 import { useSyncedRef } from "@/hooks";
 
+/** A boolean, or a getter read at the moment a key runs. */
+export type Condition = boolean | (() => boolean);
+
 /** A part of the page that provides commands. Areas nest. */
 export interface Node {
   parent: Node | null;
   depth: number;
-  active: RefObject<boolean>;
+  active: RefObject<Condition>;
   /** Rises with each mount, so the area mounted last holds the highest. */
   mounted: RefObject<number>;
 }
@@ -43,19 +46,30 @@ export interface AreaContextValue {
   next: () => number;
 }
 
+// Outside a provider, no area is active and a provided command goes nowhere.
+const INERT: AreaContextValue = {
+  node: { parent: null, depth: 0, active: { current: false }, mounted: { current: 0 } },
+  provide: () => () => {},
+  next: () => 0,
+};
+
 const [AreaContext, useAreaContext] = context.create<AreaContextValue>({
+  defaultValue: INERT,
   displayName: "Shortcut.Area",
-  providerName: "Shortcut.Provider",
 });
 export { AreaContext };
 
 /** @returns whether the node and every area around it are active. */
-export const isActive = (node: Node | null): boolean =>
-  node == null || (node.active.current && isActive(node.parent));
+export const isActive = (node: Node | null): boolean => {
+  if (node == null) return true;
+  const { current } = node.active;
+  return (typeof current === "function" ? current() : current) && isActive(node.parent);
+};
 
 /** Props for {@link Area}. */
 export interface AreaProps extends PropsWithChildren {
-  active: boolean;
+  /** A getter suits state that changes with no render, such as where the focus is. */
+  active: Condition;
 }
 
 /**
@@ -64,7 +78,7 @@ export interface AreaProps extends PropsWithChildren {
  * it. At equal depth, the area mounted last wins.
  */
 export const Area = ({ active, children }: AreaProps): ReactElement => {
-  const parent = useAreaContext("Shortcut.Area");
+  const parent = useAreaContext();
   const activeRef = useSyncedRef(active);
   const mounted = useRef(0);
   const [value] = useState<AreaContextValue>(() => ({
@@ -88,7 +102,7 @@ export const Area = ({ active, children }: AreaProps): ReactElement => {
  * from {@link useContext}, while the enclosing area is the one that wins it.
  */
 export const useCommand = (command: string, handler: () => void): void => {
-  const { node, provide } = useAreaContext("Shortcut.useCommand");
+  const { node, provide } = useAreaContext();
   const handlerRef = useSyncedRef(handler);
   useEffect(() => provide(command, node, handlerRef), [command, node, provide]);
 };

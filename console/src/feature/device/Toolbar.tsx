@@ -83,6 +83,6 @@ export const TOOLBAR: Nav.Toolbar = {
   tooltip: "Devices",
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 600 },
-  trigger: ["D"],
+  keys: ["D"],
   useVisible: () => Access.useRetrieveGranted(device.TYPE_RESOURCE_ID),
 };

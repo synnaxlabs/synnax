@@ -12,10 +12,11 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { arrangeableOf, TRIGGERS, useArrange } from "@/feature/schematic/arrange";
+import { arrangeableOf, useArrange } from "@/feature/schematic/arrange";
+import { ARRANGE_COMMANDS } from "@/feature/schematic/commands";
 
 interface Entry {
-  command: keyof typeof TRIGGERS;
+  command: keyof typeof ARRANGE_COMMANDS;
   icon: ReactElement;
   label: string;
 }
@@ -64,7 +65,7 @@ export const ArrangeItem = (): ReactElement | null => {
       key={command}
       itemKey={command}
       onClick={() => arrange(command, keys)}
-      triggerIndicator={TRIGGERS[command]}
+      shortcut={ARRANGE_COMMANDS[command].key}
     >
       {icon}
       {label}

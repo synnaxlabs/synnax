@@ -221,10 +221,6 @@ const Node = memo(({ nodeKey, ...rest }: NodeProps): ReactElement => {
 });
 Node.displayName = "Panel.Mosaic.Node";
 
-/** Enters a tab's overlaid (focused) state. Escape is the way out, so the exit
- * affordances hint that instead. Bound by the embedding app. */
-export const OVERLAY_TRIGGER: Triggers.Trigger = ["Control", "L"];
-
 interface OverlaidLeafProps extends Pick<TabProps, "tabName" | "onClose" | "canEdit"> {
   overlaid: panel.TabKey;
   onStopOverlay?: () => void;
@@ -258,20 +254,17 @@ const OverlaidLeaf = ({
   </Tabs.Frame>
 );
 
-/** Closes the focused tab. Bound by the embedding app; shown on the close menu item. */
-export const CLOSE_TRIGGER: Triggers.Trigger = ["Control", "W"];
-
 /** Props for {@link CloseTabMenuItem}. */
 export interface CloseTabMenuItemProps {
-  /** Shows the {@link CLOSE_TRIGGER} hint. The app binds the trigger and chooses the
-   * tab it acts on, so only the app knows whether this tab is that tab. */
-  triggerIndicator?: boolean;
+  /** The command whose keys the item shows. The app binds the close key and chooses
+   * the tab it acts on, so only the app knows whether this tab is that tab. */
+  shortcut?: string;
 }
 
 /** CloseTabMenuItem closes the context menu's tab. Hidden from a viewer who cannot
  * write the panel. Must render inside the tab context menu passed to {@link Mosaic}. */
 export const CloseTabMenuItem = ({
-  triggerIndicator = false,
+  shortcut,
 }: CloseTabMenuItemProps = {}): ReactElement | null => {
   const tabKey = TabScope.use();
   const dispatch = useSingleDispatch();
@@ -279,11 +272,7 @@ export const CloseTabMenuItem = ({
   const handleClose = () => dispatch(panel.removeTab({ key: tabKey }));
   if (!canEdit) return null;
   return (
-    <Menu.Item
-      itemKey="close"
-      onClick={handleClose}
-      triggerIndicator={triggerIndicator && CLOSE_TRIGGER}
-    >
+    <Menu.Item itemKey="close" onClick={handleClose} shortcut={shortcut}>
       <Icon.Close />
       Close
     </Menu.Item>

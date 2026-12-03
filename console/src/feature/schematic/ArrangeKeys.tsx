@@ -1,0 +1,50 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Diagram } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
+
+import { useArrange } from "@/feature/schematic/arrange";
+import { ARRANGE_COMMANDS } from "@/feature/schematic/commands";
+import { Session } from "@/session";
+
+type ArrangeCommand = keyof typeof ARRANGE_COMMANDS;
+
+const ENTRIES = Object.keys(ARRANGE_COMMANDS) as ArrangeCommand[];
+
+interface ProvideProps {
+  command: ArrangeCommand;
+  onRun: (command: ArrangeCommand) => void;
+}
+
+const Provide = ({ command, onRun }: ProvideProps): null => {
+  Shortcut.useCommand(ARRANGE_COMMANDS[command].key, () => onRun(command));
+  return null;
+};
+
+/**
+ * Provides the arrange commands of a schematic in edit mode. They act only while the
+ * canvas has the focus, so R opens the Ranges toolbar everywhere else. Render inside the
+ * schematic.
+ */
+export const ArrangeKeys = (): ReactElement => {
+  const { hasFocus } = Diagram.useContext();
+  const getState = Session.Schematic.useGet();
+  const arrange = useArrange();
+  const handleRun = (command: ArrangeCommand): void =>
+    arrange(command, getState().selected);
+  return (
+    <Shortcut.Area active={hasFocus}>
+      {ENTRIES.map((command) => (
+        <Provide key={command} command={command} onRun={handleRun} />
+      ))}
+    </Shortcut.Area>
+  );
+};

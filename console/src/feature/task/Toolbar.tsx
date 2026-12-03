@@ -304,7 +304,7 @@ export const TOOLBAR: Nav.Toolbar = {
   key: "task",
   icon: <Icon.Task />,
   content: <Content />,
-  trigger: ["T"],
+  keys: ["T"],
   tooltip: "Tasks",
   initialSize: 300,
   sizeBounds: { lower: 225, upper: 400 },

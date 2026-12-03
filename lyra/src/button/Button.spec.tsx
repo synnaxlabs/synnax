@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { act, fireEvent, render } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Button } from "@/button";
 import { Icon } from "@/icon";
+import { Shortcut } from "@/shortcut";
 import { Triggers } from "@/triggers";
 
 describe("Button", () => {
@@ -367,6 +369,95 @@ describe("Button", () => {
     it("should not display the button as an anchor when an href is not set", () => {
       const c = render(<Button.Button>Hello</Button.Button>);
       expect(c.getByText("Hello").tagName).not.toBe("A");
+    });
+  });
+
+  describe("shortcut", () => {
+    const renderWith = (ui: ReactElement) =>
+      render(
+        <Shortcut.Provider bindings={{ save: ["Mod+Enter"] }} os="Windows">
+          {ui}
+        </Shortcut.Provider>,
+      );
+
+    it("should not show keys when shortcut is not set", () => {
+      const c = renderWith(<Button.Button command="save">Hello</Button.Button>);
+      expect(c.queryByLabelText("trigger-indicator")).toBeNull();
+    });
+
+    it("should show the keys of a named command", () => {
+      const c = renderWith(<Button.Button shortcut="save">Hello</Button.Button>);
+      expect(c.getByLabelText("trigger-indicator").textContent).toContain("Ctrl");
+    });
+
+    it("should not show keys when shortcut is true and no command is set", () => {
+      const c = renderWith(<Button.Button shortcut>Hello</Button.Button>);
+      expect(c.queryByLabelText("trigger-indicator")).toBeNull();
+    });
+
+    it("should show the keys of its own command when shortcut is true", () => {
+      const c = renderWith(
+        <Button.Button command="save" shortcut>
+          Hello
+        </Button.Button>,
+      );
+      expect(c.getByLabelText("trigger-indicator")).toBeTruthy();
+    });
+
+    it("should keep the keys out of the button's accessible name", () => {
+      const c = renderWith(
+        <Button.Button command="save" shortcut>
+          Save
+        </Button.Button>,
+      );
+      // The keycaps are decoration. Without aria-hidden they join the accessible name,
+      // so every name-based query for a hinted button breaks.
+      expect(c.getByRole("button", { name: "Save" })).toBeTruthy();
+    });
+  });
+
+  describe("command", () => {
+    const pressT = () => fireEvent.keyDown(document.body, { key: "t", code: "KeyT" });
+
+    it("should click the button when a key of its command is pressed", () => {
+      const onClick = vi.fn();
+      render(
+        <Shortcut.Provider bindings={{ go: ["T"] }} os="Windows">
+          <Button.Button command="go" onClick={onClick}>
+            Hello
+          </Button.Button>
+        </Shortcut.Provider>,
+      );
+      pressT();
+      expect(onClick).toHaveBeenCalledOnce();
+    });
+
+    it("should not click a disabled button", () => {
+      const onClick = vi.fn();
+      render(
+        <Shortcut.Provider bindings={{ go: ["T"] }} os="Windows">
+          <Button.Button command="go" onClick={onClick} disabled>
+            Hello
+          </Button.Button>
+        </Shortcut.Provider>,
+      );
+      expect(pressT()).toBe(true);
+      expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it("should not click the button inside an inactive area", () => {
+      const onClick = vi.fn();
+      render(
+        <Shortcut.Provider bindings={{ go: ["T"] }} os="Windows">
+          <Shortcut.Area active={false}>
+            <Button.Button command="go" onClick={onClick}>
+              Hello
+            </Button.Button>
+          </Shortcut.Area>
+        </Shortcut.Provider>,
+      );
+      pressT();
+      expect(onClick).not.toHaveBeenCalled();
     });
   });
 

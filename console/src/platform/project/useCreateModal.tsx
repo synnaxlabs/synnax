@@ -14,11 +14,11 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { type Flux, Panel, Project, Synnax } from "@synnaxlabs/pluto";
 
 import { Modals } from "@/platform/modals";
 import { Selector } from "@/platform/selector";
-import { Triggers } from "@/platform/triggers";
 import { Session } from "@/session";
 
 const path = Project.formPath;
@@ -78,8 +78,8 @@ const Create = ({ close }: Modals.ContentProps<Record<never, never>, void>) => {
             status={status.keepVariants(variant, "loading")}
             disabled={client == null}
             onClick={() => save()}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>
