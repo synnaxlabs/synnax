@@ -63,6 +63,10 @@ const importParamsZ = z
     filename: z.string().min(1).optional(),
     fileName: z.string().min(1).optional(),
   })
+  .refine(({ filename, fileName }) => filename != null || fileName != null, {
+    message: "required",
+    path: ["filename"],
+  })
   .transform(({ filename, fileName }) => ({ fileName: filename ?? fileName }));
 
 const createResZ = z.object({ projects: projectZ.array() });

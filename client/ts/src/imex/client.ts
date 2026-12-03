@@ -42,6 +42,10 @@ const importParamsZ = z
     parent: resource.idZ.transform((id) => resource.idToString(id)).optional(),
     group: group.keyZ.optional(),
   })
+  .refine(({ filename, fileName }) => filename != null || fileName != null, {
+    message: "required",
+    path: ["filename"],
+  })
   .transform(({ filename, fileName, ...rest }) => ({
     ...rest,
     fileName: filename ?? fileName,

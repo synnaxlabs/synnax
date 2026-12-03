@@ -170,6 +170,16 @@ describe("Imex", () => {
       ).rejects.toSatisfy(zod.ParseError.matches);
     });
 
+    it("should reject a missing filename before the request is sent", async () => {
+      const { name: _, ...nameless } = logEnvelope("unused");
+      // A JavaScript caller can leave out the name that the types require.
+      const untyped = Reflect.apply(client.imex.import.bind(client.imex), undefined, [
+        toBlob(nameless),
+        { encoding: "JSON" },
+      ]);
+      await expect(untyped).rejects.toSatisfy(zod.ParseError.matches);
+    });
+
     it("should reject a parent that is not a project before the core stores anything", async () => {
       const name = `imex-${id.create()}`;
       await expect(
