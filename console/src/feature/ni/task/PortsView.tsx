@@ -15,7 +15,6 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice } from "@synnaxlabs/pluto";
 import type { MouseEvent, ReactElement, ReactNode } from "react";
 
 import { Device } from "@/feature/ni/device";
@@ -196,16 +195,11 @@ interface AddDeviceProps {
 }
 
 const AddDevice = ({ rack, exclude, onAdd }: AddDeviceProps): ReactElement => (
-  <PDevice.SelectSingle
+  <Device.SelectSingle
     value={undefined}
-    onChange={(key: device.Key) => onAdd(key)}
-    query={{ where: { make: { eq: Device.MAKE }, rack: { eq: rack } } }}
-    filter={(d) =>
-      d.make === Device.MAKE &&
-      d.rack === rack &&
-      d.configured &&
-      !exclude.includes(d.key)
-    }
+    onChange={onAdd}
+    rack={rack}
+    filter={(d) => d.identifier != null && !exclude.includes(d.key)}
     emptyContent="No other NI devices on this rack"
     className={CSS.BE("ni-ports", "add")}
     triggerProps={{

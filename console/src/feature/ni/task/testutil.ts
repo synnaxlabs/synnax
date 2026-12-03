@@ -74,6 +74,26 @@ export const createNIDevice = async (
 };
 
 /**
+ * Creates a typed NI device with no legacy row, as the NI scan does. It is configured
+ * unless the overrides clear its identifier.
+ */
+export const createTypedNIDevice = async (
+  client: Synnax,
+  rack: number,
+  overrides: Partial<ni.device.New> = {},
+): Promise<ni.device.Device> =>
+  await client.ni.devices.create({
+    rack,
+    name: uniqueName("ni_dev"),
+    resourceName: id.create(),
+    model: "TEST-MODEL",
+    alias: "Dev1",
+    identifier: id.create(),
+    hardware: createHardware(),
+    ...overrides,
+  });
+
+/**
  * The ports of an X Series style device. ai0 to ai7 pair with ai8 to ai15, default to
  * differential, and also take thermocouples. It has two analog outputs, two 8-line
  * digital ports, four counters, the terminals PFI0 to PFI3, and analog ranges.

@@ -18,6 +18,7 @@ import { NI } from "@/feature/ni";
 import {
   createHardware,
   createNIDevice,
+  createTypedNIDevice,
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
 import {
@@ -1478,6 +1479,26 @@ describe("AnalogRead ports", () => {
     fireEvent.click(cell(grid, "ai3"));
     await waitFor(async () => expect(await savedPorts(draft.key)).toEqual([0, 3]));
     expect(cell(grid, "ai3").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("should add a channel on a typed NI device of the rack from the ports view", async () => {
+    const dev = await createDevice();
+    const other = await createTypedNIDevice(client, dev.rack);
+    const { draft } = await renderWith([
+      createChannel("ai_voltage", 0, { device: dev.key }),
+    ]);
+    fireEvent.click(await screen.findByText("Ports"));
+    await selectFromDropdown("Add device", other.name);
+    await waitFor(async () => {
+      const saved = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: NI.Task.ANALOG_READ_SCHEMAS,
+      });
+      expect(saved.config.channels.map(({ device }) => device)).toEqual([
+        dev.key,
+        other.key,
+      ]);
+    });
   });
 
   it("should add a channel on the clicked port when the first channel has no port", async () => {
