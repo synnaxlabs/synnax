@@ -776,6 +776,20 @@ describe("group", () => {
       ).toEqual(["mid2", "outer"]);
     });
 
+    it("should refit the boxes above a box that the batch removes", () => {
+      // s6 and s7 leave inner1 for the top level, and inner1 goes away, so mid1 now
+      // holds only s2 and s3, and outer fits the new place of mid1.
+      const input = [
+        schematic.remove({ path: ["nodes", "s6"], key: "parent" }),
+        schematic.remove({ path: ["nodes", "s7"], key: "parent" }),
+        schematic.removeNode({ key: "inner1" }),
+      ];
+      expect(refitPositions(Group.refitBoxes(doc(forestNodes), input))).toEqual([
+        { key: "mid1", position: { x: 2 - PADDING, y: 2 - TOP_PADDING } },
+        { key: "outer", position: { x: 2 - 2 * PADDING, y: 2 - 2 * TOP_PADDING } },
+      ]);
+    });
+
     it("should not refit a box that the batch adds", () => {
       const result = Group.createActions({
         selected: ["l1", "l2"],

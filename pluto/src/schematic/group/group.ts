@@ -466,8 +466,8 @@ export const refitBoxes = (
   const boxes = new Set<string>();
   const climb = (start: string | undefined): void => {
     for (let g = start; g != null; g = nextParentOf.get(g)) {
-      if (moved.has(g) || !existing.has(g) || removed.has(g)) return;
-      boxes.add(g);
+      if (moved.has(g) || !existing.has(g)) return;
+      if (!removed.has(g)) boxes.add(g);
     }
   };
   for (const key of moved.keys()) climb(nextParentOf.get(key));
