@@ -27,15 +27,12 @@ import json
 import re
 import subprocess
 import sys
-import urllib.request
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
-from linear_app import linear_token
+from linear_app import LABEL, TEAM, linear, linear_token, post
 
-TEAM = "SY"
-LABEL = "agent-ready"
 STARTED_STATE = "In Progress"
 _KEY = re.compile(r"\bSY-(\d+)\b", re.IGNORECASE)
 _FIELD = re.compile(r"^[-*]?\s*(RFC|Phase):\s*`?([^`\s]+)`?\s*$", re.MULTILINE)
@@ -175,23 +172,6 @@ def select(
     return dispatches, skipped
 
 
-def _linear(token: str, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-    req = urllib.request.Request(
-        "https://api.linear.app/graphql",
-        data=json.dumps({"query": query, "variables": variables}).encode(),
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        body: dict[str, Any] = json.load(resp)
-    if body.get("errors"):
-        raise RuntimeError(f"Linear API error: {body['errors']}")
-    data: dict[str, Any] = body["data"]
-    return data
-
-
 def fetch_issues(token: str, *, open_prs: set[str]) -> list[Issue]:
     """Returns the open agent-ready issues, plus those in any state that an open PR
     names, so they count toward their project's cap."""
@@ -200,7 +180,7 @@ def fetch_issues(token: str, *, open_prs: set[str]) -> list[Issue]:
     after: str | None = None
     while True:
         variables = {"after": after, "team": TEAM, "label": LABEL, "numbers": numbers}
-        page = _linear(token, ISSUES_QUERY, variables)["issues"]
+        page = linear(post, token, ISSUES_QUERY, variables)["issues"]
         issues.extend(parse_issue(n) for n in page["nodes"])
         if not page["pageInfo"]["hasNextPage"]:
             return issues
@@ -224,7 +204,8 @@ def fetch_open_prs() -> list[dict[str, str]]:
 def start(token: str, *, issues: list[Issue]) -> tuple[list[Issue], list[str]]:
     """Moves each issue to In Progress. Returns the moved issues and an error for
     each issue that did not move, so the moved ones still get their agents."""
-    states = _linear(
+    states = linear(
+        post,
         token,
         "query($team: String!) { teams(filter: {key: {eq: $team}}) "
         "{ nodes { states { nodes { id name } } } } }",
@@ -235,7 +216,8 @@ def start(token: str, *, issues: list[Issue]) -> tuple[list[Issue], list[str]]:
     errors: list[str] = []
     for issue in issues:
         try:
-            result = _linear(
+            result = linear(
+                post,
                 token,
                 "mutation($id: String!, $state: String!) "
                 "{ issueUpdate(id: $id, input: {stateId: $state}) { success } }",

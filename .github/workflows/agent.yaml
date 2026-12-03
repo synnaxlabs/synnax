@@ -62,6 +62,12 @@ on:
         description: "Whether the agent gets the Core license as SYNNAX_LICENSE_KEY"
         type: boolean
         default: false
+      posthog:
+        description:
+          "Whether the agent gets the read-only PostHog key as POSTHOG_PERSONAL_API_KEY.
+          Recordings are private, so the job then fails when recipient is empty."
+        type: boolean
+        default: false
     outputs:
       pr-url:
         description: "URL of the PR the agent opened, pushed to, or commented on"
@@ -77,6 +83,8 @@ on:
       SYNNAX_LICENSE_TOKEN:
         required: false
       BLOB_READ_WRITE_TOKEN:
+        required: false
+      POSTHOG_PERSONAL_API_KEY:
         required: false
 
 permissions:
@@ -193,6 +201,8 @@ jobs:
           BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
           SYNNAX_LICENSE_KEY:
             ${{ inputs.licensed && secrets.SYNNAX_LICENSE_TOKEN || '' }}
+          POSTHOG_PERSONAL_API_KEY:
+            ${{ inputs.posthog && secrets.POSTHOG_PERSONAL_API_KEY || '' }}
           AGENT_GIT_NAME: ${{ steps.bot.outputs.name }}
           AGENT_GIT_EMAIL: ${{ steps.bot.outputs.email }}
           PROMPT: ${{ inputs.prompt }}
@@ -202,7 +212,7 @@ jobs:
           LABELS: ${{ inputs.labels }}
           BUDGET: ${{ inputs.timeout-minutes }}
           RECIPIENT: ${{ inputs.recipient }}
-          PRIVATE: ${{ inputs.private }}
+          PRIVATE: ${{ inputs.private || inputs.posthog }}
         run: |
           # With no recipient, the report would reach the public log.
           if [ "$PRIVATE" = true ] && [ -z "$RECIPIENT" ]; then
