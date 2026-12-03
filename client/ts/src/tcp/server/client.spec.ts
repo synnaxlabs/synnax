@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
 import { tcp } from "@/tcp";
-import { createTestClient } from "@/testutil";
+import { createTestClient, expectLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -62,6 +62,12 @@ describe("TCP server", async () => {
       const retrieved = await client.tcp.servers.retrieve({ key: s.key });
       expect(retrieved.name).toBe(s.name);
     });
+
+    it("should throw a ValidationError for a missing rack", async () => {
+      await expect(
+        client.tcp.servers.create({ ...createNew(), rack: 999_999 }),
+      ).rejects.toSatisfy(ValidationError.matches);
+    });
   });
 
   describe("retrieve", () => {
@@ -87,7 +93,67 @@ describe("TCP server", async () => {
     });
   });
 
+  describe("optimistic writes", () => {
+    const WRITE_FAILED = new Error("write failed");
+    const fail = () => {
+      throw WRITE_FAILED;
+    };
+
+    it("should drop the optimistic server when the write fails", async () => {
+      const key = uuid.create();
+      await expect(
+        client.tcp.servers.create({ ...createNew(), key }, { onOptimistic: fail }),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(client.tcp.servers.watch(key).getCached()).toBeUndefined();
+    });
+
+    it("should restore the server when a delete fails", async () => {
+      const s = await create();
+      await expect(
+        client.tcp.servers.delete(s.key, { onOptimistic: fail }),
+      ).rejects.toBe(WRITE_FAILED);
+      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).name).toBe(s.name);
+    });
+  });
+
   describe("dispatch", () => {
+    it("should apply the actions to the cached server before the Core replies", async () => {
+      const s = await create();
+      await client.tcp.servers.retrieve({ key: s.key });
+      const sent = client.tcp.servers.dispatch(
+        s.key,
+        tcp.server.set({ path: ["name"], value: "Pending" }),
+      );
+      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).name).toBe(
+        "Pending",
+      );
+      await sent;
+    });
+
+    it("should roll the cached server back when the Core refuses", async () => {
+      const s = await create();
+      await client.tcp.servers.retrieve({ key: s.key });
+      await expect(
+        client.tcp.servers.dispatch(
+          s.key,
+          tcp.server.set({ path: ["name"], value: "" }),
+        ),
+      ).rejects.toSatisfy(ValidationError.matches);
+      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).name).toBe(s.name);
+    });
+
+    it("should refuse an action the cached server cannot hold", async () => {
+      const s = await create();
+      await client.tcp.servers.retrieve({ key: s.key });
+      await expect(
+        client.tcp.servers.dispatch(
+          s.key,
+          tcp.server.set({ path: ["key"], value: uuid.create() }),
+        ),
+      ).rejects.toThrow();
+      expect((await client.tcp.servers.retrieve({ key: s.key })).key).toBe(s.key);
+    });
+
     it("should apply the actions and keep the other fields", async () => {
       const s = await create();
       await client.tcp.servers.dispatch(s.key, [
