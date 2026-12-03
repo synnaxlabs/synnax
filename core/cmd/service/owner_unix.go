@@ -53,12 +53,11 @@ func MatchOwner(dir string) error {
 }
 
 // chownTree gives owner each directory and each regular file with one link under name
-// in root that root owns, and skips a name that does not exist. It opens each through
-// root, so a symlink that the owner of dir adds during the walk cannot send it outside
-// dir, and it checks and changes the inode that it opened, so the owner cannot swap in
-// a hard link to a file outside dir between the two.
+// in root that root owns, and skips a name that does not exist. It walks through root,
+// so a symlink that the owner of dir adds during the walk cannot send it outside dir.
 func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
-	return fs.WalkDir(
+	var paths []string
+	if err := fs.WalkDir(
 		root.FS(),
 		name,
 		func(path string, d fs.DirEntry, err error) error {
@@ -68,25 +67,41 @@ func chownTree(root *os.Root, name string, owner *syscall.Stat_t) error {
 				}
 				return err
 			}
-			if !d.IsDir() && !d.Type().IsRegular() {
-				return nil
+			if d.IsDir() || d.Type().IsRegular() {
+				paths = append(paths, path)
 			}
-			f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-			if err != nil {
-				return err
-			}
-			info, err := f.Stat()
-			if err != nil {
-				return errors.Combine(err, f.Close())
-			}
-			st := fileStatus(info)
-			sole := info.IsDir() || (info.Mode().IsRegular() && st.Nlink == 1)
-			if st.Uid != 0 || !sole {
-				return f.Close()
-			}
-			return errors.Combine(f.Chown(int(owner.Uid), int(owner.Gid)), f.Close())
+			return nil
 		},
-	)
+	); err != nil {
+		return err
+	}
+	for _, path := range paths {
+		if err := chownFile(root, path, owner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// chownFile gives owner the directory or the regular file with one link at path in
+// root when root owns it. It opens path through root and checks and changes the inode
+// that it opened, so the owner of dir cannot swap in a symlink or a hard link to a file
+// outside dir between the two.
+func chownFile(root *os.Root, path string, owner *syscall.Stat_t) error {
+	f, err := root.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return errors.Combine(err, f.Close())
+	}
+	st := fileStatus(info)
+	sole := info.IsDir() || (info.Mode().IsRegular() && st.Nlink == 1)
+	if st.Uid != 0 || !sole {
+		return f.Close()
+	}
+	return errors.Combine(f.Chown(int(owner.Uid), int(owner.Gid)), f.Close())
 }
 
 func fileStatus(info fs.FileInfo) *syscall.Stat_t {
