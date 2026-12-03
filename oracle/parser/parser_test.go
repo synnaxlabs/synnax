@@ -670,6 +670,33 @@ var _ = Describe("Parser", func() {
 		})
 	})
 
+	Describe("Rate Defaults", func() {
+		DescribeTable("Should lex a rate literal as one token",
+			func(lit string) {
+				schema := MustSucceed(parser.Parse(
+					"Cfg struct {\n    r telem.Rate = " + lit + "\n}",
+				))
+				structDef := asStructFull(schema.Definition(0).StructDef())
+				def := structDef.StructBody().FieldDef(0).FieldDefault()
+				Expect(def.RATE_LIT().GetText()).To(Equal(lit))
+			},
+			Entry("hertz", "25Hz"),
+			Entry("kilohertz", "1kHz"),
+			Entry("megahertz", "2MHz"),
+			Entry("a fraction", "0.2Hz"),
+		)
+
+		It("Should lex a rate rule value as one token", func() {
+			schema := MustSucceed(parser.Parse(
+				"Cfg struct {\n    r telem.Rate { @validate max 50kHz }\n}",
+			))
+			structDef := asStructFull(schema.Definition(0).StructDef())
+			field := structDef.StructBody().FieldDef(0)
+			expr := field.FieldBody().AllDomain()[0].DomainContent().Expression()
+			Expect(expr.RATE_LIT(0).GetText()).To(Equal("50kHz"))
+		})
+	})
+
 	Describe("Struct Aliases", func() {
 		It("Should parse a simple struct alias", func() {
 			schema := MustSucceed(parser.Parse(`Status = status.Status<Details>`))

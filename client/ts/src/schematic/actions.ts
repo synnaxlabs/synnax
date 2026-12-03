@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { patch } from "@synnaxlabs/x";
+import { caseconv, patch } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 
 import { actions } from "@/actions";
@@ -56,11 +56,10 @@ const applyPath = (state: Draft<Schematic>, action: patch.Action): HandlerResult
   if (!ELEMENT_FIELDS.includes(path[0]))
     return actions.applyPath(state, action, schematicZ);
   const own = OWN_FIELDS[path[0] as ElementField];
-  // A dispatch applies the form the Core stores, so the field is read in the form of
-  // the cache.
-  const field = patch.pathOf(
-    patch.snakeToCamel(action, { schema: schematicZ, data: state }),
-  )[2];
+  // The path holds the form the Core stores, and OWN_FIELDS the form of the cache.
+  const [, , field] = caseconv.snakeToCamelPath(path.slice(0, 3), {
+    schema: schematicZ,
+  }).path;
   if (field !== CONFIG_FIELD && !own.includes(field))
     throw new Error(
       `[Schematic] - a path into ${path[0]} must go into the config of one entry or ` +

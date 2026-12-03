@@ -194,7 +194,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   /**
    * Exports the project and its contents as a bundle: a zip archive holding one JSON
    * file per document and panel, group children as directories, and a manifest.json
-   * naming the project. Two members of one directory that take the same file name keep
+   * naming the project. Two members of one directory that take the same filename keep
    * distinct names through a numeric suffix. The caller pipes the stream wherever it
    * likes without the client buffering the whole archive.
    * @param options - the export options, including the serialization member files are

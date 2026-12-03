@@ -230,7 +230,8 @@ type heardTopic struct {
 	browsedTopic
 	// retained is the number of retained messages heard.
 	retained int
-	// inferrer holds the shapes of every message heard.
+	// inferrer holds the shapes of every message heard, except a retained message heard
+	// after a live one.
 	inferrer *xjson.Inferrer
 }
 
@@ -279,6 +280,12 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 			t.Count++
 			if m.Retained() {
 				t.retained++
+				// The retained message was written before each live message of the
+				// subscription, but a broker can send it after one. It is then older
+				// than the last message, so the inferrer must not read it out of order.
+				if t.Count > t.retained {
+					return false
+				}
 			}
 			p := m.Payload()
 			t.LastSeen, t.Retained = telem.Now(), m.Retained()
@@ -336,7 +343,8 @@ type sampledMessage struct {
 type sampledTopic struct {
 	// Topic is the name of the topic.
 	Topic string `json:"topic"`
-	// Messages are the messages read, in the order that they arrived.
+	// Messages are the messages read, in the order that they were written: the retained
+	// message first, then the others in the order that they arrived.
 	Messages []sampledMessage `json:"messages"`
 }
 
@@ -433,11 +441,14 @@ func (h *hearing) hear(m paho.Message) bool {
 		return true
 	}
 	h.held += len(payload)
-	msg := sampledMessage{Time: telem.Now(), Retained: m.Retained()}
-	h.by[m.Topic()] = append(
-		messages,
-		heardMessage{sampledMessage: msg, payload: payload},
-	)
+	msg := heardMessage{Time: telem.Now(), Retained: m.Retained(), payload: payload}
+	// The retained message was written before each live message of the subscription,
+	// but a broker can send it after one.
+	if m.Retained() {
+		h.by[m.Topic()] = slices.Insert(messages, 0, msg)
+	} else {
+		h.by[m.Topic()] = append(messages, msg)
+	}
 	if len(h.by[m.Topic()]) == h.count {
 		h.full++
 	}

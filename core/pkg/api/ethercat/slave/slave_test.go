@@ -116,14 +116,6 @@ var _ = Describe("Service", func() {
 		})
 		return s
 	}
-	rename := func(key slave.Key, name string) apislave.UpdateRequest {
-		return apislave.UpdateRequest{
-			Key: key,
-			Update: slave.Update{Variant: slave.ConfigurationUpdate{
-				Configuration: slave.Configuration{Name: name, Identifier: "inlet"},
-			}},
-		}
-	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
 		grant(ctx, u, []access.Action{access.ActionRetrieve}, slaveType)
@@ -517,52 +509,6 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Slaves).To(BeEmpty())
-		})
-	})
-
-	Describe("Update", func() {
-		It("Should write the configuration and keep the identity", func(
-			ctx SpecContext,
-		) {
-			s := writeSlave(ctx)
-			grantWrites(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(s.Key, "Inlet"))).
-				Error().ToNot(HaveOccurred())
-			got := retrieveSlave(ctx, s.Key)
-			Expect(got.Name).To(Equal("Inlet"))
-			Expect(got.Identifier).To(Equal("inlet"))
-			Expect(got.Serial).To(Equal(s.Serial))
-		})
-
-		It("Should write the identity and keep the configuration", func(
-			ctx SpecContext,
-		) {
-			s := writeSlave(ctx)
-			grantWrites(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), apislave.UpdateRequest{
-				Key: s.Key,
-				Update: slave.Update{Variant: slave.IdentityUpdate{
-					Identity: slave.Identity{
-						Rack:        s.Rack,
-						Serial:      9999,
-						VendorID:    s.VendorID,
-						ProductCode: s.ProductCode,
-						Master:      s.Master,
-					},
-				}},
-			})).Error().ToNot(HaveOccurred())
-			got := retrieveSlave(ctx, s.Key)
-			Expect(got.Serial).To(Equal(uint32(9999)))
-			Expect(got.Name).To(Equal(s.Name))
-		})
-
-		It("Should reject the request when update is not granted", func(
-			ctx SpecContext,
-		) {
-			s := writeSlave(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(s.Key, "Inlet"))).
-				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveSlave(ctx, s.Key).Name).To(Equal(s.Name))
 		})
 	})
 

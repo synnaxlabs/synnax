@@ -24,6 +24,10 @@ service ArcRetrieveService {
   rpc Exec(RetrieveRequest) returns (api.arc.pb.RetrieveResponse) {}
 }
 
+service ArcCalculationsService {
+  rpc Exec(CalculationsRequest) returns (CalculationsResponse) {}
+}
+
 message CreateRequest {
   repeated service.arc.pb.Arc arcs = 1;
 }
@@ -36,4 +40,14 @@ message RetrieveRequest {
   reserved 1, 2, 3, 4, 5, 6, 7;
   reserved "keys", "names", "search_term", "limit", "offset", "include_status", "compile";
   api.arc.pb.RetrieveRequest request = 8;
+}
+
+message CalculationsRequest {
+  repeated uint32 channels = 1;
+}
+
+message CalculationsResponse {
+  repeated service.arc.pb.Calculation calculations = 1;
+  repeated uint32 channels = 2;
+  repeated uint32 omitted = 3;
 }

@@ -57,13 +57,9 @@ export const NETWORK: Network[] = [
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
   { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
-  ...(FLAGS.bus
-    ? [
-        { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
-        { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
-        { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
-      ]
-    : []),
+  { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
+  { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
+  { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
 ];
 
 const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
@@ -109,3 +105,15 @@ const typed = (h: Hardware): Hardware => {
  * `typedLabJackDevices` on, that make lists and configures its typed device table.
  */
 export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
+
+/**
+ * The integrations that the connect picker connects by address. With
+ * `typedModbusServers` on, a new Modbus server goes to the typed server table.
+ */
+export const CONNECT_NETWORK: Network[] = FLAGS.typedModbusServers
+  ? NETWORK.map((n) =>
+      n.key === Modbus.Device.INTEGRATION_KEY
+        ? { ...n, Connect: Modbus.Server.Connect }
+        : n,
+    )
+  : NETWORK;

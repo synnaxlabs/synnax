@@ -392,10 +392,10 @@ func (s *Service) Accepts(method Method) error {
 	return nil
 }
 
-// Login checks the proof with the authenticator for its method and opens a session for
+// LogIn checks the proof with the authenticator for its method and opens a session for
 // the identity it proves. It returns the session and its token, which is shown once. A
 // proof for a method with no authenticator is a validation error.
-func (s *Service) Login(
+func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
 ) (Session, string, error) {

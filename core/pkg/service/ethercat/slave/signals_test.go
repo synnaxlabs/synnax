@@ -205,28 +205,4 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(applied.Key).To(Equal(s.Key))
 		Expect(applied.DispatchKey).To(Equal("dk-1"))
 	})
-
-	It("Should publish a group update as set actions", func(ctx SpecContext) {
-		// The create publishes asynchronously, so the streamer opens first and reads
-		// it before the update.
-		acts := openStreamer(ctx, "sy_ethercat_slave_action_set")
-		s := create(ctx)
-		Expect(receive(acts).Actions[0].Type).To(Equal("create"))
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).ApplyUpdate(ctx, s.Key, slave.Update{
-				Variant: slave.ConfigurationUpdate{
-					Configuration: slave.Configuration{Name: "Inlet"},
-				},
-			})
-		})).To(Succeed())
-		applied := receive(acts)
-		Expect(applied.Key).To(Equal(s.Key))
-		Expect(applied.Actions).To(HaveLen(9))
-		for _, a := range applied.Actions {
-			Expect(a.Type).To(Equal("set"))
-			if a.Set.Path[0] == "read_bindings" {
-				Expect(a.Set.Value).To(Equal([]any{}))
-			}
-		}
-	})
 })

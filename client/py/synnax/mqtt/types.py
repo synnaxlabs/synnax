@@ -20,6 +20,7 @@ from synnax.mqtt.types_gen import (
     WriteConfig,
     WriteTarget,
 )
+from x import control
 
 MAKE = "mqtt"
 MODEL = "MQTT broker"
@@ -129,7 +130,7 @@ class EdgeTask(
         name: str = "",
         group: str = "",
         edge_node: str = "",
-        authority: int = 0,
+        authority: control.CrudeAuthority = 0,
         auto_start: bool = False,
         tags: list[EdgeTag] | None = None,
     ) -> None:
@@ -142,7 +143,7 @@ class EdgeTask(
             device=device,
             group=group,
             edge_node=edge_node,
-            authority=authority,
+            authority=control.Authority(authority),
             auto_start=auto_start,
             tags=tags if tags is not None else [],
         )

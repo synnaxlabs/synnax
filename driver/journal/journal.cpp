@@ -22,6 +22,9 @@
 
 namespace driver::journal {
 namespace {
+constexpr std::uint8_t OFFSET_TYPE = 1;
+constexpr std::uint32_t OFFSET_SIZE = 16;
+
 template<std::integral T>
 void put(std::string &buf, const T value) {
     const auto bytes = x::binary::to_little_endian(value);
@@ -87,6 +90,10 @@ constexpr auto FILE_MODE = std::filesystem::perms::owner_read |
 
 bool zeros(const std::span<const char> data) {
     return std::ranges::all_of(data, [](const char c) { return c == 0; });
+}
+
+x::errors::Error fs_error(const std::string &msg, const std::error_code &ec) {
+    return x::errors::Error(BASE_ERROR, msg + ": " + ec.message());
 }
 
 x::errors::Error validate(const Magic &magic) {
@@ -463,5 +470,56 @@ std::uint64_t Reader::pos() const {
 
 std::uint64_t Reader::cut() const {
     return this->cut_bytes;
+}
+
+std::pair<std::optional<Offset>, x::errors::Error>
+read_offset(const std::filesystem::path &path, const Magic &magic) {
+    if (auto err = x::fs::remove_temps(path)) return {std::nullopt, err};
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        if (ec) return {std::nullopt, fs_error("failed to stat " + path.string(), ec)};
+        return {std::nullopt, x::errors::NIL};
+    }
+    auto [reader, err] = Reader::open(
+        {.path = path, .magic = magic, .types = {OFFSET_TYPE}}
+    );
+    if (err) return {std::nullopt, err};
+    auto [record, r_err] = reader->next();
+    if (r_err) return {std::nullopt, r_err};
+    // A later Driver can append fields to the record.
+    if (!record || record->payload.size() < OFFSET_SIZE)
+        return {std::nullopt, x::errors::Error(CORRUPT, path.string())};
+    // The file is renamed into place whole, so any bytes after the record are corrupt.
+    auto [extra, e_err] = reader->next();
+    if (e_err) return {std::nullopt, e_err};
+    if (extra || reader->cut() > 0)
+        return {std::nullopt, x::errors::Error(CORRUPT, path.string())};
+    return {
+        Offset{
+            .segment = get<std::uint64_t>(record->payload.data()),
+            .pos = get<std::uint64_t>(record->payload.data() + 8),
+        },
+        x::errors::NIL
+    };
+}
+
+x::errors::Error commit_offset(
+    const std::filesystem::path &path,
+    const Magic &magic,
+    const Offset &offset,
+    const x::fs::OnCreate &on_create
+) {
+    Record record{.type = OFFSET_TYPE};
+    put(record.payload, offset.segment);
+    put(record.payload, offset.pos);
+    // The file is renamed into place whole, so no bytes are unsynced.
+    const Header header{
+        .salt = static_cast<std::uint32_t>(std::random_device()()),
+        .sync_bytes = 0,
+        .max_payload = OFFSET_SIZE,
+    };
+    auto buf = encode_header(magic, header);
+    encode_record(buf, header.salt, record);
+    return x::fs::create(path, buf, FILE_MODE, on_create);
 }
 }

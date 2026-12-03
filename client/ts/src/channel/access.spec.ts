@@ -10,9 +10,16 @@
 import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
+import type { policy } from "@/access/policy";
 import { channel } from "@/channel";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/index";
-import { createTestClient, createTestClientWithPolicy } from "@/testutil";
+import {
+  createEmptyRole,
+  createTestClient,
+  createTestClientAs,
+  createTestClientWithPolicy,
+  createTestUser,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -152,6 +159,33 @@ describe("channel", () => {
       await expect(deleted).rejects.not.toThrow(task.key);
       await client.tasks.delete(task.key);
       await client.channels.delete(ch.key);
+    });
+
+    it("should refresh the other channels and drop a channel the caller lost on a reconcile", async () => {
+      const [kept, lost] = await client.channels.create([
+        { name: `ch_${id.create()}`, dataType: DataType.FLOAT32, virtual: true },
+        { name: `ch_${id.create()}`, dataType: DataType.FLOAT32, virtual: true },
+      ]);
+      const r = await createEmptyRole(client);
+      const [, cut] = await client.access.policies.create(
+        [kept, lost].map((ch): policy.New => ({
+          name: ch.name,
+          role: r.key,
+          objects: [channel.resourceID(ch.key)],
+          actions: ["retrieve"],
+        })),
+      );
+      const u = await createTestUser(client, { role: r.key });
+      const userClient = createTestClientAs(u.username, u.password);
+      await userClient.channels.retrieve([kept.key, lost.key]);
+      await client.access.policies.delete(cut.key);
+      // A change that the client missed leaves its cached channel stale.
+      userClient.channels.store.set([
+        new channel.Channel({ ...kept.payload, name: `ch_${id.create()}` }),
+      ]);
+      await userClient.channels.store.reconcile();
+      expect(userClient.channels.store.get(kept.key)?.name).toEqual(kept.name);
+      expect(userClient.channels.store.status(lost.key)).toEqual("unknown");
     });
   });
 });
