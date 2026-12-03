@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -237,10 +236,10 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		Identifier:  p.Identifier,
 		Disabled:    p.Enabled != nil && !*p.Enabled,
 	}
-	if p.Serial >= 0 && p.Serial <= math.MaxUint32 {
-		next.Serial = uint32(p.Serial)
+	if p.Serial >= 0 {
+		next.Serial = uint64(p.Serial)
 	} else {
-		m.warn(r.Device, "cleared a serial number that does not fit in 32 bits")
+		m.warn(r.Device, "cleared a negative serial number")
 	}
 	if p.SwitchedAt != 0 {
 		next.SwitchedAt = new(telem.TimeStamp(p.SwitchedAt))

@@ -205,6 +205,18 @@ TEST(Slave, RoundTripsThroughProto) {
     ASSERT_EQ(parsed.to_json(), s.to_json());
 }
 
+/// @brief it should keep a serial number wider than 32 bits through JSON and protobuf.
+TEST(Slave, KeepsWideSerial) {
+    auto j = valid_slave();
+    j["serial"] = (1ULL << 40) + 1;
+    x::json::Parser parser(j);
+    const auto parsed = Slave::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.serial, (1ULL << 40) + 1);
+    const auto pb = ASSERT_NIL_P(parsed.to_proto());
+    ASSERT_EQ(ASSERT_NIL_P(Slave::from_proto(pb)).serial, (1ULL << 40) + 1);
+}
+
 /// @brief it should round trip a where tree through protobuf.
 TEST(Where, RoundTripsThroughProto) {
     Where where;

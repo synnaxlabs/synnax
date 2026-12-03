@@ -249,7 +249,7 @@ inline Slave Slave::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
-        .serial = parser.field<std::uint32_t>("serial", 0),
+        .serial = parser.field<std::uint64_t>("serial", 0),
         .vendor_id = parser.field<std::uint32_t>("vendor_id"),
         .product_code = parser.field<std::uint32_t>("product_code"),
         .revision = parser.field<std::uint32_t>("revision"),
@@ -327,7 +327,7 @@ inline Where Where::parse(x::json::Parser parser) {
         .not_ = parser.field<x::mem::indirect<Where>>("not"),
         .key = parser.field<std::optional<::x::filter::Set<Key>>>("key"),
         .name = parser.field<std::optional<::x::filter::String>>("name"),
-        .serial = parser.field<std::optional<::x::filter::Ordered<std::uint32_t>>>(
+        .serial = parser.field<std::optional<::x::filter::Ordered<std::uint64_t>>>(
             "serial"
         ),
         .vendor_id = parser.field<std::optional<::x::filter::Ordered<std::uint32_t>>>(
@@ -364,7 +364,7 @@ inline x::json::json Where::to_json() const {
 inline Identity Identity::parse(x::json::Parser parser) {
     return Identity{
         .rack = parser.required_field<::synnax::rack::Key>("rack"),
-        .serial = parser.field<std::uint32_t>("serial", 0),
+        .serial = parser.field<std::uint64_t>("serial", 0),
         .vendor_id = parser.field<std::uint32_t>("vendor_id"),
         .product_code = parser.field<std::uint32_t>("product_code"),
         .revision = parser.field<std::uint32_t>("revision"),

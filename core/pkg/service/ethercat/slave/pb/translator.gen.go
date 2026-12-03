@@ -945,6 +945,83 @@ func UuidSetsFromPB(pbs []*UuidSet) ([]filter.Set[uuid.UUID], error) {
 	return result, nil
 }
 
+// Uint64OrderedToPB converts filter.Ordered[uint64] to Uint64Ordered.
+func Uint64OrderedToPB(r filter.Ordered[uint64]) (*Uint64Ordered, error) {
+	pb := &Uint64Ordered{}
+	if r.Eq != nil {
+		pb.Eq = r.Eq
+	}
+	if r.In != nil {
+		pb.In = &Uint64List{Values: r.In}
+	}
+	if r.Gt != nil {
+		pb.Gt = r.Gt
+	}
+	if r.Gte != nil {
+		pb.Gte = r.Gte
+	}
+	if r.Lt != nil {
+		pb.Lt = r.Lt
+	}
+	if r.Lte != nil {
+		pb.Lte = r.Lte
+	}
+	return pb, nil
+}
+
+// Uint64OrderedFromPB converts Uint64Ordered to filter.Ordered[uint64].
+func Uint64OrderedFromPB(pb *Uint64Ordered) (filter.Ordered[uint64], error) {
+	var r filter.Ordered[uint64]
+	if pb == nil {
+		return r, nil
+	}
+	if pb.Eq != nil {
+		r.Eq = pb.Eq
+	}
+	if pb.In != nil {
+		r.In = xpb.ListValues(pb.In.Values)
+	}
+	if pb.Gt != nil {
+		r.Gt = pb.Gt
+	}
+	if pb.Gte != nil {
+		r.Gte = pb.Gte
+	}
+	if pb.Lt != nil {
+		r.Lt = pb.Lt
+	}
+	if pb.Lte != nil {
+		r.Lte = pb.Lte
+	}
+	return r, nil
+}
+
+// Uint64OrderedsToPB converts a slice of filter.Ordered[uint64] to Uint64Ordered.
+func Uint64OrderedsToPB(rs []filter.Ordered[uint64]) ([]*Uint64Ordered, error) {
+	result := make([]*Uint64Ordered, len(rs))
+	for i := range rs {
+		var err error
+		result[i], err = Uint64OrderedToPB(rs[i])
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
+// Uint64OrderedsFromPB converts a slice of Uint64Ordered to filter.Ordered[uint64].
+func Uint64OrderedsFromPB(pbs []*Uint64Ordered) ([]filter.Ordered[uint64], error) {
+	result := make([]filter.Ordered[uint64], len(pbs))
+	for i, pb := range pbs {
+		var err error
+		result[i], err = Uint64OrderedFromPB(pb)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+
 // Uint32OrderedToPB converts filter.Ordered[uint32] to Uint32Ordered.
 func Uint32OrderedToPB(r filter.Ordered[uint32]) (*Uint32Ordered, error) {
 	pb := &Uint32Ordered{}
@@ -1117,7 +1194,7 @@ func WhereToPB(r slave.Where) (*Where, error) {
 	}
 	if r.Serial != nil {
 		var err error
-		pb.Serial, err = Uint32OrderedToPB(*r.Serial)
+		pb.Serial, err = Uint64OrderedToPB(*r.Serial)
 		if err != nil {
 			return nil, err
 		}
@@ -1195,7 +1272,7 @@ func WhereFromPB(pb *Where) (slave.Where, error) {
 		r.Name = &val
 	}
 	if pb.Serial != nil {
-		val, err := Uint32OrderedFromPB(pb.Serial)
+		val, err := Uint64OrderedFromPB(pb.Serial)
 		if err != nil {
 			return slave.Where{}, err
 		}

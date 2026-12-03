@@ -155,7 +155,7 @@ var _ = Describe("Cutover", func() {
 		s := slaveOf(ctx, svc, first)
 		Expect(s.Master).To(Equal(ms[0].Key))
 		Expect(s.Name).To(Equal("EL3104"))
-		Expect(s.Serial).To(Equal(uint32(7)))
+		Expect(s.Serial).To(Equal(uint64(7)))
 		Expect(s.VendorID).To(Equal(uint32(2)))
 		Expect(s.ProductCode).To(Equal(uint32(3)))
 		Expect(s.Revision).To(Equal(uint32(4)))
@@ -225,12 +225,18 @@ var _ = Describe("Cutover", func() {
 		Expect(s.PDOs.Outputs[0].PDOName).To(BeNil())
 	})
 
-	It("Should clear a serial number that does not fit in 32 bits", func(
-		ctx SpecContext,
-	) {
+	It("Should keep a serial number wider than 32 bits", func(ctx SpecContext) {
 		d := create(ctx, "ethercat", map[string]any{
 			"network": "eth0",
 			"serial":  1 << 40,
+		})
+		Expect(slaveOf(ctx, open(ctx), d).Serial).To(Equal(uint64(1 << 40)))
+	})
+
+	It("Should clear a negative serial number", func(ctx SpecContext) {
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"serial":  -1,
 		})
 		Expect(slaveOf(ctx, open(ctx), d).Serial).To(BeZero())
 	})
