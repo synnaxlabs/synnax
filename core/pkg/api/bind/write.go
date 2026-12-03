@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -299,16 +300,17 @@ func (s *Service) check(ctx context.Context, tx gorp.Tx, sources []resource.ID) 
 			Action:  action,
 			Objects: lo.Uniq(objects),
 		}); err != nil {
-			return s.hide(ctx, subject, derived, err)
+			return hide(ctx, enforcer, subject, derived, err)
 		}
 	}
 	return nil
 }
 
 // hide returns err, or for a denial on a record of derived that subject cannot
-// retrieve, a denial that names no record.
-func (s *Service) hide(
+// retrieve by enforcer, a denial that names no record.
+func hide(
 	ctx context.Context,
+	enforcer *rbac.Enforcer,
 	subject resource.ID,
 	derived set.Set[resource.ID],
 	err error,
@@ -317,8 +319,7 @@ func (s *Service) hide(
 	if !ok || !derived.Contains(denied.Object) {
 		return err
 	}
-	allowed, aErr := s.cfg.RBAC.NewEnforcer(s.cfg.DB).
-		Allowed(ctx, subject, access.ActionRetrieve)
+	allowed, aErr := enforcer.Allowed(ctx, subject, access.ActionRetrieve)
 	if aErr != nil {
 		return aErr
 	}

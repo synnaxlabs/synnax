@@ -249,13 +249,13 @@ func (s *Service) planHeals(
 		return healing{}, err
 	}
 	h := healing{heals: heals}
-	effectOf := make(map[resource.ID]impact.Effect)
+	listed := make(set.Set[resource.ID])
 	tombstones := make([]channel.Tombstone, len(heals))
 	for i, heal := range heals {
 		tombstones[i] = heal.Tombstone
 		for _, holder := range heal.Holders {
 			record := s.cfg.RecordOf(holder)
-			if _, ok := effectOf[record]; ok {
+			if listed.Contains(record) {
 				continue
 			}
 			e := impact.Entry{Record: record, Effect: impact.EffectRetarget}
@@ -266,7 +266,7 @@ func (s *Service) planHeals(
 					return healing{}, err
 				}
 			}
-			effectOf[record] = e.Effect
+			listed.Add(record)
 			if e.Effect == impact.EffectKeep {
 				if h.keep == nil {
 					h.keep = make(set.Set[resource.ID])
@@ -279,7 +279,7 @@ func (s *Service) planHeals(
 	kept := make(set.Set[resource.ID])
 	for _, heal := range heals {
 		for _, holder := range heal.Kept {
-			if record := s.cfg.RecordOf(holder); effectOf[record] == "" {
+			if record := s.cfg.RecordOf(holder); !listed.Contains(record) {
 				kept.Add(record)
 			}
 		}
