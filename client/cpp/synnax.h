@@ -356,7 +356,7 @@ public:
             this->t.certificate_dispatch,
             this->t.certificate_delete
         ),
-        arcs(this->t.arc_retrieve, this->t.arc_create),
+        arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_calculations),
         control(this->t.control_retrieve),
         icds(this->t.icd_create, this->t.icd_retrieve),
         enumerations(this->t.enumeration_retrieve) {

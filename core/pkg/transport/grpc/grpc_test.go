@@ -29,6 +29,7 @@ func serviceNames(transports []fgrpc.BindableTransport) []string {
 
 // Keep this list sorted, one name per line.
 var expectedServiceNames = []string{
+	"grpc.arc.ArcCalculationsService",
 	"grpc.arc.ArcCreateService",
 	"grpc.arc.ArcRetrieveService",
 	"grpc.auth.AuthAPIKeyCreateService",
