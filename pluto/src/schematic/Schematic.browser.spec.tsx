@@ -15,7 +15,7 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import type { ReactElement, ReactNode } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -457,7 +457,12 @@ describe("Schematic", () => {
 
     const Selector = (): ReactElement => {
       const select = Schematic.useSelect();
-      return <button onClick={() => select(["g1", "n1", "n2"])}>Select</button>;
+      const [picked, setPicked] = useState<string[]>([]);
+      return (
+        <button onClick={() => setPicked(select(["g1", "n1", "n2"]))}>
+          Select {picked.join(" ")}
+        </button>
+      );
     };
 
     it("should select from a child with the lines that a selected group holds", async () => {
@@ -493,6 +498,7 @@ describe("Schematic", () => {
       );
       fireEvent.click(await utils.findByText("Select"));
       expect(onSelectionChange).toHaveBeenLastCalledWith(["g1", "n1", "n2", "e1"]);
+      await utils.findByText("Select g1 n1 n2 e1");
     });
   });
 

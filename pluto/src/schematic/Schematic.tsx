@@ -94,16 +94,17 @@ interface Opened {
   items: ReactNode;
 }
 
-const [SelectContext, useSelectContext] = context.create<(keys: string[]) => void>({
+const [SelectContext, useSelectContext] = context.create<(keys: string[]) => string[]>({
   displayName: "Schematic.SelectContext",
   providerName: "Schematic.Schematic",
 });
 
 /**
  * @returns a function that selects the keys and the lines that their groups hold, as a
- * selection on the canvas does. Call it from a child of the schematic.
+ * selection on the canvas does, and returns the keys it selects. Call it from a child
+ * of the schematic.
  */
-export const useSelect = (): ((keys: string[]) => void) =>
+export const useSelect = (): ((keys: string[]) => string[]) =>
   useSelectContext("Schematic.useSelect");
 
 // The symbols and groups among the keys that act alone. Only nodes take a lock.
@@ -163,11 +164,12 @@ export const Schematic = ({
 
   // Every selection the schematic makes takes the lines its groups hold, and keeps the
   // focus only while the selection stays inside it.
-  const select = (keys: string[], nextFocus?: string | null) => {
+  const select = (keys: string[], nextFocus?: string | null): string[] => {
     const next = Group.withLines(keys, parentOfRef.current, edgesRef.current);
     const f = nextFocus === undefined ? focusRef.current : nextFocus;
     setFocus(Group.focusOf(f, next, parentOfRef.current));
     onSelectionChange?.(next);
+    return next;
   };
 
   // A drag on a member moves what it belongs to, and a group box refits to its members.
@@ -237,11 +239,12 @@ export const Schematic = ({
   // Inside a group, Escape selects the whole group and leaves it.
   const handleClearSelection = () => {
     const f = focusRef.current;
-    if (f == null) return select([]);
-    select(
-      Group.withMembers([f], parentOfRef.current),
-      parentOfRef.current.get(f) ?? null,
-    );
+    if (f == null) select([]);
+    else
+      select(
+        Group.withMembers([f], parentOfRef.current),
+        parentOfRef.current.get(f) ?? null,
+      );
   };
   const handleSelectAll = () => {
     const free = ({ key }: { key: string }) => !pinnedRef.current.has(key);

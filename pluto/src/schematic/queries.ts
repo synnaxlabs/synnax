@@ -387,3 +387,25 @@ export const useUngroup = (): ((selected: readonly string[]) => string[] | null)
     return result.freed;
   };
 };
+
+/**
+ * useMoveLayers returns a callback that drops symbols and groups at a place in the
+ * layers, dispatched as a single undoable step. See {@link Layers.move}. Returns
+ * whether the drop changed the schematic.
+ */
+export const useMoveLayers = (): ((
+  params: Omit<Layers.MoveParams, "nodes">,
+) => boolean) => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch();
+  return (params) => {
+    if (client == null) return false;
+    const s = client.schematics.watch({ key }).getCached();
+    if (!query.isLive(s)) return false;
+    const actions = Layers.move({ ...params, nodes: s.nodes });
+    if (actions.length === 0) return false;
+    dispatch(actions);
+    return true;
+  };
+};
