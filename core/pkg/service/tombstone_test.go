@@ -241,10 +241,20 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 	})
 
 	Describe("A channel delete plan", func() {
+		// renameOnto puts ch at the path of name with a plain rename. A create there
+		// would heal the tombstone at that path.
+		renameOnto := func(ctx SpecContext, ch channel.Channel, name string) {
+			GinkgoHelper()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Rename(ctx, ch.Key(), name, false)
+			})).To(Succeed())
+		}
+
 		It("Should list the tombstone that the delete replaces", func(ctx SpecContext) {
 			g := createFolder(ctx)
 			dead := deleteShown(ctx, g)
-			live := createShown(ctx, g, dead.Name)
+			live := createShown(ctx, g, UniqueChannelName())
+			renameOnto(ctx, live, dead.Name)
 			plan := MustSucceed(layer.Impact.Plan(
 				ctx,
 				db,
@@ -264,7 +274,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			g := createFolder(ctx)
 			dead := deleteShown(ctx, g)
 			live := channel.Channel{
-				Name:     dead.Name,
+				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 				Group:    &g.Key,
@@ -272,6 +282,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return layer.Channel.NewWriter(tx).Create(ctx, &live)
 			})).To(Succeed())
+			renameOnto(ctx, live, dead.Name)
 			plan := MustSucceed(layer.Impact.Plan(
 				ctx,
 				db,
@@ -281,4 +292,109 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Expect(plan.Entries).To(BeEmpty())
 		})
 	})
+
+	It("Should heal a schematic's link onto a channel made at a tombstone path", func(
+		ctx SpecContext,
+	) {
+		g := createFolder(ctx)
+		dead := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &g.Key,
+		}
+		var value schematic.ValueNodeConfig
+		value.SetDefaults()
+		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
+				return err
+			}
+			value.Channel = dead.Key()
+			sch.Nodes = []schematic.Node{{
+				Key:    "value",
+				Config: schematic.NodeConfig{Variant: value},
+			}}
+			return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
+		})).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
+		})).To(Succeed())
+		live := channel.Channel{
+			Name:     dead.Name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &g.Key,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &live)
+		})).To(Succeed())
+		var stored schematic.Schematic
+		Expect(layer.Schematic.NewRetrieve().
+			Where(schematic.MatchKeys(sch.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Nodes).To(HaveLen(1))
+		Expect(stored.Nodes[0].Config.Variant).
+			To(HaveField("Channel", live.Key()))
+		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
+	})
+})
+
+var _ = Describe("Channel heals across starts", func() {
+	It("Should heal a schematic's link onto a metrics channel that a start makes again",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			first := MustSucceed(svctestutil.OpenLayer(ctx, n))
+			firstOpen := true
+			DeferCleanup(func(ctx SpecContext) {
+				if firstOpen {
+					Expect(first.Close(ctx)).To(Succeed())
+				}
+			})
+			const metricName = "sy_node_1_metrics_cpu_percentage"
+			var dead channel.Channel
+			Expect(first.Channel.NewRetrieve().
+				Where(channel.MatchNames(metricName)).
+				Entry(&dead).
+				Exec(ctx, n.DB)).To(Succeed())
+			proj := project.Project{Name: "Metrics"}
+			var value schematic.ValueNodeConfig
+			value.SetDefaults()
+			value.Channel = dead.Key()
+			sch := schematic.Schematic{
+				Name: "host",
+				Nodes: []schematic.Node{{
+					Key:    "value",
+					Config: schematic.NodeConfig{Variant: value},
+				}},
+			}
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := first.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+					return err
+				}
+				sch.Project = &proj.Key
+				return first.Schematic.NewWriter(tx).Create(ctx, &sch)
+			})).To(Succeed())
+			Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return first.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
+			})).To(Succeed())
+			firstOpen = false
+			Expect(first.Close(ctx)).To(Succeed())
+			second := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			var live channel.Channel
+			Expect(second.Channel.NewRetrieve().
+				Where(channel.MatchNames(metricName)).
+				Entry(&live).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(live.Key()).ToNot(Equal(dead.Key()))
+			var stored schematic.Schematic
+			Expect(second.Schematic.NewRetrieve().
+				Where(schematic.MatchKeys(sch.Key)).
+				Entry(&stored).
+				Exec(ctx, n.DB)).To(Succeed())
+			Expect(stored.Nodes).To(HaveLen(1))
+			Expect(stored.Nodes[0].Config.Variant).
+				To(HaveField("Channel", live.Key()))
+		})
 })
