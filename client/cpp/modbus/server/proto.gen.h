@@ -90,9 +90,9 @@ inline std::pair<::service::modbus_server::pb::Parity, x::errors::Error>
 parity_to_pb(const std::string &cpp) {
     static const std::unordered_map<std::string, ::service::modbus_server::pb::Parity>
         kMap = {
-            {PARITY_NONE_, ::service::modbus_server::pb::PARITY_NONE},
-            {PARITY_EVEN_, ::service::modbus_server::pb::PARITY_EVEN},
-            {PARITY_ODD_, ::service::modbus_server::pb::PARITY_ODD},
+            {PARITY_NONE_, ::service::modbus_server::pb::PARITY_NONE_},
+            {PARITY_EVEN_, ::service::modbus_server::pb::PARITY_EVEN_},
+            {PARITY_ODD_, ::service::modbus_server::pb::PARITY_ODD_},
     };
     auto it = kMap.find(cpp);
     if (it == kMap.end())
@@ -103,11 +103,11 @@ parity_to_pb(const std::string &cpp) {
 inline std::pair<std::string, x::errors::Error>
 parity_from_pb(::service::modbus_server::pb::Parity pb) {
     switch (pb) {
-        case ::service::modbus_server::pb::PARITY_NONE:
+        case ::service::modbus_server::pb::PARITY_NONE_:
             return {PARITY_NONE_, x::errors::NIL};
-        case ::service::modbus_server::pb::PARITY_EVEN:
+        case ::service::modbus_server::pb::PARITY_EVEN_:
             return {PARITY_EVEN_, x::errors::NIL};
-        case ::service::modbus_server::pb::PARITY_ODD:
+        case ::service::modbus_server::pb::PARITY_ODD_:
             return {PARITY_ODD_, x::errors::NIL};
         default:
             return {{}, x::errors::Error("unrecognized Parity protobuf value")};
@@ -117,23 +117,23 @@ parity_from_pb(::service::modbus_server::pb::Parity pb) {
 inline std::pair<::service::modbus_server::pb::BaudRate, x::errors::Error>
 baud_rate_to_pb(const BaudRate cpp) {
     switch (cpp) {
-        case BaudRate::B1200:
+        case BaudRate::B1200_:
             return {::service::modbus_server::pb::BAUD_RATE_B_1200, x::errors::NIL};
-        case BaudRate::B2400:
+        case BaudRate::B2400_:
             return {::service::modbus_server::pb::BAUD_RATE_B_2400, x::errors::NIL};
-        case BaudRate::B4800:
+        case BaudRate::B4800_:
             return {::service::modbus_server::pb::BAUD_RATE_B_4800, x::errors::NIL};
-        case BaudRate::B9600:
+        case BaudRate::B9600_:
             return {::service::modbus_server::pb::BAUD_RATE_B_9600, x::errors::NIL};
-        case BaudRate::B19200:
+        case BaudRate::B19200_:
             return {::service::modbus_server::pb::BAUD_RATE_B_19200, x::errors::NIL};
-        case BaudRate::B38400:
+        case BaudRate::B38400_:
             return {::service::modbus_server::pb::BAUD_RATE_B_38400, x::errors::NIL};
-        case BaudRate::B57600:
+        case BaudRate::B57600_:
             return {::service::modbus_server::pb::BAUD_RATE_B_57600, x::errors::NIL};
-        case BaudRate::B115200:
+        case BaudRate::B115200_:
             return {::service::modbus_server::pb::BAUD_RATE_B_115200, x::errors::NIL};
-        case BaudRate::B230400:
+        case BaudRate::B230400_:
             return {::service::modbus_server::pb::BAUD_RATE_B_230400, x::errors::NIL};
         default:
             return {
@@ -150,23 +150,23 @@ inline std::pair<BaudRate, x::errors::Error>
 baud_rate_from_pb(::service::modbus_server::pb::BaudRate pb) {
     switch (pb) {
         case ::service::modbus_server::pb::BAUD_RATE_B_1200:
-            return {BaudRate::B1200, x::errors::NIL};
+            return {BaudRate::B1200_, x::errors::NIL};
         case ::service::modbus_server::pb::BAUD_RATE_B_2400:
-            return {BaudRate::B2400, x::errors::NIL};
+            return {BaudRate::B2400_, x::errors::NIL};
         case ::service::modbus_server::pb::BAUD_RATE_B_4800:
-            return {BaudRate::B4800, x::errors::NIL};
+            return {BaudRate::B4800_, x::errors::NIL};
         case ::service::modbus_server::pb::BAUD_RATE_B_9600:
-            return {BaudRate::B9600, x::errors::NIL};
+            return {BaudRate::B9600_, x::errors::NIL};
         case ::service::modbus_server::pb::BAUD_RATE_B_19200:
-            return {BaudRate::B19200, x::errors::NIL};
+            return {BaudRate::B19200_, x::errors::NIL};
         case ::service::modbus_server::pb::BAUD_RATE_B_38400:
-            return {BaudRate::B38400, x::errors::NIL};
+            return {BaudRate::B38400_, x::errors::NIL};
         case ::service::modbus_server::pb::BAUD_RATE_B_57600:
-            return {BaudRate::B57600, x::errors::NIL};
+            return {BaudRate::B57600_, x::errors::NIL};
         case ::service::modbus_server::pb::BAUD_RATE_B_115200:
-            return {BaudRate::B115200, x::errors::NIL};
+            return {BaudRate::B115200_, x::errors::NIL};
         case ::service::modbus_server::pb::BAUD_RATE_B_230400:
-            return {BaudRate::B230400, x::errors::NIL};
+            return {BaudRate::B230400_, x::errors::NIL};
         default:
             return {{}, x::errors::Error("unrecognized BaudRate protobuf value")};
     }

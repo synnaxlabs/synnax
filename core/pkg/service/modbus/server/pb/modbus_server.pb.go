@@ -162,24 +162,24 @@ type Parity int32
 
 const (
 	Parity_PARITY_UNSPECIFIED Parity = 0
-	Parity_PARITY_NONE        Parity = 1
-	Parity_PARITY_EVEN        Parity = 2
-	Parity_PARITY_ODD         Parity = 3
+	Parity_PARITY_NONE_       Parity = 1
+	Parity_PARITY_EVEN_       Parity = 2
+	Parity_PARITY_ODD_        Parity = 3
 )
 
 // Enum value maps for Parity.
 var (
 	Parity_name = map[int32]string{
 		0: "PARITY_UNSPECIFIED",
-		1: "PARITY_NONE",
-		2: "PARITY_EVEN",
-		3: "PARITY_ODD",
+		1: "PARITY_NONE_",
+		2: "PARITY_EVEN_",
+		3: "PARITY_ODD_",
 	}
 	Parity_value = map[string]int32{
 		"PARITY_UNSPECIFIED": 0,
-		"PARITY_NONE":        1,
-		"PARITY_EVEN":        2,
-		"PARITY_ODD":         3,
+		"PARITY_NONE_":       1,
+		"PARITY_EVEN_":       2,
+		"PARITY_ODD_":        3,
 	}
 )
 
@@ -2633,13 +2633,12 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\x11BAUD_RATE_B_38400\x10\x06\x12\x15\n" +
 	"\x11BAUD_RATE_B_57600\x10\a\x12\x16\n" +
 	"\x12BAUD_RATE_B_115200\x10\b\x12\x16\n" +
-	"\x12BAUD_RATE_B_230400\x10\t*R\n" +
+	"\x12BAUD_RATE_B_230400\x10\t*U\n" +
 	"\x06Parity\x12\x16\n" +
-	"\x12PARITY_UNSPECIFIED\x10\x00\x12\x0f\n" +
-	"\vPARITY_NONE\x10\x01\x12\x0f\n" +
-	"\vPARITY_EVEN\x10\x02\x12\x0e\n" +
-	"\n" +
-	"PARITY_ODD\x10\x03*K\n" +
+	"\x12PARITY_UNSPECIFIED\x10\x00\x12\x10\n" +
+	"\fPARITY_NONE_\x10\x01\x12\x10\n" +
+	"\fPARITY_EVEN_\x10\x02\x12\x0f\n" +
+	"\vPARITY_ODD_\x10\x03*K\n" +
 	"\bStopBits\x12\x19\n" +
 	"\x15STOP_BITS_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rSTOP_BITS_ONE\x10\x01\x12\x11\n" +

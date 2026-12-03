@@ -44,9 +44,9 @@ enum BaudRate {
 // Parity is the parity of a serial line.
 enum Parity {
   PARITY_UNSPECIFIED = 0;
-  PARITY_NONE = 1;
-  PARITY_EVEN = 2;
-  PARITY_ODD = 3;
+  PARITY_NONE_ = 1;
+  PARITY_EVEN_ = 2;
+  PARITY_ODD_ = 3;
 }
 
 // StopBits is the number of stop bits of a serial line.

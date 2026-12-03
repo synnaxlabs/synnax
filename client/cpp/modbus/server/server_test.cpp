@@ -180,7 +180,7 @@ TEST(Server, RoundTripsProto) {
 TEST(Connection, RoundTripsRTUProto) {
     RtuConnection rtu;
     rtu.serial_port = "/dev/ttyUSB0";
-    rtu.baud_rate = BaudRate::B9600;
+    rtu.baud_rate = BaudRate::B9600_;
     rtu.parity = PARITY_NONE_;
     rtu.stop_bits = StopBits::Two;
     rtu.unit_id = 7;

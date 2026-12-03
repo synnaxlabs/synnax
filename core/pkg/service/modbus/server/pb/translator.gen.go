@@ -2276,11 +2276,11 @@ func BaudRateFromPB(v BaudRate) (server.BaudRate, error) {
 func ParityToPB(v server.Parity) (Parity, error) {
 	switch v {
 	case server.ParityNone:
-		return Parity_PARITY_NONE, nil
+		return Parity_PARITY_NONE_, nil
 	case server.ParityEven:
-		return Parity_PARITY_EVEN, nil
+		return Parity_PARITY_EVEN_, nil
 	case server.ParityOdd:
-		return Parity_PARITY_ODD, nil
+		return Parity_PARITY_ODD_, nil
 	default:
 		return 0, errors.Newf("unrecognized server.Parity value: %v", v)
 	}
@@ -2289,11 +2289,11 @@ func ParityToPB(v server.Parity) (Parity, error) {
 // ParityFromPB converts Parity to server.Parity.
 func ParityFromPB(v Parity) (server.Parity, error) {
 	switch v {
-	case Parity_PARITY_NONE:
+	case Parity_PARITY_NONE_:
 		return server.ParityNone, nil
-	case Parity_PARITY_EVEN:
+	case Parity_PARITY_EVEN_:
 		return server.ParityEven, nil
-	case Parity_PARITY_ODD:
+	case Parity_PARITY_ODD_:
 		return server.ParityOdd, nil
 	default:
 		return server.Parity(""), errors.Newf("unrecognized Parity value: %v", v)
