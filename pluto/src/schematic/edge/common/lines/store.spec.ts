@@ -67,6 +67,15 @@ describe("Lines.createStore", () => {
     expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
+  it("should report the lines the last commit found no path for", () => {
+    const store = Lines.createStore();
+    store.commit([line("a")], undefined, new Set(["b"]));
+    expect(store.unrouted("b")).toBe(true);
+    expect(store.unrouted("a")).toBe(false);
+    store.commit([line("a"), line("b")]);
+    expect(store.unrouted("b")).toBe(false);
+  });
+
   it("should hold where the lines at each junction meet", () => {
     const store = Lines.createStore();
     const onChange = vi.fn();

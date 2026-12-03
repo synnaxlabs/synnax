@@ -46,9 +46,11 @@ export interface Store {
   line: (key: string) => Line | undefined;
   /** meet returns where the lines at a junction meet, from its center. */
   meet: (key: string) => xy.XY | undefined;
-  /** commit swaps in new lines, and where they meet at each junction. Lines that did
-   * not change keep their identity. */
-  commit: (next: Line[], meets?: Map<string, xy.XY>) => void;
+  /** unrouted returns whether the last commit found no path for the line. */
+  unrouted: (key: string) => boolean;
+  /** commit swaps in new lines, where they meet at each junction, and the lines with no
+   * path. Lines that did not change keep their identity. */
+  commit: (next: Line[], meets?: Map<string, xy.XY>, unrouted?: Set<string>) => void;
   /** subscribeCommit notifies after each commit, also one that changes no line. */
   subscribeCommit: (onCommit: () => void) => () => void;
   /** subscribeInput notifies when the draft or a dragged path changes. */
@@ -79,6 +81,7 @@ export const createStore = (): Store => {
   let lines: Line[] = [];
   let byKey = new Map<string, Line>();
   let meets = new Map<string, xy.XY>();
+  let pathless = new Set<string>();
   let draft: Draft | null = null;
   let draftSignature = "null";
   let guides: Pen.Guide[] = [];
@@ -101,7 +104,9 @@ export const createStore = (): Store => {
     get: () => lines,
     line: (key) => byKey.get(key),
     meet: (key) => meets.get(key),
-    commit: (next, nextMeets = new Map()) => {
+    unrouted: (key) => pathless.has(key),
+    commit: (next, nextMeets = new Map(), unrouted = new Set()) => {
+      pathless = unrouted;
       // A junction whose meet stays keeps the same point, so its grip draws again only
       // when it moves.
       let changed = next.length !== lines.length || nextMeets.size !== meets.size;

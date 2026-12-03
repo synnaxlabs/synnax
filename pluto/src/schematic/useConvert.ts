@@ -49,12 +49,17 @@ export const useConvert = (): void => {
       };
       if (s.nodes.some((n) => nodeLookup.get(n.key)?.internals.handleBounds == null))
         return false;
-      // A line that can draw lays out a frame after the symbols it joins.
+      // A line that can draw lays out a frame after the symbols it joins. A line with
+      // no path never draws, and the conversion leaves it out.
       const draws = (h: { node: string; param: string }): boolean =>
         portsOf(h.node).some((p) => p.param === h.param);
       if (
         s.edges.some(
-          (e) => draws(e.source) && draws(e.target) && lines.line(e.key) == null,
+          (e) =>
+            draws(e.source) &&
+            draws(e.target) &&
+            lines.line(e.key) == null &&
+            !lines.unrouted(e.key),
         )
       )
         return false;

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { type location, sleep, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -957,6 +957,46 @@ describe("Schematic editing", () => {
       await sleep.sleep(TimeSpan.milliseconds(300));
       expect(sharedOf(await s.stored())).toEqual(["a:2"]);
       hidden.remove();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+    });
+
+    it("should put tees at the shared points when the router finds no path for a line", async () => {
+      // Four tanks wall valve d in, so no path reaches it.
+      const wall = (
+        key: string,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+      ) => ({
+        key,
+        position: { x, y },
+        config: { variant: "tank" as const, dimensions: { width, height } },
+      });
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 400, y: 0 }),
+          valve("c", { x: 400, y: 200 }),
+          wall("top", 400, 380, 300, 40),
+          wall("bottom", 400, 580, 300, 40),
+          wall("left", 400, 380, 40, 240),
+          wall("right", 660, 380, 40, 240),
+          valve("d", { x: 500, y: 480 }),
+          valve("e", { x: 900, y: 480 }),
+        ],
+        [pipe("p1", ["a", "2"], ["b", "1"]), pipe("p2", ["a", "2"], ["c", "1"])],
+        [],
+        false,
+      );
+      // The render waits for every line to draw, so the line that cannot comes after.
+      await client.schematics.dispatch(s.key, [
+        schematic.addEdge({ edge: pipe("q", ["d", "2"], ["e", "1"]) }),
+      ]);
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(document.querySelector(`.react-flow__edge[data-id="q"] path`)).toBeNull();
+      expect(sharedOf(await s.stored())).toEqual(["a:2"]);
+      s.edit();
       await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
     });
 

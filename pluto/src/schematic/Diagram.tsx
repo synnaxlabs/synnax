@@ -336,7 +336,21 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
           meets.set(end.node, xy.sub(at, box.center(body.box)));
       }
     }
-    lines.commit(laid, meets);
+    // A pipe whose symbols both have bodies drops out of layout only when no path
+    // reaches it.
+    const unrouted = new Set(
+      pipes
+        .filter(
+          (p) =>
+            p.unfinished !== true &&
+            p.replaced !== true &&
+            bodies.has(p.source.node) &&
+            bodies.has(p.target.node) &&
+            !byKey.has(p.key),
+        )
+        .map((p) => p.key),
+    );
+    lines.commit(laid, meets, unrouted);
   };
   const recomputeRef = useSyncedRef(recompute);
   const scheduleRef = useRef<((force: boolean) => void) | null>(null);
