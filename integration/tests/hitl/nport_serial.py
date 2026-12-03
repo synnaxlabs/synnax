@@ -24,8 +24,7 @@ from tests.driver.task import create_channel, create_index
 
 PORT = "COM1"
 _SETPOINTS = [12.5, 37.25, -4.125, 1000.0625, 0.0]
-"""Values that the shortest decimal text holds exactly, so each one reads back
-equal."""
+"""Values that the shortest decimal text holds exactly, so each one reads back equal."""
 _READBACK_TIMEOUT = 5 * sy.TimeSpan.SECOND
 _TASK_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
@@ -139,7 +138,7 @@ class NPortSerialLoopback(BusDriverCase):
     ) -> None:
         """Waits for one sample of readback that equals value.
 
-        :raises AssertionError: if another value comes back first, or none in time.
+        :raises RuntimeError: If another value comes back first, or none in time.
         """
         timer = sy.Timer()
         while timer.elapsed() < _READBACK_TIMEOUT:
