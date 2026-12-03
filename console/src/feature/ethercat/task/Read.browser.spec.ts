@@ -1813,7 +1813,7 @@ describe("Read", () => {
     expect(scaled.dataType.toString()).toBe("float64");
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     expect(updated.readBindings).toEqual([
-      { index: 0x6000, subIndex: 1, scaled: false, calibrated: false, channel: rawKey },
+      { index: 0x6000, subIndex: 1, samples: "raw", channel: rawKey },
       {
         index: 0x6000,
         subIndex: 1,
@@ -1856,7 +1856,7 @@ describe("Read", () => {
     expect(calibrated.name).toBe(`${identifier}_Status_scaled_calibrated`);
     const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     expect(updated.readBindings).toEqual([
-      { index: 0x6000, subIndex: 1, scaled: true, calibrated: false, channel: rawKey },
+      { index: 0x6000, subIndex: 1, samples: "scaled", channel: rawKey },
       {
         index: 0x6000,
         subIndex: 1,
