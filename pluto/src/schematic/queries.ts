@@ -274,17 +274,20 @@ export const inheritedColor = (config?: ElementConfig): color.Ref | undefined =>
   config != null && "strokeColor" in config ? config.strokeColor : undefined;
 
 // An edge added in this batch whose config names no stroke takes its source symbol's
-// stroke, so a pipe drawn out of a colored symbol matches it.
+// stroke, so a pipe drawn out of a colored symbol matches it. A pipe that the document
+// already holds is not new, so it keeps its own stroke when a flip or a split adds it
+// again.
 const inheritEdgeColor = (
   current: schematic.Schematic,
   actions: schematic.Action[],
 ): schematic.Action[] => {
   if (!actions.some((a) => a.type === "add_edge")) return actions;
   const nodeByKey = new Map(current.nodes.map((n) => [n.key, n]));
+  const held = new Set(current.edges.map((e) => e.key));
   return actions.map((a) => {
     if (a.type !== "add_edge") return a;
     const { edge } = a.addEdge;
-    if (edge.config.strokeColor != null) return a;
+    if (edge.config.strokeColor != null || held.has(edge.key)) return a;
     const strokeColor = inheritedColor(nodeByKey.get(edge.source.node)?.config);
     if (strokeColor == null) return a;
     return schematic.addEdge({
