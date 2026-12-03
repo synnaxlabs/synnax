@@ -494,6 +494,33 @@ describe("deploy configs", () => {
     ]);
   });
 
+  it.each([
+    [
+      "analog write",
+      NI.Task.deployAnalogWriteConfigZ,
+      { ...NI.Task.createAOChannel(), key: "0" },
+    ],
+    [
+      "digital read",
+      NI.Task.deployDigitalReadConfigZ,
+      { ...NI.Task.createDIChannel(), key: "0" },
+    ],
+    [
+      "digital write",
+      NI.Task.deployDigitalWriteConfigZ,
+      { ...NI.Task.createDOChannel(), key: "0" },
+    ],
+  ])("should require a device on each channel of a %s task", (_, deployZ, ch) => {
+    const issues = deployZ.safeParse({ channels: [ch] }).error?.issues;
+    expect(issues).toContainEqual(
+      expect.objectContaining({
+        path: ["channels", 0, "device"],
+        message: "Device is required",
+      }),
+    );
+    expect(issues).not.toContainEqual(expect.objectContaining({ path: ["device"] }));
+  });
+
   const RANGE_MESSAGE = "must be less than upper";
 
   const rangeIssues = (lower: number, upper: number, disabled = false) =>
