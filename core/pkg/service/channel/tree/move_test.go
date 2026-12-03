@@ -11,6 +11,7 @@ package tree_test
 
 import (
 	"context"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -528,19 +529,15 @@ var _ = Describe("Move", func() {
 			Expect(shown(ctx, p)).To(Equal([]channel.Key{live.Key()}))
 		})
 
-		It("Should refuse a move onto the path of a channel", func(ctx SpecContext) {
-			g := createFolder(ctx, nil)
-			taken := create(ctx, UniqueChannelName(), &g)
-			live := create(ctx, taken.Name, nil)
+		It("Should refuse a folder that does not exist", func(ctx SpecContext) {
+			live := create(ctx, UniqueChannelName(), nil)
+			missing := group.Group{Key: group.Key(uuid.New())}
 			Expect(move(
 				ctx,
 				[]channel.Key{live.Key()},
-				&g,
+				&missing,
 				impact.ApplyOptions{},
-			)).Error().To(SatisfyAll(
-				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("already exists")),
-			))
+			)).Error().To(MatchError(ContainSubstring("does not exist")))
 			Expect(groupOf(ctx, live.Key())).To(BeNil())
 		})
 	})
