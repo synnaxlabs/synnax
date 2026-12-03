@@ -44,12 +44,12 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/query plugin.
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
-	return Options{FileNamePattern: "retrieve.gen.go"}
+	return Options{FilenamePattern: "retrieve.gen.go"}
 }
 
 // New creates a new go/query plugin with the given options.
@@ -175,7 +175,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, errors.Wrapf(err, "failed to generate %s", e.path)
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FileNamePattern),
+			Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FilenamePattern),
 			Content: content,
 		})
 	}

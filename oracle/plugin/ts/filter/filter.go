@@ -36,12 +36,12 @@ import (
 
 // Options configures the ts/filter plugin.
 type Options struct {
-	// FileNamePattern is the basename written for each output package.
-	FileNamePattern string
+	// FilenamePattern is the basename written for each output package.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
-func DefaultOptions() Options { return Options{FileNamePattern: "where.gen.ts"} }
+func DefaultOptions() Options { return Options{FilenamePattern: "where.gen.ts"} }
 
 // Plugin generates the TypeScript matcher of each filter definition.
 type Plugin struct {
@@ -85,7 +85,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.Options.FileNamePattern,
+			Path:    outputPath + "/" + p.Options.FilenamePattern,
 			Content: content,
 		})
 	}

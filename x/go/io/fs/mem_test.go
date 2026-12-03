@@ -43,7 +43,7 @@ var _ = Describe("Mem", func() {
 			mem := fs.NewMem()
 			MustSucceed(mem.Sub("x"))
 			Expect(mem.Rename("x", ".")).
-				To(MatchError(ContainSubstring("empty file name")))
+				To(MatchError(ContainSubstring("empty filename")))
 			Expect(mem.Exists("x")).To(BeTrue())
 		})
 		It("Should refuse to rename a name that ends in .", func() {

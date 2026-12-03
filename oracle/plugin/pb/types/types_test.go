@@ -1478,8 +1478,8 @@ var _ = Describe("Plugin", func() {
 			)
 		})
 
-		Context("schemas with the same file name", func() {
-			It("Should import the enum of a schema with the same file name", func() {
+		Context("schemas with the same filename", func() {
+			It("Should import the enum of a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@go output "x/go/color"
 					@pb

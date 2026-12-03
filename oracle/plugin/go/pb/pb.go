@@ -46,14 +46,14 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/pb plugin.
 type Options struct {
-	// TranslatorFileNamePattern is the filename pattern for translator files.
-	TranslatorFileNamePattern string
+	// TranslatorFilenamePattern is the filename pattern for translator files.
+	TranslatorFilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		TranslatorFileNamePattern: "translator.gen.go",
+		TranslatorFilenamePattern: "translator.gen.go",
 	}
 }
 
@@ -107,7 +107,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 				Path: fmt.Sprintf(
 					"%s/%s",
 					outputPath,
-					p.Options.TranslatorFileNamePattern,
+					p.Options.TranslatorFilenamePattern,
 				),
 				Content: content,
 			})

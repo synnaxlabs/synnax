@@ -60,7 +60,7 @@ func NewFieldProcessor(
 
 // generatedModule returns the name of the types module in each output package.
 func generatedModule() string {
-	return strings.TrimSuffix(DefaultOptions().FileNamePattern, ".py")
+	return strings.TrimSuffix(DefaultOptions().FilenamePattern, ".py")
 }
 
 // Reserve marks name as bound in the module, so a module import takes an alias.

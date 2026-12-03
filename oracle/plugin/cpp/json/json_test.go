@@ -30,7 +30,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
 		jsonPlugin = json.New(json.Options{
-			FileNamePattern: "json.gen.h",
+			FilenamePattern: "json.gen.h",
 		})
 	})
 
@@ -2031,8 +2031,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 			)
 		})
 
-		Context("schemas with the same file name", func() {
-			It("Should qualify the codecs of a schema with the same file name", func() {
+		Context("schemas with the same filename", func() {
+			It("Should qualify the codecs of a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"
 
@@ -2427,7 +2427,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 		Context("plugin interface", func() {
 			It("Should return default options with json.gen.h filename", func() {
 				opts := json.DefaultOptions()
-				Expect(opts.FileNamePattern).To(Equal("json.gen.h"))
+				Expect(opts.FilenamePattern).To(Equal("json.gen.h"))
 			})
 		})
 	})
@@ -2441,7 +2441,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
-		jsonPlugin = json.New(json.Options{FileNamePattern: "json.gen.h"})
+		jsonPlugin = json.New(json.Options{FilenamePattern: "json.gen.h"})
 	})
 
 	It(
@@ -2764,7 +2764,7 @@ var _ = Describe("C++ JSON Union Array Fields", func() {
 
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
-		jsonPlugin = json.New(json.Options{FileNamePattern: "json.gen.h"})
+		jsonPlugin = json.New(json.Options{FilenamePattern: "json.gen.h"})
 	})
 
 	It("Should dispatch an array of unions element-by-element", func() {
