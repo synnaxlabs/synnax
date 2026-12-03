@@ -15,12 +15,15 @@ import {
   type task,
 } from "@synnaxlabs/client";
 import { Flux, Task } from "@synnaxlabs/pluto";
-import { array, TimeSpan, unique, verbs } from "@synnaxlabs/x";
+import { array, strings, TimeSpan, unique, verbs } from "@synnaxlabs/x";
 
+import { findClash, retrieveHolders } from "@/feature/ethercat/device/identifier";
 import { canReplace } from "@/feature/ethercat/device/replace";
+import { isConfigured } from "@/feature/ethercat/device/types";
 import { useRetrieveMultiple } from "@/feature/ethercat/slave/queries";
 import { devicesOf, READ_TYPE, SCAN_TYPE, WRITE_TYPE } from "@/feature/ethercat/types";
 import { Device as PlatformDevice } from "@/platform/device";
+import { identifierZ } from "@/platform/device/types";
 
 export interface ToggleEnabledParams {
   keys: ethercat.slave.Key | ethercat.slave.Key[];
@@ -297,14 +300,31 @@ export const { useUpdate: useReplace } = Flux.createUpdate<
         // The switch was of the old module.
         ethercat.slave.remove({ path: [], key: "switched_at" }),
       ]);
-      await client.ethercat.masters.dispatch(
-        master.key,
-        ethercat.master.set({
-          path: ["slaves"],
-          value: master.slaves.map((k) => (k === slave.key ? old.key : k)),
-        }),
-      );
-      moved = true;
+      try {
+        await client.ethercat.masters.dispatch(
+          master.key,
+          ethercat.master.set({
+            path: ["slaves"],
+            value: master.slaves.map((k) => (k === slave.key ? old.key : k)),
+          }),
+        );
+        moved = true;
+      } finally {
+        // Put the old slave back, so a failed move changes neither slave.
+        if (!moved)
+          await client.ethercat.slaves.dispatch(old.key, [
+            ethercat.slave.set({ path: ["serial"], value: old.serial }),
+            ethercat.slave.set({ path: ["master"], value: old.master }),
+            ...(old.switchedAt == null
+              ? []
+              : [
+                  ethercat.slave.set({
+                    path: ["switched_at"],
+                    value: old.switchedAt,
+                  }),
+                ]),
+          ]);
+      }
     } finally {
       if (!moved) await startTasks(stopped);
     }
@@ -316,5 +336,46 @@ export const { useUpdate: useReplace } = Flux.createUpdate<
       );
     });
     return { old, stopped };
+  },
+});
+
+export interface ConfigureManyParams {
+  keys: ethercat.slave.Key[];
+}
+
+/**
+ * Gives each slave that is not configured the first identifier from its name that no
+ * other device or slave holds, such as `iol` or `iol_2`.
+ */
+export const { useUpdate: useConfigureMany } = Flux.createUpdate<ConfigureManyParams>({
+  name: "EtherCAT slaves",
+  verbs: verbs.UPDATE,
+  update: async ({ client, data }) => {
+    for (const key of data.keys) {
+      const slave = await client.ethercat.slaves.retrieve({ key });
+      if (isConfigured(slave)) continue;
+      // A fresh read sees the identifiers that earlier slaves of the loop took.
+      const holders = await retrieveHolders(client);
+      let identifier: string | undefined;
+      for (const idea of strings.createShortIdentifiers(slave.name)) {
+        for (let n = 1; identifier == null; n++) {
+          const candidate = n === 1 ? idea : `${idea}_${n}`;
+          if (!identifierZ.safeParse(candidate).success) break;
+          if (findClash({ key, identifier: candidate }, holders) == null)
+            identifier = candidate;
+        }
+        if (identifier != null) break;
+      }
+      if (identifier == null)
+        throw new Error(
+          `Synnax cannot suggest a free identifier for ${slave.name}. Configure the ` +
+            "module by hand.",
+        );
+      await client.ethercat.slaves.dispatch(
+        key,
+        ethercat.slave.set({ path: ["identifier"], value: identifier }),
+      );
+    }
+    return data;
   },
 });
