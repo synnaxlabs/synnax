@@ -68,8 +68,7 @@ const [LockedContext, useLockedContext] = context.create<ReadonlySet<string>>({
   displayName: "Schematic.LockedContext",
 });
 
-// handlesKeyOf names what places a node's handles: its symbol, its turn, and its
-// flip.
+// handlesKeyOf names what places a node's handles: its symbol, its turn, and its flip.
 const handlesKeyOf = (config: Node.Config | undefined): string | null => {
   if (config == null) return null;
   const orientation = "orientation" in config ? config.orientation : "";

@@ -17,7 +17,7 @@ import { Order } from "@/schematic/order";
 import { useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Synnax } from "@/synnax";
-import { Diagram as Base } from "@/vis/diagram";
+import { Diagram } from "@/vis/diagram";
 
 // These hooks read the registry of every symbol, so they stay out of queries.ts, which
 // the Console loads at startup.
@@ -105,9 +105,9 @@ export const useChangeSymbol = () => {
 };
 
 /**
- * useOrder returns a callback that moves the given selection to the front, to the
- * back, or one step, dispatched as one undoable step. Render it inside the schematic,
- * where it reads the boxes the symbols draw in.
+ * useOrder returns a callback that moves the given selection to the front, to the back,
+ * or one step, dispatched as one undoable step. Render it inside the schematic, where
+ * it reads the boxes the symbols draw in.
  */
 export const useOrder = (): ((keys: readonly string[], step: Order.Step) => void) => {
   const key = Scope.use();
@@ -122,18 +122,18 @@ export const useOrder = (): ((keys: readonly string[], step: Order.Step) => void
       doc: s,
       keys,
       step,
-      rectOf: (k) => Base.internalNodeBox(nodeLookup.get(k) ?? null),
+      rectOf: (k) => Diagram.internalNodeBox(nodeLookup.get(k) ?? null),
     });
     if (actions.length > 0) dispatch(actions);
   };
 };
 
 const drawnOf = (node: InternalNode | undefined): Mirror.Drawn => {
-  if (node == null) return { box: Base.internalNodeBox(null), ports: [] };
+  if (node == null) return { box: Diagram.internalNodeBox(null), ports: [] };
   const { positionAbsolute, handleBounds } = node.internals;
   const handles = [...(handleBounds?.source ?? []), ...(handleBounds?.target ?? [])];
   return {
-    box: Base.internalNodeBox(node),
+    box: Diagram.internalNodeBox(node),
     ports: handles.map((h) => ({
       key: h.id ?? "",
       at: xy.translate(positionAbsolute, {

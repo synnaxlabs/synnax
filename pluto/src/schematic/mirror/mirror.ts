@@ -22,8 +22,8 @@ export interface Port {
 }
 
 /**
- * Maps each port to the port that sits where it was once the symbol flips across
- * center along dir. A port with no other port within reach of that spot is left out.
+ * Maps each port to the port that sits where it was once the symbol flips across center
+ * along dir. A port with no other port within reach of that spot is left out.
  */
 export const ports = (
   all: readonly Port[],
@@ -120,8 +120,8 @@ interface PositionParams {
 }
 
 // positionActions mirrors the moved nodes across the center of their bounds, and moves
-// each group box so that it keeps its place around its members. Every other member of
-// a moved group box gets its own position, so the group's move does not carry it.
+// each group box so that it keeps its place around its members. Every other member of a
+// moved group box gets its own position, so the group's move does not carry it.
 const positionActions = ({
   nodes,
   moved,

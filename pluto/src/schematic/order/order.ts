@@ -74,8 +74,8 @@ const room = (lo: number | null, hi: number | null, n: number): number =>
   lo == null || hi == null ? Infinity : hi - lo - 1 - n;
 
 // settle gives each unplaced level a value between its neighbors. Where the neighbors
-// leave no room, it takes in the nearest neighbors until there is room, and places
-// them again. It returns the new value of each key whose value changes.
+// leave no room, it takes in the nearest neighbors until there is room, and places them
+// again. It returns the new value of each key whose value changes.
 const settle = (
   levels: Level[],
   band: Band,
@@ -172,8 +172,8 @@ const settleStack = (
   return new Map([...settle(under, UNDER, current), ...settle(over, OVER, current)]);
 };
 
-// unitOf returns the symbols that a one-step move passes with the key: the key's
-// group directly inside scope, or its outermost group when the key is outside scope.
+// unitOf returns the symbols that a one-step move passes with the key: the key's group
+// directly inside scope, or its outermost group when the key is outside scope.
 const unitOf = (
   key: string,
   parentOf: Map<string, string>,
