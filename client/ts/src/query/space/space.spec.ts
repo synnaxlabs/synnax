@@ -2828,6 +2828,18 @@ describe("Answers", () => {
       await sleep.sleep(TimeSpan.milliseconds(150));
       expect(fetch).toHaveBeenCalledTimes(2);
     });
+
+    it("sets no timer when a subscriber leaves after a close", () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const answers = searchSpace(newTable(), async () => []);
+      const release = answers.onChange({ searchTerm: "x" }, vi.fn());
+      answers.close();
+      release();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   describe("epochs", () => {

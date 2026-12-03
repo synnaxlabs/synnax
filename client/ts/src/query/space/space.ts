@@ -442,8 +442,8 @@ export class Space<
     if (query.teardown == null) this.maintain(query);
     else if (this.staleFor(query)) this.scheduleRefetch(query);
     return () => {
-      query.handlers.delete(handler);
-      if (query.handlers.size > 0) return;
+      // A second release, or one after close, finds no handler, so it does nothing.
+      if (!query.handlers.delete(handler) || query.handlers.size > 0) return;
       if (this.grace.isZero) return this.teardownQuery(query);
       query.idleSince = this.clock();
       this.armSweep();

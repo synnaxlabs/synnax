@@ -308,8 +308,8 @@ export class Lists<
     if (this.sweepTimer != null) clearTimeout(this.sweepTimer);
     this.sweepTimer = undefined;
     this.entries.forEach((entry) => {
-      entry.teardown?.();
-      this.clearRefetch(entry);
+      this.teardown(entry);
+      entry.handlers.clear();
     });
     this.entries.clear();
   }
@@ -647,8 +647,8 @@ export class Lists<
     // A change in the grace window found no subscriber to refetch for.
     else if (entry.stale && entry.fetched) this.scheduleRefetch(entry);
     return () => {
-      entry.handlers.delete(handler);
-      if (entry.handlers.size > 0) return;
+      // A second release, or one after close, finds no handler, so it does nothing.
+      if (!entry.handlers.delete(handler) || entry.handlers.size > 0) return;
       // The window stays stale, so a subscriber in the grace window refetches it.
       this.clearRefetch(entry);
       if (this.grace.isZero) return this.teardown(entry);
