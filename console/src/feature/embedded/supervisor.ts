@@ -111,6 +111,13 @@ const historyZ = z.object({
       uptimeSeconds: z.number(),
       /** The exit code of a process that exited on its own. */
       exitCode: z.number().nullable(),
+      /**
+       * The stack of the goroutine that panicked, from the panic site out. Empty when
+       * the Core did not panic.
+       */
+      frames: z.array(
+        z.object({ function: z.string(), file: z.string(), line: z.number() }),
+      ),
     })
     .nullable(),
   /** The number of waits for the data directory that ended. */
