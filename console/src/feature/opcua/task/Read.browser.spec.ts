@@ -169,8 +169,15 @@ describe("Read", () => {
       name: uniqueName("opc_server"),
       connection: { endpoint: "opc.tcp://localhost:4840" },
     });
-    const draft = await createDraft(client, createReadConfig("", []));
-    await renderRead({ client, taskKey: draft.key });
+    // A draft holds no server, which the typed config schema refuses.
+    const draft = await client.tasks.create({
+      ...ZERO_DRAFT,
+      config: createReadConfig("", []),
+    });
+    await renderTaskFormTab(OPCUA.Task.FORMS[OPCUA.Task.READ_TYPE], {
+      client,
+      taskKey: draft.key,
+    });
     expect(await screen.findByText("No device selected")).toBeTruthy();
   });
 
