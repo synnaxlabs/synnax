@@ -65,8 +65,8 @@ on:
       sandbox:
         description:
           "Whether Claude Code runs the agent's shell commands in its sandbox, with no
-          network, no secrets, no privilege change, and no home directory but the
-          checkout. The job fails for Codex."
+          network, no Unix socket, no secrets, no privilege change, and no home
+          directory but the checkout. The job fails for Codex."
         type: boolean
         default: false
       posthog:
@@ -176,9 +176,14 @@ jobs:
             gh extension list | grep -q 'github/gh-stack'
 
       # The sandbox needs bubblewrap and socat. Ubuntu 24.04 lets bubblewrap make a user
-      # namespace only with an AppArmor profile. The jobs of a seat share both.
+      # namespace only with an AppArmor profile. Without the seccomp filter of the
+      # sandbox runtime, which Claude Code finds only in a global install, sandboxed
+      # commands reach every Unix socket, such as those of the other agents on the
+      # seat. The jobs of a seat share all three.
       - name: Install the sandbox
         if: inputs.sandbox || inputs.posthog != ''
+        env:
+          RUNTIME_VERSION: 0.0.83
         run: |
           if [ "$AGENT" != claude ]; then
             echo "::error::Only Claude Code has a sandbox."
@@ -205,6 +210,14 @@ jobs:
             fi
             sudo apparmor_parser -r /etc/apparmor.d/bwrap
           fi
+          runtime="$(npm root -g)/@anthropic-ai/sandbox-runtime"
+          version=$(node -p 'require(process.argv[1]).version' \
+            "$runtime/package.json" 2> /dev/null || true)
+          if [ "$version" != "$RUNTIME_VERSION" ]; then
+            sudo npm install -g --ignore-scripts --no-fund --no-audit \
+              "@anthropic-ai/sandbox-runtime@$RUNTIME_VERSION"
+          fi
+          test -x "$runtime/vendor/seccomp/x64/apply-seccomp"
 
       # Only this step holds the key, since the agent reads text that users typed. It
       # comes before the PR checkout, so a PR cannot change the script.

@@ -28,10 +28,11 @@ only the report encrypted to the GPG public key file KEY, as the `report` step o
 The agent gets no GitHub token, and its stderr, CLI state, and output files are
 discarded. It uses the agent's login in place.
 
---sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
-and socat. They get no network, no privilege change, and none of SECRETS. Outside the
-working directory, the agent's output directory, and each --add-dir directory, they read
-no home directory, and Claude's file tools read nothing. They write only to those
+--sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap,
+socat, and a global install of @anthropic-ai/sandbox-runtime for its seccomp filter.
+They get no network, no Unix socket, no privilege change, and none of SECRETS. Outside
+the working directory, the agent's output directory, and each --add-dir directory, they
+read no home directory, and Claude's file tools read nothing. They write only to those
 directories and a temporary directory. The tools that write files or reach the network
 outside the sandbox are off: Edit, Write, NotebookEdit, WebFetch, and WebSearch.
 
@@ -284,7 +285,7 @@ def instructions(opts: Options, *, out: Path) -> str:
     return "\n".join(f"- {line}" for line in lines)
 
 
-def claude_settings(opts: Options) -> dict[str, Any]:
+def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
     if not opts.sandbox:
         return {"attribution": ATTRIBUTION}
     sandbox = {
@@ -297,8 +298,12 @@ def claude_settings(opts: Options) -> dict[str, Any]:
         "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in SECRETS]},
     }
     # The home directories hold the runner registrations, the logins, and the tokens of
-    # the other jobs on the machine.
-    permissions = {"blockReadsOutsideWorkingDirectories": True}
+    # the other jobs on the machine. Claude Code loads skills from an --add-dir
+    # directory, which a sandboxed command can write, but not from these.
+    permissions = {
+        "blockReadsOutsideWorkingDirectories": True,
+        "additionalDirectories": [str(out), *map(str, opts.add_dirs)],
+    }
     return {"attribution": ATTRIBUTION, "permissions": permissions, "sandbox": sandbox}
 
 
@@ -308,9 +313,7 @@ def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
         cmd += ["--verbose", "--dangerously-skip-permissions"]
         if opts.sandbox:
             cmd += ["--disallowedTools", UNSANDBOXED_TOOLS]
-            # Both take a list, so an option must follow them, never the prompt.
-            cmd += ["--add-dir", str(out), *map(str, opts.add_dirs)]
-        cmd += ["--settings", json.dumps(claude_settings(opts))]
+        cmd += ["--settings", json.dumps(claude_settings(opts, out=out))]
         if opts.max_turns is not None:
             cmd += ["--max-turns", str(opts.max_turns)]
     else:

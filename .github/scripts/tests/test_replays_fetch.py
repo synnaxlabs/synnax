@@ -632,6 +632,9 @@ class TestWorkflow:
         install = steps[names.index("Install the sandbox")]
         assert install["if"] == "inputs.sandbox || inputs.posthog != ''"
         assert '"$AGENT" != claude' in install["run"]
+        # Without the seccomp filter, sandboxed commands reach every Unix socket.
+        assert re.fullmatch(r"\d+\.\d+\.\d+", install["env"]["RUNTIME_VERSION"])
+        assert 'test -x "$runtime/vendor/seccomp/x64/apply-seccomp"' in install["run"]
         assert names.index("Install the sandbox") < names.index("Read PostHog")
         agent = steps[names.index("Run the agent")]
         assert (

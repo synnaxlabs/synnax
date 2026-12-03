@@ -208,7 +208,10 @@ class TestAgentCommand:
                 ]
             },
         }
-        assert settings["permissions"] == {"blockReadsOutsideWorkingDirectories": True}
+        assert settings["permissions"] == {
+            "blockReadsOutsideWorkingDirectories": True,
+            "additionalDirectories": [str(tmp_path)],
+        }
 
     def test_should_let_a_sandboxed_claude_read_only_its_directories(
         self, tmp_path: Path
@@ -221,9 +224,12 @@ class TestAgentCommand:
             add_dirs=[tmp_path / "posthog"],
         )
         cmd = agent_command(opts, prompt="p", out=tmp_path / "out")
-        dirs = cmd[cmd.index("--add-dir") + 1 : cmd.index("--settings")]
+        settings = json.loads(cmd[cmd.index("--settings") + 1])
+        dirs = settings["permissions"]["additionalDirectories"]
         assert dirs == [str(tmp_path / "out"), str(tmp_path / "posthog")]
-        assert cmd[-1] == "p"
+        # An --add-dir directory is a source of skills, which a sandboxed command
+        # could write.
+        assert "--add-dir" not in cmd
 
     def test_should_build_a_codex_command(self, tmp_path: Path) -> None:
         cmd = agent_command(
