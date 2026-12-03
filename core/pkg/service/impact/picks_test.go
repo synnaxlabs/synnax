@@ -89,9 +89,10 @@ var _ = Describe("Picks", func() {
 		})
 
 		It("Should return nothing for an entry that offers no pick", func() {
-			Expect(of(impact.PlanOptions{
-				Picks: map[resource.ID]impact.Effect{seen: impact.EffectKeep},
-			}, impact.Entry{Record: seen, Effect: impact.EffectRetarget})).To(BeEmpty())
+			Expect(of(
+				impact.PlanOptions{},
+				impact.Entry{Record: seen, Effect: impact.EffectRetarget},
+			)).To(BeEmpty())
 		})
 
 		It("Should refuse a pick that the entry does not offer", func() {
