@@ -300,20 +300,34 @@ export class Client extends query.Retriever<
   }
 
   // Shows new task settings in the cache before the Core answers. A rack change waits
-  // for the Core, which gives the task a new key.
+  // for the Core, which gives the task a new key. The rollback puts back only the
+  // settings that still show this update's values, so it keeps any later write.
   private setCachedSettings(
     key: Key,
     { rack, autoStart, performance }: UpdateTaskParams,
   ): destructor.Destructor[] {
     if (rack != null || (autoStart == null && performance == null)) return [];
-    const [cached] = this.cfg.tasks.store.get((t) => arcTask.arcKeyOf(t) === key);
+    const { store } = this.cfg.tasks;
+    const [cached] = store.get((t) => arcTask.arcKeyOf(t) === key);
     if (cached == null) return [];
+    const withConfig = (t: task.Task, config: task.Task["config"]): task.Task =>
+      this.cfg.tasks.sugar({ ...t.payload, config });
     const config = { ...cached.config };
     if (autoStart != null) config.autoStart = autoStart;
     if (performance != null) config.performance = performance;
-    return [
-      this.cfg.tasks.store.set(this.cfg.tasks.sugar({ ...cached.payload, config })),
-    ];
+    store.set(withConfig(cached, config));
+    const rollback = () => {
+      store.set(cached.key, (current) => {
+        if (current == null) return undefined;
+        const restored = { ...current.config };
+        if (autoStart != null && restored.autoStart === autoStart)
+          restored.autoStart = cached.config.autoStart;
+        if (performance != null && restored.performance === performance)
+          restored.performance = cached.config.performance;
+        return withConfig(current, restored);
+      });
+    };
+    return [rollback];
   }
 
   async rename(key: Key, name: string): Promise<void> {

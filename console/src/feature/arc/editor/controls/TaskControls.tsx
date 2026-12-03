@@ -93,12 +93,13 @@ const AutomationControls = () => {
       disabled={!bound}
       onDeploy={onStart}
       onStop={onStop}
-      extraActions={
+      settings={
         <>
           <Rack.SelectSingle
             className={CSS.B("rack-select")}
             value={bound ? taskRack : undefined}
             onChange={handleRackChange}
+            disabled={!canControl}
             location="top"
             query={INITIAL_RACK_QUERY}
             triggerProps={RACK_TRIGGER_PROPS}
@@ -107,7 +108,7 @@ const AutomationControls = () => {
           <SelectPerformance
             value={taskPerformance}
             onChange={handlePerformanceChange}
-            disabled={!bound}
+            disabled={!canControl || !bound}
             location="top"
           />
           <Task.Controls.Setting
@@ -117,7 +118,7 @@ const AutomationControls = () => {
             offIcon={<Icon.AutoStartOff />}
             value={taskAutoStart}
             onChange={handleAutoStartChange}
-            disabled={!bound}
+            disabled={!canControl || !bound}
           />
         </>
       }

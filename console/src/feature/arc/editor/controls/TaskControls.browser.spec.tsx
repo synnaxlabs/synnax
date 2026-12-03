@@ -351,22 +351,23 @@ describe("TaskControls", () => {
   });
 
   describe("without permission to command the task", () => {
-    it("should show the status without any action", async () => {
+    it("should show the settings read-only and no start", async () => {
       const rck = await createArcRack();
       const a = await client.arcs.create({
         name: uniqueName("arc"),
         type: "automation",
         source: { mode: "text" },
       });
-      await client.arcs.updateTask(a.key, { rack: rck.key });
+      await client.arcs.updateTask(a.key, { rack: rck.key, autoStart: true });
       const viewer = await createTestClientWithRole(client, "Viewer");
       const { container } = await renderControls(a.key, viewer);
-      await waitFor(() =>
-        expect(container.querySelector(".console-arc-editor__controls")).not.toBeNull(),
-      );
+      const toggle = await screen.findByRole("button", { name: "Auto start" });
+      await waitFor(() => expect(toggle.textContent).toBe("On"));
+      expect(toggle.getAttribute("aria-disabled")).toBe("true");
+      const rackTrigger = container.querySelector(".console-rack-select__trigger");
+      expect(rackTrigger?.getAttribute("aria-disabled")).toBe("true");
       expect(queryIconButton(container, "play")).toBeNull();
       expect(queryIconButton(container, "stop")).toBeNull();
-      expect(screen.queryByRole("button", { name: "Auto start" })).toBeNull();
     });
   });
 

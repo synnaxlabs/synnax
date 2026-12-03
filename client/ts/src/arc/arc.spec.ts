@@ -448,6 +448,25 @@ describe("arc", () => {
       expect(cached?.config.autoStart).toBe(false);
     });
 
+    it("restores each setting of two rejected updates that overlap", async () => {
+      const rack = await client.racks.create({ name: `rack-${id.create()}` });
+      const created = await client.arcs.create(newTextArc(`overlap-${id.create()}`));
+      await client.arcs.updateTask(created.key, { rack: rack.key });
+      const userClient = await createTestClientWithPolicy(client, {
+        name: "test",
+        objects: [arc.resourceID(""), task.resourceID("")],
+        actions: ["retrieve"],
+      });
+      const before = await userClient.arcs.task.retrieve(created.key);
+      const first = userClient.arcs.updateTask(created.key, { autoStart: true });
+      const second = userClient.arcs.updateTask(created.key, { performance: "high" });
+      await expect(first).rejects.toSatisfy(AccessDeniedError.matches);
+      await expect(second).rejects.toSatisfy(AccessDeniedError.matches);
+      const cached = expectLive(userClient.arcs.task.watch(created.key).getCached());
+      expect(cached?.config.autoStart).toBe(false);
+      expect(cached?.config.performance).toBe(before?.config.performance);
+    });
+
     it("leaves the task untouched when the subject may not set the rack", async () => {
       const rack = await client.racks.create({ name: `rack-${id.create()}` });
       const created = await client.arcs.create(newTextArc(`denied-${id.create()}`));
