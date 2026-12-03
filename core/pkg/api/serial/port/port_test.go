@@ -133,7 +133,7 @@ var _ = Describe("Service", func() {
 				"sy_serial_port_action_set",
 			)
 			s := newPort()
-			MustSucceed(create(
+			res := MustSucceed(create(
 				testutil.AuthedCtx(ctx, u),
 				apiport.CreateRequest{
 					Ports:       []port.Port{s},
@@ -141,7 +141,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.Serial.Ports.NewWriter(tx).Delete(ctx, s.Key)
+				return svc.Serial.Ports.NewWriter(tx).Delete(ctx, res.Ports[0].Key)
 			})).To(Succeed())
 			Expect(next()).To(Equal("dk-create"))
 		})
