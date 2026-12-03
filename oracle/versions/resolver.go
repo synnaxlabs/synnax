@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/oracle/parser"
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/resolution"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 )
@@ -81,17 +82,40 @@ type Resolver struct {
 	mu        sync.Mutex
 	chains    map[string]Chain
 	loader    analyzer.FileLoader
+	analyze   analyzeFunc
 	files     map[string]*File
 	surfaces  map[string]map[string]Definition
 	resolving set.Set[string]
 }
 
+// analyzeFunc analyzes one version file into a seeded table.
+type analyzeFunc func(
+	source, filePath, namespace string,
+	loader analyzer.FileLoader,
+	table *resolution.Table,
+) *diagnostics.Files
+
 // NewResolver creates a Resolver over the discovered chains, loading files
 // through loader.
 func NewResolver(chains map[string]Chain, loader analyzer.FileLoader) *Resolver {
+	return newResolver(chains, loader, analyzer.AnalyzeSeeded)
+}
+
+// NewShippedResolver is NewResolver for the chains of a shipped release, whose files
+// it analyzes with analyzer.AnalyzeShipped.
+func NewShippedResolver(chains map[string]Chain, loader analyzer.FileLoader) *Resolver {
+	return newResolver(chains, loader, analyzer.AnalyzeShipped)
+}
+
+func newResolver(
+	chains map[string]Chain,
+	loader analyzer.FileLoader,
+	analyze analyzeFunc,
+) *Resolver {
 	return &Resolver{
 		chains:    chains,
 		loader:    loader,
+		analyze:   analyze,
 		files:     make(map[string]*File),
 		surfaces:  make(map[string]map[string]Definition),
 		resolving: set.New[string](),
@@ -210,7 +234,7 @@ func (r *Resolver) load(livePath string, chain Chain, n int) (*File, error) {
 	}
 
 	ns := fmt.Sprintf("v%d", n)
-	diag := analyzer.AnalyzeSeeded(source, filePath, ns, r.loader, b.table)
+	diag := r.analyze(source, filePath, ns, r.loader, b.table)
 	if diag != nil && !diag.Ok() {
 		return nil, errors.Newf(
 			"analysis of %s failed:\n%s", filePath, diag.String(),

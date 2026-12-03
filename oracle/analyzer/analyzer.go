@@ -132,6 +132,7 @@ func Analyze(
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
 	validateRestatedRules(table, diag)
+	requireUnits(table, diag)
 	return table, diag
 }
 
@@ -140,6 +141,21 @@ func Analyze(
 // versions, pinned dependency surfaces) and mark their import paths on the table so the
 // import walk does not re-load them.
 func AnalyzeSeeded(
+	source, filePath, namespace string,
+	loader FileLoader,
+	table *resolution.Table,
+) *diagnostics.Files {
+	diag := AnalyzeShipped(source, filePath, namespace, loader, table)
+	if diag.Ok() {
+		requireUnits(table, diag)
+	}
+	return diag
+}
+
+// AnalyzeShipped is AnalyzeSeeded for a version file that a shipped release holds. It
+// skips the rules on how a schema spells a value, such as units, because the release
+// cannot change.
+func AnalyzeShipped(
 	source, filePath, namespace string,
 	loader FileLoader,
 	table *resolution.Table,

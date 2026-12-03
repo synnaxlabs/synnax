@@ -51,7 +51,7 @@ func checkShipped(
 		r.fail(Finding{Severity: SeverityError, Message: err.Error()})
 		return
 	}
-	shipped := versions.NewResolver(
+	shipped := versions.NewShippedResolver(
 		shippedChains, analyzer.NewStandardFileLoader(release.Root),
 	)
 	for _, livePath := range slices.Sorted(maps.Keys(shippedChains)) {

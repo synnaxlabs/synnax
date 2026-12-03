@@ -100,6 +100,14 @@ var _ = Describe("Unit literals", func() {
 		))
 	})
 
+	It("Should accept a number without a unit in a shipped version file", func() {
+		diag := analyzer.AnalyzeShipped(`
+			import "schemas/x/telem"
+			Cfg struct { timeout telem.TimeSpan = 1000 }
+		`, "schemas/synnax/versions/test/v0.oracle", "v0", loader, resolution.NewTable())
+		Expect(diag.Ok()).To(BeTrue(), diag.String())
+	})
+
 	It("Should accept a number without a unit on another type", func() {
 		_, diag := Analyze(`
 			Cfg struct {

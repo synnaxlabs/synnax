@@ -10,11 +10,7 @@
 package analyzer
 
 import (
-	"cmp"
 	"fmt"
-	"maps"
-	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -496,26 +492,11 @@ func checkGroupMember(
 }
 
 // checkUnitDefaults enforces that a unit literal defaults only a field of the unit's
-// telem type: a duration a TimeSpan, and a rate a Rate. A number that defaults a field
-// of such a type must carry the unit.
+// telem type: a duration a TimeSpan, and a rate a Rate.
 func checkUnitDefaults(c *analysisCtx) {
 	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
 		lit := f.Default.UnitLiteral
 		if lit == "" {
-			want, ok := unitOfType(f.Type, c.table)
-			if !ok || !isNumber(*f.Default) {
-				return
-			}
-			c.diag.Add(diagnostics.Errorf(
-				nil,
-				"default %s on field %q in %q has no unit, but the field's type is "+
-					"telem.%s. Write the value with a unit: = %s.",
-				numberText(*f.Default),
-				f.Name,
-				typ.Name,
-				want.typ,
-				want.literal(*f.Default),
-			))
 			return
 		}
 		u := unitOf(lit)
@@ -550,53 +531,6 @@ func unitOf(lit string) unit {
 		return rateUnit
 	}
 	return durationUnit
-}
-
-// unitOfType returns the unit that values of ref take, and false when ref is not a
-// telem type with a unit.
-func unitOfType(ref resolution.TypeRef, table *resolution.Table) (unit, bool) {
-	for _, u := range []unit{durationUnit, rateUnit} {
-		if isTelemType(ref, table, u.typ) {
-			return u, true
-		}
-	}
-	return unit{}, false
-}
-
-// isNumber reports whether v is an int or a float.
-func isNumber(v resolution.ExpressionValue) bool {
-	return v.Kind == resolution.ValueKindInt || v.Kind == resolution.ValueKindFloat
-}
-
-// numberText renders the number v as the schema wrote it.
-func numberText(v resolution.ExpressionValue) string {
-	if v.Kind == resolution.ValueKindInt {
-		return strconv.FormatInt(v.IntValue, 10)
-	}
-	return strconv.FormatFloat(v.FloatValue, 'f', -1, 64)
-}
-
-// literal renders the number v, in the base unit of u, as a literal of u in the largest
-// unit that keeps it whole, such as 100ms for 100000000 or 1kHz for 1000.
-func (u unit) literal(v resolution.ExpressionValue) string {
-	if v.Kind == resolution.ValueKindInt && v.IntValue == 0 {
-		return u.zero
-	}
-	sizes := durationUnits
-	if u == rateUnit {
-		sizes = rateUnits
-	}
-	suffixes := slices.SortedFunc(maps.Keys(sizes), func(a, b string) int {
-		return cmp.Compare(sizes[b], sizes[a])
-	})
-	if v.Kind == resolution.ValueKindInt {
-		for _, suffix := range suffixes {
-			if v.IntValue%sizes[suffix] == 0 {
-				return strconv.FormatInt(v.IntValue/sizes[suffix], 10) + suffix
-			}
-		}
-	}
-	return numberText(v) + suffixes[len(suffixes)-1]
 }
 
 // isTelemType reports whether ref denotes the telem type name, live or at a pinned

@@ -1273,23 +1273,12 @@ var integerMax = map[string]uint64{
 }
 
 // validateUnitRules errors on a @validate value written with a unit, such as 1s or 1Hz,
-// on a field or a type that is not the unit's telem type, and on a number without a
-// unit
-// on a field or a type that is.
+// on a field or a type that is not the unit's telem type.
 func validateUnitRules(table *resolution.Table, diag *diagnostics.Files) {
 	report := func(t resolution.Type, name string, ref resolution.TypeRef, d resolution.Domain) {
-		want, hasUnit := unitOfType(ref, table)
 		for _, expr := range d.Expressions {
 			for _, v := range expr.Values {
 				if v.UnitLiteral == "" {
-					if hasUnit && isNumber(v) {
-						diag.Report(t.Namespace+".oracle", diagnostics.Errorf(nil,
-							"%s has a %s rule of %s, but its type is telem.%s. "+
-								"Write the value with a unit: @validate %s %s.",
-							name, expr.Name, numberText(v), want.typ,
-							expr.Name, want.literal(v),
-						))
-					}
 					continue
 				}
 				u := unitOf(v.UnitLiteral)
