@@ -672,6 +672,65 @@ describe("channel/tree", () => {
       expect(hidden).toBeChecked();
     });
 
+    it("keeps the records listed while the names of new records load", async () => {
+      const index = await createChannel();
+      const data = await createChannel({
+        isIndex: false,
+        index: index.key,
+        dataType: DataType.FLOAT32,
+      });
+      const task = await createReadTask(client, [data.key]);
+      await openDelete(client, [index]);
+      const pick = await screen.findByRole("checkbox", {
+        name: `${data.name} Delete too`,
+      });
+      // Until the task that the pick brings shows, each change keeps the channel in
+      // view and Delete locked.
+      const early = new Set<string>();
+      const observer = new MutationObserver(() => {
+        if (screen.queryByText(task.name) != null) return;
+        if (!screen.queryAllByText(data.name).some((el) => el.checkVisibility()))
+          early.add("records hidden");
+        if (findLastButton("Delete").getAttribute("aria-disabled") !== "true")
+          early.add("Delete open");
+      });
+      observer.observe(document.body, {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        characterData: true,
+      });
+      fireEvent.click(pick);
+      await screen.findByText(task.name);
+      observer.disconnect();
+      expect([...early]).toEqual([]);
+    });
+
+    it("shows the new name of a listed record while the dialog is open", async () => {
+      const ch = await createVirtualChannel(client);
+      const plot = await createPlot(client, ch.key);
+      await openDelete(client, [ch]);
+      await screen.findByText(plot.name);
+      const renamed = uniqueName("plot");
+      await client.lineplots.rename(plot.key, renamed);
+      await screen.findByText(renamed);
+    });
+
+    it("plans again when a listed record is deleted elsewhere", async () => {
+      const ch = await createVirtualChannel(client);
+      const kept = await createPlot(client, ch.key);
+      const gone = await createPlot(client, ch.key);
+      await openDelete(client, [ch]);
+      await screen.findByText(gone.name);
+      await client.lineplots.delete(gone.key);
+      await waitFor(() => expect(screen.queryByText(gone.name)).toBeNull());
+      expect(screen.getByText(kept.name)).toBeVisible();
+      await clickDelete();
+      await screen.findByText("These records changed. Check them again.");
+      await waitFor(() => expect(screen.queryByText(gone.key)).toBeNull());
+      expect(screen.getByText(kept.name)).toBeVisible();
+    });
+
     it("opens the calculation editor for a calculated channel", async () => {
       const calc = await createChannel({
         isIndex: false,
