@@ -335,9 +335,9 @@ export interface ActionsParams {
 /**
  * Orders the selection. A symbol goes to the front, to the back under the lines, or one
  * step past the next symbol, group, or the lines that it overlaps. A group moves as one
- * unit. A line goes over or under every other line, or one step past the next rank. What
- * a lock holds does not move: a locked symbol, and the symbols and lines of a locked
- * group.
+ * unit. A line goes over or under every other line, or one step past the next rank.
+ * What a lock holds does not move: a locked symbol, and the symbols and lines of a
+ * locked group.
  * @returns the actions that write z_index on the items that move, and on the neighbors
  * that leave no room between them. No actions when nothing moves.
  */

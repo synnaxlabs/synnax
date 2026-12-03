@@ -13,12 +13,7 @@ import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
-import {
-  EdgeLabelRenderer,
-  useNodesStore,
-  useReactFlowStoreApi,
-  useUpdateNodeInternals,
-} from "@xyflow/react";
+import { EdgeLabelRenderer, useNodesStore, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type PropsWithChildren,
   type ReactElement,
