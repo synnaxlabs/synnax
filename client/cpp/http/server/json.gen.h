@@ -176,7 +176,8 @@ inline Server Server::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .transport = parser.has("transport")
                        ? ::synnax::tls::parse_transport(parser.child("transport"))
-                       : ::synnax::tls::Transport{::synnax::tls::TLSTransport{}},
+                       : ::synnax::tls::Transport{std::in_place_type<
+                             ::synnax::tls::TLSTransport>},
         .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -188,7 +189,7 @@ inline Server Server::parse(x::json::Parser parser) {
             6
         ),
         .auth = parser.has("auth") ? parse_auth(parser.child("auth"))
-                                   : Auth{NoneAuth{}},
+                                   : Auth{std::in_place_type<NoneAuth>},
         .health_check = parser.field<HealthCheck>("health_check", HealthCheck{}),
         .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
         .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
