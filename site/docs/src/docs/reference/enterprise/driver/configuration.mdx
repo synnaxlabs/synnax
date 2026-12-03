@@ -168,14 +168,14 @@ The file cannot hold comments.
   "timing": {
     "correct_skew": true
   },
+  "retry": {
+    "startup_timeout": 10800
+  },
   "manager": {
     "op_timeout": 60,
     "poll_interval": 1,
     "shutdown_timeout": 30,
     "worker_count": 4
-  },
-  "retry": {
-    "startup_timeout": 10800
   },
   "integrations": ["arc", "ethercat", "file", "http", "labjack", "modbus", "ni", "opc"],
   "secrets_dir": "/etc/synnax/secrets"
