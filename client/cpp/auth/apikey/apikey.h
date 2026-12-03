@@ -55,7 +55,6 @@ inline std::pair<APIKey, x::errors::Error> from_pb(const grpc::auth::APIKey &pb)
     };
 }
 
-/// @brief an API key just created, with the token that holds its secret.
 /// @brief asks for the longest expiry the Core allows: its maximum key lifetime from
 /// now, or never when it sets no maximum.
 struct LongestExpiry {};
@@ -64,6 +63,7 @@ struct LongestExpiry {};
 /// when the Core creates it, or a fixed time.
 using Expiry = std::variant<LongestExpiry, x::telem::TimeSpan, x::telem::TimeStamp>;
 
+/// @brief an API key just created, with the token that holds its secret.
 struct New {
     /// @brief the token to log in with. It is the only copy of the key's secret.
     std::string token;
