@@ -1047,6 +1047,17 @@ describe("cached reads", () => {
     const countOf = (send: ReturnType<typeof spyOnSend>, target: string) =>
       send.mock.calls.filter(([t]) => t === target).length;
 
+    /**
+     * @returns the channel retrieves of the spied client that can name one of keys. The
+     * client fetches a channel that another spec file renames, so a retrieve of other
+     * keys alone does not count.
+     */
+    const retrievesOf = (send: ReturnType<typeof spyOnSend>, keys: channel.Key[]) =>
+      requestsTo(send, "/channel/retrieve").filter((req) => {
+        const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
+        return named == null || named.some((key) => keys.includes(key));
+      });
+
     const createCalculated = async () => {
       const source = await createVirtual();
       const calc = await client.channels.create({
@@ -1156,7 +1167,7 @@ describe("cached reads", () => {
         expect(cached.status).toBeUndefined();
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
         expect(countOf(send, "/status/retrieve")).toBe(1);
-        expect(countOf(send, "/channel/retrieve")).toBe(0);
+        expect(retrievesOf(send, [calc.key])).toEqual([]);
       } finally {
         stop();
       }
@@ -1217,13 +1228,7 @@ describe("cached reads", () => {
         }
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
         expect(countOf(send, "/status/retrieve")).toBe(0);
-        // The client fetches a channel that another spec file renames, so a retrieve of
-        // other keys alone does not count.
-        const ours = requestsTo(send, "/channel/retrieve").filter((req) => {
-          const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
-          return named == null || named.some((key) => keys.includes(key));
-        });
-        expect(ours).toEqual([]);
+        expect(retrievesOf(send, keys)).toEqual([]);
       } finally {
         stops.forEach((stop) => stop());
       }
