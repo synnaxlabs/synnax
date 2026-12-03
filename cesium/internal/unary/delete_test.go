@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -44,8 +43,7 @@ var _ = Describe("Delete", func() {
 				By("Creating channels")
 				fs = openFS()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      index,
 						DataType: telem.TimestampT,
@@ -55,8 +53,7 @@ var _ = Describe("Delete", func() {
 					Instrumentation: PanicLogger(),
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      data,
 						DataType: telem.Int64T,
@@ -1439,8 +1436,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1454,7 +1450,6 @@ var _ = Describe("Delete", func() {
 								FS: MustSucceed(
 									fs.Sub(strconv.Itoa(int(dbKey))),
 								),
-								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1529,8 +1524,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1544,7 +1538,6 @@ var _ = Describe("Delete", func() {
 								FS: MustSucceed(
 									fs.Sub(strconv.Itoa(int(dbKey))),
 								),
-								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1632,8 +1625,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1647,7 +1639,6 @@ var _ = Describe("Delete", func() {
 								FS: MustSucceed(
 									fs.Sub(strconv.Itoa(int(dbKey))),
 								),
-								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1732,8 +1723,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1747,7 +1737,6 @@ var _ = Describe("Delete", func() {
 								FS: MustSucceed(
 									fs.Sub(strconv.Itoa(int(dbKey))),
 								),
-								MetaCodec: json.Codec,
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,

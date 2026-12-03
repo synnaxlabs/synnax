@@ -30,18 +30,17 @@ var _ = Describe("Virtual channel directories", func() {
 		key cesium.ChannelKey
 	)
 	metaPath := func() string { return channelKeyToPath(key) + "/" + meta.File }
-	BeforeEach(func(ctx SpecContext) {
+	BeforeEach(func() {
 		mem = xfs.NewMem()
 		key = GenerateChannelKey()
 		// A Core older than this Cesium wrote a directory with a metadata file for each
 		// leased virtual channel.
 		dir := MustSucceed(mem.Sub(channelKeyToPath(key)))
-		MustSucceed(meta.Open(
-			ctx,
+		Expect(meta.Write(
 			dir,
 			cesium.Channel{Key: key, Virtual: true, DataType: telem.StringT},
 			json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
-		))
+		)).To(Succeed())
 	})
 
 	It("Should leave the metadata of a virtual channel as it was, so an undo reads it",

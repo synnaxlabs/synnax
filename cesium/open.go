@@ -156,17 +156,10 @@ func (db *DB) openUnary(
 	ctx context.Context,
 	ch Channel,
 	fs fs.FS,
-	asIndex bool,
-	metaSynced bool,
 ) (err error) {
-	if _, isOpen := db.mu.dbs.unary[ch.Key]; isOpen {
-		return nil
-	}
 	u, err := unary.Open(ctx, unary.Config{
 		FS:              fs,
-		MetaCodec:       db.metaCodec,
 		Channel:         ch,
-		MetaSynced:      metaSynced,
 		Instrumentation: db.Instrumentation,
 		FileSize:        db.fileSize,
 		GCThreshold:     db.gcCfg.Threshold,
@@ -183,14 +176,6 @@ func (db *DB) openUnary(
 			err = errors.Combine(err, u.Close())
 		}
 	}()
-	// A damaged metadata file can name a data channel as an index. Refusing it before
-	// it opens its own index keeps a cycle of such names from recursing.
-	if asIndex && !u.Channel().IsIndex {
-		return errors.Mark(
-			errors.Wrap(validate.ErrValidation, "not an index"),
-			meta.ErrInvalid,
-		)
-	}
 	// For non-index channels, resolve the index DB. The index DB is always a
 	// fixed-density unary DB (index channels are TimestampT with IsIndex=true).
 	if u.Channel().Index != 0 && !u.Channel().IsIndex {
@@ -244,40 +229,60 @@ func (db *DB) openIndex(ctx context.Context, key ChannelKey) (unary.DB, error) {
 	return idxDB, nil
 }
 
-// loadChannel opens the channel of the directory of key, which must be an index when
-// asIndex is true. A read can get bytes that the disk does not hold, so loadChannel
-// reads the metadata again when the first open fails with meta.ErrInvalid. The error
-// wraps meta.ErrInvalid when the directory has no metadata file, or its metadata is
-// invalid on both reads.
+// loadChannel opens the channel of the directory of key, unless it is open. The channel
+// must be an index when asIndex is true. A read can get bytes that the disk does not
+// hold, so loadChannel reads the metadata again when the first read is invalid. The
+// error wraps meta.ErrInvalid when the directory has no metadata file, when its
+// metadata is invalid on both reads, or when it names a data channel and asIndex is
+// true.
 func (db *DB) loadChannel(ctx context.Context, key ChannelKey, asIndex bool) error {
-	exists, err := db.fs.Exists(path.Join(keyToDirName(key), meta.File))
+	if _, isOpen := db.mu.dbs.unary[key]; isOpen {
+		return nil
+	}
+	dir := keyToDirName(key)
+	exists, err := db.fs.Exists(path.Join(dir, meta.File))
 	if err != nil {
 		return err
 	}
 	if !exists {
 		return errors.Wrap(meta.ErrInvalid, "no metadata file")
 	}
-	ch := Channel{Key: key}
-	if err = db.openChannel(ctx, ch, asIndex); !errors.Is(err, meta.ErrInvalid) {
-		return err
-	}
-	return db.openChannel(ctx, ch, asIndex)
-}
-
-// openChannel opens the channel in the directory of ch.Key. A directory whose metadata
-// names a virtual channel holds no storage: openChannel records its key and leaves the
-// directory in place. A channel opened asIndex must be an index.
-func (db *DB) openChannel(ctx context.Context, ch Channel, asIndex bool) error {
-	fs, err := db.fs.Sub(keyToDirName(ch.Key))
+	fs, err := db.fs.Sub(dir)
 	if err != nil {
 		return err
 	}
-	err = db.openUnary(ctx, ch, fs, asIndex, false)
-	if errors.Is(err, unary.ErrVirtual) {
+	ch, err := meta.Load(ctx, fs, key, db.metaCodec)
+	if errors.Is(err, meta.ErrInvalid) {
+		ch, err = meta.Load(ctx, fs, key, db.metaCodec)
+	}
+	if err != nil {
+		return errors.Skip(err, meta.ErrIgnoreChannel)
+	}
+	return db.openChannel(ctx, ch, fs, asIndex)
+}
+
+// openChannel opens ch, whose directory is fs. A virtual channel holds no storage:
+// openChannel records its key and leaves the directory in place. A channel opened
+// asIndex must be an index.
+func (db *DB) openChannel(
+	ctx context.Context,
+	ch Channel,
+	fs fs.FS,
+	asIndex bool,
+) error {
+	if ch.Virtual {
 		db.mu.virtualDirs.Add(ch.Key)
 		return nil
 	}
-	return errors.Skip(err, meta.ErrIgnoreChannel)
+	// A damaged metadata file can name a data channel as an index. Refusing it before
+	// it opens its own index keeps a cycle of such names from recursing.
+	if asIndex && !ch.IsIndex {
+		return errors.Mark(
+			errors.Wrap(validate.ErrValidation, "not an index"),
+			meta.ErrInvalid,
+		)
+	}
+	return db.openUnary(ctx, ch, fs)
 }
 
 func openFS(opts *options) error {
