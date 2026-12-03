@@ -11,9 +11,10 @@
 
 A client can send a random 32-byte idempotency key with a create call. The Core stores a
 record of the first success in the same Gorp transaction as the create. A retry with the
-same key gets the first response back and writes nothing. The Driver uses one key per
-enrollment, so a lost response or a restart no longer makes a second rack and an orphan
-API key.
+same key gets the first response back and writes nothing. A retry that comes after the
+record could have expired gets an error, not a second create. The Driver uses one key
+per enrollment, so a lost response or a restart no longer makes a second rack and an
+orphan API key.
 
 ## 1 Motivation
 
@@ -48,6 +49,10 @@ metadata keys, as the C++ client already knows for `authorization`
 `tryParseToken` does (`core/pkg/api/auth/middleware.go:113`). Any other key form or
 length is a validation error. Creates are unary, so WebSocket streams do not need it.
 
+With the key, the client sends `idempotency-first-sent`: the time of its first attempt,
+as a Synnax timestamp, the same on every retry. The Core uses it to refuse a retry that
+comes after the record could have expired (§3.2).
+
 A param, not a request field, because a field changes the schema of every create. The TS
 client already takes per-call params (`freighter/ts/src/unary.ts:29`). The C++ and
 Python unary clients do not; each gets an optional params argument.
@@ -65,8 +70,8 @@ call, inside the transaction:
    ID, a response key, and a request MAC key.
 2. Look up the record. When one exists and has not expired, compare the MAC of the
    request. A match checks access again (below), then returns the decrypted response and
-   writes nothing. A mismatch is a validation error: the key was used for another
-   request.
+   writes nothing. A mismatch returns `idempotency.ErrMismatch`, a typed validation
+   error: the key was used for another request.
 3. Otherwise run `apply` and the RBAC check as today. Then store the record: the MAC of
    the request, the access the check needed, the response encrypted with AES-256-GCM,
    and the expiry.
@@ -105,10 +110,13 @@ with its schema in `schemas/synnax/idempotency.oracle`. It is not a resource. Th
 nearest analog is the session table, swept by `auth.Service.Run`
 (`core/pkg/service/auth/service.go:154`); the idempotency service runs the same way.
 
-- **TTL** (`--idempotency-ttl`, default 30 days): An expired record is treated as
-  absent. A retry after expiry runs the create again, which is the old behavior. 30 days
-  is longer than any Driver outage we plan for (RFC 0113), at a small cost.
-- **Sweep**: Deletes expired records every TTL / 24.
+- **TTL** (`--idempotency-ttl`, default 30 days): A keyed call whose first-sent time is
+  older than the TTL fails with `idempotency.ErrExpired` and runs nothing. So a late
+  retry never creates a second time without a signal. 30 days is longer than any Driver
+  outage we plan for (RFC 0113), at a small cost. The docs publish the TTL.
+- **Sweep**: Every TTL / 24, deletes records older than the TTL plus one day. The extra
+  day covers a client clock ahead of the Core clock, so a call that passes the
+  first-sent check always finds its record.
 - **Max response** (`--idempotency-max-response`, default 1 MB): A keyed call whose
   response is larger fails with a validation error before commit.
 
@@ -127,10 +135,11 @@ in as a unit.
 
 ### 3.4 The Driver
 
-Before its first attempt, the Driver saves one random 32-byte enrollment key in its
-state file, as #9130 saves its enrollment. It sends that key on both the rack create and
-the API key create. The Core salts with the path, so one key serves both calls; the
-Driver needs no per-call derivation. A successful enrollment clears the key.
+Before its first attempt, the Driver saves one random 32-byte enrollment key and its
+first-sent time in its state file, as #9130 saves its enrollment. It sends that key on
+both the rack create and the API key create. The Core salts with the path, so one key
+serves both calls; the Driver needs no per-call derivation. A successful enrollment
+clears the key.
 
 A replay returns the first response, not the current state, so it can name a rack that
 was deleted since. One rule covers every such case: an error that the Core returned for
@@ -153,12 +162,38 @@ orphan rack, which the Driver logs. The next attempt starts with a new key. Toda
 | Timeout or dropped call     | Keep the key and retry; the retry replays or creates once   |
 | Host name changed mid-retry | Mismatch error; end the enrollment, at most one orphan rack |
 | Damaged saved state         | Warn and start a new key; at most one orphan rack           |
-| Retry after the TTL         | A second rack, with no signal to the Driver                 |
+| Retry after the TTL         | `ErrExpired`; end the enrollment, at most one orphan rack   |
 
 Clearing the key before the delete means a lost delete response cannot leave a key that
 replays a dead rack.
 
-### 3.5 End state for #9129 and #9130
+### 3.5 Prior art by decision
+
+Sources: Stripe idempotent requests (`docs.stripe.com/api/idempotent_requests`), Brandur
+Leach, "Implementing Stripe-like idempotency keys in Postgres"
+(`brandur.org/idempotency-keys`), IETF `draft-ietf-httpapi-idempotency-key-header-09`,
+AWS EC2 `ClientToken` and DynamoDB `ClientRequestToken`, Google AIP-155, Azure and OASIS
+Repeatable Requests v1.0, Adyen, Square, and PayPal `PayPal-Request-Id`. Kubernetes
+makes creates safe to retry with client-chosen names, which is the per-entity shape of
+#9129.
+
+| Decision            | What others do                                                                                                | Ours, and why                                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Key and transport   | A client string in a header (Stripe up to 255, Adyen 64, IETF a String) or a body field (EC2 64, AIP-155 36)  | A header-like param, as Stripe and IETF. 32 random bytes, since the key also derives the cipher key                               |
+| Who makes the key   | The client, everywhere; UUIDv4 is the common advice                                                           | The client. UUIDv4 has 122 random bits, too few for a cipher key                                                                  |
+| Scope               | Per user (Brandur), per account (Adyen), per region (EC2)                                                     | Per subject and endpoint. Adyen warns that its account scope lets credentials read each other's responses                         |
+| Mismatch            | Error: IETF 422, EC2 and DynamoDB `IdempotentParameterMismatch`, Brandur 409, OASIS 400                       | A typed error, `ErrMismatch`, as AWS. Changed from a plain validation error                                                       |
+| Concurrent call     | 409 (IETF, Brandur, Adyen 704), DynamoDB `TransactionInProgressException`                                     | Wait. The Gorp write lock orders the calls; others have no such lock                                                              |
+| Stored outcomes     | Stripe v1 stores every response after execution begins, 500 included; Brandur stores terminal errors only     | Successes only. A failed create rolls back whole, so a rerun is correct; Stripe stores errors because external effects may remain |
+| What a replay sends | The first response (Stripe, AIP-155); the current state (PayPal, EC2)                                         | The first response. Only it holds the API key token                                                                               |
+| Retention           | Stripe 24 h or more, Brandur 24 to 72 h, Adyen 7 to 14 days, DynamoDB 10 min, Azure 5 min or more             | 30 days, published as IETF asks. Longer, for long Driver outages                                                                  |
+| Late retry          | Most rerun as new (Stripe, DynamoDB); OASIS and Azure reject a request whose first-sent time is out of window | Reject, as OASIS. Changed: a late retry was a silent duplicate                                                                    |
+| Unsupported key     | Azure fails a request with the header on an endpoint without support                                          | A validation error, as Azure                                                                                                      |
+| Response size cap   | None published                                                                                                | 1 MB, a setting                                                                                                                   |
+| Access on replay    | OASIS authenticates first; none documents a new access check                                                  | Check again (§5.4). Stricter, because a replay can hold a token                                                                   |
+| Encryption at rest  | None documented; Brandur stores the body as plain JSON                                                        | Encrypt under a key derived from the idempotency key                                                                              |
+
+### 3.6 End state for #9129 and #9130
 
 #9129 is replaced: no rack `enrollment` field, no rack v4, no `MatchEnrollments`, no
 `CreateWithSecret` or `auth.SecretToken`, no gRPC `secret`. Of #9130, the saved
@@ -171,7 +206,8 @@ param.
 Each phase adds behavior that no caller uses until a later phase, so none needs a flag.
 
 - **Phase 1: Record table.** About 300 lines: the stored shape and the settings.
-- **Phase 2: Replay.** About 250 lines: `bind.Keyed`, the two paths, and the tests.
+- **Phase 2: Replay.** About 250 lines: `bind.Keyed`, the two paths, the two errors, the
+  tests, and the published TTL.
 - **Phase 3: C++ params.** About 100 lines: optional params on the unary client.
 - **Phase 4: C++ client.** About 100 lines: a key on rack and API key creates.
 - **Phase 5: Driver.** About 200 lines: the rework of #9130.
@@ -180,7 +216,7 @@ Each phase adds behavior that no caller uses until a later phase, so none needs 
 | Phase | Scope                                                | Touches                                                      | Depends on |
 | ----- | ---------------------------------------------------- | ------------------------------------------------------------ | ---------- |
 | 1     | Add the idempotency record table and sweep           | `schemas/synnax`, `core/pkg/service/idempotency`, `core/cmd` | -          |
-| 2     | Replay keyed rack and API key creates                | `core/pkg/api/bind`, `core/pkg/api`                          | 1          |
+| 2     | Replay keyed rack and API key creates                | `core/pkg/api/bind`, `core/pkg/api`, `site/docs`             | 1          |
 | 3     | Send per-call params from the C++ unary client       | `freighter/cpp`                                              | -          |
 | 4     | Take an idempotency key in C++ rack and key creates  | `client/cpp/rack`, `client/cpp/auth/apikey`                  | 3          |
 | 5     | Send a saved enrollment key when the Driver enrolls  | `driver/rack`                                                | 2, 4       |
@@ -212,12 +248,10 @@ TTL. The trade is real: a Driver whose user lost access mid-enrollment ends the
 enrollment by the rule in §3.4. Its rack delete is likely denied too, so that rack stays
 until an admin deletes it.
 
-**5.5 Prior art.** Stripe sends `Idempotency-Key`, stores the first response for at
-least 24 hours, and errors on a changed body. The IETF draft
-`draft-ietf-httpapi-idempotency-key-header` names the header and returns 422 on a
-mismatch. AWS takes a `ClientToken` and returns `IdempotentParameterMismatch` on a
-changed request. We align on all three, and differ only in a longer default TTL and an
-encrypted response.
+**5.5 Refuse a late retry, not rerun it.** Stripe and DynamoDB treat a key past its
+window as new, so a late retry duplicates without a signal. OASIS Repeatable Requests
+has the client send its first-sent time so the server can refuse instead. The trade is
+real: one more param, and the client must save that time with the key.
 
 ## 6 What this RFC does not cover
 
@@ -226,5 +260,4 @@ encrypted response.
 
 ## 7 Open questions
 
-- The default TTL: 30 days, or 7 days.
 - The default max response: 1 MB.
