@@ -175,23 +175,26 @@ or `false`.
 </Field.Item>
 
 <Field.Item name="--clock-skew-threshold" default="1000000000">
-  The difference between the clock of the computer and the clock of the Core, in
-  nanoseconds, above which the rack status shows the warning [Clock out of sync with the
-  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core).
+  The difference between the clock of the computer and the clock of the Core above which
+  the rack status shows the warning [Clock out of sync with the
+  Core](/reference/enterprise/troubleshooting#clock-out-of-sync-with-the-core). A plain
+  number is in nanoseconds.
 </Field.Item>
 
 <Field.Item name="--op-timeout" default="60">
-  The number of seconds that one step of a task operation, such as a start, can run
-  before the task status warns "Still working after" that time. The operation keeps
-  running.
+  The time, or number of seconds, that one step of a task operation, such as a start,
+  can run before the task status warns "Still working after" that time. The operation
+  keeps running.
 </Field.Item>
 
 <Field.Item name="--poll-interval" default="1">
-  The number of seconds between two checks for task operations that have not finished.
+  The time, or number of seconds, between two checks for task operations that have not
+  finished.
 </Field.Item>
 
 <Field.Item name="--shutdown-timeout" default="30">
-  The number of seconds that the Driver waits for task operations when it stops.
+  The time, or number of seconds, that the Driver waits for task operations when it
+  stops.
 </Field.Item>
 
 <Field.Item name="--worker-count" default="4">

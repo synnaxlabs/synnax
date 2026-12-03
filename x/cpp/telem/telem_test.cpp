@@ -15,6 +15,7 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/args/args.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
@@ -633,6 +634,62 @@ TEST(TimeSpanTests, testParseInvalid) {
         SCOPED_TRACE(text);
         ASSERT_OCCURRED_AS_P(TimeSpan::parse(text), errors::VALIDATION);
     }
+}
+
+/// @brief it should read a JSON duration as text or as a number of the given unit.
+TEST(SpanFieldTests, testJSON) {
+    json::Parser p(json::json{{"text", "1h 30m"}, {"number", 1.5}, {"digits", "2"}});
+    ASSERT_EQ(span_field(p, "text", SECOND, SECOND), 90 * MINUTE);
+    ASSERT_EQ(span_field(p, "number", SECOND, SECOND), 1500 * MILLISECOND);
+    ASSERT_EQ(span_field(p, "digits", SECOND, MILLISECOND), 2 * MILLISECOND);
+    ASSERT_EQ(span_field(p, "missing", 3 * SECOND, SECOND), 3 * SECOND);
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should read an integer number of nanoseconds exactly.
+TEST(SpanFieldTests, testJSONExactNanoseconds) {
+    const auto max = std::numeric_limits<std::int64_t>::max();
+    json::Parser p(json::json{{"max", max}});
+    ASSERT_EQ(span_field(p, "max", SECOND, NANOSECOND), TimeSpan::max());
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should bind a field error to a number whose span overflows.
+TEST(SpanFieldTests, testJSONOverflow) {
+    json::Parser p(
+        json::json{
+            {"whole", std::numeric_limits<std::int64_t>::max()},
+            {"fraction", 1e300},
+        }
+    );
+    ASSERT_EQ(span_field(p, "whole", SECOND, SECOND), SECOND);
+    ASSERT_EQ(span_field(p, "fraction", SECOND, SECOND), SECOND);
+    ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
+}
+
+/// @brief it should bind a field error to a JSON duration that is not text or a
+/// number.
+TEST(SpanFieldTests, testJSONInvalid) {
+    json::Parser p(json::json{{"text", "soon"}, {"flag", true}});
+    ASSERT_EQ(span_field(p, "text", SECOND, SECOND), SECOND);
+    ASSERT_EQ(span_field(p, "flag", SECOND, SECOND), SECOND);
+    ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
+}
+
+/// @brief it should read an argument as text or as a number of the given unit.
+TEST(SpanFieldTests, testArgs) {
+    args::Parser p(std::vector<std::string>{"program", "--a", "500ms", "--b", "30"});
+    ASSERT_EQ(span_field(p, "a", SECOND, SECOND), 500 * MILLISECOND);
+    ASSERT_EQ(span_field(p, "b", SECOND, SECOND), 30 * SECOND);
+    ASSERT_EQ(span_field(p, "c", 3 * SECOND, SECOND), 3 * SECOND);
+    ASSERT_NIL(p.error());
+}
+
+/// @brief it should bind a field error to an argument that is not text or a number.
+TEST(SpanFieldTests, testArgsInvalid) {
+    args::Parser p(std::vector<std::string>{"program", "--a", "30x"});
+    ASSERT_EQ(span_field(p, "a", SECOND, SECOND), SECOND);
+    ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
 }
 
 /// @brief it should check if a timestamp is contained within a time range.

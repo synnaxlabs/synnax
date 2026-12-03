@@ -65,6 +65,7 @@ cc_test(
         "telem_test.cpp",
     ],
     deps = [
+        "//x/cpp/args",
         "//x/cpp/loop",
         "//x/cpp/pb",
         "//x/cpp/telem",

@@ -104,10 +104,12 @@ struct Config {
             this->secure = secure;
             this->ca_cert = ca_cert;
         }
-        this->clock_skew_threshold = x::telem::TimeSpan(parser.field(
+        this->clock_skew_threshold = x::telem::span_field(
+            parser,
             "clock_skew_threshold",
-            this->clock_skew_threshold.nanoseconds()
-        ));
+            this->clock_skew_threshold,
+            x::telem::NANOSECOND
+        );
         this->max_retries = parser.field("max_retries", this->max_retries);
         this->api_key = parser.field("api_key", this->api_key);
     }
