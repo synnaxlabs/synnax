@@ -18,6 +18,8 @@ Find docs that still describe an API the way it was before a recent change.
    and the doc comments of the changed code.
 4. Update each stale doc to match the code on `main`. Read the code to confirm; never
    write from the subject alone.
+5. When the list is done, work older commits the same way, one week at a time:
+   `--since=14.days --until=7.days`, then the week before.
 
 Follow `site/docs/CONTRIBUTING.md` for docs pages. Write in ASD-STE100 and sentence
 case. Do not add docs for a feature behind a flag in `console/src/flags/flags.ts`.
