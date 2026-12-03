@@ -3775,10 +3775,10 @@ var _ = Describe("TS Types Plugin", func() {
 					@ts output "out"
 
 					Config struct {
-						sample_rate telem.Rate = 10
-						stream_rate telem.Rate = 2.5
-						duration    telem.TimeSpan = 0
-						window      telem.TimeSpan = 100
+						sample_rate telem.Rate = 10Hz
+						stream_rate telem.Rate = 2.5Hz
+						duration    telem.TimeSpan = 0s
+						window      telem.TimeSpan = 100ns
 					}
 				`
 					resp := MustGenerate(source, "config", loader, typesPlugin)
@@ -3801,7 +3801,7 @@ var _ = Describe("TS Types Plugin", func() {
 					@ts output "out"
 
 					Config struct {
-						sample_rate telem.Rate = 10 {
+						sample_rate telem.Rate = 10Hz {
 							@ts type "number"
 						}
 					}

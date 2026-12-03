@@ -2230,10 +2230,10 @@ var _ = Describe("C++ Types Plugin", func() {
 					@cpp output "out"
 
 					Config struct {
-						duration    telem.TimeSpan = 0
+						duration    telem.TimeSpan = 0s
 						start       telem.TimeStamp = 5
-						sample_rate telem.Rate = 10
-						stream_rate telem.Rate = 2.5
+						sample_rate telem.Rate = 10Hz
+						stream_rate telem.Rate = 2.5Hz
 					}
 				`
 					resp := MustGenerate(source, "config", loader, cppPlugin)

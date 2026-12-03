@@ -243,7 +243,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 				Name = string { @validate required }
 				Period = telem.TimeSpan { @validate multiple_of 1ms }
-				Speed = telem.Rate { @validate max 1000 }
+				Speed = telem.Rate { @validate max 1kHz }
 				Gain = float64 {
 					@validate max 10
 					@validate finite
@@ -1644,8 +1644,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 					@cpp output "out"
 
 					Config struct {
-						stream_rate telem.Rate = 5
-						duration    telem.TimeSpan = 0
+						stream_rate telem.Rate = 5Hz
+						duration    telem.TimeSpan = 0s
 					}
 				`
 					resp := MustGenerate(source, "config", loader, jsonPlugin)
@@ -1687,8 +1687,8 @@ var _ = Describe("C++ JSON Plugin", func() {
 							@validate multiple_of 1ms
 						}
 						rate telem.Rate {
-							@validate gt 0
-							@validate max 1000000000
+							@validate gt 0Hz
+							@validate max 1000MHz
 						}
 					}
 				`
@@ -2709,7 +2709,7 @@ var _ = Describe("C++ JSON Union Generation", func() {
 			@cpp output "out"
 
 			Config struct {
-				duration telem.TimeSpan = 0
+				duration telem.TimeSpan = 0s
 			}
 		`
 			resp := MustGenerate(source, "config", loader, jsonPlugin)

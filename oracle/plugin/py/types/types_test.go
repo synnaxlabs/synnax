@@ -1584,7 +1584,7 @@ var _ = Describe("Python Types Plugin", func() {
 				@py output "client/py/synnax/channel"
 
 				Operation struct {
-					duration telem.TimeSpan = 0
+					duration telem.TimeSpan = 0s
 				}
 			`
 				resp := MustGenerate(source, "channel", loader, typesPlugin)

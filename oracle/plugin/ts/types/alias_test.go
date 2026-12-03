@@ -224,18 +224,18 @@ var _ = Describe("TS aliases", func() {
 			"span Span = 5", "span: spanZ.default(new TimeSpan(5)),"),
 		Entry(
 			"a numeric default on an alias hand-written as a number",
-			"span telem.NumericTimeSpan = 5",
+			"span telem.NumericTimeSpan = 5ns",
 			"span: telem.numericTimeSpanZ.default(5),",
 		),
 		Entry(
 			"bounds on an alias hand-written as a number",
-			"span telem.NumericTimeSpan = 5 {\n@validate min 1\n@validate max 9\n}",
+			"span telem.NumericTimeSpan = 5ns {\n@validate min 1ns\n@validate max 9ns\n}",
 			"span: telem.numericTimeSpanZ.check(z.gte(1), z.lte(9)).default(5),",
 		),
 		Entry(
 			"bounds on a field typed as an alias hand-written as a number",
-			"span telem.TimeSpan = 5 {\n@ts type telem.NumericTimeSpan\n"+
-				"@validate min 1\n@validate max 9\n}",
+			"span telem.TimeSpan = 5ns {\n@ts type telem.NumericTimeSpan\n"+
+				"@validate min 1ns\n@validate max 9ns\n}",
 			"span: telem.numericTimeSpanZ.check(z.gte(1), z.lte(9)).default(5),",
 		),
 		Entry(
@@ -245,7 +245,7 @@ var _ = Describe("TS aliases", func() {
 		),
 		Entry(
 			"a step on an alias hand-written as a number",
-			"span telem.NumericTimeSpan {\n@validate multiple_of 5\n}",
+			"span telem.NumericTimeSpan {\n@validate multiple_of 5ns\n}",
 			`span: telem.numericTimeSpanZ.refine((v) => (typeof v.valueOf() === "bigint" || Number.isInteger(v.valueOf())) && BigInt(v.valueOf()) % 5n === 0n, "must be a multiple of 5")`,
 		),
 		Entry("an alias of a record", "data Data", "data: dataZ.default(() => ({})),"),
