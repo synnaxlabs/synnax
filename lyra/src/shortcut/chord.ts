@@ -36,6 +36,7 @@ const MODIFIER_FIELDS: Record<Modifier, keyof Omit<Chord, "key">> = {
 const FUNCTION_KEYS = Array.from({ length: 24 }, (_, i) => `F${i + 1}`);
 
 const NAMED_KEYS = new Set([
+  "Plus",
   "Enter",
   "Escape",
   "Tab",
@@ -70,6 +71,9 @@ const CODE_PUNCTUATION: Record<string, string> = {
 
 const isLetter = (key: string): boolean => /^[A-Z]$/.test(key);
 
+const isSymbol = (key: string): boolean =>
+  key === "Plus" || (key.length === 1 && !isLetter(key));
+
 // Printable ASCII, less the space and the "+" that joins a chord.
 const isCharacter = (key: string): boolean => /^[!-*,-~]$/.test(key);
 
@@ -100,7 +104,7 @@ const parseChord = (binding: string, text: string): Chord => {
 /**
  * Parses a binding such as "Mod+Shift+P", or a sequence such as "G G". Modifiers are
  * Mod, Control, Alt, and Shift. A key is a printable character or a named key such as
- * Enter, Escape, ArrowUp, or F3.
+ * Enter, Escape, ArrowUp, or F3. The + key is Plus.
  * @throws when the binding names an unknown modifier or key.
  */
 export const parse = (binding: string): Binding =>
@@ -115,10 +119,11 @@ const formatChord = (chord: Chord): string =>
 /** @returns the canonical text of a binding, with modifiers in a fixed order. */
 export const format = (binding: Binding): string => binding.map(formatChord).join(" ");
 
-const isMac = (os?: runtime.OS): boolean => os !== "Windows" && os !== "Linux";
+const isMac = (os?: runtime.OS): boolean => os === "macOS";
 
 const typedKey = (key: string): string | null => {
   if (key === " ") return "Space";
+  if (key === "+") return "Plus";
   const upper = key.toUpperCase();
   if (isCharacter(upper)) return upper;
   return NAMED_KEYS.has(key) ? key : null;
@@ -153,7 +158,7 @@ export const eventChords = (e: KeyboardEvent, os: runtime.OS | undefined): Chord
   };
   const typed = typedKey(e.key);
   const position = positionKey(e.code);
-  const typedSymbol = typed != null && typed.length === 1 && !isLetter(typed);
+  const typedSymbol = typed != null && isSymbol(typed);
   const chords: Chord[] = [];
   if (typed != null) {
     chords.push({ ...mods, key: typed });

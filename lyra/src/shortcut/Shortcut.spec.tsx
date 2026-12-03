@@ -10,7 +10,16 @@
 import type { runtime } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  onTestFinished,
+  vi,
+} from "vitest";
 
 import { Shortcut } from "@/shortcut";
 
@@ -99,6 +108,21 @@ describe("Shortcut", () => {
       expect(handler.mock.calls).toEqual([["palette.open"], ["line.start"]]);
     });
 
+    it("should read Mod as Ctrl when the OS is unknown", () => {
+      const userAgent = vi
+        .spyOn(window.navigator, "userAgent", "get")
+        .mockReturnValue("Mozilla/5.0 (X11; CrOS x86_64 14541.0.0)");
+      onTestFinished(() => userAgent.mockRestore());
+      const handler = vi.fn();
+      render(
+        <Shortcut.Provider bindings={{ "palette.open": ["Mod+P"] }}>
+          <Provides command="palette.open" handler={handler} />
+        </Shortcut.Provider>,
+      );
+      press({ key: "p", code: "KeyP", ctrlKey: true });
+      expect(handler).toHaveBeenCalledOnce();
+    });
+
     it("should ignore the Windows key outside macOS", () => {
       const handler = bind({ "palette.open": ["Mod+P"] });
       press({ key: "p", code: "KeyP", ctrlKey: true, metaKey: true });
@@ -133,6 +157,16 @@ describe("Shortcut", () => {
       press({ key: "?", code: "Slash", shiftKey: true });
       press({ key: "?", code: "Slash", ctrlKey: true, shiftKey: true });
       expect(handler.mock.calls).toEqual([["help"], ["sheet"]]);
+    });
+
+    it("should match the + key as Plus on any layout", () => {
+      const handler = bind({ "zoom.in": ["Mod+Plus"], "bracket.right": ["Mod+]"] });
+      // German puts + on its own key, where US has ].
+      press({ key: "+", code: "BracketRight", ctrlKey: true });
+      // US types + with Shift on the = key.
+      press({ key: "+", code: "Equal", ctrlKey: true, shiftKey: true });
+      press({ key: "+", code: "NumpadAdd", ctrlKey: true });
+      expect(handler.mock.calls).toEqual([["zoom.in"], ["zoom.in"], ["zoom.in"]]);
     });
 
     it("should not drop a Shift that typed nothing", () => {
@@ -180,9 +214,20 @@ describe("Shortcut", () => {
     });
 
     it("should keep the field's own Mod chords in the field", () => {
-      const handler = bind({ copy: ["Mod+C"], redo: ["Mod+Shift+Z"] });
+      const handler = bind({
+        copy: ["Mod+C"],
+        redo: ["Mod+Shift+Z", "Mod+Y"],
+        "word.select": ["Mod+Shift+ArrowLeft"],
+        "word.delete": ["Mod+Backspace"],
+      });
       press({ key: "c", code: "KeyC", ctrlKey: true }, input);
       press({ key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true }, input);
+      press({ key: "y", code: "KeyY", ctrlKey: true }, input);
+      press(
+        { key: "ArrowLeft", code: "ArrowLeft", ctrlKey: true, shiftKey: true },
+        input,
+      );
+      press({ key: "Backspace", code: "Backspace", ctrlKey: true }, input);
       expect(handler).not.toHaveBeenCalled();
     });
 
@@ -232,6 +277,35 @@ describe("Shortcut", () => {
       expect(handler.mock.calls).toEqual([["toolbar.open"], ["toolbar.pin"]]);
     });
 
+    it("should run a chord bound alone that breaks a sequence", () => {
+      const handler = bind({ "go.home": ["G H"], "palette.open": ["Mod+P"] });
+      press({ key: "g", code: "KeyG" });
+      press({ key: "p", code: "KeyP", ctrlKey: true });
+      press({ key: "h", code: "KeyH" });
+      expect(handler.mock.calls).toEqual([["palette.open"]]);
+    });
+
+    it("should not render again for a press that starts nothing", () => {
+      let renders = 0;
+      renderHook(
+        () => {
+          renders++;
+          return Shortcut.usePending();
+        },
+        {
+          wrapper: ({ children }) => (
+            <Shortcut.Provider bindings={{ "go.home": ["G H"] }} os="Windows">
+              {children}
+            </Shortcut.Provider>
+          ),
+        },
+      );
+      const before = renders;
+      press({ key: "x", code: "KeyX" });
+      press({ key: "ArrowDown", code: "ArrowDown" });
+      expect(renders).toBe(before);
+    });
+
     it("should start over once the sequence times out", () => {
       const handler = bind({ "go.home": ["G H"] });
       press({ key: "g", code: "KeyG" });
@@ -254,15 +328,18 @@ describe("Shortcut", () => {
   });
 
   describe("areas", () => {
+    // Renders the areas and returns a function that renders them again.
     const renderAreas = (
       ui: ReactElement,
       bindings: Record<string, string[]> = { close: ["Escape"] },
-    ): void => {
-      render(
+    ): ((next: ReactElement) => void) => {
+      const wrap = (child: ReactElement): ReactElement => (
         <Shortcut.Provider bindings={bindings} os="Windows">
-          {ui}
-        </Shortcut.Provider>,
+          {child}
+        </Shortcut.Provider>
       );
+      const { rerender } = render(wrap(ui));
+      return (next) => rerender(wrap(next));
     };
     const escape = (): boolean => press({ key: "Escape", code: "Escape" });
 
@@ -314,6 +391,62 @@ describe("Shortcut", () => {
       escape();
       expect(last).toHaveBeenCalledOnce();
       expect(first).not.toHaveBeenCalled();
+    });
+
+    it("should rank areas by when they mounted, not when they provided", () => {
+      const first = vi.fn();
+      const last = vi.fn();
+      const ui = (late: boolean): ReactElement => (
+        <>
+          <Shortcut.Area active>
+            {late && <Provides command="close" handler={first} />}
+          </Shortcut.Area>
+          <Shortcut.Area active>
+            <Provides command="close" handler={last} />
+          </Shortcut.Area>
+        </>
+      );
+      const rerender = renderAreas(ui(false));
+      rerender(ui(true));
+      escape();
+      expect(last).toHaveBeenCalledOnce();
+      expect(first).not.toHaveBeenCalled();
+    });
+
+    it("should follow an area that becomes inactive after it mounts", () => {
+      const outer = vi.fn();
+      const inner = vi.fn();
+      const ui = (active: boolean): ReactElement => (
+        <Provides command="close" handler={outer}>
+          <Shortcut.Area active={active}>
+            <Provides command="close" handler={inner} />
+          </Shortcut.Area>
+        </Provides>
+      );
+      const rerender = renderAreas(ui(true));
+      rerender(ui(false));
+      escape();
+      expect(outer).toHaveBeenCalledOnce();
+      expect(inner).not.toHaveBeenCalled();
+    });
+
+    it("should stop running a command once its provider unmounts", () => {
+      const outer = vi.fn();
+      const inner = vi.fn();
+      const ui = (mounted: boolean): ReactElement => (
+        <Provides command="close" handler={outer}>
+          {mounted && (
+            <Shortcut.Area active>
+              <Provides command="close" handler={inner} />
+            </Shortcut.Area>
+          )}
+        </Provides>
+      );
+      const rerender = renderAreas(ui(true));
+      rerender(ui(false));
+      escape();
+      expect(outer).toHaveBeenCalledOnce();
+      expect(inner).not.toHaveBeenCalled();
     });
 
     it("should pick the deepest area across commands that share a key", () => {

@@ -13,6 +13,7 @@ import {
   type ReactElement,
   type RefObject,
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -24,6 +25,8 @@ export interface Node {
   parent: Node | null;
   depth: number;
   active: RefObject<boolean>;
+  /** Rises with each mount, so the area mounted last holds the highest. */
+  mounted: RefObject<number>;
 }
 
 /** Registers a handler for a command in an area, returning the unregister. */
@@ -36,6 +39,8 @@ export type Provide = (
 export interface AreaContextValue {
   node: Node;
   provide: Provide;
+  /** @returns a number higher than any it returned before. */
+  next: () => number;
 }
 
 const [AreaContext, useAreaContext] = context.create<AreaContextValue>({
@@ -61,10 +66,20 @@ export interface AreaProps extends PropsWithChildren {
 export const Area = ({ active, children }: AreaProps): ReactElement => {
   const parent = useAreaContext("Shortcut.Area");
   const activeRef = useSyncedRef(active);
+  const mounted = useRef(0);
   const [value] = useState<AreaContextValue>(() => ({
-    node: { parent: parent.node, depth: parent.node.depth + 1, active: activeRef },
+    node: {
+      parent: parent.node,
+      depth: parent.node.depth + 1,
+      active: activeRef,
+      mounted,
+    },
     provide: parent.provide,
+    next: parent.next,
   }));
+  useEffect(() => {
+    mounted.current = parent.next();
+  }, [parent]);
   return <AreaContext value={value}>{children}</AreaContext>;
 };
 

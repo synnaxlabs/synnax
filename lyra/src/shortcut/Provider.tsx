@@ -37,18 +37,42 @@ const FIELD_CHORDS = new Set([
   "Mod+C",
   "Mod+V",
   "Mod+X",
+  "Mod+Y",
   "Mod+Z",
   "Mod+Shift+Z",
 ]);
 
+// Mod and these keys move the caret or delete a word or line, with or without Shift.
+const CARET_KEYS = new Set([
+  "Backspace",
+  "Delete",
+  "ArrowLeft",
+  "ArrowRight",
+  "ArrowUp",
+  "ArrowDown",
+  "Home",
+  "End",
+]);
+
+const fieldKeeps = (chord: Chord): boolean =>
+  FIELD_CHORDS.has(format([chord])) ||
+  (!chord.alt && !chord.control && CARET_KEYS.has(chord.key));
+
 const reachesCommands = (chord: Chord): boolean =>
-  chord.key === "Escape" || (chord.mod && !FIELD_CHORDS.has(format([chord])));
+  chord.key === "Escape" || (chord.mod && !fieldKeeps(chord));
 
 interface Handler {
   node: Node;
   order: number;
   run: RefObject<() => void>;
 }
+
+// The deeper area wins, then the area mounted later, then the handler provided later.
+const outranks = (a: Handler, b: Handler): boolean => {
+  if (a.node.depth !== b.node.depth) return a.node.depth > b.node.depth;
+  if (a.node !== b.node) return a.node.mounted.current > b.node.mounted.current;
+  return a.order > b.order;
+};
 
 /** What {@link useContext} returns. Each function reads the areas when called. */
 export interface ContextValue {
@@ -105,7 +129,8 @@ export interface ProviderProps extends PropsWithChildren {
 /**
  * Listens for keydown on the window and runs the command a press is bound to. In a
  * text field, only Escape and Mod chords reach commands, and the field keeps its own
- * Mod chords such as copy and paste. Mount one near the root.
+ * Mod chords: copy, paste, undo, redo, select all, and the caret and delete keys.
+ * Mount one near the root.
  */
 export const Provider = ({
   bindings,
@@ -121,7 +146,13 @@ export const Provider = ({
   const timeout = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const [area] = useState<AreaContextValue>(() => ({
-    node: { parent: null, depth: 0, active: { current: true } },
+    node: {
+      parent: null,
+      depth: 0,
+      active: { current: true },
+      mounted: { current: 0 },
+    },
+    next: () => ++order.current,
     provide: (command, node, run) => {
       const handler: Handler = { node, order: order.current++, run };
       handlers.current.set(command, [
@@ -138,15 +169,8 @@ export const Provider = ({
   const winner = (commands: string[]): Handler | undefined => {
     let best: Handler | undefined;
     for (const command of commands)
-      for (const h of handlers.current.get(command) ?? []) {
-        if (!isActive(h.node)) continue;
-        if (
-          best == null ||
-          h.node.depth > best.node.depth ||
-          (h.node.depth === best.node.depth && h.order > best.order)
-        )
-          best = h;
-      }
+      for (const h of handlers.current.get(command) ?? [])
+        if (isActive(h.node) && (best == null || outranks(h, best))) best = h;
     return best;
   };
 
@@ -164,6 +188,7 @@ export const Provider = ({
   };
 
   const wait = (binding: Binding): void => {
+    if (binding.length === 0 && pendingRef.current.length === 0) return;
     clearTimeout(timeout.current);
     pendingRef.current = binding;
     setPending(binding);
