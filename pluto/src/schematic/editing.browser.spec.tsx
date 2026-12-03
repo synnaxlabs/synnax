@@ -803,23 +803,47 @@ describe("Schematic editing", () => {
       expect(xy.distance(toFlow(body("j")), { x: 300, y: 118 })).toBeLessThan(0.5);
     });
 
+    const FOLLOWS = CSS.BEM("diagram-edge", "band", "follows");
+    const tinted = (): string[] =>
+      ["aj", "jb", "cd"].filter((e) =>
+        query(
+          `.react-flow__edge[data-id="${e}"] .${CSS.BE("diagram-edge", "band")}`,
+        ).classList.contains(FOLLOWS),
+      );
+    const grip = (): Element =>
+      query(`.react-flow__node[data-id="j"] .${CSS.B("tee")}`);
+
     it("should tint the lines that follow a tee under the pointer", async () => {
       await renderSchematic(NODES, EDGES);
-      const FOLLOWS = CSS.BEM("diagram-edge", "band", "follows");
-      const tinted = (): string[] =>
-        ["aj", "jb", "cd"].filter((e) =>
-          query(
-            `.react-flow__edge[data-id="${e}"] .${CSS.BE("diagram-edge", "band")}`,
-          ).classList.contains(FOLLOWS),
-        );
-      const grip = query(`.react-flow__node[data-id="j"] .${CSS.B("tee")}`);
       act(() => {
-        fireEvent.pointerOver(grip);
+        fireEvent.pointerOver(grip());
       });
       expect(tinted()).toEqual(["aj", "jb"]);
       act(() => {
-        fireEvent.pointerOut(grip);
+        fireEvent.pointerOut(grip());
       });
+      expect(tinted()).toEqual([]);
+    });
+
+    it("should drop the tint of a tee that goes away under the pointer", async () => {
+      const s = await renderSchematic(NODES, EDGES, ["j"]);
+      act(() => {
+        fireEvent.pointerOver(grip());
+      });
+      expect(tinted()).toEqual(["aj", "jb"]);
+      fireEvent.contextMenu(query('.react-flow__node[data-id="j"]'));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      );
+      await waitFor(async () =>
+        expect((await s.stored()).nodes.map((n) => n.key)).not.toContain("j"),
+      );
+      s.undo();
+      await waitFor(() => {
+        grip();
+        query('.react-flow__edge[data-id="jb"]');
+      });
+      await act(async () => await frame());
       expect(tinted()).toEqual([]);
     });
   });

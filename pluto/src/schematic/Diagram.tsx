@@ -125,6 +125,14 @@ const Tee = ({ nodeKey }: { nodeKey: string }): ReactElement => {
   const pen = useSyncExternalStore(lines.subscribeInput, () =>
     teePenOf(lines.draft(), nodeKey),
   );
+  // A tee that goes away under the pointer gets no pointer leave, so the tee holds the
+  // hot key only while it is both hovered and mounted.
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => {
+    if (!hovered) return;
+    lines.setHot(nodeKey);
+    return () => lines.setHot(null);
+  }, [hovered, lines, nodeKey]);
   return (
     <div
       className={CSS.cls(
@@ -133,8 +141,8 @@ const Tee = ({ nodeKey }: { nodeKey: string }): ReactElement => {
         pen != null && CSS.BM("tee", pen),
       )}
       style={{ left: `calc(50% + ${meet.x}px)`, top: `calc(50% + ${meet.y}px)` }}
-      onPointerEnter={() => lines.setHot(nodeKey)}
-      onPointerLeave={() => lines.setHot(null)}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
     />
   );
 };
