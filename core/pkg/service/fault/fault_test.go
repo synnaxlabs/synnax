@@ -167,6 +167,22 @@ var _ = Describe("Reporter", func() {
 			),
 		),
 		Entry(
+			"domains that a crash left torn",
+			cesium.ChannelError{
+				Key: 7,
+				Err: errors.Mark(
+					errors.New("dropped 1 of 2 domain pointers"),
+					cesium.ErrTornDomains,
+				),
+			},
+			"storage_fault/torn/7",
+			"Dropped data that a crash left incomplete",
+			SatisfyAll(
+				ContainSubstring("channel 7 without the data"),
+				ContainSubstring("dropped 1 of 2 domain pointers"),
+			),
+		),
+		Entry(
 			"any other fault",
 			errors.New("disk failed a write"),
 			"storage_fault/other",
