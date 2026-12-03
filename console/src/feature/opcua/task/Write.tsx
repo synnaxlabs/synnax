@@ -75,8 +75,8 @@ const ContextMenuItem: React.FC<ContextMenuItemProps> = ({
 
 const contextMenuItems = Component.renderProp(ContextMenuItem);
 
-const resolve = (device: Device.Device, ch: WriteChannel) => ({
-  cmdChannel: Device.commandChannel(Device.fromProperties(device.properties), ch),
+const resolve = (bindings: Device.Bindings, ch: WriteChannel) => ({
+  cmdChannel: Device.commandChannel(bindings, ch),
 });
 
 const TaskForm: FC = createForm<WriteChannel>({

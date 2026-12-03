@@ -66,6 +66,8 @@ type DB struct {
 	*options
 	historyChanges observe.Observer[HistoryChange]
 	closed         *atomic.Bool
+	// guard catches a skip predicate of a writer that calls into the DB.
+	guard skipGuard
 	// run orders the start of Run against Close.
 	run lifetime.Guard
 	mu  struct {
@@ -90,6 +92,7 @@ type channelDBs struct {
 // group that fails, for example on a validation error, leaves the groups before it
 // committed.
 func (db *DB) Write(ctx context.Context, start telem.TimeStamp, frame Frame) error {
+	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -114,9 +117,6 @@ func (db *DB) WriteSeries(
 	start telem.TimeStamp,
 	series telem.Series,
 ) error {
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
 	return db.Write(ctx, start, telem.UnaryFrame(key, series))
 }
 
@@ -126,6 +126,7 @@ func (db *DB) Read(
 	tr telem.TimeRange,
 	keys ...channel.Key,
 ) (frame Frame, err error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return frame, ErrDBClosed
 	}
@@ -147,6 +148,7 @@ func (db *DB) Read(
 
 // Metrics returns current metrics for the database.
 func (db *DB) Metrics() Metrics {
+	db.guard.check()
 	db.mu.RLock()
 	defer db.mu.RUnlock()
 	var size telem.Size
@@ -160,6 +162,7 @@ func (db *DB) Metrics() Metrics {
 // returns its error. Call Run once, after Open and before Close. A second Run returns
 // an error, and a Run after Close returns ErrDBClosed.
 func (db *DB) Run(ctx context.Context) error {
+	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -187,6 +190,7 @@ func (db *DB) Run(ctx context.Context) error {
 // returns an error wrapping resource.ErrOpen. Call it again after closing what holds
 // the channel: it closes the channels still open, and returns nil once all are closed.
 func (db *DB) Close() error {
+	db.guard.check()
 	first, err := db.run.Close()
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())

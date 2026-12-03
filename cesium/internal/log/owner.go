@@ -36,7 +36,7 @@ var (
 // the delete reserve stops entries that hold a Commit.
 const minSize = 8 * DeleteReserve
 
-// Name returns the file name of the log of generation.
+// Name returns the filename of the log of generation.
 func Name(generation uint64) string { return fmt.Sprintf("%016x.log", generation) }
 
 // Prepare makes the file of the log of generation in fs: size zeros, synced, with its

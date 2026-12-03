@@ -245,9 +245,9 @@ class Client:
     ) -> None:
         parsed_channels: channel.Params
         if isinstance(channels, Mapping):
-            parsed_channels = _params(list(channels.keys()))
+            parsed_channels = list(channels.keys())
         elif isinstance(channels, Frame):
-            parsed_channels = _params(channels.channels)
+            parsed_channels = channels.channels
         elif isinstance(channels, FramePayload):
             parsed_channels = channels.keys
         elif is_dataframe(channels):
@@ -311,17 +311,18 @@ class Client:
         leaves out, after the requested channels. A channel with no data in the time
         range gives an empty series.
         """
-        normal = channel.normalize_params(channels)
+        single = isinstance(channels, (channel.Key, str))
         frame = self._reader.read(
             tr,
             channels,
             reduction=reduction,
-            timestamps_included=not normal.single,
-            untimed=normal.single,
+            timestamps_included=not single,
+            untimed=single,
         )
-        if not normal.single:
+        if not isinstance(channels, (channel.Key, str)):
             return frame
-        return frame[normal.channels[0]]
+        # A read of one channel holds only its series, however the lookup keyed them.
+        return MultiSeries(frame.series)
 
     @deprecate_positional("dest", "reduction")
     def read_csv(
@@ -400,18 +401,18 @@ class Client:
         :returns: A MultiSeries for a single key or name. A Frame for a sequence, even
         a sequence with one item.
         """
-        normal = channel.normalize_params(channels)
+        single = isinstance(channels, (channel.Key, str))
         aggregate = Frame()
         if n > 0:
             with self._open_iterator(
-                TimeRange.MAX, channels, n, None, untimed=normal.single
+                TimeRange.MAX, channels, n, None, untimed=single
             ) as i:
                 i.seek_last()
                 i.prev(AUTO_SPAN)
                 aggregate.append(i.value)
-        if not normal.single:
+        if not isinstance(channels, (channel.Key, str)):
             return aggregate
-        return aggregate[normal.channels[0]]
+        return MultiSeries(aggregate.series)
 
     @deprecate_positional(
         "downsample_factor", "throttle_rate", "exclude_groups", "keep_alive"
@@ -493,21 +494,6 @@ class Client:
         :param tr: time range to delete data from.
         """
         self._deleter.delete(channels, tr)
-
-
-def _params(
-    channels: Sequence[channel.Key | str | channel.Payload],
-) -> channel.Params:
-    keys = [c for c in channels if isinstance(c, channel.Key)]
-    if len(keys) == len(channels):
-        return keys
-    names = [c for c in channels if isinstance(c, str)]
-    if len(names) == len(channels):
-        return names
-    payloads = [c for c in channels if isinstance(c, channel.Payload)]
-    if len(payloads) == len(channels):
-        return payloads
-    raise TypeError("channel params must be all keys or all names, got a mix of both")
 
 
 def _warn_streamer_keep_alive(

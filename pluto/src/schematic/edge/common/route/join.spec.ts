@@ -41,6 +41,28 @@ describe("Route.join", () => {
     );
   });
 
+  it("should move a tee onto the stepped arm nearest it, whatever the line order", () => {
+    const paths = new Map([
+      ["a", [at(0, 56), at(100, 56), at(100, 50)]],
+      ["b", [at(100, 50), at(100, 49), at(200, 49)]],
+      ["c", [at(100, 50), at(100, 150)]],
+    ]);
+    const ends: Route.Junction["ends"] = [
+      { line: "a", first: false },
+      { line: "b", first: true },
+      { line: "c", first: true },
+    ];
+    const want = new Map([
+      ["a", [at(0, 56), at(100, 56), at(100, 49)]],
+      ["b", [at(100, 49), at(200, 49)]],
+      ["c", [at(100, 49), at(100, 150)]],
+    ]);
+    expect(Route.join(paths, [junction("j", at(100, 50), ends)])).toEqual(want);
+    expect(Route.join(paths, [junction("j", at(100, 50), ends.toReversed())])).toEqual(
+      want,
+    );
+  });
+
   it("should hold a tee on a straight arm over a stepped one", () => {
     const paths = new Map([
       ["a", [at(0, 50), at(100, 50)]],

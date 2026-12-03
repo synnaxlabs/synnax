@@ -12,7 +12,7 @@ guide of each language you touch first.
    ```
 
 2. Each added line that matches a pattern below is a candidate. Open the test, read it
-   with the code it tests, and decide. Aim for 30, but stop when the window ends.
+   with the code it tests, and decide. Aim for 30, then go on until your time ends.
 
 Look for:
 

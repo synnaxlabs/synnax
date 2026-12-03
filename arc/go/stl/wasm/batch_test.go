@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	"github.com/synnaxlabs/x/validate"
+	"github.com/tetratelabs/wazero"
 )
 
 func stamps(n int64) telem.Series {
@@ -341,6 +342,157 @@ var _ = Describe("Batch capacity", func() {
 			Expect(out.Unmarshal[float64]()).To(Equal(expected))
 		}
 	})
+
+	Describe("Shared region", func() {
+		// newShared returns a harness whose nodes each call the function their value
+		// names, all fed by the same sources x and y.
+		newShared := func(
+			ctx context.Context,
+			capacity uint32,
+			nodes map[string]string,
+		) (*testHarness, map[string]node.Node) {
+			GinkgoHelper()
+			g := binaryOpGraph("add", "x", "y", types.F64(), types.F64(), addBody)
+			sum := g.Functions[0]
+			sum.Key, sum.Body = "sum", ir.Body{Raw: sumBody}
+			g.Functions = append(g.Functions, sum)
+			for key, fn := range nodes {
+				if key == "add" {
+					continue
+				}
+				g.Nodes = append(g.Nodes, graph.Node{Key: key})
+				g.Inputs[key] = msgpack.EncodedJSON{"type": fn}
+				for source, param := range map[string]string{"x": "lhs", "y": "rhs"} {
+					g.Edges = append(g.Edges, graph.Edge{
+						Source: ir.Handle{Node: source, Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: key, Param: param},
+					})
+				}
+			}
+			h := newHarness(ctx, g, nil)
+			DeferCleanup(h.Close)
+			h.module.BatchCapacity = capacity
+			created := make(map[string]node.Node, len(nodes))
+			for key := range nodes {
+				created[key] = h.CreateNode(ctx, key)
+			}
+			return h, created
+		}
+		run := func(ctx context.Context, h *testHarness, n node.Node, key string) []byte {
+			GinkgoHelper()
+			Expect(h.NextChanged(ctx, n, key).Contains(ir.DefaultOutputParam)).
+				To(BeTrue())
+			Expect(h.Errors()).To(BeEmpty())
+			return h.Output(key, 0).Data
+		}
+
+		It("Should hold the growth of many nodes to one capacity",
+			func(ctx SpecContext) {
+				const count = 100_000
+				nodes := make(map[string]string, 8)
+				for i := range 8 {
+					nodes[fmt.Sprintf("add%d", i)] = "add"
+				}
+				h, created := newShared(ctx, wasm.DefaultBatchCapacity, nodes)
+				before := h.guest.Memory().Size()
+				h.SetInput("x", 0, f64Series(count, 1, 0), stamps(count))
+				h.SetInput("y", 0, f64Series(count, 0, 0.5), stamps(count))
+				for key, n := range created {
+					run(ctx, h, n, key)
+				}
+				Expect(h.guest.Memory().Size() - before).To(SatisfyAll(
+					BeNumerically(">", 0),
+					BeNumerically("<=", wasm.DefaultBatchCapacity),
+				))
+			},
+		)
+
+		It("Should reuse the region for a node that needs less", func(ctx SpecContext) {
+			h, created := newShared(
+				ctx,
+				wasm.DefaultBatchCapacity,
+				map[string]string{"add": "add", "small": "add"},
+			)
+			h.SetInput("x", 0, f64Series(100_000, 1, 0), stamps(100_000))
+			h.SetInput("y", 0, telem.NewSeriesV(0.5), stamps(1))
+			run(ctx, h, created["add"], "add")
+			grown := h.guest.Memory().Size()
+			h.SetInput("x", 0, f64Series(5, 1, 0), stamps(5))
+			Expect(run(ctx, h, created["small"], "small")).
+				To(Equal(f64Series(5, 1, 0.5).Data))
+			Expect(h.guest.Memory().Size()).To(Equal(grown))
+		})
+
+		It("Should produce what the per-sample path produces for each node",
+			func(ctx SpecContext) {
+				nodes := map[string]string{
+					"add": "add", "sum": "sum", "add2": "add", "sum2": "sum",
+				}
+				h, created := newShared(ctx, 200, nodes)
+				keys := []string{"sum", "add", "sum2", "add2"}
+				batched := make(map[string][]byte, len(keys))
+				// The second cycle continues the first, so a running sum carries over.
+				start := 0
+				for _, count := range []int{10, 257} {
+					at := make([]telem.TimeStamp, count)
+					for i := range at {
+						at[i] = telem.TimeStamp(start+i+1) * telem.SecondTS
+					}
+					shift, times := float64(start), telem.NewSeries(at)
+					h.SetInput("x", 0, f64Series(count, 0.5, 0.5*shift-3), times)
+					h.SetInput("y", 0, f64Series(count, 1, shift+0.25), times)
+					for _, key := range keys {
+						out := run(ctx, h, created[key], key)
+						batched[key] = append(batched[key], out...)
+					}
+					start += count
+				}
+				lhs, rhs := f64Series(start, 0.5, -3), f64Series(start, 1, 0.25)
+				for _, key := range keys {
+					body := addBody
+					if nodes[key] == "sum" {
+						body = sumBody
+					}
+					Expect(batched[key]).To(Equal(runSamples(ctx, body, lhs, rhs)), key)
+				}
+			},
+		)
+	})
+
+	It("Should grow the region in place as a series grows", func(ctx SpecContext) {
+		h, n := newNode(ctx, addBody, wasm.DefaultBatchCapacity)
+		before := h.guest.Memory().Size()
+		for _, count := range []int{1_000, 100_000} {
+			out := runBatched(
+				ctx, h, n, f64Series(count, 1, 0), telem.NewSeriesV(0.5),
+			)
+			Expect(out.Data).To(Equal(f64Series(count, 1, 0.5).Data))
+		}
+		Expect(h.guest.Memory().Size() - before).
+			To(BeNumerically("<=", wasm.DefaultBatchCapacity))
+	})
+
+	DescribeTable("Should fall back to the per-sample path when guest memory is full",
+		func(ctx SpecContext, limitPages uint32, counts []int) {
+			h := newHarnessOn(
+				ctx,
+				wazero.NewRuntimeConfigCompiler().WithMemoryLimitPages(limitPages),
+				binaryOpGraph("op", "lhs", "rhs", types.F64(), types.F64(), addBody),
+				nil,
+			)
+			DeferCleanup(h.Close)
+			n := h.CreateNode(ctx, "op")
+			for _, count := range counts {
+				out := runBatched(
+					ctx, h, n, f64Series(count, 1, 0), telem.NewSeriesV(0.5),
+				)
+				Expect(out.Data).To(Equal(f64Series(count, 1, 0.5).Data))
+			}
+			Expect(h.guest.Memory().Size()).To(BeNumerically("<=", limitPages*65536))
+		},
+		Entry("no room for a region", uint32(1), []int{1_000}),
+		Entry("no room to grow the region in place", uint32(2), []int{1_000, 100_000}),
+	)
 
 	It("Should hold guest memory growth to the capacity", func(ctx SpecContext) {
 		const count = 1_000_000

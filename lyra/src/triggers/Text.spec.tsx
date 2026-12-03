@@ -111,7 +111,7 @@ describe("Text", () => {
 
     it("should name the backspace key the way each platform labels it", () => {
       const mac = render(<Triggers.Text trigger={["Backspace"]} os="macOS" />);
-      expect(mac.container.textContent).toBe("Delete");
+      expect(mac.container.textContent).toBe("⌫");
       const windows = render(<Triggers.Text trigger={["Backspace"]} os="Windows" />);
       expect(windows.container.textContent).toBe("Backspace");
     });

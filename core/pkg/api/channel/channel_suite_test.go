@@ -57,8 +57,11 @@ var (
 		apichannel.CreateRequest,
 		apichannel.CreateResponse,
 	]
-	deleteChannels freighter.UnaryHandler[apichannel.DeleteRequest, struct{}]
-	dispatch       freighter.UnaryHandler[
+	deleteChannels freighter.UnaryHandler[
+		apichannel.DeleteRequest,
+		apichannel.DeleteResponse,
+	]
+	dispatch freighter.UnaryHandler[
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]
@@ -96,7 +99,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			Mirrors: channel.MirrorTables(),
 		}),
 	)
-	createChannels = bind.Write(binder, apiSvc.Create)
+	createChannels = apiSvc.CreateHandler(binder)
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)

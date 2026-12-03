@@ -13,7 +13,11 @@ import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
-import { useReactFlowStoreApi, useUpdateNodeInternals } from "@xyflow/react";
+import {
+  EdgeLabelRenderer,
+  useReactFlowStoreApi,
+  useUpdateNodeInternals,
+} from "@xyflow/react";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -21,6 +25,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 
 import { CSS } from "@/css";
@@ -112,17 +117,65 @@ const NodeRenderer = ({
   );
 };
 
+/** TeePen is how a tee shows while a person draws or pulls a line. Every tee shows,
+ * the tee the line will end on is forming, and a tee that goes away on release
+ * heals. */
+type TeePen = "shown" | "forming" | "heals";
+
+const teePenOf = (draft: Edge.Lines.Draft | null, key: string): TeePen | null => {
+  if (draft == null) return null;
+  if (draft.heals === key) return "heals";
+  return draft.target?.node === key ? "forming" : "shown";
+};
+
 /**
  * Tee is the grip of a junction, drawn where its lines meet. A drag on it moves the
- * junction, and a click selects it.
+ * junction, and a click selects it. A hover on it marks the lines that follow it.
  */
 const Tee = ({ nodeKey }: { nodeKey: string }): ReactElement => {
   const meet = Edge.Lines.useMeet(nodeKey) ?? xy.ZERO;
+  const lines = Edge.Lines.useStore("Schematic.Tee");
+  const pen = useSyncExternalStore(lines.subscribeInput, () =>
+    teePenOf(lines.draft(), nodeKey),
+  );
+  // A tee that goes away under the pointer gets no pointer leave, so the tee holds the
+  // hot key only while it is both hovered and mounted.
+  const [hovered, setHovered] = useState(false);
+  useEffect(() => {
+    if (!hovered) return;
+    lines.setHot(nodeKey);
+    return () => lines.setHot(null);
+  }, [hovered, lines, nodeKey]);
   return (
     <div
-      className={CSS.cls(CSS.B("tee"), Node.Grid.DRAG_HANDLE_CLASS)}
+      className={CSS.cls(
+        CSS.B("tee"),
+        Node.Grid.DRAG_HANDLE_CLASS,
+        pen != null && CSS.BM("tee", pen),
+      )}
       style={{ left: `calc(50% + ${meet.x}px)`, top: `calc(50% + ${meet.y}px)` }}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
     />
+  );
+};
+
+/** FormingTees draws a filled tee grip where each new tee forms when the person lets
+ * go of the line they draw. */
+const FormingTees = (): ReactElement | null => {
+  const lines = Edge.Lines.useStore("Schematic.FormingTees");
+  const tees = useSyncExternalStore(lines.subscribeInput, () => lines.draft()?.tees);
+  if (tees == null || tees.length === 0) return null;
+  return (
+    <EdgeLabelRenderer>
+      {tees.map((at, i) => (
+        <div
+          key={i}
+          className={CSS.cls(CSS.B("tee"), CSS.BM("tee", "forming"))}
+          style={{ left: at.x, top: at.y }}
+        />
+      ))}
+    </EdgeLabelRenderer>
   );
 };
 
@@ -162,7 +215,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
   const occupied = Node.Handle.occupiedOf(edges);
   const fullRef = useSyncedRef(full);
   const nodeConfigsRef = useSyncedRef(nodeConfigs);
-  usePen(lines, fullRef);
+  usePen(lines, fullRef, nodeConfigsRef);
   useSplice(lines, fullRef, nodeConfigsRef);
 
   const recompute = (budget?: number): void => {
@@ -343,6 +396,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
       <Edge.Lines.Context value={lines}>
         <Node.Handle.OccupiedProvider value={occupied}>
           <Edge.Lines.Layer drawOf={drawOf} />
+          <FormingTees />
           {children}
         </Node.Handle.OccupiedProvider>
       </Edge.Lines.Context>

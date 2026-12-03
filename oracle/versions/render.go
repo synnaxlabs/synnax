@@ -476,11 +476,14 @@ func (r *renderer) value(v resolution.ExpressionValue) string {
 		}
 		return strconv.Quote(s)
 	case resolution.ValueKindInt:
-		if v.Duration != "" {
-			return v.Duration
+		if v.UnitLiteral != "" {
+			return v.UnitLiteral
 		}
 		return strconv.FormatInt(v.IntValue, 10)
 	case resolution.ValueKindFloat:
+		if v.UnitLiteral != "" {
+			return v.UnitLiteral
+		}
 		// The schema grammar has no exponent form, so 'f' keeps tiny magnitudes
 		// like 0.000006 parseable where 'g' would emit 6e-06.
 		s := strconv.FormatFloat(v.FloatValue, 'f', -1, 64)
