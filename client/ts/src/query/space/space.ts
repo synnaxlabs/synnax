@@ -500,7 +500,10 @@ export class Space<
       clearTimeout(this.sweepTimer);
       this.sweepTimer = undefined;
     }
-    this.queries.forEach((query) => this.teardownQuery(query));
+    this.queries.forEach((query) => {
+      this.teardownQuery(query);
+      query.handlers.clear();
+    });
     this.queries.clear();
   }
 

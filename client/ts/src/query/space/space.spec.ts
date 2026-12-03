@@ -2752,6 +2752,84 @@ describe("Answers", () => {
     });
   });
 
+  describe("close", () => {
+    const searchSpace = (
+      table: query.Table<string, Rec>,
+      fetch: (query: { searchTerm: string }) => Promise<string[]>,
+    ) =>
+      new space.Space<{ searchTerm: string }, Rec[], string, Rec>({
+        name: "things",
+        table,
+        fetch,
+        compose: (records) => records,
+        serverFields: ["searchTerm"],
+      });
+
+    it("notifies no subscriber of a first fetch that ends after a close", async () => {
+      const table = newTable();
+      table.set([rec("a", 1)]);
+      const inFlight = Promise.withResolvers<string[]>();
+      const answers = searchSpace(table, async () => await inFlight.promise);
+      const handler = vi.fn();
+      answers.onChange({ searchTerm: "x" }, handler);
+      const first = answers.retrieve({ searchTerm: "x" });
+      answers.close();
+      inFlight.resolve(["a"]);
+      expect(await first).toEqual([rec("a", 1)]);
+      await scheduler.nextTask();
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("notifies no subscriber of a refetch that ends after a close", async () => {
+      const table = newTable();
+      table.set([rec("a", 1), rec("b", 2)]);
+      const fetch = vi.fn(async () => ["a"]);
+      const answers = searchSpace(table, fetch);
+      const handler = vi.fn();
+      answers.onChange({ searchTerm: "x" }, handler);
+      await answers.retrieve({ searchTerm: "x" });
+      const inFlight = Promise.withResolvers<string[]>();
+      fetch.mockImplementationOnce(async () => await inFlight.promise);
+      table.set("z", rec("z", 9));
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      handler.mockClear();
+      answers.close();
+      inFlight.resolve(["b"]);
+      await scheduler.nextTask();
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("fetches nothing after a close for a change that a refetch in flight replays", async () => {
+      const table = newTable();
+      table.set([rec("a", 5)]);
+      const fetch = vi.fn(async () => ["a"]);
+      let bump!: (epoch: number) => void;
+      const answers = new space.Space<{ min: number }, Rec[], string, Rec>(
+        {
+          name: "things",
+          table,
+          fetch,
+          compose: (records) => records,
+          // A negative value is one that the client cannot decide.
+          matches: (r, q) => (r.value < 0 ? null : r.value >= q.min),
+        },
+        { onEpoch: (callback) => ((bump = callback), () => {}) },
+      );
+      answers.onChange({ min: 3 }, vi.fn());
+      await answers.retrieve({ min: 3 });
+      const inFlight = Promise.withResolvers<string[]>();
+      fetch.mockImplementationOnce(async () => await inFlight.promise);
+      bump(2);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      table.set("u", rec("u", -1));
+      answers.close();
+      inFlight.resolve(["a"]);
+      // Past the refetch debounce: a refetch that the replay asked for would have run.
+      await sleep.sleep(TimeSpan.milliseconds(150));
+      expect(fetch).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe("epochs", () => {
     it("refetches maintained answers on an epoch bump", async () => {
       const table = newTable();
