@@ -351,6 +351,32 @@ describe("Channel", () => {
         async () => await client.channels.retrieve("1-1000"),
       ).rejects.toThrow(NotFoundError);
     });
+    test("retrieve a channel in a folder by its path as one value", async () => {
+      const { ch, path } = await createInFolder();
+      expect((await client.channels.retrieve(path)).key).toEqual(ch.key);
+    });
+    test("refuse a name that only a channel in a folder holds, naming its path", async () => {
+      const { ch, path } = await createInFolder();
+      await expect(client.channels.retrieve(ch.name)).rejects.toThrow(
+        new NotFoundError(`${ch.name} does not exist. Did you mean ${path}?`),
+      );
+    });
+    test("retrieve a list of keys and paths, dropping a miss and a bare folder name", async () => {
+      const { ch, path } = await createInFolder();
+      const top = await createVirtual();
+      const res = await client.channels.retrieve([
+        path,
+        top.name,
+        ch.name,
+        id.create(),
+      ]);
+      expect(res.map((c) => c.key).sort()).toEqual([ch.key, top.key].sort());
+    });
+    test("read a list member that holds only digits as a key", async () => {
+      const top = await createVirtual();
+      const res = await client.channels.retrieve([String(top.key), id.create()]);
+      expect(res.map((c) => c.key)).toEqual([top.key]);
+    });
     test("retrieve no channels for an empty array", async () => {
       await client.channels.create({
         name: id.create(),
@@ -399,7 +425,7 @@ describe("Channel", () => {
         { name: `${prefix}_a`, virtual: true, dataType: DataType.FLOAT32 },
         { name: `${prefix}_b`, virtual: true, dataType: DataType.FLOAT32 },
       ]);
-      const res = await client.channels.retrieve([a.name, `${prefix}_.*`]);
+      const res = await client.channels.retrieve([a.name, `${prefix}_[ab]`]);
       expect(res.map((ch) => ch.key)).toEqual([a.key]);
     });
     test("retrieve virtual channels without calculated channels", async () => {
@@ -718,6 +744,14 @@ const createVirtual = async (c = client) =>
     virtual: true,
   });
 
+/** Creates a virtual channel in a new folder, and returns it with its path. */
+const createInFolder = async (c = client) => {
+  const folder = await c.groups.create({ name: id.create(), scope: "channel" });
+  const ch = await createVirtual(c);
+  await c.batch.send(c.channels.setGroupRequest(ch.key, folder.key));
+  return { ch, path: `${folder.name}.${ch.name}` };
+};
+
 describe("cached reads", () => {
   // Changes made while the stream is still opening are lost (epoch
   // reconciliation repairs them in production); open it up front so remote
@@ -843,72 +877,77 @@ describe("cached reads", () => {
     });
   });
 
-  describe("name resolution", () => {
-    it("serves literal names from the record store without reaching the cluster", async () => {
+  describe("lookups", () => {
+    it("should look up each key and path in order, a repeat included", async () => {
+      const { ch, path } = await createInFolder();
+      const top = await createVirtual();
+      const found = await client.channels.lookUp([path, top.key, top.name, path]);
+      expect(found.map((c) => c.key)).toEqual([ch.key, top.key, top.key, ch.key]);
+    });
+
+    it("should fail a lookup that finds no channel with the Core's hint", async () => {
+      const { ch, path } = await createInFolder();
+      await expect(client.channels.lookUp([ch.name])).rejects.toThrow(
+        new NotFoundError(`${ch.name} does not exist. Did you mean ${path}?`),
+      );
+    });
+
+    it("should look up cached keys alone with no request to the Core", async () => {
+      const created = [await createVirtual(), await createVirtual()];
+      const local = createTestClient();
+      await waitForStreamLive(local.connection);
+      await local.channels.retrieve(created.map(({ key }) => key));
+      const send = spyOnSend(local);
+      const keys = [created[1].key, created[0].key, created[1].key];
+      const found = await local.channels.lookUp(keys);
+      expect(found.map(({ key }) => key)).toEqual(keys);
+      expect(
+        send.mock.calls.filter(([target]) => target === "/channel/retrieve"),
+      ).toHaveLength(0);
+    });
+
+    it("should return the path of a channel looked up by key alone when asked", async () => {
+      const { ch, path } = await createInFolder();
+      const [found] = await client.channels.lookUp([ch.key], { includePath: true });
+      expect(found.path).toEqual(path);
+    });
+
+    it("should fail a lookup of keys alone that finds no channel", async () => {
+      const ch = await createVirtual();
+      await client.channels.delete(ch.key);
+      await expect(client.channels.lookUp([ch.key])).rejects.toThrow(
+        new NotFoundError(`channels not found matching [${ch.key}]`),
+      );
+    });
+
+    it("should drop the unused index of a deleted calculated channel from the store", async () => {
+      const calc = await client.channels.create({
+        name: `qry_${id.create()}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+        expression: "return 1",
+      });
+      expect(calc.index).not.toEqual(0);
+      await client.channels.retrieve(calc.index);
+      await client.channels.delete(calc.key);
+      await expect(client.channels.retrieve(calc.index)).rejects.toThrow(NotFoundError);
+    });
+
+    it("should delete a channel in a folder by its path", async () => {
+      const { ch, path } = await createInFolder();
+      await client.channels.delete(path);
+      await expect(client.channels.lookUp([ch.key])).rejects.toThrow(NotFoundError);
+    });
+
+    it("sends names to the Core and never answers them from the record store", async () => {
       const { proxy, client: local } = await createProxiedTestClient({
         retry: FAST_RETRY,
         onRetry: quiet,
       });
       const ch = await createVirtual(local);
-      await proxy.sever();
-      const res = await local.channels.retrieve([ch.name]);
-      expect(res.map((c) => c.key)).toEqual([ch.key]);
-    }, 30000);
-
-    it("serves a single literal name from the record store", async () => {
-      const { proxy, client: local } = await createProxiedTestClient({
-        retry: FAST_RETRY,
-        onRetry: quiet,
-      });
-      const ch = await createVirtual(local);
-      await proxy.sever();
-      expect((await local.channels.retrieve(ch.name)).key).toEqual(ch.key);
-    }, 30000);
-
-    it("fetches only the names the store cannot resolve", async () => {
-      // Created before the local client exists, so neither its cache nor its change
-      // stream ever carries it. Severing proves the fetch went out for this name and
-      // not for the known one.
-      const unknown = await createVirtual(remote);
-      const { proxy, client: local } = await createProxiedTestClient({
-        retry: FAST_RETRY,
-        onRetry: quiet,
-      });
-      const known = await createVirtual(local);
-      await proxy.sever();
-      await expect(
-        local.channels.retrieve([known.name, unknown.name]),
-      ).rejects.toThrow();
-      await proxy.restore();
-      await expect
-        .poll(async () =>
-          (await local.channels.retrieve([known.name, unknown.name]))
-            .map((c) => c.key)
-            .sort(),
-        )
-        .toEqual([known.key, unknown.key].sort());
-    }, 30000);
-
-    it("goes to the cluster when a name matches two stored channels", async () => {
-      const { proxy, client: local } = await createProxiedTestClient({
-        retry: FAST_RETRY,
-        onRetry: quiet,
-      });
-      const ch = await createVirtual(local);
-      const other = await createVirtual(local);
-      // A cluster running without name validation can hold duplicates. Forge
-      // the collision: an ambiguous name must never resolve from the store.
-      local.channels.store.set([
-        new channel.Channel({ ...other.payload, name: ch.name }),
-      ]);
       await proxy.sever();
       await expect(local.channels.retrieve([ch.name])).rejects.toThrow();
-      // The guard falls through to the cluster rather than failing outright,
-      // so the same request answers once the link returns.
-      await proxy.restore();
-      await expect
-        .poll(async () => (await local.channels.retrieve([ch.name])).map((c) => c.key))
-        .toEqual([ch.key]);
+      await expect(local.channels.retrieve(ch.name)).rejects.toThrow();
     }, 30000);
 
     it("goes to the cluster for a request narrowed beyond names", async () => {
@@ -925,16 +964,6 @@ describe("cached reads", () => {
       ).rejects.toThrow();
     }, 30000);
 
-    it("resolves cached names without scanning the table", async () => {
-      const ch = await createVirtual();
-      const spy = vi.spyOn(client.channels.store, "get");
-      const res = await client.channels.retrieve([ch.name]);
-      expect(res).toHaveLength(1);
-      expect(res[0].key).toEqual(ch.key);
-      for (const [arg] of spy.mock.calls) expect(typeof arg).not.toBe("function");
-      spy.mockRestore();
-    });
-
     it("stops resolving a stale name after a rename", async () => {
       const ch = await createVirtual();
       const renamed = `qry_${id.create()}`;
@@ -943,15 +972,6 @@ describe("cached reads", () => {
       const res = await client.channels.retrieve([renamed]);
       expect(res).toHaveLength(1);
       expect(res[0].key).toEqual(ch.key);
-    });
-
-    it("evicts a deleted name without scanning the table", async () => {
-      const ch = await createVirtual();
-      const spy = vi.spyOn(client.channels.store, "get");
-      await client.channels.delete([ch.name]);
-      for (const [arg] of spy.mock.calls) expect(typeof arg).not.toBe("function");
-      spy.mockRestore();
-      await expect(client.channels.retrieve(ch.key)).rejects.toThrow(NotFoundError);
     });
   });
 

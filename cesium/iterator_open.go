@@ -21,6 +21,7 @@ import (
 // OpenIterator opens an iterator over the channels of cfg. It returns an error for a
 // channel that db does not hold, and for a virtual channel, which stores no data.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
@@ -80,5 +81,6 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		limited:   limited,
 		chunkSize: db.chunkSize,
 		ins:       db.Instrumentation,
+		guard:     &db.guard,
 	}, nil
 }

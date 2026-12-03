@@ -147,6 +147,17 @@ jobs:
           npm ci --prefix "$RUNNER_TEMP/cli"
           echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
 
+      # Rule 3 in AGENTS.md links a stacked PR with `gh stack`, a gh extension.
+      - name: Install gh-stack
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          # Runners on one instance share the extension, so another job can install it
+          # first.
+          gh extension list | grep -q 'github/gh-stack' ||
+            gh extension install github/gh-stack --pin v0.2.1 ||
+            gh extension list | grep -q 'github/gh-stack'
+
       # The setup script must come from the PR the agent works on.
       - name: Check out the pull request
         if: inputs.pr

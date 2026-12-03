@@ -25,7 +25,8 @@ reached.
    fix only when the code you read shows it is wrong or unsafe, and say what showed it.
 3. Each PR holds one idea and branches from `main`, or stacks on an open PR the change
    needs (root `AGENTS.md`, Rule 3). Aim for under 200 changed lines. There is no limit
-   on the number of PRs.
+   on the number of PRs. Auto-merge skips every PR in a stack, the parent included, so
+   name each PR of a stack in the report for a person to queue.
 4. Keep each change mechanical. Change behavior only to remove the fault the theme
    names, such as a race. Never change stored shapes or wire formats, never bump
    versions, and never hand-edit generated code.
@@ -58,7 +59,8 @@ change such code as a side effect of a cleanup. In your report, write only
   anything under `schemas/`.
 - Never add a co-author line or a "Generated with" footer.
 - Open it with `gh pr create --base <base> --title ... --body ... --label ...`. The base
-  is `main`, or the parent's branch for a stacked PR.
+  is `main`, or the parent's branch for a stacked PR. Then link a stacked PR at once
+  with `gh stack link <parent> <child>`.
 
 ## Report
 
