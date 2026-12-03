@@ -1263,7 +1263,7 @@ TEST_F(EtherCATScanStatusTest, StoresTheSettingsThatAScanReads) {
     ASSERT_NIL_P(this->scanner->scan({.count = 0}));
     const auto stg = this->slave_at(2);
     ASSERT_TRUE(stg.settings.has_value());
-    EXPECT_TRUE(stg.settings->channels.empty());
+    EXPECT_TRUE(stg.settings.value().channels.empty());
     EXPECT_FALSE(this->slave_at(1).settings.has_value());
     this->set(
         stg.key,

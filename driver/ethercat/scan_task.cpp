@@ -886,7 +886,7 @@ void Scanner::set_standalone(const synnax::task::Command &cmd) {
         return;
     }
     auto &saved = *found;
-    saved.config = config(dev);
+    saved.config = ethercat::config(dev);
     const auto [engine, engine_err] = this->pool->acquire(saved.network);
     if (engine_err) {
         fail(engine_err.data());
