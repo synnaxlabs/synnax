@@ -440,7 +440,7 @@ TEST(BuildRequestTest, MergesURLAndPath) {
     EXPECT_EQ(r.url, "http://example.com/api/data");
     EXPECT_EQ(r.method, Method::GET);
     EXPECT_EQ(r.timeout, conn.timeout);
-    EXPECT_EQ(r.verify_ssl, true);
+    EXPECT_FALSE(r.tls.verification_disabled);
 }
 
 /// @brief it should append the request path to the base URL's path.
