@@ -1222,6 +1222,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			DB:              cfg.Distribution.DB,
 			Table:           arcTable,
 			Channel:         l.Channel,
+			Group:           l.Group,
 			Task:            l.Task,
 			MatchTasks:      l.ArcTask.MatchArcs,
 			Status:          l.Status,
