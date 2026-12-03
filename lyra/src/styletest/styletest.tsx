@@ -120,19 +120,39 @@ export const treatment = (el: Element): Treatment => {
 /** @returns the rendered height of the element in pixels. */
 export const height = (el: Element): number => el.getBoundingClientRect().height;
 
+const motionSheet = (): CSSStyleSheet => {
+  const sheet = document.head.querySelector<HTMLStyleElement>(
+    `style[${MOTION_ATTRIBUTE}]`,
+  )?.sheet;
+  if (sheet == null) throw new Error("setupBrowser has not run");
+  return sheet;
+};
+
 /**
  * Runs fn with transitions and animations on, so that it can read the motion an element
  * declares.
  * @throws {Error} if {@link setupBrowser} has not run.
  */
 export const withMotion = <T,>(fn: () => T): T => {
-  const sheet = document.head.querySelector<HTMLStyleElement>(
-    `style[${MOTION_ATTRIBUTE}]`,
-  )?.sheet;
-  if (sheet == null) throw new Error("setupBrowser has not run");
+  const sheet = motionSheet();
   sheet.disabled = true;
   try {
     return fn();
+  } finally {
+    sheet.disabled = false;
+  }
+};
+
+/**
+ * Runs fn with transitions and animations on until the promise it returns settles, so
+ * that it can read motion across frames.
+ * @throws {Error} if {@link setupBrowser} has not run.
+ */
+export const withMotionAsync = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  const sheet = motionSheet();
+  sheet.disabled = true;
+  try {
+    return await fn();
   } finally {
     sheet.disabled = false;
   }

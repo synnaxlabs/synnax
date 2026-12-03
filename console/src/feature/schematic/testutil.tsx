@@ -301,6 +301,69 @@ export const isShapeMarked = (shape: Element): boolean =>
 export const isShapeHovered = (shape: Element): boolean =>
   shape.classList.contains("console-schematic__svg-region--hovered");
 
+/** Returns the canvas of the rendered schematic, which takes the focus on a click. */
+export const getCanvas = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(".pluto-diagram__container");
+  assertDefined(el, "no schematic canvas");
+  return el;
+};
+
+/** Returns the node or line of the rendered schematic with the given key. */
+export const getElement = (key: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(
+    `.react-flow__node[data-id="${key}"], .react-flow__edge[data-id="${key}"]`,
+  );
+  assertDefined(el, `the schematic drew no element ${key}`);
+  return el;
+};
+
+/** Returns the empty area of the rendered schematic, behind every node and line. */
+export const getPane = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(".react-flow__pane");
+  assertDefined(el, "the schematic drew no pane");
+  return el;
+};
+
+/** An item of an open menu: its label, and whether it leads with an icon. */
+export interface MenuItem {
+  label: string;
+  icon: boolean;
+}
+
+/**
+ * Reads the open context menu, or the open submenu named title, as its groups: the
+ * items between the dividers that show.
+ */
+export const readMenu = (title?: string): MenuItem[][] => {
+  const surface =
+    title == null
+      ? document.querySelector<HTMLElement>(".lyra-menu-context")
+      : screen.getByRole("dialog", { name: title, hidden: true });
+  assertDefined(surface, "no open menu");
+  const groups: MenuItem[][] = [[]];
+  for (const child of Array.from(surface.children)) {
+    if (child.classList.contains("lyra-menu__divider")) {
+      if (getComputedStyle(child).display !== "none") groups.push([]);
+      continue;
+    }
+    const item = child.matches('[role="menuitem"]')
+      ? child
+      : child.querySelector('[role="menuitem"]');
+    if (item == null) continue;
+    const label = item.cloneNode(true) as Element;
+    label.querySelector('[aria-label="trigger-indicator"]')?.remove();
+    groups[groups.length - 1].push({
+      label: (label.textContent ?? "").trim(),
+      icon: item.querySelector(":scope > svg:first-child") != null,
+    });
+  }
+  return groups;
+};
+
+/** Reads the labels of the open context menu or submenu, by group. */
+export const readMenuLabels = (title?: string): string[][] =>
+  readMenu(title).map((group) => group.map(({ label }) => label));
+
 /** Returns the symbol-edit preview overlay handles with the given orientation. */
 export const getOverlayHandles = (
   container: ParentNode,

@@ -78,23 +78,24 @@ type ExpressionValue struct {
 	FloatValue  float64
 	Kind        ValueKind
 	BoolValue   bool
-	// Duration is the duration literal an int value was written as, such as 1m30s.
-	// IntValue holds its nanoseconds. It is empty for a plain integer.
-	Duration string
+	// UnitLiteral is the literal with a unit that a number was written as, such as
+	// 1m30s or 25Hz. IntValue or FloatValue holds its value in the base unit:
+	// nanoseconds or Hz. It is empty for a plain number.
+	UnitLiteral string
 	// Elements holds the ordered element values when Kind is ValueKindArray.
 	Elements []ExpressionValue
 	// Fields holds the ordered field values when Kind is ValueKindStruct.
 	Fields []StructFieldValue
 }
 
-// SameValue reports whether a and b hold the same value, however a duration literal
-// spelled it. A nil value equals only another nil value.
+// SameValue reports whether a and b hold the same value, however a unit literal spelled
+// it. A nil value equals only another nil value.
 func SameValue(a, b *ExpressionValue) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
 	x, y := *a, *b
-	x.Duration, y.Duration = "", ""
+	x.UnitLiteral, y.UnitLiteral = "", ""
 	return reflect.DeepEqual(x, y)
 }
 

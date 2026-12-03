@@ -214,12 +214,12 @@ const useDownloadCertificate = () => {
 interface DriverCertificateCardProps {
   certificate: CertificateInfo;
   /** The name of the downloaded file, without its extension. */
-  fileName: string;
+  filename: string;
 }
 
 const DriverCertificateCard = ({
   certificate,
-  fileName,
+  filename,
 }: DriverCertificateCardProps): ReactElement => {
   const downloadCertificate = useDownloadCertificate();
   return (
@@ -232,7 +232,7 @@ const DriverCertificateCard = ({
             variant="text"
             textColor={9}
             tooltip="Download as DER"
-            onClick={() => downloadCertificate(certificate, fileName)}
+            onClick={() => downloadCertificate(certificate, filename)}
           >
             <Icon.Download />
             Download
@@ -302,7 +302,7 @@ const DriverCertificateModal = ({
         </Text.Text>
         <DriverCertificateCard
           certificate={state.certificates.current}
-          fileName="driver"
+          filename="driver"
         />
         {renewal != null && (
           <Flex.Box y gap="medium">
@@ -313,7 +313,7 @@ const DriverCertificateModal = ({
               The Driver uses this certificate when every server trusts it. Add it to
               each server that does not accept it automatically.
             </Text.Text>
-            <DriverCertificateCard certificate={renewal} fileName="driver-renewal" />
+            <DriverCertificateCard certificate={renewal} filename="driver-renewal" />
           </Flex.Box>
         )}
       </>

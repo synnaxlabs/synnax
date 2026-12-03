@@ -67,6 +67,7 @@ const DIAGNOSTICS = {
       message: "exited with 3",
       uptimeSeconds: 12,
       exitCode: 3,
+      frames: [],
     },
     waits: 0,
     lastWaitMs: null,

@@ -108,7 +108,7 @@ task = tcp.ReadTask(
     name="Analyzer",
     device=dev.key,
     entries=[
-        sy.icd.ReadEntry(
+        sy.bus.ReadEntry(
             icd=ic.key,
             messages=[
                 sy.icd.ReadMessage(
@@ -149,7 +149,7 @@ the delimiter, which the task adds. With a **Fixed length** framing, the query h
 exactly **Length** bytes. With a **Sync and length** framing, the query starts with room
 for the header, which the task fills in, and has no checksum, which the task adds.
 
-In Python, set `poll=sy.icd.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
+In Python, set `poll=sy.bus.Poll(query=b"P", rate=2 * sy.Rate.HZ)` on the entry.
 
 <Divider.Divider x />
 

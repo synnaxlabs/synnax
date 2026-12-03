@@ -94,7 +94,8 @@ struct RemoteInfo {
 /// build has. Each platform defines it in its own source.
 std::vector<std::string> platform_integrations();
 
-/// @brief returns the integrations that this build runs.
+/// @brief returns the integrations that this build runs. A config runs each of them
+/// unless it names its own.
 inline std::vector<std::string> built_integrations() {
     std::vector<std::string> integrations = {
         opcua::INTEGRATION_NAME,
@@ -110,16 +111,6 @@ inline std::vector<std::string> built_integrations() {
 #ifndef SYNNAX_NILINUXRT
     integrations.push_back(modbus::INTEGRATION_NAME);
 #endif
-    return integrations;
-}
-
-/// @brief returns the integrations that a config runs unless it names its own: each
-/// built integration except serial, TCP, and UDP, which ship dark.
-inline std::vector<std::string> default_integrations() {
-    auto integrations = built_integrations();
-    std::erase(integrations, serial::INTEGRATION_NAME);
-    std::erase(integrations, tcp::INTEGRATION_NAME);
-    std::erase(integrations, udp::INTEGRATION_NAME);
     return integrations;
 }
 
@@ -203,7 +194,7 @@ struct Config {
                     .username = "",
                     .password = "",
                 },
-            .integrations = default_integrations(),
+            .integrations = built_integrations(),
         };
         VLOG(1) << "loading configuration from persisted state";
         if (const auto err = cfg.load_persisted_state(parser)) return {cfg, err};
@@ -322,7 +313,7 @@ struct Config {
     /// the key was saved with, and with TLS when the key was saved with TLS. Returns
     /// the errors of enroll.
     static std::pair<Config, x::errors::Error>
-    login(x::args::Parser &args, const synnax::Config &conn);
+    log_in(x::args::Parser &args, const synnax::Config &conn);
 
     /// @brief logs in with the API key and loads the rack it logs in as. Without a key,
     /// it logs in with the password and loads the saved rack. Writes the rack with this
