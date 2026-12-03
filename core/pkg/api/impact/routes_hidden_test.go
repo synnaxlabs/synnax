@@ -40,7 +40,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Routes breaker", Ordered, ContinueOnFailure, func() {
+var _ = Describe("Routes over hidden records", Ordered, ContinueOnFailure, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB

@@ -41,7 +41,9 @@ on:
         type: string
         default: 0.25s
       rounds:
-        description: The number of times each binary of each build runs
+        description:
+          The number of times each binary of each build runs. A binary with a regressed
+          case runs this many times again.
         required: false
         type: number
         default: 5

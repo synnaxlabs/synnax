@@ -146,6 +146,25 @@ class TestImpact:
         with pytest.raises(sy.NotFoundError):
             client.impact.plan(change)
 
+    def test_folder_ungroup(self, client: sy.Synnax) -> None:
+        """Should ungroup a channel folder, moving its channel out of any folder"""
+        g = client.groups.create(str(uuid4()), scope="channel")
+        ch = client.channels.create(
+            name=f"test_{random_name()}",
+            data_type=sy.DataType.TIMESTAMP,
+            is_index=True,
+            group=g.key,
+        )
+        change = sy.impact.ungroup_groups([g.key])
+        planned = client.impact.plan(change)
+        assert planned.records == [sy.group.resource_id(g.key)]
+        assert planned.entries == []
+        applied = client.impact.apply(change, token=planned.token)
+        assert applied == planned
+        assert client.channels.retrieve(ch.key).group is None
+        with pytest.raises(sy.NotFoundError):
+            client.impact.plan(change)
+
     def test_folder_delete_pick(self, client: sy.Synnax) -> None:
         """Should refuse a pick on a folder delete"""
         g = client.groups.create(str(uuid4()), scope="channel")

@@ -31,7 +31,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Folder breaker 2", func() {
+var _ = Describe("Folder after a user change", func() {
 	var (
 		cfg      metrics.ServiceConfig
 		groups   *group.Service
