@@ -16,12 +16,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -141,18 +139,16 @@ func (r *symbolResolver) Search(
 	if err != nil {
 		return nil, err
 	}
-	folderAllowed := func(group.Group) bool { return true }
+	var allowed func(resource.ID) bool
 	if r.access != nil {
-		allowed, err := r.access(ctx)
-		if err != nil {
+		if allowed, err = r.access(ctx); err != nil {
 			return nil, err
 		}
-		folderAllowed = func(g group.Group) bool { return allowed(g.ResourceID()) }
 	}
 	texts := PathTexts(paths)
 	symbols := make([]*symbol.Symbol, 0, len(results))
 	for i, ch := range results {
-		if !lo.EveryBy(paths[i].Folders, folderAllowed) {
+		if allowed != nil && !paths[i].visible(allowed) {
 			continue
 		}
 		sym := r.toSymbol(ch)
@@ -227,8 +223,8 @@ func (res resolution) same(sym *symbol.Symbol, err error) (bool, error) {
 
 type consistentResolver struct {
 	arc.SymbolResolver
-	// record is called once for each name and key that the resolver looks up. It is
-	// nil when the resolver records nothing.
+	// record is called once for each name and key that the resolver looks up. It is nil
+	// when the resolver records nothing.
 	record   func(l lookup, first resolution)
 	mu       sync.Mutex
 	resolved map[lookup]resolution
