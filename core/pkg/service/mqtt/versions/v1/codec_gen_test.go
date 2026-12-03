@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v1"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -134,7 +135,7 @@ var _ = Describe("Codec", func() {
 				Device:    "test_3",
 				Group:     "test_4",
 				EdgeNode:  "test_5",
-				Authority: 7,
+				Authority: control.Authority(7),
 				Tags: []v1.EdgeTag{
 					{
 						Key:                "test_8",
@@ -153,7 +154,7 @@ var _ = Describe("Codec", func() {
 				Device:    "",
 				Group:     "",
 				EdgeNode:  "",
-				Authority: 0,
+				Authority: control.Authority(0),
 				Tags:      []v1.EdgeTag{},
 			}),
 			Entry("empty collections", v1.EdgeConfig{
@@ -162,7 +163,7 @@ var _ = Describe("Codec", func() {
 				Device:    "test_3",
 				Group:     "test_4",
 				EdgeNode:  "test_5",
-				Authority: 7,
+				Authority: control.Authority(7),
 				Tags:      []v1.EdgeTag{},
 			}),
 		)
@@ -567,7 +568,7 @@ func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
 		Device:    "test_3",
 		Group:     "test_4",
 		EdgeNode:  "test_5",
-		Authority: 7,
+		Authority: control.Authority(7),
 		Tags: []v1.EdgeTag{
 			{
 				Key:                "test_8",
@@ -1045,7 +1046,7 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 			Device:    "test_3",
 			Group:     "test_4",
 			EdgeNode:  "test_5",
-			Authority: 7,
+			Authority: control.Authority(7),
 			Tags: []v1.EdgeTag{
 				{
 					Key:                "test_8",
@@ -1071,7 +1072,7 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 			Device:    "",
 			Group:     "",
 			EdgeNode:  "",
-			Authority: 0,
+			Authority: control.Authority(0),
 			Tags:      []v1.EdgeTag{},
 		}
 		w := orc.NewWriter(0)
@@ -1087,7 +1088,7 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 			Device:    "test_3",
 			Group:     "test_4",
 			EdgeNode:  "test_5",
-			Authority: 7,
+			Authority: control.Authority(7),
 			Tags:      []v1.EdgeTag{},
 		}
 		w := orc.NewWriter(0)
