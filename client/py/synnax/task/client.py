@@ -168,6 +168,14 @@ class Task:
         """
         return None
 
+    def write_bindings(self, client: UnaryClient) -> None:
+        """Binds the channels of the task to the resources of its device before task
+        configuration. The default binds nothing.
+
+        :param client: The transport to the Core.
+        """
+        return
+
     @deprecate_positional("args")
     def execute_command(
         self, type_: str, *, args: Mapping[str, object] | None = None
@@ -313,6 +321,14 @@ class Protocol(BaseProtocol):
         :returns: The updated device, or None if no update was performed.
         """
         return None
+
+    def write_bindings(self, client: UnaryClient) -> None:
+        """Binds the channels of the task to the resources of its device before task
+        configuration. The default binds nothing.
+
+        :param client: The transport to the Core.
+        """
+        return
 
 
 P = TypeVar("P", bound=Protocol)
@@ -499,6 +515,7 @@ class Client:
             the config has a field that its type does not declare.
         """
         task.update_device_properties(self._device_client)
+        task.write_bindings(self._client)
         pld = task.to_payload()
         stored = self.retrieve(keys=[pld.key])
         if not _config_devices(pld.config):
