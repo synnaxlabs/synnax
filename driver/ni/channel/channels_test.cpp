@@ -27,7 +27,7 @@ std::shared_ptr<daqmx::SugaredAPI> mock_dmx(std::shared_ptr<daqmx::MockAPI> &moc
 
 /// @brief parses j as an analog input channel on module cDAQ1Mod2, applies it to a mock
 /// API, and sets call to the one call it made to fn.
-void apply_input(x::json::json j, const std::string &fn, nlohmann::json &call) {
+void apply_input(const x::json::json &j, const std::string &fn, nlohmann::json &call) {
     x::json::Parser p(j);
     const auto chan = channel::parse_input(p, "ni_analog_read");
     ASSERT_NIL(p.error());
