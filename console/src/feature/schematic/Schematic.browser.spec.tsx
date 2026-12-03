@@ -192,7 +192,7 @@ describe("Schematic tab content", () => {
       await renderMenu(["a"]);
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
-        ["Cut", "Copy", "Paste"],
+        ["Cut", "Copy", "Paste", "Duplicate"],
         ["Arrange", "Change symbol", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
@@ -257,7 +257,7 @@ describe("Schematic tab content", () => {
       });
       await renderMenu(["s"], { nodes: [node], edges: [] });
       await open(getElement("s"));
-      expect(readMenuLabels()[0]).toEqual(["Cut", "Copy", "Paste"]);
+      expect(readMenuLabels()[0]).toEqual(["Cut", "Copy", "Paste", "Duplicate"]);
     });
 
     it("should change and edit a custom symbol", async () => {
@@ -301,7 +301,7 @@ describe("Schematic tab content", () => {
       await renderMenu(["a", "b"]);
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
-        ["Cut", "Copy", "Paste"],
+        ["Cut", "Copy", "Paste", "Duplicate"],
         ["Arrange", "Group", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
@@ -335,7 +335,7 @@ describe("Schematic tab content", () => {
       });
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
-        ["Cut", "Copy", "Paste"],
+        ["Cut", "Copy", "Paste", "Duplicate"],
         ["Arrange", "Ungroup"],
         ["Delete"],
         MODES,
