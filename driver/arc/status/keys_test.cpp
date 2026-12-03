@@ -33,6 +33,14 @@ protected:
     }
 
     void TearDown() override { std::filesystem::remove_all(this->dir); }
+
+    void write_record(const std::string &payload) const {
+        auto writer = ASSERT_NIL_P(
+            journal::Writer::open({.path = this->path, .magic = KEYS_MAGIC})
+        );
+        ASSERT_NIL(writer->write({.type = KEY_TYPE, .payload = payload}));
+        ASSERT_NIL(writer->close());
+    }
 };
 
 /// @brief it should return the key of a known name after a restart.
@@ -95,6 +103,18 @@ TEST_F(KeysTest, RefusesTornFile) {
         this->path,
         std::filesystem::file_size(this->path) - 1
     );
+    ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), journal::CORRUPT);
+}
+
+/// @brief it should refuse a key record too short to hold a name size.
+TEST_F(KeysTest, RefusesShortRecord) {
+    this->write_record("ab");
+    ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), journal::CORRUPT);
+}
+
+/// @brief it should refuse a key record whose name size runs past its end.
+TEST_F(KeysTest, RefusesNameLongerThanRecord) {
+    this->write_record(std::string("\x09\x00\x00\x00ab", 6));
     ASSERT_OCCURRED_AS_P(Keys::open(this->path, "cluster"), journal::CORRUPT);
 }
 
