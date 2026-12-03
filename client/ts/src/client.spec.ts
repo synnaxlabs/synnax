@@ -654,7 +654,7 @@ describe("close", () => {
   it("should not wait past the deadline for a logout the Core never answers", async () => {
     const client = createTestClient();
     await client.connect();
-    vi.spyOn(client.auth, "logout").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(client.auth, "logOut").mockReturnValue(new Promise(() => {}));
     const start = performance.now();
     await client.close();
     expect(performance.now() - start).toBeLessThan(5000);
