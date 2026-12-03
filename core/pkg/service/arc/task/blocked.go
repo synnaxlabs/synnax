@@ -187,13 +187,9 @@ func (b *blocked) warning() driver.Warning {
 	}
 	sentences := make([]string, 0, len(holders)+1)
 	for _, h := range holders {
-		name := h.Name
-		if name == "" {
-			name = "Another writer"
-		}
 		sentences = append(
 			sentences,
-			name+" controls "+strings.Join(channels[h], ", ")+".",
+			h.Name+" controls "+strings.Join(channels[h], ", ")+".",
 		)
 	}
 	sentences = append(

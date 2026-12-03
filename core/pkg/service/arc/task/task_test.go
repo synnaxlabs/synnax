@@ -2277,16 +2277,17 @@ var _ = Describe("Task", Ordered, func() {
 		}
 
 		// startIdle starts a task at authority a that writes chs only when trig gets a
-		// sample, which no spec sends.
+		// sample, which no spec sends. imports go before the authority, and body after.
 		startIdle := func(
 			ctx SpecContext,
 			a control.Authority,
-			extra string,
+			imports string,
+			body string,
 			chs ...*channel.Channel,
 		) (task.Key, driver.Task) {
 			GinkgoHelper()
 			trig := createVirtualCh(ctx, "blocked_trig", telem.Uint8T)
-			raw := fmt.Sprintf("authority %d\n%s", a, extra)
+			raw := fmt.Sprintf("%sauthority %d\n%s", imports, a, body)
 			for _, ch := range chs {
 				raw += fmt.Sprintf("%s -> %s\n", trig.Name, ch.Name)
 			}
@@ -2336,7 +2337,7 @@ var _ = Describe("Task", Ordered, func() {
 			ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
 			holder := openHolder(ctx, ch, named("Schematic 1"), 200)
 			defer func() { Expect(holder.Close()).To(Succeed()) }()
-			key, _ := startIdle(ctx, 100, "", ch)
+			key, _ := startIdle(ctx, 100, "", "", ch)
 			Eventually(matchBlocked(ctx, key, fmt.Sprintf(
 				"Schematic 1 controls %s[200]. %s", ch.Name, advice,
 			))).Should(Succeed())
@@ -2346,7 +2347,7 @@ var _ = Describe("Task", Ordered, func() {
 			"Should warn when another writer takes control while the task runs",
 			func(ctx SpecContext) {
 				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
-				key, _ := startIdle(ctx, 100, "", ch)
+				key, _ := startIdle(ctx, 100, "", "", ch)
 				Consistently(matchClear(ctx, key), 100*time.Millisecond).
 					Should(Succeed())
 				holder := openHolder(ctx, ch, named("Schematic 1"), 200)
@@ -2364,21 +2365,16 @@ var _ = Describe("Task", Ordered, func() {
 				first := createVirtualCh(ctx, "blocked_first", telem.Uint8T)
 				second := createVirtualCh(ctx, "blocked_second", telem.Uint8T)
 				a := openHolder(ctx, first, named("Schematic 1"), 150)
-				b := openHolder(
-					ctx,
-					second,
-					control.Subject{Key: uuid.New().String()},
-					200,
-				)
+				b := openHolder(ctx, second, named("Schematic 2"), 200)
 				defer func() { Expect(b.Close()).To(Succeed()) }()
-				key, _ := startIdle(ctx, 100, "", first, second)
+				key, _ := startIdle(ctx, 100, "", "", first, second)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[150]. Another writer controls %s[200]. %s",
+					"Schematic 1 controls %s[150]. Schematic 2 controls %s[200]. %s",
 					first.Name, second.Name, advice,
 				))).Should(Succeed())
 				Expect(a.Close()).To(Succeed())
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Another writer controls %s[200]. %s", second.Name, advice,
+					"Schematic 2 controls %s[200]. %s", second.Name, advice,
 				))).Should(Succeed())
 			},
 		)
@@ -2393,7 +2389,8 @@ var _ = Describe("Task", Ordered, func() {
 				key, _ := startIdle(
 					ctx,
 					100,
-					"import time\ntime.wait(duration=500ms) -> set_authority(value=200)\n",
+					"import ( time control )\n",
+					"time.wait(duration=500ms) -> control.set_authority(value=200)\n",
 					ch,
 				)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
@@ -2409,7 +2406,7 @@ var _ = Describe("Task", Ordered, func() {
 			func(ctx SpecContext) {
 				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
 				holder := openHolder(ctx, ch, named("Schematic 1"), 200)
-				key, t := startIdle(ctx, 100, "", ch)
+				key, t := startIdle(ctx, 100, "", "", ch)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
 					"Schematic 1 controls %s[200]. %s", ch.Name, advice,
 				))).Should(Succeed())
@@ -2424,24 +2421,6 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 				Consistently(matchClear(ctx, key), 200*time.Millisecond).
 					Should(Succeed())
-			},
-		)
-
-		It(
-			"Should name a holder with no name as another writer",
-			func(ctx SpecContext) {
-				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
-				holder := openHolder(
-					ctx,
-					ch,
-					control.Subject{Key: uuid.New().String()},
-					100,
-				)
-				defer func() { Expect(holder.Close()).To(Succeed()) }()
-				key := startTask(ctx, ch, 100)
-				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Another writer controls %s[100]. %s", ch.Name, advice,
-				))).Should(Succeed())
 			},
 		)
 
@@ -2519,12 +2498,7 @@ var _ = Describe("Task", Ordered, func() {
 				defer func() { Expect(t.Stop()).To(Succeed()) }()
 				trigger := func(c *channel.Channel) {
 					GinkgoHelper()
-					w := openHolder(
-						ctx,
-						c,
-						control.Subject{Key: uuid.New().String()},
-						255,
-					)
+					w := openHolder(ctx, c, named("Trigger"), 255)
 					Expect(
 						w.Write(frame.NewUnary(c.Key(), telem.NewSeriesV[uint8](1))),
 					).
