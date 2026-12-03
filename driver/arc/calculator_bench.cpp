@@ -27,6 +27,7 @@ namespace driver::arc { namespace {
 /// channel, each one the one before it plus one.
 struct Chain {
     synnax::channel::Key base;
+    synnax::channel::Key last;
     Calculator calculator;
 };
 
@@ -42,6 +43,7 @@ Chain create_chain(const std::int64_t depth) {
     );
     must(base_err);
     std::string prev = base.name;
+    synnax::channel::Key last = base.key;
     for (std::int64_t i = 0; i < depth; i++) {
         synnax::channel::Channel ch{
             .name = make_unique_channel_name("bench_calc"),
@@ -51,6 +53,7 @@ Chain create_chain(const std::int64_t depth) {
         };
         must(client->channels.create(ch));
         prev = ch.name;
+        last = ch.key;
     }
     auto [out, out_err] = client->channels.create(
         make_unique_channel_name("bench_out"),
@@ -88,7 +91,7 @@ Chain create_chain(const std::int64_t depth) {
         ::arc::runtime::scheduler::noop_handler
     );
     must(load_err);
-    return {base.key, std::move(calculator)};
+    return {base.key, last, std::move(calculator)};
 }
 
 /// @brief computes a chain of range(1) calculations on a frame of range(0) samples of
@@ -99,8 +102,23 @@ void BM_Compute(benchmark::State &state) {
     for (std::size_t i = 0; i < values.size(); i++)
         values[i] = static_cast<std::int64_t>(i);
     const x::telem::Series series(values);
+    std::uint64_t alignment = 0;
+    // The runtime skips data that it has read, so each frame comes after the last.
+    const auto next = [&] {
+        auto s = series.shallow_copy();
+        s.alignment = x::telem::Alignment(alignment);
+        alignment += values.size();
+        return x::telem::Frame(chain.base, std::move(s));
+    };
+    for (int i = 0; i < 2; i++) {
+        auto check = next();
+        chain.calculator.compute(check);
+        if (!check.contains(chain.last) ||
+            check.at<std::int64_t>(chain.last, -1) != values.back() + state.range(1))
+            throw std::runtime_error("calculator did not compute the chain");
+    }
     x::bench::run_with_alloc_tracking(state, [&] {
-        x::telem::Frame frame(chain.base, series.shallow_copy());
+        auto frame = next();
         chain.calculator.compute(frame);
         benchmark::DoNotOptimize(frame);
     });
