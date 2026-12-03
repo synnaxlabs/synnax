@@ -1217,7 +1217,13 @@ describe("cached reads", () => {
         }
         await sleep.sleep(TimeSpan.milliseconds(REFETCH_WINDOW));
         expect(countOf(send, "/status/retrieve")).toBe(0);
-        expect(countOf(send, "/channel/retrieve")).toBe(0);
+        // The client fetches a channel that another spec file renames, so a retrieve of
+        // other keys alone does not count.
+        const ours = requestsTo(send, "/channel/retrieve").filter((req) => {
+          const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
+          return named == null || named.some((key) => keys.includes(key));
+        });
+        expect(ours).toEqual([]);
       } finally {
         stops.forEach((stop) => stop());
       }
