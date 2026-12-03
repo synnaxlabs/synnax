@@ -17,6 +17,9 @@ import { tee } from "@/schematic/tee";
 
 const at = (x: number, y: number): xy.XY => ({ x, y });
 
+/** AWAY is how far out a tee joins a pipe at a handle in use: one major grid step. */
+const AWAY = 24;
+
 const pipe = (bends: xy.XY[] = []): schematic.Edge => ({
   key: "p",
   source: { node: "a", param: "2" },
@@ -282,11 +285,11 @@ describe("tee", () => {
       const p = pipe();
       const source = { pipe: p, points: L, margin: 14 };
       expect(tee.away({ ...source, from: p.source, position: at(0, 0) })?.at).toEqual(
-        at(tee.AWAY, 0),
+        at(AWAY, 0),
       );
       expect(
         tee.away({ ...source, from: p.target, position: at(100, 100) })?.at,
-      ).toEqual(at(100, 100 - tee.AWAY));
+      ).toEqual(at(100, 100 - AWAY));
     });
 
     it("should count AWAY from the handle, not from where the line ends under it", () => {
@@ -300,7 +303,7 @@ describe("tee", () => {
           position: at(0, 0),
           margin: 14,
         })?.at,
-      ).toEqual(at(tee.AWAY, 0));
+      ).toEqual(at(AWAY, 0));
     });
 
     it("should find nothing when no straight part can hold a tee", () => {
@@ -747,7 +750,7 @@ describe("tee", () => {
           n.key ===
           (actions[0] as { setNode: { node: schematic.Node } }).setNode.node.key,
       );
-      expect(j?.position).toEqual(at(40 + tee.AWAY - 16, 4));
+      expect(j?.position).toEqual(at(40 + AWAY - 16, 4));
     });
 
     it("should return no actions when no handle holds two pipes", () => {
@@ -765,6 +768,26 @@ describe("tee", () => {
       const first = convert(TWO);
       expect(convert(TWO)).toEqual(first);
       expect(apply(apply(TWO, first), first)).toEqual(apply(TWO, first));
+    });
+
+    it("should keep every pipe at a converted handle that holds a new pipe", () => {
+      const first = apply(TWO, convert(TWO));
+      const D = valve("d", 300, 200);
+      const later: World = {
+        nodes: [...first.nodes, D],
+        edges: [...first.edges, line("q", ["a", "2"], ["d", "1"])],
+        paths: { q: [at(40, 20), at(60, 20), at(60, 220), at(300, 220)] },
+      };
+      const after = apply(later, convert(later));
+      expect(shared(after.edges)).toEqual([]);
+      expect(after.nodes).toEqual(expect.arrayContaining(first.nodes));
+      expect(ends({ ...TWO, nodes: [...TWO.nodes, D] }, after)).toEqual([
+        "a:2>j1:4",
+        "j0:2>b:1",
+        "j0:4>c:1",
+        "j1:1>j0:1",
+        "j1:3>d:1",
+      ]);
     });
 
     it("should run the stub out of the handle as a tube, before a signal line", () => {
@@ -827,7 +850,7 @@ describe("tee", () => {
           ? [xy.translate(a.setNode.node.position, at(16, 16))]
           : [],
       );
-      expect(centers).toEqual([at(40 + tee.AWAY, 20), at(40 + 2 * tee.AWAY, 20)]);
+      expect(centers).toEqual([at(40 + AWAY, 20), at(40 + 2 * AWAY, 20)]);
     });
 
     describe("a handle of a junction", () => {

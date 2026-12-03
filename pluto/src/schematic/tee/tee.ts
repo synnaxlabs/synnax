@@ -153,7 +153,7 @@ export const nearest = ({
 
 /** AWAY is how far out along its pipe, in schematic units, a tee joins a pipe at a
  * handle in use. */
-export const AWAY = 24;
+const AWAY = 24;
 
 export interface AwayParams {
   pipe: schematic.Edge;
@@ -325,7 +325,7 @@ export interface Keys extends Halves {
   node: string;
 }
 
-export interface TeeOptions {
+export interface Options {
   /** keys default to new keys for the junction and the tail, and to the key of the pipe
    * for the head. */
   keys?: Keys;
@@ -343,7 +343,7 @@ export interface TeeOptions {
 export const tee = (
   tap: Tap,
   branch: location.Outer,
-  { keys, parent }: TeeOptions = {},
+  { keys, parent }: Options = {},
 ): Tee => {
   const { points, part, at } = tap;
   const { node, head, tail } = keys ?? {
@@ -632,7 +632,8 @@ export const splice = (
  * Consoles that convert one schematic at once add the same keys. */
 const NAMESPACE = "4b084847-d901-455b-989a-cf621b554615";
 
-/** keyAt returns the key of a part that convert adds at a point. */
+/** keyAt returns the key of a part that convert adds at a point, from the pipe the part
+ * comes from. A later conversion at the same point then adds new keys. */
 const keyAt = (at: schematic.Handle, part: string): string =>
   uuid.fromName(`${at.node}---${at.param}---${part}`, NAMESPACE);
 
@@ -666,8 +667,9 @@ export interface ConvertParams {
  * junction first gives its extra pipes the free ports of the junction. A moved pipe
  * keeps its label and its corners as drawn, less those between the handle and its tee.
  * A pipe that loops back to its own symbol stays. Each key the actions add comes from
- * the handle, so a second conversion of the same schematic adds the same keys. It
- * returns no actions when no handle holds more than one drawn pipe.
+ * the handle and the pipe it splits or moves, so a second conversion of the same
+ * schematic adds the same keys. It returns no actions when no handle holds more than
+ * one drawn pipe.
  */
 export const convert = ({
   nodes,
@@ -777,10 +779,14 @@ export const convert = ({
     const kept = tap.pipe;
     const rest = here.filter((e) => e !== kept);
     let near: schematic.Handle = at;
-    for (let i = 0; tap != null && rest.length > 0; i++) {
+    while (tap != null && rest.length > 0) {
       const t: Tap = tap;
-      const node = keyAt(at, `junction---${i}`);
-      const [toward, beyond] = [keyAt(at, `near---${i}`), keyAt(at, `far---${i}`)];
+      const split = t.pipe.key;
+      const node = keyAt(at, `junction---${split}`);
+      const [toward, beyond] = [
+        keyAt(at, `near---${split}`),
+        keyAt(at, `far---${split}`),
+      ];
       const forward = holds(t.pipe.source, near);
       const keys = {
         node,

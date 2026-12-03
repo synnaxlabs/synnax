@@ -149,11 +149,11 @@ interface Preview {
  * handle to a handle connects them through the router. Letting go anywhere else places
  * a bend there, and each click after places more, at 0°, 45°, and 90° only. A click on
  * a handle finishes the pipe, and a click on another pipe joins it in a tee. A click on
- * a handle in use joins the pipe that holds it, through a tee AWAY out. An ⌥-drag out
- * of a pipe draws a branch. Dragging the end grip of a selected pipe, or a handle that
- * holds one pipe, redraws that end, and letting go of it on empty canvas puts it back.
- * Backspace takes back the last click, Space flips which part of a bend comes first,
- * and Escape or a right click cancels.
+ * a handle in use joins the pipe that holds it, through a tee one major grid step out.
+ * An ⌥-drag out of a pipe draws a branch. Dragging the end grip of a selected pipe, or
+ * a handle that holds one pipe, redraws that end, and letting go of it on empty canvas
+ * puts it back. Backspace takes back the last click, Space flips which part of a bend
+ * comes first, and Escape or a right click cancels.
  */
 export const usePen = (
   lines: Edge.Lines.Store,
@@ -326,7 +326,7 @@ export const usePen = (
       });
 
     // joinAt returns where a line dropped on a handle in use joins: a tap on the pipe
-    // that holds the handle, AWAY out from it.
+    // that holds the handle, one major grid step out from it.
     const joinAt = (s: Session, at: Target): tee.Tap | null => {
       if (at.node === s.source.node) return null;
       const holds = (h: schematic.Handle): boolean =>
