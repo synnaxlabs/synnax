@@ -65,11 +65,12 @@
     bottom: 1rem;
     height: auto;
     border-radius: var(--pluto-border-radius-large);
-    animation: console-schematic-layers-unfold 120ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    /* The duration and curve of --pluto-dialog-animation. */
+    animation: console-schematic-layers-unfold 0.1s ease-in-out;
 }
 
 .console-schematic-layers--closing {
-    animation: console-schematic-layers-fold 100ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    animation: console-schematic-layers-fold 0.1s ease-in-out forwards;
 }
 
 /* Reduced motion skips the fold. It still ends, so the panel still closes. */

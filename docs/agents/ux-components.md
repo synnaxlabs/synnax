@@ -630,9 +630,9 @@ bound, a log precision, or the line plot X channel.
   built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
   search action that swaps the title for a field. Its button keeps one place open or
   closed. Closed, only the button shows, as a 24 px outlined square.
-- The panel opens in 120 ms and folds into its button in 100 ms, as a clip. Reduced
-  motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by default.
-  The width and the open state are per schematic, in the session.
+- The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
+  Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
+  default. The width and the open state are per schematic, in the session.
 - The tree lists the symbols top of the stack first, and each group where its topmost
   member draws. A group lists its members, then a Lines item with the lines it holds.
   The top-level Lines item sits where the lines draw and holds the lines that join two
