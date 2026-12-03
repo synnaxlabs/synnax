@@ -23,20 +23,20 @@ class LoginForms(ConsoleCase):
     def run(self) -> None:
         username = self.page.get_by_label("Username", exact=True).first
         password = self.page.get_by_label("Password", exact=True).first
-        log_in = self.page.get_by_role("button", name="Log in")
+        login_button = self.page.get_by_role("button", name="Log in")
         self.console.layout.wait_for_visible(username)
         username.fill(self.synnax_connection.username)
 
         self.log("Submitting bad credentials")
         password.fill("wrong-password")
-        log_in.click(timeout=5000)
+        login_button.click(timeout=5000)
         self.console.layout.wait_for_visible(
             self.page.get_by_text("Incorrect username or password.")
         )
 
         self.log("Submitting good credentials")
         password.fill(self.synnax_connection.password)
-        log_in.click(timeout=5000)
+        login_button.click(timeout=5000)
         self.page.locator(".console-project-splash").wait_for(
             state="visible", timeout=15000
         )

@@ -49,6 +49,7 @@ jobs:
 
       - name: Set up pnpm and Node
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Set up uv
         uses: ./.github/actions/setup-uv

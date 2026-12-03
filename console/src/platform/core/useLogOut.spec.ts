@@ -24,7 +24,7 @@ import { Session } from "@/session";
 import { createCore, createCoreState, keychainAccount } from "@/session/core/testutil";
 import { renderHookWithConsole } from "@/testutil";
 
-describe("Core.useLogout", () => {
+describe("Core.useLogOut", () => {
   it("should end the session and forget the token, password, and selection", async () => {
     const deleted: unknown[] = [];
     mockIPC((cmd, args) => {
@@ -37,7 +37,7 @@ describe("Core.useLogout", () => {
     const session = client.auth.session;
     if (session == null) throw new Error("expected a session after connecting");
     const core = createCore("Local", { password: "typed", user: "Pat" });
-    const { result, store } = await renderHookWithConsole(() => Core.useLogout(), {
+    const { result, store } = await renderHookWithConsole(() => Core.useLogOut(), {
       client,
       preloadedState: createCoreState([core], core.key),
     });
@@ -64,7 +64,7 @@ describe("Core.useLogout", () => {
     await client.connect();
     vi.spyOn(client.auth, "logout").mockRejectedValueOnce(new Error("unreachable"));
     const core = createCore("Local", { password: "typed" });
-    const { result } = await renderHookWithConsole(() => Core.useLogout(), {
+    const { result } = await renderHookWithConsole(() => Core.useLogOut(), {
       client,
       preloadedState: createCoreState([core], core.key),
     });
@@ -84,7 +84,7 @@ describe("Core.useLogout", () => {
     onTestFinished(async () => await client.close());
     vi.spyOn(client.auth, "logout").mockReturnValueOnce(new Promise(() => {}));
     const core = createCore("Local", { password: "typed" });
-    const { result } = await renderHookWithConsole(() => Core.useLogout(), {
+    const { result } = await renderHookWithConsole(() => Core.useLogOut(), {
       client,
       preloadedState: createCoreState([core], core.key),
     });

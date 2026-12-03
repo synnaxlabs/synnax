@@ -201,6 +201,18 @@ func decodeNumeric(typeName string, raw uint64) float64 {
 	}
 }
 
+// callMain instantiates the module of output in r and returns the single result of its
+// exported main function.
+func callMain(ctx context.Context, r wazero.Runtime, output compiler.Output) uint64 {
+	GinkgoHelper()
+	mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+	main := mod.ExportedFunction("main")
+	Expect(main).ToNot(BeNil())
+	results := MustSucceed(main.Call(ctx))
+	Expect(results).To(HaveLen(1))
+	return results[0]
+}
+
 var _ = Describe("Compiler", func() {
 	var r wazero.Runtime
 	BeforeEach(func(ctx SpecContext) {
@@ -4190,13 +4202,7 @@ var _ = Describe("Compiler", func() {
 			}
 			`))
 
-			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-			main := mod.ExportedFunction("main")
-			Expect(main).ToNot(BeNil())
-
-			results := MustSucceed(main.Call(ctx))
-			Expect(results).To(HaveLen(1))
-			Expect(results[0]).To(Equal(uint64(42)))
+			Expect(callMain(ctx, r, output)).To(Equal(uint64(42)))
 		})
 
 		It(
@@ -4212,13 +4218,7 @@ var _ = Describe("Compiler", func() {
 			}
 			`))
 
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				main := mod.ExportedFunction("main")
-				Expect(main).ToNot(BeNil())
-
-				results := MustSucceed(main.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				Expect(results[0]).To(Equal(math.Float64bits(7.0)))
+				Expect(callMain(ctx, r, output)).To(Equal(math.Float64bits(7.0)))
 			},
 		)
 
@@ -4337,13 +4337,7 @@ var _ = Describe("Compiler", func() {
 			}
 			`))
 
-			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-			main := mod.ExportedFunction("main")
-			Expect(main).ToNot(BeNil())
-
-			results := MustSucceed(main.Call(ctx))
-			Expect(results).To(HaveLen(1))
-			Expect(results[0]).To(Equal(uint64(84)))
+			Expect(callMain(ctx, r, output)).To(Equal(uint64(84)))
 		})
 
 		It("Should handle function calls with type coercion", func(ctx SpecContext) {
@@ -4402,13 +4396,7 @@ var _ = Describe("Compiler", func() {
 			}
 			`))
 
-			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-			main := mod.ExportedFunction("main")
-			Expect(main).ToNot(BeNil())
-
-			results := MustSucceed(main.Call(ctx))
-			Expect(results).To(HaveLen(1))
-			Expect(results[0]).To(Equal(uint64(42)))
+			Expect(callMain(ctx, r, output)).To(Equal(uint64(42)))
 		})
 
 		It("Should handle function calls with many arguments", func(ctx SpecContext) {
@@ -4422,13 +4410,7 @@ var _ = Describe("Compiler", func() {
 			}
 			`))
 
-			mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-			main := mod.ExportedFunction("main")
-			Expect(main).ToNot(BeNil())
-
-			results := MustSucceed(main.Call(ctx))
-			Expect(results).To(HaveLen(1))
-			Expect(results[0]).To(Equal(uint64(10)))
+			Expect(callMain(ctx, r, output)).To(Equal(uint64(10)))
 		})
 
 		It(
@@ -4451,13 +4433,7 @@ var _ = Describe("Compiler", func() {
 			}
 			`))
 
-				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
-				main := mod.ExportedFunction("main")
-				Expect(main).ToNot(BeNil())
-
-				results := MustSucceed(main.Call(ctx))
-				Expect(results).To(HaveLen(1))
-				Expect(results[0]).To(Equal(uint64(42)))
+				Expect(callMain(ctx, r, output)).To(Equal(uint64(42)))
 			},
 		)
 

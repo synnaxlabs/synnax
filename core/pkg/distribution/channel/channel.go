@@ -108,6 +108,10 @@ type Channel struct {
 // Key returns the key for the Channel.
 func (c Channel) Key() Key { return NewKey(c.Leaseholder, c.LocalKey) }
 
+// LeasedVirtual returns true if c is a virtual channel that a node leases. It has no
+// storage, and the framer of its leaseholder writes it.
+func (c Channel) LeasedVirtual() bool { return c.Virtual && !c.Leaseholder.Free() }
+
 // Index returns the key for the Channel's index channel.
 func (c Channel) Index() Key {
 	if c.LocalIndex == 0 {
@@ -129,11 +133,11 @@ func (c Channel) String() string {
 }
 
 // ToStorage returns the storage representation of each channel that has a storage
-// channel. Free channels have none, so ToStorage leaves them out.
+// channel. Free and virtual channels have none, so ToStorage leaves them out.
 func ToStorage(channels []Channel) []cesium.Channel {
 	stored := make([]cesium.Channel, 0, len(channels))
 	for _, c := range channels {
-		if c.Key().Free() {
+		if c.Key().Free() || c.Virtual {
 			continue
 		}
 		stored = append(stored, cesium.Channel{
@@ -141,7 +145,6 @@ func ToStorage(channels []Channel) []cesium.Channel {
 			IsIndex:     c.IsIndex,
 			DataType:    c.DataType,
 			Index:       cesium.ChannelKey(c.Index()),
-			Virtual:     c.Virtual,
 			Concurrency: cesium.Concurrency(c.Concurrency),
 		})
 	}

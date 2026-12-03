@@ -22,7 +22,7 @@ Non-modal dialogs and menus use `--pluto-gray-l1-l2`, halfway between l1 and l2.
 keep the modal surface.
 
 A card on an l1 page uses l0, the same as the shell islands. Settings on the project
-splash is one: its page is l1, so its nav and cards are l0.
+splash sits on an l0 page, so its nav and cards are l1.
 
 Hover moves one fill step from rest, and press moves one more. Disabled text is
 `--pluto-text-disabled`. A disabled outlined control (an input, a select trigger, an
@@ -154,6 +154,8 @@ When unsure, use `prose`.
 - The islands of a pre-workspace surface, such as login or the project splash, are not
   the top bar. Their right end is the Core island, then the island of the theme toggle.
   On the project splash, the Settings gear shares the island of the theme toggle.
+  Settings opened there puts its "Projects" back button at the top of its section list,
+  above the collapse button, never in the islands.
 
 ### Window controls
 
@@ -602,6 +604,9 @@ bound, a log precision, or the line plot X channel.
   canvas goes back. A new line let go there places a corner, and the pen goes on.
 - A connection point holds one line. A line dropped on a connection point in use joins
   that point's line through a new tee 24 px out, one major grid step.
+- An old schematic's shared connection points become tees 24 px out when an editor first
+  turns on edit mode, in one change that undo does not take back. A viewer never
+  converts.
 - A line being drawn never moves other lines and never decides where a tee sits.
 - While a person draws or pulls a line, every tee shows as a ring, a filled dot marks
   where a tee forms, and a tee that goes away on release hides.

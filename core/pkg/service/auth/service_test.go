@@ -141,6 +141,11 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		return MustSucceed2(svc.LogIn(ctx, proof(username, "secret")))
 	}
+	endSessions := func(ctx context.Context, keys ...auth.SessionKey) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, keys...)
+		})
+	}
 	BeforeEach(func(ctx SpecContext) {
 		pw = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
 		clock = timetestutil.NewClock(time.Unix(1_700_000_000, 0))
@@ -372,7 +377,7 @@ var _ = Describe("Service", func() {
 			"Should reject the token of a session that was logged out",
 			func(ctx SpecContext) {
 				session, token := logIn(ctx)
-				Expect(svc.Logout(ctx, session.Key)).To(Succeed())
+				Expect(endSessions(ctx, session.Key)).To(Succeed())
 				Expect(
 					svc.Authenticate(ctx, token),
 				).Error().
@@ -441,9 +446,9 @@ var _ = Describe("Service", func() {
 	It("Should return the configured idle timeout", func() {
 		Expect(svc.IdleTimeout()).To(Equal(idle))
 	})
-	Describe("Logout", func() {
+	Describe("Writer.Delete", func() {
 		It("Should ignore unknown keys", func(ctx SpecContext) {
-			Expect(svc.Logout(ctx, uuid.New())).To(Succeed())
+			Expect(endSessions(ctx, uuid.New())).To(Succeed())
 		})
 	})
 	Describe("Hold", func() {
@@ -539,7 +544,7 @@ var _ = Describe("Service", func() {
 				ended, release := MustSucceed2(svc.Hold(ctx, session.Key))
 				defer release()
 				Consistently(ended).ShouldNot(BeClosed())
-				Expect(svc.Logout(ctx, session.Key)).To(Succeed())
+				Expect(endSessions(ctx, session.Key)).To(Succeed())
 				Eventually(ended).Should(BeClosed())
 			},
 		)
@@ -574,7 +579,7 @@ var _ = Describe("Service", func() {
 				second, releaseSecond := MustSucceed2(svc.Hold(ctx, session.Key))
 				releaseFirst()
 				releaseFirst()
-				Expect(svc.Logout(ctx, session.Key)).To(Succeed())
+				Expect(endSessions(ctx, session.Key)).To(Succeed())
 				Eventually(first).Should(BeClosed())
 				Eventually(second).Should(BeClosed())
 				releaseSecond()
@@ -698,7 +703,7 @@ var _ = Describe("Service", func() {
 					var wg sync.WaitGroup
 					wg.Go(func() {
 						defer GinkgoRecover()
-						Expect(svc.Logout(ctx, ended.Key)).To(Succeed())
+						Expect(endSessions(ctx, ended.Key)).To(Succeed())
 					})
 					Expect(svc.Sweep(ctx)).To(Succeed())
 					wg.Wait()

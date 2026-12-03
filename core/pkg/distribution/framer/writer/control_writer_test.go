@@ -20,10 +20,16 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -316,6 +322,120 @@ var _ = Describe("Writer control moved from Cesium", func() {
 					Expect(w1.Close()).To(Succeed())
 					Expect(w2.Close()).To(Succeed())
 				})
+
+				It(
+					"Should judge a virtual write that follows a set authority "+
+						"under the new authority before the set authority is "+
+						"answered",
+					func(ctx SpecContext) {
+						var (
+							idx = GenerateChannelKey()
+							v   = GenerateChannelKey()
+						)
+						Expect(db.CreateChannel(
+							ctx,
+							cesium.Channel{
+								Key:      idx,
+								IsIndex:  true,
+								DataType: telem.TimestampT,
+							},
+							virtualChannel(v),
+						)).To(Succeed())
+						holder := MustSucceed(db.OpenWriter(ctx, storageConfig{
+							ControlSubject: control.Subject{
+								Key:  "holder",
+								Name: "holder",
+							},
+							Channels:    []cesium.ChannelKey{v},
+							Start:       10 * telem.SecondTS,
+							Authorities: []control.Authority{150},
+						}))
+						keys := channel.KeysFromUint32([]cesium.ChannelKey{idx, v})
+						w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+							ControlSubject: testSubject,
+							Keys:           keys,
+							Start:          10 * telem.SecondTS,
+							Authorities:    []control.Authority{100},
+							Sync:           new(true),
+						}))
+						sCtx, cancel := signal.Isolated()
+						defer cancel()
+						in, out := confluencetestutil.Attach(w, 2)
+						w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+						in.Inlet() <- writer.Request{
+							Command: writer.CommandSetAuthority,
+							Config: writer.Config{
+								Authorities: []control.Authority{200},
+							},
+						}
+						in.Inlet() <- writer.Request{
+							Command: writer.CommandWrite,
+							Frame: frame.NewMulti(
+								channel.Keys{keys[1]},
+								[]telem.Series{telem.NewSeriesV("start")},
+							),
+						}
+						var res writer.Response
+						Eventually(out.Outlet()).Should(Receive(&res))
+						Expect(res.Command).To(Equal(writer.CommandSetAuthority))
+						Expect(res.Authorized).To(BeTrue())
+						Eventually(out.Outlet()).Should(Receive(&res))
+						Expect(res.Command).To(Equal(writer.CommandWrite))
+						Expect(res.Authorized).To(BeTrue())
+						var rel relay.Response
+						Eventually(db.writes.Outlet()).Should(Receive(&rel))
+						Expect(rel.Frame.Get(keys[1]).Series).To(HaveLen(1))
+						in.Close()
+						Expect(sCtx.Wait()).To(Succeed())
+						Expect(holder.Close()).To(Succeed())
+					},
+				)
+
+				It(
+					"Should answer every request after a failed set authority of a "+
+						"virtual only writer with its error, and close with it",
+					func(ctx SpecContext) {
+						v := GenerateChannelKey()
+						Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
+						keys := channel.KeysFromUint32([]cesium.ChannelKey{v})
+						w := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+							ControlSubject: testSubject,
+							Keys:           keys,
+							Start:          10 * telem.SecondTS,
+							Authorities:    []control.Authority{100},
+							Sync:           new(true),
+						}))
+						sCtx, cancel := signal.Isolated()
+						defer cancel()
+						in, out := confluencetestutil.Attach(w, 1)
+						w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+						in.Inlet() <- writer.Request{
+							Command: writer.CommandSetAuthority,
+							Config: writer.Config{
+								Keys:        keys,
+								Authorities: []control.Authority{100, 200},
+							},
+						}
+						var res writer.Response
+						Eventually(out.Outlet()).Should(Receive(&res))
+						Expect(res.Command).To(Equal(writer.CommandSetAuthority))
+						Expect(res.Authorized).To(BeFalse())
+						Expect(res.Err).To(MatchError(validate.ErrValidation))
+						in.Inlet() <- writer.Request{
+							Command: writer.CommandWrite,
+							Frame: frame.NewMulti(
+								keys,
+								[]telem.Series{telem.NewSeriesV("start")},
+							),
+						}
+						Eventually(out.Outlet()).Should(Receive(&res))
+						Expect(res.Command).To(Equal(writer.CommandWrite))
+						Expect(res.Authorized).To(BeTrue())
+						Expect(res.Err).To(MatchError(validate.ErrValidation))
+						in.Close()
+						Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
+					},
+				)
 
 				It(
 					"Should serialize index writes and commits across a control transfer",

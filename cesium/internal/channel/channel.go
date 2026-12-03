@@ -54,7 +54,7 @@ type Channel struct {
 	// Index is the key of the channel used to index the channel's values. The Index is
 	// used to associate a value in a data channel with a corresponding timestamp.
 	//
-	// [OPTIONAL if IsIndex is true and REQUIRED if IsIndex is false or Virtual is true]
+	// [OPTIONAL if IsIndex is true and REQUIRED if IsIndex and Virtual are false]
 	Index Key `json:"index"`
 	// IsIndex determines whether the channel acts as an index channel. If false, then
 	// the channel is a data channel, and the Index field must be set to the key of an

@@ -311,7 +311,6 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
     for (const edge of full) {
-      if (edge.key === draft?.replaces) continue;
       const { config } = edge;
       const sourceNode = nodeLookup.get(edge.source.node);
       const targetNode = nodeLookup.get(edge.target.node);
@@ -328,6 +327,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         target: { node: edge.target.node, handle: target },
         variant: config.variant,
         bends: lines.dragged(edge.key) ?? carried.get(edge.key) ?? config.bends,
+        replaced: edge.key === draft?.replaces,
         segments: config.segments,
         strokeWidth: config.strokeWidth,
         color: config.strokeColor,
@@ -403,7 +403,21 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
           meets.set(end.node, xy.sub(at, box.center(body.box)));
       }
     }
-    lines.commit(laid, meets);
+    // A pipe whose symbols both have bodies drops out of layout only when no path
+    // reaches it.
+    const unrouted = new Set(
+      pipes
+        .filter(
+          (p) =>
+            p.unfinished !== true &&
+            p.replaced !== true &&
+            bodies.has(p.source.node) &&
+            bodies.has(p.target.node) &&
+            !byKey.has(p.key),
+        )
+        .map((p) => p.key),
+    );
+    lines.commit(laid, meets, unrouted);
   };
   const recomputeRef = useSyncedRef(recompute);
   const scheduleRef = useRef<((force: boolean) => void) | null>(null);

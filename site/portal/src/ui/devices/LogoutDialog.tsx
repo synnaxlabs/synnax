@@ -16,8 +16,8 @@ import { post, reload } from "@/ui/api";
 import { machineName } from "@/ui/format";
 import { Modal } from "@/ui/modal";
 
-/** LogOutDialog logs a Desktop machine out of the account, after a confirmation. */
-export const LogOutDialog = ({
+/** LogoutDialog logs a Desktop machine out of the account, after a confirmation. */
+export const LogoutDialog = ({
   activation,
 }: {
   activation: schema.Activation;

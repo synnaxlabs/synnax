@@ -49,6 +49,7 @@ import { Select } from "@/schematic/select";
 import { type Hits, SelectionClicks } from "@/schematic/SelectionClicks";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
+import { useConvert } from "@/schematic/useConvert";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
 
@@ -97,6 +98,12 @@ const lockUnitsOf = (
 
 const isLocked = (units: readonly string[], pinned: ReadonlySet<string>): boolean =>
   units.length > 0 && units.every((k) => pinned.has(k));
+
+/** Convert puts tees at the shared connection points of a schematic a person edits. */
+const Convert = (): null => {
+  useConvert();
+  return null;
+};
 
 const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
@@ -243,9 +250,12 @@ export const Schematic = ({
   const group = useGroup();
   const ungroup = useUngroup();
   // The new group holds every line between its members, though parentOf does not list
-  // it yet.
+  // it yet. A locked selection does not group, as its menu offers no Group.
   const handleGroup = () => {
-    const selection = group(selectedRef.current ?? []);
+    const current = selectedRef.current ?? [];
+    const units = lockUnitsOf(current, parentOfRef.current, edgesRef.current);
+    if (isLocked(units, pinnedRef.current)) return;
+    const selection = group(current);
     if (selection == null) return;
     const held = new Set(selection);
     const lines = edgesRef.current
@@ -453,9 +463,22 @@ export const Schematic = ({
     } else {
       const current = selectedRef.current ?? [];
       let keys = current;
-      if (key != null && !current.includes(key))
-        keys = Group.withLines(closureOf([key]), parentOfRef.current, edgesRef.current);
-      else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
+      if (key != null && !current.includes(key)) {
+        // A locked item is what its lock holds, even inside a group that is not locked.
+        const unit = pinnedRef.current.has(key)
+          ? Group.withMembers(
+              [
+                Group.lockHolderOf(
+                  key,
+                  parentOfRef.current,
+                  Group.lockedOf(nodesRef.current),
+                ),
+              ],
+              parentOfRef.current,
+            )
+          : closureOf([key]);
+        keys = Group.withLines(unit, parentOfRef.current, edgesRef.current);
+      } else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
       if (keys !== current && (keys.length > 0 || current.length > 0)) select(keys);
       setOpened({ target: targetOfSelection(keys), keys, pointed });
     }
@@ -554,6 +577,7 @@ export const Schematic = ({
             onClick={handleSelectionClick}
           />
           {children}
+          {editable && <Convert />}
           {!editable &&
             !tooltipsDisabled &&
             hiders === 0 &&
