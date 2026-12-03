@@ -23,6 +23,7 @@ import {
   createTestUser,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
+import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -44,6 +45,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
   return await mockRuntimeEngine(importOriginal, runtime);
 });
 
+import { Core } from "@/platform/core";
 import {
   createHold,
   LOCAL_SUBJECT,
@@ -129,6 +131,7 @@ const renderLocal = async (
   client: Synnax,
   subject: resource.ID,
   onStatuses?: (statuses: Status.NotificationSpec[]) => void,
+  core: Session.Core.Core = CORE,
 ) => {
   // a local server cannot hold the streams a connected client opens
   const { wrapper } = await createStatusConsoleWrapper({
@@ -137,8 +140,8 @@ const renderLocal = async (
     preloadedState: {
       [Session.Core.SLICE_NAME]: {
         ...Session.Core.ZERO_SLICE_STATE,
-        cores: { [CORE.key]: CORE },
-        selected: CORE.key,
+        cores: { [core.key]: core },
+        selected: core.key,
       },
     },
   });
@@ -275,6 +278,34 @@ describe("OIDC section", () => {
       await renderLocal(client, OTHER_USER);
       await screen.findByText(REPLACE);
       expect(screen.queryByText(token)).toBeNull();
+    });
+
+    it("should copy links that carry the new code", async () => {
+      const writeText = stubClipboardWriteText();
+      const { client, server } = await open({ userActions: ALL });
+      const remote = createCore("remote", { host: "core.example.com" });
+      await renderLocal(client, OTHER_USER, undefined, remote);
+      fireEvent.click(await screen.findByText(CREATE));
+      await waitFor(() => expect(server.invites).toHaveLength(1));
+      const token = `syi_${server.invites[0].key}`;
+      const links = Core.createInviteLinks(remote, token);
+      fireEvent.click(await screen.findByText("Copy browser link"));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(links.browser));
+      fireEvent.click(screen.getByText("Copy desktop link"));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(links.desktop));
+    });
+
+    it("should offer no links to a Core at a loopback address", async () => {
+      const { client, server } = await open({ userActions: ALL });
+      await renderLocal(client, OTHER_USER);
+      fireEvent.click(await screen.findByText(CREATE));
+      await waitFor(() => expect(server.invites).toHaveLength(1));
+      expect(
+        await screen.findByText(
+          "This Core's address works only on this computer, so share the code.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText("Copy browser link")).toBeNull();
     });
 
     it("should revoke a live invite and hide its code", async () => {

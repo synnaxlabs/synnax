@@ -70,6 +70,7 @@ describe("Link.useReceive", () => {
 
   it("should not pass on the held link again after a reload", async () => {
     const h = await setup(FIRST);
+    await waitFor(() => expect(sessionStorage.length).toBe(1));
     await h.reload(FIRST);
     expect(h.handle.mock.calls).toEqual([[FIRST]]);
   });
@@ -96,6 +97,7 @@ describe("Link.useReceive", () => {
   it("should not pass on a link opened while running again after a reload", async () => {
     const h = await setup(null);
     act(() => h.openURL(SECOND));
+    await waitFor(() => expect(sessionStorage.length).toBe(1));
     await h.reload(SECOND);
     expect(h.handle.mock.calls).toEqual([[SECOND]]);
   });
@@ -105,6 +107,16 @@ describe("Link.useReceive", () => {
     act(() => h.openURL(SECOND));
     await h.reload(SECOND);
     expect(h.handle.mock.calls).toEqual([[SECOND], [SECOND]]);
+  });
+
+  it("should keep no link text in session storage", async () => {
+    const invite = ["synnax://invite?host=core#invite=syi_secret"];
+    const h = await setup(invite);
+    await waitFor(() => expect(sessionStorage.length).toBe(1));
+    const stored = Object.values({ ...sessionStorage }).join();
+    expect(stored).not.toContain("syi_secret");
+    await h.reload(invite);
+    expect(h.handle.mock.calls).toEqual([[invite]]);
   });
 
   describe("web", () => {
