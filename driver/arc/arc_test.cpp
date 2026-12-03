@@ -3829,8 +3829,13 @@ protected:
         auto parser = x::json::Parser(meta.config);
         auto cfg = ASSERT_NIL_P(arc::TaskConfig::parse(this->client, parser));
         auto frames = std::make_shared<std::vector<x::telem::Frame>>();
-        for (const auto v: values)
-            frames->emplace_back(this->trig.key, x::telem::Series(v));
+        // A source skips a series whose alignment is below the last one it read, so
+        // each value gets the next alignment.
+        for (std::uint32_t i = 0; i < values.size(); i++) {
+            auto series = x::telem::Series(values[i]);
+            series.alignment = x::telem::Alignment(1, i);
+            frames->emplace_back(this->trig.key, std::move(series));
+        }
         this->task = ASSERT_NIL_P(
             arc::Task::create(
                 meta,
