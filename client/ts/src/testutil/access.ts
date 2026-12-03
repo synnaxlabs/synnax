@@ -100,7 +100,10 @@ export const BUILTIN_ROLES = [
 
 export type BuiltinRole = (typeof BUILTIN_ROLES)[number];
 
-/** @deprecated Use BUILTIN_ROLES. Removed in v0.64. */
+/**
+ * @deprecated Use BUILTIN_ROLES. Removed in v0.64.
+ * @alias
+ */
 export const BUILT_IN_ROLES = BUILTIN_ROLES;
 
 /** @deprecated Use BuiltinRole. Removed in v0.64. */
