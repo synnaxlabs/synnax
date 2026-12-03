@@ -11,10 +11,12 @@
 
 from abc import abstractmethod
 from collections.abc import Callable
+from pathlib import Path
 from typing import Unpack
 
 import synnax as sy
 from framework import drivers
+from framework.hardware_case import HardwareCase
 from framework.test_case import Config
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
@@ -63,19 +65,22 @@ def wait_for_lines(
     return len(new)
 
 
-class BusCase(SimulatorCase):
+class BusDriverCase(HardwareCase):
     """Base class for cases of the bus integrations. The Driver of the run leaves them
-    off, so each case runs a standalone Driver of its own that runs only them. The
-    devices of the simulators sit on the rack of that Driver."""
+    off, so each case runs a standalone Driver of its own that runs only them."""
 
     def __init__(self, **kwargs: Unpack[Config]) -> None:
         super().__init__(**kwargs)
         self.driver: drivers.Process | None = None
         self._rack: sy.Rack | None = None
 
+    def driver_binary(self) -> Path | None:
+        """Returns the Driver that the case runs, or None to skip the case."""
+        return self.options.driver_binary
+
     def setup(self) -> None:
         """Start the Driver and wait until it runs, then delegate to next in MRO."""
-        binary = self.options.driver_binary
+        binary = self.driver_binary()
         if binary is None:
             self.skip("needs --driver-binary")
         self.driver = drivers.Process(
@@ -139,6 +144,11 @@ class BusCase(SimulatorCase):
                     self.driver.stop()
         finally:
             super().teardown()
+
+
+class BusCase(BusDriverCase, SimulatorCase):
+    """Base class for cases of the bus integrations on simulators. The devices of the
+    simulators sit on the rack of the Driver of the case."""
 
 
 class BusReadCase[ReadTaskT: ReadTask](BusCase, ReadTaskCase[ReadTaskT]):
