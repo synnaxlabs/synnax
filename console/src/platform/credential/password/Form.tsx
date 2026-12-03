@@ -55,20 +55,17 @@ const CreateForm = ({
   };
   return (
     <>
-      <Input.Text
-        value={username}
-        onChange={handleUsername}
-        placeholder="Username"
-        full="x"
-      />
-      <Flex.Box x wrap justify="end">
-        <Input.Text
-          value={password}
-          onChange={handlePassword}
-          placeholder="Password"
-          type="password"
+      <Input.Item label="Username" required>
+        <Input.Text value={username} onChange={handleUsername} full="x" />
+      </Input.Item>
+      <Flex.Box x wrap justify="end" align="end">
+        <Input.Item
+          label="Password"
+          required
           className={CSS.BE("credential", "password")}
-        />
+        >
+          <Input.Text value={password} onChange={handlePassword} type="password" />
+        </Input.Item>
         <Button.Button
           className={CSS.BE("credential", "action")}
           variant="filled"
@@ -107,13 +104,14 @@ const RenameForm = ({ password, own, onMessage }: RenameFormProps): ReactElement
     onMessage(null);
   };
   return (
-    <Flex.Box x wrap justify="end">
-      <Input.Text
-        value={username}
-        onChange={handleUsername}
-        placeholder="Username"
+    <Flex.Box x wrap justify="end" align="end">
+      <Input.Item
+        label="Username"
+        required
         className={CSS.BE("credential", "password")}
-      />
+      >
+        <Input.Text value={username} onChange={handleUsername} />
+      </Input.Item>
       <Button.Button
         className={CSS.BE("credential", "action")}
         variant="filled"
@@ -167,22 +165,23 @@ const SetForm = ({ subject, onMessage }: SetFormProps): ReactElement => {
   return (
     <Flex.Box y>
       {own && (
-        <Input.Text
-          value={currentPassword}
-          onChange={handleCurrentPassword}
-          placeholder="Current password"
-          type="password"
-          full="x"
-        />
+        <Input.Item label="Current password" required>
+          <Input.Text
+            value={currentPassword}
+            onChange={handleCurrentPassword}
+            type="password"
+            full="x"
+          />
+        </Input.Item>
       )}
-      <Flex.Box x wrap justify="end">
-        <Input.Text
-          value={password}
-          onChange={handlePassword}
-          placeholder="New password"
-          type="password"
+      <Flex.Box x wrap justify="end" align="end">
+        <Input.Item
+          label="New password"
+          required
           className={CSS.BE("credential", "password")}
-        />
+        >
+          <Input.Text value={password} onChange={handlePassword} type="password" />
+        </Input.Item>
         <Button.Button
           className={CSS.BE("credential", "action")}
           variant="filled"

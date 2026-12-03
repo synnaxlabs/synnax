@@ -519,8 +519,14 @@ describe("Certificate.Field", () => {
   it("marks the certificate as required and requires it before it saves", async () => {
     const { onChange } = await renderField();
     await openCreate();
-    expect(screen.getByRole("textbox", { name: "Certificate *" })).toBeDefined();
-    expect(screen.getByRole("textbox", { name: "Private key" })).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "Certificate *" })).toHaveProperty(
+      "placeholder",
+      "",
+    );
+    expect(screen.getByRole("textbox", { name: "Private key" })).toHaveProperty(
+      "placeholder",
+      "None",
+    );
     fireEvent.click(findButton("Create"));
     await screen.findByText("Certificate is required");
     expect(onChange).not.toHaveBeenCalled();
@@ -530,7 +536,10 @@ describe("Certificate.Field", () => {
     const { onChange } = await renderField("", { privateKeyRequired: true });
     await openCreate();
     typeInto("Certificate", CERTIFICATE.pem);
-    expect(screen.getByRole("textbox", { name: "Private key *" })).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "Private key *" })).toHaveProperty(
+      "placeholder",
+      "",
+    );
     fireEvent.click(findButton("Create"));
     await screen.findByText("Private key is required");
     expect(onChange).not.toHaveBeenCalled();
@@ -688,7 +697,7 @@ describe("Certificate.Field", () => {
     const { onChange } = await renderField("", { rack: files.rack.key });
     await openCreate();
     fireEvent.click(await screen.findByText("File on Driver"));
-    fireEvent.change(screen.getByPlaceholderText("/etc/ssl/certs/client.crt"), {
+    fireEvent.change(getPEMInput("Certificate file"), {
       target: { value: "/etc/ssl/certs/client.crt" },
     });
     fireEvent.click(findButton("Create"));

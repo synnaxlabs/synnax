@@ -83,7 +83,15 @@ const FOCUSED_NAME_INPUT_PROPS: Partial<Input.TextProps> = {
 
 const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
 
-const StoredFields = ({ named }: { named: boolean }): ReactElement => (
+interface StoredFieldsProps {
+  named: boolean;
+  privateKeyRequired: boolean;
+}
+
+const StoredFields = ({
+  named,
+  privateKeyRequired,
+}: StoredFieldsProps): ReactElement => (
   <>
     <Form.Field<string> path={path.pem} label="Certificate" emptiable>
       {({ value, onChange }) => (
@@ -93,7 +101,6 @@ const StoredFields = ({ named }: { named: boolean }): ReactElement => (
           title="Select certificate"
           extensions={CERTIFICATE_EXTENSIONS}
           read={readCertificate}
-          placeholder="-----BEGIN CERTIFICATE-----"
           autoFocus={named}
         />
       )}
@@ -106,7 +113,7 @@ const StoredFields = ({ named }: { named: boolean }): ReactElement => (
           title="Select private key"
           extensions={KEY_EXTENSIONS}
           read={readPrivateKey}
-          placeholder="-----BEGIN PRIVATE KEY-----"
+          placeholder={privateKeyRequired ? undefined : "None"}
         />
       )}
     </Form.Field>
@@ -152,7 +159,6 @@ const FileFields = ({
                 <Input.Text
                   value={value}
                   onChange={onChange}
-                  placeholder="/etc/ssl/certs/client.crt"
                   spellCheck={false}
                   autoComplete="off"
                   grow
@@ -286,7 +292,7 @@ const Create = ({
               privateKeyRequired={privateKeyRequired}
             />
           ) : (
-            <StoredFields named={named} />
+            <StoredFields named={named} privateKeyRequired={privateKeyRequired} />
           )}
         </Form.Form>
       </Modal.Body>
