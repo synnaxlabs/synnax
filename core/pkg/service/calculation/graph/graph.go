@@ -453,7 +453,6 @@ func (g *Graph) persistRepairs(
 	return nil
 }
 
-// handleChanges reconciles the Graph with the latest change to each channel.
 // foldedPaths returns the path of each channel that latest creates or updates in a
 // folder, as tx holds its folders, so that a calculation that reads it by path is
 // reconciled. A channel at the top has its name as its path, and a delete heals
@@ -479,6 +478,7 @@ func foldedPaths(
 	return channel.PathTexts(paths), nil
 }
 
+// handleChanges reconciles the Graph with the latest change to each channel.
 func (g *Graph) handleChanges(
 	ctx context.Context,
 	latest map[channel.Key]channelChange,
