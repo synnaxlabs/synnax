@@ -474,6 +474,23 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should never join a branch to the pipe it leaves", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 600, y: 100 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+      );
+      const from = midpoint("e");
+      const bend = xy.translate(from, { x: 0, y: 80 });
+      await drag(from, bend, { altKey: true });
+      await glide(bend, port("b", "1"), 0);
+      await click(port("b", "1"));
+      await press("Escape");
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      const { nodes, edges } = await s.stored();
+      expect(nodes.map((n) => n.key).sort()).toEqual(["a", "b"]);
+      expect(ends(edges)).toEqual(["a:2>b:1"]);
+    });
+
     const MOVED = [
       valve("a", { x: 100, y: 100 }),
       valve("b", { x: 500, y: 100 }),

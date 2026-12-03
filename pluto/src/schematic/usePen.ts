@@ -313,17 +313,17 @@ export const usePen = (
       return best;
     };
 
+    // joinable returns the pipes a line may join in a tee. A pipe whose end moves hides
+    // while it is redrawn, and a branch never joins the pipe it leaves.
+    const joinable = (s: Session): schematic.Edge[] =>
+      edges.current.filter(
+        (e) => e.key !== s.edit?.pipe.key && e.key !== s.origin?.pipe.key,
+      );
+
     const tapNear = (s: Session): tee.Tap | null =>
       tee.nearest({
-        lines: lines
-          .get()
-          .filter(
-            (l) =>
-              l.key !== Edge.Lines.DRAFT &&
-              l.key !== s.edit?.pipe.key &&
-              l.key !== s.origin?.pipe.key,
-          ),
-        pipes: edges.current,
+        lines: lines.get(),
+        pipes: joinable(s),
         cursor: s.cursor,
         reach: scale(TOUCH),
         margin: stub,
@@ -335,9 +335,7 @@ export const usePen = (
       if (at.node === s.source.node) return null;
       const holds = (h: schematic.Handle): boolean =>
         h.node === at.node && h.param === at.param;
-      const pipe = edges.current.find(
-        (e) => e.key !== s.edit?.pipe.key && (holds(e.source) || holds(e.target)),
-      );
+      const pipe = joinable(s).find((e) => holds(e.source) || holds(e.target));
       const line = pipe == null ? undefined : lines.line(pipe.key);
       if (pipe == null || line == null) return null;
       const points = holds(pipe.source) ? line.points : line.points.toReversed();

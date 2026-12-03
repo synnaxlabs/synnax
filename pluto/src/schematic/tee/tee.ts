@@ -121,6 +121,7 @@ export const touch = ({
 export interface NearestParams extends Omit<TouchParams, "pipe" | "points"> {
   /** lines are the drawn paths of pipes, by the keys of the pipes. */
   lines: Iterable<{ key: string; points: xy.XY[] }>;
+  /** pipes are the pipes the cursor may join. Lines of other pipes are left out. */
   pipes: schematic.Edge[];
 }
 

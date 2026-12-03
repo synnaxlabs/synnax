@@ -100,6 +100,35 @@ describe("tee", () => {
     });
   });
 
+  describe("nearest", () => {
+    const near = { key: "q", points: [at(0, 4), at(100, 4)] };
+
+    it("should find the tap on the nearest line", () => {
+      const q = { ...pipe(), key: "q" };
+      expect(
+        tee.nearest({
+          lines: [{ key: "p", points: L }, near],
+          pipes: [pipe(), q],
+          cursor: at(40, 5),
+          reach: 8,
+          margin: 14,
+        }),
+      ).toMatchObject({ pipe: { key: "q" }, at: at(40, 4) });
+    });
+
+    it("should leave out the line of a pipe the cursor may not join", () => {
+      expect(
+        tee.nearest({
+          lines: [{ key: "p", points: L }, near],
+          pipes: [pipe()],
+          cursor: at(40, 5),
+          reach: 8,
+          margin: 14,
+        }),
+      ).toMatchObject({ pipe: { key: "p" }, at: at(40, 0) });
+    });
+  });
+
   describe("side", () => {
     it("should name the side of the part that a point lies on", () => {
       expect(tee.side(tap(), at(10, -30))).toBe("top");
