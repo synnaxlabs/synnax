@@ -631,7 +631,7 @@ class NIReadTemperature(NIAnalogReadTaskCase):
         ]
 
 
-class NIReadTempBuiltIn(NIAnalogReadTaskCase):
+class NIReadTempBuiltin(NIAnalogReadTaskCase):
     """Read built-in temperature sensor on USB-6289.
 
     USB devices don't support multi-device tasks, so this runs standalone.
