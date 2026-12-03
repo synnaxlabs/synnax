@@ -25,7 +25,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Sibling breaker", Ordered, ContinueOnFailure, func() {
+var _ = Describe("Sibling channels and folders", Ordered, ContinueOnFailure, func() {
 	var (
 		db       *gorp.DB
 		groupSvc *group.Service
@@ -235,7 +235,7 @@ var _ = Describe("Sibling breaker", Ordered, ContinueOnFailure, func() {
 	)
 })
 
-var _ = Describe("Sibling breaker over stored duplicates", func() {
+var _ = Describe("Sibling channels and folders over stored duplicates", func() {
 	It("Should keep a stored channel and folder of one name writable", func(
 		ctx SpecContext,
 	) {

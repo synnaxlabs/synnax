@@ -30,7 +30,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Strict retrieve breaker", func() {
+var _ = Describe("Strict retrieve of an empty where", func() {
 	var (
 		u             user.User
 		shown, hidden group.Group

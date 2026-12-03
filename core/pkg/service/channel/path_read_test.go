@@ -32,7 +32,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Path breaker", func() {
+var _ = Describe("Path reads", func() {
 	It("Should never return a channel for a path its record does not hold, during a "+
 		"commit", func(ctx SpecContext) {
 		owned := DeferClose(storagetestutil.OpenLayer(ctx))
