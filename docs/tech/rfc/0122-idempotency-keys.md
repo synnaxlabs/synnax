@@ -39,12 +39,14 @@ general to every create call, so the fix belongs in one general place.
 
 ### 3.0 The wire
 
-The client sends the key as the Freighter param `Idempotency-Key`, base64url, 32 bytes.
-Params already cross HTTP as headers and gRPC as metadata (`freighter/go/http/http.go`,
-`freighter/go/grpc/context.go:61`), the same path as `Authorization`. The Core reads it
-in either case, as `tryParseToken` does (`core/pkg/api/auth/middleware.go:113`). A key
-that is not 32 bytes is a validation error. Creates are unary, so WebSocket streams do
-not need it.
+The client sends the key as the Freighter param `idempotency-key`: 32 bytes as unpadded
+base64url (RFC 4648 §5, 43 characters, no `=`). Params already cross HTTP as headers and
+gRPC as metadata (`freighter/go/http/http.go`, `freighter/go/grpc/context.go:61`), the
+same path as the auth token. The name is lowercase because gRPC rejects uppercase
+metadata keys, as the C++ client already knows for `authorization`
+(`client/cpp/auth/auth.h:35`). The Core also accepts the HTTP form `Idempotency-Key`, as
+`tryParseToken` does (`core/pkg/api/auth/middleware.go:113`). Any other key form or
+length is a validation error. Creates are unary, so WebSocket streams do not need it.
 
 A param, not a request field, because a field changes the schema of every create. The TS
 client already takes per-call params (`freighter/ts/src/unary.ts:29`). The C++ and
@@ -54,8 +56,10 @@ Python unary clients do not; each gets an optional params argument.
 
 Every write endpoint already runs in one Gorp transaction opened by `bind.Write`
 (`core/pkg/api/bind/write.go`). An endpoint opts in with `bind.Keyed(s, path, apply)`,
-where `path` is a stable name from the `Path*` constants in `core/pkg/api/batch.go`. For
-a keyed call, inside the transaction:
+where `path` is a stable endpoint name. Phase 2 adds `PathRackCreate` and
+`PathAPIKeyCreate` in their own constant block beside the batch paths in
+`core/pkg/api/batch.go`, not in `batchRoutes`; a batch does not accept them. For a keyed
+call, inside the transaction:
 
 1. Derive with HKDF-SHA256 from the key, salted with the subject and the path: a record
    ID, a response key, and a request MAC key.
@@ -66,6 +70,12 @@ a keyed call, inside the transaction:
 3. Otherwise run `apply` and the RBAC check as today. Then store the record: the MAC of
    the request, the access the check needed, the response encrypted with AES-256-GCM,
    and the expiry.
+
+The MAC leaves out the dispatch key of a request. The TS client makes a new one for each
+call (`client/ts/src/rack/client.ts:253`), so a retry would never match. A request with
+a dispatch key says so through an optional interface, as `bind.Copy` and `bind.Returns`
+do. A replay sends no action broadcast, so a client settles a keyed create on its
+response.
 
 The record is written after the RBAC check, so the check never sees it. A keyed param on
 an endpoint that did not opt in is a validation error, never a silent no-op.
@@ -122,36 +132,46 @@ state file, as #9130 saves its enrollment. It sends that key on both the rack cr
 the API key create. The Core salts with the path, so one key serves both calls; the
 Driver needs no per-call derivation. A successful enrollment clears the key.
 
-| Case                        | Behavior                                                       |
-| --------------------------- | -------------------------------------------------------------- |
-| Lost response               | The retry replays the same rack, or the same key and token     |
-| Driver restart              | The saved key replays the same way                             |
-| API key create denied       | Delete the new rack and clear the key, so a retry starts fresh |
-| Replay denied               | Clear the key and return access denied, as today               |
-| Damaged saved state         | Warn, start a new key; at most one orphan rack                 |
-| Host name changed mid-retry | Mismatch error; clear the key and start again                  |
-| Retry after the TTL         | A second rack, as today; the Driver logs it                    |
+A replay returns the first response, not the current state, so it can name a rack that
+was deleted since. One rule covers every such case: a Core error from either create,
+other than the Core being unreachable, ends the enrollment. The Driver clears the saved
+key first, then deletes the rack this enrollment made, then returns the error. A delete
+that fails leaves at most one orphan rack, which the Driver logs. The next attempt
+starts with a new key. Today `enroll` already makes a new rack when the saved one is
+gone (`driver/rack/remote.cpp:87`); this rule keeps that recovery.
 
-A replay returns the first response, not the current state. That is why access denied
-must clear the key: a replay would return the rack that the Driver deleted.
+| Case                        | Behavior                                                    |
+| --------------------------- | ----------------------------------------------------------- |
+| Lost response               | The retry replays the same rack, or the same key and token  |
+| Driver restart              | The saved key replays the same way                          |
+| Access denied on a create   | End the enrollment; the error returns as today              |
+| Rack deleted before replay  | The API key create fails not found; end the enrollment      |
+| Any other Core error        | End the enrollment                                          |
+| Host name changed mid-retry | Mismatch error; end the enrollment, at most one orphan rack |
+| Damaged saved state         | Warn and start a new key; at most one orphan rack           |
+| Retry after the TTL         | A second rack, with no signal to the Driver                 |
+
+Clearing the key before the delete means a lost delete response cannot leave a key that
+replays a dead rack.
 
 ### 3.5 End state for #9129 and #9130
 
 #9129 is replaced: no rack `enrollment` field, no rack v4, no `MatchEnrollments`, no
 `CreateWithSecret` or `auth.SecretToken`, no gRPC `secret`. Of #9130, the saved
-enrollment, its clear on success, the delete only on access denied, and the warning on
-damaged state survive. The ID and secret become one key, sent as a param.
+enrollment, its clear on success, and the warning on damaged state survive. The delete
+on access denied widens to the rule in §3.4. The ID and secret become one key, sent as a
+param.
 
 ## 4 Implementation phases
 
 Each phase adds behavior that no caller uses until a later phase, so none needs a flag.
 
-- **Phase 1** (about 300 lines, `review/human`): New stored shape and settings.
-- **Phase 2** (about 250 lines, `review/human`): The replay path and its tests.
-- **Phase 3** (about 100 lines, `review/bot`): Optional params on the C++ unary client.
-- **Phase 4** (about 100 lines, `review/human`): C++ client API.
-- **Phase 5** (about 200 lines, `review/human`): Rework of #9130.
-- **Phase 6** (about 150 lines, `review/human`): TS and Python client API.
+- **Phase 1: Record table.** About 300 lines: the stored shape and the settings.
+- **Phase 2: Replay.** About 250 lines: `bind.Keyed`, the two paths, and the tests.
+- **Phase 3: C++ params.** About 100 lines: optional params on the unary client.
+- **Phase 4: C++ client.** About 100 lines: a key on rack and API key creates.
+- **Phase 5: Driver.** About 200 lines: the rework of #9130.
+- **Phase 6: TS and Python clients.** About 150 lines, with the settle on response.
 
 | Phase | Scope                                                | Touches                                                      | Depends on |
 | ----- | ---------------------------------------------------- | ------------------------------------------------------------ | ---------- |
