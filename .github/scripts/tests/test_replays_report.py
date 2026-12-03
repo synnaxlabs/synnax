@@ -17,6 +17,7 @@ from typing import Any
 
 import pytest
 
+from dispatch_agents import agent_fields
 from linear_app import LINEAR_URL
 from replays_report import Invalid, main, parse
 
@@ -26,6 +27,7 @@ SESSION = "0190a000-0000-7000-8000-000000000003"
 GROUP_URL = f"https://us.posthog.com/api/projects/621680/vision/groups/{GROUP}/"
 ERROR_URL = f"https://us.posthog.com/project/621680/error-tracking/{ERROR}"
 RECORDING_URL = f"https://us.posthog.com/project/621680/replay/{SESSION}?t=132"
+CAUSE = "console/src/task/Dialog.tsx:132"
 DESCRIPTION = """## Problem
 
 The Core stops when a task starts.
@@ -59,6 +61,7 @@ def problem(**fields: Any) -> dict[str, Any]:
         "description": DESCRIPTION,
         "recordings": [{"session": SESSION, "second": 132}],
         "agent_ready": True,
+        "cause": CAUSE,
         **fields,
     }
 
@@ -79,6 +82,12 @@ class TestParse:
         assert [s.url for s in p.sources] == [GROUP_URL, ERROR_URL]
         assert p.recordings == (RECORDING_URL,)
         assert p.agent_ready
+        assert p.cause == CAUSE
+
+    def test_should_drop_the_cause_of_a_problem_that_is_not_agent_ready(self) -> None:
+        """Should give no cause to a problem no agent starts on."""
+        [p] = parse(report(problem(agent_ready=False))).problems
+        assert p.cause is None
 
     def test_should_read_a_report_in_a_json_fence(self) -> None:
         """Should accept the fence a model often wraps JSON in."""
@@ -95,6 +104,8 @@ class TestParse:
             ({"recordings": []}, "has no recording"),
             ({"recordings": [{"session": SESSION, "second": "1"}]}, "has no second"),
             ({"agent_ready": "yes"}, "agent_ready is not a boolean"),
+            ({"cause": None}, "has no cause at path:line"),
+            ({"cause": "the task dialog"}, "has no cause at path:line"),
         ],
     )
     def test_should_reject_a_problem_that_breaks_the_format(
@@ -217,6 +228,7 @@ class TestMain:
         assert created["labelIds"] == ["bug", "console", "tasks", "ready"]
         assert created["description"].startswith(DESCRIPTION)
         assert f"- {RECORDING_URL}" in created["description"]
+        assert agent_fields(created["description"]) == {"Cause": CAUSE}
         assert [a["url"] for a in linear.attached] == [GROUP_URL, ERROR_URL]
         assert {a["issueId"] for a in linear.attached} == {"new-1"}
         assert linear.slack() == [
@@ -249,6 +261,17 @@ class TestMain:
         assert main([], linear, open_token) == 0
         assert linear.created == linear.attached == linear.comments == []
         assert "1 declined" in linear.slack()[0]
+
+    def test_should_give_no_agent_section_to_a_problem_that_is_not_agent_ready(
+        self, encrypt: Encrypt
+    ) -> None:
+        """Should file an issue that the dispatcher does not start an agent on."""
+        encrypt(report(problem(agent_ready=False)))
+        linear = FakeLinear()
+        assert main([], linear, open_token) == 0
+        [created] = linear.created
+        assert created["labelIds"] == ["bug", "console", "tasks"]
+        assert agent_fields(created["description"]) == {}
 
     def test_should_file_again_after_a_completed_issue(self, encrypt: Encrypt) -> None:
         """Should file a new issue that names the completed one."""

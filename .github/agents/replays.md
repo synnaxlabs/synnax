@@ -79,7 +79,9 @@ Requests:
   `[windowId, event]` in rrweb format. The `data` of an event, and the `adds`,
   `removes`, `texts`, and `attributes` of a mutation, can be gzip bytes stored as a
   latin1 string. Write a small decoder under `$AGENT_OUT_DIR`. Canvases are not
-  recorded: plots, schematic values, and logs show blank.
+  recorded: plots, schematic values, and logs show blank. A plot's loading spinner and
+  its loading message are not on the canvas, so a plot that stays loading shows in the
+  recording.
 
 ## Method
 
@@ -123,7 +125,8 @@ Your last message is one JSON object and nothing else:
       "recordings": [
         { "session": "0190a000-0000-7000-8000-000000000003", "second": 132 }
       ],
-      "agent_ready": false
+      "agent_ready": false,
+      "cause": null
     }
   ]
 }
@@ -149,5 +152,8 @@ Your last message is one JSON object and nothing else:
   recording or PostHog links: the script adds them.
 - `recordings`: 1 to 5 sessions, each at the second that shows the problem.
 - `agent_ready`: true or false.
+- `cause`: for an agent-ready problem, the cause as `path:line` on `main`, such as
+  `console/src/task/Dialog.tsx:132`, and null otherwise. The fixing agent gets only the
+  title and this line, so the title must say what goes wrong.
 
 With no problems, the report is `{"checked": <n>, "problems": []}`.

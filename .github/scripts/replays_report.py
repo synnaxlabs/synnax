@@ -19,6 +19,8 @@ that links a source is the problem's issue:
 - An open issue gets the missing links and a comment with this week's recordings.
 - A canceled or duplicate issue means someone declined the problem, so it is skipped.
 - With neither, a new issue in the SY team gets the problem, its labels, and its links.
+  An agent-ready issue also gets its cause under `## Agent`, which starts an agent on it
+  (see dispatch_agents.py).
 
 --dry-run changes nothing in Linear but files one issue, with no labels, that lists
 what a real pass would do. Posts the counts and the issue links to Slack. Prints counts
@@ -55,6 +57,7 @@ POSTHOG = "https://us.posthog.com"
 PROJECT = 621680
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+CAUSE = re.compile(r"[\w.-]+(/[\w.-]+)*:\d+")
 SECTIONS = ("## Problem", "## Reproduce", "## Done when")
 RECORDINGS = 5
 # Workflow state types. The rest are open.
@@ -113,6 +116,8 @@ class Problem:
     description: str
     recordings: tuple[str, ...]
     agent_ready: bool
+    # The `path:line` of the cause, set only when the problem is agent-ready.
+    cause: str | None
 
 
 @dataclass
@@ -210,6 +215,9 @@ def parse_problem(number: int, entry: Any) -> Problem:
     agent_ready = entry.get("agent_ready")
     if not isinstance(agent_ready, bool):
         raise Invalid("agent_ready is not a boolean")
+    cause = entry.get("cause")
+    if agent_ready and not (isinstance(cause, str) and CAUSE.fullmatch(cause)):
+        raise Invalid("an agent-ready problem has no cause at path:line")
     return Problem(
         number=number,
         sources=tuple(sources),
@@ -219,6 +227,7 @@ def parse_problem(number: int, entry: Any) -> Problem:
         description=description,
         recordings=tuple(_recording(r) for r in recordings[:RECORDINGS]),
         agent_ready=agent_ready,
+        cause=cause if agent_ready else None,
     )
 
 
@@ -309,7 +318,10 @@ def plan(
 
 def body(p: Plan, run_url: str) -> str:
     """Returns the description of a new issue."""
-    lines = [p.problem.description, "", "## Recordings", ""]
+    lines = [p.problem.description]
+    if p.problem.cause is not None:
+        lines += ["", "## Agent", "", f"- Cause: `{p.problem.cause}`"]
+    lines += ["", "## Recordings", ""]
     lines += [f"- {url}" for url in p.problem.recordings]
     if p.earlier:
         lines += ["", f"Seen again after {', '.join(p.earlier)} closed."]
