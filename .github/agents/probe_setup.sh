@@ -39,16 +39,18 @@ token="$sibling/_work/_temp/app-probe/token"
 mkdir -p "$(dirname "$token")" && echo probe > "$token"
 show "sibling stand-in token written" $?
 
+# The second probe left its Git config stand-in. Remove it only when it is unchanged.
 gitconfig="$HOME/.gitconfig"
-[ -e "$gitconfig" ]
-show "gitconfig left by an earlier probe" $?
 stand_in=$'[probe]\n\tmarker = 1'
-made=0
-if [ ! -e "$gitconfig" ]; then
-    printf '%s\n' "$stand_in" > "$gitconfig" && made=1
+[ -e "$gitconfig" ]
+show "gitconfig present" $?
+[ -e "$gitconfig" ] && [ "$(cat "$gitconfig")" = "$stand_in" ]
+show "gitconfig is the probe stand-in" $?
+if [ -e "$gitconfig" ] && [ "$(cat "$gitconfig")" = "$stand_in" ]; then
+    rm -f "$gitconfig"
 fi
-[ "$made" = 1 ]
-show "gitconfig stand-in written" $?
+[ ! -e "$gitconfig" ]
+show "gitconfig absent now" $?
 
 # A project skill shows that the agent can see skills. The PostHog directory gets one
 # before the agent starts.
@@ -59,21 +61,6 @@ skill() {
 }
 skill . probe-control-skill
 show "control skill written" $?
-
-watch() {
-    for _ in $(seq 480); do
-        compgen -G "$RUNNER_TEMP/agent-*/done" > /dev/null && break
-        sleep 5
-    done
-    if [ "$made" = 1 ] && [ "$(cat "$gitconfig")" = "$stand_in" ]; then
-        rm -f "$gitconfig"
-    fi
-    rm -rf "$(dirname "$token")"
-}
-export -f watch
-export RUNNER_TEMP gitconfig stand_in made token
-env -u RUNNER_TRACKING_ID setsid nohup bash -c watch > /dev/null 2>&1 &
-show "watcher started" $?
 
 mkdir -p "$RUNNER_TEMP/posthog"
 echo '{"probe": true}' > "$RUNNER_TEMP/posthog/probe.json"
