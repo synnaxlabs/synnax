@@ -162,33 +162,39 @@ func outerParent(
 	return f.Parent, nil, nil
 }
 
-// renameAside renames each of folders in tx to a name that none of its siblings and
-// none of its members holds, so that a member of the same name can move into its parent
-// before the ungroup deletes it. The name never commits.
+// renameAside renames each of folders in tx to a name that no sibling and no member of
+// any of folders holds, so that a member of the same name can move into a parent before
+// the ungroup deletes the folders. The names never commit.
 func (s *Service) renameAside(
 	ctx context.Context,
 	tx gorp.Tx,
 	folders []group.Group,
 ) error {
-	w := s.cfg.Group.NewWriter(tx)
+	taken := make(set.Set[string])
 	for _, f := range folders {
-		taken, err := s.namesNear(ctx, tx, f)
-		if err != nil {
+		if err := s.addNamesNear(ctx, tx, f, taken); err != nil {
 			return err
 		}
-		if err = w.Rename(ctx, f.Key, asideName(f.Name, taken)); err != nil {
+	}
+	w := s.cfg.Group.NewWriter(tx)
+	for _, f := range folders {
+		aside := asideName(f.Name, taken)
+		taken.Add(aside)
+		if err := w.Rename(ctx, f.Key, aside); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// namesNear returns the names of the folders and channels in the parent of f and in f.
-func (s *Service) namesNear(
+// addNamesNear adds the names of the folders and channels in the parent of f and in f
+// to names.
+func (s *Service) addNamesNear(
 	ctx context.Context,
 	tx gorp.Tx,
 	f group.Group,
-) (set.Set[string], error) {
+	names set.Set[string],
+) error {
 	siblings := group.MatchHasParent(false)
 	parent := channel.MatchHasGroup(false)
 	if f.Parent != nil {
@@ -196,19 +202,18 @@ func (s *Service) namesNear(
 		if f.Parent.Type == resource.TypeGroup {
 			k, err := group.KeyFromResourceID(*f.Parent)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			parent = channel.MatchGroups(k)
 		}
 	}
-	names := make(set.Set[string])
 	for _, filter := range []group.Filter{siblings, group.MatchParents(f.ResourceID())} {
 		var near []group.Group
 		if err := s.cfg.Group.NewRetrieve().
 			Where(filter).
 			Entries(&near).
 			Exec(ctx, tx); err != nil {
-			return nil, err
+			return err
 		}
 		for _, n := range near {
 			names.Add(n.Name)
@@ -219,12 +224,12 @@ func (s *Service) namesNear(
 		Where(channel.Or(parent, channel.MatchGroups(f.Key))).
 		Entries(&channels).
 		Exec(ctx, tx); err != nil {
-		return nil, err
+		return err
 	}
 	for _, c := range channels {
-		names.Add(string(c.Name))
+		names.Add(c.Name)
 	}
-	return names, nil
+	return nil
 }
 
 // asideName returns the first of "name (ungrouping)", "name (ungrouping 2)", and so on
