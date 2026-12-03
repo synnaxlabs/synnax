@@ -185,6 +185,15 @@ var _ = Describe("Writer", func() {
 			Expect(w.Create(ctx, &s)).To(MatchError(validate.ErrValidation))
 		})
 
+		It("Should refuse a serial above 2^53 - 1", func(ctx SpecContext) {
+			s := newSlave()
+			s.Serial = 1 << 53
+			Expect(w.Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("serial")),
+			))
+		})
+
 		It("Should refuse a slave without a name", func(ctx SpecContext) {
 			s := newSlave()
 			s.Name = ""

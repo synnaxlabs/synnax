@@ -63,6 +63,9 @@ type legacyEntry struct {
 	DataType  string `json:"data_type"`
 }
 
+// maxSerial is the largest serial number that the slave table holds.
+const maxSerial = 1<<53 - 1
+
 // legacySlave is a frozen copy of the properties of an EtherCAT slave in the legacy
 // device table, as a 0.59 to 0.62 Core stores it.
 type legacySlave struct {
@@ -236,10 +239,10 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		Identifier:  p.Identifier,
 		Disabled:    p.Enabled != nil && !*p.Enabled,
 	}
-	if p.Serial >= 0 {
+	if p.Serial >= 0 && p.Serial <= maxSerial {
 		next.Serial = uint64(p.Serial)
 	} else {
-		m.warn(r.Device, "cleared a negative serial number")
+		m.warn(r.Device, "cleared a serial number that the slave table cannot hold")
 	}
 	if p.SwitchedAt != 0 {
 		next.SwitchedAt = new(telem.TimeStamp(p.SwitchedAt))

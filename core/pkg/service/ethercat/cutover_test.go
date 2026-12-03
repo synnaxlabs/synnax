@@ -233,12 +233,20 @@ var _ = Describe("Cutover", func() {
 		Expect(slaveOf(ctx, open(ctx), d).Serial).To(Equal(uint64(1 << 40)))
 	})
 
-	It("Should clear a negative serial number", func(ctx SpecContext) {
-		d := create(ctx, "ethercat", map[string]any{
+	It("Should clear a serial number that the slave table cannot hold", func(
+		ctx SpecContext,
+	) {
+		negative := create(ctx, "ethercat", map[string]any{
 			"network": "eth0",
 			"serial":  -1,
 		})
-		Expect(slaveOf(ctx, open(ctx), d).Serial).To(BeZero())
+		wide := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"serial":  1 << 53,
+		})
+		svc := open(ctx)
+		Expect(slaveOf(ctx, svc, negative).Serial).To(BeZero())
+		Expect(slaveOf(ctx, svc, wide).Serial).To(BeZero())
 	})
 
 	It("Should order slaves with one position by key", func(ctx SpecContext) {

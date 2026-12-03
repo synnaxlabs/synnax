@@ -643,6 +643,7 @@ struct Slave {
     /// @brief name is a human-readable name for the slave.
     std::string name;
     /// @brief serial is the serial number of the slave. 0 when the slave reports none.
+    /// At most 2^53 - 1, so that TypeScript reads it exactly.
     std::uint64_t serial = 0;
     /// @brief vendor_id is the EtherCAT vendor ID of the slave.
     std::uint32_t vendor_id = 0;

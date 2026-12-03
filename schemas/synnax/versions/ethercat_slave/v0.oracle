@@ -316,7 +316,11 @@ Slave struct {
         @validate required
     }
     serial             uint64 = 0 {
-        @doc value "is the serial number of the slave. 0 when the slave reports none."
+        @doc value    """
+            is the serial number of the slave. 0 when the slave reports none. At most
+            2^53 - 1, so that TypeScript reads it exactly.
+        """
+        @validate max 9007199254740991
     }
     vendor_id          uint32              {
         @doc value "is the EtherCAT vendor ID of the slave."

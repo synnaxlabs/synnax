@@ -245,7 +245,7 @@ inline x::json::json WriteBinding::to_json() const {
 }
 
 inline Slave Slave::parse(x::json::Parser parser) {
-    return Slave{
+    Slave result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .name = parser.required_field<std::string>("name"),
@@ -286,6 +286,9 @@ inline Slave Slave::parse(x::json::Parser parser) {
         ),
         .status = parser.field<std::optional<Status>>("status"),
     };
+    if (!parser.field_has_err("serial") && result.serial > 9007199254740991)
+        parser.field_err("serial", "must be less than or equal to 9007199254740991");
+    return result;
 }
 
 inline x::json::json Slave::to_json() const {

@@ -333,7 +333,8 @@ Slave struct {
     }
     serial             uint64 = 0 {
         @doc value    """
-            is the serial number of the slave. 0 when the slave reports none.
+            is the serial number of the slave. 0 when the slave reports none. At most
+            2^53 - 1, so that TypeScript reads it exactly.
         """
         @filter
         @index lookup

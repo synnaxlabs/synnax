@@ -170,7 +170,8 @@ message Slave {
   uint32 rack = 2;
   // name is a human-readable name for the slave.
   string name = 3;
-  // serial is the serial number of the slave. 0 when the slave reports none.
+  // serial is the serial number of the slave. 0 when the slave reports none. At most
+  // 2^53 - 1, so that TypeScript reads it exactly.
   uint64 serial = 4;
   // vendor_id is the EtherCAT vendor ID of the slave.
   uint32 vendor_id = 5;
