@@ -13,7 +13,7 @@ Usage: scripts/agent/run (--prompt TEXT | --prompt-file PATH) [--agent claude|co
     [--model MODEL] [--max-turns N] [--timeout-minutes N]
     [--output pr|comment|report] [--pr NUMBER] [--title TITLE] [--labels a,b]
     [--image PATH]... [--draft] [--dry-run] [--recipient KEY] [--sandbox]
-    [--app CLIENT_ID --app-key-fd FD]
+    [--add-dir DIR]... [--app CLIENT_ID --app-key-fd FD]
 
 Outputs:
     pr       Commit the agent's work and open a PR from `agent/<agent>/<slug>`. With
@@ -29,10 +29,11 @@ The agent gets no GitHub token, and its stderr, CLI state, and output files are
 discarded. It uses the agent's login in place.
 
 --sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
-and socat. They get no network and no privilege change, and write only to the working
-directory, a temporary directory, and the agent's output directory. The tools that write
-files or reach the network outside the sandbox are off: Edit, Write, NotebookEdit,
-WebFetch, and WebSearch.
+and socat. They get no network, no privilege change, and none of SECRETS. Outside the
+working directory, the agent's output directory, and each --add-dir directory, they read
+no home directory, and Claude's file tools read nothing. They write only to those
+directories and a temporary directory. The tools that write files or reach the network
+outside the sandbox are off: Edit, Write, NotebookEdit, WebFetch, and WebSearch.
 
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
@@ -107,6 +108,18 @@ ATTRIBUTION = {"commit": "", "pr": ""}
 # on their own are off.
 UNSANDBOXED_TOOLS = "Edit,Write,NotebookEdit,WebFetch,WebSearch"
 DOCKER_SOCKET = "/run/docker.sock"
+# The read block re-opens the global Git configuration, which can hold a token.
+GIT_CONFIG = ("~/.gitconfig", "~/.config/git")
+# Sandboxed commands never get the logins of the agent CLIs or the secrets of the job.
+SECRETS = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "BLOB_READ_WRITE_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "SYNNAX_LICENSE_KEY",
+)
 
 
 @dataclass(kw_only=True)
@@ -126,6 +139,7 @@ class Options:
     bin: str | None = None
     recipient: Path | None = None
     sandbox: bool = False
+    add_dirs: list[Path] = field(default_factory=list)
     app: str | None = None
     app_key_fd: int | None = None
 
@@ -149,6 +163,13 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
     p.add_argument("--bin", help="path to the agent CLI, if not on PATH")
     p.add_argument("--recipient", type=Path, help="GPG public key file")
     p.add_argument("--sandbox", action="store_true")
+    p.add_argument(
+        "--add-dir",
+        type=Path,
+        action="append",
+        default=[],
+        help="directory the sandboxed agent may read and write",
+    )
     p.add_argument("--app", help="client ID of the GitHub App")
     p.add_argument("--app-key-fd", type=int, help="descriptor of the App private key")
     a = p.parse_args(argv)
@@ -162,6 +183,8 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("codex has no turn limit: use --timeout-minutes")
     if a.agent == "codex" and a.sandbox:
         p.error("--sandbox runs only Claude Code")
+    if a.add_dir and not a.sandbox:
+        p.error("--add-dir needs --sandbox")
     if a.recipient is not None and a.output != "report":
         p.error("--recipient needs --output report")
     if (a.app is None) != (a.app_key_fd is None):
@@ -187,6 +210,7 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         bin=str(Path(a.bin).resolve()) if a.bin and os.sep in a.bin else a.bin,
         recipient=a.recipient.resolve() if a.recipient else None,
         sandbox=a.sandbox,
+        add_dirs=[path.resolve() for path in a.add_dir],
         app=a.app,
         app_key_fd=a.app_key_fd,
     )
@@ -260,7 +284,7 @@ def instructions(opts: Options, *, out: Path) -> str:
     return "\n".join(f"- {line}" for line in lines)
 
 
-def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
+def claude_settings(opts: Options) -> dict[str, Any]:
     if not opts.sandbox:
         return {"attribution": ATTRIBUTION}
     sandbox = {
@@ -269,9 +293,13 @@ def claude_settings(opts: Options, *, out: Path) -> dict[str, Any]:
         "allowUnsandboxedCommands": False,
         # Without strictAllowlist, a skipped permission check allows any host.
         "network": {"strictAllowlist": True, "allowedDomains": []},
-        "filesystem": {"allowWrite": [str(out)], "denyRead": [DOCKER_SOCKET]},
+        "filesystem": {"denyRead": [DOCKER_SOCKET, *GIT_CONFIG]},
+        "credentials": {"envVars": [{"name": n, "mode": "deny"} for n in SECRETS]},
     }
-    return {"attribution": ATTRIBUTION, "sandbox": sandbox}
+    # The home directories hold the runner registrations, the logins, and the tokens of
+    # the other jobs on the machine.
+    permissions = {"blockReadsOutsideWorkingDirectories": True}
+    return {"attribution": ATTRIBUTION, "permissions": permissions, "sandbox": sandbox}
 
 
 def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
@@ -280,7 +308,9 @@ def agent_command(opts: Options, *, prompt: str, out: Path) -> list[str]:
         cmd += ["--verbose", "--dangerously-skip-permissions"]
         if opts.sandbox:
             cmd += ["--disallowedTools", UNSANDBOXED_TOOLS]
-        cmd += ["--settings", json.dumps(claude_settings(opts, out=out))]
+            # Both take a list, so an option must follow them, never the prompt.
+            cmd += ["--add-dir", str(out), *map(str, opts.add_dirs)]
+        cmd += ["--settings", json.dumps(claude_settings(opts))]
         if opts.max_turns is not None:
             cmd += ["--max-turns", str(opts.max_turns)]
     else:
