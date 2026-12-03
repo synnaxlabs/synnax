@@ -104,11 +104,37 @@ var _ = Describe("Purge", func() {
 			Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{
 				data,
 				index,
-			})).To(Succeed())
+			})).To(BeEmpty())
 			Expect(keptKeys(ctx)).To(BeEmpty())
 			Expect(node.Storage.TS.RetrieveChannel(ctx, uint32(index))).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
 			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(recorded)))
+		})
+
+	It("Should return the keys that hold no data, and remove the data of the rest",
+		func(ctx SpecContext) {
+			Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{
+				data,
+				key(950),
+				index,
+			})).To(Equal(channel.Keys{key(950)}))
+			Expect(keptKeys(ctx)).To(BeEmpty())
+		})
+
+	It("Should refuse a channel whose data a pending drop holds, and remove nothing",
+		func(ctx SpecContext) {
+			Expect(gorp.NewCreate[uuid.UUID, channel.PendingDrop]().
+				Entry(&channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{data}}).
+				Exec(ctx, node.DB)).To(Succeed())
+			Expect(channel.Purge(ctx, node.DB, node.Storage.TS, []channel.Key{
+				data,
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"has a delete in progress. Start the Core to finish it",
+				)),
+			))
+			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(data)))
 		})
 
 	DescribeTable("Should refuse a purge and remove nothing", func(
@@ -116,10 +142,13 @@ var _ = Describe("Purge", func() {
 		keys func() []channel.Key,
 		message string,
 	) {
-		Expect(channel.Purge(ctx, node.DB, node.Storage.TS, keys())).To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring(message)),
-		))
+		Expect(
+			channel.Purge(ctx, node.DB, node.Storage.TS, keys()),
+		).Error().
+			To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(message)),
+			))
 		Expect(keptKeys(ctx)).To(Equal([]channel.Key{index, data}))
 		MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(recorded)))
 	},
@@ -127,11 +156,6 @@ var _ = Describe("Purge", func() {
 			"of a channel with a record",
 			func() []channel.Key { return []channel.Key{data, recorded} },
 			"has a channel record",
-		),
-		Entry(
-			"of a channel with no data",
-			func() []channel.Key { return []channel.Key{data, key(950)} },
-			"holds no data without a channel record",
 		),
 		Entry(
 			"of an index whose channel keeps its data",
