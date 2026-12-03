@@ -279,7 +279,9 @@ describe("HTTP.Server.useConnectModal", () => {
     fireEvent.change(await screen.findByLabelText(/^JSON pointer/), {
       target: { value: "/state" },
     });
-    fireEvent.change(screen.getByLabelText(/^Expected value/), { target: { value: "up" } });
+    fireEvent.change(screen.getByLabelText(/^Expected value/), {
+      target: { value: "up" },
+    });
     pressSaveTrigger();
     expect(await result()).toBe(server.key);
     const stored = await client.http.servers.retrieve({ key: server.key });
