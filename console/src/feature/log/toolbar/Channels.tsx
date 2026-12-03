@@ -180,7 +180,7 @@ const ChannelRow = ({
 };
 
 const SELECT_CHANNEL_INITIAL_QUERY: Channel.ListQuery = {
-  where: { builtIn: IS_DEV ? undefined : { eq: false } },
+  where: { builtin: IS_DEV ? undefined : { eq: false } },
 };
 
 const selectQueryExcluding = (keys: channel.Key[]): Channel.ListQuery =>

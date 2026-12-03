@@ -147,12 +147,12 @@ describe("Built-in channels", () => {
     const cmd = await client.channels.retrieve("sy_task_cmd");
     const user = await createChannel();
     const keys = [cmd.key, user.key];
-    const builtIn = await client.channels.retrieve({
-      where: { key: { in: keys }, builtIn: { eq: true } },
+    const builtin = await client.channels.retrieve({
+      where: { key: { in: keys }, builtin: { eq: true } },
     });
-    expect(builtIn.map((ch) => ch.key)).toEqual([cmd.key]);
+    expect(builtin.map((ch) => ch.key)).toEqual([cmd.key]);
     const other = await client.channels.retrieve({
-      where: { key: { in: keys }, builtIn: { eq: false } },
+      where: { key: { in: keys }, builtin: { eq: false } },
     });
     expect(other.map((ch) => ch.key)).toEqual([user.key]);
   });

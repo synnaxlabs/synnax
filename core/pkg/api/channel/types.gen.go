@@ -51,8 +51,8 @@ type Channel struct {
 	// Virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
 	Virtual bool `json:"virtual" msgpack:"virtual"`
-	// BuiltIn is true for a channel that a Core service makes for its own work.
-	BuiltIn bool `json:"built_in" msgpack:"built_in"`
+	// Builtin is true for a channel that a Core service makes for its own work.
+	Builtin bool `json:"builtin" msgpack:"builtin"`
 	// Expression is an Arc expression for calculated channels. If set, the channel is
 	// automatically configured as virtual.
 	Expression string `json:"expression" msgpack:"expression"`

@@ -1529,7 +1529,7 @@ describe("Schematic tab content", () => {
     };
 
     it("should make a text display for a built-in JSON channel", async () => {
-      const builtIns = await client.channels.retrieve({ builtIn: true });
+      const builtIns = await client.channels.retrieve({ builtin: true });
       const ch = builtIns.find((c) => c.dataType.equals(DataType.JSON));
       assertDefined(ch, "the Core has no built-in JSON channel");
       const items = Channel.TREE_ITEMS.channel.haulItems(
