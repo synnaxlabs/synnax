@@ -39,13 +39,15 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Folder deletes", Ordered, func() {
+var _ = Describe("Folder deletes and ungroups", Ordered, func() {
 	var (
 		layer *service.Layer
 		db    *gorp.DB
 		proj  project.Project
 		plan  freighter.UnaryHandler[apiimpact.PlanRequest, impact.Plan]
 		apply freighter.UnaryHandler[apiimpact.ApplyRequest, impact.Plan]
+		// answer plans with the route's own response.
+		answer freighter.UnaryHandler[apiimpact.PlanRequest, apiimpact.Response]
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
@@ -63,7 +65,8 @@ var _ = Describe("Folder deletes", Ordered, func() {
 			Held:    apiauth.HeldTables(),
 			Mirrors: channel.MirrorTables(),
 		}))
-		plan = folderPlanOf(bind.Read(binder, svc.Plan))
+		answer = bind.Read(binder, svc.Plan)
+		plan = folderPlanOf(answer)
 		apply = folderPlanOf(svc.ApplyHandler(binder))
 		proj = project.Project{Name: "folders"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -136,6 +139,43 @@ var _ = Describe("Folder deletes", Ordered, func() {
 	}
 	deleteGroups := func(keys ...group.Key) apiimpact.Change {
 		return apiimpact.Change{Variant: apiimpact.DeleteGroupsChange{Groups: keys}}
+	}
+	ungroupGroups := func(keys ...group.Key) apiimpact.Change {
+		return apiimpact.Change{Variant: apiimpact.UngroupGroupsChange{Groups: keys}}
+	}
+	createFolderIn := func(ctx SpecContext, parent group.Group) group.Group {
+		GinkgoHelper()
+		g := group.Group{
+			Name:   UniqueChannelName(),
+			Scope:  resource.TypeChannel,
+			Parent: new(parent.ResourceID()),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Group.NewWriter(tx).Create(ctx, &g)
+		})).To(Succeed())
+		return g
+	}
+	createChannel := func(ctx SpecContext, g group.Group) channel.Channel {
+		GinkgoHelper()
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &g.Key,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch
+	}
+	groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
+		GinkgoHelper()
+		var ch channel.Channel
+		Expect(layer.Channel.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Entry(&ch).
+			Exec(ctx, db)).To(Succeed())
+		return ch.Group
 	}
 	folderExists := func(ctx SpecContext, k group.Key) bool {
 		GinkgoHelper()
@@ -241,9 +281,10 @@ var _ = Describe("Folder deletes", Ordered, func() {
 	})
 
 	DescribeTable(
-		"Should refuse a folder delete that holds a pick",
+		"Should refuse a folder delete or ungroup that holds a pick",
 		func(
 			ctx SpecContext,
+			change func(...group.Key) apiimpact.Change,
 			picks map[string]impact.Effect,
 			hidden *impact.Effect,
 		) {
@@ -254,24 +295,102 @@ var _ = Describe("Folder deletes", Ordered, func() {
 				g.ResourceID(),
 			)
 			Expect(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
-				Change: deleteGroups(g.Key),
+				Change: change(g.Key),
 				Picks:  picks,
 				Hidden: hidden,
 			})).Error().To(MatchError(
 				ContainSubstring("a folder delete or ungroup takes no picks"),
 			))
 			Expect(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-				Change: deleteGroups(g.Key),
+				Change: change(g.Key),
 				Picks:  picks,
 				Hidden: hidden,
 			})).Error().To(MatchError(validate.ErrValidation))
 			Expect(folderExists(ctx, g.Key)).To(BeTrue())
 		},
 		Entry(
-			"a pick",
+			"a pick on a delete",
+			deleteGroups,
 			map[string]impact.Effect{"channel:1": impact.EffectDelete},
 			nil,
 		),
-		Entry("a hidden pick", nil, new(impact.EffectCancel)),
+		Entry("a hidden pick on a delete", deleteGroups, nil, new(impact.EffectCancel)),
+		Entry(
+			"a pick on an ungroup",
+			ungroupGroups,
+			map[string]impact.Effect{"channel:1": impact.EffectDrop},
+			nil,
+		),
+		Entry(
+			"a hidden pick on an ungroup",
+			ungroupGroups,
+			nil,
+			new(impact.EffectCancel),
+		),
 	)
+
+	It("Should plan and apply the ungroup of a folder, moving its channel", func(
+		ctx SpecContext,
+	) {
+		p := createFolder(ctx)
+		g := createFolderIn(ctx, p)
+		ch := createChannel(ctx, g)
+		u := createUser(
+			ctx,
+			[]access.Action{
+				access.ActionRetrieve,
+				access.ActionUpdate,
+				access.ActionDelete,
+			},
+			p.ResourceID(),
+			g.ResourceID(),
+			channel.ResourceID(ch.Key()),
+		)
+		planned := MustSucceed(plan(
+			AuthedCtx(ctx, u),
+			apiimpact.PlanRequest{Change: ungroupGroups(g.Key)},
+		))
+		Expect(planned.Records).To(Equal([]resource.ID{g.ResourceID()}))
+		Expect(planned.Entries).To(BeEmpty())
+		applied := MustSucceed(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+			Change: ungroupGroups(g.Key),
+			Token:  planned.Token,
+		}))
+		Expect(applied).To(Equal(planned))
+		Expect(groupOf(ctx, ch.Key())).To(Equal(&p.Key))
+		Expect(folderExists(ctx, g.Key)).To(BeFalse())
+	})
+
+	It("Should answer an ungroup under its own type", func(ctx SpecContext) {
+		g := createFolder(ctx)
+		u := createUser(ctx, []access.Action{access.ActionRetrieve}, g.ResourceID())
+		res := MustSucceed(answer(
+			AuthedCtx(ctx, u),
+			apiimpact.PlanRequest{Change: ungroupGroups(g.Key)},
+		))
+		Expect(res.Variant).To(BeAssignableToTypeOf(apiimpact.UngroupGroupsResponse{}))
+	})
+
+	It("Should write nothing when the subject cannot move a channel of the folder",
+		func(ctx SpecContext) {
+			p := createFolder(ctx)
+			g := createFolderIn(ctx, p)
+			ch := createChannel(ctx, g)
+			u := createUser(
+				ctx,
+				[]access.Action{
+					access.ActionRetrieve,
+					access.ActionUpdate,
+					access.ActionDelete,
+				},
+				p.ResourceID(),
+				g.ResourceID(),
+			)
+			Expect(apply(
+				AuthedCtx(ctx, u),
+				apiimpact.ApplyRequest{Change: ungroupGroups(g.Key)},
+			)).Error().To(MatchError(access.ErrDenied))
+			Expect(groupOf(ctx, ch.Key())).To(Equal(&g.Key))
+			Expect(folderExists(ctx, g.Key)).To(BeTrue())
+		})
 })
