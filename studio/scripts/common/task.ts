@@ -219,7 +219,7 @@ export const taskScript =
   async (session: capture.CaptureSession): Promise<void> => {
     const driver = await fixtures.simulatedDriver({ devices: [device] });
     try {
-      await capture.login(session);
+      await capture.logIn(session);
       await capture.clearPanel(session);
       await recordTask(session, { device: device.name, ...shot });
     } finally {
