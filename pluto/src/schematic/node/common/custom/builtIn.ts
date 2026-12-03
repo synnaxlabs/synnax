@@ -214,5 +214,8 @@ export const createBuiltin = ({
 /** @deprecated Use BuiltinParams. Removed in v0.64. */
 export type BuiltInParams = BuiltinParams;
 
-/** @deprecated Use createBuiltin. Removed in v0.64. */
+/**
+ * @deprecated Use createBuiltin. Removed in v0.64.
+ * @alias
+ */
 export const createBuiltIn = createBuiltin;
