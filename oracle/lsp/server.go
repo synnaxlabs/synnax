@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/resolution"
 	xlsp "github.com/synnaxlabs/x/lsp"
+	xmath "github.com/synnaxlabs/x/math"
 	"go.lsp.dev/jsonrpc2"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
@@ -263,10 +264,10 @@ func (s *Server) Formatting(
 
 	// Return a single edit that replaces the entire document
 	lines := strings.Split(doc.Content, "\n")
-	lastLine := uint32(len(lines) - 1)
+	lastLine := xmath.MustNarrow[uint32](len(lines) - 1)
 	lastChar := uint32(0)
 	if len(lines) > 0 {
-		lastChar = uint32(len(lines[lastLine]))
+		lastChar = xmath.MustNarrow[uint32](len(lines[lastLine]))
 	}
 
 	return []protocol.TextEdit{
