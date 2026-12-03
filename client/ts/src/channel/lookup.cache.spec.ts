@@ -42,9 +42,23 @@ const createCurrentClient = async (
   return c;
 };
 
-/** @returns how many channel retrieves the spied client sent. */
+/** The keys of the channels that this file creates. */
+const created = new Set<channel.Key>();
+
+/**
+ * @returns the channel retrieves of the spied client that can name a channel of this
+ * file. The client fetches a channel that it does not hold when another spec file
+ * renames it, so a retrieve of only other keys does not count.
+ */
+const ownRetrieves = (send: ReturnType<typeof spyOnSend>): unknown[] =>
+  requestsTo(send, "/channel/retrieve").filter((req) => {
+    const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
+    return named == null || named.some((key) => created.has(key));
+  });
+
+/** @returns how many channel retrieves of the spied client can name a file channel. */
 const retrieves = (send: ReturnType<typeof spyOnSend>): number =>
-  requestsTo(send, "/channel/retrieve").length;
+  ownRetrieves(send).length;
 
 /** Waits until the client holds each folder above the folder, which a lookup reads. */
 const waitForFolders = async (c: Synnax, folder?: group.Group): Promise<void> => {
@@ -63,13 +77,16 @@ const createChannel = async (
   c: Synnax,
   name: string = `ch_${id.create()}`,
   folder?: group.Group,
-): Promise<channel.Channel> =>
-  await c.channels.create({
+): Promise<channel.Channel> => {
+  const ch = await c.channels.create({
     name,
     dataType: DataType.FLOAT32,
     virtual: true,
     group: folder?.key,
   });
+  created.add(ch.key);
+  return ch;
+};
 
 describe("channel lookup cache", () => {
   beforeAll(async () => await waitForStreamLive(remote.connection));
@@ -249,7 +266,7 @@ describe("channel lookup cache", () => {
     const lookups = [cached.name, missed.name, cached.key];
     const found = await local.channels.lookUp(lookups);
     expect(found.map(({ key }) => key)).toEqual([cached.key, missed.key, cached.key]);
-    expect(requestsTo(send, "/channel/retrieve")).toEqual([
+    expect(ownRetrieves(send)).toEqual([
       {
         where: {
           or: [
@@ -329,7 +346,7 @@ describe("channel lookup cache", () => {
       const send = spyOnSend(local);
       const found = await local.channels.retrieve([cached.name, missed.name, absent]);
       expect(found.map(({ key }) => key)).toEqual([cached.key, missed.key]);
-      expect(requestsTo(send, "/channel/retrieve")).toEqual([
+      expect(ownRetrieves(send)).toEqual([
         {
           where: { path: { in: [cached.name, missed.name, absent] } },
           includePath: true,
