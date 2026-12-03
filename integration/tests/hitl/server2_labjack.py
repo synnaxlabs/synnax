@@ -18,6 +18,8 @@ AIN1 to AIN3 | Nothing. A floating input drifts, so no case checks its level.
 FIO4 to FIO7 | Nothing. A pull-up holds a floating line at 1.
 """
 
+from collections.abc import Callable
+
 import synnax as sy
 from tests.driver.task import create_channel, create_index, delete_channels
 from tests.hitl.labjack import (
@@ -142,16 +144,27 @@ class T7DigitalLoopback(_T7, LabJackDigitalRead):
                     enable_auto_commit=True,
                 ) as writer,
             ):
-                for value in _DIGITAL_VALUES:
-                    self.log(f"Testing: FIO0 at {value}")
+
+                def command(value: int) -> None:
                     writer.write(
                         {output.cmd_channel: value, cmd_idx.key: sy.TimeStamp.now()}
                     )
-                    self._wait_for_value(streamer, input_key, value)
+
+                self.drive(streamer, input_key, command)
         finally:
             # The Core refuses to delete a channel that a task uses.
             self.client.tasks.delete(write.key)
             delete_channels(self.client, [output.cmd_channel, output.state_channel])
+
+    def drive(
+        self, streamer: sy.Streamer, key: int, command: Callable[[int], None]
+    ) -> None:
+        """Runs with both tasks started. streamer streams FIO1 under key, and command
+        sets FIO0 to a value."""
+        for value in _DIGITAL_VALUES:
+            self.log(f"Testing: FIO0 at {value}")
+            command(value)
+            self._wait_for_value(streamer, key, value)
 
     def _wait_for_value(self, streamer: sy.Streamer, key: int, value: int) -> None:
         """Reads streamer until every sample of one frame of FIO1 is value. A frame

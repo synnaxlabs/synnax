@@ -9,8 +9,11 @@
 
 """Performance of the Linux Driver with the LabJack T7 of server-2."""
 
-from tests.hitl.labjack_perf import LabJackAnalogReadRate, LabJackLoopbackLatency
-from tests.hitl.server2_labjack import _T7
+from collections.abc import Callable
+
+import synnax as sy
+from tests.hitl.labjack_perf import LabJackAnalogReadRate, measure_loopback
+from tests.hitl.server2_labjack import _T7, T7DigitalLoopback
 
 
 class T7AnalogReadRate(_T7, LabJackAnalogReadRate):
@@ -21,10 +24,19 @@ class T7AnalogReadRate(_T7, LabJackAnalogReadRate):
     RATES_HZ = [1_000, 10_000, 25_000, 50_000]
 
 
-class T7LoopbackLatency(_T7, LabJackLoopbackLatency):
-    """Measures the time from a DAC0 command of this machine's client to the first
-    frame in which AIN0 of the T7 reads the new level. The time covers the Core both
+class T7LoopbackLatency(T7DigitalLoopback):
+    """Measures the time from a FIO0 command of this machine's client to the first
+    frame in which FIO1 of the T7 reads the new value. The time covers the Core both
     ways, the office network to server-2 both ways, the write to the T7, and up to one
     stream period."""
 
     task_name = "HITL T7 Loopback Latency"
+    # Not DAC0 to AIN0: while the T7 streams, a DAC0 write now and then sets the
+    # register but not the output.
+    SAMPLE_RATE = 5000 * sy.Rate.HZ
+    STREAM_RATE = 500 * sy.Rate.HZ
+
+    def drive(
+        self, streamer: sy.Streamer, key: int, command: Callable[[int], None]
+    ) -> None:
+        measure_loopback(self, streamer, key, command, input_name="FIO1", low=0, high=1)
