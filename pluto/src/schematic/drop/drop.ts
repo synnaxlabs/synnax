@@ -19,8 +19,11 @@ const COMMAND = "_cmd";
 const STATE = "_state";
 const VALVE = "valve";
 
-// The variants whose state reads text. Every other slot takes numbers.
-const TEXT_STATES = new Set<Node.Variant>(["string_display", "input"]);
+// The slots of each variant that read or write text. Every other slot takes numbers.
+const TEXT_SLOTS: Partial<Record<Node.Variant, readonly Node.Slot[]>> = {
+  string_display: ["state"],
+  input: ["state", "command"],
+};
 
 type Kind = "number" | "text";
 
@@ -135,7 +138,7 @@ export const bind = (
   for (const ch of channels) {
     const slot: Node.Slot = slots.state === ch.key ? "state" : "command";
     const kind: Kind =
-      slot === "state" && TEXT_STATES.has(config.variant) ? "text" : "number";
+      TEXT_SLOTS[config.variant]?.includes(slot) === true ? "text" : "number";
     if (!room.has(slot) || kindOf(ch) !== kind) return null;
   }
   return Node.bind(config, slots, spec);

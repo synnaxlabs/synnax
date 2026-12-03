@@ -173,6 +173,23 @@ describe("Drop.bind", () => {
     expect(Drop.bind(display, [ch])).toMatchObject({ channel: ch.key });
   });
 
+  it("should bind a text _cmd channel to the command of an input", () => {
+    const cmd = createChannel("msg_cmd", DataType.STRING);
+    const input = Node.createConfig({ variant: "input" });
+    expect(Drop.bind(input, [cmd])).toMatchObject({ commandChannel: cmd.key });
+  });
+
+  it("should refuse a numeric _cmd channel on an input, which writes text", () => {
+    const cmd = createChannel("x_cmd");
+    expect(Drop.bind(Node.createConfig({ variant: "input" }), [cmd])).toBeNull();
+  });
+
+  it("should bind a numeric _cmd channel to the command of a setpoint", () => {
+    const cmd = createChannel("x_cmd");
+    const setpoint = Node.createConfig({ variant: "setpoint" });
+    expect(Drop.bind(setpoint, [cmd])).toMatchObject({ commandChannel: cmd.key });
+  });
+
   it.each([
     ["a text channel on a valve", () => valve(), [createChannel("s", DataType.STRING)]],
     [
