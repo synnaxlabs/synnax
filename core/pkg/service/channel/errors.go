@@ -89,22 +89,22 @@ type channelError struct {
 	msg   string
 }
 
-// findChannelError returns the first channel error in err, of either kind, in Unwrap
-// order. It does not follow As methods.
+// findChannelError returns the first channel error in err, of either kind. When the
+// first of one kind holds the first of the other, it returns the one that holds.
 func findChannelError(err error) (channelError, bool) {
-	switch e := err.(type) {
-	case cesium.ChannelError:
-		return channelError{key: Key(e.Key), cause: e.Err, msg: e.Error()}, true
-	case distchannel.Error:
-		return channelError{key: e.Key, cause: e.Err, msg: e.Error()}, true
-	case interface{ Unwrap() error }:
-		return findChannelError(e.Unwrap())
-	case interface{ Unwrap() []error }:
-		for _, member := range e.Unwrap() {
-			if ce, ok := findChannelError(member); ok {
-				return ce, true
-			}
-		}
+	ce, cesiumOK := errors.AsType[cesium.ChannelError](err)
+	de, distOK := errors.AsType[distchannel.Error](err)
+	if cesiumOK && distOK {
+		// de holds ce when the first Cesium channel error under de is ce. A deeper one
+		// never has the text of ce, since each channel error adds its key to the text.
+		inner, ok := errors.AsType[cesium.ChannelError](de.Err)
+		cesiumOK = !ok || inner.Error() != ce.Error()
+	}
+	if cesiumOK {
+		return channelError{key: Key(ce.Key), cause: ce.Err, msg: ce.Error()}, true
+	}
+	if distOK {
+		return channelError{key: de.Key, cause: de.Err, msg: de.Error()}, true
 	}
 	return channelError{}, false
 }

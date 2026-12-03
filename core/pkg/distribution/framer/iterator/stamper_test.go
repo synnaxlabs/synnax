@@ -521,7 +521,7 @@ var _ = Describe("Time of clocks at different rates", func() {
 		Expect(dataErr.Key).To(Equal(data.Key()))
 		clockErr := MustBeOk(errors.AsType[cesium.ChannelError](dataErr.Err))
 		Expect(clockErr.Key).To(Equal(uint32(index.Key())))
-		Expect(clockErr).To(MatchError(ErrFault))
+		Expect(clockErr.Err).To(MatchError(ErrFault))
 		Expect(iter.Close()).To(MatchError(dataErr))
 	})
 
