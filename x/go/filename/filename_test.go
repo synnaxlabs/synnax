@@ -29,7 +29,7 @@ func sanitize(name string) string {
 }
 
 var _ = Describe("Sanitize", func() {
-	DescribeTable("Should replace every character a file name cannot hold",
+	DescribeTable("Should replace every character a filename cannot hold",
 		func(name, expected string) { Expect(sanitize(name)).To(Equal(expected)) },
 		Entry("path separators", `a/b\c`, "a_b_c"),
 		Entry("Windows-reserved characters", `a<b>c:d"e|f?g*h`, "a_b_c_d_e_f_g_h"),
@@ -56,7 +56,7 @@ var _ = Describe("Sanitize", func() {
 		Entry("a numbered device name", "COM1", "_COM1"),
 		Entry("a device name left bare by the trim", "prn.", "_prn"),
 	)
-	DescribeTable("Should push a hidden-file name out of the way",
+	DescribeTable("Should push a hidden-filename out of the way",
 		func(name, expected string) { Expect(sanitize(name)).To(Equal(expected)) },
 		Entry("a leading dot", ".hidden", "_.hidden"),
 		Entry("a dotfile with an extension", ".env.json", "_.env.json"),
@@ -82,7 +82,7 @@ var _ = Describe("Sanitize", func() {
 		)
 	})
 	Describe("Length", func() {
-		It("Should shorten a name too long for a file name", func() {
+		It("Should shorten a name too long for a filename", func() {
 			Expect(sanitize(strings.Repeat("a", 400))).
 				To(Equal(strings.Repeat("a", maxLength)))
 		})
@@ -103,11 +103,11 @@ var _ = Describe("Sanitize", func() {
 			Expect(sanitize("nul." + strings.Repeat("a", 400))).
 				To(SatisfyAll(HaveLen(maxLength), HavePrefix("_nul.")))
 		})
-		DescribeTable("Should reject an extension that fills a file name by itself",
+		DescribeTable("Should reject an extension that fills a filename by itself",
 			func(extension string) {
 				Expect(filename.Sanitize("report", extension)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring("leaves no room for a file name")),
+					MatchError(ContainSubstring("leaves no room for a filename")),
 				))
 			},
 			Entry("an extension the length of the limit",
@@ -158,7 +158,7 @@ var _ = DescribeTable("Stem",
 	func(name, expected string) {
 		Expect(filename.Stem(name)).To(Equal(expected))
 	},
-	Entry("bare file name", "Metrics Log.json", "Metrics Log"),
+	Entry("bare filename", "Metrics Log.json", "Metrics Log"),
 	Entry("zip archive", "Test Stand 12.zip", "Test Stand 12"),
 	Entry("slash-separated path", "a/b/Pump.json", "Pump"),
 	Entry("backslash-separated path", `a\Valve.json`, "Valve"),

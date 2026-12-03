@@ -179,7 +179,7 @@ var _ = Describe("CollectReferenced", func() {
 		Expect(result[0].Name).To(Equal("TaskState"))
 	})
 
-	It("should exclude an enum from another schema with the same file name", func() {
+	It("should exclude an enum from another schema with the same filename", func() {
 		table := resolution.NewTable()
 		Expect(table.Add(resolution.Type{
 			Name:          "Kind",

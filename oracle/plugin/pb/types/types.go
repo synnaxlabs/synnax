@@ -46,12 +46,12 @@ var primitiveMapper = pbprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.proto",
+		FilenamePattern: "types.gen.proto",
 	}
 }
 

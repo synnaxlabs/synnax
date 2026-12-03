@@ -3325,7 +3325,7 @@ var _ = Describe("Go PB Plugin", func() {
 			)
 
 			It(
-				"Should import enum translators from a schema with the same file name",
+				"Should import enum translators from a schema with the same filename",
 				func() {
 					loader.Add("schemas/x/color", `
 					@go output "x/go/color"

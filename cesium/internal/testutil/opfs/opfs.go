@@ -65,7 +65,7 @@ func (f *FS) add(kind, op string) {
 	}
 }
 
-// Ops returns the recorded operations in order, each as its kind and its file name, as
+// Ops returns the recorded operations in order, each as its kind and its filename, as
 // in "sync a.seg". A write also holds its offset and length: "write a.seg 0 512". A
 // sync or write that FailSync, FailSyncDir, or FailWrite fails records nothing.
 func (f *FS) Ops() []string {

@@ -34,7 +34,7 @@ var _ = Describe("C++ PB Plugin", func() {
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
 		pbPlugin = pb.New(pb.Options{
-			FileNamePattern: "proto.gen.h",
+			FilenamePattern: "proto.gen.h",
 		})
 	})
 
@@ -55,7 +55,7 @@ var _ = Describe("C++ PB Plugin", func() {
 	Describe("DefaultOptions", func() {
 		It("Should return options with default file pattern", func() {
 			opts := pb.DefaultOptions()
-			Expect(opts.FileNamePattern).To(Equal("proto.gen.h"))
+			Expect(opts.FilenamePattern).To(Equal("proto.gen.h"))
 		})
 	})
 
@@ -1897,9 +1897,9 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			It(
-				"Should qualify translators from a schema with the same file name",
+				"Should qualify translators from a schema with the same filename",
 				func() {
 					loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"

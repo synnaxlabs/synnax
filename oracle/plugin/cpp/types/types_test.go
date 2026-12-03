@@ -228,7 +228,7 @@ var _ = Describe("C++ Types Plugin", func() {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			It("Should leave out the types of a schema with no C++ output", func() {
 				loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"
@@ -254,7 +254,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					ToNotContain("Named")
 			})
 
-			It("Should qualify types from a schema with the same file name", func() {
+			It("Should qualify types from a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"
 

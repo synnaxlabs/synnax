@@ -46,12 +46,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.h",
+		FilenamePattern: "types.gen.h",
 	}
 }
 
@@ -195,7 +195,7 @@ func (p *Plugin) generateTypeDefFiles(
 
 func (p *Plugin) file(outputPath string, content []byte) plugin.File {
 	return plugin.File{
-		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 		Content: content,
 	}
 }
