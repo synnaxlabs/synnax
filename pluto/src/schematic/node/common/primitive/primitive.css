@@ -20,7 +20,10 @@
 
         &::before,
         &::after {
-            scale: calc(1 / var(--pluto-diagram-zoom, 1));
+            scale: var(
+                --pluto-diagram-handle-scale,
+                calc(1 / var(--pluto-diagram-zoom, 1))
+            );
         }
     }
 
