@@ -10,8 +10,11 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <memory>
+#include <string>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -23,6 +26,7 @@
 #include "driver/errors/errors.h"
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
+#include "driver/ni/ni.h"
 #include "driver/ni/read_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
@@ -1924,5 +1928,177 @@ TEST_F(SharedIndexReadTest, testRestartIgnoresReleasedWriter) {
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
     for (const auto &status: second.ctx->snapshot())
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR) << status.description;
+}
+
+namespace {
+/// @brief returns the arg of each call to fn, grouped by the DAQmx task it follows.
+std::vector<std::vector<std::string>> args_per_task(
+    const daqmx::MockAPI &mock,
+    const std::string &fn,
+    const std::string &arg
+) {
+    std::vector<std::vector<std::string>> tasks;
+    for (const auto &call: mock.calls)
+        if (call["fn"] == "CreateTask")
+            tasks.emplace_back();
+        else if (call["fn"] == fn)
+            tasks.back().push_back(call["args"][arg]);
+    return tasks;
+}
+
+/// @brief returns the session name of each DAQmx task, in creation order.
+std::vector<std::string> task_names(const daqmx::MockAPI &mock) {
+    std::vector<std::string> names;
+    for (const auto &call: mock.calls_to("CreateTask"))
+        names.push_back(call["args"]["sessionName"]);
+    return names;
+}
+
+class SplitReadTest : public ::testing::Test {
+protected:
+    std::shared_ptr<synnax::Synnax> client;
+    synnax::rack::Rack rack;
+    std::shared_ptr<daqmx::MockAPI> mock = std::make_shared<daqmx::MockAPI>();
+    std::shared_ptr<daqmx::SugaredAPI> dmx = std::make_shared<daqmx::SugaredAPI>(
+        this->mock
+    );
+
+    void SetUp() override {
+        this->client = std::make_shared<synnax::Synnax>(new_test_client());
+        this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
+    }
+
+    synnax::device::Device create_device(const std::string &location) {
+        auto dev = synnax::device::Device{
+            .key = make_unique_channel_name("ni_split_device"),
+            .rack = this->rack.key,
+            .location = location,
+            .make = "ni",
+            .model = "PXI-6255",
+            .name = location,
+        };
+        EXPECT_NIL(this->client->devices.create(dev));
+        return dev;
+    }
+
+    void create_virtual_channel(synnax::channel::Channel &ch) {
+        ch = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name("ni_split"),
+            x::telem::FLOAT64_T,
+            true
+        ));
+    }
+};
+
+/// @brief returns a counter frequency channel on the given port and device.
+x::json::json ci_frequency(
+    const int port,
+    const synnax::channel::Key channel,
+    const std::string &device
+) {
+    return {
+        {"type", "ci_frequency"},
+        {"key", "ci" + std::to_string(port)},
+        {"port", port},
+        {"disabled", false},
+        {"channel", channel},
+        {"range", {{"lower", 2}, {"upper", 10000}}},
+        {"units", "Hz"},
+        {"edge", "Rising"},
+        {"meas_method", "DynamicAvg"},
+        {"meas_time", 1000000},
+        {"divisor", 4},
+        {"terminal", ""},
+        {"custom_scale", {{"type", "none"}}},
+        {"device", device},
+    };
+}
+}
+
+/// @brief it should give each counter channel a DAQmx task of its own, as DAQmx
+/// allows one counter channel per task.
+TEST_F(SplitReadTest, CounterReadRunsOneDAQmxTaskPerCounter) {
+    const auto dev = this->create_device("dev1");
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels",
+         x::json::json::array(
+             {ci_frequency(0, ch_0.key, dev.key), ci_frequency(1, ch_1.key, dev.key)}
+         )},
+    };
+    auto p = x::json::Parser(j);
+    const ReadTaskConfig cfg(this->client, p, "ni_counter_read");
+    ASSERT_NIL(p.error());
+    const auto hw = ASSERT_NIL_P(
+        (make_hardware<hardware::daqmx::CounterReader, ReadTaskSource<double>>(
+            this->dmx,
+            "my_task",
+            cfg
+        ))
+    );
+    EXPECT_NE(dynamic_cast<hardware::SplitReader<double> *>(hw.get()), nullptr);
+    EXPECT_EQ(
+        task_names(*this->mock),
+        (std::vector<std::string>{"my_task [0]", "my_task [1]"})
+    );
+    EXPECT_EQ(
+        args_per_task(*this->mock, "CreateCIFreqChan", "counter"),
+        (std::vector<std::vector<std::string>>{{"dev1/ctr0"}, {"dev1/ctr1"}})
+    );
+}
+
+/// @brief it should keep a hardware-timed analog read across two devices in one
+/// DAQmx task, so its channels share one sample clock.
+TEST_F(SplitReadTest, HardwareTimedAnalogReadRunsOneDAQmxTask) {
+    const auto dev_1 = this->create_device("dev1");
+    const auto dev_2 = this->create_device("dev2");
+    synnax::channel::Channel ch_0;
+    synnax::channel::Channel ch_1;
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_0));
+    ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(ch_1));
+    x::json::json channel{
+        {"type", "ai_voltage"},
+        {"key", "ai0"},
+        {"port", 0},
+        {"disabled", false},
+        {"terminal_config", "Cfg_Default"},
+        {"range", {{"lower", -10}, {"upper", 10}}},
+        {"custom_scale", {{"type", "none"}}},
+        {"channel", ch_0.key},
+        {"device", dev_1.key},
+    };
+    auto second = channel;
+    second["key"] = "ai1";
+    second["channel"] = ch_1.key;
+    second["device"] = dev_2.key;
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"sample_rate", 25},
+        {"stream_rate", 25},
+        {"channels", x::json::json::array({channel, second})},
+    };
+    auto p = x::json::Parser(j);
+    const ReadTaskConfig cfg(this->client, p, "ni_analog_read");
+    ASSERT_NIL(p.error());
+    const auto hw = ASSERT_NIL_P(
+        (make_hardware<hardware::daqmx::AnalogReader, ReadTaskSource<double>>(
+            this->dmx,
+            "my_task",
+            cfg
+        ))
+    );
+    EXPECT_EQ(dynamic_cast<hardware::SplitReader<double> *>(hw.get()), nullptr);
+    EXPECT_EQ(task_names(*this->mock), (std::vector<std::string>{"my_task"}));
+    EXPECT_EQ(
+        args_per_task(*this->mock, "CreateAIVoltageChan", "physicalChannel"),
+        (std::vector<std::vector<std::string>>{{"dev1/ai0", "dev2/ai0"}})
+    );
+    EXPECT_EQ(this->mock->calls_to("CfgSampClkTiming").size(), 1);
 }
 }

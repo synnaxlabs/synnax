@@ -26,8 +26,8 @@ cc_library(
 )
 
 cc_test(
-    name = "split_test",
-    srcs = ["split_test.cpp"],
+    name = "hardware_test",
+    srcs = ["hardware_test.cpp"],
     deps = [
         ":hardware",
         "//x/cpp/testutil",
