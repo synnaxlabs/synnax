@@ -101,9 +101,8 @@ const Form: FC = () => {
   return (
     <Task.Views.List<DOChannel>
       path={root.config.channels}
-      createChannel={(channels, copy) =>
-        Channel.createNextDO(channels, { copy }, devices)
-      }
+      // A new row takes the device of the last row, whatever row is selected.
+      createChannel={(channels) => Channel.createNextDO(channels, {}, devices)}
       listItem={listItem}
       columns={LINE_COLUMNS}
       channelColumns={Task.Views.LIST_WRITE_CHANNEL_COLUMNS}
