@@ -407,7 +407,7 @@ TEST(ChannelsTest, ParseAIStrainGaugeChan) {
     EXPECT_EQ(call["args"]["leadWireResistance"], 0);
 }
 
-TEST(ChannelsTest, ParseAITempBuiltInChan) {
+TEST(ChannelsTest, ParseAITempBuiltinChan) {
     x::json::json j = {
         {"type", "ai_temp_builtin"},
         {"key", "channel_a"},
@@ -488,7 +488,7 @@ TEST(ChannelsTest, ParseAIThermocoupleConstCJC) {
 }
 
 /// @brief a built-in CJC source carries neither the reference nor the port.
-TEST(ChannelsTest, ParseAIThermocoupleBuiltInCJC) {
+TEST(ChannelsTest, ParseAIThermocoupleBuiltinCJC) {
     x::json::json j = {
         {"channels.0",
          {{"type", "ai_thermocouple"},
