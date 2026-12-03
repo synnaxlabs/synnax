@@ -133,7 +133,10 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 					Should(BeFalse())
 				renameFolder(ctx, g.Key, "ren_stand2")
 				Eventually(hasStatus(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
-					Should(BeTrue(), "no status after the rename of the folder on its path")
+					Should(
+						BeTrue(),
+						"no status after the rename of the folder on its path",
+					)
 			})
 
 		It("Should mark a calculation that reads a path through a moved folder",
@@ -149,7 +152,10 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 						SetParent(ctx, new(rig.ResourceID()), g.Key)
 				})).To(Succeed())
 				Eventually(hasStatus(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
-					Should(BeTrue(), "no status after the move of the folder on its path")
+					Should(
+						BeTrue(),
+						"no status after the move of the folder on its path",
+					)
 			})
 
 		It("Should mark a calculation that reads a path through a folder under a "+
@@ -166,7 +172,10 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 				Should(BeFalse())
 			renameFolder(ctx, outer.Key, "nest_outer2")
 			Eventually(hasStatus(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
-				Should(BeTrue(), "no status after the rename of a folder above its folder")
+				Should(
+					BeTrue(),
+					"no status after the rename of a folder above its folder",
+				)
 		})
 
 		It("Should heal a calculation when a folder rename makes its path name a "+
@@ -183,7 +192,9 @@ var _ = Describe("Check: a folder change under a calculation that reads a path",
 			renameFolder(ctx, p.Key, "heal_old")
 			renameFolder(ctx, q.Key, "heal_p")
 			Eventually(hasStatus(ctx, c.Key()), 2*time.Second, 10*time.Millisecond).
-				Should(BeFalse(), "a status after a folder rename put the channel back "+
-					"at the path it reads")
+				Should(
+					BeFalse(),
+					"a status after a folder rename put the channel back at its path",
+				)
 		})
 	})
