@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <chrono>
 #include <future>
 #include <memory>
 
@@ -130,6 +131,10 @@ TEST(TestAuth, LoginCancelledWhileOtherLoginRuns) {
     auto second = std::async(std::launch::async, [&] {
         return mw->authenticate({}, canceler);
     });
+    EXPECT_EQ(
+        second.wait_for(std::chrono::milliseconds(50)),
+        std::future_status::timeout
+    );
     canceler->cancel();
     ASSERT_OCCURRED_AS(second.get(), x::errors::CANCELLED);
     held->released.set_value();
