@@ -76,7 +76,8 @@ const defaultLabel = (client: Client, config: Node.Config): string | undefined =
  * useChangeSymbol returns a callback that changes the given symbols to the symbol the
  * input names, dispatched as a single undoable step. A label that still reads the old
  * symbol's name takes the new symbol's name. A symbol node drops the bindings that
- * spec, the spec of its new symbol, orphans.
+ * spec, the spec of its new symbol, orphans. Each node keeps the channels in its slots,
+ * as {@link Node.changeConfig} moves them.
  * @throws {Error} if the input names a symbol node and spec is unset.
  */
 export const useChangeSymbol = () => {
@@ -94,11 +95,9 @@ export const useChangeSymbol = () => {
       const config = s.nodes.find((n) => n.key === k)?.config;
       if (config == null || !Node.isConfig(config))
         throw new Error(`Element ${k} is not a symbol`);
-      let next: Node.Config = Node.changeConfig(config, input);
-      if (next.variant === "symbol") {
-        if (spec == null) throw new Error(`No spec to change ${k} to a symbol node`);
-        next = schematic.dropOrphans(next, spec.states, spec.commands);
-      }
+      if (input.variant === "symbol" && spec == null)
+        throw new Error(`No spec to change ${k} to a symbol node`);
+      const next: Node.Config = Node.changeConfig(config, input, spec);
       if (Node.symbolKey(next) === Node.symbolKey(config)) return [];
       if (
         "label" in config &&

@@ -120,16 +120,37 @@ const ConfirmChange = ({
 
 const useConfirm = Modals.createPrompt<boolean, ConfirmChangeParams>(ConfirmChange);
 
-const losing = (
+// A binding that holds only its channels moves whole when the new config holds them.
+const moves = (
+  binding: schematic.StateBinding,
+  { state, command }: Schematic.Node.Slots,
+): boolean =>
+  binding.source?.type === "channel" &&
+  binding.source.key === state &&
+  binding.source.command === command &&
+  Object.entries(binding).every(([k, v]) => k === "key" || k === "source" || v == null);
+
+const losing = <V extends Schematic.Node.Variant>(
   configs: Map<string, Schematic.Node.Config>,
-  variant: Schematic.Node.Variant,
+  input: Schematic.Node.Input<V>,
   spec: Bindable,
 ): LosingNode[] =>
   [...configs].flatMap(([key, config]): LosingNode[] => {
-    const settingsLost = config.variant !== variant;
+    const settingsLost = config.variant !== input.variant;
     if (config.variant !== "symbol")
       return settingsLost ? [{ key, config, lost: null }] : [];
-    const lost = schematic.orphans(config, spec.states, spec.commands);
+    const orphans = schematic.orphans(config, spec.states, spec.commands);
+    const kept = Schematic.Node.slotsOf(
+      Schematic.Node.changeConfig(config, input, spec),
+      spec,
+    );
+    const lost = {
+      ...orphans,
+      states: orphans.states.filter((k) => {
+        const binding = config.states.find((b) => b.key === k);
+        return binding == null || !moves(binding, kept);
+      }),
+    };
     const count = lost.states.length + lost.overrides.length + lost.commands.length;
     return settingsLost || count > 0 ? [{ key, config, lost, settingsLost }] : [];
   });
@@ -147,7 +168,7 @@ const sameLosses = (a: LosingNode[], b: LosingNode[]): boolean =>
  * @returns a callback that resolves true when a change to the item that input names may
  * go ahead. read returns the configs to change, and spec is the spec of a symbol. It
  * asks first when the change gives a node a different variant, or removes a binding
- * from a symbol node. It asks again if what the nodes lose changes while it asks. With
+ * from a symbol node. A binding whose channels the new symbol keeps is not removed. It asks again if what the nodes lose changes while it asks. With
  * no spec, the new item takes no bindings, so a change to it removes each one.
  */
 export const useConfirmChange = () => {
@@ -157,10 +178,10 @@ export const useConfirmChange = () => {
     input: Schematic.Node.Input<V>,
     spec: Bindable = NO_SPEC,
   ): Promise<boolean> => {
-    let nodes = losing(read(), input.variant, spec);
+    let nodes = losing(read(), input, spec);
     while (nodes.length > 0) {
       if ((await confirm({ nodes, spec })) !== true) return false;
-      const now = losing(read(), input.variant, spec);
+      const now = losing(read(), input, spec);
       if (sameLosses(nodes, now)) return true;
       nodes = now;
     }
