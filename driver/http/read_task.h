@@ -90,7 +90,7 @@ public:
 };
 
 /// @brief builds the static request for each read endpoint.
-/// @param conn the resolved device connection.
+/// @param conn the resolved server connection.
 /// @param endpoints the endpoints to build requests for.
 /// @returns one request per endpoint, in order. An endpoint whose method carries no
 /// request body drops the body it stores, so a value left behind by a method change
@@ -116,10 +116,12 @@ public:
 /// @param ctx the task context providing access to the Synnax client.
 /// @param task the Synnax task definition containing the configuration JSON.
 /// @param processor the shared HTTP processor for executing requests.
+/// @param reader reads the secrets and certificates of the server of the task.
 /// @returns the configured result paired with an error.
 std::pair<common::ConfigureResult, x::errors::Error> configure_read(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
-    const std::shared_ptr<Processor> &processor
+    const std::shared_ptr<Processor> &processor,
+    const secret::Reader &reader
 );
 }

@@ -15,73 +15,25 @@
 
 using namespace driver::http;
 
-TEST(ParseMethodTest, ParsesGET) {
-    x::json::Parser p(x::json::json{{"method", "GET"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::GET);
-    EXPECT_TRUE(p.ok());
+/// @brief it should parse each method that the Driver sends.
+TEST(ParseMethodTest, ParsesEachMethod) {
+    for (const auto m: {
+             Method::GET,
+             Method::HEAD,
+             Method::POST,
+             Method::PUT,
+             Method::DEL,
+             Method::PATCH,
+             Method::OPTIONS,
+             Method::QUERY_METHOD,
+         })
+        EXPECT_EQ(ASSERT_NIL_P(parse_method(to_string(m))), m);
 }
 
-TEST(ParseMethodTest, ParsesPOST) {
-    x::json::Parser p(x::json::json{{"method", "POST"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::POST);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesPUT) {
-    x::json::Parser p(x::json::json{{"method", "PUT"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::PUT);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesDELETE) {
-    x::json::Parser p(x::json::json{{"method", "DELETE"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::DEL);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesPATCH) {
-    x::json::Parser p(x::json::json{{"method", "PATCH"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::PATCH);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesHEAD) {
-    x::json::Parser p(x::json::json{{"method", "HEAD"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::HEAD);
-    EXPECT_TRUE(p.ok());
-}
-
-TEST(ParseMethodTest, ParsesOPTIONS) {
-    x::json::Parser p(x::json::json{{"method", "OPTIONS"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::OPTIONS);
-    EXPECT_TRUE(p.ok());
-}
-
-/// @brief it should parse QUERY.
-TEST(ParseMethodTest, ParsesQUERY) {
-    x::json::Parser p(x::json::json{{"method", "QUERY"}});
-    EXPECT_EQ(parse_method(p, "method"), Method::QUERY_METHOD);
-    EXPECT_TRUE(p.ok());
-}
-
-/// @brief it should refuse TRACE and CONNECT as validation errors.
-TEST(ParseMethodTest, RejectsTRACEAndCONNECT) {
-    ASSERT_OCCURRED_AS_P(parse_method("TRACE"), x::errors::VALIDATION);
-    ASSERT_OCCURRED_AS_P(parse_method("CONNECT"), x::errors::VALIDATION);
-}
-
-TEST(ParseMethodTest, UnknownMethodErrors) {
-    x::json::Parser p(x::json::json{{"method", "INVALID"}});
-    // should default to GET
-    EXPECT_EQ(parse_method(p, "method"), Method::GET);
-    EXPECT_FALSE(p.ok());
-}
-
-TEST(ParseMethodTest, MissingFieldErrors) {
-    x::json::Parser p(x::json::json::object());
-    // should default to GET
-    EXPECT_EQ(parse_method(p, "method"), Method::GET);
-    EXPECT_FALSE(p.ok());
+/// @brief it should refuse TRACE, CONNECT, and unknown methods as validation errors.
+TEST(ParseMethodTest, RejectsUnknownMethods) {
+    for (const auto *m: {"TRACE", "CONNECT", "INVALID", ""})
+        ASSERT_OCCURRED_AS_P(parse_method(m), x::errors::VALIDATION);
 }
 
 TEST(ToStringTest, GET) {
