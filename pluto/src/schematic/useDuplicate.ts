@@ -146,7 +146,7 @@ export const useDuplicate = ({
       const from = drag.from.get(n.key);
       return from != null && !xy.equals(from, n.position);
     });
-    if (moved === true) void drag.tx.commit({ follows: true });
+    if (moved === true) void drag.tx.commit({ gathers: true });
     else drag.tx.abort();
   };
 

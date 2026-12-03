@@ -1371,6 +1371,47 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should take back the copy and a move with a pause in one undo step", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      const paused = xy.translate(from, { x: 0, y: 60 });
+      const to = xy.translate(from, { x: 0, y: 120 });
+      await step("pointerdown", from, 1, ALT);
+      await glide(from, paused, 1, ALT);
+      // Longer than the window in which moves join one undo entry.
+      await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
+      await glide(paused, to, 1, ALT);
+      await step("pointerup", to, 0, ALT);
+      await nodesOf(s, 3);
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.map((n) => [n.key, n.position])).toEqual([
+          ["a", { x: 100, y: 100 }],
+          ["b", { x: 400, y: 100 }],
+        ]);
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+      });
+    });
+
+    it("should keep a drag just before an Option-drag out of its undo step", async () => {
+      // With no pipes, both drags move the same symbol and nothing else.
+      const s = await renderSchematic(NODES, [], ["b"]);
+      const from = body("b");
+      const dropped = xy.translate(from, { x: 0, y: 60 });
+      await drag(from, dropped);
+      const placed = toFlow(body("b"));
+      await drag(dropped, xy.translate(dropped, { x: 0, y: 60 }), ALT);
+      await nodesOf(s, 3);
+      s.undo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes).toHaveLength(2);
+        expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(100);
+        expect(near(toFlow(body("b")), placed)).toBe(true);
+      });
+    });
+
     it("should repeat the move on the next Control+D", async () => {
       const s = await renderSchematic(NODES, [PIPE], ["b"]);
       const from = body("b");
