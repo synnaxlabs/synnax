@@ -53,8 +53,8 @@ With the key, the client sends `idempotency-age`: the time span since its first 
 with that key, read twice from the client's own wall clock. Both readings come from one
 clock, so its offset from the Core clock cancels out; a host with no NTP still works.
 The Core uses the age to refuse a retry that comes after the record could have expired
-(§3.2). A key without an age, or with a negative or malformed age, is a validation
-error.
+(§3.2). A key without an age, or with a malformed age, is a validation error. The Core
+reads a negative age, from a clock stepped back, as zero.
 
 A param, not a request field, because a field changes the schema of every create. The TS
 client already takes per-call params (`freighter/ts/src/unary.ts:29`). The C++ and
@@ -72,7 +72,7 @@ call, inside the transaction:
 1. Refuse a call whose age is over the TTL with a validation error, and run nothing.
 2. Derive with HKDF-SHA256 from the key, salted with the subject and the path: a record
    ID, a response key, and a request MAC key.
-3. Look up the record. When one exists and has not expired, compare the MAC of the
+3. Look up the record. When the sweep has not deleted it, compare the MAC of the
    request. A match checks access again (below), then returns the decrypted response and
    writes nothing. A mismatch is a validation error: the key was used for another
    request.
@@ -119,8 +119,9 @@ nearest analog is the session table, swept by `auth.Service.Run`
   is longer than any Driver outage we plan for (RFC 0113), at a small cost. The docs
   publish the TTL.
 - **Sweep**: Every TTL / 24, deletes records older than the TTL plus one day. The extra
-  day covers clock drift and time on the wire, so a call that passes step 1 always finds
-  its record.
+  day covers drift, time on the wire, and a client clock stepped back by less than a
+  day, so a call that passes step 1 finds its record. A step back of more than a day can
+  still rerun a late create.
 - **Max response** (`--idempotency-max-response`, default 1 MB): A keyed call whose
   response is larger fails with a validation error before commit.
 
