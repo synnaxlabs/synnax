@@ -1518,6 +1518,8 @@ func channelPolicies(holders *taskconfig.Holders) tree.Policies {
 			{Table: "log", Name: "channels.channel"}:                         keep,
 			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
 			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
+			{Table: "arc", Name: "reads"}:                                    keep,
+			{Table: "arc", Name: "writes"}:                                   keep,
 			{Table: "channel", Name: "index"}:                                keep,
 			{Table: "channel", Name: "rewires.from"}:                         keep,
 			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,
