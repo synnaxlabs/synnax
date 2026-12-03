@@ -29,7 +29,7 @@ APIKey struct {
         @doc value "is a label that tells the subject's keys apart."
     }
     created telem.TimeStamp {
-        @doc value "is when the key was created."
+        @doc value "is when the key's current secret was created."
     }
 
     @doc value  "is a stored API key. A subject holds any number of them."
