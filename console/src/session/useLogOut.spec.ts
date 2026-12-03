@@ -22,9 +22,9 @@ const PROJECT_KEY = "11111111-1111-4111-8111-111111111111";
 const PANEL_KEY = "22222222-2222-4222-8222-222222222222";
 const TAB_KEY = "33333333-3333-4333-8333-333333333333";
 
-describe("useLogout", () => {
+describe("useLogOut", () => {
   it("should clear Core, project, panel session state, and hide nav drawers", async () => {
-    const { result, store } = await renderHookWithConsole(() => Session.useLogout());
+    const { result, store } = await renderHookWithConsole(() => Session.useLogOut());
 
     act(() => {
       store.dispatch(Core.select("LOCAL"));
@@ -75,7 +75,7 @@ describe("useLogout", () => {
       enablePrerender: false,
       openKV: () => db,
     });
-    const { result } = await renderHookWithConsole(() => Session.useLogout(), {
+    const { result } = await renderHookWithConsole(() => Session.useLogOut(), {
       store,
     });
     const settle = async () =>
@@ -107,7 +107,7 @@ describe("useLogout", () => {
   });
 
   it("should return a stable callback across renders", async () => {
-    const { result, rerender } = await renderHookWithConsole(() => Session.useLogout());
+    const { result, rerender } = await renderHookWithConsole(() => Session.useLogOut());
     const first = result.current;
     rerender();
     expect(result.current).toBe(first);

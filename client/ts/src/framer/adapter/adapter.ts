@@ -12,7 +12,7 @@ import { type CrudeSeries, errors, Series } from "@synnaxlabs/x";
 import { channel } from "@/channel";
 import { NotFoundError, ValidationError } from "@/errors";
 import { Codec } from "@/framer/codec";
-import { addTime, type CrudeFrame, Frame, recordColumn } from "@/framer/frame";
+import { addTime, type CrudeFrame, Frame } from "@/framer/frame";
 
 /**
  * Looks up the channel of each lookup, in order, a repeat included. No lookups return
@@ -256,14 +256,14 @@ export class WriteAdapter {
         throw new ValidationError(`
         Received an array of channel names or keys but no array of series.
         `);
+      if (series.length !== columnsOrData.length)
+        throw new ValidationError(
+          `Received ${columnsOrData.length} channels but ${series.length} series.`,
+        );
       const cols = [];
       const data = [];
       for (let i = 0; i < columnsOrData.length; i++) {
         const pld = await this.fetchChannel(columnsOrData[i]);
-        if (i >= series.length)
-          throw new ValidationError(`
-          Received an array of channel names or keys but not enough series.
-          `);
 
         const s = new Series({
           data: series[i] as CrudeSeries,
@@ -297,7 +297,7 @@ export class WriteAdapter {
     const kvs = Object.entries(columnsOrData);
     for (let i = 0; i < kvs.length; i++) {
       const [k, v] = kvs[i];
-      const pld = await this.fetchChannel(recordColumn(k));
+      const pld = await this.fetchChannel(channel.lookupOf(k));
       const s = new Series({ data: v, dataType: pld.dataType });
       cols.push(pld.key);
       data.push(s);

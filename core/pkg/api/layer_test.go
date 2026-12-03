@@ -819,6 +819,23 @@ var _ = Describe("BindTo", func() {
 		Expect(hasData()).To(BeFalse())
 	})
 
+	It("Should delete a time range of a virtual channel as a no-op", func(
+		ctx SpecContext,
+	) {
+		virtual := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &virtual)
+		})).To(Succeed())
+		Expect(post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
+			Keys:   channel.Keys{virtual.Key()},
+			Bounds: telem.TimeRangeMax,
+		}, nil)).To(Succeed())
+	})
+
 	It("Should name the channels of a Cesium error that a gated route returns", func(
 		ctx SpecContext,
 	) {
@@ -930,7 +947,7 @@ var _ = Describe("BindTo", func() {
 		status, body := readFrames(calc.Key())
 		Expect(status).To(Equal(http.StatusBadRequest))
 		Expect(decodeError(body)).To(MatchError(fmt.Sprintf(
-			"channel %q: cannot open an iterator on a virtual channel: unsupported: query",
+			"channel %q: cannot open iterator on virtual channel: unsupported: query",
 			source.Name,
 		)))
 	})

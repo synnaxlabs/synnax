@@ -20,7 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
@@ -55,6 +55,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	TS *cesium.DB
+	// Framer claims the leased virtual channels of a delete, so that no writer holds
+	// them while they go. OpenService registers the Service as its channel resolver.
+	//
+	// [REQUIRED]
+	Framer *framer.Service
 	// DB is the metadata database backing the channel table.
 	//
 	// [REQUIRED]
@@ -91,6 +96,7 @@ func (c ServiceConfig) Validate() error {
 	v := validate.New("service.channel")
 	v.NotNil("channel", c.Channel)
 	v.NotNil("ts", c.TS)
+	v.NotNil("framer", c.Framer)
 	v.NotNil("db", c.DB)
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("limit", c.Limit)
@@ -104,6 +110,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.TS = override.Nil(c.TS, other.TS)
+	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.Limit = override.Nil(c.Limit, other.Limit)
@@ -143,7 +150,9 @@ type Service struct {
 	}
 }
 
-// OpenService opens a channel service using the provided configuration(s).
+// OpenService opens a channel service using the provided configuration(s). It registers
+// the service as the channel resolver of cfg.Framer, which uses it for the records of
+// free and virtual channels.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := config.New(ServiceConfig{
 		ValidateNames: new(true),
@@ -205,6 +214,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		return nil, err
 	}
 	s.mu.externalNonVirtualSet.Insert(KeysFromChannels(externalNonVirtualChannels)...)
+	cfg.Framer.SetChannelResolver(distributionResolver{svc: s})
 	return s, nil
 }
 
@@ -367,36 +377,28 @@ func calculationReads(
 	return reads, nil
 }
 
-// freeIndexResolver adapts the Service to the distribution framer writer's
-// FreeIndexResolver interface without exposing resolution on the Service itself.
-type freeIndexResolver struct{ svc *Service }
+// distributionResolver adapts the Service to the distribution channel.Resolver
+// interface without exposing resolution on the Service itself.
+type distributionResolver struct{ svc *Service }
 
-func (r freeIndexResolver) ResolveFreeIndexes(
+// Resolve implements channel.Resolver.
+func (r distributionResolver) Resolve(
 	ctx context.Context,
 	keys Keys,
-) (map[Key]Key, error) {
+) (map[Key]channel.Channel, error) {
+	// The read takes no lock of the DB, since a caller can hold a transaction.
 	var channels []Channel
-	if err := r.svc.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return r.svc.NewRetrieve().
-			Where(MatchKeys(keys...)).
-			Entries(&channels).
-			Exec(ctx, snap)
-	}); err != nil {
+	if err := r.svc.NewRetrieve().
+		Where(MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, r.svc.db); err != nil {
 		return nil, err
 	}
-	indexes := make(map[Key]Key)
+	records := make(map[Key]channel.Channel, len(channels))
 	for _, ch := range channels {
-		if ch.Free() && ch.Index() != 0 {
-			indexes[ch.Key()] = ch.Index()
-		}
+		records[ch.Key()] = ch.Distribution()
 	}
-	return indexes, nil
-}
-
-// FreeIndexResolver returns the resolver the distribution framer writer uses to stamp
-// free frames with per-index alignments.
-func (s *Service) FreeIndexResolver() writer.FreeIndexResolver {
-	return freeIndexResolver{svc: s}
+	return records, nil
 }
 
 // NewWriter returns a Writer scoped to tx.

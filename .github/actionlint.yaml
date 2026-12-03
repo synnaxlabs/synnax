@@ -13,6 +13,7 @@ self-hosted-runner:
     - macos-build-bot
     - review
     - ubuntu-build-bot
+    - ubuntu-cpp-bot
     - ubuntu-test-bot
     - windows-build-bot
     - windows-test-bot

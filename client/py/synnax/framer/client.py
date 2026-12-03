@@ -45,12 +45,14 @@ from x.fs import FilePath
 from x.params import deprecate_positional
 
 # A str is a Sequence[str], so a list or tuple of names keeps the overloads disjoint.
+# mypy types a list display against a union of sequences as list[object], so a list of
+# keys and paths takes an overload of its own.
 _FrameParams: TypeAlias = (
     channel.Payload
     | Sequence[channel.Key]
     | Sequence[channel.Payload]
     | list[str]
-    | tuple[str, ...]
+    | tuple[channel.Key | str, ...]
 )
 
 
@@ -289,6 +291,15 @@ class Client:
         reduction: Reduction | None = None,
     ) -> Frame: ...
 
+    @overload
+    def read(
+        self,
+        tr: TimeRange | Sequence[TimeRange],
+        channels: list[channel.Key | str],
+        *,
+        reduction: Reduction | None = None,
+    ) -> Frame: ...
+
     @deprecate_positional("reduction")
     def read(
         self,
@@ -385,6 +396,14 @@ class Client:
         n: int = 1,
     ) -> Frame: ...
 
+    @overload
+    def read_latest(
+        self,
+        channels: list[channel.Key | str],
+        *,
+        n: int = 1,
+    ) -> Frame: ...
+
     @deprecate_positional("n")
     def read_latest(
         self,
@@ -438,9 +457,11 @@ class Client:
         :param exclude_groups: Writer group IDs whose frames should be filtered out by
         the Core. Used for telemetry bypass deduplication.
         :param keep_alive: Deprecated and ignored. Set keep_alive on the client.
-        :param on_missed: Called when the Core drops frames because the streamer fell
-        behind. Called once for each run of drops, after a logged warning. The stream
-        continues, and the dropped frames never arrive.
+        :param on_missed: Called when the streamer misses changes, because the Core
+        dropped frames when the streamer fell behind or because the caller's access
+        changed. Called once for each run of drops, and once each time the Core finds
+        that the access changed, which can cover several access changes. Called after
+        a logged warning. The stream continues, and the missed changes never arrive.
         """
         _warn_streamer_keep_alive(keep_alive, stacklevel=4)
         adapter = ReadFrameAdapter(self._channels)
