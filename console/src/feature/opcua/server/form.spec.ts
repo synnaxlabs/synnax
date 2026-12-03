@@ -26,6 +26,13 @@ describe("OPCUA.Server.useForm", async () => {
   const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
   const wrapper = await createAsyncSynnaxWrapper({ client });
 
+  it("should start a new server with the endpoint scheme", () => {
+    const { result } = renderHook(() => OPCUA.Server.useForm({ query: null }), {
+      wrapper,
+    });
+    expect(result.current.form.get(path.connection.endpoint).value).toBe("opc.tcp://");
+  });
+
   it("should create a new server on the first save", async () => {
     const name = uniqueName("opcua_server");
     const { result } = renderHook(() => OPCUA.Server.useForm({ query: null }), {
