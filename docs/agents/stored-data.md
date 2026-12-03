@@ -59,7 +59,7 @@ records. Where each domain keeps its facts is in `domain-model.md`.
 - Checked by: the plan review, before the code; Oracle's analyzer; and migration specs
   against data from the last stable release.
 
-<!-- R-dc8d77 ruled -->
+<!-- R-a6909b ruled Q2149 -->
 
 - A base config type SHOULD name the trait it adds, such as `KeyedConfig`. A schema
   field that holds a key SHOULD use the typed key, such as `channel.Key`.

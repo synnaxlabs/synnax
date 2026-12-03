@@ -118,12 +118,12 @@ This generalizes: wrap the best-fitting existing general-purpose error
 instead of a fresh one-off. Introduce a new error type only when none fits, and justify
 it in conversation, not a comment.
 
-<!-- R-1a339a ruled -->
+<!-- R-809a7c ruled Q2149 -->
 
 - A check that finds validation problems SHOULD return them as path errors, which
   clients already decode.
 
-<!-- R-e8fbc9 ruled -->
+<!-- R-e7f177 ruled Q2149 -->
 
 - A validation message SHOULD state the limit plainly, never with the word "legacy".
 

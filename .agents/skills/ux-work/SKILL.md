@@ -118,4 +118,5 @@ A redesign starts with the approach (`design` section 1). Then:
    for the old text, and update them in the same PR.
 
 Scratch files (option switches, demo data writers, inspection pages) SHOULD NOT be
-committed. Revert them before the turn ends, and prove it with `git status`.
+committed. Remove them when the user locks an option (step 7), and before any commit;
+prove it with `git status`.

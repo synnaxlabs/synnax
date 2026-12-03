@@ -355,7 +355,7 @@ is cut wrong**
 - Generalizes to: designs, RFC phases, and integrations.
 - Checked by: the plan review.
 
-<!-- R-217539 ruled -->
+<!-- R-37c86f ruled Q2149 -->
 
 **You SHOULD pick the architecture first, then decide for each part whether to use a
 library or build our own**
