@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -74,25 +75,25 @@ func (r *resolver) Resolve(ctx context.Context, name string) (*symbol.Symbol, er
 		return s, nil
 	}
 	sym, resolveErr := r.SymbolResolver.Resolve(ctx, name)
-	// The analysis reports an ambiguous name as a diagnostic, like an unknown one.
-	_, ambiguous := errors.AsType[AmbiguousNameError](resolveErr)
-	switch {
-	case errors.Is(resolveErr, query.ErrNotFound):
+	if errors.Is(resolveErr, query.ErrNotFound) {
 		if s, ok := r.temp.unstored[name]; ok {
 			return s, nil
 		}
 		r.unresolved.Add(name)
-	case resolveErr != nil && !ambiguous && r.readErr == nil:
+	} else if resolveErr != nil && r.readErr == nil {
 		r.readErr = resolveErr
 	}
-	return sym, resolveErr
+	if resolveErr != nil {
+		return nil, resolveErr
+	}
+	return sym, nil
 }
 
 // NewCalculationRoot returns the root that a calculation's expression resolves in: the
 // channels that resolver gives and the standard library with no module that a program
-// can import, since a calculation imports none.
-func NewCalculationRoot(resolver arc.SymbolResolver) *symbol.Symbol {
-	return symbol.NewRoot(resolver, calculationSymbols())
+// can import, since a calculation imports none. cfg is how the expression is lexed.
+func NewCalculationRoot(resolver arc.SymbolResolver, cfg parser.Config) *symbol.Symbol {
+	return symbol.NewRoot(resolver, calculationSymbols(), symbol.WithParserConfig(cfg))
 }
 
 func calculationSymbols() []*symbol.Symbol {
@@ -134,7 +135,7 @@ func (a *CalculationAnalyzer) Analyze(
 	if a.stl == nil {
 		a.stl = calculationSymbols()
 	}
-	root := symbol.NewRoot(a.resolver, a.stl)
+	root := symbol.NewRoot(a.resolver, a.stl, symbol.WithParserConfig(a.cfg))
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
 	if a.resolver.readErr != nil {
@@ -144,6 +145,13 @@ func (a *CalculationAnalyzer) Analyze(
 		return CalculationAnalysisResult{
 			Unresolved: a.resolver.unresolved.Slice(),
 		}, aCtx.Diagnostics
+	}
+	inferredDataType, ok := dataType.ToTelem()
+	if !ok {
+		aCtx.Diagnostics.Add(diagnostics.Errorf(
+			t, "the expression of calculated channel %q returns no value", ch.Name,
+		))
+		return CalculationAnalysisResult{}, aCtx.Diagnostics
 	}
 	s := &symbol.Symbol{
 		Name: ch.Name,
@@ -163,7 +171,6 @@ func (a *CalculationAnalyzer) Analyze(
 			deps = append(deps, Key(k))
 		}
 	}
-	inferredDataType := dataType.ToTelem()
 	if lo.ContainsBy(ch.Operations, func(op Operation) bool {
 		return op.Type == OperationTypeDerivative
 	}) {

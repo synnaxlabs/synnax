@@ -39,7 +39,10 @@ var _ = Describe("Module member names in a calculation", Ordered, func() {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: NameRules(),
+		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{

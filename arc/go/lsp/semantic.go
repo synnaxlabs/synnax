@@ -163,10 +163,7 @@ func pathChannelIdents(
 	var out set.Set[int]
 	for _, p := range barePaths(tokens, imports) {
 		first := tokens[p.idents[0]]
-		scope := findScopeAtInternalPosition(
-			docIR.Symbols,
-			position{Line: first.GetLine(), Col: first.GetColumn()},
-		)
+		scope := symbol.ScopeAt(docIR.Symbols, first.GetLine(), first.GetColumn())
 		sym, err := scope.ResolveName(ctx, p.name, symbol.WithoutUsageTracking)
 		if err != nil || sym.Kind != symbol.KindChannel {
 			continue
@@ -427,10 +424,7 @@ func classifyTokenAt(
 		if docIR.Symbols == nil || qualifier == "" {
 			return nil
 		}
-		scope := findScopeAtInternalPosition(
-			docIR.Symbols,
-			position{Line: line1, Col: col0},
-		)
+		scope := symbol.ScopeAt(docIR.Symbols, line1, col0)
 		mod, err := scope.Resolve(ctx, qualifier, symbol.WithoutUsageTracking)
 		if err != nil {
 			return nil
@@ -461,7 +455,7 @@ func classifyIdentifierAt(
 	line1, col0 int,
 	rootScope *symbol.Symbol,
 ) *uint32 {
-	scope := findScopeAtInternalPosition(rootScope, position{Line: line1, Col: col0})
+	scope := symbol.ScopeAt(rootScope, line1, col0)
 	sym, err := scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
 	if err != nil || sym == nil {
 		return nil
@@ -507,6 +501,8 @@ func mapSymbolKind(kind symbol.Kind) *uint32 {
 	case symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
 		symbol.KindAmbient:
 		tokenType = SemanticTokenTypeVariable
+	default:
+		panic("unknown symbol kind " + kind.String())
 	}
 	return &tokenType
 }

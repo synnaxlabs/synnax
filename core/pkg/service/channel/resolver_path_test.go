@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -76,13 +77,37 @@ var _ = Describe("Arc paths", Ordered, func() {
 			To(HaveField("ID", int(first.Key())))
 		deleteChannel(ctx, first.Key())
 		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, path)).Error().
-			To(MatchError(ContainSubstring("channel '" + path + "'")))
+			To(MatchError(ContainSubstring(`no channel named "` + path + `"`)))
 		second := create(ctx, "pt_01")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, second.Key()) })
 		Expect(second.Key()).ToNot(Equal(first.Key()))
 		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, path)).
 			To(HaveField("ID", int(second.Key())))
 	})
+
+	It("Should name the symbol of a path by the path", func(ctx SpecContext) {
+		ch := create(ctx, "pt_21")
+		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, ch.Key()) })
+		path := standDir + ".pt_21"
+		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, path)).To(SatisfyAll(
+			HaveField("ID", int(ch.Key())),
+			HaveField("Name", path),
+		))
+	})
+
+	It("Should find nothing at a path through a folder that the subject cannot see",
+		func(ctx SpecContext) {
+			ch := create(ctx, "pt_31")
+			DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, ch.Key()) })
+			hidden := svc.NewSubjectResolver(
+				db,
+				func(context.Context) (func(resource.ID) bool, error) {
+					return func(id resource.ID) bool { return id != standID }, nil
+				},
+			)
+			Expect(hidden.Resolve(ctx, standDir+".pt_31")).Error().
+				To(MatchError(query.ErrNotFound))
+		})
 
 	It("Should read a channel by its bare path in a calculation", func(
 		ctx SpecContext,

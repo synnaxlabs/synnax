@@ -22,7 +22,7 @@ import (
 
 // TableConfig configures a Table opened via OpenTable.
 type TableConfig[K Key, E Entry[K]] struct {
-	// DB is the gorp DB the Table is backed by.
+	// DB is the Gorp DB the Table is backed by.
 	DB *DB
 	// Migrations is the ordered set of versioned migrations to run before the Table is
 	// usable. Already-applied migrations are skipped.
@@ -46,7 +46,9 @@ type TableConfig[K Key, E Entry[K]] struct {
 	OnRewrite func(ctx context.Context, tx Tx, e E) error
 	// OnTargetSet maps the name of a table to a hook. The hook runs in the transaction
 	// of each write that sets an entry of that table which an entry of this table holds
-	// through a Use reference, after Gorp writes it, with the holding entry. An error
+	// through a Use reference, or through a chain of them, after Gorp writes it, with
+	// the holding entry. Hooks of nearer holders run first. A holding entry's hook runs
+	// once for each entry that the write sets, so a hook must be idempotent. An error
 	// fails the write.
 	OnTargetSet map[string]func(ctx context.Context, tx Tx, e E) error
 	// Issued reports whether the table issued key k: a deleted entry's key counts, and
@@ -59,9 +61,9 @@ type TableConfig[K Key, E Entry[K]] struct {
 
 // Table provides a strongly typed interface for a specific entry type within a Gorp DB.
 type Table[K Key, E Entry[K]] struct {
-	// db is the gorp DB the Table reads and writes through.
+	// db is the Gorp DB the Table reads and writes through.
 	db *DB
-	// keyPrefix is the gorp key prefix for entry type E.
+	// keyPrefix is the Gorp key prefix for entry type E.
 	keyPrefix []byte
 	// indexes is the set of secondary indexes registered on the Table, references
 	// included.
@@ -156,7 +158,7 @@ func OpenTable[K Key, E Entry[K]](
 		return t, nil
 	}
 	var (
-		inserts   []func(E)
+		inserts   []func(*E)
 		finishes  []func(error)
 		locked    = make(chan struct{})
 		closing   = make(chan struct{})
@@ -198,7 +200,7 @@ func (t *Table[K, E]) runPopulate(
 	ctx context.Context,
 	closing <-chan struct{},
 	ins alamos.Instrumentation,
-	inserts []func(E),
+	inserts []func(*E),
 	finishes []func(error),
 ) {
 	var scanErr error
@@ -214,14 +216,21 @@ func (t *Table[K, E]) runPopulate(
 			f(scanErr)
 		}
 	}()
-	reader := wrapReader[K, E](t.db, t.keyPrefix)
-	nexter, closer, openErr := reader.OpenNexter(ctx)
+	// The iterator decodes each entry into one buffer, so the scan allocates no copy
+	// per entry.
+	it, openErr := wrapReader[K, E](t.db, t.keyPrefix).OpenIterator(IterOptions{})
 	if openErr != nil {
 		scanErr = openErr
 		return
 	}
-	defer func() { scanErr = errors.Combine(scanErr, closer.Close()) }()
-	for e := range nexter {
+	defer func() {
+		scanErr = errors.Combine(scanErr, errors.Combine(it.err, it.Close()))
+	}()
+	for it.First(); it.Valid(); it.Next() {
+		e := it.Value()
+		if e == nil {
+			continue
+		}
 		select {
 		case <-ctx.Done():
 			scanErr = ctx.Err()

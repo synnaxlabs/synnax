@@ -20,6 +20,7 @@ import (
 	graph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -33,6 +34,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		pdb     *gorp.DB
 		psvc    *channel.Service
 		pstatus *status.Service
+		pgroups *group.Service
 		stand   group.Key
 	)
 	const standDir = "heal_stand"
@@ -40,7 +42,10 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		pdb = node.DB
-		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: pdb}))
+		pgroups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        pdb,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: pdb}))
 		pstatus = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: pdb}))
 		psvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
@@ -52,7 +57,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		}))
 		g := group.Group{Name: standDir, Scope: resource.TypeChannel}
 		Expect(pdb.WithTx(ctx, func(tx gorp.Tx) error {
-			return groups.NewWriter(tx).Create(ctx, &g)
+			return pgroups.NewWriter(tx).Create(ctx, &g)
 		})).To(Succeed())
 		stand = g.Key
 	})
@@ -76,6 +81,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 		})).To(Succeed())
 	}
 	hasStatus := func(ctx SpecContext, key channel.Key) bool {
+		GinkgoHelper()
 		var statuses []calculation.Status
 		Expect(pstatus.NewRetrieve[struct{}]().
 			Where(status.MatchOwners[struct{}](channel.ResourceID(key))).
@@ -90,6 +96,7 @@ var _ = Describe("Bare paths in the calculation graph (breaker)", Ordered, func(
 				DB:      pdb,
 				Channel: psvc,
 				Status:  pstatus,
+				Group:   pgroups,
 			}))
 			first := createInStand(ctx, dep)
 			calc := MustSucceed(calctestutil.Creator{DB: pdb, Channel: psvc}.Create(

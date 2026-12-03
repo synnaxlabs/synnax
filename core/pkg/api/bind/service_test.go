@@ -27,6 +27,7 @@ var _ = Describe("ServiceConfig", func() {
 			Held:        []string{"held"},
 			Owned:       []string{"owned"},
 			OwnedPlaces: []string{"place"},
+			Mirrors:     []string{"mirror"},
 		}
 	}
 
@@ -80,6 +81,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
+			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
 		})
 
 		It("Should keep the receiver's fields when the other's are nil", func() {
@@ -91,6 +93,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.Owned).To(Equal(cfg.Owned))
 			Expect(merged.OwnedPlaces).To(Equal(cfg.OwnedPlaces))
 			Expect(merged.Holders).To(BeIdenticalTo(cfg.Holders))
+			Expect(merged.Mirrors).To(Equal(cfg.Mirrors))
 		})
 	})
 })

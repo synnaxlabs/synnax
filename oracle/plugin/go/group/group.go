@@ -27,12 +27,12 @@ import (
 
 // Options configures the go/group plugin.
 type Options struct {
-	// FileNamePattern is the basename written next to the group record.
-	FileNamePattern string
+	// FilenamePattern is the basename written next to the group record.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
-func DefaultOptions() Options { return Options{FileNamePattern: "members.gen.go"} }
+func DefaultOptions() Options { return Options{FilenamePattern: "members.gen.go"} }
 
 // Plugin generates the Go table of group members.
 type Plugin struct {
@@ -81,7 +81,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	}
 	td.Enum = qualifier + naming.GetGoName(data.Enum)
 	constant := func(v resolution.EnumValue) string {
-		return td.Enum + naming.ToPascalCase(v.Name)
+		return td.Enum + naming.GetEnumValueName(v)
 	}
 	for _, m := range data.Members {
 		td.Members = append(td.Members, memberData{
@@ -96,7 +96,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		return nil, err
 	}
 	resp.Files = append(resp.Files, plugin.File{
-		Path:    outputPath + "/" + p.Options.FileNamePattern,
+		Path:    outputPath + "/" + p.Options.FilenamePattern,
 		Content: buf.Bytes(),
 	})
 	return resp, nil

@@ -11,22 +11,20 @@ package unary
 
 import (
 	"context"
-	"uuid"
 
-	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
-	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// OpenDelete takes control of tr so that del deletes it, and returns an error if a
-// writer controls part of tr. Writers that open on tr wait until the caller calls
-// release, and MarkClosed refuses until then.
+// OpenDelete holds tr so that del deletes it, and returns an error that wraps
+// claim.ErrHeld if a writer claims part of tr. Writers that open on tr wait until the
+// caller calls release, and MarkClosed refuses until then. del returns the time ranges
+// whose history it changed, as domain.DB.Delete does.
 func (db *DB) OpenDelete(
 	tr telem.TimeRange,
-) (del func(context.Context) error, release func(), err error) {
+) (del func(context.Context) ([]telem.TimeRange, error), release func(), err error) {
 	if !tr.Valid() {
 		return nil, nil, db.wrapError(errors.Newf(
 			"delete start %d cannot be after delete end %d",
@@ -34,20 +32,23 @@ func (db *DB) OpenDelete(
 			tr.End,
 		))
 	}
-	if release, err = db.openNonWriteOp(tr, "delete"); err != nil {
+	if release, err = db.openNonWriteOp(tr); err != nil {
 		return nil, nil, err
 	}
-	return func(ctx context.Context) error {
-		if err := db.domain.Delete(
+	return func(ctx context.Context) ([]telem.TimeRange, error) {
+		changes, err := db.domain.Delete(
 			ctx,
 			tr,
 			db.calculateStartOffset,
 			db.calculateEndOffset,
-		); err != nil {
-			return db.wrapError(err)
+		)
+		if len(changes) > 0 {
+			db.resolver.invalidate()
 		}
-		db.resolver.invalidate()
-		return nil
+		if err != nil {
+			return changes, db.wrapError(err)
+		}
+		return changes, nil
 	}, release, nil
 }
 
@@ -83,33 +84,22 @@ func (db *DB) resolveByteOffset(
 	return db.resolver.byteOffset(ctx, iter, sampleOffset)
 }
 
-// openNonWriteOp takes control of tr for an operation that does not write. It returns
+// openNonWriteOp holds tr for an operation that does not write. It returns
 // ErrDBClosed if db is closed.
-func (db *DB) openNonWriteOp(
-	tr telem.TimeRange,
-	opName string,
-) (release func(), err error) {
+func (db *DB) openNonWriteOp(tr telem.TimeRange) (release func(), err error) {
 	// MarkClosed sets closed before it reads pending, so one of the two sees the other.
 	db.pending.Add(1)
 	if db.closed.Load() {
 		db.pending.Add(-1)
 		return nil, ErrDBClosed
 	}
-	g, _, err := db.controller.OpenGate(control.GateConfig[*controlledWriter]{
-		Exclusive: new(true),
-		TimeRange: tr,
-		Authority: xcontrol.AuthorityAbsolute,
-		Subject:   xcontrol.Subject{Key: uuid.New().String(), Name: opName},
-		OpenResource: func() (*controlledWriter, error) {
-			return &controlledWriter{Writer: nil, channelKey: db.cfg.Channel.Key}, nil
-		},
-	})
+	unhold, err := db.claims.Hold(tr)
 	if err != nil {
 		db.pending.Add(-1)
 		return nil, db.wrapError(err)
 	}
 	return func() {
-		g.Release()
+		unhold()
 		db.pending.Add(-1)
 	}, nil
 }

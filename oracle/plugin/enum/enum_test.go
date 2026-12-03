@@ -179,7 +179,7 @@ var _ = Describe("CollectReferenced", func() {
 		Expect(result[0].Name).To(Equal("TaskState"))
 	})
 
-	It("should exclude an enum from another schema with the same file name", func() {
+	It("should exclude an enum from another schema with the same filename", func() {
 		table := resolution.NewTable()
 		Expect(table.Add(resolution.Type{
 			Name:          "Kind",
@@ -841,5 +841,54 @@ var _ = Describe("CollectReferenced edge cases", func() {
 			Form:          resolution.EnumForm{},
 		}}
 		Expect(enum.CollectReferenced(types, table)).To(BeEmpty())
+	})
+})
+
+var _ = Describe("CollectOutputEnums", func() {
+	It("Should return each enum of the output from every namespace, once each", func() {
+		table := resolution.NewTable()
+		omitted := map[string]resolution.Domain{
+			"ts": {Expressions: []resolution.Expression{{Name: "omit"}}},
+		}
+		for _, e := range []resolution.Type{
+			{Name: "Shade", Namespace: "thing", QualifiedName: "thing.Shade"},
+			{Name: "Mode", Namespace: "thing_api", QualifiedName: "thing_api.Mode"},
+			{Name: "Other", Namespace: "other", QualifiedName: "other.Other"},
+			{
+				Name:          "Hidden",
+				Namespace:     "thing",
+				QualifiedName: "thing.Hidden",
+				Domains:       omitted,
+			},
+		} {
+			e.Form = resolution.EnumForm{Values: []resolution.EnumValue{{Name: "a"}}}
+			Expect(table.Add(e)).To(Succeed())
+		}
+		outputs := map[string]string{
+			"thing.Shade":    "client/ts/thing",
+			"thing_api.Mode": "client/ts/thing",
+			"other.Other":    "client/ts/other",
+			"thing.Hidden":   "client/ts/thing",
+		}
+		outputOf := func(e resolution.Type, _ *resolution.Table) string {
+			return outputs[e.QualifiedName]
+		}
+		Expect(enum.CollectOutputEnums("client/ts/thing", table, "ts", outputOf)).To(
+			ConsistOf(
+				HaveField("QualifiedName", "thing.Shade"),
+				HaveField("QualifiedName", "thing_api.Mode"),
+			),
+		)
+	})
+})
+
+var _ = Describe("PBValueName", func() {
+	It("Should prefix the value with the enum name in screaming snake case", func() {
+		Expect(enum.PBValueName("WriteFunction", "multiple")).
+			To(Equal("WRITE_FUNCTION_MULTIPLE"))
+	})
+
+	It("Should escape a name that a Windows SDK macro holds", func() {
+		Expect(enum.PBValueName("Parity", "none")).To(Equal("PARITY_NONE_VALUE"))
 	})
 })

@@ -79,6 +79,13 @@ struct Config {
     /// @brief loop iterations and function calls that the program can run in one
     /// cycle. A cycle that runs more stops the runtime with errors::LOOP_BUDGET.
     std::int64_t loop_budget = wasm::DEFAULT_LOOP_BUDGET;
+    /// @brief receives the active paths of the program at the end of its first cycle,
+    /// and at the end of each cycle that changes them. Runs on the runtime thread.
+    /// Optional.
+    scheduler::ScopeHandler on_scopes;
+    /// @brief bytes of guest memory that each node's batch call can take. A longer
+    /// series runs in slices that fit.
+    std::uint32_t batch_capacity = wasm::DEFAULT_BATCH_CAPACITY;
 };
 
 /// @brief callback invoked when a fatal error occurs in the runtime.
@@ -155,7 +162,10 @@ public:
         bool started = false;
         while (this->breaker.running()) {
             auto wake_reason = loop::WakeReason::Timer;
-            if (started)
+            // Input that arrived after the last pop sent no signal, so it runs now.
+            if (started && !this->inputs.prepare_wait())
+                wake_reason = loop::WakeReason::Input;
+            else if (started)
                 wake_reason = this->loop->wait(this->breaker, timeout, deadline.span);
             started = true;
             const bool is_timer =
@@ -324,7 +334,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .ir = static_cast<const ir::IR &>(cfg.program),
         .channels = digests
     };
-    auto state = std::make_shared<state::State>(
+    auto [state, open_err] = state::State::open(
         state_cfg,
         channel_st,
         str_st,
@@ -332,6 +342,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         var_st,
         error_handler
     );
+    if (open_err) return {nullptr, open_err};
 
     auto time_module = std::make_shared<stl::time::Module>(str_st, cfg.report);
     std::vector<std::shared_ptr<stl::Module>> stl_modules = {
@@ -364,6 +375,7 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
         .modules = stl_modules,
         .strings = str_st,
         .loop_budget = cfg.loop_budget,
+        .batch_capacity = cfg.batch_capacity,
     };
     auto [mod, mod_err] = wasm::Module::open(module_cfg);
     if (mod_err) return {nullptr, mod_err};
@@ -391,7 +403,8 @@ inline std::pair<std::shared_ptr<Runtime>, x::errors::Error> load(
     auto sched = std::make_unique<scheduler::Scheduler>(
         cfg.program,
         nodes,
-        std::move(node_error_handler)
+        std::move(node_error_handler),
+        cfg.on_scopes
     );
     auto loop = loop::create(loop_cfg, cfg.rt_handle);
     return {

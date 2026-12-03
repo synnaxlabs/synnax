@@ -29,11 +29,13 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIOPCUAServer(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API OPC UA Server Suite", SuiteConfig())
 }
 
@@ -45,8 +47,8 @@ var (
 	apiSvc *apiserver.Service
 	// These handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apiserver.CreateRequest, apiserver.CreateResponse]
-	update   freighter.UnaryHandler[apiserver.UpdateRequest, struct{}]
 	del      freighter.UnaryHandler[apiserver.DeleteRequest, struct{}]
+	dispatch freighter.UnaryHandler[apiserver.DispatchRequest, apiserver.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apiserver.RetrieveRequest,
 		apiserver.RetrieveResponse,
@@ -57,7 +59,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = svctestutil.StartLayer(ctx, node)
 	apiSvc = MustSucceed(apiserver.NewService(apiserver.ServiceConfig{
 		Server: svc.OPCUA.Servers,
 		Status: svc.Status,
@@ -69,8 +71,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held:    apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
-	update = bind.Write(binder, apiSvc.Update)
 	del = bind.Write(binder, apiSvc.Delete)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 

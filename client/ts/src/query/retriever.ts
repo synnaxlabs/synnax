@@ -573,7 +573,7 @@ export abstract class Retriever<
    * Returns the live answer of the params, which stays current while a handler is
    * subscribed. For params that address one record, or a bare key list, the `retrieve`
    * of the answer is {@link retrieve}. Any other query returns a live list of the
-   * records that match it, in its `order`, or in key order without one. The list
+   * records that match it, in its `order`, or in storage order without one. The list
    * ignores `after`, and `limit` sets the least window its reads return. Equal queries
    * return the same list.
    * @throws {Error} if a query asks for a list, and the domain has no lists.

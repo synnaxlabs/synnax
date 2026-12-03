@@ -12,12 +12,13 @@ from pydantic import BaseModel
 from freighter import Empty, UnaryClient
 from synnax import resource
 from synnax.auth.apikey.types_gen import APIKey, Key
-from synnax.util.send_required import send_required
+from x.telem import CrudeTimeStamp, TimeStamp
 
 
 class _CreateRequest(BaseModel):
     subject: resource.ID | None = None
     name: str
+    expires: TimeStamp
 
 
 class _CreateResponse(BaseModel):
@@ -51,18 +52,28 @@ class Client:
         self._client = transport
 
     def create(
-        self, name: str, subject: resource.ID | None = None
+        self,
+        name: str,
+        subject: resource.ID | None = None,
+        expires: CrudeTimeStamp = TimeStamp.MAX,
     ) -> tuple[str, APIKey]:
         """Creates an API key for the subject, or for the caller when none is given.
 
+        :param expires: when the key stops logging in. Defaults to TimeStamp.MAX,
+            which never expires.
         :returns: the token to log in with, the only copy of its secret, and the key.
         :raises AccessDenied: if the caller may not create a key for the subject.
         :raises NotFoundError: if the subject does not exist.
+        :raises ValidationError: if the name is empty or expires is not in the
+            future.
         """
-        res = send_required(
-            self._client,
+        res = self._client.send(
             _CREATE_ENDPOINT,
-            _CreateRequest(subject=subject, name=name),
+            _CreateRequest(
+                subject=subject,
+                name=name,
+                expires=TimeStamp(expires),
+            ),
             _CreateResponse,
         )
         return res.token, res.key
@@ -71,8 +82,7 @@ class Client:
         """Lists the caller's API keys, or those of the given subjects when the caller
         may retrieve them.
         """
-        res = send_required(
-            self._client,
+        res = self._client.send(
             _RETRIEVE_ENDPOINT,
             _RetrieveRequest(subjects=subjects or []),
             _RetrieveResponse,
@@ -81,6 +91,4 @@ class Client:
 
     def delete(self, *keys: Key) -> None:
         """Deletes API keys and ends their sessions. Unknown keys are ignored."""
-        send_required(
-            self._client, _DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty
-        )
+        self._client.send(_DELETE_ENDPOINT, _DeleteRequest(keys=list(keys)), Empty)

@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
@@ -29,7 +30,9 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/search"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -43,7 +46,12 @@ var _ = Describe("Service", func() {
 		rackKey rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -163,42 +171,24 @@ var _ = Describe("Service", func() {
 			Expect(got.Serial).To(BeEmpty())
 		})
 
-		It("Should write an unknown status", func(ctx SpecContext) {
+		It("Should write a pending status", func(ctx SpecContext) {
 			c := create(ctx)
 			s := retrieveStatus(ctx, c.Key)
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(s.Details).To(Equal(chassis.StatusDetails{
 				Rack:    rackKey,
 				Chassis: c.Key,
 			}))
 		})
 
-		It(
-			"Should move an existing status to a replaced chassis",
-			func(ctx SpecContext) {
-				c := create(ctx)
-				s := retrieveStatus(ctx, c.Key)
-				s.Variant = status.VariantSuccess
-				Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-				other := rack.Rack{Name: "Other"}
-				Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-				c.Rack = other.Key
-				c.Name = "Replaced"
-				Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-				got := retrieveStatus(ctx, c.Key)
-				Expect(got.Name).To(Equal("Replaced"))
-				Expect(got.Details.Rack).To(Equal(other.Key))
-				Expect(got.Variant).To(Equal(status.VariantSuccess))
-			},
-		)
-
-		It("Should keep a status that already exists", func(ctx SpecContext) {
+		It("Should refuse a chassis whose key exists", func(ctx SpecContext) {
 			c := create(ctx)
-			s := retrieveStatus(ctx, c.Key)
-			s.Variant = status.VariantSuccess
-			Expect(stat.NewWriter(tx).Set(ctx, &s)).To(Succeed())
-			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(Succeed())
-			Expect(retrieveStatus(ctx, c.Key).Variant).To(Equal(status.VariantSuccess))
+			c.Name = "Replaced"
+			Expect(svc.NewWriter(tx).Create(ctx, &c)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("already exists")),
+			))
+			Expect(retrieve(ctx, c.Key).Name).ToNot(Equal("Replaced"))
 		})
 
 		It("Should refuse a chassis on a rack that does not exist", func(
@@ -289,7 +279,7 @@ var _ = Describe("Service", func() {
 			Expect(got.Message).To(Equal("Connected"))
 		})
 
-		It("Should write an unknown status when the status is missing", func(
+		It("Should write a pending status when the status is missing", func(
 			ctx SpecContext,
 		) {
 			c := create(ctx)
@@ -307,8 +297,8 @@ var _ = Describe("Service", func() {
 			)).To(Succeed())
 			s := retrieveStatus(ctx, c.Key)
 			Expect(s.Name).To(Equal("Renamed"))
-			Expect(s.Variant).To(Equal(status.VariantWarning))
-			Expect(s.Message).To(Equal("Status unknown"))
+			Expect(s.Variant).To(Equal(status.VariantInfo))
+			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(
 				s.Details,
 			).To(Equal(chassis.StatusDetails{Rack: rackKey, Chassis: c.Key}))
@@ -348,89 +338,25 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Apply", func() {
-		It("Should write identity fields and keep configuration", func(
-			ctx SpecContext,
-		) {
-			c := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, chassis.Update{
-				Variant: chassis.IdentityUpdate{Identity: chassis.Identity{
-					Rack:         rackKey,
-					Serial:       "02B",
-					ResourceName: "Mod2",
-					Model:        "PXIe-1062",
-				}},
-			})).To(Succeed())
-			got := retrieve(ctx, c.Key)
-			Expect(got.Serial).To(Equal("02B"))
-			Expect(got.ResourceName).To(Equal("Mod2"))
-			Expect(got.Model).To(Equal("PXIe-1062"))
-			Expect(got.Name).To(Equal(c.Name))
-		})
+		set := func(path string, value any) chassis.Action {
+			return chassis.NewSetAction(chassis.SetPayload{
+				Path:  []string{path},
+				Value: value,
+			})
+		}
 
-		It("Should accept an identity with no serial", func(ctx SpecContext) {
+		It("Should accept an empty serial", func(ctx SpecContext) {
 			c := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, chassis.Update{
-				Variant: chassis.IdentityUpdate{Identity: chassis.Identity{
-					Rack:         rackKey,
-					ResourceName: c.ResourceName,
-					Model:        c.Model,
-				}},
-			})).To(Succeed())
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("serial", ""))).
+				To(Succeed())
 			Expect(retrieve(ctx, c.Key).Serial).To(BeEmpty())
 		})
 
-		It("Should reject an identity without a resource name", func(ctx SpecContext) {
+		It("Should reject an empty resource name", func(ctx SpecContext) {
 			c := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, chassis.Update{
-				Variant: chassis.IdentityUpdate{Identity: chassis.Identity{
-					Rack:   rackKey,
-					Serial: c.Serial,
-					Model:  c.Model,
-				}},
-			})).To(MatchError(ContainSubstring("resource_name: required")))
+			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, set("resource_name", ""))).
+				To(MatchError(ContainSubstring("resource_name: required")))
 		})
-
-		It("Should write configuration fields and keep identity", func(
-			ctx SpecContext,
-		) {
-			c := create(ctx)
-			Expect(svc.NewWriter(tx).Apply(ctx, c.Key, chassis.Update{
-				Variant: chassis.ConfigurationUpdate{
-					Configuration: chassis.Configuration{Name: "Renamed"},
-				},
-			})).To(Succeed())
-			got := retrieve(ctx, c.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Serial).To(Equal(c.Serial))
-		})
-
-		It("Should return not found for a missing chassis", func(ctx SpecContext) {
-			Expect(svc.NewWriter(tx).Apply(ctx, uuid.New(), chassis.Update{
-				Variant: chassis.ConfigurationUpdate{
-					Configuration: chassis.Configuration{Name: "Renamed"},
-				},
-			})).To(MatchError(query.ErrNotFound))
-		})
-
-		DescribeTable(
-			"Should reject an invalid update",
-			func(ctx SpecContext, update chassis.Update, message string) {
-				c := create(ctx)
-				Expect(svc.NewWriter(tx).Apply(ctx, c.Key, update)).
-					To(MatchError(ContainSubstring(message)))
-			},
-			Entry("no group", chassis.Update{}, "no field group"),
-			Entry(
-				"identity",
-				chassis.Update{Variant: chassis.IdentityUpdate{}},
-				"required",
-			),
-			Entry(
-				"configuration",
-				chassis.Update{Variant: chassis.ConfigurationUpdate{}},
-				"required",
-			),
-		)
 	})
 
 	Describe("Delete", func() {
@@ -474,7 +400,7 @@ var _ = Describe("Service", func() {
 
 		It("Should reject a key that is not a UUID", func(ctx SpecContext) {
 			Expect(svc.Resources().Retrieve(ctx, tx, []resource.ID{{
-				Type: resource.TypeNiChassis,
+				Type: resource.TypeNIChassis,
 				Key:  "not-a-uuid",
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
@@ -487,6 +413,41 @@ var _ = Describe("Service", func() {
 				search.Query[resource.ID]{Term: c.Name, Limit: 10},
 			))
 			Expect(res.Keys).To(ContainElement(c.ResourceID()))
+		})
+	})
+
+	Describe("Migration", func() {
+		It("Should turn a stored unknown status into a pending status", func(
+			ctx SpecContext,
+		) {
+			mDB := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(mDB.Run)
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: mDB}))
+			mStat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: mDB}))
+			stored := status.Status[any]{
+				Key: uuid.New().String(),
+				Owner: &resource.ID{
+					Type: resource.TypeNIChassis,
+					Key:  uuid.New().String(),
+				},
+				Time:    telem.Now(),
+				Variant: status.VariantWarning,
+				Message: "Status unknown",
+			}
+			Expect(mDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return mStat.NewMigrationWriter(tx).Set(ctx, stored)
+			})).To(Succeed())
+			MustOpen(chassis.OpenService(ctx, chassis.ServiceConfig{
+				DB:     mDB,
+				Status: mStat,
+			}))
+			var got status.Status[any]
+			Expect(mStat.NewRetrieve[any]().
+				Where(status.MatchKeys[any](stored.Key)).
+				Entry(&got).
+				Exec(ctx, mDB)).To(Succeed())
+			Expect(got.Variant).To(Equal(status.VariantInfo))
+			Expect(got.Message).To(Equal("Waiting for the Driver"))
 		})
 	})
 })

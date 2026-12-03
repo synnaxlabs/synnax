@@ -11,6 +11,8 @@ package lsp
 
 import (
 	"context"
+	"strings"
+	"unicode/utf16"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/oracle/parser"
@@ -71,6 +73,7 @@ func extractSemanticTokens(content string) []uint32 {
 	stream.Fill()
 	allTokens := stream.GetAllTokens()
 
+	lines := strings.Split(content, "\n")
 	var tokens []lsp.Token
 	// prev is the type of the previous token that is not a comment, or -1 at the start.
 	prev := -1
@@ -108,12 +111,20 @@ func extractSemanticTokens(content string) []uint32 {
 		}
 		tokens = append(tokens, lsp.Token{
 			Line:      uint32(t.GetLine() - 1),
-			StartChar: uint32(t.GetColumn()),
-			Length:    uint32(len(t.GetText())),
+			StartChar: utf16Len(string([]rune(lines[t.GetLine()-1])[:t.GetColumn()])),
+			Length:    utf16Len(t.GetText()),
 			TokenType: *tokenType,
 		})
 	}
 	return lsp.EncodeSemanticTokens(tokens)
+}
+
+func utf16Len(s string) uint32 {
+	var n int
+	for _, r := range s {
+		n += utf16.RuneLen(r)
+	}
+	return uint32(n)
 }
 
 // followedBy reports whether the token after tokens[i] has type typ.
@@ -136,7 +147,7 @@ func mapTokenType(antlrType int, text string, prevWasAt, nameStart bool) *uint32
 	case parser.OracleLexerSTRING_LIT:
 		tokenType = semanticTokenTypeString
 	case parser.OracleLexerINT_LIT, parser.OracleLexerFLOAT_LIT,
-		parser.OracleLexerDURATION_LIT:
+		parser.OracleLexerDURATION_LIT, parser.OracleLexerRATE_LIT:
 		tokenType = semanticTokenTypeNumber
 	case parser.OracleLexerBOOL_LIT:
 		tokenType = semanticTokenTypeKeyword

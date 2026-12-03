@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package lsp implements the Language Server Protocol for Arc. It gives editors
+// diagnostics, completion, hover, formatting, and rename.
 package lsp
 
 import (

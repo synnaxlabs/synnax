@@ -34,7 +34,7 @@ inline Base Base::parse(x::json::Parser parser) {
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.required_field<std::string>("name"),
         .source = parser.has("source") ? parse_source(parser.child("source"))
-                                       : Source{TextSource{}},
+                                       : Source{std::in_place_type<TextSource>},
         .directory = parser.field<std::optional<x::uuid::UUID>>("directory"),
         .reads = parser.field<std::vector<::synnax::channel::Key>>(
             "reads",

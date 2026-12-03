@@ -43,14 +43,14 @@ type IdentifierVariant = versions.IdentifierVariant
 type IdentifierType = versions.IdentifierType
 
 const (
-	// CanIdentifierType matches a CAN frame by arbitration identifier.
-	CanIdentifierType IdentifierType = versions.CanIdentifierType
+	// CANIdentifierType matches a CAN frame by arbitration identifier.
+	CANIdentifierType IdentifierType = versions.CANIdentifierType
 	// FieldIdentifierType matches a binary frame by the raw value of one of its fields.
 	FieldIdentifierType IdentifierType = versions.FieldIdentifierType
 )
 
-// CanIdentifier matches a CAN frame by arbitration identifier.
-type CanIdentifier = versions.CanIdentifier
+// CANIdentifier matches a CAN frame by arbitration identifier.
+type CANIdentifier = versions.CANIdentifier
 
 // FieldIdentifier matches a binary frame by the raw value of one of its fields.
 type FieldIdentifier = versions.FieldIdentifier
@@ -124,14 +124,14 @@ type TimestampDefaultType = versions.TimestampDefaultType
 const (
 	// ConstantTimestampDefaultType is one fixed timestamp.
 	ConstantTimestampDefaultType TimestampDefaultType = versions.ConstantTimestampDefaultType
-	// NowTimestampDefaultType is the time of each read or write.
+	// NowTimestampDefaultType is the time of each write. A read ignores it.
 	NowTimestampDefaultType TimestampDefaultType = versions.NowTimestampDefaultType
 )
 
 // ConstantTimestampDefault is one fixed timestamp.
 type ConstantTimestampDefault = versions.ConstantTimestampDefault
 
-// NowTimestampDefault is the time of each read or write.
+// NowTimestampDefault is the time of each write. A read ignores it.
 type NowTimestampDefault = versions.NowTimestampDefault
 
 // UUIDDefault is the default of a UUID field.
@@ -146,21 +146,21 @@ type UUIDDefaultType = versions.UUIDDefaultType
 const (
 	// ConstantUUIDDefaultType is one fixed UUID.
 	ConstantUUIDDefaultType UUIDDefaultType = versions.ConstantUUIDDefaultType
-	// RandomUUIDDefaultType is a new random UUID for each read or write.
+	// RandomUUIDDefaultType is a new random UUID for each write. A read ignores it.
 	RandomUUIDDefaultType UUIDDefaultType = versions.RandomUUIDDefaultType
 )
 
 // ConstantUUIDDefault is one fixed UUID.
 type ConstantUUIDDefault = versions.ConstantUUIDDefault
 
-// RandomUUIDDefault is a new random UUID for each read or write.
+// RandomUUIDDefault is a new random UUID for each write. A read ignores it.
 type RandomUUIDDefault = versions.RandomUUIDDefault
 
 // JSONBaseField carries the parts every JSON field shares.
 type JSONBaseField = versions.JSONBaseField
 
-// JSONField is a field read from a JSON document. With no default, a read needs its
-// value and a write needs a channel.
+// JSONField is a field read from a JSON document. With no default, or a now or random
+// default, a read needs its value. With no default, a write needs a channel.
 type JSONField = versions.JSONField
 
 // JSONFieldVariant is implemented by every JSONField variant.
@@ -187,8 +187,8 @@ type TimestampJSONField = versions.TimestampJSONField
 // JSONJSONField is any JSON value.
 type JSONJSONField = versions.JSONJSONField
 
-// UuidJSONField is a UUID held in a JSON string.
-type UuidJSONField = versions.UuidJSONField
+// UUIDJSONField is a UUID held in a JSON string.
+type UUIDJSONField = versions.UUIDJSONField
 
 // BytesJSONField is base64 text held in a JSON string.
 type BytesJSONField = versions.BytesJSONField
@@ -370,8 +370,8 @@ type TimestampWriteValue = versions.TimestampWriteValue
 // JSONWriteValue is a fixed JSON value.
 type JSONWriteValue = versions.JSONWriteValue
 
-// UuidWriteValue is a fixed UUID.
-type UuidWriteValue = versions.UuidWriteValue
+// UUIDWriteValue is a fixed UUID.
+type UUIDWriteValue = versions.UUIDWriteValue
 
 // BytesWriteValue is fixed bytes.
 type BytesWriteValue = versions.BytesWriteValue
@@ -406,6 +406,35 @@ type WriteMessage = versions.WriteMessage
 
 // BinaryBaseField carries the parts every binary field shares.
 type BinaryBaseField = versions.BinaryBaseField
+
+// RawValue is a raw value of an integer binary field. It matches a decoded value that
+// is the same number, whatever its variant.
+type RawValue = versions.RawValue
+
+// RawValueVariant is implemented by every RawValue variant.
+type RawValueVariant = versions.RawValueVariant
+
+// RawValueType is the "type" value that selects a variant of RawValue.
+type RawValueType = versions.RawValueType
+
+const (
+	// IntegerRawValueType is a signed integer.
+	IntegerRawValueType RawValueType = versions.IntegerRawValueType
+	// UnsignedRawValueType is an unsigned integer.
+	UnsignedRawValueType RawValueType = versions.UnsignedRawValueType
+)
+
+// IntegerRawValue is a signed integer.
+type IntegerRawValue = versions.IntegerRawValue
+
+// UnsignedRawValue is an unsigned integer.
+type UnsignedRawValue = versions.UnsignedRawValue
+
+// Word maps one device word to one entry of an enumeration.
+type Word = versions.Word
+
+// States links a field to an enumeration and spells its entries for a device.
+type States = versions.States
 
 // ImportFormat is the file format of an ICD that an import reads.
 type ImportFormat string

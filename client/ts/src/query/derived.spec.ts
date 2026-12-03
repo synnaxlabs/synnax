@@ -97,6 +97,16 @@ describe("derived", () => {
     expect(composed.get("t1")).toEqual({ key: "t1", name: "one" });
   });
 
+  it("keeps the origin of a source set", () => {
+    const tables = newTables();
+    const composed = derive(tables);
+    const listener = vi.fn();
+    composed.subscribe(listener);
+    tables.tasks.mirrorSet("t1", task("t1", "one"));
+    tables.tasks.ingest(task("t2", "two"));
+    expect(listener.mock.calls.map(([e]) => e.origin)).toEqual(["stream", "fetch"]);
+  });
+
   it("recomposes when a watched table event affects the entry", () => {
     const tables = newTables();
     const composed = derive(tables);

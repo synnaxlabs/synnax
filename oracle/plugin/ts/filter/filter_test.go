@@ -133,6 +133,31 @@ var _ = Describe("TS Filter Plugin", func() {
 				ToNotContain("where.key?.regex", "lines", "Lines", "@throws")
 		})
 
+		It("Should match only the records that hold an optional field", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@ts output "client/ts/src/device"
+
+				Device struct {
+					key    uuid    { @key }
+					serial string?
+					name   string
+				}
+				Where filter Device {
+					serial
+					name
+				}
+			`, "device", loader, p)
+			ExpectContent(resp, "where.gen.ts").
+				ToContain(
+					"(record.serial == null || "+
+						"!filter.matchesString(where.serial, record.serial))",
+					"!filter.matchesString(where.name, record.name)",
+				).
+				ToNotContain("record.name == null")
+		})
+
 		It("Should walk the tree", func() {
 			resp := MustGenerate(thing+`
 				Where filter Thing {
@@ -409,6 +434,17 @@ var _ = Describe("TS Filter Plugin", func() {
 				"if (!lines.builtIn(record, where.builtIn)) return false;",
 				"builtIn: filter.boolInputZ.exactOptional(),",
 			)
+		})
+
+		It("Should pass the type argument of a typed operator line", func() {
+			resp := MustGenerate(thing+`
+				Where filter Thing {
+					key
+					owners filter.Set<uuid>
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").
+				ToContain("owners: filter.setInputZ(z.uuid()).exactOptional(),")
 		})
 
 		It("Should import a typed line's type from an ancestor as a namespace", func() {

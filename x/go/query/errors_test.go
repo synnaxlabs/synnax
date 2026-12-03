@@ -42,21 +42,6 @@ var _ = Describe("Errors", func() {
 		Entry("query", query.ErrQuery, "sy.query"),
 	)
 
-	It("Should send a multiple results error as its text and keep its cause", func() {
-		cause := errors.New("cause")
-		err := query.MultipleResults(cause, "%d channels are named %q", 2, "pt")
-		Expect(err).To(MatchError(`2 channels are named "pt"`))
-		Expect(errors.Is(err, query.ErrQuery)).To(BeTrue())
-		Expect(errors.Is(err, cause)).To(BeTrue())
-		codec := errors.NewCodec(query.ErrorProvider())
-		encoded := codec.Encode(err, false)
-		Expect(encoded.Type).To(Equal("sy.query.multiple_results"))
-		Expect(encoded.Data).To(Equal(`2 channels are named "pt"`))
-		decoded := codec.Decode(encoded)
-		Expect(decoded).To(MatchError(ContainSubstring(`2 channels are named "pt"`)))
-		Expect(codec.Encode(decoded, false).Type).To(Equal("sy.query.multiple_results"))
-	})
-
 	DescribeTable(
 		"Should not repeat the sentinel message on each hop",
 		func(base error) {
@@ -74,5 +59,25 @@ var _ = Describe("Errors", func() {
 		Entry("invalid parameters", query.ErrInvalidParameters),
 		Entry("unsupported", query.ErrUnsupported),
 		Entry("query", query.ErrQuery),
+	)
+
+	It(
+		"Should keep the text of a not-found error that NotFound makes across round trips",
+		func() {
+			codec := errors.NewCodec(query.ErrorProvider())
+			err := query.NotFound(
+				"pt_01 does not exist. Did you mean %s?",
+				"stand_a.pt_01",
+			)
+			Expect(err).To(MatchError(query.ErrNotFound))
+			Expect(
+				err,
+			).To(MatchError("pt_01 does not exist. Did you mean stand_a.pt_01?"))
+			decoded := codec.Decode(
+				codec.Encode(codec.Decode(codec.Encode(err, false)), false),
+			)
+			Expect(decoded).To(MatchError(query.ErrNotFound))
+			Expect(decoded).To(MatchError(err.Error()))
+		},
 	)
 })

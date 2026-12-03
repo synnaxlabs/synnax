@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the version 2 color format, the current one, with every component
+// from 0 to 255. It parses color strings and migrates version 1 colors to this format.
 package v2
 
 import (
@@ -22,7 +24,12 @@ import (
 
 // FromUint32 unpacks a color from its 0xRRGGBBAA form.
 func FromUint32(v uint32) Color {
-	return Color{R: uint8(v >> 24), G: uint8(v >> 16), B: uint8(v >> 8), A: uint8(v)}
+	return Color{
+		R: uint8(v >> 24 & 0xff),
+		G: uint8(v >> 16 & 0xff),
+		B: uint8(v >> 8 & 0xff),
+		A: uint8(v & 0xff),
+	}
 }
 
 // Uint32 packs the color into its 0xRRGGBBAA form.

@@ -19,14 +19,13 @@
 
 #include "client/cpp/color/types.gen.h"
 #include "client/cpp/label/types.gen.h"
-#include "client/cpp/ranger/kv/kv.h"
 #include "client/cpp/resource/id.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/ranger/pb/ranger.pb.h"
@@ -81,7 +80,6 @@ struct Range {
     to_proto() const;
     static std::pair<Range, x::errors::Error>
     from_proto(const ::service::ranger::pb::Range &pb);
-    ranger::kv::Client kv;
 };
 
 /// @brief Cursor is a position in an order of ranges: the sort value and the key of a
@@ -178,7 +176,8 @@ struct Where {
 
 /// @brief Order is a sort of ranges.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -212,7 +211,7 @@ struct RetrieveResponse {
 struct RetrieveOptions {
     /// @brief search_term keeps the ranges that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the ranges. An absent order sorts them by key.
+    /// @brief order sorts the ranges. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the ranges strictly past this position in their order.
     std::optional<Cursor> after;
@@ -227,7 +226,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the ranges that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the ranges. An absent order sorts them by key.
+    /// @brief order sorts the ranges. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the ranges strictly past this position in their order.
     std::optional<Cursor> after;

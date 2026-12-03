@@ -338,6 +338,23 @@ var _ = Describe("Emit", func() {
 		)
 	})
 
+	Describe("EmitAbs", func() {
+		DescribeTable("should call the module function for the width of the type",
+			func(t types.Type, name string) {
+				Expect(resolve.AbsName(t)).To(Equal(name))
+				resolver.EmitAbs(writer, writerID, t)
+				Expect(resolver.References(name)).To(BeTrue())
+				resolver.RegisterLocal(name, 0)
+				Expect(resolver.Finalize(wasmModule)).To(HaveLen(1))
+				Expect(wasmModule.ImportCount()).To(BeZero())
+			},
+			Entry("i8", types.I8(), "$abs_i32"),
+			Entry("i16", types.I16(), "$abs_i32"),
+			Entry("i32", types.I32(), "$abs_i32"),
+			Entry("i64", types.I64(), "$abs_i64"),
+		)
+	})
+
 	Describe("EmitSeriesIndexFrom", func() {
 		DescribeTable("should import the host function for the index type",
 			func(ctx SpecContext, t types.Type, name string) {

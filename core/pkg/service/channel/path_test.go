@@ -10,8 +10,13 @@
 package channel_test
 
 import (
+	"encoding/json/v2"
+	"os"
+	"strconv"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
@@ -23,6 +28,22 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// The vectors pin the path that the TypeScript client builds to the path that the Core
+// builds.
+const pathVectorsPath = "../../../testdata/paths/vectors.json"
+
+type pathCase struct {
+	Name    string   `json:"name"`
+	Folders []string `json:"folders"`
+	Channel string   `json:"channel"`
+	Path    string   `json:"path"`
+}
+
+type pathVectors struct {
+	Description string     `json:"description"`
+	Cases       []pathCase `json:"cases"`
+}
 
 var _ = Describe("Paths", Ordered, func() {
 	var (
@@ -102,6 +123,19 @@ var _ = Describe("Paths", Ordered, func() {
 		},
 	)
 
+	It("Should read a path that holds only digits as a key, in any folder", func(
+		ctx SpecContext,
+	) {
+		Expect(keysAt(ctx, db, channel.MatchPaths(
+			nested.String(),
+			stand+"."+nameOf(ctx, top),
+		))).To(ConsistOf(nested, top))
+	})
+
+	It("Should match nothing at a key that no channel holds", func(ctx SpecContext) {
+		Expect(keysAt(ctx, db, channel.MatchPaths("4294967"))).To(BeEmpty())
+	})
+
 	It("Should match no channel in a folder by its name alone", func(ctx SpecContext) {
 		Expect(keysAt(ctx, db, channel.MatchPaths(nameOf(ctx, top)))).To(BeEmpty())
 	})
@@ -169,6 +203,19 @@ var _ = Describe("Paths", Ordered, func() {
 		Expect(at(all, topPath)).To(ConsistOf(top))
 	})
 
+	It("Should refuse a folder that AllowFolders refuses after Where", func(
+		ctx SpecContext,
+	) {
+		hidden := func(id resource.ID) bool { return id != group.ResourceID(standKey) }
+		var chs []channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchPaths(stand+"."+nameOf(ctx, top))).
+			AllowFolders(hidden).
+			Entries(&chs).
+			Exec(ctx, db)).To(Succeed())
+		Expect(chs).To(BeEmpty())
+	})
+
 	It("Should return the folders and the name of each channel", func(
 		ctx SpecContext,
 	) {
@@ -214,6 +261,45 @@ var _ = Describe("Paths", Ordered, func() {
 		})
 		Expect(keysAt(ctx, db, MustSucceed(channel.MatchWhere(w)))).To(HaveLen(1))
 	})
+
+	var vectors pathVectors
+	Expect(json.Unmarshal(
+		MustSucceed(os.ReadFile(pathVectorsPath)),
+		&vectors,
+		json.RejectUnknownMembers(true),
+	)).To(Succeed())
+	Expect(vectors.Cases).ToNot(BeEmpty())
+	DescribeTable(
+		"Should build the path of each case that the TypeScript client shares",
+		func(ctx SpecContext, i int, c pathCase) {
+			top, suffix := UniqueChannelName(), "_"+strconv.Itoa(i)
+			var key channel.Key
+			want := top + "." + c.Path + suffix
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if len(c.Folders) == 0 {
+					want = c.Path + suffix
+					key = create(tx, ctx, c.Channel+suffix, nil)
+					return nil
+				}
+				parent := folder(tx, ctx, top, nil)
+				for _, name := range c.Folders {
+					parent = folder(tx, ctx, name, &parent)
+				}
+				key = create(tx, ctx, c.Channel+suffix, &parent)
+				return nil
+			})).To(Succeed())
+			var ch channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(key)).
+				Entry(&ch).
+				Exec(ctx, db)).To(Succeed())
+			paths := MustSucceed(channel.Paths(ctx, db, []channel.Channel{ch}))
+			Expect(channel.PathTexts(paths)).To(Equal([]string{want}))
+		},
+		lo.Map(vectors.Cases, func(c pathCase, i int) TableEntry {
+			return Entry(c.Name, i, c)
+		}),
+	)
 })
 
 var _ = Describe("Paths over stored duplicates", func() {

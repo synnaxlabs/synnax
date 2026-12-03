@@ -16,19 +16,15 @@ import (
 	"github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
-	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
@@ -46,7 +42,7 @@ func BenchmarkPathFill(b *testing.B) {
 		b.Fatalf("failed to open the layer: %v", err)
 	}
 	defer func() {
-		if err := layer.Close(); err != nil {
+		if err := layer.Close(b.Context()); err != nil {
 			b.Errorf("failed to close the layer: %v", err)
 		}
 		if err := node.Close(); err != nil {
@@ -73,35 +69,6 @@ func BenchmarkPathFill(b *testing.B) {
 	}
 	b.Run("page", func(b *testing.B) { run(b, false) })
 	b.Run("page_path", func(b *testing.B) { run(b, true) })
-}
-
-// benchRetrieve returns the retrieve route as the API layer binds it.
-func benchRetrieve(
-	b *testing.B,
-	db *gorp.DB,
-	layer *service.Layer,
-) freighter.UnaryHandler[apichannel.RetrieveRequest, apichannel.RetrieveResponse] {
-	b.Helper()
-	svc, err := apichannel.NewService(apichannel.ServiceConfig{
-		Holders: taskconfig.NewHolders(arc.DriftTable),
-		DB:      db,
-		RBAC:    layer.RBAC,
-		Channel: layer.Channel,
-		Status:  layer.Status,
-	})
-	if err != nil {
-		b.Fatalf("failed to open the API service: %v", err)
-	}
-	binder, err := bind.NewService(bind.ServiceConfig{
-		Holders: taskconfig.NewHolders(arc.DriftTable),
-		DB:      db,
-		RBAC:    layer.RBAC,
-		Held:    apiauth.HeldTables(),
-	})
-	if err != nil {
-		b.Fatalf("failed to open the binder: %v", err)
-	}
-	return bind.Read(binder, svc.Retrieve)
 }
 
 // createPathChannels creates 100 channels in 10 folders two levels down, and a subject

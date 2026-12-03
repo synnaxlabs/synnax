@@ -27,13 +27,14 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 
 #include "core/pkg/api/channel/pb/channel.pb.h"
 #include "core/pkg/service/channel/pb/channel.pb.h"
 
 namespace synnax::channel {
 
+struct CommandStatePair;
 struct Where;
 struct Cursor;
 struct Operation;
@@ -59,6 +60,23 @@ using Name = std::string;
 
 using Status = ::synnax::status::Status<std::monostate>;
 
+/// @brief CommandStatePair is the pair of channels that writes to one port.
+struct CommandStatePair {
+    /// @brief command is the channel that commands the port.
+    Key command = 0;
+    /// @brief state is the channel that holds the state of the port.
+    std::optional<Key> state;
+
+    static CommandStatePair parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::channel::pb::CommandStatePair;
+    [[nodiscard]] std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
+    to_proto() const;
+    static std::pair<CommandStatePair, x::errors::Error>
+    from_proto(const ::service::channel::pb::CommandStatePair &pb);
+};
+
 /// @brief Where is a filter that selects channels.
 struct Where {
     /// @brief and_ matches when every child matches.
@@ -77,9 +95,9 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<::x::telem::DataType>> data_type;
     /// @brief is_index selects by is_index.
     ::x::filter::Field<::x::filter::Bool> is_index;
-    /// @brief internal matches the built-in channels, or every other channel when
+    /// @brief built_in matches the built-in channels, or every other channel when
     /// false.
-    ::x::filter::Field<::x::filter::Bool> internal;
+    ::x::filter::Field<::x::filter::Bool> built_in;
     /// @brief virtual_ matches virtual channels that are not calculated, or every other
     /// channel when false.
     std::optional<bool> virtual_;
@@ -167,7 +185,8 @@ struct Operation {
 
 /// @brief Order is a sort of channels.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -207,9 +226,9 @@ struct Channel {
     /// @brief is_virtual is true if this channel does not store data in the database
     /// but can still be used for streaming purposes.
     bool is_virtual = false;
-    /// @brief internal is true if this is a system channel hidden from normal user
-    /// queries.
-    bool internal = false;
+    /// @brief built_in is true for a channel that a Core service makes for its own
+    /// work.
+    bool built_in = false;
     /// @brief expression is an Arc expression for calculated channels. If set, the
     /// channel is automatically configured as virtual.
     std::string expression = "";
@@ -240,7 +259,7 @@ struct Channel {
 struct RetrieveOptions {
     /// @brief search_term keeps the channels that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the channels. An absent order sorts them by key.
+    /// @brief order sorts the channels. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the channels strictly past this position in their order.
     std::optional<Cursor> after;
@@ -250,8 +269,11 @@ struct RetrieveOptions {
     bool include_status = false;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
-    /// @brief strict refuses each name that several channels hold. A strict where holds
-    /// only key, name, and path matches, at the top level or as the branches of one or.
+    /// @brief strict looks up each key, name, and path of the where as the Core does: a
+    /// name is the channel of that name at the top level, and a missing one fails as
+    /// not found. A strict where holds only key, name, and path matches, at the top
+    /// level or as the branches of one or. A strict retrieve takes no search term,
+    /// order, cursor, or limit.
     bool strict = false;
 };
 
@@ -262,7 +284,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the channels that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the channels. An absent order sorts them by key.
+    /// @brief order sorts the channels. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the channels strictly past this position in their order.
     std::optional<Cursor> after;
@@ -272,8 +294,11 @@ struct RetrieveRequest {
     bool include_status = false;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
-    /// @brief strict refuses each name that several channels hold. A strict where holds
-    /// only key, name, and path matches, at the top level or as the branches of one or.
+    /// @brief strict looks up each key, name, and path of the where as the Core does: a
+    /// name is the channel of that name at the top level, and a missing one fails as
+    /// not found. A strict where holds only key, name, and path matches, at the top
+    /// level or as the branches of one or. A strict retrieve takes no search term,
+    /// order, cursor, or limit.
     bool strict = false;
 
     /// @brief returns a request for the records that where selects.

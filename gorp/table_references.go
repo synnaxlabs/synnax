@@ -11,6 +11,7 @@ package gorp
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/synnaxlabs/gorp/internal/key"
@@ -27,10 +28,22 @@ func (t *Table[K, E]) register(named bool) error {
 	if !named && len(t.references) == 0 && len(t.uniques) == 0 {
 		return nil
 	}
+	names := make(set.Set[string], len(t.references))
 	for i, r := range t.references {
-		if err := r.validate(t.name); err != nil {
+		err := r.validate(t.name)
+		if err == nil && names.Contains(r.referenceName()) {
+			err = validate.PathedError(
+				errors.Wrap(
+					validate.ErrValidation,
+					"names another reference of the table",
+				),
+				"name",
+			)
+		}
+		if err != nil {
 			return validate.PathedError(err, t.name, "references", strconv.Itoa(i))
 		}
+		names.Add(r.referenceName())
 		r.bind(t.name, i)
 	}
 	if err := t.db.registry.register(t.name, t.keyPrefix, t); err != nil {
@@ -78,7 +91,7 @@ func (t *Table[K, E]) joinSpaces() error {
 		}
 	}
 	for _, u := range t.uniques {
-		u.join(r, t.name)
+		u.join(r, t.name, t.keyPrefix)
 	}
 	return nil
 }
@@ -142,8 +155,12 @@ func (t *Table[K, E]) exists(
 	if err != nil {
 		return false, err
 	}
-	codec := key.NewCodec[K](t.keyPrefix)
-	_, closer, err := snap.Get(codec.Encode(pk))
+	return t.has(snap, key.NewCodec[K](t.keyPrefix), pk)
+}
+
+// has reports whether snap holds the entry with key k, which codec encodes.
+func (t *Table[K, E]) has(snap Snapshot, codec key.Codec[K], k K) (bool, error) {
+	_, closer, err := snap.Get(codec.Encode(k))
 	if errors.Is(err, query.ErrNotFound) {
 		return false, nil
 	}
@@ -250,17 +267,49 @@ func (t *Table[K, E]) detach(
 	return t.onRewrite(ctx, tx, e)
 }
 
-// delete deletes the entries with keys and applies the OnDelete of every reference
-// that points at them.
-func (t *Table[K, E]) delete(ctx context.Context, tx Tx, keys []K) error {
+// delete deletes entries and applies the OnDelete of every reference that points at
+// them, from planned when it is not nil. Before it changes anything, it calls held,
+// when not nil, with each entry that a Weak reference holds and those holders.
+func (t *Table[K, E]) delete(
+	ctx context.Context,
+	tx Tx,
+	entries []E,
+	planned *DeleteEffects,
+	held HeldFunc[K, E],
+) error {
+	keys := make([]K, len(entries))
+	for i, e := range entries {
+		keys[i] = e.GorpKey()
+	}
 	if t.registered {
-		formatted := make([]string, len(keys))
-		for i, k := range keys {
-			formatted[i] = FormatKey(k)
+		var (
+			plan *deletePlan
+			err  error
+		)
+		weak := held != nil
+		if planned != nil && current(*planned, tx, t.db.registry, t.name, keys) {
+			plan, err = t.db.registry.planned(tx, t.name, *planned, weak)
+		} else {
+			formatted := make([]string, len(keys))
+			for i, k := range keys {
+				formatted[i] = FormatKey(k)
+			}
+			plan, err = t.db.registry.plan(
+				ctx,
+				tx,
+				t.name,
+				formatted,
+				t.db.MaxDeleteSize,
+				weak,
+			)
 		}
-		plan, err := t.db.registry.plan(ctx, tx, t.name, formatted, t.db.MaxDeleteSize)
 		if err != nil {
 			return err
+		}
+		if len(plan.weak) > 0 {
+			if err = t.callHeld(ctx, tx, entries, plan, held); err != nil {
+				return err
+			}
 		}
 		if err = t.db.registry.apply(ctx, tx, plan); err != nil {
 			return err
@@ -268,6 +317,73 @@ func (t *Table[K, E]) delete(ctx context.Context, tx Tx, keys []K) error {
 	}
 	w := t.writer(tx, 0)
 	return w.Delete(ctx, keys...)
+}
+
+// callHeld calls held with each entry of the table that the delete of plan removes and
+// that a Weak reference of an entry the delete keeps holds, and with those holders: the
+// entries the caller asked to delete first, then, in key order, those that a cascade
+// deletes.
+func (t *Table[K, E]) callHeld(
+	ctx context.Context,
+	tx Tx,
+	entries []E,
+	plan *deletePlan,
+	held HeldFunc[K, E],
+) error {
+	removed := func(d Dependent) bool { return plan.contains(d.Holder) }
+	holders := func(text string) []Dependent {
+		deps := plan.weak[text]
+		if !slices.ContainsFunc(deps, removed) {
+			return deps
+		}
+		return slices.DeleteFunc(slices.Clone(deps), removed)
+	}
+	requested := make(set.Set[string], len(entries))
+	for _, e := range entries {
+		text := FormatKey(e.GorpKey())
+		requested.Add(text)
+		if deps := holders(text); len(deps) > 0 {
+			if err := held(ctx, tx, e, deps); err != nil {
+				return err
+			}
+		}
+	}
+	var cascaded []K
+	for text := range plan.weak {
+		if requested.Contains(text) || len(holders(text)) == 0 {
+			continue
+		}
+		k, err := key.Parse[K](text)
+		if err != nil {
+			return err
+		}
+		cascaded = append(cascaded, k)
+	}
+	if len(cascaded) == 0 {
+		return nil
+	}
+	slices.SortFunc(cascaded, key.Order[K]())
+	var more []E
+	if err := t.NewRetrieve().
+		Where(MatchKeys[K, E](cascaded...)).
+		Entries(&more).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, e := range more {
+		if err := held(ctx, tx, e, holders(FormatKey(e.GorpKey()))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// referenceIndex implements registeredTable.
+func (t *Table[K, E]) referenceIndex(name string) (int, bool) {
+	i := slices.IndexFunc(t.references, func(r Reference[K, E]) bool {
+		return r.referenceName() == name
+	})
+	return i, i >= 0
 }
 
 // watches implements registeredTable.
@@ -370,36 +486,6 @@ func LinksOf(ctx context.Context, tx Tx, target Target) ([]Link, error) {
 	return t.links(ctx, tx, target.Key)
 }
 
-// RestrictChange returns a RestrictError for a change to field of the entry with key k
-// when an entry holds it through a Restrict reference, as seen by snap. It returns nil
-// when no entry does.
-func (t *Table[K, E]) RestrictChange(
-	ctx context.Context,
-	snap Snapshot,
-	k K,
-	field string,
-) error {
-	target := Target{Table: t.name, Key: FormatKey(k)}
-	for _, ref := range t.db.registry.referencesTo(t.name) {
-		if ref.onDeletePolicy() != Restrict {
-			continue
-		}
-		keys, err := ref.dependentsOf(ctx, snap, target)
-		if err != nil {
-			return err
-		}
-		if len(keys) > 0 {
-			return RestrictError{
-				Target:    target,
-				Holder:    Target{Table: ref.ownerTable(), Key: keys[0]},
-				Reference: ref.referenceName(),
-				Field:     field,
-			}
-		}
-	}
-	return nil
-}
-
 // DependentsEach returns, at each position of keys, the dependents of the entry with
 // that key, as Dependents does. It probes each reference once for all of keys.
 func (t *Table[K, E]) DependentsEach(
@@ -415,11 +501,17 @@ func (t *Table[K, E]) DependentsEach(
 }
 
 // check validates the references e holds against tx. It reports whether every index
-// already holds the targets of e for its entry, with the changes of tx applied.
-func (t *Table[K, E]) check(ctx context.Context, tx Tx, e *E) (bool, error) {
+// already holds the targets of e for its entry, with the changes of tx applied. With
+// relations false, it leaves the unique and acyclic checks to the caller.
+func (t *Table[K, E]) check(
+	ctx context.Context,
+	tx Tx,
+	e *E,
+	relations bool,
+) (bool, error) {
 	current := true
 	for _, r := range t.references {
-		refCurrent, err := r.check(ctx, tx, t, e)
+		refCurrent, err := r.check(ctx, tx, t, e, relations)
 		if err != nil {
 			return false, err
 		}

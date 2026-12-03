@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // DB provides a persistent, concurrent store for reading and writing domains of
@@ -84,9 +85,10 @@ type Config struct {
 	//
 	// [OPTIONAL] Default: 0.2
 	GCThreshold float32
-	// OnHistoryChange receives the time range of each domain inserted before the last,
-	// each commit to a domain that is not the last, and each delete that removes data.
-	// It runs inline under the DB's locks and must not block or call back into the DB.
+	// OnHistoryChange receives the time range of each domain inserted before the last
+	// and each commit to a domain that is not the last, after the index releases its
+	// lock. Delete returns its range and the changes of the commits that it reveals
+	// instead.
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
@@ -151,9 +153,21 @@ func Open(configs ...Config) (*DB, error) {
 		return nil, err
 	}
 	idx.indexPersist = idxPst
-	idx.mu.pointers, err = idxPst.load()
+	pointers, err := idxPst.load()
 	if err != nil {
 		return nil, errors.Combine(err, idxPst.Close())
+	}
+	idx.mu.pointers = wholePointers(pointers)
+	// The file holds every kept pointer, so an append stays in place when Open dropped
+	// none. After a drop, inPlace still counts the pointers of the file, so a write
+	// replaces the file unless it rewrites only the file's last pointer.
+	idx.persistHead = len(idx.mu.pointers)
+	if dropped := len(pointers) - len(idx.mu.pointers); dropped > 0 {
+		cfg.L.Warn(
+			"dropped the domain pointers that no write left whole",
+			zap.Int("kept", len(idx.mu.pointers)),
+			zap.Int("dropped", dropped),
+		)
 	}
 	var initialSize int64
 	for i := range idx.mu.pointers {
@@ -215,8 +229,20 @@ func (db *DB) MarkClosed() error {
 // UnmarkClosed opens a DB that MarkClosed marked closed.
 func (db *DB) UnmarkClosed() { db.closed.Store(false) }
 
+// Retain counts a user of db that is not one of its writers or iterators. MarkClosed
+// returns an error wrapping resource.ErrOpen until the caller calls release.
+func (db *DB) Retain() (release func()) {
+	db.resourceCount.Add(1)
+	return func() { db.resourceCount.Add(-1) }
+}
+
 // Release frees the files of a DB that MarkClosed marked closed.
 func (db *DB) Release() error { return errors.Join(db.fc.close(), db.idx.close()) }
+
+// Persist writes the index of db to disk, so that a reopen sees every commit made
+// before the call. It needs no writer, and is safe to call concurrently with the
+// methods of any writer of db.
+func (db *DB) Persist() error { return db.idx.persist() }
 
 // Close closes the DB. Close should not be called concurrently with any other DB
 // methods. If close fails for a reason other than unclosed writers/readers, the

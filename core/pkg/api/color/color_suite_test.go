@@ -29,11 +29,13 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIColor(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Color Suite", SuiteConfig())
 }
 
@@ -45,7 +47,7 @@ var (
 	// create, del, dispatch, and retrieve run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apicolor.CreateRequest, apicolor.CreateResponse]
 	del      freighter.UnaryHandler[apicolor.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apicolor.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apicolor.DispatchRequest, apicolor.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apicolor.RetrieveRequest,
 		apicolor.RetrieveResponse,
@@ -57,7 +59,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc = MustSucceed(apicolor.NewService(apicolor.ServiceConfig{
 		Color: svc.Color,
 	}))

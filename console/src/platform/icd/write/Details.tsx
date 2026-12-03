@@ -12,30 +12,37 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { ICD as PICD } from "@synnaxlabs/pluto";
+import { ICD as PICD } from "@synnaxlabs/pluto";
 import {
   bounds,
   DataType,
   deep,
+  type payload,
   primitive,
   TimeSpan,
   TimeStamp,
   uuid,
 } from "@synnaxlabs/x";
-import type { FC } from "react";
+import type { FC, ReactElement, ReactNode } from "react";
 
 import { CSS } from "@/platform/css";
-import { defaultDataType, encodes } from "@/platform/icd/dataType";
-import { JSONField, renamedPointer } from "@/platform/icd/Fields";
-import { fieldsOf, formatOf, useFormats } from "@/platform/icd/Formats";
+import { defaultDataType, encodes, valueKind } from "@/platform/icd/dataType";
+import {
+  BinaryField,
+  JSONField,
+  renamedPointer,
+  TextField,
+} from "@/platform/icd/Fields";
+import { formatOf, heldMessage, useFormats } from "@/platform/icd/Formats";
 import { OpenInEditor } from "@/platform/icd/OpenInEditor";
-import { formatDefault } from "@/platform/icd/Options";
+import { DefaultText } from "@/platform/icd/Options";
 import { rawBounds } from "@/platform/icd/range";
-import { fieldsPath } from "@/platform/icd/read";
+import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
+import { useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
+import { hasWords } from "@/platform/icd/words";
+import { unselected } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
-
-type Kind = icd.JSONField["type"];
 
 /** What fills a field: a command channel, a fixed value, or the field's default. */
 type Mode = icd.WriteBindingType | "default";
@@ -50,18 +57,27 @@ const whole = ({ lower, upper }: bounds.Bounds, floor = -Infinity): bounds.Bound
   upper: Math.floor(upper),
 });
 
-/** The fixed value that a field starts with, one the Core accepts when one fits. */
+/**
+ * The fixed value that a field starts with: start, the value of the first entry of a
+ * field with words, or else one the Core accepts when one fits.
+ */
 const INITIAL_VALUES: {
-  [K in Kind]: (field: icd.JSONField) => Extract<icd.WriteValue, { type: K }>;
+  [K in payload.Kind]: (
+    field: Field,
+    start?: number,
+  ) => Extract<icd.WriteValue, { type: K }>;
 } = {
-  float: (f) => ({ type: "float", value: nearZero(rawBounds(f)) }),
-  integer: (f) => ({ type: "integer", value: String(nearZero(whole(rawBounds(f)))) }),
-  unsigned: (f) => ({
+  float: (f, start) => ({ type: "float", value: start ?? nearZero(rawBounds(f)) }),
+  integer: (f, start) => ({
+    type: "integer",
+    value: String(start ?? nearZero(whole(rawBounds(f)))),
+  }),
+  unsigned: (f, start) => ({
     type: "unsigned",
-    value: String(nearZero(whole(rawBounds(f), 0))),
+    value: String(start ?? nearZero(whole(rawBounds(f), 0))),
   }),
   string: () => ({ type: "string", value: "" }),
-  boolean: () => ({ type: "boolean", value: false }),
+  boolean: (_, start) => ({ type: "boolean", value: start != null && start !== 0 }),
   timestamp: () => ({
     type: "timestamp",
     value: TimeStamp.now().truncate(TimeSpan.SECOND),
@@ -71,10 +87,52 @@ const INITIAL_VALUES: {
   bytes: () => ({ type: "bytes", value: "" }),
 };
 
-const hiddenDataTypes = (field: icd.JSONField): DataType[] =>
+const hiddenDataTypes = (field: Field): DataType[] =>
   DataType.ALL.filter((dt) => !encodes(field, dt.toString()));
 
-const ONLY_CHANNEL_TOOLTIP = "A message needs at least one field on a channel.";
+interface FieldSectionProps {
+  payload: deep.Path<icd.Message["payload"]>;
+  field: icd.FieldKey;
+  commanded: boolean;
+  autoFocus: boolean;
+  onNameChange?: (name: string) => void;
+  actions: ReactNode;
+}
+
+const FIELD_SECTIONS: Record<
+  payload.Format,
+  (props: FieldSectionProps) => ReactElement
+> = {
+  json: ({ payload, field, ...rest }) => (
+    <JSONField
+      path={deep.variant(payload, "format", "json").fields[field]}
+      {...rest}
+      written
+    />
+  ),
+  text: ({ payload, field, commanded, actions, autoFocus }) => (
+    <TextField
+      path={deep.variant(payload, "format", "text").fields[field]}
+      commanded={commanded}
+      actions={actions}
+      autoFocus={autoFocus}
+      written
+    />
+  ),
+  binary: ({ payload, field, commanded, actions, autoFocus }) => (
+    <BinaryField
+      path={deep.variant(payload, "format", "binary").fields[field]}
+      commanded={commanded}
+      actions={actions}
+      autoFocus={autoFocus}
+    />
+  ),
+};
+
+const ONLY_CHANNEL_HELP = "A message needs at least one field on a channel.";
+
+const UNSENT_HELP =
+  "A fixed multiplexor does not select this field, so the task does not send it.";
 
 export interface FieldDetailsProps {
   /** The bindings of the message that the target sends. */
@@ -117,12 +175,15 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
   const isPreview = Task.useIsPreview();
   const formats = useFormats();
   const format = formatOf(formats, icdKey);
-  const fieldPath = fieldsPath(message)[key];
-  const field = PForm.useFieldValue(fieldPath, { ctx: format });
+  const payloadPath = PICD.formPath.messages[message].payload;
+  const field = PForm.useFieldValue(fieldsPath(message)[key], { ctx: format });
+  const json = "pointer" in field ? field : null;
+  const start = useStartValue(json);
   const bindings = PForm.useFieldValue(path);
   const i = bindings.findIndex((b) => b.field === key);
   const binding = i >= 0 ? bindings[i] : undefined;
   const bound = binding != null;
+  const valuePath = deep.variant(path[i], "type", "value").value;
   const shown =
     binding?.type === "channel" && primitive.isNonZero(binding.channel)
       ? binding.channel
@@ -140,13 +201,27 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     const next: icd.WriteBinding =
       mode === "channel"
         ? { type: "channel", field: key, channel: 0 }
-        : { type: "value", field: key, value: INITIAL_VALUES[field.type](field) };
+        : {
+            type: "value",
+            field: key,
+            value: INITIAL_VALUES[valueKind(field)](field, start),
+          };
     set(path, bound ? bindings.with(i, next) : [...bindings, next]);
   };
-  const handleRename = (name: string) => {
-    const pointer = renamedPointer(field, name, fieldsOf(formats, icdKey, message));
-    if (pointer != null) format.set(fieldPath.pointer, pointer);
+  const rename = (renamed: icd.JSONField, name: string) => {
+    const pointer = renamedPointer(
+      renamed,
+      name,
+      jsonFields(heldMessage(formats, icdKey, message)),
+    );
+    if (pointer != null)
+      format.set(
+        deep.variant(payloadPath, "format", "json").fields[key].pointer,
+        pointer,
+      );
   };
+  const payload = PForm.useFieldValue(payloadPath, { ctx: format });
+  const unsent = payload.format === "binary" && unselected(payload, bindings).has(key);
   const modes = (
     <Select.Buttons<Mode>
       value={bound ? binding.type : "default"}
@@ -155,19 +230,11 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
       size="small"
     >
       <Select.Item<Mode> itemKey="channel">Channel</Select.Item>
-      <Select.Item<Mode>
-        itemKey="value"
-        disabled={only}
-        tooltip={only ? ONLY_CHANNEL_TOOLTIP : undefined}
-      >
+      <Select.Item<Mode> itemKey="value" disabled={only}>
         Value
       </Select.Item>
       {field.default != null && (
-        <Select.Item<Mode>
-          itemKey="default"
-          disabled={only}
-          tooltip={only ? ONLY_CHANNEL_TOOLTIP : undefined}
-        >
+        <Select.Item<Mode> itemKey="default" disabled={only}>
           Default
         </Select.Item>
       )}
@@ -177,14 +244,30 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
       <PForm.Sections>
         <PForm.Form<typeof PICD.formSchema> {...format}>
-          <JSONField
-            path={fieldPath}
-            autoFocus={autoFocus}
-            onNameChange={created ? handleRename : undefined}
-            actions={<OpenInEditor icdKey={icdKey} message={message} />}
-          />
+          {FIELD_SECTIONS[payload.format]({
+            payload: payloadPath,
+            field: key,
+            commanded: binding?.type === "channel",
+            autoFocus,
+            onNameChange:
+              created && json != null ? (name) => rename(json, name) : undefined,
+            actions: (
+              <OpenInEditor icdKey={icdKey} message={message} field={field.key} />
+            ),
+          })}
         </PForm.Form>
-        <PForm.Section title="Source" actions={modes} role="group" aria-label="Source">
+        <PForm.Section
+          title="Source"
+          actions={unsent ? undefined : modes}
+          role="group"
+          aria-label="Source"
+        >
+          {unsent && <Text.Text color={9}>{UNSENT_HELP}</Text.Text>}
+          {only && (
+            <Text.Text level="small" color={9}>
+              {ONLY_CHANNEL_HELP}
+            </Text.Text>
+          )}
           {bound && binding.type === "channel" && (
             <>
               <Task.ChannelNameField
@@ -200,14 +283,28 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
               />
             </>
           )}
-          {bound && binding.type === "value" && (
-            <ValueField
-              type={field.type}
-              path={deep.variant(path[i], "type", "value").value.value}
-            />
-          )}
-          {!bound && (
-            <Text.Text color={9}>Sends its default, {formatDefault(field)}.</Text.Text>
+          {!unsent &&
+            bound &&
+            binding.type === "value" &&
+            (json != null && hasWords(json) ? (
+              <WordValue
+                path={deep.variant(valuePath, "type", json.type).value}
+                field={json}
+                label="Value"
+              />
+            ) : (
+              <ValueField type={valueKind(field)} path={valuePath.value} />
+            ))}
+          {!unsent && !bound && (
+            <Text.Text color={9}>
+              Sends its default,{" "}
+              {"pointer" in field ? (
+                <DefaultText field={field} />
+              ) : (
+                String(field.default)
+              )}
+              .
+            </Text.Text>
           )}
         </PForm.Section>
       </PForm.Sections>

@@ -33,7 +33,7 @@ const node = (
   key: string,
   config: schematic.NodeConfig = nodeCfg({ variant: "box" }),
   position = { x: 0, y: 0 },
-): schematic.Node => ({ key, position, zIndex: 0, config });
+): schematic.Node => ({ key, position, zIndex: 0, locked: false, config });
 
 const edge = (
   key: string,
@@ -45,6 +45,7 @@ const edge = (
   key,
   source: { node: srcNode, param: srcParam },
   target: { node: tgtNode, param: tgtParam },
+  zIndex: 0,
   config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
 });
 
@@ -205,24 +206,6 @@ describe("Schematic", () => {
         client.schematics.configsOf(s),
       );
       expect(client.schematics.configsOf(next)).not.toHaveProperty("n2");
-    });
-  });
-
-  describe("copy", () => {
-    test("copy one", async () => {
-      const proj = await client.projects.create({
-        name: "Schematic",
-      });
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: "Schematic",
-      });
-      const schem2 = await client.schematics.copy({
-        key: schem.key,
-        name: "Schematic2",
-      });
-      expect(schem2.name).toEqual("Schematic2");
-      expect(schem2.key).not.toEqual(uuid.ZERO);
     });
   });
 

@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, type rack, type Synnax, task } from "@synnaxlabs/client";
+import {
+  type device,
+  type mqtt,
+  type rack,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { deep, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, within } from "@testing-library/react";
@@ -15,7 +21,7 @@ import { onTestFinished } from "vitest";
 
 import { Device } from "@/feature/mqtt/device";
 import { createTestDevice, startRackHeartbeat } from "@/platform/device/testutil";
-import { awaitCommand } from "@/platform/task/testutil";
+import { awaitCommand, findListButton } from "@/platform/task/testutil";
 
 export interface CreateBrokerOptions {
   configured?: boolean;
@@ -45,6 +51,7 @@ export const createBroker = async (
 export interface ScannerReply {
   variant?: "success" | "error";
   message?: string;
+  description?: string;
   data?: object;
 }
 
@@ -55,7 +62,6 @@ export interface Scanner {
   next: () => Promise<task.Command>;
   /** Answers cmd, which next returned. */
   reply: (cmd: task.Command, reply: ScannerReply) => Promise<void>;
-  close: () => void;
 }
 
 /**
@@ -75,16 +81,18 @@ export const openScanner = async (
     config: {},
   });
   const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+  onTestFinished(() => streamer.close());
   const next = async () => await awaitCommand(streamer, scanTask.key);
   const reply = async (
     cmd: task.Command,
-    { variant = "success", message = "", data }: ScannerReply,
+    { variant = "success", message = "", description, data }: ScannerReply,
   ) => {
     await client.statuses.set({
       owner: task.resourceID(scanTask.key),
       name: scanTask.name,
       variant,
       message,
+      description,
       time: TimeStamp.now(),
       details: { running: true, cmd: cmd.key, data },
     });
@@ -97,12 +105,26 @@ export const openScanner = async (
     },
     next,
     reply,
-    close: () => streamer.close(),
   };
 };
 
 /** Opens the Add data dialog of a task form, and returns queries scoped to it. */
 export const openAddData = async () => {
-  fireEvent.click(await screen.findByRole("button", { name: "Add data" }));
+  fireEvent.click(await findListButton("Add data"));
   return within(await screen.findByRole("dialog"));
 };
+
+/** Creates a rack that runs the MQTT integration on the live Core. */
+export const createRack = async (client: Synnax): Promise<rack.Rack> =>
+  await client.racks.create({ name: uniqueName("mqtt_rack"), integrations: ["mqtt"] });
+
+/** Creates a typed MQTT broker on the live Core. */
+export const createTypedBroker = async (
+  client: Synnax,
+  rack: rack.Key,
+): Promise<mqtt.broker.Broker> =>
+  await client.mqtt.brokers.create({
+    rack,
+    name: uniqueName("mqtt_broker"),
+    address: { host: "mqtt.example.com" },
+  });

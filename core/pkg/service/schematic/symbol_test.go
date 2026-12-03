@@ -35,7 +35,7 @@ func heater() symbol.Symbol {
 	return defaults.Fill(symbol.Symbol{
 		Name: "Heater",
 		Data: symbol.Spec{
-			Drawing: symbol.Drawing{Variant: symbol.SvgDrawing{Markup: "<svg/>"}},
+			Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
 			States: []symbol.State{
 				{Variant: symbol.EnumerationState{
 					BaseState: symbol.BaseState{Key: "active", Name: "Active"},
@@ -345,7 +345,7 @@ var _ = Describe("Symbol node channel bindings", func() {
 		s := bound(ctx, keys[0], keys[1], keys[2])
 		createSchematic(ctx, &s)
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).DeleteMany(ctx, keys, false)
+			return channeltestutil.Delete(ctx, channelSvc, tx, keys...)
 		})).To(Succeed())
 		var stored schematic.Schematic
 		Expect(svc.NewRetrieve().

@@ -31,6 +31,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -144,6 +146,20 @@ var _ = Describe("CompileProgram", func() {
 	})
 })
 
+var _ = Describe("OpenService", func() {
+	It("Should refuse a config with no group service", func(ctx SpecContext) {
+		Expect(arc.OpenService(ctx, arc.ServiceConfig{
+			DB:         db,
+			Table:      arcTable,
+			Channel:    channelSvc,
+			Task:       taskSvc,
+			MatchTasks: arcTaskSvc.MatchArcs,
+			Status:     statusSvc,
+			ImEx:       imex.NewService(),
+		})).Error().To(MatchError(ContainSubstring("group: must be non-nil")))
+	})
+})
+
 var _ = Describe("NewLSP", func() {
 	It("Should create an LSP server without error", func() {
 		server := MustSucceed(svc.NewLSP(lspConfig))
@@ -202,6 +218,44 @@ var _ = Describe("NewLSP", func() {
 		}).Should(Equal(0))
 	})
 
+	It("Should republish diagnostics when a folder on a path is renamed", func(
+		ctx SpecContext,
+	) {
+		folder := group.Group{Name: "lsp_stand", Scope: resource.TypeChannel}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Create(ctx, &folder)
+		})).To(Succeed())
+		ch := channel.Channel{
+			Name:     "lsp_pt",
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &folder.Key,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		server := MustSucceed(svc.NewLSP(lspConfig))
+		DeferCleanup(func() { Expect(server.Shutdown(ctx)).To(Succeed()) })
+		client := &MockClient{}
+		server.SetClient(client)
+		OpenArcDocument(
+			server,
+			ctx,
+			"file:///folder.arc",
+			"func test() {\n\tx := lsp_stand.lsp_pt\n}",
+		)
+		Expect(client.Diagnostics()).To(BeEmpty())
+
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return groupSvc.NewWriter(tx).Rename(ctx, folder.Key, "lsp_plant")
+		})).To(Succeed())
+
+		Eventually(client.Diagnostics).Should(ConsistOf(WithTransform(
+			DiagnosticMessage,
+			ContainSubstring("lsp_stand.lsp_pt does not exist"),
+		)))
+	})
+
 	Context("Read access", func() {
 		const docURI = uri.URI("file:///access.arc")
 		var visible, hidden channel.Channel
@@ -222,10 +276,12 @@ var _ = Describe("NewLSP", func() {
 			})).To(Succeed())
 			DeferCleanup(func(ctx SpecContext) {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).DeleteMany(
+					return channeltestutil.Delete(
 						ctx,
-						[]channel.Key{visible.Key(), hidden.Key()},
-						false,
+						channelSvc,
+						tx,
+						visible.Key(),
+						hidden.Key(),
 					)
 				})).To(Succeed())
 			})
@@ -515,6 +571,7 @@ var _ = Describe("Build", func() {
 			DB:               db,
 			Table:            arcTable,
 			Channel:          channelSvc,
+			Group:            groupSvc,
 			Task:             taskSvc,
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,

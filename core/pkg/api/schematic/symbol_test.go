@@ -37,7 +37,7 @@ var _ = Describe("Symbol save", func() {
 		sym = defaults.Fill(symbol.Symbol{
 			Name: "Valve",
 			Data: symbol.Spec{
-				Drawing: symbol.Drawing{Variant: symbol.SvgDrawing{Markup: "<svg/>"}},
+				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
 				Commands: []symbol.Command{{
 					Key:  "vent",
 					Name: "Vent",
@@ -80,7 +80,11 @@ var _ = Describe("Symbol save", func() {
 		grantUpdateOn(ctx, u.ResourceID(), sym.ResourceID())
 	})
 	// save sets the field of the symbol at path to value as u.
-	save := func(ctx SpecContext, path []string, value any) (struct{}, error) {
+	save := func(
+		ctx SpecContext,
+		path []string,
+		value any,
+	) (apisymbol.DispatchResponse, error) {
 		return dispatchSymbol(AuthedCtx(ctx, u), apisymbol.DispatchRequest{
 			Key: sym.Key,
 			Actions: []symbol.Action{symbol.NewSetAction(symbol.SetPayload{

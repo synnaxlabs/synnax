@@ -13,8 +13,6 @@
 #include <string>
 #include <vector>
 
-#include "google/protobuf/empty.pb.h"
-
 #include "client/cpp/arc/proto.gen.h"
 #include "client/cpp/arc/types.gen.h"
 #include "freighter/cpp/freighter.h"
@@ -33,12 +31,27 @@ using CreateClient = freighter::
 using RetrieveClient = freighter::
     UnaryClient<grpc::arc::RetrieveRequest, ::api::arc::pb::RetrieveResponse>;
 
-/// @brief Freighter client for deleting Arc programs.
-using DeleteClient = freighter::
-    UnaryClient<grpc::arc::DeleteRequest, google::protobuf::Empty>;
+/// @brief Freighter client for compiling the calculations that channels read.
+using CalculationsClient = freighter::
+    UnaryClient<grpc::arc::CalculationsRequest, grpc::arc::CalculationsResponse>;
+
+/// @brief the calculated channels that a program reads, compiled.
+struct Calculations {
+    /// @brief the calculated channels that the program reads, nested ones included,
+    /// dependencies first.
+    std::vector<Calculation> calculations;
+    /// @brief every channel that the Core read to compile the calculations, including
+    /// the ones that it left out. A change to any of them can change the calculations.
+    std::vector<channel::Key> channels;
+    /// @brief the requested channels whose calculation the Core left out, as its
+    /// expression, or one that it reads, does not compile. A channel created or renamed
+    /// to a name that such an expression uses can bring it back. channels does not
+    /// include a name that resolves to no channel.
+    std::vector<channel::Key> omitted;
+};
 
 /// @brief Client for managing Arc automation programs in a Synnax cluster.
-/// @details Provides methods to create, retrieve, and delete Arc programs.
+/// @details Provides methods to create and retrieve Arc programs.
 /// Arc programs can contain visual graph representations and/or text-based source code.
 class Client {
 public:
@@ -48,11 +61,11 @@ public:
     /// @brief Constructs an Arc client with the given transport clients.
     /// @param retrieve_client Client for retrieving Arc programs.
     /// @param create_client Client for creating Arc programs.
-    /// @param delete_client Client for deleting Arc programs.
+    /// @param calculations_client Client for compiling calculations.
     Client(
         std::shared_ptr<RetrieveClient> retrieve_client,
         std::shared_ptr<CreateClient> create_client,
-        std::shared_ptr<DeleteClient> delete_client
+        std::shared_ptr<CalculationsClient> calculations_client
     );
 
     /// @brief Creates a new Arc program in the Synnax cluster.
@@ -127,15 +140,14 @@ public:
         const RetrieveOptions &options = {}
     ) const;
 
-    /// @brief Deletes an Arc program by its key.
-    /// @param key The key of the Arc program to delete.
-    /// @returns An error if the Arc program could not be deleted.
-    [[nodiscard]] x::errors::Error del(const x::uuid::UUID &key) const;
-
-    /// @brief Deletes multiple Arc programs by their keys.
-    /// @param keys Vector of keys of Arc programs to delete.
-    /// @returns An error if the Arc programs could not be deleted.
-    [[nodiscard]] x::errors::Error del(const std::vector<x::uuid::UUID> &keys) const;
+    /// @brief compiles the calculated channels that a program reading channels needs.
+    /// A channel that does not exist is left out.
+    /// @param channels the keys of the channels that the program reads.
+    /// @returns the calculations, and an error that matches access denied when the
+    /// subject cannot retrieve a channel in them. That includes each nested calculated
+    /// channel and the index the Core creates for it, named `<channel>_time`.
+    [[nodiscard]] std::pair<Calculations, x::errors::Error>
+    calculations(const std::vector<channel::Key> &channels) const;
 
 private:
     /// @brief Client for retrieving Arc programs.
@@ -144,8 +156,8 @@ private:
     /// @brief Client for creating Arc programs.
     std::shared_ptr<CreateClient> create_client;
 
-    /// @brief Client for deleting Arc programs.
-    std::shared_ptr<DeleteClient> delete_client;
+    /// @brief Client for compiling calculations.
+    std::shared_ptr<CalculationsClient> calculations_client;
 };
 
 }

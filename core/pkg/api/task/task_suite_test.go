@@ -29,11 +29,14 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPITask(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Task Suite", SuiteConfig())
 }
 
@@ -43,10 +46,9 @@ var (
 	node   testutil.Node
 	svc    *service.Layer
 	binder *bind.Service
-	// create, copyTask, dispatch, retrieve, importFile, and importBundle run their
-	// routes as the API layer binds them.
+	// create, dispatch, retrieve, importFile, and importBundle run their routes as the
+	// API layer binds them.
 	create   freighter.UnaryHandler[apitask.CreateRequest, apitask.CreateResponse]
-	copyTask freighter.UnaryHandler[apitask.CopyRequest, apitask.CopyResponse]
 	dispatch freighter.UnaryHandler[apitask.DispatchRequest, apitask.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apitask.RetrieveRequest,
@@ -62,7 +64,7 @@ var (
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = testutil.NewNode(ctx)
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apitask.NewService(apitask.ServiceConfig{
 		DB:      node.DB,
 		Task:    svc.Task,
@@ -77,7 +79,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held:    apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
-	copyTask = bind.Write(binder, apiSvc.Copy)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	imexSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{ImEx: svc.ImEx}))
@@ -117,3 +118,5 @@ func grant(
 		rbactestutil.Grant(ctx, node.DB, svc.RBAC, svc.User, key, actions, objects...),
 	)
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

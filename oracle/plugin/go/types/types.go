@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package types is the Oracle plugin that generates Go structs, enums, and type
+// definitions from schemas.
 package types
 
 import (
@@ -54,14 +56,14 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/types plugin.
 type Options struct {
-	// FileNamePattern is the filename pattern for generated type files.
-	FileNamePattern string
+	// FilenamePattern is the filename pattern for generated type files.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.go",
+		FilenamePattern: "types.gen.go",
 	}
 }
 
@@ -102,7 +104,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	g := generation{
 		req:       req,
 		versioned: &versionedReq,
-		pattern:   p.Options.FileNamePattern,
+		pattern:   p.Options.FilenamePattern,
 		pathMap:   pathMap,
 		members:   members,
 		closure:   PersistedClosure(rewritten),
@@ -685,8 +687,9 @@ func processDecl(d orderedDecl, data *templateData) (declData, error) {
 			return declData{}, err
 		}
 		return declData{Union: &u}, nil
+	default:
+		return declData{}, errors.Newf("unknown declaration kind %d", d.kind)
 	}
-	return declData{}, errors.Newf("unknown declaration kind %d", d.kind)
 }
 
 func resolveGoImportPath(outputPath, repoRoot string) string {
@@ -777,7 +780,7 @@ func processEnum(e resolution.Type) (enumData, error) {
 	values := make([]enumValueData, 0, len(form.Values))
 	for i, v := range form.Values {
 		value := enumValueData{
-			Name:     naming.ToPascalCase(v.Name),
+			Name:     naming.GetEnumValueName(v),
 			Doc:      doc.Get(v.Domains),
 			Value:    v.StringValue(),
 			IntValue: v.IntValue(),
@@ -882,7 +885,10 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		!data.embedded.Contains(embedKey(data.OutputPath, naming.GetGoName(entry)))
 	addMethodImports(&sd, data)
 	if len(sd.Name) > 0 {
-		sd.Receiver = receiverName(sd.Name, hasSliceRecurse(sd.ValidateRecurse))
+		sd.Receiver = receiverName(
+			sd.Name,
+			hasLoops(sd.ValidateRecurse, sd.ConstraintChecks),
+		)
 	}
 
 	if err := applyDirectives(&sd, entry, form, data); err != nil {
@@ -934,10 +940,9 @@ func checkHeld(
 		}
 	}
 	for _, field := range fields {
-		held := field
 		// A generic struct sets no defaults, so it holds each of its fields.
-		held.Optional = field.Optional || generic
-		if err := checkHeldEmbedded(structName, held, data); err != nil {
+		field.Optional = field.Optional || generic
+		if err := checkHeldEmbedded(structName, field, data); err != nil {
 			return err
 		}
 	}
@@ -1007,15 +1012,13 @@ func addFieldMethods(
 	}
 	sd.ConstraintChecks = append(
 		sd.ConstraintChecks,
-		goConstraintChecks(field, defaultOnly, fd)...,
+		fieldConstraintChecks(field, defaultOnly, siblings, parent, data)...,
 	)
-	if chk, ok := goLessThanCheck(field, siblings, parent); ok {
-		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
+	if !defaultOnly {
+		sd.ConstraintChecks = append(sd.ConstraintChecks, itemChecks(field, data)...)
 	}
-	if chk, ok := goPatternCheck(field, parent, data); ok {
-		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
-	}
-	if step, ok := goRecurseStep(field, fd, validateRule); ok {
+	// The embedded parent already reaches a field that only restates its default.
+	if step, ok := goRecurseStep(field, fd, validateRule); ok && !defaultOnly {
 		sd.ValidateRecurse = append(sd.ValidateRecurse, step)
 	}
 }
@@ -1033,9 +1036,7 @@ func addMethodImports(sd *structData, data *templateData) {
 		len(sd.ValidateRecurse) > 0 {
 		data.AddExternal(validateImportPath)
 	}
-	if hasSliceRecurse(sd.ValidateRecurse) {
-		data.AddExternal(strconvImportPath)
-	}
+	addRecurseImports(sd.ValidateRecurse, data)
 }
 
 // validateToAny errors when @go to_any marks a struct that its ToAny method cannot
@@ -1743,39 +1744,75 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 {{- end}}
 {{- range $s.ConstraintChecks}}
 {{- $val := printf "%s.%s" $s.Receiver .GoName}}
+{{- $name := printf "%q" .FieldName}}
 {{- if .Deref}}
 {{- $val = printf "*%s" $val}}
 {{- end}}
+{{- if eq .Each "slice"}}
+{{- $val = "item"}}
+{{- $name = printf "\"%s.\"+strconv.Itoa(i)" .FieldName}}
+{{- else if eq .Each "map"}}
+{{- $val = "item"}}
+{{- $name = printf "\"%s.\"+%s" .FieldName .Key}}
+{{- end}}
 {{- if .Opens}}
+{{- if and .Each .Deref}}
 	if {{$s.Receiver}}.{{.GoName}} != nil {
 {{- end}}
+{{- if eq .Each "slice"}}
+	for i, item := range {{$s.Receiver}}.{{.GoName}} {
+{{- else if eq .Each "map"}}
+	for key, item := range {{$s.Receiver}}.{{.GoName}} {
+{{- else}}
+	if {{$s.Receiver}}.{{.GoName}} != nil {
+{{- end}}
+{{- end}}
 {{- if eq .Kind "non_empty_string"}}
-	v.NotEmptyString("{{.FieldName}}", {{$val}})
+	v.NotEmptyString({{$name}}, {{$val}})
+{{- if .Guards}}
+	if {{$val}} != "" {
+{{- end}}
 {{- else if eq .Kind "non_empty_slice"}}
-	v.NotEmptySlice("{{.FieldName}}", {{$val}})
+	v.NotEmptySlice({{$name}}, {{$val}})
+{{- if .Guards}}
+	if len({{$val}}) > 0 {
+{{- end}}
 {{- else if eq .Kind "non_zero"}}
-	v.NonZero("{{.FieldName}}", {{$val}})
+	v.NonZero({{$name}}, {{$val}})
 {{- else if eq .Kind "min_len"}}
-	v.MinLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MinLength({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "max_len"}}
-	v.MaxLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MaxLength({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "min_bytes"}}
-	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MinBytes({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "max_bytes"}}
+	v.MaxBytes({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_items"}}
+	v.MinItems({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "unique"}}
+	v.Unique({{$name}}, "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
+{{- else if eq .Kind "increasing"}}
+	v.Increasing({{$name}}, "{{.Arg}}", len({{$val}}), func(i int) bool { return {{$val}}[i-1]{{if .KeyGo}}.{{.KeyGo}}{{end}} < {{$val}}[i]{{if .KeyGo}}.{{.KeyGo}}{{end}} })
 {{- else if eq .Kind "ge"}}
-	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.GreaterThanEq({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}
-	v.GreaterThan("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.GreaterThan({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "le"}}
-	v.LessThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.LessThanEq({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "finite"}}
-	v.Finite("{{.FieldName}}", {{$val}})
+	v.Finite({{$name}}, {{$val}})
+{{- else if eq .Kind "multiple_of"}}
+	v.MultipleOf({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "lt"}}
-	v.Ternary("{{.FieldName}}", !({{$val}} < {{$s.Receiver}}.{{.Arg}}), {{.Message}})
+	v.Ternary({{$name}}, !({{$val}} < {{$s.Receiver}}.{{.Arg}}), {{.Message}})
 {{- else if eq .Kind "pattern"}}
-	v.Ternary("{{.FieldName}}", !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
+	v.Ternary({{$name}}, !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
 {{- end}}
 {{- if .Closes}}
 	}
+{{- if and .Each .Deref}}
+	}
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $s.ValidateRecurse}}
@@ -1801,7 +1838,7 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 	}
 {{- else if eq (printf "%s" .Kind) "map"}}
 	for key, value := range {{$s.Receiver}}.{{.GoName}} {
-		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", key) })
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", {{.Key}}) })
 	}
 {{- end}}
 {{- end}}
@@ -1887,39 +1924,75 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 {{- end}}
 {{- range $vt.ConstraintChecks}}
 {{- $val := printf "%s.%s" $vt.Receiver .GoName}}
+{{- $name := printf "%q" .FieldName}}
 {{- if .Deref}}
 {{- $val = printf "*%s" $val}}
 {{- end}}
+{{- if eq .Each "slice"}}
+{{- $val = "item"}}
+{{- $name = printf "\"%s.\"+strconv.Itoa(i)" .FieldName}}
+{{- else if eq .Each "map"}}
+{{- $val = "item"}}
+{{- $name = printf "\"%s.\"+%s" .FieldName .Key}}
+{{- end}}
 {{- if .Opens}}
+{{- if and .Each .Deref}}
 	if {{$vt.Receiver}}.{{.GoName}} != nil {
 {{- end}}
+{{- if eq .Each "slice"}}
+	for i, item := range {{$vt.Receiver}}.{{.GoName}} {
+{{- else if eq .Each "map"}}
+	for key, item := range {{$vt.Receiver}}.{{.GoName}} {
+{{- else}}
+	if {{$vt.Receiver}}.{{.GoName}} != nil {
+{{- end}}
+{{- end}}
 {{- if eq .Kind "non_empty_string"}}
-	v.NotEmptyString("{{.FieldName}}", {{$val}})
+	v.NotEmptyString({{$name}}, {{$val}})
+{{- if .Guards}}
+	if {{$val}} != "" {
+{{- end}}
 {{- else if eq .Kind "non_empty_slice"}}
-	v.NotEmptySlice("{{.FieldName}}", {{$val}})
+	v.NotEmptySlice({{$name}}, {{$val}})
+{{- if .Guards}}
+	if len({{$val}}) > 0 {
+{{- end}}
 {{- else if eq .Kind "non_zero"}}
-	v.NonZero("{{.FieldName}}", {{$val}})
+	v.NonZero({{$name}}, {{$val}})
 {{- else if eq .Kind "min_len"}}
-	v.MinLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MinLength({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "max_len"}}
-	v.MaxLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MaxLength({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "min_bytes"}}
-	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MinBytes({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "max_bytes"}}
+	v.MaxBytes({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_items"}}
+	v.MinItems({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "unique"}}
+	v.Unique({{$name}}, "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
+{{- else if eq .Kind "increasing"}}
+	v.Increasing({{$name}}, "{{.Arg}}", len({{$val}}), func(i int) bool { return {{$val}}[i-1]{{if .KeyGo}}.{{.KeyGo}}{{end}} < {{$val}}[i]{{if .KeyGo}}.{{.KeyGo}}{{end}} })
 {{- else if eq .Kind "ge"}}
-	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.GreaterThanEq({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}
-	v.GreaterThan("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.GreaterThan({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "le"}}
-	v.LessThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.LessThanEq({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "finite"}}
-	v.Finite("{{.FieldName}}", {{$val}})
+	v.Finite({{$name}}, {{$val}})
+{{- else if eq .Kind "multiple_of"}}
+	v.MultipleOf({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "lt"}}
-	v.Ternary("{{.FieldName}}", !({{$val}} < {{$vt.Receiver}}.{{.Arg}}), {{.Message}})
+	v.Ternary({{$name}}, !({{$val}} < {{$vt.Receiver}}.{{.Arg}}), {{.Message}})
 {{- else if eq .Kind "pattern"}}
-	v.Ternary("{{.FieldName}}", !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
+	v.Ternary({{$name}}, !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
 {{- end}}
 {{- if .Closes}}
 	}
+{{- if and .Each .Deref}}
+	}
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $vt.ValidateRecurse}}
@@ -1945,7 +2018,7 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 	}
 {{- else if eq (printf "%s" .Kind) "map"}}
 	for key, value := range {{$vt.Receiver}}.{{.GoName}} {
-		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", key) })
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", {{.Key}}) })
 	}
 {{- end}}
 {{- end}}

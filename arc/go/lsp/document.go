@@ -89,8 +89,8 @@ func (c *tokenCache) of(content string) contentTokens {
 	return c.contentTokens
 }
 
-// pathAt returns the dotted name whose text holds pos, in code or in a placeholder of
-// a format string.
+// pathAt returns the dotted name whose text holds pos, in code or in a placeholder of a
+// format string.
 func (d *document) pathAt(pos protocol.Position) (parser.Name, bool) {
 	lexed := d.tokens.of(d.displayContent())
 	ps := lexed.paths
@@ -218,7 +218,8 @@ func findScopeAt(
 	if isBlock && pos.Line == 0 {
 		astPos.Character++
 	}
-	return findScopeAtInternalPosition(symbols, fromProtocol(astPos))
+	at := fromProtocol(astPos)
+	return symbol.ScopeAt(symbols, at.Line, at.Col)
 }
 
 // symbolAt returns the symbol at pos, or nil when no symbol resolves there.

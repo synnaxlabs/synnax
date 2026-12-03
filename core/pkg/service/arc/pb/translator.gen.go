@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/x/filter"
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // BaseToPB converts Base to Base.
@@ -728,6 +729,8 @@ func SourceFromPB(pb *Source) (arc.Source, error) {
 		}
 		m := inner
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Source: no variant set")
 	}
 	return r, nil
 }
@@ -824,6 +827,8 @@ func ArcFromPB(pb *Arc) (arc.Arc, error) {
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Arc: no variant set")
 	}
 	return r, nil
 }

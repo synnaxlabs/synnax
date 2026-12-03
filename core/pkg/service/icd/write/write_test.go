@@ -10,15 +10,19 @@
 package write_test
 
 import (
+	"context"
 	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
@@ -31,6 +35,14 @@ func jsonField(name string, v icd.JSONFieldVariant) icd.JSONField {
 	f.SetBase(
 		icd.JSONBaseField{Key: uuid.New(), Name: name, Scale: 1, Pointer: "/" + name},
 	)
+	return f
+}
+
+// withScale returns f with scale and offset.
+func withScale(f icd.JSONField, scale, offset float64) icd.JSONField {
+	b := f.Base()
+	b.Scale, b.Offset = scale, offset
+	f.SetBase(b)
 	return f
 }
 
@@ -54,7 +66,7 @@ var (
 	temp     = jsonField("temp", icd.FloatJSONField{})
 	limit    = jsonField("limit", icd.FloatJSONField{Default: new(payload.Float(1))})
 	mode     = jsonField("mode", icd.StringJSONField{Default: new("auto")})
-	id       = jsonField("id", icd.UuidJSONField{})
+	id       = jsonField("id", icd.UUIDJSONField{})
 	setpoint = jsonMessage("Setpoint", temp, mode, limit)
 	tagged   = jsonMessage("Tagged", id)
 	empty    = jsonMessage("Empty")
@@ -98,23 +110,83 @@ func writeOf(m icd.Message, bindings ...icd.WriteBinding) icd.WriteMessage {
 	return icd.WriteMessage{Message: m.Key, Bindings: bindings}
 }
 
-var _ = Describe("NewDocuments", func() {
-	held := map[channel.Key]channel.Channel{valueKey: {DataType: telem.Float64T}}
-	documents := func(wm icd.WriteMessage, ic icd.ICD) (*write.Documents, error) {
-		return write.NewDocuments(wm, ic, held, "target")
+// createValve creates an enumeration with the entries closed, of value 0, and open, of
+// value 1.
+func createValve(ctx context.Context) enumeration.Enumeration {
+	GinkgoHelper()
+	created := []enumeration.Enumeration{{
+		Name: "Valve",
+		Entries: []enumeration.Entry{
+			{Key: "closed", Value: 0, Name: "Closed"},
+			{Key: "open", Value: 1, Name: "Open"},
+		},
+	}}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return enums.NewWriter(tx).CreateMany(ctx, created)
+	})).To(Succeed())
+	return created[0]
+}
+
+// worded returns an integer field named pos with the words SHUT and OPEN for the closed
+// and open entries of the enumeration with key.
+func worded(key enumeration.Key) icd.JSONField {
+	return jsonField("pos", icd.IntegerJSONField{States: &icd.States{
+		Enumeration: key,
+		Words: []icd.Word{
+			{Text: "SHUT", Entry: "closed"},
+			{Text: "OPEN", Entry: "open"},
+		},
+	}})
+}
+
+// payloadsOf returns the Payloads of wm, a message of ic, that a Checker of icds builds
+// through snap. held holds the command channels, and name names the sender.
+func payloadsOf(
+	ctx context.Context,
+	icds *icd.Service,
+	snap gorp.Snapshot,
+	wm icd.WriteMessage,
+	ic icd.ICD,
+	held map[channel.Key]icdv0.Channel,
+	name string,
+) (*write.Payloads, error) {
+	c, err := write.NewResolver(icds, func(
+		context.Context,
+		gorp.Snapshot,
+		[]channel.Key,
+	) (map[channel.Key]icdv0.Channel, error) {
+		return held, nil
+	}).NewChecker(
+		ctx,
+		snap,
+		[]write.Write{{ICD: ic.Key, Message: wm}},
+		nil,
+		map[icd.Key]icd.ICD{ic.Key: ic},
+		nil,
+	)
+	if err != nil {
+		return nil, err
 	}
-	// send returns the one document that the Documents of wm in ic builds from command,
-	// a frame of the channel with valueKey.
+	return c.Payloads(wm, ic.Key, name)
+}
+
+var _ = Describe("Checker.Payloads", func() {
+	held := map[channel.Key]icdv0.Channel{valueKey: {DataType: telem.Float64T}}
+	payloads := func(wm icd.WriteMessage, ic icd.ICD) (*write.Payloads, error) {
+		return payloadsOf(GinkgoT().Context(), icdSvc, db, wm, ic, held, "target")
+	}
+	// send returns the one payload that the Payloads of wm in ic builds from command, a
+	// frame of the channel with valueKey.
 	send := func(wm icd.WriteMessage, ic icd.ICD, command telem.Series) string {
 		GinkgoHelper()
-		d := MustSucceed(documents(wm, ic))
+		d := MustSucceed(payloads(wm, ic))
 		skips := driver.NewSkips("command", driver.SkipHold)
-		var docs []string
-		for _, doc := range d.From(frame.NewUnary(valueKey, command), skips) {
-			docs = append(docs, string(doc))
+		var payloads []string
+		for _, payload := range d.From(frame.NewUnary(valueKey, command), skips) {
+			payloads = append(payloads, string(payload))
 		}
-		Expect(docs).To(HaveLen(1))
-		return docs[0]
+		Expect(payloads).To(HaveLen(1))
+		return payloads[0]
 	}
 
 	It("Should send the default of each field with no binding", func() {
@@ -170,8 +242,8 @@ var _ = Describe("NewDocuments", func() {
 			`{"max":10}`,
 		),
 		Entry("a UUID",
-			jsonField("v", icd.UuidJSONField{}),
-			icd.UuidWriteValue{Value: uuid.MustParse(
+			jsonField("v", icd.UUIDJSONField{}),
+			icd.UUIDWriteValue{Value: uuid.MustParse(
 				"6f1c3a52-9a4e-4c1b-8d2e-0b7a1f3c5d90",
 			)},
 			`"6f1c3a52-9a4e-4c1b-8d2e-0b7a1f3c5d90"`,
@@ -183,12 +255,31 @@ var _ = Describe("NewDocuments", func() {
 		),
 	)
 
+	DescribeTable("Should send a message of each format",
+		func(wm icd.WriteMessage, expected string) {
+			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{counts, line}}
+			Expect(send(wm, ic, telem.NewSeriesV(20.5))).To(Equal(expected))
+		},
+		Entry("binary",
+			writeOf(
+				counts,
+				channelOf(gain.Base().Key, valueKey, nil),
+				valueOf(unit.Base().Key, icd.UnsignedWriteValue{Value: 2}),
+			),
+			"\x00\x00\xa4\x41\x02\x00",
+		),
+		Entry("text",
+			writeOf(line, channelOf(volts.Base().Key, valueKey, nil)),
+			"20.5,0",
+		),
+	)
+
 	DescribeTable("Should refuse a fixed value that its field cannot send",
 		func(v icd.JSONField, value icd.WriteValueVariant, expected string) {
 			m := jsonMessage("Fixed", temp, v)
 			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
 			wm := writeOf(m, bind(temp), fixed(v, value))
-			Expect(documents(wm, ic)).Error().To(SatisfyAll(
+			Expect(payloads(wm, ic)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(expected)),
 			))
@@ -220,6 +311,37 @@ var _ = Describe("NewDocuments", func() {
 		),
 	)
 
+	Describe("A field with words", func() {
+		var pos icd.JSONField
+		BeforeEach(func(ctx SpecContext) { pos = worded(createValve(ctx).Key) })
+		// fixing returns a write that binds temp and fixes f to v, and the ICD of its
+		// message.
+		fixing := func(f icd.JSONField, v payload.Integer) (icd.WriteMessage, icd.ICD) {
+			m := jsonMessage("Valve", temp, f)
+			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{m}}
+			return writeOf(m, bind(temp), fixed(f, icd.IntegerWriteValue{Value: v})), ic
+		}
+
+		DescribeTable("Should send the word of a fixed value",
+			func(scale, offset float64) {
+				wm, ic := fixing(withScale(pos, scale, offset), 1)
+				Expect(send(wm, ic, telem.NewSeriesV(20.0))).
+					To(MatchJSON(`{"temp":20,"pos":"OPEN"}`))
+			},
+			Entry("on a field with no scale", 1.0, 0.0),
+			Entry("on a scaled field, as the value is an entry value", 10.0, 5.0),
+		)
+
+		It("Should refuse a fixed value that no word has", func() {
+			Expect(payloads(fixing(pos, 5))).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"bindings.1.value: field pos: no word has the value 5",
+				)),
+			))
+		})
+	})
+
 	It("Should accept a fixed value for a field that has no default", func() {
 		wm := writeOf(
 			setpoint,
@@ -243,7 +365,7 @@ var _ = Describe("NewDocuments", func() {
 
 	DescribeTable("Should refuse a write the message cannot send",
 		func(wm icd.WriteMessage, expected string) {
-			Expect(documents(wm, plant)).Error().To(SatisfyAll(
+			Expect(payloads(wm, plant)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(expected)),
 			))
@@ -259,10 +381,6 @@ var _ = Describe("NewDocuments", func() {
 		Entry("a message the ICD lacks",
 			icd.WriteMessage{Message: uuid.New()},
 			"does not exist in ICD Plant",
-		),
-		Entry("a message that is not JSON",
-			writeOf(binary, bind(temp)),
-			"message Frame is not a JSON message",
 		),
 		Entry("a message with no bindings",
 			writeOf(setpoint),

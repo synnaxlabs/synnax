@@ -13,7 +13,7 @@ import {
   errors,
   runtime,
   TimeSpan,
-  type url,
+  url,
 } from "@synnaxlabs/x";
 import type { z } from "zod";
 
@@ -23,7 +23,7 @@ import {
   type FetchInit,
   type FetchResponse,
 } from "@/connector";
-import { asUntrustedCertificate, Timeout, Unreachable } from "@/errors";
+import { asTLSFailure, Timeout, Unreachable } from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
 import type { UnaryClient } from "@/unary";
@@ -32,7 +32,7 @@ export const CONTENT_TYPE_HEADER_KEY = "Content-Type";
 const ACCEPT_HEADER_KEY = "Accept";
 
 /**
- * The prefix freighter servers require on query-string parameters that should be
+ * The prefix Freighter servers require on query-string parameters that should be
  * exposed to handlers as request params. Unprefixed query parameters are ignored so
  * arbitrary query strings never leak into the request context.
  */
@@ -120,7 +120,7 @@ const DEFAULT_TIMEOUT = TimeSpan.seconds(60);
 const MAX_TIMEOUT = TimeSpan.milliseconds(2 ** 31 - 1);
 
 /** Returns the timeout as a limit, or null when it sets no limit. */
-const limitOf = (timeout: CrudeTimeSpan): TimeSpan | null => {
+export const limitOf = (timeout: CrudeTimeSpan): TimeSpan | null => {
   if (typeof timeout === "number" && !Number.isFinite(timeout)) return null;
   const span = new TimeSpan(timeout);
   return span.greaterThan(TimeSpan.ZERO) && span.lessThanOrEqual(MAX_TIMEOUT)
@@ -145,9 +145,8 @@ const appendQueryParams = (
   { params, paramsSchema }: FileOptions,
 ): string => {
   if (params == null) return target;
-  const search = new URLSearchParams();
-  search.set(PARAMS_QUERY_KEY, binary.JSON_CODEC.encodeString(params, paramsSchema));
-  return `${target}?${search.toString()}`;
+  const json = binary.JSON_CODEC.encodeString(params, paramsSchema);
+  return `${target}${url.buildQueryString({ [PARAMS_QUERY_KEY]: json })}`;
 };
 
 /* * Reports whether this engine implements streaming request bodies. */
@@ -244,6 +243,7 @@ export class HTTPClient
    * @throws {Unreachable} if the target cannot be reached.
    * @throws {UntrustedCertificate} if the runtime does not trust the certificate of
    * the target.
+   * @throws {NoTLS} in Node, if the request uses TLS and the target does not.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -384,8 +384,8 @@ export class HTTPClient
   ): Promise<FetchResponse> {
     const cast = (e: unknown, delivered: boolean): Error => {
       const err = errors.fromUnknown(e);
-      const untrusted = asUntrustedCertificate(err, url);
-      if (untrusted != null) return untrusted;
+      const tls = asTLSFailure(err, url);
+      if (tls != null) return tls;
       if (!shouldCastToUnreachable(err)) return err;
       // A body read failure comes after the TLS handshake.
       const hint =

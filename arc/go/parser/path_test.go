@@ -83,6 +83,79 @@ var _ = Describe("Bare paths", func() {
 		Expect(primaryName("avg(x)").Callee).To(BeFalse())
 	})
 
+	DescribeTable("Should report a dotted name with a keyword segment",
+		func(src string, keyword bool) {
+			Expect(primaryName(src).KeywordSegment()).To(Equal(keyword))
+		},
+		Entry("authority first", "authority.x", true),
+		Entry("for last", "x.for", true),
+		Entry("a path", "stand.pt_01", false),
+		Entry("a bare name", "x", false),
+	)
+
+	DescribeTable("Should offer a rename for the first segment that Arc cannot read",
+		func(name, hint string) {
+			Expect(MustBeOk(parser.UnreadableHint(name, parser.Config{}))).
+				To(Equal(hint))
+		},
+		Entry("a folder with a space", "Stand A.pt",
+			`folder "Stand A" cannot be read in Arc yet. rename the folder`),
+		Entry("a folder with a leading digit", "1st_stand.pt",
+			`folder "1st_stand" cannot be read in Arc yet. rename the folder`),
+		Entry("a folder named a keyword", "if.pt",
+			`folder "if" cannot be read in Arc yet. rename the folder`),
+		Entry("a folder named authority", "authority.pt",
+			`folder "authority" cannot be read in Arc yet. rename the folder`),
+		Entry("a folder with a letter outside ASCII", "café.pt",
+			`folder "café" cannot be read in Arc yet. rename the folder`),
+		Entry("a folder with a dash", "stand-b.pt",
+			`folder "stand-b" cannot be read in Arc yet. rename the folder`),
+		Entry("a nested folder", "stand.2nd.pt",
+			`folder "2nd" cannot be read in Arc yet. rename the folder`),
+		Entry("a channel named a keyword", "stand.for",
+			`channel name "for" cannot be read in Arc yet. rename the channel`),
+		Entry("a bare channel name with a space", "my pt",
+			`channel name "my pt" cannot be read in Arc yet. rename the channel`),
+	)
+
+	DescribeTable("Should give no hint for a name that Arc can read",
+		func(name string, cfg parser.Config) {
+			Expect(parser.UnreadableHint(name, cfg)).To(BeEmpty())
+		},
+		Entry("a bare name", "pt_01", parser.Config{}),
+		Entry("a path", "stand.sensors.pt_01", parser.Config{}),
+		Entry("a dashed folder while dashed names are on", "stand-b.pt",
+			parser.Config{AllowDashedNames: true}),
+	)
+
+	DescribeTable("Should note a rename on a syntax error at an unreadable path",
+		func(src, hint string) {
+			_, diag := parser.ParseBlock(src)
+			Expect(diag.String()).To(SatisfyAll(
+				ContainSubstring("syntax error"),
+				ContainSubstring(hint),
+			))
+		},
+		Entry("a folder named a keyword", "{ return return.pt * 2 }",
+			`folder "return" cannot be read in Arc yet. rename the folder`),
+		Entry("a nested folder named a keyword", "{ return stand.if.pt * 2 }",
+			`folder "if" cannot be read in Arc yet. rename the folder`),
+		Entry("a channel named a keyword", "{ return stand.return * 2 }",
+			`channel name "return" cannot be read in Arc yet. rename the channel`),
+	)
+
+	DescribeTable("Should add no rename note to a syntax error away from a path",
+		func(src string) {
+			_, diag := parser.ParseBlock(src)
+			Expect(diag.String()).To(SatisfyAll(
+				ContainSubstring("syntax error"),
+				Not(ContainSubstring("cannot be read in Arc")),
+			))
+		},
+		Entry("a missing operand", "{ return 1 + }"),
+		Entry("a keyword apart from the dot", "{ return return . pt }"),
+	)
+
 	DescribeTable("Should refuse a keyword segment that its form does not allow",
 		func(src string) {
 			_, diag := parser.Parse(src)

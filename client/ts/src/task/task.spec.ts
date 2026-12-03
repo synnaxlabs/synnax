@@ -21,6 +21,7 @@ import { z } from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
+import type { icd } from "@/icd";
 import {
   DisconnectedError,
   MultipleFoundError,
@@ -58,7 +59,7 @@ const statusKeyOf = (owner: resource.ID): status.Key => {
 
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<secret.Key> =>
-  (await client.secrets.set({ name: "Routing key", source: "stored", value: "rk" }))
+  (await client.secrets.create({ name: "Routing key", source: "stored", value: "rk" }))
     .key;
 const ROUTING_KEY = await createRoutingKey();
 const OTHER_ROUTING_KEY = await createRoutingKey();
@@ -319,6 +320,37 @@ describe("Task", async () => {
         key: [created.key, uuid.create()],
       });
       expect(retrieved.map(({ key }) => key)).toEqual([created.key]);
+    });
+
+    it("should retrieve the tasks whose config uses an ICD", async () => {
+      const createICD = async () =>
+        await client.icds.create({
+          name: "Plant",
+          messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+        });
+      const createUsing = async (ic: icd.ICD) =>
+        await testRack.createTask({
+          name: "Setpoints",
+          type: "kafka_write",
+          config: {
+            targets: [
+              {
+                key: "plant",
+                topic: "plant",
+                icd: ic.key,
+                message: { message: ic.messages[0].key },
+              },
+            ],
+          },
+        });
+      const used = await createICD();
+      const first = await createUsing(used);
+      const second = await createUsing(used);
+      await createUsing(await createICD());
+      const retrieved = await client.tasks.retrieve({ icds: [used.key] });
+      expect(retrieved.map(({ key }) => key).sort()).toEqual(
+        [first.key, second.key].sort(),
+      );
     });
 
     it("should retrieve a task by its key", async () => {
@@ -610,19 +642,6 @@ describe("Task", async () => {
           })
           .toBe(true);
       });
-    });
-  });
-
-  describe("copy", () => {
-    it("should correctly copy the task", async () => {
-      const m = await testRack.createTask({
-        name: "test",
-        config: { routingKey: ROUTING_KEY },
-        type: "pagerduty_alert",
-      });
-      const copy = await client.tasks.copy(m.key, "New Name");
-      expect(copy.name).toBe("New Name");
-      expect(copy.config).toMatchObject({ routingKey: ROUTING_KEY });
     });
   });
 
@@ -952,6 +971,32 @@ describe("Task", async () => {
         })
         .toMatchObject({ key, task: t.key, configHash: "seen", pinned: true });
       streamer.close();
+    });
+    it("should release the command channel when the write fails", async () => {
+      const t = await testRack.createTask({
+        name: "test",
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const cmd = await client.channels.retrieve(task.COMMAND_CHANNEL_NAME);
+      const subject = { key: id.create(), name: "holder" };
+      // Cyclic args fail to encode after the writer opens.
+      const args: Record<string, unknown> = {};
+      args.self = args;
+      await expect(t.executeCommand({ type: "start", args })).rejects.toThrow(
+        RangeError,
+      );
+      const w = await client.openWriter({
+        channels: [cmd.key],
+        controlSubject: subject,
+      });
+      try {
+        await expect
+          .poll(async () => (await client.control.retrieve(cmd.key)).subject)
+          .toMatchObject(subject);
+      } finally {
+        await w.close();
+      }
     });
     it("should timeout on a synchronously executed command", async () => {
       const t = await testRack.createTask({

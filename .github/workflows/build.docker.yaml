@@ -43,6 +43,11 @@ on:
         required: false
         type: boolean
         default: false
+      runner:
+        description: Runner label for the job
+        required: false
+        type: string
+        default: ubuntu-latest
     outputs:
       image:
         description: The image, pinned by digest, or by tag when a fork built it
@@ -59,7 +64,7 @@ jobs:
     permissions:
       contents: read
       packages: write
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     env:
       FORK:
         ${{ github.event_name == 'pull_request' &&
@@ -73,13 +78,23 @@ jobs:
         with:
           persist-credentials: false
 
+      # GitHub Container Registry sometimes drops the connection.
       - name: Login to GitHub Container Registry
         if: env.FORK != 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin \
+              <<< "$TOKEN"; then
+              break
+            fi
+            if [ "$attempt" = 5 ]; then
+              echo "Could not log in to ghcr.io after 5 attempts" >&2
+              exit 1
+            fi
+            sleep $((attempt * 10))
+          done
 
       # The tag hashes the Git objects of every path the Dockerfile copies and the files
       # that drive the build. A Dockerfile that copies nothing hashes alone, so only its
@@ -202,6 +217,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Build and push image
+        id: build
         if: steps.check.outputs.found != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
@@ -238,17 +254,34 @@ jobs:
           path: ${{ runner.temp }}/image.tar
           retention-days: 30
 
-      # A fork's image has no digest, since it never reached a registry.
+      # A fork's image has no digest, since it never reached a registry. A pushed image
+      # takes the digest from the build, since GHCR can lag behind a push. Only an image
+      # that existed before this run needs the registry.
       - name: Resolve the digest
         id: digest
         shell: bash
         env:
           IMAGE: ${{ steps.tag.outputs.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           if [ "$FORK" = true ]; then
             echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          digest=$(docker buildx imagetools inspect "$IMAGE" \
-            --format '{{json .Manifest.Digest}}' | tr -d '"')
+          digest=$DIGEST
+          if [ -z "$digest" ]; then
+            # GitHub Container Registry sometimes drops the connection.
+            for attempt in 1 2 3 4 5; do
+              if digest=$(docker buildx imagetools inspect "$IMAGE" \
+                --format '{{json .Manifest.Digest}}'); then
+                break
+              fi
+              if [ "$attempt" = 5 ]; then
+                echo "Could not resolve the digest of $IMAGE after 5 attempts" >&2
+                exit 1
+              fi
+              sleep $((attempt * 10))
+            done
+            digest=${digest//\"/}
+          fi
           echo "image=${IMAGE%:*}@$digest" >> "$GITHUB_OUTPUT"

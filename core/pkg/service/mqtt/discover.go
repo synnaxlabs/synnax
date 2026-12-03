@@ -24,6 +24,7 @@ import (
 
 	paho "github.com/eclipse/paho.mqtt.golang"
 	"github.com/eclipse/paho.mqtt.golang/packets"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -64,8 +65,8 @@ type testConnectionArgs struct {
 // first stage that fails. A broker whose tasks hold a connection with the same settings
 // reports that connection instead. A test does not connect with the client ID of a
 // connection that tasks hold, because the broker would drop that connection. It
-// returns a validation error when the properties of args are not valid, and an error
-// when a certificate file fails to load.
+// returns a validation error when the properties of args are not valid, an error when
+// a certificate file fails to load, and the error of ctx when ctx ends first.
 func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 	dev := device.Device{
 		Key:        args.Device,
@@ -80,11 +81,6 @@ func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 	if err != nil {
 		return err
 	}
-	u, err := url.Parse(cfg.url)
-	if err != nil {
-		return err
-	}
-	addr := u.Host
 	held, connected, inUse := s.pool.running(args.Device)
 	if inUse && held.equal(cfg) {
 		if !connected {
@@ -101,29 +97,36 @@ func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 	if props.ClientID == "" {
 		cfg.clientID = deriveClientID(uuid.New().String())
 	}
-	if err = dialBroker(ctx, addr, cfg); err != nil {
-		return err
-	}
-	if inUse && held.clientID == cfg.clientID {
-		return driver.Failure{
-			Message: "Client ID in use",
-			Description: fmt.Sprintf(
-				"A running task of this broker connects with client ID %q. The broker "+
-					"would drop that task to let the test log in with the same ID. "+
-					"Stop the tasks of this broker to test these settings.",
-				cfg.clientID,
-			),
+	if err = dialBroker(ctx, cfg); err == nil {
+		if inUse && held.clientID == cfg.clientID {
+			return driver.Failure{
+				Message: "Client ID in use",
+				Description: fmt.Sprintf(
+					"A running task of this broker connects with client ID %q. The "+
+						"broker would drop that task to let the test log in with the "+
+						"same ID. Stop the tasks of this broker to test these settings.",
+					cfg.clientID,
+				),
+			}
+		}
+		if err = probe(ctx, s.ins, cfg); err != nil {
+			err = connectFailure(err)
 		}
 	}
-	if err = probe(ctx, s.ins, cfg); err != nil {
-		return connectFailure(err)
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
 	}
-	return nil
+	return err
 }
 
-// dialBroker dials addr and, when cfg uses TLS, completes a handshake. It returns a
-// driver.Failure when the broker is not reachable.
-func dialBroker(ctx context.Context, addr string, cfg clientConfig) error {
+// dialBroker dials the broker of cfg and, when cfg uses TLS, completes a handshake. It
+// returns a driver.Failure when the broker is not reachable.
+func dialBroker(ctx context.Context, cfg clientConfig) error {
+	u, err := url.Parse(cfg.url)
+	if err != nil {
+		return err
+	}
+	addr := u.Host
 	dialCtx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 	conn, err := proxy.Dial(dialCtx, "tcp", addr)
@@ -144,6 +147,38 @@ func dialBroker(ctx context.Context, addr string, cfg clientConfig) error {
 		return cErr
 	}
 	return err
+}
+
+// connect dials the broker of cfg, as a connection test does, and then opens a client
+// with opts. It returns a driver.Failure when the broker is not reachable or refuses
+// the client, and the error of ctx when ctx ends first.
+func connect(
+	ctx context.Context,
+	ins alamos.Instrumentation,
+	cfg clientConfig,
+	opts *paho.ClientOptions,
+) (*session, func(), error) {
+	err := dialBroker(ctx, cfg)
+	if err == nil {
+		client, disconnect, oErr := open(ctx, ins, paho.NewClient, opts)
+		if oErr == nil {
+			return client, disconnect, nil
+		}
+		err = connectFailure(oErr)
+	}
+	if ctx.Err() != nil {
+		return nil, nil, ctx.Err()
+	}
+	return nil, nil, err
+}
+
+// settingsFailure returns the failure of a browse whose broker settings are not valid.
+func settingsFailure(err error) error {
+	return driver.Failure{
+		Message: "Invalid broker settings",
+		Description: errors.MessageWithout(err, validate.ErrValidation) +
+			". Edit the broker settings.",
+	}
 }
 
 func connectFailure(err error) error {
@@ -195,39 +230,13 @@ type heardTopic struct {
 	browsedTopic
 	// retained is the number of retained messages heard.
 	retained int
-	// inferrer holds the shapes of every message heard.
+	// inferrer holds the shapes of every message heard, except a retained message heard
+	// after a live one.
 	inferrer *xjson.Inferrer
 }
 
 // infer sets the shapes of the messages heard.
-func (t *heardTopic) infer() {
-	shapes := t.inferrer.Shapes()
-	t.Shapes = make([]browsedShape, len(shapes))
-	for i, s := range shapes {
-		t.Shapes[i] = newBrowsedShape(s)
-	}
-}
-
-// newBrowsedShape returns the browsed form of s.
-func newBrowsedShape(s xjson.SampledShape) browsedShape {
-	b := browsedShape{Fields: make([]browsedField, len(s.Fields)), Count: s.Count}
-	for i, f := range s.Fields {
-		b.Fields[i] = browsedField{
-			Pointer:    f.Pointer.String(),
-			Type:       f.Type.String(),
-			Sample:     s.Samples[i],
-			Kind:       f.Kind,
-			TimeFormat: f.TimeFormat,
-		}
-	}
-	if s.Index >= 0 {
-		b.Index = s.Fields[s.Index].Pointer.String()
-	}
-	if s.Present >= 0 {
-		b.Present = s.Fields[s.Present].Pointer.String()
-	}
-	return b
-}
+func (t *heardTopic) infer() { t.Shapes = t.inferrer.Shapes() }
 
 // heard is what a browse heard on each topic.
 type heard struct {
@@ -271,11 +280,22 @@ func (s *scanner) hear(ctx context.Context, args browseArgs) (heard, error) {
 			t.Count++
 			if m.Retained() {
 				t.retained++
+				// The retained message was written before each live message of the
+				// subscription, but a broker can send it after one. It is then older
+				// than the last message, so the inferrer must not read it out of order.
+				if t.Count > t.retained {
+					return false
+				}
 			}
 			p := m.Payload()
 			t.LastSeen, t.Retained = telem.Now(), m.Retained()
-			t.Payload, t.Format = payloadSample(p), driver.FormatOf(p)
-			t.inferrer.Add(p, t.LastSeen)
+			t.Format, t.Payload = payload.FormatJSON, ""
+			if !t.inferrer.Add(p, t.LastSeen) {
+				t.Format = driver.FormatOf(p)
+			}
+			if t.Format != payload.FormatBinary {
+				t.Payload = driver.CutText(p, browsePayloadLimit)
+			}
 			return false
 		},
 	); err != nil {
@@ -323,7 +343,8 @@ type sampledMessage struct {
 type sampledTopic struct {
 	// Topic is the name of the topic.
 	Topic string `json:"topic"`
-	// Messages are the messages read, in the order that they arrived.
+	// Messages are the messages read, in the order that they were written: the retained
+	// message first, then the others in the order that they arrived.
 	Messages []sampledMessage `json:"messages"`
 }
 
@@ -420,13 +441,14 @@ func (h *hearing) hear(m paho.Message) bool {
 		return true
 	}
 	h.held += len(payload)
-	msg := sampledMessage{Time: telem.Now(), Retained: m.Retained()}
-	msg.Format = driver.FormatOf(payload)
-	msg.Payload = driver.Display(payload, msg.Format, samplePayloadLimit)
-	h.by[m.Topic()] = append(
-		messages,
-		heardMessage{sampledMessage: msg, payload: payload},
-	)
+	msg := heardMessage{Time: telem.Now(), Retained: m.Retained(), payload: payload}
+	// The retained message was written before each live message of the subscription,
+	// but a broker can send it after one.
+	if m.Retained() {
+		h.by[m.Topic()] = slices.Insert(messages, 0, msg)
+	} else {
+		h.by[m.Topic()] = append(messages, msg)
+	}
 	if len(h.by[m.Topic()]) == h.count {
 		h.full++
 	}
@@ -457,21 +479,29 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 		sampled = make([][]sampledMessage, len(names))
 		docs    []xjson.Document
 	)
-	for i, name := range names {
+	for _, name := range names {
 		for _, m := range by[name] {
-			sampled[i] = append(sampled[i], m.sampledMessage)
 			docs = append(
 				docs,
 				xjson.Document{Source: name, Data: m.payload, Time: m.Time},
 			)
 		}
 	}
-	res := sampleResult{
-		Topics: make([]sampledTopic, len(names)),
-		Shapes: xjson.Infer(docs),
-	}
+	shapes, isJSON := xjson.Infer(docs)
+	res := sampleResult{Topics: make([]sampledTopic, len(names)), Shapes: shapes}
+	d := 0
 	for i, name := range names {
 		res.Topics[i].Topic = name
+		for _, m := range by[name] {
+			msg := m.sampledMessage
+			msg.Format = payload.FormatJSON
+			if !isJSON[d] {
+				msg.Format = driver.FormatOf(m.payload)
+			}
+			d++
+			msg.Payload = driver.Display(m.payload, msg.Format, samplePayloadLimit)
+			sampled[i] = append(sampled[i], msg)
+		}
 	}
 	return res, sampled
 }
@@ -499,7 +529,7 @@ func (s *scanner) listen(
 			once.Do(func() { close(stopped) })
 		}
 	})
-	client, disconnect, err := open(ctx, s.ins, paho.NewClient, opts)
+	client, disconnect, err := connect(ctx, s.ins, cfg, opts)
 	if err != nil {
 		return err
 	}

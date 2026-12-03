@@ -11,6 +11,7 @@ package deleter_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -23,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -42,8 +44,9 @@ var _ = Describe("Deleter", Ordered, func() {
 				var i *iterator.Iterator
 				BeforeEach(func(ctx SpecContext) {
 					w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
-						Keys:  s.keys,
-						Start: 10 * telem.SecondTS,
+						Keys:           s.keys,
+						Start:          10 * telem.SecondTS,
+						ControlSubject: testSubject,
 					}))
 					Expect(w.Write(frame.NewMulti(
 						s.keys,
@@ -163,6 +166,30 @@ var _ = Describe("Deleter", Ordered, func() {
 						Expect(i.Value().Get(s.keys[0]).Len()).To(Equal(int64(3)))
 					},
 				)
+			})
+		})
+		Describe("Held time range", func() {
+			It("Should refuse a delete that reaches the time range of an open writer, "+
+				"naming the writer and the time range it holds", func(ctx SpecContext) {
+				subject := control.Subject{Key: "holder", Name: "Holder"}
+				w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: subject,
+					Keys:           s.keys,
+					Start:          10 * telem.SecondTS,
+				}))
+				Expect(s.dist.Framer.DeleteTimeRange(
+					ctx,
+					s.keys[:1],
+					(5 * telem.SecondTS).Range(30*telem.SecondTS),
+				)).To(SatisfyAll(
+					MatchError(control.ErrUnauthorized),
+					MatchError(ContainSubstring(fmt.Sprintf(
+						"cannot access time range %v because writer %v holds it",
+						(10*telem.SecondTS).Range(30*telem.SecondTS),
+						subject,
+					))),
+				))
+				Expect(w.Close()).To(Succeed())
 			})
 		})
 		Describe("Channel not found", func() {

@@ -16,12 +16,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
+	"github.com/synnaxlabs/arc/parser"
 	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
@@ -36,7 +37,6 @@ import (
 	groupversions "github.com/synnaxlabs/synnax/pkg/service/group/versions"
 	groupv1 "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
-	resourcev0 "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -80,16 +80,14 @@ func storeV062(
 		ctx,
 		n.DB,
 		"Channel",
-		channelversions.NewMigrations(1),
+		channelversions.NewMigrations(1, parser.Config{}),
 		"v63_channel_name_rule",
 	)
-	markAppliedBefore(
-		ctx,
-		n.DB,
-		"Group",
+	// The chain of the group table holds no step of the upgrade.
+	markApplied(ctx, n.DB, "Group", lo.Map(
 		groupversions.Migrations,
-		"v63_folder_name_rule",
-	)
+		func(m gorp.Migration, _ int) string { return m.Key() },
+	)...)
 	alloc := make([]distchannel.Channel, len(names))
 	for i, name := range names {
 		alloc[i] = distchannel.Channel{
@@ -241,7 +239,8 @@ func renameStatuses(
 ) map[string]status.Status[any] {
 	GinkgoHelper()
 	isRename := func(_ gorp.Context, s *status.Status[any]) (bool, error) {
-		return s.Message == "Renamed channel" || s.Message == "Renamed folder", nil
+		return s.Message == "Renamed channel" || s.Message == "Renamed folder" ||
+			s.Message == "Kept an old channel name in text", nil
 	}
 	var statuses []status.Status[any]
 	Expect(gorp.NewRetrieve[status.Key, status.Status[any]]().
@@ -273,7 +272,7 @@ var _ = Describe("Name upgrade", func() {
 				cs[5].Group = &rigs.Key
 			}, rigs, rigs2, xy)
 
-			MustOpen(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(svctestutil.OpenLayer(ctx, n))
 
 			Expect(namesOf(ctx, n, stored)).To(Equal(map[channel.Key]string{
 				stored[0].Key(): "pt-01",
@@ -327,7 +326,7 @@ var _ = Describe("Name upgrade", func() {
 			Expect(statuses["Rigs_2"].Description).To(ContainSubstring(
 				"because another folder beside it held the same name.",
 			))
-			Expect(MustSucceed(resourcev0.StagedRenames(n.DB))).To(BeEmpty())
+			Expect(MustSucceed(channelv1.StagedRenames(n.DB))).To(BeEmpty())
 		})
 
 	It("Should leave a repeated name on the channel that a v0.62 Core bound it to",
@@ -342,7 +341,7 @@ var _ = Describe("Name upgrade", func() {
 			// A v0.62 Core binds a repeated name to its last channel in key order.
 			bound, other := stored[1].Key(), stored[0].Key()
 			Expect(bound).To(BeNumerically(">", other))
-			l := MustOpen(svctestutil.OpenLayer(ctx, n))
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			names := namesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
@@ -374,7 +373,7 @@ var _ = Describe("Name upgrade", func() {
 				func([]channelv1.Channel) {},
 				rigs,
 			)
-			MustOpen(svctestutil.OpenLayer(ctx, n))
+			MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Rigs"))
 			Expect(folderName(ctx, n, rigs.Key)).To(Equal("Rigs_2"))
 			Expect(renameStatuses(ctx, n)["Rigs_2"].Description).To(Equal(
@@ -387,11 +386,11 @@ var _ = Describe("Name upgrade", func() {
 	It("Should move a top-level channel off the name of the Metrics folder and write "+
 		"its new name into text", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		metrics := folder(groupv1.MetricsFolder)
+		metrics := folder(channelv1.MetricsFolder)
 		stored := storeV062(
 			ctx,
 			n,
-			[]string{groupv1.MetricsFolder, "doubled"},
+			[]string{channelv1.MetricsFolder, "doubled"},
 			func(cs []channelv1.Channel) { cs[1].Expression = "return Metrics * 2" },
 			metrics,
 		)
@@ -399,7 +398,7 @@ var _ = Describe("Name upgrade", func() {
 		check := func() {
 			GinkgoHelper()
 			Expect(namesOf(ctx, n, stored)[stored[0].Key()]).To(Equal("Metrics_2"))
-			Expect(folderName(ctx, n, metrics.Key)).To(Equal(groupv1.MetricsFolder))
+			Expect(folderName(ctx, n, metrics.Key)).To(Equal(channelv1.MetricsFolder))
 			Expect(expressionOf(ctx, n, stored[1].Key())).
 				To(Equal("return Metrics_2 * 2"))
 			Expect(sourceOf(ctx, n, arcs[0])).To(Equal("x := Metrics_2 * 2"))
@@ -414,15 +413,15 @@ var _ = Describe("Name upgrade", func() {
 		}
 		first := MustSucceed(svctestutil.OpenLayer(ctx, n))
 		firstOpen := true
-		DeferCleanup(func() {
+		DeferCleanup(func(ctx SpecContext) {
 			if firstOpen {
-				Expect(first.Close()).To(Succeed())
+				Expect(first.Close(ctx)).To(Succeed())
 			}
 		})
 		check()
 		firstOpen = false
-		Expect(first.Close()).To(Succeed())
-		MustOpen(svctestutil.OpenLayer(ctx, n))
+		Expect(first.Close(ctx)).To(Succeed())
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
 		check()
 	})
 
@@ -432,12 +431,12 @@ var _ = Describe("Name upgrade", func() {
 			storeV062(ctx, n, nil, func([]channelv1.Channel) {})
 			id := resource.ID{Type: resource.TypeTask, Key: "1"}
 			Expect(
-				resourcev0.StageRename(
+				channelv1.StageRename(
 					ctx,
 					n.DB,
 					id,
 					"t.1",
-					resourcev0.ReasonSeparator,
+					channelv1.ReasonSeparator,
 				),
 			).
 				To(Succeed())
@@ -449,33 +448,26 @@ var _ = Describe("Name upgrade", func() {
 				)))
 		})
 
-	It("Should rename the storage of a renamed channel", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
-		storeV062(ctx, n, nil, func([]channelv1.Channel) {})
-		idx := MustSucceed(n.Channel.Allocate(ctx, []distchannel.Channel{{
-			Name:     "stand.time",
-			DataType: telem.TimestampT,
-			IsIndex:  true,
-		}}))[0]
-		Expect(n.Storage.TS.CreateChannel(
-			ctx,
-			distchannel.ToStorage([]distchannel.Channel{idx})...,
-		)).To(Succeed())
-		Expect(gorp.WrapWriter[channelv1.Key, channelv1.Channel](n.DB).Set(
-			ctx,
-			channelv1.Channel{
-				Name:        idx.Name,
-				Leaseholder: idx.Leaseholder,
-				LocalKey:    idx.LocalKey,
-				LocalIndex:  idx.LocalKey,
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
-			},
-		)).To(Succeed())
-		MustOpen(svctestutil.OpenLayer(ctx, n))
-		stored := MustSucceed(
-			n.Storage.TS.RetrieveChannel(ctx, cesium.ChannelKey(idx.Key())),
-		)
-		Expect(stored.Name).To(Equal("stand_time"))
-	})
+	It("Should fail on a staged rename of a channel that names no record",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			storeV062(ctx, n, nil, func([]channelv1.Channel) {})
+			id := resource.ID{Type: resource.TypeChannel, Key: "99999"}
+			Expect(
+				channelv1.StageRename(
+					ctx,
+					n.DB,
+					id,
+					"pt.1",
+					channelv1.ReasonSeparator,
+				),
+			).
+				To(Succeed())
+			Expect(
+				svctestutil.OpenLayer(ctx, n),
+			).Error().
+				To(MatchError(ContainSubstring(
+					"staged rename of channel:99999 names no record",
+				)))
+		})
 })

@@ -576,6 +576,8 @@ func emitZero(w *wasm.Writer, t types.Type) {
 		w.WriteI64Const(0)
 	case wasm.F32, wasm.F64:
 		panic("loop counter must be an integer, got " + t.String())
+	default:
+		panic("unknown wasm type for " + t.String())
 	}
 }
 
@@ -587,5 +589,7 @@ func emitOne(w *wasm.Writer, t types.Type) {
 		w.WriteI64Const(1)
 	case wasm.F32, wasm.F64:
 		panic("loop counter must be an integer, got " + t.String())
+	default:
+		panic("unknown wasm type for " + t.String())
 	}
 }

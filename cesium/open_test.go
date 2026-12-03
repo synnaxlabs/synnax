@@ -33,6 +33,51 @@ var _ = Describe("Close", func() {
 		StartRun(db.Run)
 		Expect(db.Close()).To(MatchError(resource.ErrOpen))
 	})
+
+	It(
+		"Should close the channels that a refused Close left open on the next Close",
+		func(ctx SpecContext) {
+			faulty := WrapFaultyFS(fs.NewMem())
+			db := openDBOnFS(ctx, faulty)
+			var (
+				idx  = GenerateChannelKey()
+				data = GenerateChannelKey()
+			)
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{
+					Key:      idx,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				},
+				cesium.Channel{
+					Key:      data,
+					Index:    idx,
+					DataType: telem.Int64T,
+				},
+			)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Start:    10 * telem.SecondTS,
+				Channels: []cesium.ChannelKey{idx, data},
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(
+				[]cesium.ChannelKey{idx, data},
+				[]telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](1, 2),
+				},
+			))
+			mustCommit(ctx, w)
+			Expect(db.Close()).To(MatchError(resource.ErrOpen))
+			Expect(w.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(faulty.OpenFiles()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+			db = mustOpenDBOnFS(ctx, faulty)
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(fr.Get(data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
+		},
+	)
 })
 
 var _ = Describe("Run", func() {
@@ -64,11 +109,6 @@ var _ = Describe("Options", func() {
 			Expect(cesium.Open(ctx, "", cesium.WithFS(fs.NewMem()), opt)).Error().
 				To(MatchError(ContainSubstring(message)))
 		},
-		Entry(
-			"a non-positive slow consumer timeout",
-			cesium.WithSlowConsumerTimeout(0),
-			"slow_consumer_timeout: must be positive",
-		),
 		Entry(
 			"a non-positive chunk size",
 			cesium.WithChunkSize(0),
@@ -123,7 +163,6 @@ var _ = Describe("Open", func() {
 
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Edison",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
@@ -159,13 +198,11 @@ var _ = Describe("Open", func() {
 						By("Opening two channels")
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      indexKey,
-							Name:     "Tesla",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Faraday",
 							Index:    indexKey,
 							DataType: telem.Int64T,
 						})).To(Succeed())
@@ -254,13 +291,11 @@ var _ = Describe("Open after a crash", func() {
 					ctx,
 					cesium.Channel{
 						Key:      idx,
-						Name:     "time",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					},
 					cesium.Channel{
 						Key:      data,
-						Name:     "data",
 						DataType: newSeries().DataType,
 						Index:    idx,
 					},
@@ -273,32 +308,32 @@ var _ = Describe("Open after a crash", func() {
 					},
 				))).To(Succeed())
 				w := DeferClose(MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-					Channels:                 keys,
-					Start:                    10 * telem.SecondTS,
-					Mode:                     cesium.WriterModePersistStream,
-					Sync:                     new(true),
-					AutoIndexPersistInterval: telem.Hour,
+					Channels: keys,
+					Start:    10 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistStream,
 				})))
-				MustSucceed(w.Write(telem.MultiFrame(
+				mustWrite(ctx, w, telem.MultiFrame(
 					keys,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(10, 11, 12),
 						newSeries(10, 11, 12),
 					},
-				)))
+				))
+				mustCommit(ctx, w)
 				By("Saving the domain of both channels")
 				Expect(db.DeleteTimeRange(
 					ctx,
 					keys,
 					(1 * telem.SecondTS).Range(2*telem.SecondTS),
 				)).To(Succeed())
-				MustSucceed(w.Write(telem.MultiFrame(
+				mustWrite(ctx, w, telem.MultiFrame(
 					keys,
 					[]telem.Series{
 						telem.NewSeriesSecondsTSV(13, 14, 15),
 						newSeries(13, 14, 15),
 					},
-				)))
+				))
+				mustCommit(ctx, w)
 				By("Saving the domain of only the data channel")
 				Expect(db.DeleteTimeRange(
 					ctx,

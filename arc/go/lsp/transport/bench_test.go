@@ -46,7 +46,7 @@ func benchChannels() []symbol.Symbol {
 	}
 }
 
-// benchHarness drives the LSP server over the freighter transport with raw JSON-RPC
+// benchHarness drives the LSP server over the Freighter transport with raw JSON-RPC
 // payloads, exactly as the TS client does. All benchmark traffic flows through the
 // full stack: mock stream -> stream adapter -> jsonrpc2 -> protocol dispatch ->
 // handler and back.
@@ -154,8 +154,8 @@ func (h *benchHarness) request(method string, params any) {
 }
 
 func isPublishDiagnostics(msg map[string]any) bool {
-	m, _ := msg["method"].(string)
-	return m == "textDocument/publishDiagnostics"
+	m, ok := msg["method"].(string)
+	return ok && m == "textDocument/publishDiagnostics"
 }
 
 // openDoc opens benchProgram and waits for the synchronous diagnostics publish.

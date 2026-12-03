@@ -31,11 +31,13 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIPolicy(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Access Policy Suite", SuiteConfig())
 }
 
@@ -49,7 +51,6 @@ var (
 	// create, del, and retrieve run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apipolicy.CreateRequest, apipolicy.CreateResponse]
 	del      freighter.UnaryHandler[apipolicy.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apipolicy.DispatchRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apipolicy.RetrieveRequest,
 		apipolicy.RetrieveResponse,
@@ -61,7 +62,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	creds := auth.Credentials{Username: "root", Password: "p"}
-	svc = MustOpen(svctestutil.OpenLayer(
+	svc = MustOpenContext(svctestutil.OpenLayer(
 		ctx,
 		node,
 		service.LayerConfig{RootCredentials: creds},
@@ -82,7 +83,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 

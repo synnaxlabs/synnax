@@ -228,7 +228,7 @@ var _ = Describe("C++ Types Plugin", func() {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			It("Should leave out the types of a schema with no C++ output", func() {
 				loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"
@@ -254,7 +254,7 @@ var _ = Describe("C++ Types Plugin", func() {
 					ToNotContain("Named")
 			})
 
-			It("Should qualify types from a schema with the same file name", func() {
+			It("Should qualify types from a schema with the same filename", func() {
 				loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"
 
@@ -1241,6 +1241,25 @@ var _ = Describe("C++ Types Plugin", func() {
 			},
 		)
 
+		It("Should escape an int enum member that a termios macro names", func() {
+			source := `
+				@cpp output "client/cpp/serial"
+
+				BaudRate enum {
+					b1200 = 1200
+					b9600 = 9600
+				}
+
+				Connection struct {
+					baud_rate BaudRate = b9600
+				}
+			`
+			resp := MustGenerate(source, "serial", loader, cppPlugin)
+			ExpectContent(resp, "types.gen.h").
+				ToContain("B1200_ = 1200,").
+				ToContain("BaudRate baud_rate = BaudRate::B9600_;")
+		})
+
 		It(
 			"Should handle int enums with uint8_t underlying type",
 			func() {
@@ -1679,6 +1698,45 @@ var _ = Describe("C++ Types Plugin", func() {
 						)
 				},
 			)
+
+			It("Should include cstdint for a standalone int enum", func() {
+				source := `
+					@cpp output "x/cpp/telem"
+
+					Code enum {
+						unknown = 0
+						uint8 = 1
+					}
+				`
+				resp := MustGenerate(source, "telem", loader, cppPlugin)
+
+				ExpectContent(resp, "types.gen.h").
+					ToContain(
+						"#include <cstdint>",
+						"enum class Code : std::uint8_t {",
+					)
+			})
+
+			It("Should add the headers that an enum's includes name", func() {
+				source := `
+					@cpp output "x/cpp/telem"
+
+					Code enum {
+						unknown = 0
+
+						@cpp includes "x/cpp/telem/telem.h"
+						@cpp system_includes "string"
+					}
+				`
+				resp := MustGenerate(source, "telem", loader, cppPlugin)
+
+				ExpectContent(resp, "types.gen.h").
+					ToContain(
+						"#include <string>",
+						`#include "x/cpp/telem/telem.h"`,
+						"enum class Code : std::uint8_t {",
+					)
+			})
 		})
 
 		Describe("Cross-namespace enum references", func() {
@@ -2562,6 +2620,27 @@ var _ = Describe("C++ Union Generation", func() {
 		},
 	)
 
+	It("Should escape an enum constant that a Windows SDK macro would expand", func() {
+		source := `
+			@cpp output "out"
+
+			Parity enum {
+				none = "none"
+				odd  = "odd"
+			}
+			Properties struct {
+				parity Parity = none
+			}
+		`
+		resp := MustGenerate(source, "serial", loader, cppPlugin)
+		ExpectContent(resp, "types.gen.h").
+			ToContain(
+				`constexpr const char* PARITY_NONE_ = "none";`,
+				`constexpr const char* PARITY_ODD_ = "odd";`,
+				`std::string parity = PARITY_NONE_;`,
+			)
+	})
+
 	It("Should include the header of a borrowed enum from another namespace", func() {
 		loader.Add("schemas/auth", `
 			@cpp output "client/cpp/auth"
@@ -2889,7 +2968,7 @@ var _ = Describe("C++ Union Generation", func() {
 		`
 			resp := MustGenerate(source, "ni", loader, cppPlugin)
 			ExpectContent(resp, "types.gen.h").
-				ToContain(`Scale custom_scale = NoneScale{};`)
+				ToContain(`Scale custom_scale = Scale{std::in_place_type<NoneScale>};`)
 		},
 	)
 })

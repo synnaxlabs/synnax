@@ -173,7 +173,10 @@ var _ = Describe("CompileConsistent", func() {
 						Rename(ctx, ch.Key(), "checked_rename_ch_2", false)
 				})).To(Succeed())
 			}
-			return sym, err
+			if err != nil {
+				return nil, err
+			}
+			return sym, nil
 		})).Error().To(MatchError(query.ErrNotFound))
 		Expect(compiles).To(Equal(2))
 	})
@@ -219,7 +222,10 @@ var _ = Describe("CompileConsistent", func() {
 			if compiles == 1 {
 				ch = createChannel(ctx, "checked_later_ch")
 			}
-			return sym, err
+			if err != nil {
+				return nil, err
+			}
+			return sym, nil
 		}))
 		Expect(sym.ID).To(Equal(int(ch.Key())))
 		Expect(compiles).To(Equal(2))

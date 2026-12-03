@@ -34,11 +34,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestOIDC(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Auth OIDC Suite", SuiteConfig())
 }
 
@@ -138,10 +140,10 @@ func newService(svc *auth.Service) *apioidc.Service {
 	}))
 }
 
-// login opens a session with proof and returns its token.
-func login(ctx context.Context, proof auth.Proof) string {
+// logIn opens a session with proof and returns its token.
+func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
-	_, token := MustSucceed2(authSvc.Login(ctx, proof))
+	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
 	return token
 }
 
@@ -185,7 +187,7 @@ func createKey(ctx context.Context, subject resource.ID) string {
 	GinkgoHelper()
 	var token string
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec")
+		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec", 0)
 		return err
 	})).To(Succeed())
 	return token

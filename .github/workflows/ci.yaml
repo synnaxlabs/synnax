@@ -12,7 +12,10 @@
 # full, which runs every job whatever changed, on every OS the job supports. A pull
 # request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
-# to the Console and client jobs.
+# to the Console and client jobs. A merge group also skips the Windows C++ tests, which
+# the pull request already ran, because the Windows bots cannot keep up with the queue.
+# A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
+# pull request only when it targets a release branch, which has no merge queue.
 
 name: CI
 
@@ -130,6 +133,9 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
+      cpp_bench: ${{ steps.filter.outputs.cpp_bench }}
+      dead_code_go: ${{ steps.filter.outputs.dead_code_go }}
+      dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
       docs: ${{ steps.filter.outputs.docs }}
       drift: ${{ steps.filter.outputs.drift }}
       driver: ${{ steps.filter.outputs.driver }}
@@ -194,10 +200,7 @@ jobs:
           filters: .github/filters.yaml
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Find the jobs a CI edit selects
         id: ci
@@ -292,9 +295,9 @@ jobs:
   arc-cpp:
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.arc_cpp == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
+      inputs.full || needs.changes.outputs.arc_cpp == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
@@ -304,7 +307,9 @@ jobs:
       macos: *full
       targets: //arc/cpp/...
       test_flags: --spawn_strategy=local --jobs=1
-      windows: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.arc_cpp == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -379,9 +384,9 @@ jobs:
   client-cpp:
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_cpp == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
+      inputs.full || needs.changes.outputs.client_cpp == 'true' || ((github.event_name
+      != 'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
@@ -391,7 +396,9 @@ jobs:
       macos: *full
       targets: //client/cpp/... //client/clib/...
       test_flags: --nocache_test_results
-      windows: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.client_cpp == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -476,7 +483,7 @@ jobs:
       coverage_flag: console
       directory: console
       package: console
-      shards: 3
+      shards: 5
       webkit: *full
       # A page keeps each file it runs (microsoft/playwright#44290); 4 stay under 2 GB.
       webkit_files_per_page: 4
@@ -521,6 +528,83 @@ jobs:
       repository: ghcr.io/synnaxlabs/synnax
       unused_by_forks: true
       prebuilt: true
+      # The binary build sits on the merge-queue critical path. The larger runner is
+      # billed, so pull requests keep the free one.
+      runner:
+        ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
+
+  # Pull requests only: a merge group's change already passed it, and a full run has no
+  # base to compare against. The bench/accepted label turns a regression into a warning.
+  cpp-bench:
+    needs: changes
+    if:
+      github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
+    # The job reads the labels of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.cpp.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
+
+  # Fails on a Go function that no main package or test of any module reaches, unless
+  # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
+  dead-code-go:
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.dead_code_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'dead-code-go')
+    runs-on: ubuntu-latest
+    env:
+      # The proxy drops streams at times, so a failed fetch falls back to the source.
+      GOPROXY: https://proxy.golang.org|direct
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The check compiles only deadcode, and the modules download faster than a cache
+      # restores.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: x/go/go.mod
+          cache: false
+
+      - name: Download the Go modules
+        run: |
+          .github/scripts/go_mod_download.sh alamos/go arc/go cesium core freighter/go \
+            freighter/integration gorp oracle x/go
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check for new Go functions that nothing reaches
+        run: uv run --project scripts scripts/check_dead_code_go.py
+
+  # Fails on dead Python code that vulture finds with high confidence, unless
+  # .github/dead-code-py.json lists it, and on a listed finding that is gone.
+  dead-code-py:
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'dead-code-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check for new dead Python code
+        run: uv run --project scripts scripts/check_dead_code_py.py
 
   # Fails a pull request that adds a runtime or development dependency with a high or
   # critical advisory. A merge group has no diff to review, so the job skips it. The
@@ -570,11 +654,12 @@ jobs:
         with:
           cache-workspaces: console/src-tauri -> target
           cache-shared-key: ${{ runner.os }}-desktop-test
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
           components: llvm-tools-preview
           rust-src-dir: console/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-llvm-cov@0.9.1
 
@@ -619,7 +704,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-audit@0.22.2
 
@@ -677,12 +762,11 @@ jobs:
   driver:
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.driver == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'driver')
+      inputs.full || needs.changes.outputs.driver == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'driver')
     uses: ./.github/workflows/test.cpp.yaml
     with:
-      apt_packages: libsystemd-dev
       clang_tidy: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: driver
@@ -691,15 +775,17 @@ jobs:
       targets: //driver/... //vendor/open62541:patch_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
-      windows: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.driver == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # The EtherCAT bus runs on its own thread, and a streamer can set its channels
-  # while it reads, so their suites also run under TSan. The GCC TSan runtime on the
-  # build bots aborts on the kernel's address randomization, so the tests run with it
-  # off.
+  # The EtherCAT bus runs on its own thread, a streamer can set its channels while it
+  # reads, and the Arc loop wakes from another thread, so their suites also run under
+  # TSan. The GCC TSan runtime on the build bots aborts on the kernel's address
+  # randomization, so the tests run with it off.
   driver-tsan:
     needs: [changes, core-image]
     if:
@@ -707,10 +793,11 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'driver-tsan')
     uses: ./.github/workflows/test.cpp.yaml
     with:
-      apt_packages: libsystemd-dev
       core_image: ${{ needs.core-image.outputs.image }}
       sanitizers: false
-      targets: //client/cpp/framer:framer_test //driver/ethercat/...
+      targets: >-
+        //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
+        //driver/ethercat/...
       test_flags: --config=tsan-no-aslr
       test_tags: -hardware
     secrets:
@@ -776,6 +863,8 @@ jobs:
         if: steps.modules.outputs.affected != ''
         env:
           BASE: ${{ needs.changes.outputs.base }}
+          # The check reads only Go code, so the base takes no LFS download.
+          GIT_LFS_SKIP_SMUDGE: 1
         run: git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
 
       # The check compiles nothing, and the modules download faster than a cache
@@ -840,10 +929,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check names that are public without need
         run: uv run --project scripts scripts/check_exports_py.py
@@ -864,10 +950,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py
@@ -917,7 +1000,7 @@ jobs:
       directories: freighter/cpp
       macos: *full
       targets: //freighter/cpp/...
-      windows: true
+      windows: &windows ${{ github.event_name != 'merge_group' }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1136,6 +1219,7 @@ jobs:
       coverage_flag: oracle
       directory: oracle
       install_antlr4: true
+      install_pnpm: true
       macos: *full
       windows: *full
     secrets:
@@ -1407,7 +1491,7 @@ jobs:
       directories: x/cpp
       macos: *full
       targets: //x/cpp/...
-      windows: true
+      windows: *windows
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1568,6 +1652,9 @@ jobs:
       - copyright
       - core
       - core-image
+      - cpp-bench
+      - dead-code-go
+      - dead-code-py
       - dependency-review
       - desktop-shell
       - desktop-shell-audit
@@ -1642,6 +1729,8 @@ jobs:
     permissions:
       actions: write
       contents: read
+      issues: read
+      pull-requests: read
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
@@ -1653,11 +1742,15 @@ jobs:
 
       - name: Start Agent - Shepherd
         env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"

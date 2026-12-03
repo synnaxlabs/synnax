@@ -28,11 +28,13 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIView(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API View Suite", SuiteConfig())
 }
 
@@ -45,14 +47,14 @@ var (
 	retrieve freighter.UnaryHandler[apiview.RetrieveRequest, apiview.RetrieveResponse]
 	create   freighter.UnaryHandler[apiview.CreateRequest, apiview.CreateResponse]
 	del      freighter.UnaryHandler[apiview.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apiview.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apiview.DispatchRequest, apiview.DispatchResponse]
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apiview.NewService(apiview.ServiceConfig{View: svc.View}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		Holders: taskconfig.NewHolders(),

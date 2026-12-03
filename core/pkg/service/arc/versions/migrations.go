@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the migration chain of stored Arcs. It also decodes an
+// imported Arc file of any version into the current Arc.
 package versions
 
 import (

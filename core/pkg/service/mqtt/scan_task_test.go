@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mochi-mqtt/server/v2/packets"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
@@ -70,7 +71,7 @@ var _ = Describe("Scan task", func() {
 	scan := func(ctx context.Context) (driver.Task, task.Task) {
 		GinkgoHelper()
 		t := newTask(ctx, rackKey, mqtt.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
-		return configure(ctx, factory, t), t
+		return boot(ctx, factory, t), t
 	}
 
 	// configureRead configures a read task on dev, which opens the shared connection
@@ -116,9 +117,19 @@ var _ = Describe("Scan task", func() {
 			t := newTask(
 				ctx, rackKey, mqtt.ScanTaskType, msgpack.EncodedJSON{"disabled": true},
 			)
-			configure(ctx, factory, t)
+			boot(ctx, factory, t)
 			Expect(taskStatus(ctx, t).Details.Running).To(BeFalse())
 		})
+
+		It("Should leave the start of a scan task to its start command",
+			func(ctx SpecContext) {
+				t := newTask(
+					ctx, rackKey, mqtt.ScanTaskType, msgpack.EncodedJSON{"rate": 50},
+				)
+				configure(ctx, factory, t)
+				Expect(taskStatus(ctx, t).Details.Running).To(BeFalse())
+			},
+		)
 	})
 
 	Describe("Device status", func() {
@@ -517,6 +528,27 @@ var _ = Describe("Scan task", func() {
 			})
 		})
 
+		DescribeTable("Should report the end of the command during a stage",
+			func(ctx SpecContext, properties msgpack.EncodedJSON) {
+				properties["port"] = startSilentServer()
+				configured, t := scan(ctx)
+				limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+				defer cancel()
+				Expect(configured.Exec(limited, task.Command{
+					Type: "test_connection",
+					Key:  "test",
+					Args: msgpack.EncodedJSON{
+						"location": "127.0.0.1", "properties": properties,
+					},
+				})).To(Succeed())
+				stat := answered(ctx, t, "test")
+				Expect(stat.Message).To(Equal("Failed to execute command"))
+				expectError(stat, Equal(context.DeadlineExceeded.Error()))
+			},
+			Entry("the dial", msgpack.EncodedJSON{"secure": true}),
+			Entry("the probe", msgpack.EncodedJSON{}),
+		)
+
 		DescribeTable("Should reject properties that are not valid",
 			func(
 				ctx SpecContext,
@@ -618,8 +650,21 @@ var _ = Describe("Scan task", func() {
 
 		field := func(pointer, t, sample string, kind payload.Kind) map[string]any {
 			return map[string]any{
-				"pointer": pointer, "type": t, "sample": sample, "kind": string(kind),
+				"pointer":     pointer,
+				"type":        t,
+				"sample":      sample,
+				"kind":        string(kind),
+				"enum_labels": []any{},
+				"optional":    false,
 			}
+		}
+
+		// unixMS is a timestamp field in Unix milliseconds whose last value is ms.
+		unixMS := func(pointer string, ms int64) map[string]any {
+			sample := strconv.FormatInt(ms, 10)
+			f := field(pointer, "number", sample, payload.KindTimestamp)
+			f["time_format"] = "unix_ms"
+			return f
 		}
 
 		// oneShape matches a topic whose messages all have one shape that matches m.
@@ -677,6 +722,7 @@ var _ = Describe("Scan task", func() {
 			Expect(a.Count).To(Equal(1))
 			Expect(a.Rate).To(BeZero())
 			Expect(a.LastSeen).ToNot(BeZero())
+			Expect(a.Format).To(Equal(payload.FormatJSON))
 			Expect(b.Count).To(BeNumerically(">", 1))
 			Expect(b.Rate).To(BeNumerically(">", 0))
 			Expect(b.Format).To(Equal(payload.FormatText))
@@ -742,6 +788,26 @@ var _ = Describe("Scan task", func() {
 					none,
 					none,
 				))
+			},
+		)
+
+		It("Should give the labels of a string field that repeats a few values",
+			func(ctx SpecContext) {
+				broker.publish("plant/a", `{"state": "ON"}`, true)
+				publishUntilDone(broker, "plant/a", `{"state": "OFF"}`)
+				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				topics, ok := stat.Details.Data["topics"].([]any)
+				Expect(ok).To(BeTrue())
+				Expect(topics[0]).To(oneShape(HaveKeyWithValue("fields", []any{
+					map[string]any{
+						"pointer":     "/state",
+						"type":        "string",
+						"sample":      `"OFF"`,
+						"kind":        "string",
+						"enum_labels": []any{"OFF", "ON"},
+						"optional":    false,
+					},
+				})))
 			},
 		)
 
@@ -817,15 +883,34 @@ var _ = Describe("Scan task", func() {
 				Expect(topics[0]).To(oneShape(SatisfyAll(
 					HaveKeyWithValue("index", "/ts"),
 					HaveKeyWithValue("fields", []any{
-						map[string]any{
-							"pointer":     "/ts",
-							"type":        "number",
-							"sample":      strconv.FormatInt(ms+1, 10),
-							"kind":        "timestamp",
-							"time_format": "unix_ms",
-						},
+						unixMS("/ts", ms+1),
 						field("/v", "number", "2", payload.KindFloat),
 					}),
+				)))
+			},
+		)
+
+		It("Should keep the index when the broker sends the retained message after a "+
+			"live one",
+			func(ctx SpecContext) {
+				ms := int64(telem.Now() / telem.MillisecondTS)
+				broker.publish("plant/a", fmt.Sprintf(`{"ts":%d,"v":1.5}`, ms), true)
+				live := fmt.Sprintf(`{"ts":%d,"v":2}`, ms+1)
+				broker.publishEarly("plant/a", live)
+				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				topics, ok := stat.Details.Data["topics"].([]any)
+				Expect(ok).To(BeTrue())
+				Expect(topics).To(HaveExactElements(SatisfyAll(
+					HaveKeyWithValue("count", BeEquivalentTo(2)),
+					HaveKeyWithValue("retained", false),
+					HaveKeyWithValue("payload", live),
+					oneShape(SatisfyAll(
+						HaveKeyWithValue("index", "/ts"),
+						HaveKeyWithValue("fields", []any{
+							unixMS("/ts", ms+1),
+							field("/v", "number", "2", payload.KindInteger),
+						}),
+					)),
 				)))
 			},
 		)
@@ -843,7 +928,8 @@ var _ = Describe("Scan task", func() {
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics).To(HaveLen(1))
-				Expect(topics[0]).To(HaveKeyWithValue("shapes", HaveExactElements(
+				// The broker can deliver a live message before the retained one.
+				Expect(topics[0]).To(HaveKeyWithValue("shapes", ConsistOf(
 					SatisfyAll(
 						HaveKeyWithValue("fields", []any{
 							field("/rpm", "number", "1.5", payload.KindFloat),
@@ -861,6 +947,8 @@ var _ = Describe("Scan task", func() {
 								"sample":      strconv.FormatInt(ms, 10),
 								"kind":        "timestamp",
 								"time_format": "unix_ms",
+								"enum_labels": []any{},
+								"optional":    false,
 							},
 							field("/code", "number", "3", payload.KindInteger),
 						}),
@@ -886,7 +974,7 @@ var _ = Describe("Scan task", func() {
 						HaveKeyWithValue("sample", sample),
 					))
 				}
-				Expect(topics[0]).To(HaveKeyWithValue("shapes", HaveExactElements(
+				Expect(topics[0]).To(HaveKeyWithValue("shapes", ConsistOf(
 					SatisfyAll(
 						HaveKeyWithValue("present", "/id"),
 						HaveKeyWithValue("fields", value("number", "1.5")),
@@ -925,7 +1013,7 @@ var _ = Describe("Scan task", func() {
 						)),
 					))
 				}
-				Expect(topics[0]).To(HaveKeyWithValue("shapes", HaveExactElements(
+				Expect(topics[0]).To(HaveKeyWithValue("shapes", ConsistOf(
 					SatisfyAll(
 						HaveKeyWithValue("present", "/b"),
 						Not(HaveKey("index")),
@@ -1013,6 +1101,8 @@ var _ = Describe("Scan task", func() {
 				Expect(ok).To(BeTrue())
 				Expect(topics).To(HaveLen(2))
 				Expect(topics[0]).To(HaveKeyWithValue("payload", ""))
+				Expect(topics[0]).
+					To(HaveKeyWithValue("format", string(payload.FormatBinary)))
 				Expect(topics[1]).
 					To(HaveKeyWithValue("payload", strings.Repeat("é", 128)))
 			},
@@ -1054,6 +1144,186 @@ var _ = Describe("Scan task", func() {
 				"Devices with keys [missing] not found: not found: query",
 			))
 		})
+	})
+
+	Describe("Browse failures", func() {
+		// command sends a command of cmdType about dev to a scan task and returns its
+		// answer.
+		command := func(
+			ctx context.Context,
+			dev device.Device,
+			cmdType string,
+			args msgpack.EncodedJSON,
+		) task.Status {
+			GinkgoHelper()
+			args["device"] = dev.Key
+			args["duration"] = 50
+			configured, t := scan(ctx)
+			return answer(ctx, configured, t, task.Command{
+				Type: cmdType, Key: cmdType, Args: args,
+			})
+		}
+
+		expectReply := func(
+			stat task.Status,
+			message string,
+			description types.GomegaMatcher,
+		) {
+			GinkgoHelper()
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal(message))
+			Expect(stat.Description).To(description)
+		}
+
+		DescribeTable("Should report a broker that it cannot reach",
+			func(ctx SpecContext, cmdType string, args msgpack.EncodedJSON) {
+				broker := startBroker(0)
+				dev := createBrokerDevice(ctx, rackKey, broker.port, nil)
+				broker.stop()
+				expectReply(
+					command(ctx, dev, cmdType, args),
+					"Failed to reach broker",
+					SatisfyAll(
+						HavePrefix(fmt.Sprintf(
+							"Could not reach 127.0.0.1:%d: ", broker.port,
+						)),
+						ContainSubstring("refused"),
+					),
+				)
+			},
+			Entry("a browse", "browse", msgpack.EncodedJSON{}),
+			Entry("a sample", "sample", msgpack.EncodedJSON{
+				"topics": []string{"plant/a"},
+			}),
+			Entry("a browse of Sparkplug B nodes",
+				"browse_sparkplug", msgpack.EncodedJSON{},
+			),
+			Entry("a browse of Sparkplug B tags",
+				"browse_sparkplug",
+				msgpack.EncodedJSON{"group": "plant", "edge_node": "line-1"},
+			),
+		)
+
+		DescribeTable("Should report why the broker refuses a browse",
+			func(
+				ctx SpecContext,
+				options func() brokerOptions,
+				properties msgpack.EncodedJSON,
+				message string,
+				description types.GomegaMatcher,
+			) {
+				broker := startBrokerWith(options())
+				dev := createBrokerDevice(ctx, rackKey, broker.port, properties)
+				expectReply(
+					command(ctx, dev, "browse", msgpack.EncodedJSON{}),
+					message,
+					description,
+				)
+			},
+			Entry("credentials that it rejects",
+				func() brokerOptions {
+					return brokerOptions{username: "operator", password: "valve-7"}
+				},
+				msgpack.EncodedJSON{"username": "operator", "password": "wrong"},
+				"Authentication failed",
+				Equal("the broker rejected the username or password: not Authorized. "+
+					"Check the username and the password."),
+			),
+			Entry("a client ID that it rejects",
+				func() brokerOptions {
+					return brokerOptions{refusal: packets.ErrClientIdentifierNotValid}
+				},
+				msgpack.EncodedJSON{},
+				"Client ID rejected",
+				SatisfyAll(
+					HavePrefix("the broker rejected the client ID: "),
+					HaveSuffix(". Set a client ID that the broker accepts."),
+				),
+			),
+			Entry("a broker that is not available",
+				func() brokerOptions {
+					return brokerOptions{refusal: packets.ErrServerUnavailable}
+				},
+				msgpack.EncodedJSON{},
+				"Broker not available",
+				SatisfyAll(
+					HavePrefix("the broker is not available: "),
+					HaveSuffix(". Try again later."),
+				),
+			),
+			Entry(
+				"a plain connection to a TLS broker",
+				func() brokerOptions {
+					tlsCfg, _ := createCerts()
+					return brokerOptions{tls: tlsCfg}
+				},
+				msgpack.EncodedJSON{},
+				"Failed to connect",
+				HaveSuffix(
+					". Check that the TLS setting matches the port of the broker.",
+				),
+			),
+			Entry("a TLS connection to a plain broker",
+				func() brokerOptions { return brokerOptions{} },
+				msgpack.EncodedJSON{"secure": true},
+				"TLS handshake failed",
+				HaveSuffix(". Check that this port of the server uses TLS."),
+			),
+		)
+
+		It("Should report the end of a browse during the dial as the end of the "+
+			"command", func(ctx SpecContext) {
+			dev := createBrokerDevice(
+				ctx,
+				rackKey,
+				startSilentServer(),
+				msgpack.EncodedJSON{
+					"secure": true,
+				},
+			)
+			configured, t := scan(ctx)
+			limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+			defer cancel()
+			Expect(configured.Exec(limited, task.Command{
+				Type: "browse",
+				Key:  "browse",
+				Args: msgpack.EncodedJSON{"device": dev.Key, "duration": 50},
+			})).To(Succeed())
+			expectReply(
+				answered(ctx, t, "browse"),
+				"Failed to execute command",
+				Equal(context.DeadlineExceeded.Error()),
+			)
+		})
+
+		DescribeTable("Should report broker settings that are not valid",
+			func(
+				ctx SpecContext,
+				properties msgpack.EncodedJSON,
+				description types.GomegaMatcher,
+			) {
+				dev := createBrokerDevice(ctx, rackKey, 0, properties)
+				expectReply(
+					command(ctx, dev, "browse", msgpack.EncodedJSON{}),
+					"Invalid broker settings",
+					description,
+				)
+			},
+			Entry("a port of zero",
+				msgpack.EncodedJSON{"port": 0},
+				Equal("invalid broker properties: port: must be 1 to 65535. "+
+					"Edit the broker settings."),
+			),
+			Entry("a CA file that does not exist",
+				msgpack.EncodedJSON{
+					"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
+				},
+				SatisfyAll(
+					HavePrefix("failed to read the CA file: "),
+					HaveSuffix(". Edit the broker settings."),
+				),
+			),
+		)
 	})
 
 	Describe("Sample", func() {
@@ -1115,8 +1385,57 @@ var _ = Describe("Scan task", func() {
 			Expect(res.Shapes).To(HaveLen(1))
 			shape := res.Shapes[0]
 			Expect(shape.Sources).To(Equal([]string{"rig/1/temp", "rig/2/temp"}))
-			Expect(shape.Fields[shape.Index].Pointer.String()).To(Equal("/time"))
+			Expect(shape.Index).To(HaveValue(Equal("/time")))
 		})
+
+		It("Should put first a retained message that the broker sends after a live one",
+			func(ctx SpecContext) {
+				ms := time.Now().UnixMilli()
+				old := fmt.Sprintf(`{"value":1.5,"time":%d}`, ms)
+				live := fmt.Sprintf(`{"value":2.5,"time":%d}`, ms+1)
+				broker.publish("rig/1/temp", old, true)
+				broker.publishEarly("rig/1/temp", live)
+				res := sample(ctx, msgpack.EncodedJSON{
+					"topics": []string{"rig/1/temp"},
+					"count":  2,
+				})
+				Expect(res.Topics).To(HaveLen(1))
+				messages := res.Topics[0].Messages
+				Expect(messages).To(HaveLen(2))
+				Expect(messages[0].Retained).To(BeTrue())
+				Expect(messages[0].Payload).To(Equal(old))
+				Expect(messages[1].Retained).To(BeFalse())
+				Expect(messages[1].Payload).To(Equal(live))
+				Expect(res.Shapes).To(HaveExactElements(
+					HaveField("Index", HaveValue(Equal("/time"))),
+				))
+			},
+		)
+
+		It("Should give the format and payload of each sampled message",
+			func(ctx SpecContext) {
+				broker.publish("plant/binary", "\xff\xfe", true)
+				broker.publish("plant/json", `{"v":1}`, true)
+				broker.publish("plant/text", "open", true)
+				res := sample(ctx, msgpack.EncodedJSON{
+					"topics": []string{"plant/binary", "plant/json", "plant/text"},
+					"count":  1,
+				})
+				Expect(res.Topics).To(HaveLen(3))
+				formats := make([]payload.Format, len(res.Topics))
+				payloads := make([]string, len(res.Topics))
+				for i, t := range res.Topics {
+					Expect(t.Messages).To(HaveLen(1))
+					formats[i], payloads[i] = t.Messages[0].Format, t.Messages[0].Payload
+				}
+				Expect(formats).To(Equal([]payload.Format{
+					payload.FormatBinary,
+					payload.FormatJSON,
+					payload.FormatText,
+				}))
+				Expect(payloads).To(Equal([]string{"fffe", `{"v":1}`, "open"}))
+			},
+		)
 
 		It("Should keep at most the count of each topic of a wildcard",
 			func(ctx SpecContext) {
@@ -1163,7 +1482,7 @@ var _ = Describe("Scan task", func() {
 				}
 				Expect(kept).To(BeNumerically("<", 80))
 				Expect(res.Shapes).To(HaveLen(1))
-				Expect(res.Shapes[0].Count).To(Equal(80))
+				Expect(res.Shapes[0].Count).To(BeEquivalentTo(80))
 			},
 		)
 

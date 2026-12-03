@@ -31,12 +31,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestAPIStatus(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Status Suite", SuiteConfig())
 }
 
@@ -54,9 +56,12 @@ var (
 	devices   *gorp.Table[device.Key, device.Device]
 	tasks     *gorp.Table[task.Key, task.Task]
 	// The handlers below run their routes as the API layer binds them.
-	setStatuses    freighter.UnaryHandler[apistatus.SetRequest, apistatus.SetResponse]
-	del            freighter.UnaryHandler[apistatus.DeleteRequest, struct{}]
-	rename         freighter.UnaryHandler[apistatus.RenameRequest, struct{}]
+	setStatuses freighter.UnaryHandler[apistatus.SetRequest, apistatus.SetResponse]
+	del         freighter.UnaryHandler[apistatus.DeleteRequest, struct{}]
+	dispatch    freighter.UnaryHandler[
+		apistatus.DispatchRequest,
+		apistatus.DispatchResponse,
+	]
 	setByKeyOrName freighter.UnaryHandler[
 		apistatus.SetByKeyOrNameRequest,
 		apistatus.SetByKeyOrNameResponse,
@@ -104,7 +109,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	setStatuses = bind.Write(binder, apiSvc.Set)
 	del = bind.Write(binder, apiSvc.Delete)
-	rename = bind.Write(binder, apiSvc.Rename)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	setByKeyOrName = bind.Write(binder, apiSvc.SetByKeyOrName)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	author = MustSucceed(

@@ -166,16 +166,16 @@ func newShellBuilder(
 }
 
 // registerVar records sym's nodes for the end-of-analysis flush.
-func (sb *shellBuilder) registerVar(sym *symbol.Symbol, e varEntry) {
-	sb.varNodes[sym] = e
+func (s *shellBuilder) registerVar(sym *symbol.Symbol, e varEntry) {
+	s.varNodes[sym] = e
 	if e.register != nil {
-		sb.rootNodes = append(sb.rootNodes, e.register)
+		s.rootNodes = append(s.rootNodes, e.register)
 	}
 	if e.deref != nil {
-		sb.rootNodes = append(sb.rootNodes, e.deref)
+		s.rootNodes = append(s.rootNodes, e.deref)
 	}
 	if e.disp != nil {
-		sb.rootNodes = append(sb.rootNodes, e.disp.node)
+		s.rootNodes = append(s.rootNodes, e.disp.node)
 	}
 }
 
@@ -564,8 +564,9 @@ func analyzeIdentifierByRole(
 			bindReadToAlias(shell, e.register, &r.node, sym)
 		}
 		return flowNodeResult{node: r}, ok
+	default:
+		panic("unknown symbol kind " + sym.Kind.String())
 	}
-	panic("unknown symbol kind " + sym.Kind.String())
 }
 
 // bindReadToAlias feeds a read node's channel param from the alias's register
@@ -1889,7 +1890,10 @@ func (p *flowChainProcessor) edgeKind() ir.EdgeKind {
 	if p.lastOpIndex < 0 || p.lastOpIndex >= len(children) {
 		return ir.EdgeKindContinuous
 	}
-	op, _ := children[p.lastOpIndex].(parser.IFlowOperatorContext)
+	op, ok := children[p.lastOpIndex].(parser.IFlowOperatorContext)
+	if !ok {
+		return ir.EdgeKindContinuous
+	}
 	return flowOperatorEdgeKind(op)
 }
 

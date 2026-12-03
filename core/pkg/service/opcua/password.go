@@ -56,14 +56,15 @@ func PasswordMigration(secrets *secret.Service) gorp.Migration {
 			dev device.Device,
 			conn map[string]any,
 		) (bool, error) {
-			password, _ := conn["password"].(string)
-			if password == "" {
+			password, ok := conn["password"].(string)
+			if !ok || password == "" {
 				return false, nil
 			}
 			s := secret.Secret{Variant: secret.StoredSecret{
 				Base: secret.Base{Name: dev.Name + " password"},
 			}}
-			if err := secrets.NewWriter(tx).Set(ctx, &s, []byte(password)); err != nil {
+			w := secrets.NewWriter(tx)
+			if err := w.Create(ctx, &s, []byte(password)); err != nil {
 				return false, errors.Wrapf(err, "password of device %s", dev.Key)
 			}
 			conn["password"] = s.Base().Key.String()

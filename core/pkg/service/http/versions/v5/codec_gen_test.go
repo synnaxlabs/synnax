@@ -21,7 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
-	payload "github.com/synnaxlabs/x/payload/versions/v0"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/testutil"
 )
@@ -48,10 +48,10 @@ var _ = Describe("Codec", func() {
 					{
 						Key:         "test_7",
 						Disabled:    false,
-						Method:      v5.Method("GET"),
+						Method:      http.Method("GET"),
 						Path:        "test_10",
-						Headers:     []v5.Header{{Name: "test_12", Value: "test_13"}},
-						QueryParams: []v5.QueryParam{{Parameter: "test_15", Value: "test_16"}},
+						Headers:     []http.Header{{Name: "test_12", Value: "test_13"}},
+						QueryParams: []http.QueryParam{{Parameter: "test_15", Value: "test_16"}},
 						Body:        "test_17",
 						ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
 						Messages: []icd.ReadMessage{
@@ -62,29 +62,14 @@ var _ = Describe("Codec", func() {
 									{
 										Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
 										Channel:  channel.Key(25),
-										DataType: telem.DataType("test_25"),
+										DataType: new(telem.DataType("test_25")),
 									},
 								},
 							},
 						},
-						Fields: []v5.ReadField{
-							{
-								Key:        "test_27",
-								Name:       "test_28",
-								Disabled:   true,
-								Optional:   false,
-								FillValue:  new(any(map[string]any{"key_31": "value_31"})),
-								Channel:    channel.Key(33),
-								Pointer:    "test_33",
-								DataType:   telem.DataType("test_34"),
-								TimeFormat: new(payload.TimeFormat("iso8601")),
-								EnumValues: []payload.EnumEntry{{Label: "test_37", Value: 38.5}},
-							},
-						},
-						Index: "test_39",
 					},
 				},
-				NanFillEnabled: false,
+				NaNFillEnabled: false,
 			}),
 			Entry("zero values", v5.ReadConfig{
 				Key:                uuid.Nil(),
@@ -93,7 +78,7 @@ var _ = Describe("Codec", func() {
 				Device:             "",
 				Rate:               telem.Rate(0),
 				Endpoints:          []v5.ReadEndpoint{},
-				NanFillEnabled:     false,
+				NaNFillEnabled:     false,
 			}),
 			Entry("empty collections", v5.ReadConfig{
 				Key:                uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -102,7 +87,7 @@ var _ = Describe("Codec", func() {
 				Device:             "test_4",
 				Rate:               telem.Rate(5.5),
 				Endpoints:          []v5.ReadEndpoint{},
-				NanFillEnabled:     true,
+				NaNFillEnabled:     true,
 			}),
 		)
 	})
@@ -120,10 +105,10 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v5.ReadEndpoint{
 				Key:         "test_1",
 				Disabled:    false,
-				Method:      v5.Method("GET"),
+				Method:      http.Method("GET"),
 				Path:        "test_4",
-				Headers:     []v5.Header{{Name: "test_6", Value: "test_7"}},
-				QueryParams: []v5.QueryParam{{Parameter: "test_9", Value: "test_10"}},
+				Headers:     []http.Header{{Name: "test_6", Value: "test_7"}},
+				QueryParams: []http.QueryParam{{Parameter: "test_9", Value: "test_10"}},
 				Body:        "test_11",
 				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 				Messages: []icd.ReadMessage{
@@ -134,52 +119,33 @@ var _ = Describe("Codec", func() {
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 								Channel:  channel.Key(19),
-								DataType: telem.DataType("test_19"),
+								DataType: new(telem.DataType("test_19")),
 							},
 						},
 					},
 				},
-				Fields: []v5.ReadField{
-					{
-						Key:        "test_21",
-						Name:       "test_22",
-						Disabled:   true,
-						Optional:   false,
-						FillValue:  new(any(map[string]any{"key_25": "value_25"})),
-						Channel:    channel.Key(27),
-						Pointer:    "test_27",
-						DataType:   telem.DataType("test_28"),
-						TimeFormat: new(payload.TimeFormat("iso8601")),
-						EnumValues: []payload.EnumEntry{{Label: "test_31", Value: 32.5}},
-					},
-				},
-				Index: "test_33",
 			}),
 			Entry("zero values", v5.ReadEndpoint{
 				Key:         "",
 				Disabled:    false,
-				Method:      v5.Method(""),
+				Method:      http.Method(""),
 				Path:        "",
-				Headers:     []v5.Header{},
-				QueryParams: []v5.QueryParam{},
+				Headers:     []http.Header{},
+				QueryParams: []http.QueryParam{},
 				Body:        "",
 				ICD:         nil,
 				Messages:    []icd.ReadMessage{},
-				Fields:      []v5.ReadField{},
-				Index:       "",
 			}),
 			Entry("empty collections", v5.ReadEndpoint{
 				Key:         "test_1",
 				Disabled:    false,
-				Method:      v5.Method("GET"),
+				Method:      http.Method("GET"),
 				Path:        "test_4",
-				Headers:     []v5.Header{},
-				QueryParams: []v5.QueryParam{},
+				Headers:     []http.Header{},
+				QueryParams: []http.QueryParam{},
 				Body:        "test_7",
 				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 				Messages:    []icd.ReadMessage{},
-				Fields:      []v5.ReadField{},
-				Index:       "test_11",
 			}),
 		)
 	})
@@ -202,10 +168,10 @@ var _ = Describe("Codec", func() {
 					{
 						Key:         "test_5",
 						Disabled:    false,
-						Method:      v5.Method("GET"),
+						Method:      http.Method("GET"),
 						Path:        "test_8",
-						Headers:     []v5.Header{{Name: "test_10", Value: "test_11"}},
-						QueryParams: []v5.QueryParam{{Parameter: "test_13", Value: "test_14"}},
+						Headers:     []http.Header{{Name: "test_10", Value: "test_11"}},
+						QueryParams: []http.QueryParam{{Parameter: "test_13", Value: "test_14"}},
 						ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 						Message: new(icd.WriteMessage{
 							Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
@@ -250,10 +216,10 @@ var _ = Describe("Codec", func() {
 			Entry("fully populated", v5.WriteEndpoint{
 				Key:         "test_1",
 				Disabled:    false,
-				Method:      v5.Method("GET"),
+				Method:      http.Method("GET"),
 				Path:        "test_4",
-				Headers:     []v5.Header{{Name: "test_6", Value: "test_7"}},
-				QueryParams: []v5.QueryParam{{Parameter: "test_9", Value: "test_10"}},
+				Headers:     []http.Header{{Name: "test_6", Value: "test_7"}},
+				QueryParams: []http.QueryParam{{Parameter: "test_9", Value: "test_10"}},
 				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 				Message: new(icd.WriteMessage{
 					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
@@ -271,20 +237,20 @@ var _ = Describe("Codec", func() {
 			Entry("zero values", v5.WriteEndpoint{
 				Key:         "",
 				Disabled:    false,
-				Method:      v5.Method(""),
+				Method:      http.Method(""),
 				Path:        "",
-				Headers:     []v5.Header{},
-				QueryParams: []v5.QueryParam{},
+				Headers:     []http.Header{},
+				QueryParams: []http.QueryParam{},
 				ICD:         nil,
 				Message:     nil,
 			}),
 			Entry("empty collections", v5.WriteEndpoint{
 				Key:         "test_1",
 				Disabled:    false,
-				Method:      v5.Method("GET"),
+				Method:      http.Method("GET"),
 				Path:        "test_4",
-				Headers:     []v5.Header{},
-				QueryParams: []v5.QueryParam{},
+				Headers:     []http.Header{},
+				QueryParams: []http.QueryParam{},
 				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 				Message: new(icd.WriteMessage{
 					Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),
@@ -306,10 +272,10 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 			{
 				Key:         "test_7",
 				Disabled:    false,
-				Method:      v5.Method("GET"),
+				Method:      http.Method("GET"),
 				Path:        "test_10",
-				Headers:     []v5.Header{{Name: "test_12", Value: "test_13"}},
-				QueryParams: []v5.QueryParam{{Parameter: "test_15", Value: "test_16"}},
+				Headers:     []http.Header{{Name: "test_12", Value: "test_13"}},
+				QueryParams: []http.QueryParam{{Parameter: "test_15", Value: "test_16"}},
 				Body:        "test_17",
 				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
 				Messages: []icd.ReadMessage{
@@ -320,29 +286,14 @@ func BenchmarkEncodeDecodeReadConfig(b *testing.B) {
 							{
 								Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
 								Channel:  channel.Key(25),
-								DataType: telem.DataType("test_25"),
+								DataType: new(telem.DataType("test_25")),
 							},
 						},
 					},
 				},
-				Fields: []v5.ReadField{
-					{
-						Key:        "test_27",
-						Name:       "test_28",
-						Disabled:   true,
-						Optional:   false,
-						FillValue:  new(any(map[string]any{"key_31": "value_31"})),
-						Channel:    channel.Key(33),
-						Pointer:    "test_33",
-						DataType:   telem.DataType("test_34"),
-						TimeFormat: new(payload.TimeFormat("iso8601")),
-						EnumValues: []payload.EnumEntry{{Label: "test_37", Value: 38.5}},
-					},
-				},
-				Index: "test_39",
 			},
 		},
-		NanFillEnabled: false,
+		NaNFillEnabled: false,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -363,10 +314,10 @@ func BenchmarkEncodeDecodeReadEndpoint(b *testing.B) {
 	seed := v5.ReadEndpoint{
 		Key:         "test_1",
 		Disabled:    false,
-		Method:      v5.Method("GET"),
+		Method:      http.Method("GET"),
 		Path:        "test_4",
-		Headers:     []v5.Header{{Name: "test_6", Value: "test_7"}},
-		QueryParams: []v5.QueryParam{{Parameter: "test_9", Value: "test_10"}},
+		Headers:     []http.Header{{Name: "test_6", Value: "test_7"}},
+		QueryParams: []http.QueryParam{{Parameter: "test_9", Value: "test_10"}},
 		Body:        "test_11",
 		ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 		Messages: []icd.ReadMessage{
@@ -377,26 +328,11 @@ func BenchmarkEncodeDecodeReadEndpoint(b *testing.B) {
 					{
 						Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 						Channel:  channel.Key(19),
-						DataType: telem.DataType("test_19"),
+						DataType: new(telem.DataType("test_19")),
 					},
 				},
 			},
 		},
-		Fields: []v5.ReadField{
-			{
-				Key:        "test_21",
-				Name:       "test_22",
-				Disabled:   true,
-				Optional:   false,
-				FillValue:  new(any(map[string]any{"key_25": "value_25"})),
-				Channel:    channel.Key(27),
-				Pointer:    "test_27",
-				DataType:   telem.DataType("test_28"),
-				TimeFormat: new(payload.TimeFormat("iso8601")),
-				EnumValues: []payload.EnumEntry{{Label: "test_31", Value: 32.5}},
-			},
-		},
-		Index: "test_33",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -422,10 +358,10 @@ func BenchmarkEncodeDecodeWriteConfig(b *testing.B) {
 			{
 				Key:         "test_5",
 				Disabled:    false,
-				Method:      v5.Method("GET"),
+				Method:      http.Method("GET"),
 				Path:        "test_8",
-				Headers:     []v5.Header{{Name: "test_10", Value: "test_11"}},
-				QueryParams: []v5.QueryParam{{Parameter: "test_13", Value: "test_14"}},
+				Headers:     []http.Header{{Name: "test_10", Value: "test_11"}},
+				QueryParams: []http.QueryParam{{Parameter: "test_13", Value: "test_14"}},
 				ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 				Message: new(icd.WriteMessage{
 					Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
@@ -461,10 +397,10 @@ func BenchmarkEncodeDecodeWriteEndpoint(b *testing.B) {
 	seed := v5.WriteEndpoint{
 		Key:         "test_1",
 		Disabled:    false,
-		Method:      v5.Method("GET"),
+		Method:      http.Method("GET"),
 		Path:        "test_4",
-		Headers:     []v5.Header{{Name: "test_6", Value: "test_7"}},
-		QueryParams: []v5.QueryParam{{Parameter: "test_9", Value: "test_10"}},
+		Headers:     []http.Header{{Name: "test_6", Value: "test_7"}},
+		QueryParams: []http.QueryParam{{Parameter: "test_9", Value: "test_10"}},
 		ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 		Message: new(icd.WriteMessage{
 			Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
@@ -506,10 +442,10 @@ func FuzzDecodeReadConfig(f *testing.F) {
 				{
 					Key:         "test_7",
 					Disabled:    false,
-					Method:      v5.Method("GET"),
+					Method:      http.Method("GET"),
 					Path:        "test_10",
-					Headers:     []v5.Header{{Name: "test_12", Value: "test_13"}},
-					QueryParams: []v5.QueryParam{{Parameter: "test_15", Value: "test_16"}},
+					Headers:     []http.Header{{Name: "test_12", Value: "test_13"}},
+					QueryParams: []http.QueryParam{{Parameter: "test_15", Value: "test_16"}},
 					Body:        "test_17",
 					ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567812"))),
 					Messages: []icd.ReadMessage{
@@ -520,29 +456,14 @@ func FuzzDecodeReadConfig(f *testing.F) {
 								{
 									Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"),
 									Channel:  channel.Key(25),
-									DataType: telem.DataType("test_25"),
+									DataType: new(telem.DataType("test_25")),
 								},
 							},
 						},
 					},
-					Fields: []v5.ReadField{
-						{
-							Key:        "test_27",
-							Name:       "test_28",
-							Disabled:   true,
-							Optional:   false,
-							FillValue:  new(any(map[string]any{"key_31": "value_31"})),
-							Channel:    channel.Key(33),
-							Pointer:    "test_33",
-							DataType:   telem.DataType("test_34"),
-							TimeFormat: new(payload.TimeFormat("iso8601")),
-							EnumValues: []payload.EnumEntry{{Label: "test_37", Value: 38.5}},
-						},
-					},
-					Index: "test_39",
 				},
 			},
-			NanFillEnabled: false,
+			NaNFillEnabled: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -558,7 +479,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Device:             "",
 			Rate:               telem.Rate(0),
 			Endpoints:          []v5.ReadEndpoint{},
-			NanFillEnabled:     false,
+			NaNFillEnabled:     false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -574,7 +495,7 @@ func FuzzDecodeReadConfig(f *testing.F) {
 			Device:             "test_4",
 			Rate:               telem.Rate(5.5),
 			Endpoints:          []v5.ReadEndpoint{},
-			NanFillEnabled:     true,
+			NaNFillEnabled:     true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -609,10 +530,10 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 		seed := v5.ReadEndpoint{
 			Key:         "test_1",
 			Disabled:    false,
-			Method:      v5.Method("GET"),
+			Method:      http.Method("GET"),
 			Path:        "test_4",
-			Headers:     []v5.Header{{Name: "test_6", Value: "test_7"}},
-			QueryParams: []v5.QueryParam{{Parameter: "test_9", Value: "test_10"}},
+			Headers:     []http.Header{{Name: "test_6", Value: "test_7"}},
+			QueryParams: []http.QueryParam{{Parameter: "test_9", Value: "test_10"}},
 			Body:        "test_11",
 			ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780c"))),
 			Messages: []icd.ReadMessage{
@@ -623,26 +544,11 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 						{
 							Field:    uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
 							Channel:  channel.Key(19),
-							DataType: telem.DataType("test_19"),
+							DataType: new(telem.DataType("test_19")),
 						},
 					},
 				},
 			},
-			Fields: []v5.ReadField{
-				{
-					Key:        "test_21",
-					Name:       "test_22",
-					Disabled:   true,
-					Optional:   false,
-					FillValue:  new(any(map[string]any{"key_25": "value_25"})),
-					Channel:    channel.Key(27),
-					Pointer:    "test_27",
-					DataType:   telem.DataType("test_28"),
-					TimeFormat: new(payload.TimeFormat("iso8601")),
-					EnumValues: []payload.EnumEntry{{Label: "test_31", Value: 32.5}},
-				},
-			},
-			Index: "test_33",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -654,15 +560,13 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 		seed := v5.ReadEndpoint{
 			Key:         "",
 			Disabled:    false,
-			Method:      v5.Method(""),
+			Method:      http.Method(""),
 			Path:        "",
-			Headers:     []v5.Header{},
-			QueryParams: []v5.QueryParam{},
+			Headers:     []http.Header{},
+			QueryParams: []http.QueryParam{},
 			Body:        "",
 			ICD:         nil,
 			Messages:    []icd.ReadMessage{},
-			Fields:      []v5.ReadField{},
-			Index:       "",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -674,15 +578,13 @@ func FuzzDecodeReadEndpoint(f *testing.F) {
 		seed := v5.ReadEndpoint{
 			Key:         "test_1",
 			Disabled:    false,
-			Method:      v5.Method("GET"),
+			Method:      http.Method("GET"),
 			Path:        "test_4",
-			Headers:     []v5.Header{},
-			QueryParams: []v5.QueryParam{},
+			Headers:     []http.Header{},
+			QueryParams: []http.QueryParam{},
 			Body:        "test_7",
 			ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"))),
 			Messages:    []icd.ReadMessage{},
-			Fields:      []v5.ReadField{},
-			Index:       "test_11",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -722,10 +624,10 @@ func FuzzDecodeWriteConfig(f *testing.F) {
 				{
 					Key:         "test_5",
 					Disabled:    false,
-					Method:      v5.Method("GET"),
+					Method:      http.Method("GET"),
 					Path:        "test_8",
-					Headers:     []v5.Header{{Name: "test_10", Value: "test_11"}},
-					QueryParams: []v5.QueryParam{{Parameter: "test_13", Value: "test_14"}},
+					Headers:     []http.Header{{Name: "test_10", Value: "test_11"}},
+					QueryParams: []http.QueryParam{{Parameter: "test_13", Value: "test_14"}},
 					ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 					Message: new(icd.WriteMessage{
 						Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567811"),
@@ -801,10 +703,10 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 		seed := v5.WriteEndpoint{
 			Key:         "test_1",
 			Disabled:    false,
-			Method:      v5.Method("GET"),
+			Method:      http.Method("GET"),
 			Path:        "test_4",
-			Headers:     []v5.Header{{Name: "test_6", Value: "test_7"}},
-			QueryParams: []v5.QueryParam{{Parameter: "test_9", Value: "test_10"}},
+			Headers:     []http.Header{{Name: "test_6", Value: "test_7"}},
+			QueryParams: []http.QueryParam{{Parameter: "test_9", Value: "test_10"}},
 			ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"))),
 			Message: new(icd.WriteMessage{
 				Message: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
@@ -829,10 +731,10 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 		seed := v5.WriteEndpoint{
 			Key:         "",
 			Disabled:    false,
-			Method:      v5.Method(""),
+			Method:      http.Method(""),
 			Path:        "",
-			Headers:     []v5.Header{},
-			QueryParams: []v5.QueryParam{},
+			Headers:     []http.Header{},
+			QueryParams: []http.QueryParam{},
 			ICD:         nil,
 			Message:     nil,
 		}
@@ -846,10 +748,10 @@ func FuzzDecodeWriteEndpoint(f *testing.F) {
 		seed := v5.WriteEndpoint{
 			Key:         "test_1",
 			Disabled:    false,
-			Method:      v5.Method("GET"),
+			Method:      http.Method("GET"),
 			Path:        "test_4",
-			Headers:     []v5.Header{},
-			QueryParams: []v5.QueryParam{},
+			Headers:     []http.Header{},
+			QueryParams: []http.QueryParam{},
 			ICD:         new(icd.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567807"))),
 			Message: new(icd.WriteMessage{
 				Message:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"),

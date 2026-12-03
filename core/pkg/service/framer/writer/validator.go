@@ -12,6 +12,7 @@ package writer
 import (
 	"context"
 
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/confluence"
@@ -27,7 +28,8 @@ var validateCommand = validate.NewInclusiveBoundsChecker(
 
 // validator checks every request against the writer's key set and channel metadata
 // before forwarding it to the distribution-layer writer, failing the pipeline with a
-// validation error on the first invalid request.
+// validation error on the first invalid request. It sets the clock of each written
+// series to the index of its channel, or zero for a channel with no index.
 type validator struct {
 	confluence.LinearTransform[Request, Request]
 	// channels maps each channel key the writer was opened with to its metadata.
@@ -66,17 +68,27 @@ func (v *validator) validate(req Request) error {
 		}
 		ch, ok := v.channels[k]
 		if !ok {
-			return errors.Wrapf(validate.ErrValidation, "invalid key: %s", k)
+			return notOpenedError(k)
 		}
 		s := req.Frame.RawSeriesAt(rawI)
 		if err := s.Validate(); err != nil {
-			return errors.Wrapf(err, "channel %s", ch)
+			return distchannel.Error{Key: k, Err: err}
 		}
 		if err := validateSeriesDataType(ch, s); err != nil {
 			return err
 		}
+		s.Clock = uint32(ch.Index())
+		req.Frame.SetRawSeriesAt(rawI, s)
 	}
 	return nil
+}
+
+// notOpenedError returns the error for a key that the writer was not opened with.
+func notOpenedError(k channel.Key) error {
+	return distchannel.Error{
+		Key: k,
+		Err: errors.Wrap(validate.ErrValidation, "not opened by the writer"),
+	}
 }
 
 func validateSeriesDataType(ch channel.Channel, s telem.Series) error {
@@ -85,11 +97,12 @@ func validateSeriesDataType(ch channel.Channel, s telem.Series) error {
 	isEquivalent := (sDt == telem.Int64T || sDt == telem.TimestampT) &&
 		(cDt == telem.Int64T || cDt == telem.TimestampT)
 	if cDt != sDt && !isEquivalent {
-		return errors.Wrapf(
+		return distchannel.Error{Key: ch.Key(), Err: errors.Wrapf(
 			validate.ErrValidation,
-			"channel %s: expected data type %s, got %s",
-			ch, cDt, sDt,
-		)
+			"expected data type %s, got %s",
+			cDt,
+			sDt,
+		)}
 	}
 	return nil
 }
@@ -101,14 +114,13 @@ func (v *validator) validateIndexes(keys channel.Keys) error {
 	for _, k := range keys {
 		ch, ok := v.channels[k]
 		if !ok {
-			return errors.Wrapf(validate.ErrValidation, "invalid key: %s", k)
+			return notOpenedError(k)
 		}
 		if !ch.IsIndex {
-			return errors.Wrapf(
-				validate.ErrValidation,
-				"channel %s is not an index",
-				ch,
-			)
+			return distchannel.Error{
+				Key: k,
+				Err: errors.Wrap(validate.ErrValidation, "not an index"),
+			}
 		}
 	}
 	return nil

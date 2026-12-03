@@ -29,11 +29,13 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIRole(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Access Role Suite", SuiteConfig())
 }
 
@@ -46,7 +48,6 @@ var (
 	// create, del, and retrieve run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apirole.CreateRequest, apirole.CreateResponse]
 	del      freighter.UnaryHandler[apirole.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apirole.DispatchRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apirole.RetrieveRequest,
 		apirole.RetrieveResponse,
@@ -57,7 +58,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc = MustSucceed(apirole.NewService(apirole.ServiceConfig{RBAC: svc.RBAC}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		Holders: taskconfig.NewHolders(),
@@ -67,7 +68,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 

@@ -63,7 +63,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	HostKey node.Key
-	// Limit enforces the cap on external (non-internal, non-virtual) channels.
+	// Limit enforces the cap on external (not built-in, not virtual) channels.
 	//
 	// [OPTIONAL] - Defaults to no cap.
 	Limit LimitChecker
@@ -77,6 +77,11 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - Defaults to true.
 	ValidateNames *bool
+	// Retargets reports whether a heal moves the links of a reference to a channel
+	// from the deleted channel of a tombstone onto the channel that takes its path.
+	//
+	// [OPTIONAL] - Defaults to moving no link.
+	Retargets func(gorp.ReferenceID) bool
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -104,30 +109,33 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Limit = override.Nil(c.Limit, other.Limit)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
+	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	return c
 }
 
 // Service is the top-level channel service. It owns the channel metadata table,
 // retrieval, search integration, and the create/delete/rename orchestration. It takes
-// keys from the distribution-layer allocator and creates, renames, and deletes the
-// storage channels. It also infers DataTypes for calculated channels on write.
+// keys from the distribution-layer allocator and creates and deletes the storage
+// channels. It also infers DataTypes for calculated channels on write.
 type Service struct {
 	cfg     ServiceConfig
 	db      *gorp.DB
 	closer  io.MultiCloser
 	table   *gorp.Table[Key, Channel]
 	indexes indexes
+	names   *gorp.UniqueIndex[Key, Channel, string]
 	index   *gorp.KeyReference[Key, Channel, Key]
 	state   *actions.State[Key, Action]
-	// renames holds the renames of each transaction. The hook of the last one sends all
-	// of them to storage in one call.
-	renames *gorp.Attachment[rename]
 	// builtIns holds the keys that Writer.Declare declared. A commit replaces the set
 	// under mu, so a read takes no lock.
 	builtIns atomic.Pointer[builtInSet]
-	// builtInFilters holds the filters of MatchInternal.
+	// builtInFilters holds the filters of MatchBuiltIn.
 	builtInFilters builtInFilters
-	mu             struct {
+	// tombstones holds the paths of deleted channels that a display still holds.
+	tombstones *tombstones
+	// healing is true once Heal runs, so each create heals at once.
+	healing atomic.Bool
+	mu      struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit.
@@ -148,9 +156,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		db:      cfg.DB,
 		indexes: newIndexes(),
+		names:   newNameIndex(),
 		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
-		renames: gorp.NewAttachment[rename](),
 	}
 	s.builtIns.Store(&builtInSet{})
 	s.builtInFilters = newBuiltInFilters(&s.builtIns)
@@ -160,19 +168,29 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		DB:   cfg.DB,
 		Name: tableName,
 		Migrations: append(
-			versions.NewMigrations(cfg.HostKey),
+			versions.NewMigrations(
+				cfg.HostKey,
+				parser.Config{AllowDashedNames: !*cfg.ValidateNames},
+			),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
 		// The name index runs first, so a clash of two channels names the rule that
 		// holds across the Core.
 		Indexes: append(
-			[]gorp.Index[Key, Channel]{newNameIndex()},
+			[]gorp.Index[Key, Channel]{s.names},
 			s.indexes.all()...,
 		),
 		References:      append(s.indexes.references(), s.index),
 		Issued:          cfg.Channel.Issued,
 		Instrumentation: cfg.Instrumentation,
 	}); !ok(err, s.table) {
+		return nil, err
+	}
+	if s.tombstones, err = openTombstones(
+		ctx,
+		cfg.DB,
+		cfg.Instrumentation,
+	); err != nil || !ok(nil, s.tombstones.table) {
 		return nil, err
 	}
 	// The channel limit counts each non-virtual channel. Declare takes the built-ins
@@ -197,6 +215,7 @@ func (s *Service) newRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
+		folders: &folderAccess{},
 		builtIn: &s.builtInFilters,
 	}
 }
@@ -255,12 +274,10 @@ func (s *Service) NewArcSymbolResolver(snap gorp.Snapshot) arc.SymbolResolver {
 	return &symbolResolver{svc: s, snap: snap}
 }
 
-// NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only what a
-// subject can retrieve. access returns whether the subject can retrieve a record, and
-// the resolver calls it at each lookup. A channel that the subject cannot retrieve, or
-// a path through a folder that it cannot retrieve, resolves nothing. Every holder of a
-// bare name counts toward an ambiguous name, whose error names only the paths that the
-// subject can see.
+// NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only the
+// channels that a subject can retrieve. A name or a key finds a channel in any folder,
+// and a path passes only folders that the subject can retrieve. access returns whether
+// the subject can retrieve a record, and the resolver calls it at each lookup.
 func (s *Service) NewSubjectResolver(
 	snap gorp.Snapshot,
 	access func(context.Context) (func(resource.ID) bool, error),

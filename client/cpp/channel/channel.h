@@ -70,7 +70,7 @@ public:
     /// @param channel The channel to create.
     /// @modifies channel Assigns a unique key to the channel.
     /// @returns an error where ok() is false if the channel could not be created.
-    /// Use err.message() to get the error message or err.type to get the error
+    /// Use err.message() to get the error message or err.type() to get the error
     /// type.
     [[nodiscard]] x::errors::Error create(Channel &channel) const;
 
@@ -79,7 +79,7 @@ public:
     /// and also provides atomicity guarantees.
     /// @modifies channels Assigns a unique key to each channel.
     /// @returns an error where ok() is false if the channels could not be created.
-    /// Use err.message() to get the error message or err.type to get the error
+    /// Use err.message() to get the error message or err.type() to get the error
     /// type.
     [[nodiscard]] x::errors::Error create(std::vector<Channel> &channels) const;
 
@@ -91,7 +91,7 @@ public:
     /// @returns a pair containing the created channel and an error where ok() is
     /// false if the channel could not be created. In the case of an error, the
     /// returned channel will be invalid. Use err.message() to get the error message
-    /// or err.type to get the error type.
+    /// or err.type() to get the error type.
     [[nodiscard]] std::pair<Channel, x::errors::Error> create(
         const std::string &name,
         const x::telem::DataType &data_type,
@@ -113,14 +113,17 @@ public:
     [[nodiscard]] std::pair<Channel, x::errors::Error>
     retrieve(Key key, const RetrieveOptions &options = {}) const;
 
-    /// @brief retrieves the channel with the given name.
-    /// @param name the name of the channel. The name matches exactly.
+    /// @brief looks up the channel at the given path in the Core. A path with no '.' is
+    /// the channel of that name at the top level, and a path that holds only digits is
+    /// a key.
+    /// @param path the path of the channel. The path matches exactly.
     /// @param options the options of the retrieve.
-    /// @returns the channel, and an error that matches NOT_FOUND when no channel has
-    /// the name, MULTIPLE_RESULTS when more than one does, or VALIDATION when options
-    /// set a limit or a cursor.
+    /// @returns the channel, and an error that matches NOT_FOUND when no channel is at
+    /// the path, naming the paths of the channels of its name that the caller can see,
+    /// auth::ERR_ACCESS_DENIED when the caller cannot retrieve the channel, or
+    /// VALIDATION when options set a search term, an order, a cursor, or a limit.
     [[nodiscard]] std::pair<Channel, x::errors::Error>
-    retrieve(const std::string &name, const RetrieveOptions &options = {}) const;
+    retrieve(const std::string &path, const RetrieveOptions &options = {}) const;
 
     /// @brief retrieves the channels with the given keys. It takes no options, since
     /// a page or a search could hide a key that exists.
@@ -130,12 +133,12 @@ public:
     [[nodiscard]] std::pair<std::vector<Channel>, x::errors::Error>
     retrieve(const std::vector<Key> &keys) const;
 
-    /// @brief retrieves the channels with the given names. Each name matches exactly,
-    /// and a name with no channel is left out.
-    /// @param names the names of the channels.
+    /// @brief retrieves the channels at the given paths. The Core reads each path as
+    /// the single-path retrieve does, and a path with no channel is left out.
+    /// @param paths the paths of the channels.
     /// @param options the options of the retrieve.
     [[nodiscard]] std::pair<std::vector<Channel>, x::errors::Error> retrieve(
-        const std::vector<std::string> &names,
+        const std::vector<std::string> &paths,
         const RetrieveOptions &options = {}
     ) const;
 

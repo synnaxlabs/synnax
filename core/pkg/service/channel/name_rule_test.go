@@ -99,6 +99,18 @@ var _ = Describe("Name rule", Ordered, func() {
 		Expect(stored(ctx, ch.Key())).To(Equal("\u00F1ame_renamed"))
 	})
 
+	It("Should leave the names that a rename takes as they are", func(ctx SpecContext) {
+		ch := virtual(UniqueChannelName())
+		Expect(create(ctx, &ch)).To(Succeed())
+		names := []string{"n\u0303ame_kept"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				RenameMany(ctx, []channel.Key{ch.Key()}, names, false)
+		})).To(Succeed())
+		Expect(names).To(Equal([]string{"n\u0303ame_kept"}))
+		Expect(stored(ctx, ch.Key())).To(Equal("\u00F1ame_kept"))
+	})
+
 	It("Should find a stored channel by the decomposed form of its name", func(
 		ctx SpecContext,
 	) {
@@ -134,8 +146,7 @@ var _ = Describe("Name rule", Ordered, func() {
 		Expect(
 			err,
 		).To(MatchError(ContainSubstring("cannot hold a '.' or invalid UTF-8")))
-		pathErr, ok := errors.AsType[validate.PathError](err)
-		Expect(ok).To(BeTrue())
+		pathErr := MustBeOk(errors.AsType[validate.PathError](err))
 		Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 	})
 

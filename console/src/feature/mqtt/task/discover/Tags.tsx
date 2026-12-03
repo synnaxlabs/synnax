@@ -91,6 +91,8 @@ export interface TagPickerProps {
   value: TagPicks;
   onChange: (value: TagPicks) => void;
   onAddByName: () => void;
+  /** Set, turns off adding a tag by name and says why. */
+  addByNameDisabledReason?: string;
 }
 
 /** Lists the Sparkplug B edge nodes on the broker and the tags of the one selected. */
@@ -100,6 +102,7 @@ export const TagPicker = ({
   value,
   onChange,
   onAddByName,
+  addByNameDisabledReason,
 }: TagPickerProps) => {
   const [selected, setSelected] = useState<string | null>(null);
   // handlePick reads the picks made while it waits for tags.
@@ -109,6 +112,7 @@ export const TagPicker = ({
       const { nodes } = await Device.browseSparkplug(client, device, ALL_NODES);
       return { key: id.create(), nodes };
     },
+    { message: "Failed to list tags", name: device.name },
     [device],
   );
   const listing = result.data;
@@ -316,7 +320,10 @@ export const TagPicker = ({
       />
       <ICD.Picker.Side>
         <ICD.Picker.SideList>{tree}</ICD.Picker.SideList>
-        <ICD.Picker.SideAction onClick={onAddByName}>
+        <ICD.Picker.SideAction
+          disabledReason={addByNameDisabledReason}
+          onClick={onAddByName}
+        >
           Add a tag by name
         </ICD.Picker.SideAction>
       </ICD.Picker.Side>

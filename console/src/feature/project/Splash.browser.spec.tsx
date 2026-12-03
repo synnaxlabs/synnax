@@ -12,6 +12,7 @@ import {
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -58,13 +59,24 @@ describe("project/Splash", () => {
   });
 
   describe("session controls", () => {
-    it("should log out of the Core", async () => {
+    it("should not offer Log out on the card", async () => {
       const { store } = await renderWithConsole(<Project.Splash />);
       act(() => {
         store.dispatch(Session.Core.select("LOCAL"));
       });
-      fireEvent.click(screen.getByRole("button", { name: "Log out" }));
-      expect(Session.Core.selectSelected(store.getState())).toBeUndefined();
+      await screen.findByText("Projects");
+      expect(screen.queryByRole("button", { name: "Log out" })).toBeNull();
+    });
+
+    it("should open the connection menu from the connection island", async () => {
+      const { store } = await renderWithConsole(
+        <Project.Splash connectionMenu={<Dialog.Dialog>Core menu</Dialog.Dialog>} />,
+      );
+      act(() => {
+        store.dispatch(Session.Core.select("LOCAL"));
+      });
+      fireEvent.click(await screen.findByRole("button", { name: "Core menu" }));
+      expect(await screen.findByText("Core menu")).toBeTruthy();
     });
 
     it("should name the selected Core in the connection island", async () => {

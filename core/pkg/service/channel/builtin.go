@@ -12,9 +12,13 @@ package channel
 import (
 	"context"
 	"fmt"
+	"math/bits"
 	"slices"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
@@ -60,6 +64,18 @@ func (b *builtInSet) with(k Key) *builtInSet {
 	}
 	next.free[word] |= 1 << (local % 64)
 	return next
+}
+
+// keys returns the keys of b.
+func (b *builtInSet) keys() []Key {
+	keys := slices.Clone(b.leased)
+	for word, mask := range b.free {
+		for ; mask != 0; mask &= mask - 1 {
+			local := LocalKey(word*64 + bits.TrailingZeros64(mask))
+			keys = append(keys, channel.NewKey(node.KeyFree, local))
+		}
+	}
+	return keys
 }
 
 // IsBuiltIn reports whether a Core service declared the channel with key k for its own
@@ -128,7 +144,7 @@ func (w Writer) rehome(ctx context.Context, h Channel) error {
 			h.Name,
 		)
 	}
-	name, err := w.freeName(ctx, h.Name)
+	name, err := w.freeName(ctx, h.Name, h.Group)
 	if err != nil {
 		return err
 	}
@@ -150,13 +166,21 @@ func (w Writer) rehome(ctx context.Context, h Channel) error {
 	})
 }
 
-// freeName returns name with the first suffix (_2, _3) that no channel holds.
-func (w Writer) freeName(ctx context.Context, name string) (string, error) {
+// freeName returns name with the first suffix (_2, _3) that no channel holds and no
+// tombstone holds in the folder g.
+func (w Writer) freeName(
+	ctx context.Context,
+	name string,
+	g *group.Key,
+) (string, error) {
 	for i := 2; ; i++ {
 		candidate := fmt.Sprintf("%s_%d", name, i)
 		taken, err := w.svc.newRetrieve().
 			Where(MatchNames(candidate)).
 			Exists(ctx, w.tx)
+		if err == nil && !taken {
+			taken, err = w.hasTombstone(ctx, candidate, g)
+		}
 		if err != nil || !taken {
 			return candidate, err
 		}

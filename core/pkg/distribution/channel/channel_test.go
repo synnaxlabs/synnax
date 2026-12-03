@@ -164,12 +164,11 @@ var _ = Describe("Channel", func() {
 			}
 			Expect(channel.ToStorage([]channel.Channel{c})).To(Equal([]cesium.Channel{{
 				Key:         cesium.ChannelKey(2),
-				Name:        "sensor",
 				IsIndex:     true,
 				DataType:    telem.Float32T,
 				Index:       cesium.ChannelKey(3),
 				Virtual:     true,
-				Concurrency: control.ConcurrencyShared,
+				Concurrency: cesium.Concurrency(control.ConcurrencyShared),
 			}}))
 		})
 		It("Should leave out a free channel", func() {

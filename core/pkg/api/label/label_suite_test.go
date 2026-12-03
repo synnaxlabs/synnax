@@ -29,11 +29,13 @@ import (
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPILabel(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Label Suite", SuiteConfig())
 }
 
@@ -42,13 +44,11 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db  *gorp.DB
 	svc *service.Layer
-	// create, del, dispatch, add, remove, and retrieve run their routes as the API
+	// create, del, dispatch, and retrieve run their routes as the API
 	// layer binds them.
 	create   freighter.UnaryHandler[apilabel.CreateRequest, apilabel.CreateResponse]
 	del      freighter.UnaryHandler[apilabel.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apilabel.DispatchRequest, struct{}]
-	add      freighter.UnaryHandler[apilabel.AddRequest, struct{}]
-	remove   freighter.UnaryHandler[apilabel.RemoveRequest, struct{}]
+	dispatch freighter.UnaryHandler[apilabel.DispatchRequest, apilabel.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apilabel.RetrieveRequest,
 		apilabel.RetrieveResponse,
@@ -59,11 +59,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apilabel.NewService(apilabel.ServiceConfig{
-		Label:  svc.Label,
-		Ranger: svc.Ranger,
-		Status: svc.Status,
+		Label: svc.Label,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
 		Holders: taskconfig.NewHolders(),
@@ -74,8 +72,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
-	add = bind.Write(binder, apiSvc.Add)
-	remove = bind.Write(binder, apiSvc.Remove)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 

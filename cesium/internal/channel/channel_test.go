@@ -20,14 +20,7 @@ import (
 
 var _ = Describe("Channel", func() {
 	Describe("String", func() {
-		It(
-			"Should return a nicely formatting string with the channel's key and name",
-			func() {
-				c := channel.Channel{Key: 1, Name: "foo"}
-				Expect(c.String()).To(Equal("[foo]<1>"))
-			},
-		)
-		It("Should only return the key if the name is not present", func() {
+		It("Should return the key of the channel", func() {
 			c := channel.Channel{Key: 1}
 			Expect(c.String()).To(Equal("<1>"))
 		})
@@ -37,13 +30,13 @@ var _ = Describe("Channel", func() {
 		It(
 			"Should return an error if the series data type does not match the channel data type",
 			func() {
-				c := channel.Channel{Key: 1, DataType: telem.Int64T, Name: "cat"}
+				c := channel.Channel{Key: 1, DataType: telem.Int64T}
 				s := telem.NewSeriesV[float64](1, 2, 3)
 				Expect(c.ValidateSeries(s)).To(
 					And(
 						MatchError(
 							ContainSubstring(
-								"invalid data type for channel [cat]<1>, expected int64, got float64",
+								"invalid data type, expected int64, got float64",
 							),
 						),
 						MatchError(validate.ErrValidation),
@@ -52,12 +45,12 @@ var _ = Describe("Channel", func() {
 			},
 		)
 		It("Should allow int64 series to pass as timestamps", func() {
-			c := channel.Channel{Key: 1, DataType: telem.TimestampT, Name: "cat"}
+			c := channel.Channel{Key: 1, DataType: telem.TimestampT}
 			s := telem.NewSeriesV[int64](1, 2, 3)
 			Expect(c.ValidateSeries(s)).To(Succeed())
 		})
 		It("Should allow timestamps to pass as int64", func() {
-			c := channel.Channel{Key: 1, DataType: telem.Int64T, Name: "cat"}
+			c := channel.Channel{Key: 1, DataType: telem.Int64T}
 			s := telem.NewSeriesV[telem.TimeStamp](1, 2, 3)
 			Expect(c.ValidateSeries(s)).To(Succeed())
 		})
@@ -67,13 +60,12 @@ var _ = Describe("Channel", func() {
 	},
 		Entry("ChannelKey has no datatype",
 			"data_type: required",
-			cesium.Channel{Name: "cat", Key: 9990, IsIndex: true},
+			cesium.Channel{Key: 9990, IsIndex: true},
 		),
 		Entry(
 			"ChannelKey IsIndex - Non Int64 Series Variant",
 			"data_type: index channel must be of type timestamp",
 			cesium.Channel{
-				Name:     "Richard",
 				Key:      9993,
 				IsIndex:  true,
 				DataType: telem.Float32T,
@@ -83,7 +75,6 @@ var _ = Describe("Channel", func() {
 			"ChannelKey IsIndex - LocalIndex non-zero",
 			"index: index channel cannot be indexed by another channel",
 			cesium.Channel{
-				Name:     "Feynman",
 				Key:      9995,
 				IsIndex:  true,
 				Index:    500,
@@ -92,13 +83,12 @@ var _ = Describe("Channel", func() {
 		),
 		Entry("ChannelKey has no index",
 			"index: non-indexed channel must have an index",
-			cesium.Channel{Name: "Steinbeck", Key: 9998, DataType: telem.Float32T},
+			cesium.Channel{Key: 9998, DataType: telem.Float32T},
 		),
 		Entry(
 			"Virtual channel has an index",
 			"index: virtual channel cannot be indexed",
 			cesium.Channel{
-				Name:     "Steinbeck",
 				Key:      9998,
 				Virtual:  true,
 				Index:    123,
@@ -109,7 +99,6 @@ var _ = Describe("Channel", func() {
 			"Virtual channel is an index",
 			"is_index: virtual channel cannot be an index",
 			cesium.Channel{
-				Name:     "Steinbeck",
 				Key:      9998,
 				Virtual:  true,
 				IsIndex:  true,

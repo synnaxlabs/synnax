@@ -17,7 +17,6 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
@@ -41,11 +40,11 @@ var _ = Describe("Symbol node bindings", func() {
 			Spec: customRef(sym),
 			States: []schematic.StateBinding{
 				{Key: "active", Source: &schematic.Source{
-					Variant: schematic.ChannelSource{Key: new(channel.Key(1))},
+					Variant: schematic.ChannelSource{Key: new(ch1)},
 				}},
 				{Key: "level", Bounds: &spatial.ClosedBounds{Lower: 10, Upper: 20}},
 			},
-			Commands: []schematic.CommandBinding{{Key: "reset", Channel: 2}},
+			Commands: []schematic.CommandBinding{{Key: "reset", Channel: ch2}},
 		}
 	}
 	diagram := func(nodes ...schematic.Node) schematic.Schematic {
@@ -111,7 +110,7 @@ var _ = Describe("Symbol node bindings", func() {
 		s := diagram(symbolNode("n", schematic.SymbolNodeConfig{
 			Spec:     symbol.Ref{Variant: symbol.MissingRef{Key: "gone"}},
 			States:   []schematic.StateBinding{{Key: "anything"}},
-			Commands: []schematic.CommandBinding{{Key: "anything", Channel: 2}},
+			Commands: []schematic.CommandBinding{{Key: "anything", Channel: ch2}},
 		}))
 		Expect(create(ctx, &s)).To(Succeed())
 	})
@@ -184,7 +183,7 @@ var _ = Describe("Symbol node bindings", func() {
 			Expect(create(ctx, &s)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring(
-					"nodes.config.spec.key: schematic_symbol %s does not exist",
+					"nodes.0.config.spec.key: schematic_symbol %s does not exist",
 					gone,
 				)),
 			))
@@ -238,19 +237,6 @@ var _ = Describe("Symbol node bindings", func() {
 				)),
 			)
 		}
-
-		It("Should copy a schematic that holds the stale node", func(ctx SpecContext) {
-			var cpy schematic.Schematic
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Copy(ctx, s.Key, "Copy", &cpy)
-			})).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, cpy.Key)
-				})).To(Succeed())
-			})
-			Expect(cpy.Nodes).To(Equal(s.Nodes))
-		})
 
 		It("Should import an export of the schematic without the stale binding", func(
 			ctx SpecContext,
@@ -396,24 +382,27 @@ var _ = Describe("Symbol node bindings", func() {
 
 		DescribeTable(
 			"Should remove the bindings that the save orphans",
+			// The matchers are built in the spec, after the suite creates its channels.
 			func(
 				ctx SpecContext,
 				act func() symbol.Action,
-				states types.GomegaMatcher,
-				commands types.GomegaMatcher,
+				states func() types.GomegaMatcher,
+				commands func() types.GomegaMatcher,
 			) {
 				save(ctx, act())
 				cfg := as[schematic.SymbolNodeConfig](
 					stored(ctx).Nodes[0].Config.Variant,
 				)
-				Expect(cfg.States).To(states)
-				Expect(cfg.Commands).To(commands)
+				Expect(cfg.States).To(states())
+				Expect(cfg.Commands).To(commands())
 			},
 			Entry(
 				"a binding of a removed state",
 				func() symbol.Action { return removeLevel },
-				HaveExactElements(HaveField("Key", "active")),
-				Equal(bound().Commands),
+				func() types.GomegaMatcher {
+					return HaveExactElements(HaveField("Key", "active"))
+				},
+				func() types.GomegaMatcher { return Equal(bound().Commands) },
 			),
 			Entry(
 				"the bounds of a state that becomes an enumeration",
@@ -426,11 +415,16 @@ var _ = Describe("Symbol node bindings", func() {
 						}}),
 					})
 				},
-				HaveExactElements(
-					Equal(bound().States[0]),
-					SatisfyAll(HaveField("Key", "level"), HaveField("Bounds", BeNil())),
-				),
-				Equal(bound().Commands),
+				func() types.GomegaMatcher {
+					return HaveExactElements(
+						Equal(bound().States[0]),
+						SatisfyAll(
+							HaveField("Key", "level"),
+							HaveField("Bounds", BeNil()),
+						),
+					)
+				},
+				func() types.GomegaMatcher { return Equal(bound().Commands) },
 			),
 			Entry(
 				"the default of a state that becomes a number",
@@ -443,11 +437,13 @@ var _ = Describe("Symbol node bindings", func() {
 						}}),
 					})
 				},
-				HaveExactElements(
-					Equal(fits().States[0]),
-					Equal(bound().States[1]),
-				),
-				Equal(bound().Commands),
+				func() types.GomegaMatcher {
+					return HaveExactElements(
+						Equal(fits().States[0]),
+						Equal(bound().States[1]),
+					)
+				},
+				func() types.GomegaMatcher { return Equal(bound().Commands) },
 			),
 			Entry(
 				"a binding of a removed command",
@@ -457,8 +453,8 @@ var _ = Describe("Symbol node bindings", func() {
 						Key:  "reset",
 					})
 				},
-				Equal(bound().States),
-				BeEmpty(),
+				func() types.GomegaMatcher { return Equal(bound().States) },
+				func() types.GomegaMatcher { return BeEmpty() },
 			),
 			Entry(
 				"a binding of a command that gains a state",
@@ -468,8 +464,8 @@ var _ = Describe("Symbol node bindings", func() {
 						Value: "active",
 					})
 				},
-				Equal(bound().States),
-				BeEmpty(),
+				func() types.GomegaMatcher { return Equal(bound().States) },
+				func() types.GomegaMatcher { return BeEmpty() },
 			),
 		)
 
@@ -595,8 +591,8 @@ var _ = Describe("Symbol node bindings", func() {
 				return schematic.SymbolNodeConfig{
 					Spec: customRef(sym),
 					Commands: []schematic.CommandBinding{
-						{Key: "gone", Channel: 2},
-						{Key: "reset", Channel: 2},
+						{Key: "gone", Channel: ch2},
+						{Key: "reset", Channel: ch2},
 					},
 				}
 			},
@@ -607,8 +603,10 @@ var _ = Describe("Symbol node bindings", func() {
 			"a binding of a command that has a state",
 			func(SpecContext) schematic.SymbolNodeConfig {
 				return schematic.SymbolNodeConfig{
-					Spec:     customRef(sym),
-					Commands: []schematic.CommandBinding{{Key: "activate", Channel: 2}},
+					Spec: customRef(sym),
+					Commands: []schematic.CommandBinding{
+						{Key: "activate", Channel: ch2},
+					},
 				}
 			},
 			BeEmpty(),

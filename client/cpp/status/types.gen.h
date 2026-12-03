@@ -26,7 +26,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 
 #include "core/pkg/api/status/pb/status.pb.h"
 #include "core/pkg/service/status/pb/status.pb.h"
@@ -168,7 +168,8 @@ struct Where {
 
 /// @brief Order is a sort of statuses.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -202,7 +203,7 @@ struct RetrieveResponse {
 struct RetrieveOptions {
     /// @brief search_term keeps the statuses that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the statuses. An absent order sorts them by key.
+    /// @brief order sorts the statuses. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the statuses strictly past this position in their order.
     std::optional<Cursor> after;
@@ -217,7 +218,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the statuses that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the statuses. An absent order sorts them by key.
+    /// @brief order sorts the statuses. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the statuses strictly past this position in their order.
     std::optional<Cursor> after;

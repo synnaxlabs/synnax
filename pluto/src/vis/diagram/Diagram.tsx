@@ -16,7 +16,7 @@ import {
   useDebouncedCallback,
   useSyncedRef,
 } from "@synnaxlabs/lyra/hooks";
-import { useMemoCompare } from "@synnaxlabs/lyra/memo";
+import { useMemoCompare, useMemoEach } from "@synnaxlabs/lyra/memo";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { blockActivation, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
@@ -30,6 +30,7 @@ import {
   type EdgeChangeset,
   type EdgeProps as RFEdgeProps,
   type IsValidConnection,
+  type Node as RFNode,
   type NodeChange as RFNodeChange,
   type NodeChangeset,
   type NodeProps as RFNodeProps,
@@ -61,6 +62,7 @@ import { CSS } from "@/css";
 import { Viewport as BaseViewport } from "@/viewport";
 import { Canvas } from "@/vis/canvas";
 import { diagram } from "@/vis/diagram/aether";
+import type { SelectionKeys } from "@/vis/diagram/clipboard";
 import { Context } from "@/vis/diagram/Context";
 import {
   calculateCursorPosition,
@@ -68,6 +70,10 @@ import {
   partitionNodeChanges,
 } from "@/vis/diagram/util";
 import { View } from "@/vis/diagram/view";
+
+const idOf = (item: { id: string }): string => item.id;
+
+const itself = <T,>(item: T): T => item;
 
 export interface NodeProps {
   nodeKey: string;
@@ -157,6 +163,7 @@ export interface DiagramProps
       | "onNodeMouseLeave"
       | "onNodeDragStart"
       | "edgesReconnectable"
+      | "isValidConnection"
     > {
   edges: diagram.Edge[];
   nodes: diagram.Node[];
@@ -192,9 +199,16 @@ export interface DiagramProps
    * the most recent mousemove over the diagram. Ignored when not editable.
    */
   onPaste?: ClipboardHandler;
+  /**
+   * Called when a person deletes the selection, in place of a remove change for each
+   * item. It lists the removed nodes and the selected edges, but not the edges joined
+   * to a removed node, which go with that node. One delete is then one change.
+   */
+  onDelete?: (keys: SelectionKeys) => void;
 }
 
-const DELETE_KEY_CODES: Triggers.Trigger = ["Backspace", "Delete"];
+/** The keys that delete the selection. Menus show the first. */
+export const DELETE_KEYS: Triggers.Key[] = ["Backspace", "Delete"];
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
 
 export const create = ({
@@ -248,18 +262,15 @@ export const create = ({
 
   const edgeTypes = edgeRenderer != null ? { default: EdgeWrapper } : undefined;
 
-  const ConnectionLine =
-    connectionLineRenderer != null
-      ? (rf: RFConnectionLineProps): ReactElement =>
-          connectionLineRenderer({
-            source: diagram.createEndpoint(rf.fromX, rf.fromY, rf.fromPosition),
-            target: diagram.createEndpoint(rf.toX, rf.toY, rf.toPosition),
-            sourceBox: internalNodeBox(rf.fromNode),
-            targetBox: internalNodeBox(rf.toNode),
-            status: rf.connectionStatus,
-            style: rf.connectionLineStyle ?? {},
-          })
-      : undefined;
+  const ConnectionLine = (rf: RFConnectionLineProps): ReactElement =>
+    connectionLineRenderer!({
+      source: diagram.createEndpoint(rf.fromX, rf.fromY, rf.fromPosition),
+      target: diagram.createEndpoint(rf.toX, rf.toY, rf.toPosition),
+      sourceBox: internalNodeBox(rf.fromNode),
+      targetBox: internalNodeBox(rf.toNode),
+      status: rf.connectionStatus,
+      style: rf.connectionLineStyle ?? {},
+    });
 
   const defaultEdgeOptions = {
     type: edgeRenderer != null ? "default" : "smoothstep",
@@ -293,6 +304,7 @@ export const create = ({
     onCopy,
     onCut,
     onPaste,
+    onDelete,
     onMouseMove,
     onContextMenu,
     ...rest
@@ -358,14 +370,23 @@ export const create = ({
     const selectedSet = new Set(selected);
     const selectedRef = useSyncedRef(selectedSet);
 
-    const rfEdges = diagram.translateEdgesForward(edges, selectedSet);
+    // React Flow draws an item again only when its object changes, so a drag draws only
+    // what moved.
+    const rfEdges = useMemoEach(
+      diagram.translateEdgesForward(edges, selectedSet),
+      idOf,
+      diagram.sameEdge,
+      itself,
+    );
     const [measured, setMeasured] = useState<Record<string, dimensions.Dimensions>>({});
-    const rfNodes = diagram
-      .translateNodesForward(nodes, selectedSet, dragHandleSelector)
-      .map((node) => ({
-        ...node,
-        measured: measured[node.id],
-      }));
+    const rfNodes = useMemoEach(
+      diagram
+        .translateNodesForward(nodes, selectedSet, dragHandleSelector)
+        .map((node) => ({ ...node, measured: measured[node.id] })),
+      idOf,
+      diagram.sameNode,
+      itself,
+    );
 
     const processChanges = <
       RFChange extends RFEdgeChange | RFNodeChange,
@@ -415,6 +436,22 @@ export const create = ({
     const handleEdgesChange = (changes: EdgeChangeset) =>
       processChanges(changes, diagram.translateEdgeChangeForward, onEdgesChange);
 
+    const handleBeforeDelete = async (removed: {
+      nodes: RFNode[];
+      edges: RFEdge[];
+    }): Promise<boolean> => {
+      if (onDelete == null) return true;
+      onDelete({
+        nodes: removed.nodes.map((n) => n.id),
+        edges: removed.edges.filter((e) => e.selected === true).map((e) => e.id),
+      });
+      const gone = new Set([...removed.nodes, ...removed.edges].map((el) => el.id));
+      const next = new Set([...selectedRef.current].filter((k) => !gone.has(k)));
+      selectedRef.current = next;
+      onSelectionChange?.([...next]);
+      return false;
+    };
+
     const handleConnect = (conn: RFConnection) =>
       onEdgesChange([{ type: "add", edge: diagram.createEdgeFromConnection(conn) }]);
 
@@ -446,7 +483,16 @@ export const create = ({
       zoomActivationKeyCode: zoomTriggers,
     };
 
-    const containerRefs = useCombinedRefs(ref, resizeRef);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    // The focus is on the diagram when it is in the container, outside a text field.
+    const handleHasFocus = (): boolean => {
+      const container = containerRef.current;
+      const active = document.activeElement;
+      if (container == null || active == null || !container.contains(active))
+        return false;
+      return !isInputOrContentEditable({ target: active });
+    };
 
     const ctxValue = {
       visible,
@@ -458,6 +504,7 @@ export const create = ({
       viewportMode,
       onViewportModeChange,
       triggers,
+      hasFocus: handleHasFocus,
     };
 
     const defautlViewport = diagram.translateViewportForward(viewport);
@@ -532,9 +579,12 @@ export const create = ({
                 ref={triggerRef}
                 onNodesChange={handleNodesChange}
                 onEdgesChange={handleEdgesChange}
+                onBeforeDelete={handleBeforeDelete}
                 onConnect={handleConnect}
                 onReconnect={handleReconnect}
-                connectionLineComponent={ConnectionLine}
+                connectionLineComponent={
+                  connectionLineRenderer != null ? ConnectionLine : undefined
+                }
                 defaultViewport={defautlViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}
@@ -545,7 +595,7 @@ export const create = ({
                 selectionMode={SelectionMode.Partial}
                 multiSelectionKeyCode={MULTI_SELECT_KEY_CODES}
                 proOptions={PRO_OPTIONS}
-                deleteKeyCode={DELETE_KEY_CODES}
+                deleteKeyCode={DELETE_KEYS}
                 snapToGrid={snapToGrid}
                 forceColorMode={dark ? "dark" : "light"}
                 {...rest}

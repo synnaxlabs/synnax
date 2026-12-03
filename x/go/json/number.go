@@ -48,32 +48,32 @@ type number struct {
 // parseNumber converts the text of a JSON number into an int64 or uint64 when it is an
 // integer that fits, and a float64 otherwise.
 func parseNumber(text []byte) (number, error) {
-	if !bytes.ContainsAny(text, ".eE") {
-		if i, err := strconv.ParseInt(string(text), 10, 64); err == nil {
-			return number{kind: intNumber, i: i}, nil
-		}
-		if u, err := strconv.ParseUint(string(text), 10, 64); err == nil {
-			return number{kind: uintNumber, u: u}, nil
-		}
-	}
-	d, ok := parseDecimal(text, 0)
+	t, ok := scanDecimal(text)
 	if !ok {
 		return number{}, invalidNumber(text)
 	}
-	// A negative zero keeps its sign as a float.
-	if !d.fraction && !d.overflow && d.magnitude != 0 {
+	d := t.decimal(0)
+	// Integer text keeps its kind, and a negative zero with a point or an exponent
+	// keeps its sign as a float.
+	if !d.overflow && (t.integer || (!d.fraction && d.magnitude != 0)) {
 		switch {
 		case !d.negative && d.magnitude <= math.MaxInt64:
 			return number{kind: intNumber, i: int64(d.magnitude)}, nil
 		case !d.negative:
 			return number{kind: uintNumber, u: d.magnitude}, nil
 		case d.magnitude <= 1<<63:
-			return number{kind: intNumber, i: int64(-d.magnitude)}, nil
+			return number{
+				kind: intNumber,
+				i:    xmath.Reinterpret[int64](-d.magnitude),
+			}, nil
 		}
 	}
-	f, err := strconv.ParseFloat(string(text), 64)
-	if err != nil {
-		return number{}, invalidNumber(text)
+	f, exact := t.float()
+	if !exact {
+		var err error
+		if f, err = strconv.ParseFloat(string(text), 64); err != nil {
+			return number{}, invalidNumber(text)
+		}
 	}
 	return number{
 		kind:       floatNumber,
@@ -161,7 +161,7 @@ func parseHex(text, digits []byte, negative bool) (number, error) {
 		case !negative:
 			return number{kind: uintNumber, u: u}, nil
 		case u <= 1<<63:
-			return number{kind: intNumber, i: int64(-u)}, nil
+			return number{kind: intNumber, i: xmath.Reinterpret[int64](-u)}, nil
 		}
 	}
 	// strconv requires the binary exponent that strtod makes optional.
@@ -248,6 +248,25 @@ func (n ParsedNumber) Uint64() (v uint64, ok bool) {
 // Float64 returns the float64 nearest to n.
 func (n ParsedNumber) Float64() float64 { return n.n.float() }
 
+// ParseFloat64 parses text, which ParseNumber accepts, as the nearest float64. Unlike
+// ParseNumber, it keeps the sign of an integer negative zero. It returns an error
+// wrapping validate.ErrValidation when text is not a decimal number, or is past the
+// range of a float64.
+func ParseFloat64(text []byte) (float64, error) {
+	t, ok := scanDecimal(text)
+	if !ok {
+		return 0, invalidNumber(text)
+	}
+	if f, exact := t.float(); exact {
+		return f, nil
+	}
+	f, err := strconv.ParseFloat(string(text), 64)
+	if err != nil {
+		return 0, invalidNumber(text)
+	}
+	return f, nil
+}
+
 func invalidNumber(text []byte) error {
 	return errors.Wrapf(validate.ErrValidation, "invalid number %q", text)
 }
@@ -263,39 +282,75 @@ type decimal struct {
 	overflow bool
 }
 
-// maxExponent bounds the exponent parseDecimal reads. Any larger one overflows or
-// truncates to zero.
+// maxExponent bounds the exponent of a number. A number with a larger one is not valid,
+// as it overflows or truncates to zero.
 const maxExponent = 1 << 20
 
 // parseDecimal returns the decimal number text times 10^scale. ok is false when text is
 // not a decimal number.
 func parseDecimal(text []byte, scale int) (d decimal, ok bool) {
-	if len(text) > 0 && (text[0] == '-' || text[0] == '+') {
-		d.negative, text = text[0] == '-', text[1:]
-	}
-	exp := 0
-	if i := bytes.IndexAny(text, "eE"); i >= 0 {
-		if exp, ok = parseExponent(text[i+1:]); !ok {
-			return decimal{}, false
-		}
-		text = text[:i]
-	}
-	whole, frac := text, []byte(nil)
-	if i := bytes.IndexByte(text, '.'); i >= 0 {
-		whole, frac = text[:i], text[i+1:]
-	}
-	if len(whole)+len(frac) == 0 || !isDigits(whole) || !isDigits(frac) {
+	t, ok := scanDecimal(text)
+	if !ok {
 		return decimal{}, false
 	}
+	return t.decimal(scale), true
+}
+
+// decimalText is the parts of the text of a decimal number: an optional sign, whole,
+// an optional point and frac, and an optional exponent.
+type decimalText struct {
+	negative    bool
+	whole, frac []byte
+	exp         int
+	// integer is true when the text has no point and no exponent.
+	integer bool
+}
+
+// scanDecimal splits text into the parts of a decimal number. ok is false when text is
+// not a decimal number.
+func scanDecimal(text []byte) (t decimalText, ok bool) {
+	i := 0
+	if i < len(text) && (text[i] == '-' || text[i] == '+') {
+		t.negative = text[i] == '-'
+		i++
+	}
+	start := i
+	for i < len(text) && isDigit(text[i]) {
+		i++
+	}
+	t.whole, t.integer = text[start:i], true
+	if i < len(text) && text[i] == '.' {
+		i++
+		start = i
+		for i < len(text) && isDigit(text[i]) {
+			i++
+		}
+		t.frac, t.integer = text[start:i], false
+	}
+	if len(t.whole)+len(t.frac) == 0 {
+		return decimalText{}, false
+	}
+	if i < len(text) && (text[i] == 'e' || text[i] == 'E') {
+		if t.exp, ok = parseExponent(text[i+1:]); !ok {
+			return decimalText{}, false
+		}
+		t.integer, i = false, len(text)
+	}
+	return t, i == len(text)
+}
+
+// decimal returns the number of t times 10^scale.
+func (t decimalText) decimal(scale int) (d decimal) {
+	d.negative = t.negative
 	// The value is the digits of whole and frac times 10^shift.
-	shift := exp + scale - len(frac)
-	count := len(whole) + len(frac)
+	shift := t.exp + scale - len(t.frac)
+	count := len(t.whole) + len(t.frac)
 	for i := range count {
 		var c byte
-		if i < len(whole) {
-			c = whole[i] - '0'
+		if i < len(t.whole) {
+			c = t.whole[i] - '0'
 		} else {
-			c = frac[i-len(whole)] - '0'
+			c = t.frac[i-len(t.whole)] - '0'
 		}
 		if i >= count+shift {
 			d.fraction = d.fraction || c != 0
@@ -303,23 +358,63 @@ func parseDecimal(text []byte, scale int) (d decimal, ok bool) {
 		}
 		if d.magnitude > (math.MaxUint64-uint64(c))/10 {
 			d.overflow = true
-			return d, true
+			return d
 		}
 		d.magnitude = d.magnitude*10 + uint64(c)
 	}
 	for i := 0; d.magnitude != 0 && i < shift; i++ {
 		if d.magnitude > math.MaxUint64/10 {
 			d.overflow = true
-			return d, true
+			return d
 		}
 		d.magnitude *= 10
 	}
-	return d, true
+	return d
 }
 
-// parseExponent parses the signed decimal exponent of a number, clamped to
-// ±maxExponent.
-func parseExponent(text []byte) (int, bool) {
+// exactPowers holds each power of ten that a float64 holds exactly.
+var exactPowers = [...]float64{
+	1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+	1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+}
+
+// float returns the float64 nearest to t. exact is false when t has more digits or a
+// larger exponent than one float64 operation rounds correctly, and then f is zero.
+func (t decimalText) float() (f float64, exact bool) {
+	var m uint64
+	digits := 0
+	for _, part := range [...][]byte{t.whole, t.frac} {
+		for _, c := range part {
+			if m == 0 && c == '0' {
+				continue
+			}
+			if digits == 19 {
+				return 0, false
+			}
+			m, digits = m*10+uint64(c-'0'), digits+1
+		}
+	}
+	e := t.exp - len(t.frac)
+	switch {
+	case m > 1<<53:
+		return 0, false
+	case m == 0:
+	case e < -len(exactPowers)+1 || e >= len(exactPowers):
+		return 0, false
+	case e < 0:
+		f = float64(m) / exactPowers[-e]
+	default:
+		f = float64(m) * exactPowers[e]
+	}
+	if t.negative {
+		f = -f
+	}
+	return f, true
+}
+
+// parseExponent parses the signed decimal exponent of a number. ok is false when the
+// exponent is not valid or is past ±maxExponent.
+func parseExponent(text []byte) (e int, ok bool) {
 	negative := false
 	if len(text) > 0 && (text[0] == '-' || text[0] == '+') {
 		negative, text = text[0] == '-', text[1:]
@@ -327,9 +422,10 @@ func parseExponent(text []byte) (int, bool) {
 	if len(text) == 0 || !isDigits(text) {
 		return 0, false
 	}
-	e := 0
 	for _, c := range text {
-		e = min(e*10+int(c-'0'), maxExponent)
+		if e = e*10 + int(c-'0'); e > maxExponent {
+			return 0, false
+		}
 	}
 	if negative {
 		return -e, true
@@ -339,12 +435,14 @@ func parseExponent(text []byte) (int, bool) {
 
 func isDigits(text []byte) bool {
 	for _, c := range text {
-		if c < '0' || c > '9' {
+		if !isDigit(c) {
 			return false
 		}
 	}
 	return true
 }
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 func (n number) float() float64 {
 	switch n.kind {
@@ -354,8 +452,9 @@ func (n number) float() float64 {
 		return float64(n.u)
 	case floatNumber:
 		return n.f
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 }
 
 // appendText appends n as text: NaN, Infinity, or -Infinity when it is not finite.
@@ -366,8 +465,10 @@ func (n number) appendText(dst []byte) []byte {
 	case uintNumber:
 		return strconv.AppendUint(dst, n.u, 10)
 	case floatNumber:
+		return xstrconv.AppendFloat(dst, n.f, 64)
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	return xstrconv.AppendFloat(dst, n.f, 64)
 }
 
 func (n number) String() string {
@@ -382,16 +483,17 @@ func (n number) String() string {
 func (n number) bits() uint64 {
 	switch n.kind {
 	case intNumber:
-		return uint64(n.i)
+		return xmath.Reinterpret[uint64](n.i)
 	case uintNumber:
 		return n.u
 	case floatNumber:
 		if n.f < 0 {
-			return uint64(int64(n.f))
+			return xmath.Reinterpret[uint64](int64(n.f))
 		}
 		return uint64(n.f)
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 }
 
 // integerBounds returns the range of the integer data type dt. ok is false when dt is
@@ -414,7 +516,7 @@ func integerBounds(dt telem.DataType) (lo int64, hi uint64, ok bool) {
 		return 0, math.MaxUint32, true
 	case telem.Uint64T:
 		return 0, math.MaxUint64, true
-	case telem.UnknownT, telem.Float32T, telem.Float64T, telem.TimestampT,
+	case telem.Float32T, telem.Float64T, telem.TimestampT,
 		telem.UUIDT, telem.StringT, telem.BytesT, telem.JSONT, telem.BooleanT:
 		fallthrough
 	default:
@@ -456,8 +558,9 @@ func (n number) within(lo int64, hi uint64) bool {
 	case floatNumber:
 		// float64(hi)+1 rounds to the first value past hi for every integer type.
 		return !n.outOfRange && n.f >= float64(lo) && n.f < float64(hi)+1
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 }
 
 // int64Times returns n times factor, which is positive, truncated toward zero. ok is
@@ -484,8 +587,9 @@ func (n number) int64Times(factor int64) (product int64, ok bool) {
 			return 0, false
 		}
 		return int64(f), true
+	default:
+		panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 	}
-	panic(fmt.Sprintf("json: invalid number kind %d", n.kind))
 }
 
 // appendNumber appends n as a sample of dt, which must be numeric or boolean. Check
@@ -506,10 +610,12 @@ func appendNumber(dst []byte, dt telem.DataType, n number) []byte {
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T:
 		end := len(dst) + int(dt.Density())
 		return order.AppendUint64(dst, n.bits())[:end]
-	case telem.UnknownT, telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
+	case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
 		telem.JSONT:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("json: %q does not hold numbers", dt))
 	}
-	panic(fmt.Sprintf("json: %q does not hold numbers", dt))
 }
 
 // sampleNumber reads sample, a sample of the numeric or boolean data type dt.
@@ -522,13 +628,22 @@ func sampleNumber(dt telem.DataType, sample []byte) number {
 		f := float64(math.Float32frombits(order.Uint32(sample)))
 		return number{kind: floatNumber, f: f}
 	case telem.Int64T:
-		return number{kind: intNumber, i: int64(order.Uint64(sample))}
+		return number{
+			kind: intNumber,
+			i:    xmath.Reinterpret[int64](order.Uint64(sample)),
+		}
 	case telem.Int32T:
-		return number{kind: intNumber, i: int64(int32(order.Uint32(sample)))}
+		return number{
+			kind: intNumber,
+			i:    int64(xmath.Reinterpret[int32](order.Uint32(sample))),
+		}
 	case telem.Int16T:
-		return number{kind: intNumber, i: int64(int16(order.Uint16(sample)))}
+		return number{
+			kind: intNumber,
+			i:    int64(xmath.Reinterpret[int16](order.Uint16(sample))),
+		}
 	case telem.Int8T:
-		return number{kind: intNumber, i: int64(int8(sample[0]))}
+		return number{kind: intNumber, i: int64(xmath.Reinterpret[int8](sample[0]))}
 	case telem.Uint64T:
 		return number{kind: uintNumber, u: order.Uint64(sample)}
 	case telem.Uint32T:
@@ -543,10 +658,12 @@ func sampleNumber(dt telem.DataType, sample []byte) number {
 			n.i = 1
 		}
 		return n
-	case telem.UnknownT, telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
+	case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
 		telem.JSONT:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("json: %q does not hold numbers", dt))
 	}
-	panic(fmt.Sprintf("json: %q does not hold numbers", dt))
 }
 
 // AppendFloat appends v to dst as a JSON number in the shortest form that round trips.
@@ -561,10 +678,19 @@ func appendJSONNumber(dst []byte, n number) ([]byte, error) {
 	if n.kind != floatNumber {
 		return n.appendText(dst), nil
 	}
-	if !xmath.Finite(n.f) {
-		return nil, errors.Wrapf(validate.ErrValidation, "%s is not a JSON number", n)
+	if err := checkFinite(n); err != nil {
+		return nil, err
 	}
 	return xstrconv.AppendFloat(dst, n.f, 64), nil
+}
+
+// checkFinite returns an error wrapping validate.ErrValidation when n is NaN or
+// infinite, which no JSON number holds.
+func checkFinite(n number) error {
+	if n.kind == floatNumber && !xmath.Finite(n.f) {
+		return errors.Wrapf(validate.ErrValidation, "%s is not a JSON number", n)
+	}
+	return nil
 }
 
 // numeric reports whether dt holds numbers: an integer, float, or boolean type.
@@ -574,7 +700,7 @@ func numeric(dt telem.DataType) bool {
 		telem.Int64T, telem.Int32T, telem.Int16T, telem.Int8T,
 		telem.Uint64T, telem.Uint32T, telem.Uint16T, telem.Uint8T:
 		return true
-	case telem.UnknownT, telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
+	case telem.TimestampT, telem.UUIDT, telem.StringT, telem.BytesT,
 		telem.JSONT:
 		fallthrough
 	default:

@@ -22,15 +22,14 @@ import (
 // before the channel's newest data changed.
 type HistoryChange struct {
 	// Key is the channel whose stored data changed.
-	Key channel.Key `json:"key" msgpack:"key"`
+	Key channel.Key `json:"key"`
 	// TimeRange holds every sample that the change added or removed.
-	TimeRange telem.TimeRange `json:"time_range" msgpack:"time_range"`
+	TimeRange telem.TimeRange `json:"time_range"`
 }
 
 // OnHistoryChange registers handler to receive every HistoryChange to channels stored
-// on this Core. Changes to channels stored on other Cores never arrive. Handlers run
-// inline under storage locks, so a handler must hand the change off. The returned
-// function unregisters the handler.
+// on this Core. Changes to channels stored on other Cores never arrive. Storage calls
+// handlers after it releases its locks. The returned function unregisters the handler.
 func (s *Service) OnHistoryChange(
 	handler func(context.Context, HistoryChange),
 ) observe.Disconnect {

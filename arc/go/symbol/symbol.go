@@ -280,6 +280,8 @@ type Symbol struct {
 	globalResolver Resolver
 	// moduleResolver supplies the modules the ambient prelude does not hold.
 	moduleResolver ModuleResolver
+	// parserConfig is how the programs of the root are lexed. Set on the root only.
+	parserConfig parser.Config
 }
 
 // RootOption configures a root built by NewRoot.
@@ -288,6 +290,12 @@ type RootOption func(*Symbol)
 // WithModules resolves import paths missing from the ambient prelude through r.
 func WithModules(r ModuleResolver) RootOption {
 	return func(root *Symbol) { root.moduleResolver = r }
+}
+
+// WithParserConfig sets how the programs of the root are lexed, so that a hint names a
+// channel only by a path that Arc can read. The default is the zero parser.Config.
+func WithParserConfig(cfg parser.Config) RootOption {
+	return func(root *Symbol) { root.parserConfig = cfg }
 }
 
 // ErrModuleNotFound is returned by a module resolver when no module has the path.
@@ -438,6 +446,8 @@ func (s *Symbol) Add(ctx context.Context, sym Symbol) (*Symbol, error) {
 		child.ID = s.addIndex()
 	case KindChannel, KindFunction, KindBlock, KindSequence, KindStage, KindConstant,
 		KindLoop, KindModule, KindModuleAlias, KindAmbient:
+	default:
+		panic("unknown symbol kind " + sym.Kind.String())
 	}
 	s.children = append(s.children, child)
 	return child, nil
@@ -477,6 +487,8 @@ func (s *Symbol) appendValues(name string, values []*Symbol) []*Symbol {
 			}
 		case KindChannel, KindFunction, KindBlock, KindSequence, KindStage,
 			KindConstant, KindLoop, KindModule, KindModuleAlias, KindAmbient:
+		default:
+			panic("unknown symbol kind " + child.Kind.String())
 		}
 		values = child.appendValues(name, values)
 	}
@@ -506,8 +518,10 @@ func (k Kind) noun() string {
 	case KindModule, KindModuleAlias:
 		return "import"
 	case KindBlock, KindLoop, KindAmbient:
+		return "symbol"
+	default:
+		panic("unknown symbol kind " + k.String())
 	}
-	return "symbol"
 }
 
 // AddChild appends each already-constructed child to s.children and sets
@@ -669,8 +683,11 @@ func (s *Symbol) ResolveMember(
 	options ...ResolveOption,
 ) (*Symbol, error) {
 	sym, err := s.Resolve(ctx, head, options...)
-	if err != nil || tail == "" {
-		return sym, err
+	if err != nil {
+		return nil, err
+	}
+	if tail == "" {
+		return sym, nil
 	}
 	if sym.Kind != KindModule && sym.Kind != KindModuleAlias {
 		return nil, codes.SymbolUndefined.Mark(
@@ -710,9 +727,9 @@ func (s *Symbol) resolve(
 }
 
 // ResolveName resolves the name that a value site in Arc source holds. A dotted name
-// that no call follows is the member of an imported module or the channel at that
-// path, and fails when it is both. A dotted name with a keyword segment is a member
-// only. Any other name resolves as ResolveMember does.
+// that no call follows is the member of an imported module or the channel at that path,
+// and fails when it is both. A dotted name with a keyword segment is a member only. Any
+// other name resolves as ResolveMember does.
 func (s *Symbol) ResolveName(
 	ctx context.Context,
 	n parser.Name,

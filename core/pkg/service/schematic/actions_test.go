@@ -43,7 +43,11 @@ func tankCfg(label, hex string) schematic.NodeConfig {
 // pipeCfg constructs a pipe edge config. hex is optional.
 func pipeCfg(hex string) schematic.EdgeConfig {
 	GinkgoHelper()
-	cfg := schematic.SegmentedEdgeConfig{Segments: []schematic.Segment{}}
+	cfg := schematic.SegmentedEdgeConfig{
+		Segments: []schematic.Segment{},
+		Bends:    []spatial.XY{},
+		Label:    schematic.EdgeLabel{Positions: []schematic.EdgeLabelPosition{}},
+	}
 	if hex != "" {
 		cfg.StrokeColor = fixedColor(hex)
 	}
@@ -57,6 +61,8 @@ func electricCfg() schematic.EdgeConfig {
 	return defaults.Fill(schematic.EdgeConfig{Variant: schematic.ElectricEdgeConfig{
 		SegmentedEdgeConfig: schematic.SegmentedEdgeConfig{
 			Segments: []schematic.Segment{},
+			Bends:    []spatial.XY{},
+			Label:    schematic.EdgeLabel{Positions: []schematic.EdgeLabelPosition{}},
 		},
 	}})
 }
@@ -1019,6 +1025,31 @@ var _ = Describe("Path actions", func() {
 			Expect(next.Nodes[0].Parent).To(BeNil())
 		})
 
+		It("Should lock a node", func() {
+			next := MustSucceed(schematic.Reduce(
+				state,
+				set([]string{"nodes", "n1", "locked"}, true),
+			))
+			Expect(next.Nodes[0].Locked).To(BeTrue())
+			Expect(next.Nodes[1].Locked).To(BeFalse())
+		})
+
+		It("Should set the level of a node", func() {
+			next := MustSucceed(schematic.Reduce(
+				state,
+				set([]string{"nodes", "n1", "z_index"}, -2),
+			))
+			Expect(next.Nodes[0].ZIndex).To(BeEquivalentTo(-2))
+		})
+
+		It("Should set the stacking rank of an edge", func() {
+			next := MustSucceed(schematic.Reduce(
+				state,
+				set([]string{"edges", "e1", "z_index"}, 3),
+			))
+			Expect(next.Edges[0].ZIndex).To(BeEquivalentTo(3))
+		})
+
 		It("Should reject a field the config does not declare", func() {
 			Expect(schematic.Reduce(
 				state,
@@ -1077,6 +1108,11 @@ var _ = Describe("Path actions", func() {
 			"a set of an edge's parent",
 			set([]string{"edges", "e1", "parent"}, "g1"),
 			"[edges, e1, parent]: the path names no editable field",
+		),
+		Entry(
+			"a set of an edge's lock",
+			set([]string{"edges", "e1", "locked"}, true),
+			"[edges, e1, locked]: the path names no editable field",
 		),
 		Entry(
 			"a remove of a node",

@@ -262,12 +262,27 @@ var (
 		{
 			Label:  "min_length",
 			Kind:   protocol.CompletionItemKindValue,
-			Detail: protocol.NewOptional("Minimum string length"),
+			Detail: protocol.NewOptional("Minimum string length or list items"),
+		},
+		{
+			Label:  "increasing",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Each list item exceeds the one before"),
 		},
 		{
 			Label:  "max_length",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Maximum string length"),
+		},
+		{
+			Label:  "max_bytes",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("Maximum UTF-8 byte length of a string"),
+		},
+		{
+			Label:  "unique",
+			Kind:   protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional("No two list items share this field"),
 		},
 		{
 			Label:  "min",
@@ -288,6 +303,13 @@ var (
 			Label:  "pattern",
 			Kind:   protocol.CompletionItemKindValue,
 			Detail: protocol.NewOptional("Regex pattern constraint"),
+		},
+		{
+			Label: "multiple_of",
+			Kind:  protocol.CompletionItemKindValue,
+			Detail: protocol.NewOptional(
+				"Integer or TimeSpan must be a multiple of this step",
+			),
 		},
 		{
 			Label:  "finite",

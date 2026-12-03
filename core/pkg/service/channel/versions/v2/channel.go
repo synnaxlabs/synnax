@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v2 holds the version 2 format of a stored channel, which is the current
+// format. Its migration drops the internal flag of stored channels.
 package v2
 
 import (
@@ -39,6 +41,8 @@ func (c Channel) Index() Key {
 
 // GorpKey implements the gorp.Entry interface.
 func (c Channel) GorpKey() Key { return c.Key() }
+
+var _ gorp.Entry[Key] = Tombstone{}
 
 // Free returns true if the channel is not leased to a particular node i.e. it is a
 // non-leased virtual channel.

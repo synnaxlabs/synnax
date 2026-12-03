@@ -11,17 +11,20 @@ package codec_test
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/codec"
 	"github.com/synnaxlabs/x/payload"
@@ -51,11 +54,34 @@ func finite(m codec.JSONMessage, c decodeCase) bool {
 	return true
 }
 
+// worded reports whether each sample of c that a field with words takes is the value
+// of a word. The encoder refuses any other sample of such a field.
+func worded(m codec.JSONMessage, c decodeCase) bool {
+	GinkgoHelper()
+	for k, b := range m.Bindings {
+		i := slices.IndexFunc(m.Payload.Fields, func(f icd.JSONField) bool {
+			return f.Base().Key == b.Field
+		})
+		Expect(i).To(BeNumerically(">=", 0))
+		f := m.Payload.Fields[i]
+		if !icd.Worded(f) {
+			continue
+		}
+		values := MustSucceed(icd.WordValues(*icd.StatesOf(f), m.Enumerations))
+		var v float64
+		Expect(json.Unmarshal(c.Samples[k], &v)).To(Succeed())
+		if !slices.Contains(values, v) {
+			return false
+		}
+	}
+	return true
+}
+
 // documentEntries returns an entry for each decode fixture that holds documents.
 func documentEntries() []TableEntry {
 	GinkgoHelper()
 	var entries []TableEntry
-	for _, path := range fixturePaths("decode") {
+	for _, path := range fixturePaths("decode", payload.FormatJSON) {
 		if readDecodeFixture(path).Error == "" {
 			entries = append(entries, fixtureEntry(path))
 		}
@@ -63,24 +89,75 @@ func documentEntries() []TableEntry {
 	return entries
 }
 
-// encodeFixture is one JSON message from testdata/encode and the documents it encodes.
-// A fixture with an error names the error NewJSONEncoder must return, and has no cases.
+// encodeFixture is one message from testdata/encode and the payloads it encodes. A
+// fixture with an error names the error that the encoder's constructor must return, and
+// has no cases. Enumerations are the enumerations that the message holds.
 type encodeFixture struct {
-	Description string         `json:"description"`
-	Message     fixtureMessage `json:"message"`
-	Error       string         `json:"error"`
-	Cases       []encodeCase   `json:"cases"`
+	Description  string                    `json:"description"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
+	Message      fixtureMessage            `json:"message"`
+	Error        string                    `json:"error"`
+	Cases        []encodeCase              `json:"cases"`
 }
 
 // encodeCase holds one JSON value for each binding, or null for a missing sample. A
 // case that does not encode names the error, which Check also returns for the one
 // sample that its field cannot hold. Otherwise document is the document of the samples,
-// or text is its exact text.
+// text is its exact text, or hex is its payload in hex.
 type encodeCase struct {
 	Samples  []jsontext.Value `json:"samples"`
 	Document jsontext.Value   `json:"document"`
 	Text     *string          `json:"text"`
+	Hex      *string          `json:"hex"`
 	Error    string           `json:"error"`
+}
+
+// encoder is the encoder of the message of an encode fixture.
+type encoder interface {
+	Encode(dst []byte, samples [][]byte) ([]byte, error)
+	Check(i int, sample []byte) error
+}
+
+// checkCases checks that enc, the encoder of the message of f, encodes each case of f.
+// bindings are the bindings of the message. Each case encodes into the output of the
+// case before it.
+func (f encodeFixture) checkCases(enc encoder, bindings []codec.Binding) {
+	GinkgoHelper()
+	Expect(f.Cases).ToNot(BeEmpty())
+	var out []byte
+	for i, c := range f.Cases {
+		By("case " + strconv.Itoa(i))
+		Expect(c.Samples).To(HaveLen(len(bindings)))
+		samples := make([][]byte, len(c.Samples))
+		var rejected []error
+		for k, raw := range c.Samples {
+			samples[k] = sampleData(bindings[k].DataType, raw)
+			if samples[k] == nil {
+				continue
+			}
+			if err := enc.Check(k, samples[k]); err != nil {
+				rejected = append(rejected, err)
+			}
+		}
+		if c.Error != "" {
+			Expect(enc.Encode(nil, samples)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(c.Error),
+			))
+			Expect(rejected).To(HaveExactElements(MatchError(c.Error)))
+			continue
+		}
+		Expect(rejected).To(BeEmpty())
+		out = MustSucceed(enc.Encode(out[:0], samples))
+		switch {
+		case c.Text != nil:
+			Expect(string(out)).To(Equal(*c.Text))
+		case c.Hex != nil:
+			Expect(out).To(Equal(MustSucceed(hex.DecodeString(*c.Hex))))
+		default:
+			Expect(out).To(MatchJSON([]byte(c.Document)))
+		}
+	}
 }
 
 func readEncodeFixture(path string) encodeFixture {
@@ -93,7 +170,8 @@ func readEncodeFixture(path string) encodeFixture {
 	return f
 }
 
-// sampleData is the sample of dt that a fixture writes as raw, or nil for null.
+// sampleData is the sample of dt that a fixture writes as raw, or nil for null. A float
+// sample can be the string NaN, Infinity, or -Infinity.
 func sampleData(dt telem.DataType, raw jsontext.Value) []byte {
 	GinkgoHelper()
 	if raw.Kind() == 'n' {
@@ -107,6 +185,10 @@ func sampleData(dt telem.DataType, raw jsontext.Value) []byte {
 	var v any
 	// An integer reads without a float64, which holds only 53 bits.
 	switch kind, _ := payload.KindOf(dt); {
+	case raw.Kind() == '"' && kind == payload.KindFloat:
+		var text string
+		Expect(json.Unmarshal(raw, &text)).To(Succeed())
+		v = MustSucceed(strconv.ParseFloat(text, 64))
 	case raw.Kind() == '0' && kind == payload.KindUnsigned:
 		v = MustSucceed(strconv.ParseUint(string(raw), 10, 64))
 	case raw.Kind() == '0' &&
@@ -158,7 +240,8 @@ var _ = Describe("JSONEncoder", func() {
 				By("message " + m.Name)
 				enc := MustSucceed(codec.NewJSONEncoder(m))
 				for k, c := range f.Cases {
-					if c.Error != "" || c.Unmatched || c.Message != m.Name {
+					if c.Error != "" || len(c.Failures) > 0 || c.Unmatched ||
+						c.Message != m.Name {
 						continue
 					}
 					By("case " + strconv.Itoa(k))
@@ -173,8 +256,17 @@ var _ = Describe("JSONEncoder", func() {
 						samples[b] = unprefixed(binding.DataType, decoded[i][b])
 					}
 					if !finite(m, c) {
-						Expect(enc.Encode(nil, samples)).Error().
-							To(MatchError(validate.ErrValidation))
+						Expect(enc.Encode(nil, samples)).Error().To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring("is not a JSON number")),
+						))
+						continue
+					}
+					if !worded(m, c) {
+						Expect(enc.Encode(nil, samples)).Error().To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring("no word has the value")),
+						))
 						continue
 					}
 					encoded := MustSucceed(enc.Encode(nil, samples))
@@ -192,6 +284,7 @@ var _ = Describe("JSONEncoder", func() {
 	DescribeTable("Should encode the cases of a fixture", func(path string) {
 		f := readEncodeFixture(path)
 		m := f.Message.jsonMessage()
+		m.Enumerations = byKey(f.Enumerations)
 		if f.Error != "" {
 			Expect(codec.NewJSONEncoder(m)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
@@ -199,39 +292,8 @@ var _ = Describe("JSONEncoder", func() {
 			))
 			return
 		}
-		enc := MustSucceed(codec.NewJSONEncoder(m))
-		Expect(f.Cases).ToNot(BeEmpty())
-		for i, c := range f.Cases {
-			By("case " + strconv.Itoa(i))
-			Expect(c.Samples).To(HaveLen(len(m.Bindings)))
-			samples := make([][]byte, len(c.Samples))
-			var rejected []error
-			for k, raw := range c.Samples {
-				samples[k] = sampleData(m.Bindings[k].DataType, raw)
-				if samples[k] == nil {
-					continue
-				}
-				if err := enc.Check(k, samples[k]); err != nil {
-					rejected = append(rejected, err)
-				}
-			}
-			if c.Error != "" {
-				Expect(enc.Encode(nil, samples)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(c.Error),
-				))
-				Expect(rejected).To(HaveExactElements(MatchError(c.Error)))
-				continue
-			}
-			Expect(rejected).To(BeEmpty())
-			doc := MustSucceed(enc.Encode(nil, samples))
-			if c.Text != nil {
-				Expect(string(doc)).To(Equal(*c.Text))
-			} else {
-				Expect(doc).To(MatchJSON([]byte(c.Document)))
-			}
-		}
-	}, fixtureEntries("encode"))
+		f.checkCases(MustSucceed(codec.NewJSONEncoder(m)), m.Bindings)
+	}, fixtureEntries("encode", payload.FormatJSON))
 
 	It("Should write the time of each encode for a now default", func() {
 		enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
@@ -260,31 +322,39 @@ var _ = Describe("JSONEncoder", func() {
 		Expect(second).To(BeNumerically("<=", telem.Now()))
 	})
 
-	It("Should write a new UUID at each encode for a random default", func() {
-		enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
-			{Variant: icd.UuidJSONField{
-				Key:     uuid.New(),
-				Name:    "v",
-				Scale:   1,
-				Pointer: "/v",
-				Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
-			}},
-		})))
-		idOf := func() uuid.UUID {
-			GinkgoHelper()
-			doc := MustSucceed(enc.Encode(nil, nil))
-			var v struct {
-				V string `json:"v"`
+	DescribeTable("Should write a new UUID at each encode for a random default",
+		func(bindings []codec.Binding, samples [][]byte) {
+			enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
+				{Variant: icd.UUIDJSONField{
+					Key:     fixedKey,
+					Name:    "v",
+					Scale:   1,
+					Pointer: "/v",
+					Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
+				}},
+			}, bindings...)))
+			idOf := func() uuid.UUID {
+				GinkgoHelper()
+				doc := MustSucceed(enc.Encode(nil, samples))
+				var v struct {
+					V string `json:"v"`
+				}
+				Expect(json.Unmarshal(doc, &v)).To(Succeed())
+				return MustSucceed(uuid.Parse(v.V))
 			}
-			Expect(json.Unmarshal(doc, &v)).To(Succeed())
-			return MustSucceed(uuid.Parse(v.V))
-		}
-		first, second := idOf(), idOf()
-		Expect(first).ToNot(Equal(uuid.Nil()))
-		Expect(second).ToNot(Equal(first))
-	})
+			first, second := idOf(), idOf()
+			Expect(first).ToNot(Equal(uuid.Nil()))
+			Expect(second).ToNot(Equal(first))
+		},
+		Entry("on an unbound field", nil, nil),
+		Entry(
+			"on a bound field with a nil sample",
+			[]codec.Binding{{Field: fixedKey, DataType: telem.UUIDT}},
+			[][]byte{nil},
+		),
+	)
 
-	It("Should report which bindings have a default", func() {
+	It("Should be ready when each field has a sample or a default", func() {
 		mode, temp := uuid.New(), uuid.New()
 		enc := MustSucceed(codec.NewJSONEncoder(message(
 			[]icd.JSONField{
@@ -300,35 +370,9 @@ var _ = Describe("JSONEncoder", func() {
 			codec.Binding{Field: mode, DataType: telem.StringT},
 			codec.Binding{Field: temp, DataType: telem.Float64T},
 		)))
-		Expect(enc.HasDefault(0)).To(BeTrue())
-		Expect(enc.HasDefault(1)).To(BeFalse())
+		Expect(enc.Ready([][]byte{nil, nil})).To(BeFalse())
+		Expect(enc.Ready([][]byte{nil, float64Sample(1)})).To(BeTrue())
 	})
-
-	It("Should write a new UUID at each encode for a bound field with a nil sample",
-		func() {
-			key := uuid.New()
-			enc := MustSucceed(codec.NewJSONEncoder(message(
-				[]icd.JSONField{{Variant: icd.UuidJSONField{
-					Key:     key,
-					Name:    "v",
-					Scale:   1,
-					Pointer: "/v",
-					Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
-				}}},
-				codec.Binding{Field: key, DataType: telem.UUIDT},
-			)))
-			idOf := func() uuid.UUID {
-				GinkgoHelper()
-				doc := MustSucceed(enc.Encode(nil, [][]byte{nil}))
-				var v struct {
-					V string `json:"v"`
-				}
-				Expect(json.Unmarshal(doc, &v)).To(Succeed())
-				return MustSucceed(uuid.Parse(v.V))
-			}
-			Expect(idOf()).ToNot(Equal(idOf()))
-		},
-	)
 
 	It("Should fail to encode a nil sample whose field has no default", func() {
 		key := uuid.New()
@@ -340,11 +384,52 @@ var _ = Describe("JSONEncoder", func() {
 			To(MatchError("message command: field temp: no sample and no default"))
 	})
 
+	DescribeTable("Should refuse a sample with no JSON number for a converted field",
+		func(variant icd.JSONFieldVariant, scale, sample float64, expected string) {
+			key := uuid.New()
+			f := icd.JSONField{Variant: variant}
+			f.SetBase(
+				icd.JSONBaseField{Key: key, Name: "v", Scale: scale, Pointer: "/v"},
+			)
+			enc := MustSucceed(codec.NewJSONEncoder(message(
+				[]icd.JSONField{f}, codec.Binding{Field: key, DataType: telem.Float64T},
+			)))
+			Expect(enc.Encode(nil, [][]byte{float64Sample(sample)})).Error().To(
+				MatchError(
+					"message command: field v: " + expected + ": validation error",
+				),
+			)
+		},
+		Entry("a scaled float", icd.FloatJSONField{}, 2.0, math.NaN(),
+			"NaN is not a JSON number"),
+		Entry("an integer", icd.IntegerJSONField{}, 1.0, math.Inf(1),
+			"Infinity is not a JSON number"),
+		Entry("an unsigned", icd.UnsignedJSONField{}, 1.0, math.Inf(-1),
+			"-Infinity is not a JSON number"),
+		Entry("a boolean", icd.BooleanJSONField{}, 1.0, math.NaN(),
+			"NaN is not a JSON number"),
+	)
+
 	It("Should refuse a NaN default for a field with no binding", func() {
 		f := nanField("v", uuid.New())
 		Expect(codec.NewJSONEncoder(message([]icd.JSONField{f}))).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError("message command: field v: default: NaN is not a JSON number: "+
+				"validation error"),
+		))
+	})
+
+	It("Should refuse a timestamp field with an unknown time format", func() {
+		key := uuid.New()
+		Expect(codec.NewJSONEncoder(message(
+			[]icd.JSONField{{Variant: icd.TimestampJSONField{
+				Key: key, Name: "t", Scale: 1, Pointer: "/t", TimeFormat: "unix_days",
+			}}},
+			codec.Binding{Field: key, DataType: telem.TimestampT},
+		))).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(`message command: field t: unknown time format "unix_days": `+
+				`expected "iso8601", "unix_sec", "unix_ms", "unix_us", or "unix_ns": `+
 				"validation error"),
 		))
 	})
@@ -355,7 +440,7 @@ var _ = Describe("JSONEncoder", func() {
 			[]icd.JSONField{nanField("v", key)},
 			codec.Binding{Field: key, DataType: telem.Float64T},
 		)))
-		Expect(enc.HasDefault(0)).To(BeTrue())
+		Expect(enc.Ready([][]byte{nil})).To(BeTrue())
 		Expect(enc.Encode(nil, [][]byte{float64Sample(2.5)})).To(MatchJSON(`{"v":2.5}`))
 		Expect(enc.Encode(nil, [][]byte{nil})).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
@@ -370,7 +455,7 @@ var _ = Describe("JSONEncoder", func() {
 				Name: "status",
 				Payload: icd.JSONPayload{
 					Match: &match,
-					Fields: []icd.JSONField{{Variant: icd.UuidJSONField{
+					Fields: []icd.JSONField{{Variant: icd.UUIDJSONField{
 						Key:     uuid.New(),
 						Name:    "id",
 						Scale:   1,
@@ -423,6 +508,74 @@ var _ = Describe("JSONEncoder", func() {
 		))
 	})
 
+	It("Should write a token of digits past an int as a member name", func() {
+		key := uuid.New()
+		enc := MustSucceed(codec.NewJSONEncoder(message(
+			[]icd.JSONField{{Variant: icd.FloatJSONField{
+				Key: key, Name: "v", Scale: 1, Pointer: "/a/99999999999999999999",
+			}}},
+			codec.Binding{Field: key, DataType: telem.Float64T},
+		)))
+		Expect(string(MustSucceed(enc.Encode(nil, [][]byte{float64Sample(1.5)})))).
+			To(Equal(`{"a":{"99999999999999999999":1.5}}`))
+	})
+
+	Describe("Check", func() {
+		var (
+			key = uuid.New()
+			enc *codec.JSONEncoder
+		)
+		BeforeEach(func() {
+			enc = MustSucceed(codec.NewJSONEncoder(message(
+				[]icd.JSONField{floatField("v", key, 1, 0)},
+				codec.Binding{Field: key, DataType: telem.Float64T},
+			)))
+		})
+
+		It("Should encode a sample that differs from the checked sample", func() {
+			Expect(enc.Check(0, float64Sample(1.5))).To(Succeed())
+			Expect(enc.Encode(nil, [][]byte{float64Sample(2.5)})).
+				To(MatchJSON(`{"v":2.5}`))
+		})
+
+		It("Should encode a sample whose buffer changed after its check", func() {
+			sample := float64Sample(1.5)
+			Expect(enc.Check(0, sample)).To(Succeed())
+			copy(sample, float64Sample(2.5))
+			Expect(enc.Encode(nil, [][]byte{sample})).To(MatchJSON(`{"v":2.5}`))
+		})
+
+		It("Should keep the text of the last good sample after a failed check", func() {
+			expected := "message command: field v: NaN is not a JSON number: " +
+				"validation error"
+			Expect(enc.Check(0, float64Sample(1.5))).To(Succeed())
+			Expect(enc.Check(0, float64Sample(math.NaN()))).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(expected),
+			))
+			Expect(enc.Encode(nil, [][]byte{float64Sample(1.5)})).
+				To(MatchJSON(`{"v":1.5}`))
+			Expect(enc.Encode(nil, [][]byte{float64Sample(math.NaN())})).Error().
+				To(SatisfyAll(MatchError(validate.ErrValidation), MatchError(expected)))
+		})
+
+		It("Should encode an empty string after the check of a nil sample", func() {
+			enc := MustSucceed(codec.NewJSONEncoder(message(
+				[]icd.JSONField{{Variant: icd.StringJSONField{
+					Key:     key,
+					Name:    "s",
+					Scale:   1,
+					Pointer: "/s",
+					Default: new("synnax"),
+				}}},
+				codec.Binding{Field: key, DataType: telem.StringT},
+			)))
+			Expect(enc.Check(0, nil)).To(Succeed())
+			Expect(enc.Encode(nil, [][]byte{{}})).To(MatchJSON(`{"s":""}`))
+			Expect(enc.Encode(nil, [][]byte{nil})).To(MatchJSON(`{"s":"synnax"}`))
+		})
+	})
+
 	Describe("JSON samples", func() {
 		var enc *codec.JSONEncoder
 		BeforeEach(func() {
@@ -473,7 +626,7 @@ var _ = Describe("JSONEncoder", func() {
 			"message command: field at: default: type is required: validation error",
 		),
 		Entry("a UUID default with no type",
-			message([]icd.JSONField{{Variant: icd.UuidJSONField{
+			message([]icd.JSONField{{Variant: icd.UUIDJSONField{
 				Key:     uuid.New(),
 				Name:    "id",
 				Scale:   1,
@@ -484,7 +637,7 @@ var _ = Describe("JSONEncoder", func() {
 		),
 		Entry("a bound field whose default has no type",
 			message(
-				[]icd.JSONField{{Variant: icd.UuidJSONField{
+				[]icd.JSONField{{Variant: icd.UUIDJSONField{
 					Key:     fixedKey,
 					Name:    "id",
 					Scale:   1,
@@ -537,43 +690,35 @@ var _ = Describe("JSONEncoder", func() {
 		Expect(dst).To(MatchJSON(`{"id":7,"temp":40,"count":3,"state":"run"}`))
 	})
 
-	It("Should write a now default without allocating", func() {
-		enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
-			{Variant: icd.TimestampJSONField{
-				Key:        uuid.New(),
-				Name:       "at",
-				Scale:      1,
-				Pointer:    "/at",
-				TimeFormat: payload.TimeFormatISO8601,
-				Default:    &icd.TimestampDefault{Variant: icd.NowTimestampDefault{}},
-			}},
-		})))
-		dst := make([]byte, 0, 256)
-		var err error
-		encode := func() { dst, err = enc.Encode(dst[:0], nil) }
-		Expect(testing.AllocsPerRun(100, encode)).To(BeZero())
-		Expect(err).ToNot(HaveOccurred())
-	})
-
-	It("Should write a random default without allocating", func() {
-		if raceEnabled {
-			Skip("uuid.NewV4 allocates under the race detector")
-		}
-		enc := MustSucceed(codec.NewJSONEncoder(message([]icd.JSONField{
-			{Variant: icd.UuidJSONField{
-				Key:     uuid.New(),
-				Name:    "id",
-				Scale:   1,
-				Pointer: "/id",
-				Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
-			}},
-		})))
-		dst := make([]byte, 0, 256)
-		var err error
-		encode := func() { dst, err = enc.Encode(dst[:0], nil) }
-		Expect(testing.AllocsPerRun(100, encode)).To(BeZero())
-		Expect(err).ToNot(HaveOccurred())
-	})
+	DescribeTable("Should write a generated default without allocating",
+		func(f icd.JSONFieldVariant, raceAllocates bool) {
+			if raceAllocates && raceEnabled {
+				Skip("uuid.NewV4 allocates under the race detector")
+			}
+			fields := []icd.JSONField{{Variant: f}}
+			enc := MustSucceed(codec.NewJSONEncoder(message(fields)))
+			dst := make([]byte, 0, 256)
+			var err error
+			encode := func() { dst, err = enc.Encode(dst[:0], nil) }
+			Expect(testing.AllocsPerRun(100, encode)).To(BeZero())
+			Expect(err).ToNot(HaveOccurred())
+		},
+		Entry("now", icd.TimestampJSONField{
+			Key:        uuid.New(),
+			Name:       "at",
+			Scale:      1,
+			Pointer:    "/at",
+			TimeFormat: payload.TimeFormatISO8601,
+			Default:    &icd.TimestampDefault{Variant: icd.NowTimestampDefault{}},
+		}, false),
+		Entry("random", icd.UUIDJSONField{
+			Key:     uuid.New(),
+			Name:    "id",
+			Scale:   1,
+			Pointer: "/id",
+			Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
+		}, true),
+	)
 })
 
 var fixedKey = uuid.MustParse("00000000-0000-4000-8000-0000000000aa")
@@ -581,7 +726,7 @@ var fixedKey = uuid.MustParse("00000000-0000-4000-8000-0000000000aa")
 var _ = Describe("CheckDefault", func() {
 	DescribeTable("Should accept a default that its field can send",
 		func(v icd.JSONFieldVariant) {
-			Expect(codec.CheckDefault(icd.JSONField{Variant: v})).To(Succeed())
+			Expect(codec.CheckDefault(icd.JSONField{Variant: v}, nil)).To(Succeed())
 		},
 		Entry("no default", icd.JSONJSONField{}),
 		Entry("JSON text", icd.JSONJSONField{Default: new(`{"max":10}`)}),
@@ -591,7 +736,7 @@ var _ = Describe("CheckDefault", func() {
 
 	DescribeTable("Should refuse a default without naming it",
 		func(v icd.JSONFieldVariant, expected string) {
-			Expect(codec.CheckDefault(icd.JSONField{Variant: v})).
+			Expect(codec.CheckDefault(icd.JSONField{Variant: v}, nil)).
 				To(MatchError(expected))
 		},
 		Entry("a default that icd.CheckDefault refuses",
@@ -612,8 +757,66 @@ var _ = Describe("CheckDefault", func() {
 			"type is required: validation error",
 		),
 		Entry("a UUID default with no type",
-			icd.UuidJSONField{Default: &icd.UUIDDefault{}},
+			icd.UUIDJSONField{Default: &icd.UUIDDefault{}},
 			"type is required: validation error",
+		),
+	)
+})
+
+var _ = Describe("JSONEncoder", func() {
+	// field returns a field named v at /v with variant v and scale.
+	field := func(v icd.JSONFieldVariant, scale float64) icd.JSONField {
+		f := icd.JSONField{Variant: v}
+		f.SetBase(icd.JSONBaseField{
+			Key: uuid.New(), Name: "v", Scale: scale, Pointer: "/v",
+		})
+		return f
+	}
+	encoder := func(f icd.JSONField, dt telem.DataType) (*codec.JSONEncoder, error) {
+		return codec.NewJSONEncoder(
+			message(
+				[]icd.JSONField{f},
+				codec.Binding{Field: f.Base().Key, DataType: dt},
+			),
+		)
+	}
+
+	DescribeTable("Should accept a channel that can write its field",
+		func(f icd.JSONField, dt telem.DataType) {
+			MustSucceed(encoder(f, dt))
+		},
+		Entry("a channel of the kind of the field",
+			field(icd.StringJSONField{}, 1), telem.StringT,
+		),
+		Entry("a number channel to a field of another number kind",
+			field(icd.UnsignedJSONField{}, 1), telem.Float64T,
+		),
+		Entry("a boolean channel to a number field",
+			field(icd.FloatJSONField{}, 1), telem.BooleanT,
+		),
+		Entry("a float channel to a scaled field",
+			field(icd.IntegerJSONField{}, 2), telem.Float32T,
+		),
+	)
+
+	DescribeTable("Should refuse a channel that cannot write its field",
+		func(f icd.JSONField, dt telem.DataType, expected string) {
+			Expect(encoder(f, dt)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("message command: field v: "+expected+": validation error"),
+			))
+		},
+		Entry("a channel whose kind does not write the field",
+			field(icd.FloatJSONField{}, 1), telem.StringT,
+			"cannot write string channels to float fields",
+		),
+		Entry("a number channel to a string field",
+			field(icd.StringJSONField{}, 1), telem.Int32T,
+			"cannot write int32 channels to string fields",
+		),
+		Entry("an integer channel to a scaled field",
+			field(icd.IntegerJSONField{}, 2), telem.Int64T,
+			"a scaled field requires a float channel, not int64",
 		),
 	)
 })

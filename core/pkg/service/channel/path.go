@@ -11,8 +11,8 @@ package channel
 
 import (
 	"context"
-	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -21,68 +21,70 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/validate"
 )
 
-// MatchPaths returns a filter for the channels at paths. A path is the names of the
-// folders from the top, then the name of the channel, joined by validate.PathSeparator,
-// in any normal form. A path that no channel is at, or that passes a folder that
-// Retrieve.AllowFolders refuses, matches nothing. Each segment costs one probe of the
-// names in a folder, and the filter reads no record to find the keys. It checks the
-// folder and the name of each channel it decodes, so a channel that a commit in flight
-// renames or moves shows as storage holds it. A folder that a commit in flight renames
-// shows under its old name until the commit flushes.
+// MatchPaths returns a filter for the channels at paths. A path that holds only digits
+// is the key of a channel in any folder. Any other path is the names of the folders
+// from the top, then the name of the channel, joined by '.', in any normal form. A path
+// that no channel is at, or that passes a folder that Retrieve.AllowFolders refuses,
+// matches nothing. Each folder and channel of a path matches as storage holds it, also
+// while a commit is in flight: each segment reads the folder that holds its name, and
+// the filter checks the folder and the name of each channel that it decodes.
 func MatchPaths(paths ...string) Filter {
+	var (
+		keys  []Key
+		named []string
+	)
+	for _, p := range paths {
+		if key, ok := pathKey(p); ok {
+			keys = append(keys, key)
+		} else {
+			named = append(named, p)
+		}
+	}
 	return func(r Retrieve) gorp.Filter[Key, Channel] {
-		return gorp.MatchKeysChecked[Key, Channel](func(ctx gorp.Context) (
-			[]Key,
-			func(*Channel) bool,
+		byPath := r.indexes.sibling.FilterFunc(func(ctx gorp.Context) (
+			[]group.Sibling,
 			error,
 		) {
-			var (
-				keys   = make([]Key, 0, len(paths))
-				wanted = make(set.Set[group.Sibling], len(paths))
-			)
-			for _, p := range paths {
+			siblings := make([]group.Sibling, 0, len(named))
+			for _, p := range named {
 				s, found, err := r.siblingAt(
 					ctx,
 					ctx.Snapshot,
-					validate.NormalizeName(p),
+					normalizeName(p),
 				)
 				if err != nil {
-					return nil, nil, err
+					return nil, err
 				}
-				if !found {
-					continue
+				if found {
+					siblings = append(siblings, s)
 				}
-				wanted.Add(s)
-				key, held, err := r.indexes.sibling.Key(ctx, ctx.Snapshot, s)
-				if err != nil {
-					return nil, nil, err
-				}
-				if held {
-					keys = append(keys, key)
-				}
-				keys = append(keys, r.indexes.sibling.Committing(s)...)
 			}
-			return keys, func(ch *Channel) bool { return wanted.Contains(siblingOf(ch)) }, nil
+			return siblings, nil
 		})
+		if len(keys) == 0 {
+			return byPath
+		}
+		byKey := gorp.MatchKeysFunc[Key, Channel](func(gorp.Context) ([]Key, error) {
+			return keys, nil
+		})
+		if len(named) == 0 {
+			return byKey
+		}
+		return gorp.Or(byKey, byPath)
 	}
 }
 
-// siblingOf returns the folder and the name in NFC of ch.
-func siblingOf(ch *Channel) group.Sibling {
-	s := group.Sibling{Name: validate.NormalizeName(ch.Name)}
-	if ch.Group != nil {
-		s.Parent = *ch.Group
-	}
-	return s
+// pathKey returns the key that path names when path holds only digits.
+func pathKey(path string) (Key, bool) {
+	key, err := strconv.ParseUint(path, 10, 32)
+	return Key(key), err == nil
 }
 
-// siblingAt returns the folder of the last segment of path and that segment, as seen
-// by snap. It returns false when a folder on the path does not exist or r does not
-// allow it.
+// siblingAt returns the folder of the last segment of path and that segment, as seen by
+// snap. It returns false when a folder on the path does not exist or r does not allow
+// it.
 func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string) (
 	group.Sibling,
 	bool,
@@ -90,7 +92,7 @@ func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string
 ) {
 	var parent group.Key
 	for {
-		i := strings.IndexByte(path, validate.PathSeparator)
+		i := strings.IndexByte(path, pathSeparator)
 		if i < 0 {
 			return group.Sibling{Parent: parent, Name: path}, true, nil
 		}
@@ -107,7 +109,7 @@ func (r Retrieve) siblingAt(ctx context.Context, snap gorp.Snapshot, path string
 			if parent, err = group.KeyFromResourceID(id); err != nil {
 				return group.Sibling{}, false, err
 			}
-			if r.folderAllowed != nil && !r.folderAllowed(id) {
+			if allowed := r.folders.allowed; allowed != nil && !allowed(id) {
 				return group.Sibling{}, false, nil
 			}
 		default:
@@ -129,7 +131,7 @@ type Path struct {
 }
 
 // PathTexts returns the text of each of paths: the names of its folders and of its
-// channel, joined by validate.PathSeparator. The texts share one allocation.
+// channel, joined by '.'. The texts share one allocation.
 func PathTexts(paths []Path) []string {
 	n := 0
 	for _, p := range paths {
@@ -144,7 +146,7 @@ func PathTexts(paths []Path) []string {
 	for i, p := range paths {
 		for _, g := range p.Folders {
 			b.WriteString(g.Name)
-			b.WriteByte(validate.PathSeparator)
+			b.WriteByte(pathSeparator)
 		}
 		b.WriteString(p.Name)
 		ends[i] = b.Len()
@@ -184,130 +186,89 @@ func Paths(
 	return paths, nil
 }
 
-// AmbiguousNameError is the error of a name that several channels hold. The Service
-// returns it inside a query.MultipleResults error. It names the holders by key and no
-// path, since a path can name a folder that the reader cannot retrieve.
-// Service.DescribeAmbiguity writes the paths that a subject can see.
-type AmbiguousNameError struct {
-	// Name is the name, and Holders are the keys of the channels that hold it.
-	Name    string
-	Holders Keys
+// visible reports whether a subject that allowed accepts can see each folder of p.
+func (p Path) visible(allowed func(resource.ID) bool) bool {
+	return lo.EveryBy(p.Folders, func(g group.Group) bool {
+		return allowed(g.ResourceID())
+	})
 }
 
-// Error implements error.
-func (e AmbiguousNameError) Error() string {
-	keys := make([]string, len(e.Holders))
-	for i, k := range e.Holders {
-		keys[i] = k.String()
-	}
-	return fmt.Sprintf(
-		"%d channels are named '%s' (keys %s)",
-		len(e.Holders),
-		e.Name,
-		strings.Join(keys, ", "),
-	)
-}
-
-// quotePath returns path in single quotes, with each quote and backslash escaped.
-func quotePath(path string) string {
-	var b strings.Builder
-	b.Grow(len(path) + 2)
-	b.WriteByte('\'')
-	for i := range len(path) {
-		if path[i] == '\'' || path[i] == '\\' {
-			b.WriteByte('\\')
-		}
-		b.WriteByte(path[i])
-	}
-	b.WriteByte('\'')
-	return b.String()
-}
-
-// AmbiguousName returns the query.MultipleResults error that holds the
-// AmbiguousNameError of name and holders.
-func AmbiguousName(name string, holders Keys) error {
-	err := AmbiguousNameError{Name: name, Holders: holders}
-	return query.MultipleResults(err, "%s", err.Error())
-}
-
-// KeysByNames returns the key of the channel that holds each of names, compared in NFC,
-// as snap holds them. A name that no channel holds adds no key. A name that several
-// channels hold returns an AmbiguousNameError.
-func (s *Service) KeysByNames(
+// KeysByPaths returns the key of the channel at each of paths, as a subject that
+// allowed accepts sees snap, or as anyone sees it when allowed is nil. A path that
+// holds only digits is a key. Any other path is the names of the folders from the top
+// level down and the name of the channel, joined by '.', so a path with no '.' is a
+// channel at the top level. Names compare in NFC. A channel that allowed refuses is
+// missing, and so is a path through a folder that it refuses. A key finds a channel in
+// any folder. The first missing path returns a query.ErrNotFound error that names the
+// paths of the channels of its last name that the subject can see. It finds a channel
+// past the license limit, so a caller that uses the channel reads it with NewRetrieve.
+func (s *Service) KeysByPaths(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	names []string,
+	allowed func(resource.ID) bool,
+	paths []string,
 ) (Keys, error) {
-	normal := NormalizeNames(names)
-	var holders []Channel
-	if err := s.newRetrieve().
-		Where(MatchNames(normal...)).
-		Entries(&holders).
-		Exec(ctx, snap); err != nil {
-		return nil, err
+	if allowed == nil {
+		allowed = func(resource.ID) bool { return true }
 	}
-	byName := make(map[string]Keys, len(normal))
-	for _, ch := range holders {
-		byName[ch.Name] = append(byName[ch.Name], ch.Key())
-	}
-	for i, n := range normal {
-		if keys := byName[n]; len(keys) > 1 {
-			return nil, AmbiguousName(names[i], keys)
+	keys := make(Keys, 0, len(paths))
+	for _, path := range paths {
+		var found []Channel
+		if err := s.newRetrieve().
+			AllowFolders(allowed).
+			Where(MatchPaths(path)).
+			Entries(&found).
+			Exec(ctx, snap); err != nil {
+			return nil, err
 		}
+		found = lo.Filter(found, func(ch Channel, _ int) bool {
+			return allowed(ch.ResourceID())
+		})
+		if len(found) == 0 {
+			return nil, s.notFound(ctx, snap, allowed, path)
+		}
+		keys = append(keys, found[0].Key())
 	}
-	return KeysFromChannels(holders), nil
+	return keys, nil
 }
 
-// DescribeAmbiguity returns err as a subject sees it when err is an AmbiguousNameError,
-// and returns err unchanged otherwise. access returns whether the subject can retrieve
-// a record. The result is a query.MultipleResults error that quotes the path of each
-// holder that the subject can retrieve along with every folder on its path, then counts
-// the other holders. errors.As still finds the AmbiguousNameError in it. Paths are as
-// snap holds them.
-func (s *Service) DescribeAmbiguity(
+// notFound returns the query.ErrNotFound error of path, which names the path of each
+// channel of its last name that a subject that allowed accepts can see.
+func (s *Service) notFound(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	err error,
-	access func(context.Context) (func(resource.ID) bool, error),
+	allowed func(resource.ID) bool,
+	path string,
 ) error {
-	ambiguous, ok := errors.AsType[AmbiguousNameError](err)
-	if !ok {
+	name := path[strings.LastIndexByte(path, pathSeparator)+1:]
+	var named []Channel
+	if err := s.newRetrieve().
+		Where(MatchNames(normalizeName(name))).
+		Entries(&named).
+		Exec(ctx, snap); err != nil {
 		return err
 	}
-	allowed, rErr := access(ctx)
-	if rErr != nil {
-		return rErr
+	named = lo.Filter(named, func(ch Channel, _ int) bool {
+		return allowed(ch.ResourceID())
+	})
+	paths, err := Paths(ctx, snap, named)
+	if err != nil {
+		return err
 	}
-	var holders []Channel
-	if rErr = s.newRetrieve().
-		Where(MatchKeys(ambiguous.Holders...)).
-		Entries(&holders).
-		Exec(ctx, snap); rErr != nil {
-		return rErr
-	}
-	paths, rErr := Paths(ctx, snap, holders)
-	if rErr != nil {
-		return rErr
-	}
-	folderAllowed := func(g group.Group) bool { return allowed(g.ResourceID()) }
 	texts := PathTexts(paths)
-	shown := make([]string, 0, len(holders)+1)
+	var seen []string
 	for i, p := range paths {
-		if allowed(holders[i].ResourceID()) && lo.EveryBy(p.Folders, folderAllowed) {
-			shown = append(shown, quotePath(texts[i]))
+		if p.visible(allowed) {
+			seen = append(seen, texts[i])
 		}
 	}
-	slices.Sort(shown)
-	if hidden := len(ambiguous.Holders) - len(shown); hidden > 0 && len(shown) > 0 {
-		shown = append(shown, fmt.Sprintf("and %d more you cannot see", hidden))
-	} else if hidden > 0 {
-		shown = append(shown, fmt.Sprintf("%d you cannot see", hidden))
+	if len(seen) == 0 {
+		return query.NotFound("%s does not exist", path)
 	}
-	return query.MultipleResults(
-		err,
-		"%d channels are named '%s': %s",
-		len(ambiguous.Holders),
-		ambiguous.Name,
-		strings.Join(shown, ", "),
+	slices.Sort(seen)
+	return query.NotFound(
+		"%s does not exist. Did you mean %s?",
+		path,
+		strings.Join(seen, ", "),
 	)
 }

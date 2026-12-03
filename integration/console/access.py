@@ -50,19 +50,7 @@ class AccessClient(ResourceClient):
 
         After logout, the login screen will be displayed.
         """
-        self.layout.press_key("ControlOrMeta+Shift+p")
-        sy.sleep(0.3)
-
-        palette_input = self.layout.page.locator(
-            ".console-palette__input input[role='textbox']"
-        )
-        palette_input.fill(">Log out", timeout=2000)
-        sy.sleep(0.2)
-
-        logout_option = self.layout.page.get_by_text("Log out", exact=True).first
-        logout_option.click(timeout=2000)
-        sy.sleep(0.5)
-
+        self.layout.command_palette("Log out")
         self.layout.page.get_by_label("Username", exact=True).wait_for(
             state="visible", timeout=5000
         )
@@ -79,8 +67,8 @@ class AccessClient(ResourceClient):
         user_badge.click()
         sy.sleep(0.3)
 
-        logout_btn = self.layout.page.get_by_role("button", name="Log out")
-        logout_btn.click()
+        # The Profile settings page has its own Log out button.
+        self.layout.dialog.get_by_role("button", name="Log out").click()
         sy.sleep(0.5)
 
         self.layout.page.get_by_label("Username", exact=True).wait_for(
@@ -257,6 +245,9 @@ class AccessClient(ResourceClient):
 
         if self.layout.check_for_errors("user"):
             raise AssertionError(f"Failed to register user {username!r}")
+
+        self.layout.page.get_by_text("No API keys").wait_for(state="visible")
+        self.layout.close_modal(self.layout.MODAL_SELECTOR)
 
     # -------------------------------------------------------------------------
     # Users page of Settings

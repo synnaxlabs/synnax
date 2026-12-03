@@ -207,10 +207,6 @@ var _ = Describe("Service", func() {
 		},
 	)
 	Describe("Hash", func() {
-		It("Should return a hash that no proof came before", func() {
-			_, proven := MustSucceed(svc.Hash("p")).Proven()
-			Expect(proven).To(BeFalse())
-		})
 		It("Should return a validation error for an empty password", func() {
 			Expect(svc.Hash("")).Error().To(MatchError(validate.ErrValidation))
 		})
@@ -219,14 +215,6 @@ var _ = Describe("Service", func() {
 		credentials := func(password string) auth.PasswordProof {
 			return auth.PasswordProof{Username: username, Password: password}
 		}
-		It("Should return a hash with the identity the proof matched", func(
-			ctx SpecContext,
-		) {
-			h := MustSucceed(svc.HashProven(ctx, credentials("secret"), "new"))
-			identity, proven := h.Proven()
-			Expect(proven).To(BeTrue())
-			Expect(identity.Subject).To(Equal(alice))
-		})
 		It("Should reject a wrong proof", func(ctx SpecContext) {
 			Expect(svc.HashProven(ctx, credentials("wrong"), "new")).Error().
 				To(MatchError(auth.ErrInvalidCredentials))

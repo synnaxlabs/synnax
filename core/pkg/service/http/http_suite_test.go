@@ -19,20 +19,26 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var (
-	node       testutil.Node
-	db         *gorp.DB
-	statusSvc  *status.Service
-	channelSvc *channel.Service
-	icdSvc     *icd.Service
+	node           testutil.Node
+	db             *gorp.DB
+	statusSvc      *status.Service
+	channelSvc     *channel.Service
+	icdSvc         *icd.Service
+	enumerationSvc *enumeration.Service
+	secretSvc      *secret.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -48,10 +54,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
 	}))
+	enumerationSvc = MustOpen(enumeration.OpenService(
+		ctx,
+		enumeration.ServiceConfig{DB: db},
+	))
 	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enumerationSvc,
 	}))
+	secretSvc = secrettestutil.OpenService(ctx, db)
 })
 
 // createChannel creates a channel of data type dt, indexed by idx, or an index channel
@@ -77,6 +89,7 @@ func createChannel(
 
 func TestHTTP(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service HTTP Suite", SuiteConfig())
 }
 

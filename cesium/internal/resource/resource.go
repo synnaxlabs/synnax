@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package resource holds the errors that Cesium returns when a database has open
+// resources or is closed.
 package resource
 
 import "github.com/synnaxlabs/x/errors"

@@ -23,10 +23,11 @@ import (
 
 type collector struct {
 	confluence.AbstractUnarySource[framer.WriterRequest]
-	stop     chan struct{}
-	ins      alamos.Instrumentation
-	metrics  []metric
-	interval time.Duration
+	stop      <-chan struct{}
+	ins       alamos.Instrumentation
+	metrics   []metric
+	interval  time.Duration
+	newTicker func(time.Duration) (<-chan time.Time, func())
 }
 
 var _ confluence.Source[framer.WriterRequest] = (*collector)(nil)
@@ -35,15 +36,15 @@ func (c *collector) Flow(sCtx signal.Context, opts ...confluence.Option) {
 	o := confluence.NewOptions(opts)
 	o.AttachClosables(c.Out)
 	sCtx.Go(func(ctx context.Context) error {
-		t := time.NewTicker(c.interval)
-		defer t.Stop()
+		ticks, stopTicker := c.newTicker(c.interval)
+		defer stopTicker()
 		for {
 			select {
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-c.stop:
 				return nil
-			case <-t.C:
+			case <-ticks:
 				var fr framer.Frame
 				fr.Grow(len(c.metrics))
 				for _, metric := range c.metrics {

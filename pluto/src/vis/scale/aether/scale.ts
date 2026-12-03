@@ -12,10 +12,10 @@ import {
   border,
   bounds,
   box,
-  closedBounds,
   color,
   type dimensions,
   direction,
+  endpoints,
   location,
   notation,
   scale,
@@ -37,7 +37,7 @@ import { staleness } from "@/vis/staleness/aether";
 export const scaleStateZ = staleness.stateZ.extend({
   box: box.box,
   telem: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
-  bounds: closedBounds.closedBoundsZ().default({ lower: 0, upper: 100 }),
+  bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
   // Colors the fill. Absent uses the theme.
   color: color.colorZ.optional(),
   // Colors the bar outline, the spine, and the tick marks. Absent uses the theme.
@@ -162,7 +162,12 @@ export class Scale
     i.tickLevel = this.state.level;
 
     const { lower, upper } = this.state.bounds;
-    const decimalToDataScale = scale.Scale.scale<number>(0, 1).scale(lower, upper);
+    const decimal = scale.Transform.scale<number>(0, 1);
+    // Transform.scale orders its bounds, so an inverted scale flips the decimal first.
+    const decimalToDataScale = (lower > upper ? decimal.invert() : decimal).scale(
+      lower,
+      upper,
+    );
     i.tickFactory ??= axis.newTickFactory({ type: "linear" });
     i.minorTickFactory ??= axis.newTickFactory({
       type: "linear",

@@ -69,20 +69,23 @@ var _ = Describe("Path breaker", func() {
 		}()
 		Eventually(applied).Should(BeClosed())
 		var byKey, byName, byPath []channel.Channel
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchKeys(ch.Key())).
-			Entries(&byKey).
-			Exec(ctx, gdb)).To(Succeed())
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchNames(old)).
-			Entries(&byName).
-			Exec(ctx, gdb)).To(Succeed())
-		Expect(svc.NewRetrieve().
-			Where(channel.MatchPaths(old)).
-			Entries(&byPath).
-			Exec(ctx, gdb)).To(Succeed())
-		close(release)
-		Expect(<-done).To(Succeed())
+		// The commit waits on release, so it closes even when a retrieve fails.
+		func() {
+			defer close(release)
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Key())).
+				Entries(&byKey).
+				Exec(ctx, gdb)).To(Succeed())
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchNames(old)).
+				Entries(&byName).
+				Exec(ctx, gdb)).To(Succeed())
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchPaths(old)).
+				Entries(&byPath).
+				Exec(ctx, gdb)).To(Succeed())
+		}()
+		Eventually(done).Should(Receive(Succeed()))
 		Expect(byKey).To(ConsistOf(HaveField("Name", next)))
 		Expect(byName).To(BeEmpty())
 		Expect(byPath).To(BeEmpty(), "path %q returned %v", old, byPath)

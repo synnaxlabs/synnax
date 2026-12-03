@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package types is the Oracle plugin that generates C++ structs and enums from schemas.
 package types
 
 import (
@@ -45,12 +46,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.h",
+		FilenamePattern: "types.gen.h",
 	}
 }
 
@@ -194,7 +195,7 @@ func (p *Plugin) generateTypeDefFiles(
 
 func (p *Plugin) file(outputPath string, content []byte) plugin.File {
 	return plugin.File{
-		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 		Content: content,
 	}
 }
@@ -248,7 +249,7 @@ func (p *Plugin) generateFile(
 
 	for _, e := range enums {
 		if e.FilePath == filePath && !omit.IsSkipped(e, "cpp") {
-			data.Enums = append(data.Enums, p.processEnum(e))
+			data.Enums = append(data.Enums, p.processEnum(e, data))
 		}
 	}
 
@@ -376,15 +377,19 @@ func (p *Plugin) addSortedDecls(sortedTypes []resolution.Type, data *templateDat
 	}
 }
 
-func (p *Plugin) processEnum(e resolution.Type) enumData {
+func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 	form, ok := e.Form.(resolution.EnumForm)
 	if !ok {
 		return enumData{Name: e.Name}
 	}
+	addDomainExtras(e, data)
+	if form.IsIntEnum {
+		data.AddSystem("cstdint")
+	}
 	values := make([]enumValueData, 0, len(form.Values))
 	for _, v := range form.Values {
 		// Use snake_case for string enum constants, PascalCase for int enums
-		name := lo.PascalCase(v.Name)
+		name := keywords.Escape(lo.PascalCase(v.Name))
 		if !form.IsIntEnum {
 			name = casing.FieldSnake(v.Name)
 		}
@@ -1526,11 +1531,11 @@ func (p *Plugin) extractResource(
 }
 
 var templateFuncs = template.FuncMap{
-	"join":             strings.Join,
-	"toUpper":          strings.ToUpper,
-	"toScreamingSnake": cppnaming.ScreamingSnake,
-	"toSnakeCase":      casing.FieldSnake,
-	"formatDoc":        doc.FormatCpp,
+	"join":         strings.Join,
+	"toUpper":      strings.ToUpper,
+	"enumConstant": cppnaming.EnumConstant,
+	"toSnakeCase":  casing.FieldSnake,
+	"formatDoc":    doc.FormatCpp,
 }
 
 var fileTemplate = template.Must(
@@ -1566,7 +1571,7 @@ enum class {{$enum.Name}} : {{$enum.Base}} {
 };
 {{- else}}
 {{- range $enum.Values}}
-constexpr const char* {{$enum.Name | toScreamingSnake}}_{{.Name | toScreamingSnake}} = "{{.Value}}";
+constexpr const char* {{enumConstant $enum.Name .Name}} = "{{.Value}}";
 {{- end}}
 {{- end}}
 {{- end}}

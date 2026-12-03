@@ -63,6 +63,7 @@ import { Analytics } from "@/platform/analytics";
 import { Certificate } from "@/platform/certificate";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Rack } from "@/platform/rack";
 import { Secret } from "@/platform/secret";
 
 const path = deep.path<Device>();
@@ -128,35 +129,30 @@ interface TrustParams {
 }
 
 /**
- * Saves the certificate that the server offered. It replaces the current certificate in
- * place, with its name, when that certificate is stored, has no private key, and no
- * other record uses it. Otherwise it creates a new certificate.
+ * Saves the certificate that the server offered and resolves to its key. It replaces
+ * the PEM of the current certificate when that certificate is stored, has no private
+ * key, and no other record uses it. Otherwise it creates a new certificate.
  */
-const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Certificate>(
-  {
-    name: "server certificate",
-    verbs: verbs.SAVE,
-    update: async ({ client, data: { device: key, current, name, pem } }) => {
-      if (!primitive.isZero(current)) {
-        const c = await client.certificates.retrieve({
-          key: current,
-          includeUses: true,
-        });
-        const onlyThisDevice = (c.uses ?? []).every(
-          (id) => id.type === "device" && id.key === key,
-        );
-        if (c.source === "stored" && c.privateKey == null && onlyThisDevice)
-          return await client.certificates.set({
-            key: c.key,
-            name: c.name,
-            source: "stored",
-            pem,
-          });
+const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Key>({
+  name: "server certificate",
+  verbs: verbs.SAVE,
+  update: async ({ client, data: { device: key, current, name, pem } }) => {
+    if (!primitive.isZero(current)) {
+      const c = await client.certificates.retrieve({
+        key: current,
+        includeUses: true,
+      });
+      const onlyThisDevice = (c.uses ?? []).every(
+        (id) => id.type === "device" && id.key === key,
+      );
+      if (c.source === "stored" && c.privateKey == null && onlyThisDevice) {
+        await client.certificates.replacePem(c.key, pem);
+        return c.key;
       }
-      return await client.certificates.set({ name, source: "stored", pem });
-    },
+    }
+    return (await client.certificates.create({ name, source: "stored", pem })).key;
   },
-);
+});
 
 const DEPRECATED_SECURITY_POLICIES = new Set<SecurityPolicy>([
   BASIC256_SECURITY_POLICY,
@@ -236,7 +232,7 @@ export const Connect = ({
     },
   });
   const rackKey = Form.useFieldValue(path.rack, { ctx: form });
-  const reason = PlatformDevice.useBlockedReason({
+  const reason = Rack.useBlockedReason({
     integration: INTEGRATION_KEY,
     name: "OPC UA",
     rack: rackKey,
@@ -273,7 +269,7 @@ export const Connect = ({
 
   const { update: trust } = useTrust({
     afterSuccess: ({ data }) => {
-      setField(path.properties.connection.serverCertificate, data.key);
+      setField(path.properties.connection.serverCertificate, data);
       save();
     },
   });
@@ -434,6 +430,7 @@ export const Connect = ({
         variant={variant}
         message={stat.description}
         onConnect={() => save()}
+        onCancel={() => close()}
         onBack={onBack}
       />
     </PlatformDevice.ConnectFrame>
@@ -520,7 +517,7 @@ const HEADER = ["Device", "Connect", "OPC UA server"];
 const NAME_INPUT_PROPS = {
   level: "h2",
   variant: "text",
-  placeholder: "OPC UA server",
+  placeholder: "Server name",
   "aria-label": "Name",
 } as const;
 
