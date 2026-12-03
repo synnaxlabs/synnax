@@ -139,8 +139,8 @@ const x::breaker::Config UNLIMITED_RETRY{
 /// @returns arguments for a rack that cannot reach the Core, with retry as the retry
 /// settings of its config file.
 x::args::Parser unreachable_args(const std::string &retry) {
-    const std::string config_path = "/tmp/rack-test/config.json";
-    std::filesystem::create_directories("/tmp/rack-test");
+    const std::string config_path = RACK_DIR + "/config.json";
+    std::filesystem::create_directories(RACK_DIR);
     std::ofstream(config_path) << R"({"retry": )" << retry << "}";
     return fresh_args({"--port", "1", "--config", config_path});
 }
