@@ -88,7 +88,7 @@ var _ = Describe("Rate literals", func() {
 
 	DescribeTable("Should reject a unit on the wrong type",
 		func(source, want string) {
-			_, diag := Analyze(`import "schemas/x/telem"`+source, "test", loader)
+			_, diag := Analyze(source, "test", loader)
 			Expect(diag.Ok()).To(BeFalse())
 			Expect(diag.String()).To(ContainSubstring(want))
 		},
@@ -97,10 +97,12 @@ var _ = Describe("Rate literals", func() {
 		`, `default 5Hz on field "count" in "Cfg" has a rate unit, but the field's `+
 			`type is not telem.Rate`),
 		Entry("a rate default on a TimeSpan", `
+			import "schemas/x/telem"
 			Cfg struct { span telem.TimeSpan = 5Hz }
 		`, `default 5Hz on field "span" in "Cfg" has a rate unit, but the field's `+
 			`type is not telem.Rate`),
 		Entry("a duration default on a Rate", `
+			import "schemas/x/telem"
 			Cfg struct { rate telem.Rate = 5s }
 		`, `default 5s on field "rate" in "Cfg" has a duration unit, but the field's `+
 			`type is not telem.TimeSpan`),
@@ -108,6 +110,7 @@ var _ = Describe("Rate literals", func() {
 			Cfg struct { level float64 { @validate min 1Hz } }
 		`, "test.Cfg.level has a min rule of 1Hz, but its type is not telem.Rate"),
 		Entry("a duration rule on a Rate", `
+			import "schemas/x/telem"
 			Cfg struct { rate telem.Rate { @validate max 1s } }
 		`, "test.Cfg.rate has a max rule of 1s, but its type is not telem.TimeSpan"),
 	)
