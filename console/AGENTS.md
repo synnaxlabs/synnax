@@ -174,11 +174,3 @@ window's documents.
   range.
 
 Never mix the pairs on one object.
-
-A field's placeholder shows what the field gets when the user leaves it empty: the
-default (`9092`, `Auto`) on an optional field with one, `None` on an optional field
-without one, and nothing on a required field, whose label carries the asterisk. Never
-put an example value or an instruction in a placeholder. The validation message teaches
-a strict format, such as "Must be host:port, for example localhost:9092". Search,
-filter, and select prompts keep their placeholders. Every field keeps a visible label,
-or an `aria-label` when the dialog names it.

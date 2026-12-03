@@ -29,6 +29,7 @@ const NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   variant: "text",
   level: "h2",
   autoFocus: true,
+  placeholder: "Full name",
   full: "x",
 };
 
