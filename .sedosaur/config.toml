@@ -248,6 +248,11 @@ path = "scripts/AGENTS.md"
 description = "Repository scripts"
 paths = ["scripts/**"]
 
+[[context]]
+path = "site/AGENTS.md"
+description = "Docs site and website rules"
+paths = ["site/**"]
+
 # Focused passes that run beside the pass with the rules on the first review of a pull
 # request. They see the pull request and its diff, but not the rules.
 [[lens]]
