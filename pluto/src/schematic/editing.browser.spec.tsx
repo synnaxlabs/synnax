@@ -72,6 +72,7 @@ const MOUSE = {
 
 interface Keys {
   altKey?: boolean;
+  shiftKey?: boolean;
 }
 
 // Sends a pointer event to whatever is drawn at a point, then the mouse event a browser
@@ -140,6 +141,35 @@ const click = async (at: xy.XY): Promise<void> => {
   await step("pointerup", at, 0);
 };
 
+/** boxDrag drags out a selection box, which takes Alt in the zoom mode of the specs. */
+const boxDrag = async (from: xy.XY, to: xy.XY): Promise<void> => {
+  fireEvent.keyDown(document, { key: "Alt", code: "AltLeft" });
+  await drag(from, to, { altKey: true });
+  fireEvent.keyUp(document, { key: "Alt", code: "AltLeft" });
+};
+
+/** tap presses and lets go in place, then sends the click a browser sends after. */
+const tap = async (at: xy.XY, keys: Keys = {}): Promise<void> => {
+  await step("pointerdown", at, 1, keys);
+  await step("pointerup", at, 0, keys);
+  await act(async () => {
+    const target = document.elementFromPoint(at.x, at.y) ?? document.body;
+    target.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX: at.x,
+        clientY: at.y,
+        button: 0,
+        view: window,
+        ...keys,
+      }),
+    );
+    await frame();
+  });
+};
+
 const press = async (key: string): Promise<void> =>
   await act(async () => {
     (document.activeElement ?? document.body).dispatchEvent(
@@ -193,6 +223,16 @@ const toFlow = (p: xy.XY): xy.XY => {
 };
 
 const near = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 1;
+
+/** selectedKeys returns the keys of the selected symbols and lines, sorted. */
+const selectedKeys = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      ".react-flow__node.selected, .react-flow__edge.selected",
+    ),
+  ]
+    .map((el) => el.getAttribute("data-id") ?? "")
+    .sort();
 
 const CORNER = Schematic.Edge.Segmented.CORNER_ATTRIBUTE;
 
@@ -266,7 +306,9 @@ const renderSchematic = async (
     render(<View />, { wrapper, container });
   });
   await waitFor(() => {
-    for (const n of nodes) expect(port(n.key, "1").x).toBeGreaterThan(0);
+    for (const n of nodes)
+      if (n.config.variant !== Schematic.Node.GroupBox.VARIANT)
+        expect(port(n.key, "1").x).toBeGreaterThan(0);
     for (const e of edges) expect(pointsOf(e.key).length).toBeGreaterThan(1);
   });
   // Lines lay out a frame after the symbols they join.
@@ -313,7 +355,8 @@ describe("Schematic editing", () => {
   const canvas = document.createElement("div");
 
   beforeAll(async () => {
-    await page.viewport(1200, 800);
+    // A menu here draws each item 75 px tall, so the page is tall enough for it.
+    await page.viewport(1200, 1000);
     canvas.className = "pluto-canvas--lower2d";
     document.body.appendChild(canvas);
   });
@@ -1081,6 +1124,171 @@ describe("Schematic editing", () => {
         { x: 300 + by.x, y: 118 + by.y },
         { x: 300 + by.x, y: 318 + by.y },
       ]);
+    });
+  });
+
+  describe("groups", () => {
+    const { PADDING } = Schematic.Node.GroupBox;
+    const NODES: NewNode[] = [
+      { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+      { ...valve("a", { x: 100, y: 100 }), parent: "g" },
+      { ...valve("b", { x: 300, y: 100 }), parent: "g" },
+    ];
+    const EDGES = [pipe("p", ["a", "2"], ["b", "1"])];
+
+    const positions = async (s: Rendered): Promise<Record<string, xy.XY>> =>
+      Object.fromEntries((await s.stored()).nodes.map((n) => [n.key, n.position]));
+
+    const FOCUSED = CSS.BEM("schematic", "node", "focused");
+    const focused = (key: string): boolean =>
+      document.querySelector(`.react-flow__node[data-id="${key}"] > .${FOCUSED}`) !=
+      null;
+
+    it("should select a group and the lines it holds on a click of a member", async () => {
+      await renderSchematic(NODES, EDGES);
+      await tap(body("a"));
+      expect(selectedKeys()).toEqual(["a", "b", "g", "p"]);
+      // The group box is the one outline. The spec reads the ring by its offset, which
+      // takes no theme token.
+      const ring = (key: string): string =>
+        getComputedStyle(query(`.react-flow__node[data-id="${key}"]`)).outlineOffset;
+      expect(ring("g")).toBe("2px");
+      expect(ring("a")).toBe("0px");
+    });
+
+    it("should move the whole group on a drag of a member", async () => {
+      const s = await renderSchematic(NODES, EDGES);
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 60, y: 40 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        const by = xy.sub(at.a, { x: 100, y: 100 });
+        expect(by.x).toBeGreaterThan(0);
+        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
+        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
+      });
+    });
+
+    it("should move a member alone after a double-click, and fit the box to it", async () => {
+      const s = await renderSchematic(NODES, EDGES);
+      fireEvent.dblClick(query('.react-flow__node[data-id="a"]'));
+      await waitFor(() => expect(selectedKeys()).toEqual(["a"]));
+      expect(focused("g")).toBe(true);
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: -60, y: 0 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        expect(at.a.x).toBeLessThan(100);
+        expect(at.b).toEqual({ x: 300, y: 100 });
+        expect(at.g).toEqual({ x: at.a.x - PADDING, y: 60 });
+      });
+    });
+
+    it("should select the whole group and leave it on Escape", async () => {
+      await renderSchematic(NODES, EDGES);
+      fireEvent.dblClick(query('.react-flow__node[data-id="a"]'));
+      await waitFor(() => expect(focused("g")).toBe(true));
+      await act(async () => {
+        fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+        fireEvent.keyUp(window, { key: "Escape", code: "Escape" });
+      });
+      await waitFor(() => expect(selectedKeys()).toEqual(["a", "b", "g", "p"]));
+      expect(focused("g")).toBe(false);
+    });
+
+    it("should take only the junction on a press of its tee", async () => {
+      await renderSchematic(
+        [
+          { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+          { ...valve("a", { x: 100, y: 100 }), parent: "g" },
+          { ...junction("j", { x: 300, y: 118 }), parent: "g" },
+          { ...valve("b", { x: 500, y: 100 }), parent: "g" },
+        ],
+        [pipe("aj", ["a", "2"], ["j", "1"]), pipe("jb", ["j", "2"], ["b", "1"])],
+      );
+      await tap(center(query(`.react-flow__node[data-id="j"] .${CSS.B("tee")}`)));
+      expect(selectedKeys()).toEqual(["j"]);
+    });
+  });
+
+  describe("selection clicks", () => {
+    const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 300, y: 100 })];
+
+    // A box selection lays a box over the symbols it takes, which covers them.
+    const boxSelect = async (): Promise<void> => {
+      const a = query('.react-flow__node[data-id="a"]').getBoundingClientRect();
+      const b = query('.react-flow__node[data-id="b"]').getBoundingClientRect();
+      await boxDrag(
+        { x: b.right + 30, y: b.bottom + 30 },
+        { x: a.left - 30, y: a.top - 30 },
+      );
+      await waitFor(() => expect(selectedKeys()).toEqual(["a", "b"]));
+      const at = body("a");
+      expect(
+        document.elementFromPoint(at.x, at.y)?.closest(".react-flow__nodesselection"),
+      ).not.toBeNull();
+    };
+
+    it("should keep only the item a click in the box lands on", async () => {
+      await renderSchematic(NODES);
+      await boxSelect();
+      await tap(body("a"));
+      expect(selectedKeys()).toEqual(["a"]);
+      expect(document.querySelector(".react-flow__nodesselection-rect")).toBeNull();
+    });
+
+    it("should take an item out of the box on a Shift-click", async () => {
+      await renderSchematic(NODES);
+      await boxSelect();
+      await tap(body("b"), { shiftKey: true });
+      expect(selectedKeys()).toEqual(["a"]);
+    });
+
+    it("should clear the selection on a click of empty space in the box", async () => {
+      await renderSchematic(NODES);
+      await boxSelect();
+      await tap(xy.scale(xy.translate(body("a"), body("b")), 0.5));
+      expect(selectedKeys()).toEqual([]);
+    });
+
+    it("should keep only the clicked item of a selection with no box", async () => {
+      await renderSchematic(NODES, [], ["a", "b"]);
+      await tap(body("b"));
+      expect(selectedKeys()).toEqual(["b"]);
+    });
+  });
+
+  describe("lock", () => {
+    const NODES: NewNode[] = [
+      valve("a", { x: 100, y: 100 }),
+      { ...valve("c", { x: 400, y: 300 }), locked: true },
+    ];
+
+    it("should let a press through a locked symbol, so a box selection starts on it", async () => {
+      await renderSchematic(NODES);
+      const at = body("c");
+      expect(
+        document.elementFromPoint(at.x, at.y)?.closest(".react-flow__node"),
+      ).toBeNull();
+      await boxDrag(at, { x: 60, y: 60 });
+      await waitFor(() => expect(selectedKeys()).toEqual(["a"]));
+      expect(toFlow(body("c"))).toEqual(toFlow(at));
+    });
+
+    it("should select a locked symbol on a right click and offer to unlock it", async () => {
+      await renderSchematic(NODES);
+      const at = body("c");
+      fireEvent.contextMenu(document.elementFromPoint(at.x, at.y) ?? document.body, {
+        clientX: at.x,
+        clientY: at.y,
+      });
+      expect(
+        await screen.findByRole("menuitem", { name: /^Unlock/, hidden: true }),
+      ).toBeTruthy();
+      expect(selectedKeys()).toEqual(["c"]);
+      expect(
+        screen.queryByRole("menuitem", { name: /^Delete/, hidden: true }),
+      ).toBeNull();
     });
   });
 
