@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { ethercat } from "@synnaxlabs/client";
 import { describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
@@ -19,29 +20,29 @@ import {
 
 const { canSwitch, of, onlyReaderOf } = EtherCAT.Device.Setup;
 
+type Settings = ethercat.slave.Settings;
+
 const props = (
-  settings: EtherCAT.Device.SlaveProperties["settings"],
+  settings: Settings | undefined,
   inputs = [STRAIN_ENTRY, STRAIN_SAMPLE_ENTRY],
-): EtherCAT.Device.SlaveProperties => ({
-  ...EtherCAT.Device.ZERO_SLAVE_PROPERTIES,
+): Pick<ethercat.slave.Slave, "pdos" | "settings"> => ({
   pdos: { inputs, outputs: [] },
   settings,
 });
 
 /** A card with one bus whose held mode sends data that only DewesoftX reads. */
-const SINGLE_BUS_SETTINGS: EtherCAT.Device.SlaveProperties["settings"] = {
+const SINGLE_BUS_SETTINGS: Settings = {
   ...createSettingsDescription(),
   mode: {
     index: 0x8020,
     subIndex: 7,
     value: 1,
+    unlisted: false,
     shared: true,
     onlyReadBy: "DewesoftX",
     switch: [{ index: 0x8020, subIndex: 7, dataType: "uint16", value: 0, name: "" }],
   },
 };
-
-type Settings = NonNullable<EtherCAT.Device.SlaveProperties["settings"]>;
 
 /** The mode a Driver gave before it named the software and the bus. */
 const withoutNames = (settings: Settings): Settings =>

@@ -19,7 +19,7 @@ import type { ComponentType, FC } from "react";
 import { assert, describe, expect, it } from "vitest";
 
 import { EtherCAT } from "@/feature/ethercat";
-import { createSlaveDevice } from "@/feature/ethercat/testutil";
+import { createBusSlave, createMaster } from "@/feature/ethercat/testutil";
 import { HTTP } from "@/feature/http";
 import { createHTTPDevice } from "@/feature/http/testutil";
 import { Task } from "@/feature/task";
@@ -196,7 +196,7 @@ describe("task tab", () => {
         virtual: true,
       });
       const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-      const slave = await createSlaveDevice(client, rack.key);
+      const slave = await createBusSlave(client, await createMaster(client, rack.key));
       const created = await client.tasks.create({
         name: uniqueName("ethercat"),
         type: EtherCAT.Task.READ_TYPE,

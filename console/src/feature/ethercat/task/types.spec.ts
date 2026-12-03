@@ -29,10 +29,9 @@ const LAST = "4d5e6f70-8192-43a4-9c5d-6e7f80910213";
 
 describe("usableEntries", () => {
   const props = (
-    inputs: EtherCAT.Device.SlaveProperties["pdos"]["inputs"],
-    settings?: EtherCAT.Device.SlaveProperties["settings"],
-  ): EtherCAT.Device.SlaveProperties => ({
-    ...EtherCAT.Device.ZERO_SLAVE_PROPERTIES,
+    inputs: ethercat.slave.InputEntry[],
+    settings?: ethercat.slave.Settings,
+  ): Pick<ethercat.slave.Slave, "pdos" | "settings"> => ({
     pdos: { inputs, outputs: [] },
     settings,
   });
@@ -61,8 +60,9 @@ describe("usableEntries", () => {
 });
 
 describe("isCalibrated", () => {
-  const props = (entry: ethercat.PDOEntry): EtherCAT.Device.SlaveProperties => ({
-    ...EtherCAT.Device.ZERO_SLAVE_PROPERTIES,
+  const props = (
+    entry: ethercat.slave.InputEntry,
+  ): Pick<ethercat.slave.Slave, "pdos" | "settings"> => ({
     pdos: { inputs: [entry], outputs: [] },
     settings: createCalibratedDescription(),
   });
@@ -117,13 +117,7 @@ describe("entryAt", () => {
 });
 
 describe("getUnresolvedMessage", () => {
-  const slave = {
-    name: "EL1008",
-    properties: {
-      ...EtherCAT.Device.ZERO_SLAVE_PROPERTIES,
-      pdos: createRepeatedNamePDOs(),
-    },
-  };
+  const slave = { name: "EL1008", pdos: createRepeatedNamePDOs() };
 
   it("should say when no entry on the slave carries the name", () => {
     expect(EtherCAT.Task.getUnresolvedMessage("Velocity", slave, "inputs")).toBe(
@@ -135,10 +129,7 @@ describe("getUnresolvedMessage", () => {
     const value = { ...STATUS_ENTRY, name: "Value", pdoName: "Channel 1" };
     const single = {
       ...slave,
-      properties: {
-        ...slave.properties,
-        pdos: { inputs: [value, { ...value, pdoName: "Compact" }], outputs: [] },
-      },
+      pdos: { inputs: [value, { ...value, pdoName: "Compact" }], outputs: [] },
     };
     expect(EtherCAT.Task.getUnresolvedMessage("Value", single, "inputs")).toBe(
       "'Value' matches input entry 0x6000:01 (Channel 1) on module EL1008. " +
@@ -148,10 +139,7 @@ describe("getUnresolvedMessage", () => {
 
   it("should list every address that carries the name", () => {
     const outputs = createRepeatedNamePDOs().outputs.slice(0, 2);
-    const two = {
-      ...slave,
-      properties: { ...slave.properties, pdos: { inputs: [], outputs } },
-    };
+    const two = { ...slave, pdos: { inputs: [], outputs } };
     expect(EtherCAT.Task.getUnresolvedMessage("Output", two, "outputs")).toBe(
       "'Output' matches more than one output entry on module EL1008: " +
         "0x7000:01 (Channel 1), 0x7010:01 (Channel 2). Pick an entry.",

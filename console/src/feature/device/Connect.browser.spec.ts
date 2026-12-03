@@ -15,7 +15,11 @@ import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
-import { createSlaveDevice, STATUS_ENTRY } from "@/feature/ethercat/testutil";
+import {
+  createBusSlave,
+  createMaster,
+  STATUS_ENTRY,
+} from "@/feature/ethercat/testutil";
 import { LabJack } from "@/feature/labjack";
 import { createRunningRack, createTestDevice } from "@/platform/device/testutil";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
@@ -92,16 +96,10 @@ describe("Device.useConnectModal", () => {
 
     it("should configure a found EtherCAT slave in the EtherCAT form", async () => {
       const rack = await createRunningRack(client, EtherCAT.Device.HARDWARE.key);
-      const found = await createSlaveDevice(
-        client,
-        rack.key,
-        {
-          name: uniqueName("slave"),
-          network: "eth0",
-          pdos: { inputs: [STATUS_ENTRY], outputs: [] },
-        },
-        false,
-      );
+      const found = await createBusSlave(client, await createMaster(client, rack.key), {
+        identifier: "",
+        pdos: { inputs: [STATUS_ENTRY], outputs: [] },
+      });
       await open({ integration: EtherCAT.Device.HARDWARE.key, rack: rack.key });
       await screen.findByText(found.name);
       fireEvent.click(findButton("Configure"));

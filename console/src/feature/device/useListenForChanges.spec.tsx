@@ -15,7 +15,6 @@ import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
-import { createSlaveDevice } from "@/feature/ethercat/testutil";
 import { createTestDevice } from "@/platform/device/testutil";
 import { CaptureStatuses, createConsoleWrapper } from "@/testutil";
 
@@ -72,7 +71,12 @@ describe("device/useListenForChanges", () => {
   it("names a model by the name that its integration gives it", async () => {
     const { statuses } = await renderListener();
     const rack = await driver.racks.create({ name: uniqueName("rack") });
-    await createSlaveDevice(driver, rack.key, {}, false);
+    await createTestDevice(driver, {
+      configured: false,
+      rack: rack.key,
+      make: "ethercat",
+      model: "slave",
+    });
     await waitFor(() =>
       expect(statuses().find((s) => s.message === "Module connected")).toBeDefined(),
     );

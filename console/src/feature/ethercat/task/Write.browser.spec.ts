@@ -19,18 +19,18 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { assert, beforeAll, describe, expect, it } from "vitest";
 import type { z } from "zod";
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
   CONTROL_ENTRY,
+  createBusSlave,
   createDewesoftXSettings,
   createIdentifier,
+  createMaster,
   createPDOs,
   createRepeatedNamePDOs,
-  createRepeatedNameSlave,
-  createSlaveDevice,
   createUnresolvedWriteChannel,
 } from "@/feature/ethercat/testutil";
 import {
@@ -46,6 +46,21 @@ import {
 } from "@/platform/task/testutil";
 
 const client = createTestClient();
+
+const masters = new Map<rack.Key, Promise<ethercat.master.Master>>();
+
+/** Creates a slave at the end of the bus of the one master of the rack. */
+const createRackSlave = async (
+  rackKey: rack.Key,
+  overrides: Partial<ethercat.slave.New> = {},
+): Promise<ethercat.slave.Slave> => {
+  let master = masters.get(rackKey);
+  if (master == null) {
+    master = createMaster(client, rackKey);
+    masters.set(rackKey, master);
+  }
+  return await createBusSlave(client, await master, overrides);
+};
 
 preloadForms(EtherCAT.Task.FORMS);
 
@@ -101,9 +116,8 @@ const awaitStatus = async (
 
 describe("Write", () => {
   it("should render output channels with their port labels", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     await renderWrite({
@@ -118,9 +132,8 @@ describe("Write", () => {
   });
 
   it("should select a channel with no device when a start finds it", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     const { container } = await renderWrite({
@@ -141,12 +154,10 @@ describe("Write", () => {
   });
 
   it("should not name the channels of a slave without an identifier", async () => {
-    const slave = await createSlaveDevice(
-      client,
-      testRack.key,
-      { identifier: "", network: "eth0", pdos: createPDOs() },
-      false,
-    );
+    const slave = await createRackSlave(testRack.key, {
+      identifier: "",
+      pdos: createPDOs(),
+    });
     await renderWrite({
       ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
       channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
@@ -157,7 +168,9 @@ describe("Write", () => {
   });
 
   it("should label a selected output channel by its PDO and entry names", async () => {
-    const slave = await createRepeatedNameSlave(client, testRack.key);
+    const slave = await createRackSlave(testRack.key, {
+      pdos: createRepeatedNamePDOs(),
+    });
     const { outputs } = createRepeatedNamePDOs();
     await renderWrite({
       ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
@@ -169,8 +182,10 @@ describe("Write", () => {
   });
 
   it("should create command and state channels for each of eight entries that share a name", async () => {
-    const slave = await createRepeatedNameSlave(client, testRack.key);
-    const { identifier } = slave.properties;
+    const slave = await createRackSlave(testRack.key, {
+      pdos: createRepeatedNamePDOs(),
+    });
+    const { identifier } = slave;
     const { outputs } = createRepeatedNamePDOs();
     const { container, draft } = await renderWrite({
       ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
@@ -189,12 +204,9 @@ describe("Write", () => {
     expect(cmds.map(({ name }) => name).sort()).toEqual(
       outputs.map((_, i) => `${identifier}_Channel_${i + 1}_Output_cmd`).sort(),
     );
-    const updated = await client.devices.retrieve({
-      key: slave.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     outputs.forEach((e, i) =>
-      expect(updated.properties.write.channels).toContainEqual({
+      expect(updated.writeBindings).toContainEqual({
         index: e.index,
         subIndex: 1,
         command: cmdKeys[i],
@@ -204,7 +216,9 @@ describe("Write", () => {
   });
 
   it("should show why an unresolved output channel cannot run", async () => {
-    const slave = await createRepeatedNameSlave(client, testRack.key);
+    const slave = await createRackSlave(testRack.key, {
+      pdos: createRepeatedNamePDOs(),
+    });
     await renderWrite({
       ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
       channels: [createUnresolvedWriteChannel(slave.key, "Output")],
@@ -218,7 +232,9 @@ describe("Write", () => {
   });
 
   it("should mark in the list each channel that shares an entry", async () => {
-    const slave = await createRepeatedNameSlave(client, testRack.key);
+    const slave = await createRackSlave(testRack.key, {
+      pdos: createRepeatedNamePDOs(),
+    });
     const { outputs } = createRepeatedNamePDOs();
     await renderWrite({
       ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
@@ -240,9 +256,8 @@ describe("Write", () => {
   });
 
   it("should show that an added channel has no entry only after a start", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     const { container } = await renderWrite({
@@ -266,16 +281,16 @@ describe("Write", () => {
   });
 
   it("should add a channel for every unused output of a slave from the context menu", async () => {
-    const setpoint: ethercat.PDOEntry = {
+    const setpoint: ethercat.slave.OutputEntry = {
+      pdoIndex: 0x1600,
       name: "Setpoint",
       index: 0x7000,
       subIndex: 2,
       bitLength: 16,
       dataType: "int16",
     };
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: { inputs: [], outputs: [CONTROL_ENTRY, setpoint] },
     });
     await renderWrite({
@@ -292,9 +307,8 @@ describe("Write", () => {
 
   it("should create command and state channels, update the slave, and save the task", async () => {
     const identifier = createIdentifier();
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier,
-      network: "eth0",
       pdos: createPDOs(),
     });
     const { container, draft } = await renderWrite({
@@ -322,24 +336,19 @@ describe("Write", () => {
     const state = await client.channels.retrieve(ch.stateChannel);
     expect(state.name).toBe(`${identifier}_Control_state`);
 
-    const updated = await client.devices.retrieve({
-      key: slave.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
-    expect(updated.properties.writeStateIndex).not.toBe(0);
-    expect(updated.properties.write.channels).toEqual([
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
+    expect(updated.writeStateIndex).toBeDefined();
+    expect(updated.writeBindings).toEqual([
       { index: 0x7000, subIndex: 1, command: ch.cmdChannel, state: ch.stateChannel },
     ]);
-    const stateIndex = await client.channels.retrieve(
-      updated.properties.writeStateIndex,
-    );
+    assert(updated.writeStateIndex != null);
+    const stateIndex = await client.channels.retrieve(updated.writeStateIndex);
     expect(stateIndex.name).toBe(`${identifier}_state_time`);
   });
 
   it("should save the stop value typed for a selected channel", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     const { draft } = await renderWrite({
@@ -360,9 +369,8 @@ describe("Write", () => {
   });
 
   it("should honor custom command and state channel names", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     const cmdName = uniqueName("ecat_cmd");
@@ -391,9 +399,8 @@ describe("Write", () => {
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     const config = {
@@ -423,9 +430,8 @@ describe("Write", () => {
   });
 
   it("should recreate only the deleted half of a command and state pair", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     const config = {
@@ -458,9 +464,8 @@ describe("Write", () => {
   });
 
   const deploySlave = async (identifier: string) => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier,
-      network: "eth0",
       pdos: createPDOs(),
     });
     const { container, draft, unmount } = await renderWrite({
@@ -474,17 +479,14 @@ describe("Write", () => {
       EtherCAT.Task.WRITE_SCHEMAS,
     );
     unmount();
-    const updated = await client.devices.retrieve({
-      key: slave.key,
-      schemas: EtherCAT.Device.SLAVE_SCHEMAS,
-    });
+    const updated = await client.ethercat.slaves.retrieve({ key: slave.key });
     return { slave: updated, channel: deployed.config.channels[0], task: deployed.key };
   };
 
   // The Core refuses to delete a slave that a task uses.
   const deleteSlave = async (slave: string, task: string) => {
     await client.tasks.delete(task);
-    await client.devices.delete(slave);
+    await client.ethercat.slaves.delete(slave);
   };
 
   it("should reuse the channels of a deleted slave with the same identifier", async () => {
@@ -494,18 +496,15 @@ describe("Write", () => {
     const second = await deploySlave(identifier);
     expect(second.channel.cmdChannel).toBe(first.channel.cmdChannel);
     expect(second.channel.stateChannel).toBe(first.channel.stateChannel);
-    expect(second.slave.properties.writeStateIndex).toBe(
-      first.slave.properties.writeStateIndex,
-    );
+    expect(second.slave.writeStateIndex).toBe(first.slave.writeStateIndex);
   });
 
   it("should count none of the channels that Start reuses from a deleted slave", async () => {
     const identifier = createIdentifier();
     const first = await deploySlave(identifier);
     await deleteSlave(first.slave.key, first.task);
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier,
-      network: "eth0",
       pdos: createPDOs(),
     });
     await renderWrite({
@@ -541,9 +540,8 @@ describe("Write", () => {
   it("should reject a custom command name that a live slave's channel holds", async () => {
     const cmdChannelName = uniqueName("ecat_cmd");
     const renderSlave = async () => {
-      const slave = await createSlaveDevice(client, testRack.key, {
+      const slave = await createRackSlave(testRack.key, {
         identifier: createIdentifier(),
-        network: "eth0",
         pdos: createPDOs(),
       });
       return await renderWrite({
@@ -579,12 +577,11 @@ describe("Write", () => {
     const base = createIdentifier();
     const deploy = async (
       identifier: string,
-      entry: ethercat.PDOEntry,
+      entry: ethercat.slave.OutputEntry,
       overrides: Partial<ethercat.EntryWriteChannel> = {},
     ) => {
-      const slave = await createSlaveDevice(client, testRack.key, {
+      const slave = await createRackSlave(testRack.key, {
         identifier,
-        network: "eth0",
         pdos: { inputs: [], outputs: [entry] },
       });
       return await renderWrite({
@@ -616,16 +613,17 @@ describe("Write", () => {
   });
 
   it("should show that the slaves of the task are on different networks", async () => {
-    const slaveA = await createSlaveDevice(client, testRack.key, {
+    const slaveA = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
-    const slaveB = await createSlaveDevice(client, testRack.key, {
-      identifier: createIdentifier(),
-      network: "eth1",
-      pdos: createPDOs(),
-    });
+    const slaveB = await createBusSlave(
+      client,
+      await createMaster(client, testRack.key),
+      {
+        pdos: createPDOs(),
+      },
+    );
     await renderWrite({
       ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
       channels: [
@@ -635,16 +633,14 @@ describe("Write", () => {
     });
     expect(
       await screen.findByText(
-        "All modules must be on the same network. Found: eth0, eth1. Pick modules on " +
-          "one network.",
+        "All modules must be on the same network. Pick modules on one network.",
       ),
     ).toBeTruthy();
   });
 
   it("should mark only the enabled channels on a slave that DewesoftX sets up", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: { inputs: [], outputs: [CONTROL_ENTRY] },
       settings: createDewesoftXSettings(true),
     });
@@ -665,39 +661,6 @@ describe("Write", () => {
     expect(getChannelItemStatus(disabled)).toBeUndefined();
   });
 
-  it("should ask for a found slave in place of one with no network", async () => {
-    const lost = await createSlaveDevice(client, testRack.key, {
-      identifier: createIdentifier(),
-      network: "",
-      pdos: createPDOs(),
-    });
-    const found = await createSlaveDevice(client, testRack.key, {
-      identifier: createIdentifier(),
-      network: "eth0",
-      pdos: createPDOs(),
-    });
-    await renderWrite({
-      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
-      channels: [
-        EtherCAT.Task.createEntryWriteChannel(lost.key, CONTROL_ENTRY),
-        EtherCAT.Task.createEntryWriteChannel(found.key, CONTROL_ENTRY),
-      ],
-    });
-    const [lostOption, foundOption] = await screen.findAllByRole("option", {
-      name: /0x7000:01/,
-    });
-    await waitFor(() => expect(getChannelItemStatus(lostOption)).toBe("error"));
-    expect(getChannelItemStatus(foundOption)).toBeUndefined();
-    expect(screen.queryByText(/same network/)).toBeNull();
-    fireEvent.click(lostOption);
-    expect(
-      await screen.findByText(
-        `The Driver has never found ${lost.name} on a network. Select a connected ` +
-          `device for each channel that uses ${lost.name}.`,
-      ),
-    ).toBeTruthy();
-  });
-
   it("should create the task with one channel", async () => {
     const tsk = await createWithHook(
       EtherCAT.Task.useCreateWrite,
@@ -707,9 +670,8 @@ describe("Write", () => {
   });
 
   it("should create the task from a slave with a channel for each output", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     const tsk = await createWithHook(
@@ -723,7 +685,7 @@ describe("Write", () => {
         : ch.type,
     );
     expect(addresses).toEqual(
-      slave.properties.pdos.outputs.map(({ index, subIndex }) => ({
+      slave.pdos.outputs.map(({ index, subIndex }) => ({
         device: slave.key,
         index,
         subIndex,
@@ -735,9 +697,8 @@ describe("Write", () => {
 describe("Write channel names", () => {
   it("should show the names deploying gives the command and state channels", async () => {
     const identifier = createIdentifier();
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier,
-      network: "eth0",
       pdos: createPDOs(),
     });
     await renderWrite({
@@ -752,9 +713,8 @@ describe("Write channel names", () => {
 
 describe("Write channel usage", () => {
   it("should count the state index and each channel and command index", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     await renderWrite({
@@ -770,9 +730,8 @@ describe("Write channel usage", () => {
 
   // The footer plans what Start creates apart from Start, so this ties the two.
   it("should create as many channels at Start as it counts", async () => {
-    const slave = await createSlaveDevice(client, testRack.key, {
+    const slave = await createRackSlave(testRack.key, {
       identifier: createIdentifier(),
-      network: "eth0",
       pdos: createPDOs(),
     });
     const { container, draft } = await renderWrite({
@@ -785,7 +744,7 @@ describe("Write channel usage", () => {
     const counted = Number(data) + Number(indexes);
     await deployAndAwaitTask(client, container, draft.key, EtherCAT.Task.WRITE_SCHEMAS);
     const created = await client.channels.retrieve({
-      where: { name: { startsWith: slave.properties.identifier } },
+      where: { name: { startsWith: slave.identifier } },
     });
     expect(created).toHaveLength(counted);
   });
