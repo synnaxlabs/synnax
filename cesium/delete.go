@@ -116,7 +116,9 @@ func (db *DB) drop(key ChannelKey) {
 	if db.mu.virtualDirs.Contains(key) || db.mu.skippedDirs.Contains(key) {
 		db.mu.virtualDirs.Remove(key)
 		db.mu.skippedDirs.Remove(key)
-		db.startRemoval(key, nil)
+		releaseIndex := db.mu.indexRetains[key]
+		delete(db.mu.indexRetains, key)
+		db.startRemoval(key, releaseIndex)
 		return
 	}
 	u := db.mu.dbs.unary[key]

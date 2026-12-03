@@ -16,9 +16,11 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/observe"
@@ -132,9 +134,69 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			)))
 		}
 	}
+	if err := db.retainSkippedIndexes(ctx); err != nil {
+		return err
+	}
 	db.finishDrops(dirs)
 	db.removeDirs(detached...)
 	return nil
+}
+
+// retainSkippedIndexes takes a retain on the index that the metadata of each skipped
+// directory names, as an open data channel does, so the index of a deleted channel
+// stays
+// while a skipped directory still names it. A delete of the skipped directory releases
+// it.
+func (db *DB) retainSkippedIndexes(ctx context.Context) error {
+	for _, key := range lo.Keys(db.mu.skippedDirs) {
+		dir, err := db.fs.Sub(keyToDirName(key))
+		if err != nil {
+			return err
+		}
+		idx, err := namedIndex(ctx, dir, db.metaCodec)
+		if err != nil {
+			return err
+		}
+		if idx == 0 {
+			continue
+		}
+		idxDB, err := db.openIndex(ctx, idx)
+		// An index that does not load has no files for the retain to keep.
+		if errors.Is(err, meta.ErrInvalid) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		release, err := idxDB.Retain()
+		if err != nil {
+			return err
+		}
+		db.mu.indexRetains[key] = release
+	}
+	return nil
+}
+
+// namedIndex returns the index that the metadata file in dir names, or zero when the
+// file is missing, does not decode, or names no index. It reads the file as stored, so
+// it finds the index of a channel whose metadata does not validate.
+func namedIndex(
+	ctx context.Context,
+	dir fs.FS,
+	codec encoding.Codec,
+) (ChannelKey, error) {
+	exists, err := dir.Exists(meta.File)
+	if err != nil || !exists {
+		return 0, err
+	}
+	ch, err := meta.Read(ctx, dir, codec)
+	if errors.Is(err, meta.ErrInvalid) {
+		return 0, nil
+	}
+	if err != nil || ch.IsIndex {
+		return 0, err
+	}
+	return ch.Index, nil
 }
 
 // finishDrops drops each channel with a live intent. dirs holds the keys of the channel
