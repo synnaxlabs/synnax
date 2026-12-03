@@ -38,14 +38,14 @@ class AccessClient(ResourceClient):
     def __init__(self, layout: LayoutClient):
         super().__init__(layout)
         # Name of the test's project, set by ConsoleCase. Logout clears the
-        # active project, so login() re-selects it to return to the app.
+        # active project, so log_in() re-selects it to return to the app.
         self.bootstrap_project: str | None = None
 
     # -------------------------------------------------------------------------
     # Login/Logout
     # -------------------------------------------------------------------------
 
-    def logout(self) -> None:
+    def log_out(self) -> None:
         """Log out the current user via command palette.
 
         After logout, the login screen will be displayed.
@@ -67,7 +67,7 @@ class AccessClient(ResourceClient):
             state="visible", timeout=5000
         )
 
-    def logout_via_badge(self) -> None:
+    def log_out_via_badge(self) -> None:
         """Log out via the Core badge dropdown.
 
         Clicks the Core badge, then clicks "Log out" in the dropdown.
@@ -87,7 +87,7 @@ class AccessClient(ResourceClient):
             state="visible", timeout=5000
         )
 
-    def login(self, *, username: str, password: str) -> None:
+    def log_in(self, *, username: str, password: str) -> None:
         """Log in as a user.
 
         Assumes the login screen is currently displayed.

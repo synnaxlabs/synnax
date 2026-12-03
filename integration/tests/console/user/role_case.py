@@ -24,7 +24,7 @@ class RoleCase(ConsoleCase):
 
     role_name: str
 
-    def login_as_role(self) -> str:
+    def log_in_as_role(self) -> str:
         """Register a fresh user with ``role_name`` and log in as them.
 
         :returns: The generated username.
@@ -39,8 +39,8 @@ class RoleCase(ConsoleCase):
         )
 
         self.log(f"Logging out and logging in as {username}")
-        self.console.access.logout()
-        self.console.access.login(username=username, password=PASSWORD)
+        self.console.access.log_out()
+        self.console.access.log_in(username=username, password=PASSWORD)
 
         user_badge = self.page.get_by_text(self.role_name, exact=True)
         user_badge.wait_for(state="visible", timeout=10000)

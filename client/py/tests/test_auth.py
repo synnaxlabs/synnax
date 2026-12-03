@@ -210,7 +210,7 @@ class TestAuthRenewal:
         auth, login = _slow_login(1)
         auth.token = "old"
         auth.authenticated = True
-        thread = threading.Thread(target=auth._login)
+        thread = threading.Thread(target=auth._log_in)
 
         async def expire_once(ctx: Context) -> Context:
             if thread.is_alive() or login.requests:
