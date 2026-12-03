@@ -906,6 +906,7 @@ describe("Triggers", () => {
       ["Minus", "-"],
       ["Equal", "="],
       ["Period", "."],
+      ["Quote", "'"],
       ["Space", " "],
     ];
 
