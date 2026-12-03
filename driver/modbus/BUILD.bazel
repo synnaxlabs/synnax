@@ -58,6 +58,7 @@ cc_test(
         "//client/cpp/testutil",
         "//driver/modbus",
         "//driver/modbus/testutil",
+        "//driver/modbus/testutil:server",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",
