@@ -75,8 +75,9 @@ export interface StreamerParams {
   /** Called when the underlying stream fails and reconnection begins. */
   onDrop?: (error: Error) => void;
   /**
-   * Called when the Core drops changes because the stream fell behind. The stream
-   * stays open, and the dropped changes never arrive.
+   * Called when the stream misses changes, because it fell behind or because the
+   * caller's access changed. The stream stays open, and the missed changes never
+   * arrive.
    */
   onMissed?: () => void;
   /** Receives each failed reconnect attempt. Defaults to console.warn. */

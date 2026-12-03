@@ -115,7 +115,7 @@ var _ = Describe("C++ JSON aliases", func() {
 			Panel struct {
 				signal Signal = none
 			}
-		`, `: Signal{::synnax::base::NoneSignal{}}`),
+		`, `: Signal{std::in_place_type<::synnax::base::NoneSignal>}`),
 		Entry("a struct array", `
 			Panel struct {
 				valves Valve[]

@@ -170,7 +170,7 @@ class Client:
             if self.token == token:
                 self.authenticated = False
 
-    def _login(self) -> None:
+    def _log_in(self) -> None:
         """Logs in unless a concurrent renewal already did."""
         with self._login_lock:
             if not self.authenticated:
@@ -194,7 +194,7 @@ class Client:
         def mw(ctx: Context, _next: Next) -> Context:
             retry = self._prepare(ctx)
             if retry:
-                self._login()
+                self._log_in()
                 ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + self.token)
             sent = self.token
             try:
@@ -213,7 +213,7 @@ class Client:
             if retry:
                 # The login is a blocking request, so it runs off the event loop.
                 if not self.authenticated:
-                    await asyncio.to_thread(self._login)
+                    await asyncio.to_thread(self._log_in)
                 ctx.set(_AUTHORIZATION_HEADER, _TOKEN_PREFIX + self.token)
             sent = self.token
             try:

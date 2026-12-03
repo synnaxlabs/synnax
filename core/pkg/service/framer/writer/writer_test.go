@@ -580,11 +580,15 @@ var _ = Describe("Writer", func() {
 			telem.NewSeriesV[float32](1, 2),
 			telem.NewSeriesV[int64](3, 4),
 		}))).To(BeTrue())
+		// The session relays the stored channels and the leased virtual channel in one
+		// frame.
 		Eventually(out.Outlet()).Should(Receive(&res))
+		written := res.Frame
+		Expect(written.Count()).To(Equal(len(keys)))
 		clock := uint32(idxCh.Key())
-		Expect(res.Frame.Get(idxCh.Key()).Series[0].Clock).To(Equal(clock))
-		Expect(res.Frame.Get(dataCh.Key()).Series[0].Clock).To(Equal(clock))
-		Expect(res.Frame.Get(virtualCh.Key()).Series[0].Clock).To(BeZero())
+		Expect(written.Get(idxCh.Key()).Series[0].Clock).To(Equal(clock))
+		Expect(written.Get(dataCh.Key()).Series[0].Clock).To(Equal(clock))
+		Expect(written.Get(virtualCh.Key()).Series[0].Clock).To(BeZero())
 	})
 
 	It("Should replace a clock that a written series brings with its channel's index",

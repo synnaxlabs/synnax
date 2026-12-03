@@ -276,7 +276,7 @@ TEST_P(StateModeTest, RefuseStateFileOfAnotherUser) {
 #endif
 }
 
-/// @brief it should refuse a readable state file given by a bare file name.
+/// @brief it should refuse a readable state file given by a bare filename.
 TEST(StateTest, RefuseReadableRelativeStateFile) {
 #ifdef _WIN32
     GTEST_SKIP() << "Windows files have no POSIX mode";

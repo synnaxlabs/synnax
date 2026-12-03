@@ -241,7 +241,7 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
     const keys = store.keys();
     if (keys.length === 0) return;
     await store.track(async (since) => {
-      const records = await fetchSurvivors(
+      const { found, denied } = await fetchSurvivors(
         async (keys: K[]) =>
           (await this.retrieve(cfg.request({ in: keys }))).map(({ key, uses }) => ({
             key,
@@ -249,7 +249,8 @@ export class Uses<K extends record.Key, R extends Used<K>, Q extends Params & Re
           })),
         keys,
       );
-      store.ingest(records, { mode: "set", since });
+      if (denied.length > 0) store.evict(denied);
+      store.ingest(found, { mode: "set", since });
     });
   }
 

@@ -162,7 +162,10 @@ public:
         bool started = false;
         while (this->breaker.running()) {
             auto wake_reason = loop::WakeReason::Timer;
-            if (started)
+            // Input that arrived after the last pop sent no signal, so it runs now.
+            if (started && !this->inputs.prepare_wait())
+                wake_reason = loop::WakeReason::Input;
+            else if (started)
                 wake_reason = this->loop->wait(this->breaker, timeout, deadline.span);
             started = true;
             const bool is_timer =

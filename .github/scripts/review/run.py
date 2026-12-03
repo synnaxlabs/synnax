@@ -409,7 +409,9 @@ def _command(
     shared prompt in the file at system, and answers in the JSON of the schema.
 
     Restricted mode confines the tools to the working directory and head, and ignores
-    every settings file. Partial messages show when the first response begins.
+    every settings file. Of the MCP servers, it allows only the read-only `actions`
+    server, whose config the launcher adds. Partial messages show when the first
+    response begins.
     """
     return [
         "claude",
@@ -418,6 +420,8 @@ def _command(
         "--tools",
         ",".join(config.tools),
         "--strict-mcp-config",
+        "--allowedTools",
+        "mcp__actions",
         "--permission-mode",
         "dontAsk",
         "--add-dir",

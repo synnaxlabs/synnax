@@ -44,12 +44,12 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/query plugin.
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
-	return Options{FileNamePattern: "retrieve.gen.go"}
+	return Options{FilenamePattern: "retrieve.gen.go"}
 }
 
 // New creates a new go/query plugin with the given options.
@@ -175,7 +175,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, errors.Wrapf(err, "failed to generate %s", e.path)
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FileNamePattern),
+			Path:    fmt.Sprintf("%s/%s", e.path, p.Options.FilenamePattern),
 			Content: content,
 		})
 	}
@@ -1460,7 +1460,7 @@ func (r Retrieve{{$ret.Args}}) OrderBy(o Order{{$ret.Args}}) Retrieve{{$ret.Args
 {{- range $idx := $ret.Indexes}}
 {{- if $idx.IsSorted}}
 
-{{formatDoc (print "OrderBy" $idx.GoName) (print "returns an Order by " $idx.FieldName (or (and $idx.Textual " in lower case") "") ", then by key.")}}
+{{formatDoc (print "OrderBy" $idx.GoName) (print "returns an Order by " $idx.FieldName (or (and $idx.Textual " in lower case") "") ", then in storage order.")}}
 func OrderBy{{$idx.GoName}}(dir gorp.Direction) Order{{$ret.AnyArgs}} {
 	return func(r Retrieve{{$ret.AnyArgs}}) gorp.OrderQuery[{{$ret.KeyType}}, {{$ret.GoName}}] {
 		return r.indexes.{{$idx.StructField}}.Ordered(dir)
@@ -1699,8 +1699,8 @@ func (r Retrieve) Entries(es *[]{{$ret.GoName}}) Retrieve {
 // Limit sets the maximum number of {{$ret.Noun | pluralize}} to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key {{$ret.KeyType}}) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

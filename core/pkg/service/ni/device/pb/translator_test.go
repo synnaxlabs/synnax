@@ -14,7 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/pb"
@@ -99,9 +99,9 @@ var _ = Describe("Translator", func() {
 			DigitalOutput: map[uint16]device.DigitalOutputChannels{
 				1: {
 					StateIndex: new(channel.Key(12)),
-					Lines: map[uint8]device.CommandStatePair{
+					Lines: map[uint8]channel.CommandStatePair{
 						255: {
-							Command: new(channel.Key(13)),
+							Command: 13,
 							State:   new(channel.Key(14)),
 						},
 					},

@@ -36,7 +36,7 @@ inline SecuredChannel SecuredChannel::parse(x::json::Parser parser) {
         ),
         .server_trust = parser.has("server_trust")
                           ? parse_server_trust(parser.child("server_trust"))
-                          : ServerTrust{FirstUseServerTrust{}},
+                          : ServerTrust{std::in_place_type<FirstUseServerTrust>},
     };
 }
 
@@ -53,9 +53,9 @@ inline Connection Connection::parse(x::json::Parser parser) {
     Connection result{
         .endpoint = parser.required_field<std::string>("endpoint"),
         .auth = parser.has("auth") ? parse_auth(parser.child("auth"))
-                                   : Auth{AnonymousAuth{}},
+                                   : Auth{std::in_place_type<AnonymousAuth>},
         .security = parser.has("security") ? parse_security(parser.child("security"))
-                                           : Security{NoneSecurity{}},
+                                           : Security{std::in_place_type<NoneSecurity>},
         .client_timeout = parser.field<::x::telem::TimeSpan>(
             "client_timeout",
             ::x::telem::TimeSpan(5000000000)

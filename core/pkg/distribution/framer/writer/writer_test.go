@@ -872,18 +872,21 @@ var _ = Describe("Writer", func() {
 					int64(4), int64(4),
 				),
 				Entry(
-					"commit the index and the data after a refused write",
+					"commit the index and the data on the second commit after a "+
+						"refused write",
 					func(w1, w2 *writer.Writer, both, _ frameBuilder) {
 						Expect(w1.Write(both([]int64{5}, 14))).To(BeFalse())
 						Expect(w2.Close()).To(Succeed())
 						_, authorized := MustSucceed2(w1.Commit())
 						Expect(authorized).To(BeFalse(), "reports the refused write")
+						_, authorized = MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeTrue())
 						Expect(w1.Close()).To(Succeed())
 					},
 					int64(4), int64(4),
 				),
 				Entry(
-					"commit the data on a retry after a refused write",
+					"commit the data on the second retry after a refused write",
 					func(w1, w2 *writer.Writer, both, index frameBuilder) {
 						Expect(w1.Write(both([]int64{5}, 20))).To(BeFalse())
 						Expect(w2.Write(index(nil, 14))).To(BeTrue())
@@ -891,6 +894,8 @@ var _ = Describe("Writer", func() {
 						Expect(w2.Close()).To(Succeed())
 						_, authorized := MustSucceed2(w1.Commit())
 						Expect(authorized).To(BeFalse(), "reports the refused write")
+						_, authorized = MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeTrue())
 						Expect(w1.Close()).To(Succeed())
 					},
 					int64(5), int64(4),
@@ -921,8 +926,8 @@ var _ = Describe("Writer", func() {
 				),
 			)
 			It(
-				"Should commit the data written before a refused write once the "+
-					"writer controls the index again",
+				"Should store nothing on the commit after a refused write and store "+
+					"the data written before it on the next commit",
 				func(ctx SpecContext) {
 					w1 := openFirst(ctx)
 					w2 := open(ctx, "second", 200, channel.Keys{keys[0]})
@@ -930,6 +935,9 @@ var _ = Describe("Writer", func() {
 					Expect(w2.Close()).To(Succeed())
 					_, authorized := MustSucceed2(w1.Commit())
 					Expect(authorized).To(BeFalse(), "reports the refused write")
+					expectLengths(ctx, 0, 0)
+					_, authorized = MustSucceed2(w1.Commit())
+					Expect(authorized).To(BeTrue())
 					Expect(w1.Close()).To(Succeed())
 					expectLengths(ctx, 4, 4)
 				},
@@ -1141,7 +1149,7 @@ var _ = Describe("Writer", func() {
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetFreeIndexResolver(indexResolver{
+				s.dist.Framer.SetChannelResolver(indexResolver{
 					idxCh.Key():  idxCh.Key(),
 					dataCh.Key(): idxCh.Key(),
 				})
@@ -1213,7 +1221,7 @@ var _ = Describe("Writer", func() {
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetFreeIndexResolver(indexResolver{})
+				s.dist.Framer.SetChannelResolver(indexResolver{})
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           keys,
 					Start:          10 * telem.SecondTS,
@@ -1259,7 +1267,7 @@ var _ = Describe("Writer", func() {
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetFreeIndexResolver(indexResolver{})
+				s.dist.Framer.SetChannelResolver(indexResolver{})
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           keys,
 					Start:          10 * telem.SecondTS,
@@ -1298,13 +1306,13 @@ var _ = Describe("Writer", func() {
 					Virtual:     true,
 				}
 				ch = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{ch}))[0]
-				s.dist.Framer.SetFreeIndexResolver(nil)
+				s.dist.Framer.SetChannelResolver(nil)
 				Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           channel.Keys{ch.Key()},
 					Start:          10 * telem.SecondTS,
 					ControlSubject: testSubject,
 				})).Error().To(MatchError(
-					ContainSubstring("no free index resolver configured"),
+					ContainSubstring("no channel resolver configured"),
 				))
 			},
 		)
@@ -1503,7 +1511,7 @@ var _ = Describe("Writer", func() {
 					},
 				}))
 				data, unindexed := created[0], created[1]
-				s.dist.Framer.SetFreeIndexResolver(indexResolver{
+				s.dist.Framer.SetChannelResolver(indexResolver{
 					idx.Key():  idx.Key(),
 					data.Key(): idx.Key(),
 				})
@@ -1539,20 +1547,24 @@ var _ = Describe("Writer", func() {
 	})
 })
 
-// indexResolver resolves free channel indexes from a fixed key-to-index map.
+// indexResolver resolves the records of free channels from a fixed key-to-index map.
 type indexResolver map[channel.Key]channel.Key
 
-func (r indexResolver) ResolveFreeIndexes(
+func (r indexResolver) Resolve(
 	_ context.Context,
 	keys channel.Keys,
-) (map[channel.Key]channel.Key, error) {
-	indexes := make(map[channel.Key]channel.Key, len(keys))
+) (map[channel.Key]channel.Channel, error) {
+	records := make(map[channel.Key]channel.Channel, len(keys))
 	for _, k := range keys {
 		if idx, ok := r[k]; ok {
-			indexes[k] = idx
+			records[k] = channel.Channel{
+				Leaseholder: k.Lease(),
+				LocalKey:    k.LocalKey(),
+				LocalIndex:  idx.LocalKey(),
+			}
 		}
 	}
-	return indexes, nil
+	return records, nil
 }
 
 type scenario struct {

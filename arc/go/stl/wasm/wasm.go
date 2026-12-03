@@ -34,9 +34,9 @@ type Module struct {
 	Channels      *stlchannels.ProgramState
 	NodeKeySetter NodeKeySetter
 	// BatchCapacity is the guest memory in bytes that one call of a node over a series
-	// can take. A longer series runs in slices that fit. A node keeps at most about
-	// twice this, as the smaller regions it outgrows are not returned. Create refuses a
-	// node when one sample does not fit.
+	// can take. A longer series runs in slices that fit. The batched nodes of the
+	// module share one region that grows to at most this, rounded up to whole pages.
+	// Create refuses a node when one sample does not fit.
 	//
 	// [REQUIRED]
 	BatchCapacity uint32

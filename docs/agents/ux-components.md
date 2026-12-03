@@ -22,7 +22,7 @@ Non-modal dialogs and menus use `--pluto-gray-l1-l2`, halfway between l1 and l2.
 keep the modal surface.
 
 A card on an l1 page uses l0, the same as the shell islands. Settings on the project
-splash is one: its page is l1, so its nav and cards are l0.
+splash sits on an l0 page, so its nav and cards are l1.
 
 Hover moves one fill step from rest, and press moves one more. Disabled text is
 `--pluto-text-disabled`. A disabled outlined control (an input, a select trigger, an
@@ -154,6 +154,8 @@ When unsure, use `prose`.
 - The islands of a pre-workspace surface, such as login or the project splash, are not
   the top bar. Their right end is the Core island, then the island of the theme toggle.
   On the project splash, the Settings gear shares the island of the theme toggle.
+  Settings opened there puts its "Projects" back button at the top of its section list,
+  above the collapse button, never in the islands.
 
 ### Window controls
 
@@ -374,8 +376,10 @@ bound, a log precision, or the line plot X channel.
   port numbers ("X3 48–71"). The tabs wrap to a second line in a narrow pane. The field
   opens on the bank of the channel's port, and the Ports view shows every bank.
 - As the Arc task controls get narrow, the Driver name keeps its space longest. Below
-  450 px, the performance select and redeploy show only their icons. Below 280 px, the
-  Driver select shows only its icon too.
+  450 px, the performance select, auto start, and redeploy show only their icons. Below
+  280 px, the Driver select shows only its icon too.
+- The Arc task controls show the Driver, performance, and auto start as task-wide
+  settings: they stay, read-only, for a user who cannot command the task.
 
 ### Overflow
 
