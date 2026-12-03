@@ -477,7 +477,7 @@ func (s *Server) runAnalysis(
 	if ctx.Err() != nil {
 		return
 	}
-	// Lex content now, so that a request by position does not lex it.
+	// Lex content here instead of in the next request by position.
 	doc.tokens.of(content)
 
 	s.mu.Lock()
@@ -614,7 +614,7 @@ func (s *Server) publishDiagnostics(
 	s.mu.RUnlock()
 
 	pDiagnostics, docIR, docDiag := s.analyze(ctx, content, meta)
-	// Lex content now, so that a request by position does not lex it.
+	// Lex content here instead of in the next request by position.
 	doc.tokens.of(content)
 
 	s.mu.Lock()

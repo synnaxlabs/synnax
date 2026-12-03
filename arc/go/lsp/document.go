@@ -61,8 +61,8 @@ type contentTokens struct {
 	fmtStrings []antlr.Token
 }
 
-// tokenCache holds the tokens of one content until the content changes, so that the
-// semantic tokens, a rename, and each lookup by position share one lex.
+// tokenCache holds the tokens of one content until the content changes. The semantic
+// tokens, a rename, and each lookup by position share them.
 type tokenCache struct {
 	// cfg is the lexer configuration of the content.
 	cfg     parser.Config
