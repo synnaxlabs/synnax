@@ -892,7 +892,7 @@ struct Shared {
     void fill(const uint64_t free) const {
         auto &store = *this->capture->store;
         auto &memory = *this->capture->memory;
-        const auto max = *memory.type(store)->max();
+        const auto max = memory.type(store)->max().value();
         ASSERT_TRUE(memory.grow(store, max - free - memory.size(store)));
     }
 
@@ -968,6 +968,7 @@ x::telem::Series ramp(const size_t count, const double step, const double offset
 TEST(BatchTest, SharesOneRegionAcrossNodes) {
     auto shared = open_shared();
     std::vector<Module::Function> funcs;
+    funcs.reserve(8);
     for (int i = 0; i < 8; i++)
         funcs.push_back(ASSERT_NIL_P(shared.mod->func("add")));
     const auto a = ramp(100'000, 1, 0);
