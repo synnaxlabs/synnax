@@ -2489,6 +2489,32 @@ describe("Answers", () => {
       }
       expect(fetch.mock.calls.length).toBeGreaterThanOrEqual(1 + debounces);
     });
+
+    it("publishes a refetch slower than the gap between changes", async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const table = newTable();
+      let members: string[] = [];
+      const fetch = vi.fn(async () => {
+        const snapshot = [...members];
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        return snapshot;
+      });
+      const answers = searchSpace(table, fetch);
+      answers.onChange({ searchTerm: "x" }, vi.fn());
+      const first = answers.retrieve({ searchTerm: "x" });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(await first).toEqual([]);
+      members = ["a"];
+      for (let i = 0; i < 20; i++) {
+        table.set(`z${i}`, rec(`z${i}`, i));
+        if (i === 0) table.set("a", rec("a", 1));
+        await vi.advanceTimersByTimeAsync(space.DEFAULT_DEBOUNCE.milliseconds / 2);
+      }
+      expect(answers.getCached({ searchTerm: "x" })).toEqual([rec("a", 1)]);
+    });
   });
 
   describe("watches", () => {

@@ -215,7 +215,8 @@ interface Query<
   pendingRechecks?: Set<K>;
   /** Counts fetches and resets. A refetch applies only while it is the newest. */
   generation: number;
-  /** Keys rechecked while a refetch was in flight, replayed over its answer. */
+  /** Keys rechecked while a refetch is in flight, replayed over its answer. Set only
+   *  while a refetch is in flight. */
   refetchRechecks?: Set<K>;
   /** Set when a full limited answer lost a member: it may leave out matches until a
    *  server answer replaces it. */
@@ -824,6 +825,7 @@ export class Space<
           })
         )
           this.report(reason);
+        this.refetchDeferred(query);
         return;
       }
       query.state = { variant: "error", error: errors.fromUnknown(reason) };
@@ -836,6 +838,14 @@ export class Space<
     // applies again.
     this.applyRechecks(query, rechecks);
     this.touch(query);
+    this.refetchDeferred(query);
+  }
+
+  /** Schedules the refetch that a change during the ended refetch deferred. */
+  private refetchDeferred(query: Query<P, K, D, V>): void {
+    if (query.refetchOnSettle !== true) return;
+    query.refetchOnSettle = false;
+    if (query.teardown != null) this.scheduleRefetch(query);
   }
 
   /** The connection epoch, or null when change delivery is off. */
@@ -882,9 +892,9 @@ export class Space<
   }
 
   private scheduleRefetch(query: Query<P, K, D, V>): void {
-    // A fetch in flight publishes its own keys on settle, and a refetch racing
-    // it resolves into a state its result no longer matches, so it is dropped.
-    if (query.state.variant === "loading") {
+    // A fetch in flight can predate the change, and a refetch that starts before it
+    // settles drops its answer. So the change refetches once the fetch ends.
+    if (query.state.variant === "loading" || query.refetchRechecks != null) {
       query.refetchOnSettle = true;
       return;
     }
