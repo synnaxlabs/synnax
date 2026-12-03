@@ -443,6 +443,18 @@ TEST(BuildRequestTest, MergesURLAndPath) {
     EXPECT_FALSE(r.tls.verification_disabled);
 }
 
+/// @brief it should disable TLS verification for a connection that turns off
+/// verify_ssl.
+TEST(BuildRequestTest, DisablesVerification) {
+    auto conn = ConnectionConfig(
+        x::json::Parser(
+            json{{"base_url", "https://example.com"}, {"verify_ssl", false}}
+        )
+    );
+    const auto r = build_request(conn, RequestConfig{.method = Method::GET});
+    EXPECT_TRUE(r.tls.verification_disabled);
+}
+
 /// @brief it should append the request path to the base URL's path.
 TEST(BuildRequestTest, AppendsPathToBasePath) {
     auto conn = ConnectionConfig(

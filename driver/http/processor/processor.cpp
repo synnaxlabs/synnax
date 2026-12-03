@@ -174,8 +174,10 @@ CURL *Processor::create_handle(const Request &req, ActiveTransfer &t) {
     if (!tls.certificate.empty()) {
         set_blob(handle, CURLOPT_SSLCERT_BLOB, tls.certificate);
         curl_easy_setopt(handle, CURLOPT_SSLCERTTYPE, "PEM");
-        set_blob(handle, CURLOPT_SSLKEY_BLOB, tls.private_key);
-        curl_easy_setopt(handle, CURLOPT_SSLKEYTYPE, "PEM");
+        if (!tls.private_key.empty()) {
+            set_blob(handle, CURLOPT_SSLKEY_BLOB, tls.private_key);
+            curl_easy_setopt(handle, CURLOPT_SSLKEYTYPE, "PEM");
+        }
     }
 
     t.method = req.method;

@@ -308,6 +308,25 @@ TEST(ProcessorTest, ClientCertificate) {
     EXPECT_EQ(resp.body, "ok");
 }
 
+/// @brief it should read the client private key from the certificate PEM when the
+/// request has no separate key.
+TEST(ProcessorTest, ClientCertificateWithKey) {
+    testutil::Server server({
+        .routes = {route("/r")},
+        .secure = true,
+        .cert_path = CERT_PATH,
+        .key_path = KEY_PATH,
+        .client_ca_path = CERT_PATH,
+    });
+    ASSERT_NIL(server.start());
+    auto req = make_request(server.base_url(), "/r");
+    req.tls.certificate_authority = read_file(CERT_PATH);
+    req.tls.certificate = read_file(CERT_PATH) + read_file(KEY_PATH);
+    Processor proc;
+    const auto resp = ASSERT_NIL_P(proc.execute(req));
+    EXPECT_EQ(resp.body, "ok");
+}
+
 /// @brief it should give each response of a batch its own time range.
 TEST(ProcessorTest, ParallelPerResponseTimeRanges) {
     const auto server = serve(
