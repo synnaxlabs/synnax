@@ -76,9 +76,9 @@ var _ = Describe("Request", func() {
 		func(line, arg string) {
 			Expect(lineArg(thing, line).Name).To(Equal(arg))
 		},
-		Entry("a number on an ordered line", "serial", "float64"),
+		Entry("an unsigned number on an ordered line", "serial", "safe_uint"),
 		Entry("a string on a set line", "key", "string"),
-		Entry("a number on the elements of a contains line", "counts", "float64"),
+		Entry("a number on the elements of a contains line", "counts", "safe_int"),
 		Entry("a type of the same namespace", "tag", "thing.Label"),
 		Entry("a qualified type", "code", "thing.Label"),
 		Entry("no override", "count", "int64"),
@@ -115,7 +115,7 @@ var _ = Describe("Request", func() {
 				@response type Wire
 			}
 		`
-		Expect(lineArg(source, "serial").Name).To(Equal("float64"))
+		Expect(lineArg(source, "serial").Name).To(Equal("safe_uint"))
 	})
 
 	It("Should reject a @ts type that names no type", func() {

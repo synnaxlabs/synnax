@@ -83,7 +83,7 @@ export const uploadDetailsZ = z.object({
   /** positions holds, for each index, how far Sift has confirmed the upload. */
   positions: positionZ.array().default(() => []),
   /** samples is the number of values Sift has confirmed. */
-  samples: z.number().default(0),
+  samples: z.int().nonnegative().default(0),
 });
 export interface UploadDetails extends z.infer<typeof uploadDetailsZ> {}
 

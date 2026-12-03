@@ -171,7 +171,7 @@ export interface Int32StartupParameter extends z.infer<typeof int32StartupParame
 export const int64StartupParameterZ = startupParameterBaseZ.extend({
   dataType: z.literal("int64"),
   /** value is the value written to the object. */
-  value: z.number(),
+  value: z.int(),
 });
 export interface Int64StartupParameter extends z.infer<typeof int64StartupParameterZ> {}
 
@@ -207,7 +207,7 @@ export interface Uint32StartupParameter extends z.infer<
 export const uint64StartupParameterZ = startupParameterBaseZ.extend({
   dataType: z.literal("uint64"),
   /** value is the value written to the object. */
-  value: z.number(),
+  value: z.int().nonnegative(),
 });
 export interface Uint64StartupParameter extends z.infer<
   typeof uint64StartupParameterZ
