@@ -602,6 +602,8 @@ public:
                 this->state.ack(cmd_key, true);
                 return false;
             }
+            // The error of a past run must not fail this one.
+            this->state.reset();
             this->scopes.reset();
             this->drained = false;
             if (this->control) {
