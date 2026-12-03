@@ -4,7 +4,7 @@
 - **Date**: 2026-12-02
 - **Related**: [RFC 0073 - Authentication](0073-authentication.md),
   [RFC 0113 - Driver](0113-driver-core-outages.md),
-  [RFC 0123 - Freighter HTTP methods](https://github.com/synnaxlabs/synnax/pull/9325),
+  [PR #9325 - [docs] Add RFC 0123 for Freighter HTTP methods](https://github.com/synnaxlabs/synnax/pull/9325),
   [PR #9129 - SY-6895: Make rack and API key creates safe to retry](https://github.com/synnaxlabs/synnax/pull/9129),
   [PR #9130 - SY-6895: Send a saved enrollment ID when the Driver enrolls](https://github.com/synnaxlabs/synnax/pull/9130)
 
