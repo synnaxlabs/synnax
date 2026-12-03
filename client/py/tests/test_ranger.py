@@ -633,7 +633,7 @@ class TestRangeClient:
             """Should read a pattern as an exact name and find no channel"""
             prefix = two_channels[0].name.removesuffix("_1")
             with pytest.raises(sy.NotFoundError, match=f"Channel matching {prefix}_"):
-                rng[f"{prefix}_.*"].to_numpy()
+                rng[f"{prefix}_[12]"].to_numpy()
 
     @pytest.mark.ranger
     class TestRangeKV:
@@ -1395,7 +1395,7 @@ class TestOnCreate:
 
     def latest_state(self, client: sy.Synnax, sample: sy.Series) -> Latest:
         ch = client.channels.retrieve("sy_range_set")
-        state = State([ch])
+        state = State({ch.name: ch.key})
         state.update(sy.Frame([ch.key], [sample]))
         return Latest(state)
 

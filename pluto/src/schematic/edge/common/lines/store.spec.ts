@@ -129,4 +129,20 @@ describe("Lines.createStore", () => {
     expect(store.slid("a")).toBeUndefined();
     expect(onInput).toHaveBeenCalledTimes(2);
   });
+
+  it("should hold the junction under the pointer and notify only when it changes", () => {
+    const store = Lines.createStore();
+    const onHot = vi.fn();
+    const onInput = vi.fn();
+    store.subscribeHot(onHot);
+    store.subscribeInput(onInput);
+    expect(store.hot()).toBeNull();
+    store.setHot("j");
+    store.setHot("j");
+    expect(store.hot()).toBe("j");
+    store.setHot(null);
+    expect(store.hot()).toBeNull();
+    expect(onHot).toHaveBeenCalledTimes(2);
+    expect(onInput).not.toHaveBeenCalled();
+  });
 });
