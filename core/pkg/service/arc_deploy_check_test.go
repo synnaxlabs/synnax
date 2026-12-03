@@ -24,6 +24,7 @@ import (
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -32,10 +33,9 @@ var _ = Describe("Arc deploy check", func() {
 	It("Should record the deployed lists when the Core's Driver configures an Arc "+
 		"task", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
-		l := MustOpen(svctestutil.OpenLayer(ctx, n))
+		l := svctestutil.StartLayer(ctx, n)
 		// The Core's own Driver runs Arc tasks on its rack, which is not the rack of
-		// the
-		// embedded Driver.
+		// the embedded Driver.
 		core := MustSucceed(l.Rack.RetrieveOrCreateEmbedded(
 			ctx,
 			fmt.Sprintf("Node %d", n.Identity.HostKey),
@@ -71,8 +71,9 @@ var _ = Describe("Arc deploy check", func() {
 		// The Driver configures a task when a start command arrives.
 		cmd := l.Task.CommandChannelKey()
 		w := MustSucceed(l.Framer.OpenWriter(ctx, svcframer.WriterConfig{
-			Keys:  channel.Keys{cmd},
-			Start: telem.Now(),
+			Keys:           channel.Keys{cmd},
+			Start:          telem.Now(),
+			ControlSubject: control.Subject{Name: "dc_check"},
 		}))
 		Expect(w.Write(frame.NewUnary(cmd, MustSucceed(telem.NewJSONSeriesV(
 			task.Command{Task: tsk.Key, Type: "start", Key: "dc_start"},
