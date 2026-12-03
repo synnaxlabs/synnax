@@ -984,7 +984,7 @@ class TestEtherCATSlaveResource:
     @pytest.mark.parametrize(
         "change",
         [
-            {"serial": 2**64},
+            {"serial": 2**53},
             {"serial": -1},
             {"pdos": {"inputs": [{**ENTRY, "pdo_index": 0x1A00, "bit_length": 0}]}},
             {"pdos": {"inputs": [{**ENTRY, "pdo_index": 0x1600, "bit_length": 16}]}},
@@ -1004,7 +1004,8 @@ class TestEtherCATSlaveResource:
         ],
     )
     def test_rejects_an_invalid_slave(self, change: dict[str, object]) -> None:
-        """Should reject a serial over 64 bits or below 0, an entry with no bits or in
-        the wrong PDO range, a bad startup value or type, and a zero binding channel."""
+        """Should reject a serial above 2^53 - 1 or below 0, an entry with no bits or
+        in the wrong PDO range, a bad startup value or type, and a zero binding
+        channel."""
         with pytest.raises(ValidationError):
             sy.ethercat.slave.Slave.model_validate({**self.SLAVE, **change})

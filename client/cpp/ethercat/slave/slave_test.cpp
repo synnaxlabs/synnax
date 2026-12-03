@@ -217,6 +217,17 @@ TEST(Slave, KeepsWideSerial) {
     ASSERT_EQ(ASSERT_NIL_P(Slave::from_proto(pb)).serial, (1ULL << 40) + 1);
 }
 
+/// @brief it should reject a serial number above 2^53 - 1.
+TEST(Slave, RejectsSerialAboveCap) {
+    auto j = valid_slave();
+    j["serial"] = 1ULL << 53;
+    x::json::Parser parser(j);
+    Slave::parse(parser);
+    ASSERT_FALSE(parser.ok());
+    ASSERT_EQ(parser.errors->size(), 1);
+    ASSERT_EQ(parser.errors->at(0)["path"], "serial");
+}
+
 /// @brief it should round trip a where tree through protobuf.
 TEST(Where, RoundTripsThroughProto) {
     Where where;
