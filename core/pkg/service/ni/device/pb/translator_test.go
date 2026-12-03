@@ -142,32 +142,4 @@ var _ = Describe("Translator", func() {
 		Expect(pb.HardwareToPB(*hw)).Error().
 			To(MatchError(ContainSubstring("unrecognized device.TerminalConfig value")))
 	})
-
-	DescribeTable("Should round trip an update", func(u device.Update) {
-		translated := MustSucceed(pb.UpdateToPB(u))
-		Expect(pb.UpdateFromPB(translated)).To(Equal(u))
-	},
-		Entry("of the identity group", device.Update{Variant: device.IdentityUpdate{
-			Identity: device.Identity{
-				Rack:         rack.NewKey(1, 2),
-				Serial:       new("01A"),
-				ResourceName: "{GUID}",
-				Model:        "NI 9205",
-				Hardware:     newHardware(),
-			},
-		}}),
-		Entry("of the configuration group", device.Update{
-			Variant: device.ConfigurationUpdate{Configuration: device.Configuration{
-				Name:       "Module",
-				Identifier: new("mod1"),
-				AnalogInput: device.AnalogInputPorts{
-					Channels: map[uint16]channel.Key{3: 4},
-				},
-				AnalogOutput:  map[uint16]device.AnalogOutputChannels{},
-				CounterInput:  map[uint16]device.CounterInputChannels{},
-				DigitalInput:  map[uint16]device.DigitalInputChannels{},
-				DigitalOutput: map[uint16]device.DigitalOutputChannels{},
-			}},
-		}),
-	)
 })

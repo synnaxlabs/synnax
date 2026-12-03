@@ -1237,6 +1237,33 @@ var _ = Describe("Completion", func() {
 			),
 		)
 
+		DescribeTable(
+			"Should complete math.abs as a call",
+			func(ctx SpecContext, content string, line, col int) {
+				server = MustSucceed(
+					lsp.New(
+						lsp.Config{
+							NewRoot: func() *symbol.Symbol { return NewRoot(nil) },
+						},
+					),
+				)
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, docURI, content)
+
+				completions := Completion(
+					server,
+					ctx,
+					docURI,
+					uint32(line),
+					uint32(col),
+				)
+				item := MustBeOk(FindCompletion(completions.Items, "abs"))
+				Expect(ItemTextEdit(item).NewText).To(Equal("math.abs($0)"))
+			},
+			Entry("in a flow", "math.", 0, 5),
+			Entry("in a func body", "func f() {\n    x := math.\n}", 1, 14),
+		)
+
 		It("Should return all members for bare 'math.' prefix", func(ctx SpecContext) {
 			server = MustSucceed(
 				lsp.New(

@@ -170,7 +170,7 @@ _WINDOWS_IDLE = [
 class _OnServer2(Server2Case):
     def driver_warnings(self) -> list[str]:
         pattern = "|".join(_LOG_WARNINGS)
-        lines = self.ssh(f"grep -E '{pattern}' $HOME/hitl/driver.log; true")
+        lines = self.driver.ssh(f"grep -E '{pattern}' $HOME/hitl/driver.log; true")
         return [line for line in lines.splitlines() if line]
 
 
@@ -190,7 +190,7 @@ class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
     def background_load(self) -> Iterator[None]:
         seconds = len(self.bounds) * 60
         # stress-ng stops on its own, so a run that dies leaves no load behind.
-        self.ssh(
+        self.driver.ssh(
             "setsid nohup stress-ng --cpu 0 --vm 2 --vm-bytes 1G --hdd 1 "
             f"--timeout {seconds}s > /dev/null 2>&1 < /dev/null & sleep 1; "
             "pgrep -x stress-ng > /dev/null || "
@@ -199,7 +199,7 @@ class Server2ArcTimerLoaded(_OnServer2, _TimerSpacing):
         try:
             yield
         finally:
-            self.ssh("pkill -x stress-ng; true")
+            self.driver.ssh("pkill -x stress-ng; true")
 
 
 class Server2WaitSamples(Server2Case, _WaitSamples):

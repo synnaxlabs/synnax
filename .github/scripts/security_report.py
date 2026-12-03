@@ -52,6 +52,7 @@ LISTED = 25
 # Characters in the whole report, which keeps it within a Linear description.
 LIMIT = 60_000
 SEVERITY = re.compile(r"^### (Critical|High|Medium|Low): (.+)$", re.MULTILINE)
+NONE = re.compile(r"^No findings\.", re.MULTILINE)
 
 # Sends a JSON payload to a URL with headers and returns the response body.
 Send = Callable[[str, dict[str, Any], dict[str, str]], bytes]
@@ -82,7 +83,8 @@ def read_findings(sarif: dict[str, Any]) -> list[Finding]:
     for run in sarif.get("runs") or []:
         for result in run.get("results") or []:
             level = result.get("level", "warning")
-            if level not in COUNTED:
+            # A suppression is a skip comment in the source, such as checkov:skip.
+            if level not in COUNTED or result.get("suppressions"):
                 continue
             location = ""
             if result.get("locations"):
@@ -174,7 +176,7 @@ def read_agents(jobs: dict[str, Any], key: str) -> list[Scan]:
             findings = [
                 Finding(m[1], m[1].lower(), "", m[2]) for m in SEVERITY.finditer(body)
             ]
-            if not findings and not body.startswith("No findings."):
+            if not findings and not NONE.search(body):
                 log = f"The report has no finding and no `No findings.`:\n\n{body}"
                 scans.append(Scan(name, 1, [], log))
                 continue

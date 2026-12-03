@@ -320,7 +320,8 @@ func InferPostfix(
 			if len(t.Outputs) == 0 {
 				return types.Type{}
 			}
-			t = t.Outputs[0].Type
+			// Analysis freshens the call with the same key, so the types agree.
+			t = types.Freshen(t, ctx.ScopedKey("call", op)).Outputs[0].Type
 		case parser.IIndexOrSliceContext:
 			if op.COLON() == nil && t.Kind == types.KindSeries && t.Elem != nil {
 				t = *t.Elem
@@ -369,10 +370,6 @@ func inferNameType(
 }
 
 func inferCastType(typeCtx parser.ITypeContext) types.Type {
-	// bool conversions are rejected, so the cast has no type.
-	if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
-		return types.Type{}
-	}
 	// Analysis reports a type that does not infer.
 	t, err := InferFromTypeContext(typeCtx)
 	if err != nil {
