@@ -481,8 +481,8 @@ var _ = Describe("Writer", func() {
 						"validation error",
 					dataCh.Key(),
 				)))
-				Expect(MustBeOk(errors.AsType[cesium.ChannelError](w.Close())).Key).
-					To(Equal(uint32(dataCh.Key())))
+				Expect(MustBeOk(errors.AsType[distchannel.Error](w.Close())).Key).
+					To(Equal(dataCh.Key()))
 			},
 		)
 

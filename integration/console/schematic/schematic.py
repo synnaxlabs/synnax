@@ -309,8 +309,8 @@ class Schematic(ConsolePage):
         """Select the edge between two symbol handles by clicking its midpoint.
 
         The orthogonal edge routed between two handles passes through the midpoint
-        of their coordinates, and the edge exposes a wide (30px) interaction path,
-        so a click at that midpoint reliably selects it.
+        of their coordinates. The press zone of an edge is 18 px wide, so a click at
+        that midpoint selects the edge when the route passes within 9 px of it.
         """
         source_x, source_y = self.find_symbol_handle(source_symbol, source_handle)
         target_x, target_y = self.find_symbol_handle(target_symbol, target_handle)

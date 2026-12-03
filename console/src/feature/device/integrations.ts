@@ -75,13 +75,17 @@ const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
 
 const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
 
+const withLabJackMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
+  ...hardware,
+  ContextMenuItems: LabJack.ContextMenuItems,
+  useCreateRead: LabJack.Task.useCreateRead,
+});
+
+const LABJACK_HARDWARE = withLabJackMenus(LabJack.Device.HARDWARE);
+
 export const HARDWARE: Hardware[] = [
   NI_HARDWARE,
-  {
-    ...LabJack.Device.HARDWARE,
-    ContextMenuItems: LabJack.ContextMenuItems,
-    useCreateRead: LabJack.Task.useCreateRead,
-  },
+  LABJACK_HARDWARE,
   {
     ...EtherCAT.Device.HARDWARE,
     ContextMenuItems: EtherCAT.ContextMenuItems,
@@ -92,10 +96,16 @@ export const HARDWARE: Hardware[] = [
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
+const typed = (h: Hardware): Hardware => {
+  if (FLAGS.typedNIDevices && h === NI_HARDWARE)
+    return withNIMenus(NI.Device.TYPED_HARDWARE);
+  if (FLAGS.typedLabJackDevices && h === LABJACK_HARDWARE)
+    return withLabJackMenus(LabJack.Device.TYPED_HARDWARE);
+  return h;
+};
+
 /**
- * The hardware that the connect picker finds and configures. With `typedNIDevices` on,
- * NI lists and configures the typed device table.
+ * The hardware that the connect picker finds and configures. With `typedNIDevices` or
+ * `typedLabJackDevices` on, that make lists and configures its typed device table.
  */
-export const FIND_HARDWARE: Hardware[] = FLAGS.typedNIDevices
-  ? HARDWARE.map((h) => (h === NI_HARDWARE ? withNIMenus(NI.Device.TYPED_HARDWARE) : h))
-  : HARDWARE;
+export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);

@@ -50,12 +50,9 @@ export const TRIGGERS = {
 export const removeShielded = (
   configs: Map<string, Schematic.ElementConfig>,
   parentOf: Map<string, string>,
+  locked: ReadonlySet<string>,
 ): Map<string, Schematic.ElementConfig> => {
-  const shielded = Schematic.Group.shielded(
-    [...configs.keys()],
-    parentOf,
-    Object.fromEntries(configs),
-  );
+  const shielded = Schematic.Group.shielded([...configs.keys()], parentOf, locked);
   if (shielded.size === 0) return configs;
   const m = new Map(configs);
   shielded.forEach((k) => m.delete(k));
@@ -71,20 +68,22 @@ export interface Arrangeable {
 }
 
 /**
- * @param configs - the configs of the selection, with the configs of its groups.
+ * @param configs - the configs of the selection.
+ * @param locked - the keys of the locked nodes.
  * @returns what the arrange commands can act on in the selection.
  */
 export const arrangeableOf = (
   keys: string[],
   configs: Map<string, Schematic.ElementConfig>,
   parentOf: Map<string, string>,
+  locked: ReadonlySet<string>,
 ): Arrangeable => {
   const movable = keys.filter((k) => {
     const cfg = configs.get(k);
     return cfg != null && Schematic.Node.isConfig(cfg) && !parentOf.has(k);
   });
   // Grouped members turn in place, so they rotate when they cannot move alone.
-  const rotatable = [...removeShielded(configs, parentOf).values()].some(
+  const rotatable = [...removeShielded(configs, parentOf, locked).values()].some(
     (cfg) =>
       Schematic.Node.isConfig(cfg) && "orientation" in cfg && cfg.orientation != null,
   );
@@ -158,10 +157,10 @@ const createOperations = ({
     const cfg = configs[k];
     if (cfg != null) selected.set(k, cfg);
   });
-  // The selection holds its groups, so shielding sees locked flags.
-  const editableByKey = removeShielded(selected, parentOf);
+  const locked = Schematic.Group.lockedOf(doc.nodes);
+  const editableByKey = removeShielded(selected, parentOf, locked);
   // Grouped symbols never move alone: boxes align, the dispatch fans out to members.
-  const { movable } = arrangeableOf(keys, selected, parentOf);
+  const { movable } = arrangeableOf(keys, selected, parentOf, locked);
 
   const getLayoutsForAlignment = (): Diagram.NodeLayout[] =>
     movable

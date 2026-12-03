@@ -17,6 +17,7 @@ each value under `gorp.Schematic` and `gorp.Symbol`.
 | `valve_panel_b.hex`, `valve_panel_b.json` | The same options in a second schematic                    |
 | `select_empty_option_key.hex`             | A select option with an empty key                         |
 | `select_duplicate_option_key.hex`         | Two select options with the same key                      |
+| `locked_groups.hex`, `locked_groups.json` | A locked and an unlocked group box, each with members     |
 
 A `core/v0.62.0` Core stores an option value of NaN or infinity as 0, so no file holds
 one.

@@ -182,46 +182,40 @@ export const fanOutMoves = (
 };
 
 /**
- * lockMembers marks grouped symbols and locked group boxes as non-draggable.
- * Returns the input unchanged when there are no groups.
+ * lockMembers marks grouped symbols and locked nodes as non-draggable. Returns the
+ * input unchanged when no node is grouped or locked.
  */
 export const lockMembers = (
   nodes: schematic.Node[],
   parentOf: Map<string, string>,
-  configs: Record<string, schematic.ElementConfig>,
 ): Diagram.Node[] => {
-  if (parentOf.size === 0) return nodes;
-  const undraggable = (key: string): boolean => {
-    if (parentOf.has(key)) return true;
-    const config = configs[key];
-    return isConfig(config) && config.locked === true;
-  };
-  return nodes.map((n) => (undraggable(n.key) ? { ...n, draggable: false } : n));
+  if (parentOf.size === 0 && !nodes.some((n) => n.locked)) return nodes;
+  return nodes.map((n) =>
+    parentOf.has(n.key) || n.locked ? { ...n, draggable: false } : n,
+  );
 };
 
 // Whether any group containing the key is locked.
 const underLocked = (
   key: string,
   parentOf: Map<string, string>,
-  configs: Record<string, schematic.ElementConfig>,
+  locked: ReadonlySet<string>,
 ): boolean => {
-  for (let p = parentOf.get(key); p != null; p = parentOf.get(p)) {
-    const config = configs[p];
-    if (isConfig(config) && config.locked === true) return true;
-  }
+  for (let p = parentOf.get(key); p != null; p = parentOf.get(p))
+    if (locked.has(p)) return true;
   return false;
 };
 
 /**
- * drillIn returns the member and, for a nested group, its members. Null when
- * the key is in no group or a containing group is locked.
+ * drillIn returns the member and, for a nested group, its members. Null when the key
+ * is in no group or a containing group is locked.
  */
 export const drillIn = (
   key: string,
   parentOf: Map<string, string>,
-  configs: Record<string, schematic.ElementConfig>,
+  locked: ReadonlySet<string>,
 ): string[] | null => {
-  if (!parentOf.has(key) || underLocked(key, parentOf, configs)) return null;
+  if (!parentOf.has(key) || underLocked(key, parentOf, locked)) return null;
   return withMembers([key], parentOf);
 };
 
@@ -229,8 +223,12 @@ export const drillIn = (
 export const shielded = (
   keys: readonly string[],
   parentOf: Map<string, string>,
-  configs: Record<string, schematic.ElementConfig>,
-): Set<string> => new Set(keys.filter((k) => underLocked(k, parentOf, configs)));
+  locked: ReadonlySet<string>,
+): Set<string> => new Set(keys.filter((k) => underLocked(k, parentOf, locked)));
+
+/** lockedOf returns the keys of the locked nodes. */
+export const lockedOf = (nodes: readonly schematic.Node[]): Set<string> =>
+  new Set(nodes.filter((n) => n.locked).map((n) => n.key));
 
 /** closure resolves each key to its outermost group and includes its members. */
 export const closure = (

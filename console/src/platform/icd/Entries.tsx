@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, DisconnectedError, icd } from "@synnaxlabs/client";
+import { bus, channel, type device, DisconnectedError, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -66,20 +66,20 @@ import { use as useTree } from "@/platform/icd/tree/use";
 import { Task } from "@/platform/task";
 
 /** The entries of every task form that reads ICD messages from a port or a socket. */
-const ENTRIES = deep.path<{ config: { entries: icd.ReadEntry[] } }>().config.entries;
+const ENTRIES = deep.path<{ config: { entries: bus.ReadEntry[] } }>().config.entries;
 
-const entryPath = (key: string): deep.Path<icd.ReadEntry> => ENTRIES[key];
+const entryPath = (key: string): deep.Path<bus.ReadEntry> => ENTRIES[key];
 
 const MISSING_DESCRIPTION =
   "The ICD no longer has this message. Add a message to the entry, then remove this one.";
 
 /** @returns the payload of each message that one of entries reads and its ICD holds. */
-const payloadsIn = (entries: icd.ReadEntry[], messages: Messages): icd.Payload[] =>
+const payloadsIn = (entries: bus.ReadEntry[], messages: Messages): icd.Payload[] =>
   entries
     .flatMap((e) => e.messages.map((_, r) => messageOf(messages, e, r)?.payload))
     .filter((p) => p != null);
 
-const enabledIn = (entries: icd.ReadEntry[]): icd.ReadEntry[] =>
+const enabledIn = (entries: bus.ReadEntry[]): bus.ReadEntry[] =>
   entries.filter(({ disabled }) => !disabled);
 
 // The Core reads the enabled entries of a task as one stream of one format.
@@ -88,7 +88,7 @@ const enabledIn = (entries: icd.ReadEntry[]): icd.ReadEntry[] =>
  * @returns an empty payload for a new message of entries, beside the messages of the
  * enabled entries, else of any entry, else binary.
  */
-const streamPayload = (entries: icd.ReadEntry[], messages: Messages): icd.Payload => {
+const streamPayload = (entries: bus.ReadEntry[], messages: Messages): icd.Payload => {
   const enabled = payloadsIn(enabledIn(entries), messages);
   const siblings = enabled.length > 0 ? enabled : payloadsIn(entries, messages);
   return createSiblingPayload(siblings, "binary");
@@ -99,7 +99,7 @@ const streamPayload = (entries: icd.ReadEntry[], messages: Messages): icd.Payloa
  * enabled entries, or every format when they read no message.
  */
 const entryFormats = (
-  entries: icd.ReadEntry[],
+  entries: bus.ReadEntry[],
   key: string,
   messages: Messages,
 ): readonly payload.Format[] => {
@@ -158,7 +158,7 @@ type MessageProps = Omit<MessageSectionsProps, "format">;
 
 /** @returns the props that the panels of a message of an entry share. */
 const messageProps = (
-  entry: icd.ReadEntry,
+  entry: bus.ReadEntry,
   read: number,
   prefix: string,
 ): MessageProps => {
@@ -331,7 +331,7 @@ const Panes = ({
       create: (held) => [createNumbered(held, payload)],
     });
     made.current.add(message.key);
-    const entry = icd.readEntryZ.parse({
+    const entry = bus.readEntryZ.parse({
       icd: icdKey,
       messages: [icd.readMessageZ.parse({ message: message.key })],
     });
@@ -451,7 +451,7 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
   const bound = entries
     .filter(({ disabled }) => !disabled)
     .flatMap((source) =>
-      source.messages.flatMap((read, r): BoundMessage<icd.ReadEntry>[] => {
+      source.messages.flatMap((read, r): BoundMessage<bus.ReadEntry>[] => {
         const message = messageOf(messages, source, r);
         if (message == null) return [];
         const fields = readFields<Field>(message.payload.fields, read);

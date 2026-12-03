@@ -168,7 +168,9 @@ describe("lineplot/tree", () => {
       await renderMenu({ plots: [plot], withCore: true });
       fireEvent.click(await screen.findByText("Copy link"));
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(writeText.mock.calls[0][0]).toContain(`lineplot/${plot.key}`);
+      expect(writeText.mock.calls[0][0]).toEqual(
+        expect.stringContaining(`?type=lineplot&key=${plot.key}`),
+      );
     });
 
     it("leaves the plot in place when deletion is canceled", async () => {
