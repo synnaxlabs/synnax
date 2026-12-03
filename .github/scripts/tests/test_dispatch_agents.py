@@ -223,6 +223,15 @@ class TestSelect:
         assert dispatches == []
         assert skipped == ["SY-1: no project"]
 
+    def test_should_keep_the_project_rule_for_a_phase_with_a_cause(self) -> None:
+        """Should skip an RFC phase with no project even when it names a cause."""
+        description = f"{AGENT}- Cause: `console/src/task/Dialog.tsx:132`\n"
+        dispatches, skipped = select(
+            [issue(1, project=None, description=description)], open_prs=set(), cap=3
+        )
+        assert dispatches == []
+        assert skipped == ["SY-1: no project"]
+
     def test_should_dispatch_a_bug_with_no_project(self) -> None:
         """Should start a bug that names its cause and has no RFC or project."""
         dispatches, skipped = select(

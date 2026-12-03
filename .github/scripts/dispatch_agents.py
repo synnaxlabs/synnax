@@ -63,7 +63,7 @@ query($after: String, $team: String!, $label: String!, $numbers: [Float!]!) {
 }
 """
 
-PROMPT = """Implement Linear issue {key}: {title}
+PHASE_PROMPT = """Implement Linear issue {key}: {title}
 
 This is phase {phase} of the RFC at `{rfc}`. Read the RFC and the AGENTS.md files
 before you write code. Do only this phase, as one pull request into `main` that merges
@@ -153,7 +153,7 @@ def dispatch(issue: Issue, fields: dict[str, str]) -> Dispatch:
     key, title = issue.key, issue.title
     if {"RFC", "Phase"} <= fields.keys():
         rfc, phase = fields["RFC"], fields["Phase"]
-        prompt = PROMPT.format(key=key, title=title, phase=phase, rfc=rfc)
+        prompt = PHASE_PROMPT.format(key=key, title=title, phase=phase, rfc=rfc)
         return Dispatch(issue=issue, source=f"{rfc} phase {phase}", prompt=prompt)
     cause = fields["Cause"]
     prompt = BUG_PROMPT.format(key=key, title=title, cause=cause)
@@ -173,14 +173,15 @@ def select(
         if issue.state not in ("backlog", "unstarted") or issue.key in open_prs:
             continue
         fields = agent_fields(issue.description)
-        bug = "Cause" in fields
+        phase = {"RFC", "Phase"} <= fields.keys()
+        bug = not phase and "Cause" in fields
         if issue.project is None and not bug:
             skipped.append(f"{issue.key}: no project")
         elif issue.blocker_states is None:
             skipped.append(f"{issue.key}: too many relations to check its blockers")
         elif any(s != "completed" for s in issue.blocker_states):
             skipped.append(f"{issue.key}: blocked")
-        elif not bug and not {"RFC", "Phase"} <= fields.keys():
+        elif not phase and not bug:
             skipped.append(f"{issue.key}: no RFC and Phase under ## Agent")
         elif in_flight[issue.project] >= cap:
             group = issue.project or "no project"
