@@ -60,6 +60,14 @@ TEST(RackFactoriesTest, BuildsFactoriesForBuiltIntegrations) {
     }
 }
 
+#ifndef SYNNAX_NILINUXRT
+/// @brief it should build LabJack into the Driver on Windows, macOS, and Linux.
+TEST(RackFactoriesTest, BuildsLabJack) {
+    const auto built = built_integrations();
+    EXPECT_NE(std::ranges::find(built, labjack::INTEGRATION_NAME), built.end());
+}
+#endif
+
 /// @brief it should answer the boot start of a disabled scanner with only a disabled
 /// status, so the scanner never shows as starting.
 TEST(RackFactoriesTest, DisabledScannerAtBootNeverShowsAsStarting) {
