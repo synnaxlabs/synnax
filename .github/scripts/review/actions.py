@@ -25,10 +25,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
-from review.post import GH, gh, json_lines
+from review.post import GH, gh
 
 BUDGET = 40
-"""The most `gh` calls that one server makes. A tool makes one or two."""
+"""The most `gh` calls that one server makes. A tool makes one for each page."""
+PAGES = 3
+"""The most pages of 100 that `jobs` and `annotations` read."""
 RUNS = 50
 """The most runs that `runs` returns."""
 LOG_BYTES = 50_000
@@ -40,14 +42,16 @@ _ARG = re.compile(r"[\w.-]+")
 _ESCAPE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _CREATED = re.compile(r"[<>=]{0,2}[\dT:.Z-]+(?:\.\.[\dT:.Z-]+)?")
 _ID = {"type": "integer", "minimum": 1}
-_SUITE = """query($id: ID!) { node(id: $id) { ... on CheckSuite {
-  checkRuns(first: 50) { nodes { databaseId name conclusion
-    annotations(first: 20) { nodes { annotationLevel title message path } } } } } } }"""
+_SUITE = """query($id: ID!, $after: String) { node(id: $id) { ... on CheckSuite {
+  checkRuns(first: 100, after: $after) { totalCount pageInfo { hasNextPage endCursor }
+    nodes { databaseId name conclusion annotations(first: 20) {
+      totalCount nodes { annotationLevel title message path } } } } } } }"""
+_TRUNCATED = "A result with `truncated` true has only part of the `total` items."
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "runs",
         "description": f"Lists at most {RUNS} workflow runs, newest first. `created` "
-        "takes the GitHub search form, such as `>=2026-11-25`.",
+        f"takes the GitHub search form, such as `>=2026-11-25`. {_TRUNCATED}",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -61,7 +65,8 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "jobs",
-        "description": "Lists the jobs of a run, with the steps that failed.",
+        "description": f"Lists at most {PAGES * 100} jobs of a run, with the steps "
+        f"that failed. {_TRUNCATED}",
         "inputSchema": {
             "type": "object",
             "properties": {"run": _ID},
@@ -70,7 +75,8 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "annotations",
-        "description": "Lists the error and warning annotations of each job of a run.",
+        "description": "Lists at most 20 annotations of each job of a run, for at "
+        f"most {PAGES * 100} jobs. {_TRUNCATED}",
         "inputSchema": {
             "type": "object",
             "properties": {"run": _ID},
@@ -120,7 +126,7 @@ class Actions:
         status: str = "",
         created: str = "",
         limit: int = 20,
-    ) -> list[Any]:
+    ) -> dict[str, Any]:
         if workflow and not _ARG.fullmatch(workflow):
             raise ValueError(f"workflow {workflow!r} is not a file name or an ID")
         if created and not _CREATED.fullmatch(created):
@@ -130,45 +136,66 @@ class Actions:
         query = {"branch": branch, "status": status, "created": created}
         fields = [a for k, v in query.items() if v for a in ("-f", f"{k}={v}")]
         jq = (
-            ".workflow_runs[] | {id, workflow: .path, title: .display_title,"
-            " branch: .head_branch, event, status, conclusion, created: .created_at,"
-            " sha: .head_sha[0:10]}"
+            "{total: .total_count, runs: [.workflow_runs[] | {id, workflow: .path,"
+            " title: .display_title, branch: .head_branch, event, status, conclusion,"
+            " created: .created_at, sha: .head_sha[0:10]}]}"
         )
         per = f"per_page={max(1, min(limit, RUNS))}"
-        return json_lines(
-            self._gh("api", "-X", "GET", path, "-F", per, *fields, "--jq", jq)
-        )
+        out = self._gh("api", "-X", "GET", path, "-F", per, *fields, "--jq", jq)
+        page = json.loads(out)
+        return _cut("runs", page["runs"], page["total"])
 
-    def jobs(self, run: int) -> list[Any]:
+    def jobs(self, run: int) -> dict[str, Any]:
         jq = (
-            ".jobs[] | {id, name, conclusion, started: .started_at, completed:"
-            " .completed_at, runner: .runner_name, failed: [.steps[]?"
-            ' | select(.conclusion == "failure") | .name]}'
+            "{total: .total_count, jobs: [.jobs[] | {id, name, conclusion, started:"
+            " .started_at, completed: .completed_at, runner: .runner_name, failed:"
+            ' [.steps[]? | select(.conclusion == "failure") | .name]}]}'
         )
         path = f"repos/{self.repo}/actions/runs/{int(run)}/jobs"
-        return json_lines(
-            self._gh("api", "-X", "GET", path, "-F", "per_page=100", "--jq", jq)
-        )
+        found: list[Any] = []
+        for n in range(1, PAGES + 1):
+            args = ("-F", "per_page=100", "-F", f"page={n}", "--jq", jq)
+            page = json.loads(self._gh("api", "-X", "GET", path, *args))
+            found += page["jobs"]
+            if not page["jobs"] or len(found) >= page["total"]:
+                break
+        return _cut("jobs", found, page["total"])
 
-    def annotations(self, run: int) -> list[Any]:
+    def annotations(self, run: int) -> dict[str, Any]:
         path = f"repos/{self.repo}/actions/runs/{int(run)}"
         suite = self._gh("api", path, "--jq", ".check_suite_node_id").strip()
         jq = (
-            ".data.node.checkRuns.nodes[] | {job: .databaseId, name, conclusion,"
-            " annotations: [.annotations.nodes[] | .message |= .[0:500]]}"
-            " | select(.annotations != [])"
+            ".data.node.checkRuns | {total: .totalCount, read: (.nodes | length),"
+            " next: (if .pageInfo.hasNextPage then .pageInfo.endCursor else null end),"
+            " jobs: [.nodes[] | .annotations as $a | select($a.totalCount > 0)"
+            " | {job: .databaseId, name, conclusion, total: $a.totalCount,"
+            " truncated: ($a.totalCount > ($a.nodes | length)),"
+            " annotations: [$a.nodes[] | .message |= .[0:500]]}]}"
         )
-        query = f"query={_SUITE}"
-        return json_lines(
-            self._gh("api", "graphql", "-f", query, "-f", f"id={suite}", "--jq", jq)
-        )
+        query = ("api", "graphql", "-f", f"query={_SUITE}", "-f", f"id={suite}")
+        found: list[Any] = []
+        read, after = 0, ""
+        for _ in range(PAGES):
+            cursor = ("-f", f"after={after}") if after else ()
+            page = json.loads(self._gh(*query, *cursor, "--jq", jq))
+            found += page["jobs"]
+            read += page["read"]
+            if not (after := page["next"]):
+                break
+        return {
+            "total": page["total"],
+            "truncated": read < page["total"],
+            "jobs": found,
+        }
 
     def log(self, job: int, pattern: str = "", tail: int = 20_000) -> str:
         path = f"repos/{self.repo}/actions/jobs/{int(job)}/logs"
         text = _ESCAPE.sub("", self._gh("api", "--allow-escape-sequences", path))
         if not pattern:
-            end = text.encode()[-max(1, min(tail, LOG_BYTES)) :]
-            return end.decode(errors="ignore")
+            data = text.encode()
+            end = data[-max(1, min(tail, LOG_BYTES)) :]
+            cut = f"Truncated: the last {len(end)} of {len(data)} bytes.\n"
+            return (cut if len(end) < len(data) else "") + end.decode(errors="ignore")
         try:
             rx = re.compile(pattern)
         except re.error as e:
@@ -182,6 +209,10 @@ class Actions:
         return "\n".join(
             found[:MATCHES] + ([f"{more} more lines match."] if more > 0 else [])
         )
+
+
+def _cut(name: str, items: list[Any], total: int) -> dict[str, Any]:
+    return {"total": total, "truncated": len(items) < total, name: items}
 
 
 def handle(actions: Actions, message: Mapping[str, Any]) -> dict[str, Any] | None:
