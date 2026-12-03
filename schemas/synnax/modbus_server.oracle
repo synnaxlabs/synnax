@@ -102,8 +102,8 @@ BaseConnection struct {
     timeout       telem.TimeSpan = 1s {
         @doc value    "is the connect and response timeout."
         @ts type      telem.NumericTimeSpan
-        @validate max 60000000000
-        @validate min 1000000
+        @validate max 1m
+        @validate min 1ms
     }
     retries       uint8 = 1 {
         @doc value    "is the number of immediate retries after a temporary error."
@@ -191,11 +191,11 @@ RequestPolicy struct {
     mask_write_supported bool = false {
         @doc value "is true when bit writes use function code 22."
     }
-    delay                telem.TimeSpan = 0 {
+    delay                telem.TimeSpan = 0s {
         @doc value    "is the wait between two requests."
         @ts type      telem.NumericTimeSpan
-        @validate max 5000000000
-        @validate min 0
+        @validate max 5s
+        @validate min 0s
     }
 
     @doc value  "limits and paces the requests that the Driver sends to a server."
@@ -374,10 +374,10 @@ Stats struct {
         @doc value "is the number of requests answered with an exception."
         @ts type   "number"
     }
-    last_response telem.TimeSpan = 0 {
+    last_response telem.TimeSpan = 0s {
         @doc value "is the time from sending the last answered request to its reply."
     }
-    max_response  telem.TimeSpan = 0 {
+    max_response  telem.TimeSpan = 0s {
         @doc value "is the longest time from sending a request to its reply."
     }
 

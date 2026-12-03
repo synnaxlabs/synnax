@@ -168,7 +168,7 @@ RequestPolicy struct {
     mask_write_supported bool = false {
         @doc value "is true when bit writes use function code 22."
     }
-    delay                telem.TimeSpan = 0 {
+    delay                telem.TimeSpan = 0s {
         @doc value "is the wait between two requests."
     }
 
@@ -329,10 +329,10 @@ Stats struct {
     exceptions    uint64 = 0 {
         @doc value "is the number of requests answered with an exception."
     }
-    last_response telem.TimeSpan = 0 {
+    last_response telem.TimeSpan = 0s {
         @doc value "is the time from sending the last answered request to its reply."
     }
-    max_response  telem.TimeSpan = 0 {
+    max_response  telem.TimeSpan = 0s {
         @doc value "is the longest time from sending a request to its reply."
     }
 

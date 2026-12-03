@@ -65,7 +65,7 @@ Rate float64 {
         frequencies and calculate sample counts over time intervals. A rate is never
         negative.
     """
-    @validate min 0
+    @validate min 0Hz
 }
 
 Size int64 {
