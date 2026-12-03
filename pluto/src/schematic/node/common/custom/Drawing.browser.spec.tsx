@@ -11,6 +11,7 @@ import type { schematic } from "@synnaxlabs/client";
 import { computed, resolve } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { color, type dimensions, location, TimeSpan, type xy } from "@synnaxlabs/x";
+import { ReactFlow } from "@xyflow/react";
 import type { FC, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -662,10 +663,11 @@ const renderMarkerCenter = async (
   spec: schematic.symbol.Spec,
   Container: FC<ContainerProps>,
   orientation: location.Outer,
+  mirrored = false,
 ): Promise<xy.XY> => {
   const { container } = await render(
     <Container orientation={orientation}>
-      <Custom.Drawing spec={spec} orientation={orientation} />
+      <Custom.Drawing spec={spec} orientation={orientation} mirrored={mirrored} />
     </Container>,
   );
   const svg = container.querySelector("svg");
@@ -717,6 +719,68 @@ describe("Custom.Drawing orientation", () => {
         },
       );
     });
+  });
+});
+
+// Where the marker's center lands when the drawing flips across its vertical axis, then
+// turns.
+const MIRRORED_MARKER_CENTERS: Record<location.Outer, xy.XY> = {
+  left: { x: 0.875, y: 0.25 },
+  right: { x: 0.125, y: 0.75 },
+  top: { x: 0.25, y: 0.125 },
+  bottom: { x: 0.75, y: 0.875 },
+};
+
+describe("Custom.Drawing mirrored", () => {
+  const spec = createOrientedSpec(`${BODY}${MARKER}`);
+
+  it.each(location.OUTER_LOCATIONS)(
+    "should flip the drawing before it turns to %s",
+    async (orientation) => {
+      const center = await renderMarkerCenter(spec, Primitive.Div, orientation, true);
+      expect(center.x).toBeCloseTo(MIRRORED_MARKER_CENTERS[orientation].x, 3);
+      expect(center.y).toBeCloseTo(MIRRORED_MARKER_CENTERS[orientation].y, 3);
+    },
+  );
+
+  it("should keep the text of a flipped drawing readable", async () => {
+    const withText = createOrientedSpec(`${BODY}<text x="5" y="10">PT</text>`);
+    const { container } = await render(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} mirrored />
+      </Primitive.Div>,
+    );
+    const text = container.querySelector("text");
+    if (!(text instanceof SVGGraphicsElement)) throw new Error("text not mounted");
+    const matrix = text.getScreenCTM();
+    if (matrix == null) throw new Error("text has no screen matrix");
+    expect(matrix.a).toBeGreaterThan(0);
+  });
+
+  it("should move a handle to the mirrored spot and turn it to face out", async () => {
+    const withHandle: schematic.symbol.Spec = {
+      ...spec,
+      handles: [{ key: "in", position: { x: 0.25, y: 0.5 }, orientation: "left" }],
+    };
+    // Handles draw only inside a React Flow node.
+    const MirroredNode = (): ReactElement => (
+      <Primitive.Div>
+        <Custom.Drawing spec={withHandle} mirrored />
+      </Primitive.Div>
+    );
+    const { container } = await render(
+      <div style={{ width: 400, height: 400 }}>
+        <ReactFlow
+          nodes={[{ id: "n", type: "mirrored", position: { x: 0, y: 0 }, data: {} }]}
+          nodeTypes={{ mirrored: MirroredNode }}
+        />
+      </div>,
+    );
+    const handle = await vi.waitUntil(() =>
+      container.querySelector<HTMLElement>(".react-flow__handle"),
+    );
+    expect(handle.style.left).toBe("75%");
+    expect(handle.getAttribute("data-handlepos")).toBe("right");
   });
 });
 

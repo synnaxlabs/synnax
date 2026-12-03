@@ -14,12 +14,14 @@ import {
   query,
   schematic,
 } from "@synnaxlabs/client";
-import { array, map, verbs, xy } from "@synnaxlabs/x";
+import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { Layers } from "@/schematic/layers";
+import { Order } from "@/schematic/order";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
 import { Synnax } from "@/synnax";
@@ -92,6 +94,22 @@ const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
 // Value equality keeps the set's reference stable across edits that lock nothing.
 export const useLocked = Scope.bindHook(
   createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
+);
+
+/** usePinned returns the keys of the nodes and lines that a lock holds in place. */
+export const usePinned = Scope.bindHook(
+  createSelector<ReadonlySet<string>>(
+    ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
+    setsEqual,
+  ),
+);
+
+/**
+ * useLayers returns the layers of the schematic: its tree and items. Value equality
+ * keeps the reference stable across edits that change no layer, such as a drag.
+ */
+export const useLayers = Scope.bindHook(
+  createSelector<Layers.Layers>((s) => Layers.build(s), deep.equal),
 );
 
 export interface ConfigParams extends KeyParams {
@@ -291,8 +309,10 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
   domain: (client) => client.schematics,
-  // Group fan-out runs first so member moves also get edge path updates, and heal runs
-  // last so it sees every pipe the batch removes.
+  // Group fan-out runs before the edge paths so member moves also get edge path
+  // updates, and heal runs last so it sees every pipe the batch removes. Still moves
+  // drop after the fan-out, so a member that the batch holds in place stays there,
+  // and box refits run after them, so a still frame refits nothing.
   preprocess: (current, actions) =>
     tee.heal(
       current,
@@ -300,7 +320,13 @@ export const {
         current,
         augmentWithEdgePaths(
           current,
-          Group.fanOutMoves(current, dropStillMoves(current, actions)),
+          Group.refitBoxes(
+            current,
+            dropStillMoves(
+              current,
+              Group.fanOutMoves(current, Order.stackNew(current, actions)),
+            ),
+          ),
         ),
       ),
     ),
@@ -359,5 +385,27 @@ export const useUngroup = (): ((selected: readonly string[]) => string[] | null)
     if (result == null) return null;
     dispatch(result.actions);
     return result.freed;
+  };
+};
+
+/**
+ * useMoveLayers returns a callback that drops symbols and groups at a place in the
+ * layers, dispatched as a single undoable step. See {@link Layers.move}. Returns
+ * whether the drop changed the schematic.
+ */
+export const useMoveLayers = (): ((
+  params: Omit<Layers.MoveParams, "nodes">,
+) => boolean) => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch();
+  return (params) => {
+    if (client == null) return false;
+    const s = client.schematics.watch({ key }).getCached();
+    if (!query.isLive(s)) return false;
+    const actions = Layers.move({ ...params, nodes: s.nodes });
+    if (actions.length === 0) return false;
+    dispatch(actions);
+    return true;
   };
 };

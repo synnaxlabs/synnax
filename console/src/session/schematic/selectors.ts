@@ -13,6 +13,7 @@ import type { control, record } from "@synnaxlabs/x";
 import { useStore } from "react-redux";
 
 import {
+  type LayersState,
   type LegendState,
   SLICE_NAME,
   type SliceState,
@@ -145,6 +146,11 @@ export const useSelectTooltipsDisabled = createSelector(selectTooltipsDisabled);
 const selectSnap = (params: KeyedSelectorParams): SnapState => selectState(params).snap;
 
 export const useSelectSnap = createSelector(selectSnap);
+
+const selectLayers = (params: KeyedSelectorParams): LayersState =>
+  selectState(params).layers;
+
+export const useSelectLayers = createSelector(selectLayers);
 
 const selectViewport = (params: KeyedSelectorParams): Viewport =>
   selectState(params).viewport;

@@ -9,7 +9,7 @@
 
 import type { schematic } from "@synnaxlabs/client";
 import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
-import type { CrudeTimeSpan } from "@synnaxlabs/x";
+import { type CrudeTimeSpan, direction, location } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
@@ -27,6 +27,8 @@ import { Region } from "@/schematic/node/common/region";
  * when it sets a fill.
  */
 export const DRAWING_CLASS = CSS.BE("symbol", "drawing");
+
+const MIRRORED_CLASS = CSS.BE("symbol", "mirrored");
 
 export interface DrawingProps extends Primitive.SVGBasedProps {
   spec: schematic.symbol.Spec;
@@ -51,6 +53,11 @@ export interface DrawingProps extends Primitive.SVGBasedProps {
   partClicks?: Record<string, () => void>;
   /** onClickDelay is how long a press on a part lasts before its click runs. */
   onClickDelay?: CrudeTimeSpan;
+  /**
+   * mirrored draws the symbol and its handles flipped across its vertical axis, before
+   * its orientation turns it. Text in the drawing stays readable.
+   */
+  mirrored?: boolean;
 }
 
 const NO_READINGS: Record<string, Reading> = {};
@@ -72,6 +79,7 @@ export const Drawing = ({
   motionDisabled = false,
   partClicks = NO_CLICKS,
   onClickDelay,
+  mirrored = false,
 }: DrawingProps): ReactElement | null => {
   const context = useMotionContext();
   if (context == null && spec.looks.some(moves))
@@ -100,16 +108,25 @@ export const Drawing = ({
         strokeColor={strokeColor}
         className={CSS.cls(DRAWING_CLASS, !builtIn && CSS.B("custom-drawing"))}
       >
-        <g ref={hostRef} {...parts} />
+        <g
+          transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}
+          className={mirrored ? MIRRORED_CLASS : undefined}
+        >
+          <g ref={hostRef} {...parts} />
+        </g>
       </Primitive.SVG>
       <Handle.Boundary orientation={orientation}>
         {spec.handles.map((handle) => (
           <Handle.Handle
             key={handle.key}
             id={handle.key}
-            location={handle.orientation}
+            location={
+              mirrored && direction.construct(handle.orientation) === "x"
+                ? location.swap(handle.orientation)
+                : handle.orientation
+            }
             orientation={orientation}
-            left={handle.position.x * 100}
+            left={(mirrored ? 1 - handle.position.x : handle.position.x) * 100}
             top={handle.position.y * 100}
           />
         ))}

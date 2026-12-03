@@ -18,14 +18,13 @@ import {
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Diagram, Panel as PPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { aether, canvas } from "@synnaxlabs/pluto/ether";
+import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { canvas } from "@synnaxlabs/pluto/ether";
 import { color, location, type xy } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
 import { Schematic } from "@/feature/schematic";
 import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
@@ -42,6 +41,8 @@ import {
   readMenuLabels,
   renderSchematic,
   retrieveConfigs,
+  SchematicBench,
+  STUB_REGISTRY,
   TabToolbar,
   testProjectKey,
 } from "@/feature/schematic/testutil";
@@ -50,50 +51,6 @@ import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import { createTestClientWithGrants, type Grants, installMissingGPU } from "@/testutil";
-
-const stateZ = z.looseObject({});
-
-// The real diagram worker needs a canvas, and the published ether entry does not export
-// the control workers.
-class DiagramStub extends aether.Composite<typeof stateZ> {
-  static readonly TYPE = "Diagram";
-  override schema = stateZ;
-}
-
-class ControllerStub extends aether.Composite<typeof stateZ> {
-  static readonly TYPE = "Controller";
-  override schema = stateZ;
-}
-
-class LegendStub extends aether.Leaf<typeof stateZ> {
-  static readonly TYPE = "Legend";
-  override schema = stateZ;
-}
-
-// Symbols draw through workers that the published ether entry does not export.
-class SymbolNodeStub extends aether.Leaf<typeof stateZ> {
-  static readonly TYPE = "SymbolNode";
-  override schema = stateZ;
-}
-
-class ValueStub extends aether.Leaf<typeof stateZ> {
-  static readonly TYPE = "value";
-  override schema = stateZ;
-}
-
-class StringValueStub extends aether.Leaf<typeof stateZ> {
-  static readonly TYPE = "StringValue";
-  override schema = stateZ;
-}
-
-const REGISTRY = {
-  [DiagramStub.TYPE]: DiagramStub,
-  [ControllerStub.TYPE]: ControllerStub,
-  [LegendStub.TYPE]: LegendStub,
-  [SymbolNodeStub.TYPE]: SymbolNodeStub,
-  [ValueStub.TYPE]: ValueStub,
-  [StringValueStub.TYPE]: StringValueStub,
-};
 
 const EDIT: Grants = {
   retrieve: [
@@ -109,7 +66,7 @@ const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 const openMenu = async (grants: Grants): Promise<void> => {
   await renderSchematic(Content, {
     as: await createTestClientWithGrants(client, grants),
-    additionalRegistry: REGISTRY,
+    additionalRegistry: STUB_REGISTRY,
     sessionState: { editable: false },
     visible: true,
   });
@@ -180,6 +137,7 @@ describe("Schematic tab content", () => {
     const NODES = [tank("a", 0), tank("b", 200), tank("c", 400)];
     const EDGES = [pipe("ab", "a", "b"), pipe("bc", "b", "c")];
     const MODES = ["Disable editing", "Take control"];
+    const ORDER = ["Bring to front", "Bring forward", "Send backward", "Send to back"];
 
     const renderMenu = async (
       selected: string[],
@@ -188,7 +146,7 @@ describe("Schematic tab content", () => {
       const rendered = await renderSchematic(Content, {
         schematic: { nodes, edges },
         sessionState: { editable, selected },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement(nodes[0].key));
@@ -206,7 +164,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste", "Copy properties"],
-        ["Arrange", "Change symbol", "Select connected", "Select same kind"],
+        ["Arrange", "Lock", "Change symbol", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
@@ -214,6 +172,38 @@ describe("Schematic tab content", () => {
       expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
         ["Straighten lines"],
         ["Rotate right", "Rotate left"],
+        ORDER,
+      ]);
+    });
+
+    it("should flip one symbol that draws mirrored", async () => {
+      const valve = schematic.nodeZ.parse({
+        key: "v",
+        position: { x: 0, y: 0 },
+        config: createValveNode(),
+      });
+      const { key } = await renderMenu(["v"], { nodes: [valve], edges: [] });
+      await open(getElement("v"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
+      expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
+        ["Rotate right", "Rotate left", "Flip horizontal", "Flip vertical"],
+        ORDER,
+      ]);
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: /Flip horizontal/, hidden: true }),
+      );
+      await waitFor(async () =>
+        expect((await retrieveConfigs(key)).v).toMatchObject({ mirrored: true }),
+      );
+    });
+
+    it("should offer Copy, Copy properties, Unlock, and the symbol items on a locked symbol", async () => {
+      await renderMenu(["a"], { nodes: [{ ...NODES[0], locked: true }], edges: [] });
+      await open(getElement("a"));
+      expect(readMenuLabels()).toEqual([
+        ["Copy", "Copy properties"],
+        ["Unlock", "Change symbol"],
+        MODES,
       ]);
     });
 
@@ -291,6 +281,7 @@ describe("Schematic tab content", () => {
       await open(getElement("v"));
       expect(readMenuLabels()[1]).toEqual([
         "Arrange",
+        "Lock",
         "Change symbol",
         "Edit symbol",
         "Select connected",
@@ -316,7 +307,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Arrange", "Group", "Select connected", "Select same kind"],
+        ["Arrange", "Group", "Lock", "Select connected", "Select same kind"],
         ["Delete"],
         MODES,
       ]);
@@ -324,6 +315,7 @@ describe("Schematic tab content", () => {
       expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
         ["Align", "Straighten lines"],
         ["Rotate right", "Rotate left"],
+        ORDER,
       ]);
     });
 
@@ -332,6 +324,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()[1]).toEqual([
         "Arrange",
+        "Lock",
         "Select connected",
         "Select same kind",
       ]);
@@ -350,7 +343,7 @@ describe("Schematic tab content", () => {
       await open(getElement("a"));
       expect(readMenuLabels()).toEqual([
         ["Cut", "Copy", "Paste"],
-        ["Arrange", "Ungroup"],
+        ["Arrange", "Ungroup", "Lock"],
         ["Delete"],
         MODES,
       ]);
@@ -378,7 +371,7 @@ describe("Schematic tab content", () => {
     });
 
     it("should act on one line", async () => {
-      await renderMenu(["ab"]);
+      const { key } = await renderMenu(["ab"]);
       await waitFor(() => getElement("ab"));
       await open(getElement("ab"));
       expect(readMenuLabels()).toEqual([
@@ -390,7 +383,16 @@ describe("Schematic tab content", () => {
       fireEvent.click(screen.getByRole("menuitem", { name: /Arrange/, hidden: true }));
       expect(await waitFor(() => readMenuLabels("Arrange"))).toEqual([
         ["Straighten lines"],
+        ORDER,
       ]);
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: /Bring to front/, hidden: true }),
+      );
+      await waitFor(async () => {
+        const { edges } = await client.schematics.retrieve(key);
+        const rank = (k: string) => edges.find((e) => e.key === k)?.zIndex ?? 0;
+        expect(rank("ab")).toBeGreaterThan(rank("bc"));
+      });
     });
 
     it("should act on several lines", async () => {
@@ -448,7 +450,7 @@ describe("Schematic tab content", () => {
       });
     });
 
-    it("should never move a locked symbol when aligning", async () => {
+    it("should skip a locked symbol when aligning", async () => {
       const { key } = await renderMenu(["a", "b", "c"], {
         nodes: [
           { ...tank("a", 0), locked: true },
@@ -583,7 +585,7 @@ describe("Schematic tab content", () => {
         });
       });
 
-      it("should skip the members of a locked group in a paste", async () => {
+      it("should paste onto the members of a locked group", async () => {
         const { key, store } = await renderMenu(["a"], {
           nodes: [
             NODES_WITH_RED[0],
@@ -595,11 +597,13 @@ describe("Schematic tab content", () => {
         });
         await copyFromA(key, store, ["g", "b", "c"]);
         await pasteStyle("c");
-        await waitFor(async () =>
-          expect((await retrieveConfigs(key)).c).toMatchObject({ strokeColor: RED }),
-        );
-        // The paste is one dispatch, so b has its final config once c does.
-        expect("strokeColor" in (await retrieveConfigs(key)).b).toBe(false);
+        await waitFor(async () => {
+          const configs = await retrieveConfigs(key);
+          expect([configs.b, configs.c]).toMatchObject([
+            { strokeColor: RED },
+            { strokeColor: RED },
+          ]);
+        });
       });
 
       // A paste sets no field of a group box, so a copy shows that it is not a target.
@@ -710,7 +714,7 @@ describe("Schematic tab content", () => {
       const { key, store } = await renderSchematic(Content, {
         schematic: { nodes: [TANK] },
         sessionState: { editable },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       // The zoom control shows in both modes, so it proves the controls rendered.
@@ -807,7 +811,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("a"));
@@ -834,7 +838,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("a"));
@@ -855,7 +859,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a", "b"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("b"));
@@ -881,7 +885,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a", "b"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("b"));
@@ -906,7 +910,7 @@ describe("Schematic tab content", () => {
       const { key } = await renderSchematic(Content, {
         schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: TANK }] },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("a"));
@@ -940,7 +944,7 @@ describe("Schematic tab content", () => {
             ],
           },
           sessionState: { editable: true, selected: ["a", "b", "c"] },
-          additionalRegistry: REGISTRY,
+          additionalRegistry: STUB_REGISTRY,
           visible: true,
         });
         await waitFor(() => getElement("c"));
@@ -968,6 +972,109 @@ describe("Schematic tab content", () => {
       },
     );
 
+    // Holds each modifier, then presses and lets go of the key with the modifiers held.
+    const pressWith = async (code: string, modifiers: string[] = []): Promise<void> =>
+      await act(async () => {
+        const held = {
+          altKey: modifiers.includes("Alt"),
+          shiftKey: modifiers.includes("Shift"),
+        };
+        for (const m of modifiers)
+          fireEvent.keyDown(getCanvas(), { code: `${m}Left`, ...held });
+        fireEvent.keyDown(getCanvas(), { code, ...held });
+        fireEvent.keyUp(getCanvas(), { code, ...held });
+        for (const m of [...modifiers].reverse())
+          fireEvent.keyUp(getCanvas(), { code: `${m}Left` });
+      });
+
+    it("should flip the selection on Shift+H while the canvas has the focus", async () => {
+      const { key } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [{ key: "v", position: { x: 0, y: 0 }, config: createValveNode() }],
+        },
+        sessionState: { editable: true, selected: ["v"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("v"));
+      getCanvas().focus();
+      await pressWith("KeyH", ["Shift"]);
+      await waitFor(async () =>
+        expect((await retrieveConfigs(key)).v).toMatchObject({ mirrored: true }),
+      );
+    });
+
+    it("should space the selection on Alt+Shift+H without a flip", async () => {
+      const at = (x: number) => ({ x, y: 0 });
+      const { key } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [
+            { key: "a", position: at(0), config: createValveNode() },
+            { key: "b", position: at(100), config: createValveNode() },
+            { key: "c", position: at(400), config: createValveNode() },
+          ],
+        },
+        sessionState: { editable: true, selected: ["a", "b", "c"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitFor(() => getElement("c"));
+      getCanvas().focus();
+      await pressWith("KeyH", ["Alt", "Shift"]);
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        // The middle symbol lands its first handle on the grid, near the even spot.
+        const b = nodes.find((n) => n.key === "b")?.position;
+        expect(b?.y).toBe(0);
+        expect(Math.abs((b?.x ?? Infinity) - 200)).toBeLessThanOrEqual(
+          Diagram.snap.GRID / 2,
+        );
+      });
+      const configs = await retrieveConfigs(key);
+      expect(["a", "b", "c"].map((k) => configs[k])).toEqual(
+        ["a", "b", "c"].map(() => expect.objectContaining({ mirrored: false })),
+      );
+    });
+
+    it.each([
+      { trigger: "]", code: "BracketRight", modifiers: [], selected: "a" },
+      { trigger: "[", code: "BracketLeft", modifiers: [], selected: "b" },
+      { trigger: "Alt+]", code: "BracketRight", modifiers: ["Alt"], selected: "a" },
+      { trigger: "Alt+[", code: "BracketLeft", modifiers: ["Alt"], selected: "b" },
+    ])(
+      "should move the selection in the order on $trigger",
+      async ({ trigger, code, modifiers, selected }) => {
+        // a and b overlap, so a one-step move passes the other, over the lines.
+        const { key } = await renderSchematic(Content, {
+          schematic: {
+            nodes: [
+              { key: "a", position: { x: 0, y: 0 }, config: createValveNode() },
+              { key: "b", position: { x: 10, y: 0 }, config: createValveNode() },
+            ],
+          },
+          sessionState: { editable: true, selected: [selected] },
+          additionalRegistry: STUB_REGISTRY,
+          visible: true,
+        });
+        // React Flow shows a symbol once it measures it, and a step reads that size.
+        await waitFor(() =>
+          ["a", "b"].forEach((k) =>
+            expect(getElement(k).style.visibility).toBe("visible"),
+          ),
+        );
+        getCanvas().focus();
+        await pressWith(code, modifiers);
+        await waitFor(async () => {
+          const { nodes } = await client.schematics.retrieve(key);
+          const z = (k: string) => nodes.find((n) => n.key === k)?.zIndex ?? 0;
+          expect(z("a")).toBeGreaterThan(z("b"));
+          // Send to back puts the symbol under the lines, and a step does not.
+          if (trigger === "[") expect(z("b")).toBeLessThanOrEqual(-2);
+          else expect(z("b")).toBeGreaterThanOrEqual(0);
+        });
+      },
+    );
+
     it("should rotate the selection as it is when R fires", async () => {
       const { key, store } = await renderSchematic(Content, {
         schematic: {
@@ -977,7 +1084,7 @@ describe("Schematic tab content", () => {
           ],
         },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("b"));
@@ -1000,23 +1107,19 @@ describe("Schematic tab content", () => {
     // would drop and add that listener on each frame.
     it("should not re-render the arrange keys when a symbol moves", async () => {
       const { Counted, counts, reset } = createRenderCounter();
-      const Bench = (): ReactElement => {
-        const { key } = PPanel.useTabResource();
-        return (
-          <>
-            <Content />
-            <PSchematic.Suspended schematicKey={key}>
-              <Counted id="keys">
-                <ArrangeKeys />
-              </Counted>
-            </PSchematic.Suspended>
-          </>
-        );
-      };
+      // The keys mount inside the canvas, since an order change and a flip read where
+      // the symbols draw.
+      const Bench = (): ReactElement => (
+        <SchematicBench>
+          <Counted id="keys">
+            <ArrangeKeys />
+          </Counted>
+        </SchematicBench>
+      );
       const { key } = await renderSchematic(Bench, {
         schematic: { nodes: [{ key: "a", position: { x: 0, y: 0 }, config: TANK }] },
         sessionState: { editable: true, selected: ["a"] },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       await waitFor(() => getElement("a"));
@@ -1062,7 +1165,7 @@ describe("Schematic tab content", () => {
             changing: false,
           },
         },
-        additionalRegistry: REGISTRY,
+        additionalRegistry: STUB_REGISTRY,
         visible: true,
       });
       // A person selects symbols that the canvas has drawn, and the tab measures them.

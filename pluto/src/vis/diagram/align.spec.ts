@@ -1145,3 +1145,41 @@ describe("straightenLines", () => {
     expect(moves.size).toBe(0);
   });
 });
+
+describe("flipNodesAcrossCenter", () => {
+  const createLayouts = (): Diagram.NodeLayout[] => [
+    new Diagram.NodeLayout(
+      "n1",
+      box.construct({ x: 0, y: 0 }, { width: 100, height: 40 }),
+      [],
+    ),
+    new Diagram.NodeLayout(
+      "n2",
+      box.construct({ x: 300, y: 100 }, { width: 50, height: 60 }),
+      [],
+    ),
+  ];
+
+  it("should return an empty array for empty input", () => {
+    expect(Diagram.flipNodesAcrossCenter([], "x")).toEqual([]);
+  });
+
+  it("should trade the left and right ends across a horizontal flip", () => {
+    const outputs = Diagram.flipNodesAcrossCenter(createLayouts(), "x");
+    expect(box.topLeft(outputs[0].box)).toEqual({ x: 250, y: 0 });
+    expect(box.topLeft(outputs[1].box)).toEqual({ x: 0, y: 100 });
+  });
+
+  it("should trade the top and bottom ends across a vertical flip", () => {
+    const outputs = Diagram.flipNodesAcrossCenter(createLayouts(), "y");
+    expect(box.topLeft(outputs[0].box)).toEqual({ x: 0, y: 120 });
+    expect(box.topLeft(outputs[1].box)).toEqual({ x: 300, y: 0 });
+  });
+
+  it("should keep the sizes and the bounds of the layouts", () => {
+    const before = box.bound(createLayouts().map((l) => l.box));
+    const outputs = Diagram.flipNodesAcrossCenter(createLayouts(), "x");
+    expect(box.dims(outputs[0].box)).toEqual({ width: 100, height: 40 });
+    expect(box.bound(outputs.map((l) => l.box))).toEqual(before);
+  });
+});

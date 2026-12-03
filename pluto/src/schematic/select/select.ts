@@ -15,6 +15,9 @@ export interface Params {
   nodes: schematic.Node[];
   edges: schematic.Edge[];
   selected: string[];
+  /** pinned holds the keys that a lock holds in place. The selection never grows into
+   * them. */
+  pinned: ReadonlySet<string>;
 }
 
 /**
@@ -23,7 +26,7 @@ export interface Params {
  * each pipe and symbol that joins the selection.
  * @returns the selected keys, then the added keys.
  */
-export const connected = ({ nodes, edges, selected }: Params): string[] => {
+export const connected = ({ nodes, edges, selected, pinned }: Params): string[] => {
   const sel = new Set(selected);
   const junctions = new Set(
     nodes.filter((n) => Node.isJunction(n.config)).map((n) => n.key),
@@ -40,7 +43,7 @@ export const connected = ({ nodes, edges, selected }: Params): string[] => {
     const seen = new Set<string>();
     const queue = [...selected];
     for (let k = queue.pop(); k != null; k = queue.pop()) {
-      if (seen.has(k)) continue;
+      if (seen.has(k) || (pinned.has(k) && !sel.has(k))) continue;
       seen.add(k);
       const pipe = pipes.get(k);
       if (pipe != null) queue.push(pipe.source.node, pipe.target.node);
@@ -61,7 +64,7 @@ export const connected = ({ nodes, edges, selected }: Params): string[] => {
  * pneumatic. Group boxes are never added.
  * @returns the selected keys, then the added keys.
  */
-export const sameKind = ({ nodes, edges, selected }: Params): string[] => {
+export const sameKind = ({ nodes, edges, selected, pinned }: Params): string[] => {
   const sel = new Set(selected);
   const items: [string, string][] = [
     ...nodes
@@ -70,6 +73,8 @@ export const sameKind = ({ nodes, edges, selected }: Params): string[] => {
     ...edges.map((e): [string, string] => [e.key, `pipe:${e.config.variant}`]),
   ];
   const kinds = new Set(items.filter(([k]) => sel.has(k)).map(([, kind]) => kind));
-  const added = items.filter(([k, kind]) => kinds.has(kind) && !sel.has(k));
+  const added = items.filter(
+    ([k, kind]) => kinds.has(kind) && !sel.has(k) && !pinned.has(k),
+  );
   return [...selected, ...added.map(([k]) => k)];
 };

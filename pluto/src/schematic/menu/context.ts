@@ -9,6 +9,7 @@
 
 import { context } from "@synnaxlabs/lyra/context";
 import type { xy } from "@synnaxlabs/x";
+import type { ReactNode } from "react";
 
 /**
  * What a schematic menu acts on. A selection of symbols and lines together is
@@ -51,6 +52,15 @@ export interface ContextValue {
   ungroup: () => void;
   /** Deletes the selection. */
   remove: () => void;
+  /**
+   * Whether a lock holds each item the menu acts on in place. Copy, the symbol items,
+   * and Unlock are the edits such a selection takes.
+   */
+  locked: boolean;
+  /** Locks what the menu acts on, or unlocks it when all of it is locked. */
+  toggleLock: () => void;
+  /** Unlocks every locked symbol and group. */
+  unlockAll: () => void;
 }
 
 const [Context, useContextBase] = context.create<ContextValue>({
@@ -65,3 +75,28 @@ export { Context };
  * @throws if the caller renders outside the menu of a schematic.
  */
 export const useContext = (): ContextValue => useContextBase("Schematic.Menu");
+
+/** What a caller opens the menu of a schematic on. */
+export interface OpenParams {
+  /** keys is what the menu acts on. */
+  keys: string[];
+  /** at is where the menu opens, on the screen. */
+  at: xy.XY;
+  /** items go over the items of the menu, with a divider between. */
+  items?: ReactNode;
+}
+
+const [OpenContext, useOpenContext] = context.create<(params: OpenParams) => void>({
+  displayName: "Schematic.Menu.OpenContext",
+  providerName: "Schematic.Schematic",
+});
+
+export { OpenContext };
+
+/**
+ * @returns a function that opens the menu of the schematic at a point, as a right-click
+ * on the canvas does. Call it from a child of the schematic. It opens nothing when the
+ * schematic has no menu.
+ */
+export const useOpen = (): ((params: OpenParams) => void) =>
+  useOpenContext("Schematic.Menu.useOpen");

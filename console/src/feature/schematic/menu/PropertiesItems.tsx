@@ -30,11 +30,9 @@ export const PropertiesItems = (): ReactElement | null => {
   const { editable, target, keys } = Schematic.Menu.useContext();
   const selected = editable && target !== "canvas" ? keys : [];
   const configs = Schematic.useConfigs({ keys: selected });
-  const parentOf = Schematic.useParentOf();
-  const locked = Schematic.useLocked();
   const copied = Session.Schematic.useSelectCopied();
   const { copy, paste } = useClipboard();
-  const targets = targetsOf(configs, parentOf, locked);
+  const targets = targetsOf(configs);
   const copyable = sourceOf(targets) != null;
   const pastable = copied == null ? [] : pastableOf(copied, targets);
   if (!copyable && pastable.length === 0) return null;

@@ -16,7 +16,7 @@ import {
   arrangeableOf,
   straightenableOf,
   TRIGGERS,
-  useArrange,
+  useCanvasArrange,
 } from "@/feature/schematic/arrange";
 
 interface Entry {
@@ -47,29 +47,48 @@ const ROTATE: Entry[] = [
   { command: "rotateLeft", icon: <Icon.RotateGroup.CCW />, label: "Rotate left" },
 ];
 
+const FLIP: Entry[] = [
+  {
+    command: "flipHorizontal",
+    icon: <Icon.Flip.Horizontal />,
+    label: "Flip horizontal",
+  },
+  { command: "flipVertical", icon: <Icon.Flip.Vertical />, label: "Flip vertical" },
+];
+
+const ORDER: Entry[] = [
+  { command: "bringToFront", icon: <Icon.Order.Front />, label: "Bring to front" },
+  { command: "bringForward", icon: <Icon.Order.Forward />, label: "Bring forward" },
+  { command: "sendBackward", icon: <Icon.Order.Backward />, label: "Send backward" },
+  { command: "sendToBack", icon: <Icon.Order.Back />, label: "Send to back" },
+];
+
 /**
  * The Arrange submenu in edit mode: Align and Space evenly for two and three symbols
  * that can move, Straighten lines for the lines in or leaving the selection, then
- * Rotate. The symbol that the menu opened on stays still. Renders nothing on the
- * canvas, or when no command applies.
+ * Rotate and Flip, then the order of symbols and lines. The symbol that the menu opened
+ * on stays still. Renders nothing on the canvas, or when no command applies.
  */
 export const ArrangeItem = (): ReactElement | null => {
   const { editable, target, keys, node } = Schematic.Menu.useContext();
   const nodeTarget = target === "symbol" || target === "symbols" || target === "group";
-  const selected = editable && nodeTarget ? keys : [];
+  const lineTarget = target === "line" || target === "lines";
+  const selected = editable && (nodeTarget || lineTarget) ? keys : [];
   const configs = Schematic.useConfigs({ keys: selected });
   const parentOf = Schematic.useParentOf();
-  const locked = Schematic.useLocked();
+  const pinned = Schematic.usePinned();
   const edges = Schematic.useAllEdges();
-  const arrange = useArrange();
-  const { movable, rotatable } = arrangeableOf(selected, configs, parentOf, locked);
+  const arrange = useCanvasArrange();
+  const { movable, rotatable, flippable, orderable } = arrangeableOf(
+    selected,
+    configs,
+    parentOf,
+    pinned,
+  );
   const align = movable.length >= 2;
   const space = movable.length >= 3;
-  const straighten =
-    editable &&
-    target !== "canvas" &&
-    straightenableOf(keys, edges, parentOf).length > 0;
-  if (!align && !straighten && !rotatable) return null;
+  const straighten = straightenableOf(selected, edges, parentOf, pinned).length > 0;
+  if (!align && !straighten && !rotatable && !flippable && !orderable) return null;
   const renderEntry = ({ command, icon, label }: Entry): ReactElement => (
     <Menu.Item
       key={command}
@@ -123,6 +142,9 @@ export const ArrangeItem = (): ReactElement | null => {
           )}
           <Menu.Divider />
           {rotatable && ROTATE.map(renderEntry)}
+          {flippable && FLIP.map(renderEntry)}
+          <Menu.Divider />
+          {orderable && ORDER.map(renderEntry)}
         </Menu.Menu>
       </Menu.Dialog>
     </Menu.Sub>

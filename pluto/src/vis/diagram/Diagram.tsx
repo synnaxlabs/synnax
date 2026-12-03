@@ -133,9 +133,11 @@ const PRO_OPTIONS: ProOptions = {
   hideAttribution: true,
 };
 
-// Holding Shift turns a click into a toggle of that element in the selection. Command
-// (Control) is not one of these keys: held during a drag, it inverts snapping.
-const MULTI_SELECT_KEY_CODES = ["Shift"];
+/**
+ * The keys that turn a click into a toggle of that element in the selection. Command
+ * (Control) is not one of these keys: held during a drag, it inverts snapping.
+ */
+export const MULTI_SELECT_KEY_CODES: Triggers.Key[] = ["Shift"];
 
 // A modified click on a node or edge belongs to the selection, so only a click on the
 // empty canvas resets the zoom.
@@ -166,6 +168,7 @@ export interface DiagramProps
       | "onNodeDragStart"
       | "edgesReconnectable"
       | "isValidConnection"
+      | "elevateNodesOnSelect"
     > {
   edges: diagram.Edge[];
   nodes: diagram.Node[];
@@ -594,17 +597,20 @@ export const create = ({
         viewportSyncRef.current,
       );
 
+    // A text field in the diagram, such as a search field in a child panel, keeps its
+    // own clipboard.
     const handleCopy = (e: ReactClipboardEvent<HTMLDivElement>): void => {
+      if (isInputOrContentEditable(e)) return;
       onCopy?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handleCut = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onCut?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handlePaste = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onPaste?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 

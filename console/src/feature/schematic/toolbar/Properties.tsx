@@ -15,7 +15,7 @@ import { Properties as PProperties, Schematic } from "@synnaxlabs/pluto";
 import { deep } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
-import { arrangeableOf, removeShielded } from "@/feature/schematic/arrange";
+import { arrangeableOf } from "@/feature/schematic/arrange";
 import { ArrangeTab, hasArrange } from "@/feature/schematic/toolbar/ArrangeTab";
 import { ControlTab, hasControl } from "@/feature/schematic/toolbar/ControlTab";
 import { hasLabel, LabelTab } from "@/feature/schematic/toolbar/LabelTab";
@@ -89,56 +89,43 @@ interface MultiConfigProps {
 const MultiConfig = ({ configByKey }: MultiConfigProps): ReactElement => {
   const selected = Session.Schematic.useSelectSelected();
   const parentOf = Schematic.useParentOf();
-  const locked = Schematic.useLocked();
+  const pinned = Schematic.usePinned();
   const schematicKey = Schematic.useKey();
   const sessionDispatch = Session.useDispatch();
   const tab = Session.Schematic.useSelectPropertiesTab({ key: schematicKey });
   const handleTabChange = (tab: PProperties.TabKey) =>
     sessionDispatch(Session.Schematic.setPropertiesTab({ key: schematicKey, tab }));
-  const arrangeable = arrangeableOf(selected, configByKey, parentOf, locked);
-  const configs = removeShielded(configByKey, parentOf, locked);
-  const total = totalOf(configs);
-
-  // Group boxes have no properties, so a locked group with its members has nothing to
-  // edit until it unlocks.
-  const groupsOnly = [...configs.values()].every(
-    (cfg) => cfg.variant === Schematic.Node.GroupBox.VARIANT,
-  );
-  if (groupsOnly && arrangeable.movable.length < 2)
-    return (
-      <Text.Text status="disabled" center>
-        Unlock the group to edit its members.
-      </Text.Text>
-    );
+  const arrangeable = arrangeableOf(selected, configByKey, parentOf, pinned);
+  const total = totalOf(configByKey);
 
   const tabs: PProperties.TabKey[] = [];
-  if (hasArrange(configs, arrangeable)) tabs.push("arrange");
-  if (hasStyle(configs)) tabs.push("style");
-  if (hasLabel(configs)) tabs.push("label");
-  if (hasTelemetry(configs)) tabs.push("telemetry");
-  if (hasControl(configs)) tabs.push("control");
+  if (hasArrange(configByKey, arrangeable)) tabs.push("arrange");
+  if (hasStyle(configByKey)) tabs.push("style");
+  if (hasLabel(configByKey)) tabs.push("label");
+  if (hasTelemetry(configByKey)) tabs.push("telemetry");
+  if (hasControl(configByKey)) tabs.push("control");
   return (
     <Flex.Box className={CSS.BE("schematic", "properties")} y>
       <PProperties.Tabs tabs={tabs} tab={tab} onTabChange={handleTabChange}>
         <Tabs.Content itemKey="arrange">
           <ArrangeTab
-            configs={configs}
+            configs={configByKey}
             total={total}
             keys={selected}
             {...arrangeable}
           />
         </Tabs.Content>
         <Tabs.Content itemKey="style">
-          <StyleTab configs={configs} total={total} />
+          <StyleTab configs={configByKey} total={total} />
         </Tabs.Content>
         <Tabs.Content itemKey="label">
-          <LabelTab configs={configs} total={total} />
+          <LabelTab configs={configByKey} total={total} />
         </Tabs.Content>
         <Tabs.Content itemKey="telemetry">
-          <TelemetryTab configs={configs} total={total} />
+          <TelemetryTab configs={configByKey} total={total} />
         </Tabs.Content>
         <Tabs.Content itemKey="control">
-          <ControlTab configs={configs} total={total} />
+          <ControlTab configs={configByKey} total={total} />
         </Tabs.Content>
       </PProperties.Tabs>
     </Flex.Box>

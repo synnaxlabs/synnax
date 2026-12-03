@@ -11,7 +11,7 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram } from "@synnaxlabs/pluto";
 import { record } from "@synnaxlabs/x";
 
-import { TRIGGERS, useArrange } from "@/feature/schematic/arrange";
+import { TRIGGERS, useCanvasArrange } from "@/feature/schematic/arrange";
 import { Session } from "@/session";
 
 const CONFIG: Triggers.ModeConfig<keyof typeof TRIGGERS | "none"> = {
@@ -35,7 +35,7 @@ const PRIORITY = 1;
 export const ArrangeKeys = (): null => {
   const { hasFocus, hoveredNode } = Diagram.useContext();
   const getState = Session.Schematic.useGet();
-  const arrange = useArrange();
+  const arrange = useCanvasArrange();
   Triggers.use({
     triggers: FLATTENED,
     double: true,

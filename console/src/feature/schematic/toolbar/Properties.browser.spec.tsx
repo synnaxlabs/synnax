@@ -340,7 +340,8 @@ describe("Schematic toolbar Properties", () => {
         parents,
         sessionState: { selected: nodeKeys },
       });
-      await screen.findByText("Align");
+      await screen.findByText("Rotate");
+      expect(screen.queryByText("Align")).toBeNull();
       fireEvent.click(getIconButton(result.container, "rotate-group-cw"));
       await expect
         .poll(async () => (await retrieveConfig(key, "n3")).orientation)
@@ -348,27 +349,28 @@ describe("Schematic toolbar Properties", () => {
       expect((await retrieveConfig(key, "n1")).orientation).toBe("left");
     });
 
-    it("skips a locked group's members when applying label props", async () => {
+    it("applies label props to the members of a locked group", async () => {
       const { key, result } = await renderProperties({
         nodeKeys,
         createConfig: createGroupedConfig,
         locked: ["g1"],
         parents,
-        sessionState: { selected: nodeKeys },
+        sessionState: { selected: ["g1", "n1", "n2"] },
       });
       await openTab("Label");
+      expect(screen.queryByRole("tab", { name: "Arrange" })).toBeNull();
       const input = getInputByItemLabel(result.container, "Wrap width");
       fireEvent.change(input, { target: { value: "200" } });
       fireEvent.blur(input);
       await expect
-        .poll(async () => (await retrieveConfig(key, "n3")).label)
+        .poll(async () => (await retrieveConfig(key, "n1")).label)
         .toMatchObject({ maxInlineSize: 200 });
-      expect((await retrieveConfig(key, "n1")).label).not.toMatchObject({
+      expect((await retrieveConfig(key, "n2")).label).toMatchObject({
         maxInlineSize: 200,
       });
     });
 
-    it("asks to unlock a locked group selected with its members", async () => {
+    it("offers a symbol change for the members of a locked group", async () => {
       await renderProperties({
         nodeKeys,
         createConfig: createGroupedConfig,
@@ -376,24 +378,10 @@ describe("Schematic toolbar Properties", () => {
         parents,
         sessionState: { selected: ["g1", "n1", "n2"] },
       });
-      await screen.findByText("Unlock the group to edit its members.");
-      expect(screen.queryByText("Arrange")).toBeNull();
+      expect(await screen.findByLabelText("Change symbol")).toBeDefined();
     });
 
-    it("hides the Label tab when every labeled symbol is locked", async () => {
-      await renderProperties({
-        nodeKeys,
-        createConfig: (key) =>
-          key === "n3" ? createLineNodeConfig() : createGroupedConfig(key),
-        locked: ["g1"],
-        parents,
-        sessionState: { selected: nodeKeys },
-      });
-      await screen.findByRole("tab", { name: "Style" });
-      expect(screen.queryByRole("tab", { name: "Label" })).toBeNull();
-    });
-
-    it("skips a locked group's members when setting a role color", async () => {
+    it("sets a role color on the members of a locked group", async () => {
       const { key } = await renderProperties({
         nodeKeys,
         createConfig: (key) =>
@@ -406,9 +394,9 @@ describe("Schematic toolbar Properties", () => {
       await screen.findByText("Colors");
       setRoleColor("Color", RED);
       await expect
-        .poll(async () => fixedHexOf((await retrieveConfig(key, "n3")).color))
+        .poll(async () => fixedHexOf((await retrieveConfig(key, "n1")).color))
         .toBe(RED);
-      expect((await retrieveConfig(key, "n1")).color).toBeUndefined();
+      expect(fixedHexOf((await retrieveConfig(key, "n3")).color)).toBe(RED);
     });
 
     it("routes a group selected with its members to the multi form", async () => {

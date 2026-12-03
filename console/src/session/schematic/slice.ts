@@ -64,6 +64,12 @@ const snapStateZ = z.object({
 });
 export interface SnapState extends z.infer<typeof snapStateZ> {}
 
+const layersStateZ = z.object({
+  hidden: z.boolean().default(false),
+  width: z.number().default(240),
+});
+export interface LayersState extends z.infer<typeof layersStateZ> {}
+
 const stateZ = z.object({
   control: controlStateZ.prefault({}),
   selected: z.array(z.string()).default([]),
@@ -74,6 +80,7 @@ const stateZ = z.object({
   tooltipsDisabled: z.boolean().default(false),
   viewport: viewportZ.prefault({}),
   snap: snapStateZ.prefault({}),
+  layers: layersStateZ.prefault({}),
 });
 export interface State extends z.infer<typeof stateZ> {}
 export interface NewState extends z.input<typeof stateZ> {}
@@ -203,6 +210,10 @@ export interface SetSnapPayload extends KeyedPayload {
   snap: SnapState;
 }
 
+export interface SetLayersPayload extends KeyedPayload {
+  layers: LayersState;
+}
+
 export interface SetViewportPayload extends KeyedPayload {
   viewport: Diagram.Viewport;
 }
@@ -314,6 +325,11 @@ export const { actions, reducer } = createSlice({
         state.snap = snap;
       },
     ),
+    setLayers: withSelectedState<SetLayersPayload, SliceState>(
+      (state, { payload: { layers } }) => {
+        state.layers = layers;
+      },
+    ),
     setViewport: withSelectedState<SetViewportPayload, SliceState>(
       (state, { payload: { viewport } }) => {
         state.viewport = { ...state.viewport, ...viewport };
@@ -350,6 +366,7 @@ export const {
   setFitViewOnResize,
   setTooltipsDisabled,
   setSnap,
+  setLayers,
   setViewport,
   setViewportMode,
   remove,
@@ -390,6 +407,7 @@ export const MIDDLEWARE = [
     setFitViewOnResize,
     setTooltipsDisabled,
     setSnap,
+    setLayers,
     setViewport,
     setViewportMode,
   ]),

@@ -40,6 +40,15 @@ export type Command =
   | "rotateTogetherLeft"
   | "straighten";
 
+/** A command that moves a selection up or down in the order things draw in. */
+type OrderCommand = "bringToFront" | "bringForward" | "sendBackward" | "sendToBack";
+
+/** A command that flips a selection. */
+type FlipCommand = "flipHorizontal" | "flipVertical";
+
+/** A command that the canvas runs: an arrange command, an order change, or a flip. */
+export type CanvasCommand = Command | OrderCommand | FlipCommand;
+
 /** The keys of the arrange commands. The canvas binds them, and the menu shows them. */
 export const TRIGGERS = {
   rotateRight: ["R"],
@@ -52,18 +61,22 @@ export const TRIGGERS = {
   alignBottom: ["Alt", "S"],
   spaceAcross: ["Alt", "Shift", "H"],
   spaceDown: ["Alt", "Shift", "V"],
-} satisfies Partial<Record<Command, Triggers.Trigger>>;
+  flipHorizontal: ["Shift", "H"],
+  flipVertical: ["Shift", "V"],
+  bringToFront: ["BracketRight"],
+  bringForward: ["Alt", "BracketRight"],
+  sendBackward: ["Alt", "BracketLeft"],
+  sendToBack: ["BracketLeft"],
+} satisfies Partial<Record<CanvasCommand, Triggers.Trigger>>;
 
-/** @returns the configs without the members of locked groups. */
-export const removeShielded = (
+/** @returns the configs without the items that a lock holds in place. */
+const removePinned = (
   configs: Map<string, Schematic.ElementConfig>,
-  parentOf: Map<string, string>,
-  locked: ReadonlySet<string>,
+  pinned: ReadonlySet<string>,
 ): Map<string, Schematic.ElementConfig> => {
-  const shielded = Schematic.Group.shielded([...configs.keys()], parentOf, locked);
-  if (shielded.size === 0) return configs;
+  if (pinned.size === 0) return configs;
   const m = new Map(configs);
-  shielded.forEach((k) => m.delete(k));
+  pinned.forEach((k) => m.delete(k));
   return m;
 };
 
@@ -75,6 +88,8 @@ const rootOf = (parentOf: Map<string, string>, key: string): string => {
 };
 
 /**
+ * @param pinned - the keys of the items that a lock holds in place, which count as
+ * outside the selection.
  * @returns the lines that Straighten lines acts on: the selected lines, and the lines
  * with one end in the selection.
  */
@@ -82,11 +97,13 @@ export const straightenableOf = (
   keys: string[],
   edges: schematic.Edge[],
   parentOf: Map<string, string>,
+  pinned: ReadonlySet<string>,
 ): schematic.Edge[] => {
-  const roots = new Set(keys.map((k) => rootOf(parentOf, k)));
+  const free = keys.filter((k) => !pinned.has(k));
+  const roots = new Set(free.map((k) => rootOf(parentOf, k)));
   return edges.filter(
     (e) =>
-      keys.includes(e.key) ||
+      free.includes(e.key) ||
       roots.has(rootOf(parentOf, e.source.node)) !==
         roots.has(rootOf(parentOf, e.target.node)),
   );
@@ -94,33 +111,43 @@ export const straightenableOf = (
 
 /** What the arrange commands can act on in a selection. */
 export interface Arrangeable {
-  /** The selected symbols and groups that can move: those in no group. */
+  /** The selected symbols and groups that can move: those in no group or lock. */
   movable: string[];
   /** Whether a selected symbol has an orientation to rotate. */
   rotatable: boolean;
+  /** Whether a selected symbol can flip. */
+  flippable: boolean;
+  /** Whether a selected symbol or line can move up or down in the order. */
+  orderable: boolean;
 }
 
 /**
  * @param configs - the configs of the selection.
- * @param locked - the keys of the locked nodes.
+ * @param pinned - the keys of the items that a lock holds in place.
  * @returns what the arrange commands can act on in the selection.
  */
 export const arrangeableOf = (
   keys: string[],
   configs: Map<string, Schematic.ElementConfig>,
   parentOf: Map<string, string>,
-  locked: ReadonlySet<string>,
+  pinned: ReadonlySet<string>,
 ): Arrangeable => {
   const movable = keys.filter((k) => {
     const cfg = configs.get(k);
-    return cfg != null && Schematic.Node.isConfig(cfg) && !parentOf.has(k);
+    return (
+      cfg != null && Schematic.Node.isConfig(cfg) && !parentOf.has(k) && !pinned.has(k)
+    );
   });
   // Grouped members turn in place, so they rotate when they cannot move alone.
-  const rotatable = [...removeShielded(configs, parentOf, locked).values()].some(
+  const rotatable = [...removePinned(configs, pinned).values()].some(
     (cfg) =>
       Schematic.Node.isConfig(cfg) && "orientation" in cfg && cfg.orientation != null,
   );
-  return { movable, rotatable };
+  // Order changes and flips skip what a lock holds.
+  const free = [...removePinned(configs, pinned).values()];
+  const flippable = free.some(Schematic.Mirror.appliesTo);
+  const orderable = free.some(Schematic.Order.appliesTo);
+  return { movable, rotatable, flippable, orderable };
 };
 
 /** The gap that the items share along each direction, or null where they share none. */
@@ -268,25 +295,19 @@ const createOperations = ({
     const cfg = configs[k];
     if (cfg != null) selected.set(k, cfg);
   });
-  const locked = Schematic.Group.lockedOf(doc.nodes);
-  const editableByKey = removeShielded(selected, parentOf, locked);
+  const pinned = Schematic.Group.pinnedOf(doc.nodes, doc.edges);
+  // A turn moves a symbol, so it skips what a lock holds.
+  const turnable = removePinned(selected, pinned);
   // Grouped symbols never move alone: boxes align, the dispatch fans out to members.
-  const { movable } = arrangeableOf(keys, selected, parentOf, locked);
-  // A locked item never moves. Other items can still align to it as the anchor.
-  const moving = movable.filter((k) => !locked.has(k));
+  const { movable } = arrangeableOf(keys, selected, parentOf, pinned);
 
-  // The anchor stays still: the item the person points at, or a locked item.
+  // The item that the person points at stays still.
   const pointedRoot = pointed == null ? null : rootOf(parentOf, pointed);
   const anchor =
-    pointedRoot != null && movable.includes(pointedRoot)
-      ? pointedRoot
-      : movable.find((k) => locked.has(k));
-  // The items to measure: those that move, and the anchor, which others move around.
-  const measured =
-    anchor == null || moving.includes(anchor) ? moving : [...moving, anchor];
+    pointedRoot != null && movable.includes(pointedRoot) ? pointedRoot : undefined;
 
-  const getLayoutsForAlignment = (from: string[] = moving): Diagram.NodeLayout[] =>
-    from
+  const getLayoutsForAlignment = (): Diagram.NodeLayout[] =>
+    movable
       .map((nodeKey) => {
         const node = nodesByKey.get(nodeKey);
         if (node == null) return null;
@@ -311,14 +332,12 @@ const createOperations = ({
       })
       .filter((el) => el !== null);
 
-  const getLayoutsForDistribution = (
-    from: string[] = moving,
-  ): {
+  const getLayoutsForDistribution = (): {
     layouts: Diagram.NodeLayout[];
     adjustPosition: (key: string, pos: xy.XY) => xy.XY;
   } => {
     const topOffsets = new Map<string, number>();
-    const layouts = from
+    const layouts = movable
       .map((nodeKey) => {
         const node = nodesByKey.get(nodeKey);
         if (node == null) return null;
@@ -341,11 +360,9 @@ const createOperations = ({
   };
 
   const nodePositionActions = (layouts: Diagram.NodeLayout[]): schematic.Action[] =>
-    layouts
-      .filter((n) => moving.includes(n.key))
-      .map((n) =>
-        schematic.setNodePosition({ key: n.key, position: box.topLeft(n.box) }),
-      );
+    layouts.map((n) =>
+      schematic.setNodePosition({ key: n.key, position: box.topLeft(n.box) }),
+    );
 
   const applyNodePositions = (layouts: Diagram.NodeLayout[]): void => {
     const actions = nodePositionActions(layouts);
@@ -354,7 +371,7 @@ const createOperations = ({
 
   const rotateOrientationActions = (dir: direction.Angular): schematic.Action[] => {
     const updates: schematic.SetChangedArgs[] = [];
-    editableByKey.forEach((base, key) => {
+    turnable.forEach((base, key) => {
       if (!("orientation" in base) || base.orientation == null) return;
       const orientation = location.rotate(base.orientation, dir);
       updates.push({ key, base, next: { ...base, orientation } });
@@ -378,7 +395,7 @@ const createOperations = ({
   };
 
   const alignWith = (align: (layouts: Diagram.NodeLayout[]) => void): void => {
-    const layouts = getLayoutsForAlignment(measured);
+    const layouts = getLayoutsForAlignment();
     const at = layouts.find((l) => l.key === anchor)?.box;
     align(layouts);
     if (anchor != null && at != null)
@@ -406,7 +423,7 @@ const createOperations = ({
     dir: direction.Direction,
     from?: number,
   ): ((change: number) => number) => {
-    const { layouts, adjustPosition } = getLayoutsForDistribution(measured);
+    const { layouts, adjustPosition } = getLayoutsForDistribution();
     const gaps = Diagram.gapsOf(layouts, dir);
     const base = from ?? (gaps.length === 0 ? 0 : math.sum(gaps) / gaps.length);
     return (change) => {
@@ -418,9 +435,9 @@ const createOperations = ({
   };
 
   const sharedGaps = (): Gaps => {
-    if (measured.length < 2) return NO_GAPS;
+    if (movable.length < 2) return NO_GAPS;
     const layouts: Diagram.NodeLayout[] = [];
-    for (const key of measured) {
+    for (const key of movable) {
       const node = nodesByKey.get(key);
       if (node == null) return NO_GAPS;
       // A symbol that is not drawn has no size, so the selection has no gap to show.
@@ -434,7 +451,9 @@ const createOperations = ({
   };
 
   const straighten = (): void => {
-    const roots = new Set(keys.map((k) => rootOf(parentOf, k)));
+    const roots = new Set(
+      keys.filter((k) => !pinned.has(k)).map((k) => rootOf(parentOf, k)),
+    );
     const degree = new Map<string, number>();
     doc.edges.forEach((e) =>
       [e.source.node, e.target.node].forEach((n) => {
@@ -444,7 +463,7 @@ const createOperations = ({
     );
     const lines: Diagram.StraightenLinesParams["lines"] = [];
     try {
-      for (const e of straightenableOf(keys, doc.edges, parentOf)) {
+      for (const e of straightenableOf(keys, doc.edges, parentOf, pinned)) {
         const source = lineEndOf(e.source, rootOf(parentOf, e.source.node), zoom);
         const target = lineEndOf(e.target, rootOf(parentOf, e.target.node), zoom);
         if (source != null && target != null) lines.push({ source, target });
@@ -456,7 +475,7 @@ const createOperations = ({
     const moves = Diagram.straightenLines({
       lines,
       selected: roots,
-      fixed: locked,
+      fixed: pinned,
       degree,
     });
     const actions = [...moves].flatMap(([key, shift]) => {
@@ -484,7 +503,7 @@ const createOperations = ({
     rotateTogether,
     rotate: (dir) => (movable.length >= 2 ? rotateTogether(dir) : rotateEach(dir)),
     setGap: (dir, gap) => {
-      const { layouts, adjustPosition } = getLayoutsForDistribution(measured);
+      const { layouts, adjustPosition } = getLayoutsForDistribution();
       placeSpaced(Diagram.stackNodes(layouts, dir, gap, anchor), adjustPosition);
     },
     beginSpread,
@@ -537,5 +556,43 @@ export const useArrange = (): ((
   return (command, keys, pointed) => {
     const op = operations(keys, pointed);
     if (op != null) COMMANDS[command](op);
+  };
+};
+
+const ORDER_STEPS: Record<OrderCommand, Schematic.Order.Step> = {
+  bringToFront: "front",
+  bringForward: "forward",
+  sendBackward: "backward",
+  sendToBack: "back",
+};
+
+const FLIP_DIRECTIONS: Record<FlipCommand, direction.Direction> = {
+  flipHorizontal: "x",
+  flipVertical: "y",
+};
+
+const isOrder = (command: CanvasCommand): command is OrderCommand =>
+  command in ORDER_STEPS;
+
+const isFlip = (command: CanvasCommand): command is FlipCommand =>
+  command in FLIP_DIRECTIONS;
+
+/**
+ * @returns a function that runs a canvas command on the given keys of the schematic in
+ * scope. Render inside the schematic, since an order change and a flip read where the
+ * symbols draw. The pointed node stays still when it is in the selection.
+ */
+export const useCanvasArrange = (): ((
+  command: CanvasCommand,
+  keys: string[],
+  pointed?: string | null,
+) => void) => {
+  const arrange = useArrange();
+  const order = Schematic.useOrder();
+  const flip = Schematic.useFlip();
+  return (command, keys, pointed) => {
+    if (isOrder(command)) order(keys, ORDER_STEPS[command]);
+    else if (isFlip(command)) flip(keys, FLIP_DIRECTIONS[command]);
+    else arrange(command, keys, pointed);
   };
 };

@@ -10,25 +10,18 @@
 import { query, schematic } from "@synnaxlabs/client";
 import { Schematic, Synnax } from "@synnaxlabs/pluto";
 
-import { removeShielded } from "@/feature/schematic/arrange";
 import { Category } from "@/feature/schematic/category";
 import { Session } from "@/session";
 
 type Config = Schematic.ElementConfig;
 
 /**
- * @returns the elements of the selection that a paste changes: all but group boxes and
- * the members of locked groups.
+ * @returns the elements of the selection that a paste changes: all but group boxes. A
+ * lock does not stop a paste.
  */
-export const targetsOf = (
-  configs: Map<string, Config>,
-  parentOf: Map<string, string>,
-  locked: ReadonlySet<string>,
-): Map<string, Config> =>
+export const targetsOf = (configs: Map<string, Config>): Map<string, Config> =>
   new Map(
-    [...removeShielded(configs, parentOf, locked)].filter(
-      ([, c]) => c.variant !== Schematic.Node.GroupBox.VARIANT,
-    ),
+    [...configs].filter(([, c]) => c.variant !== Schematic.Node.GroupBox.VARIANT),
   );
 
 /** @returns the config that a copy takes: that of the one target, or null. */
@@ -72,11 +65,7 @@ export const useClipboard = (): Clipboard => {
       const cfg = all[k];
       if (cfg != null) configs.set(k, cfg);
     });
-    return targetsOf(
-      configs,
-      Schematic.Group.buildParentOf(doc.nodes),
-      Schematic.Group.lockedOf(doc.nodes),
-    );
+    return targetsOf(configs);
   };
   return {
     copy: (keys) => {

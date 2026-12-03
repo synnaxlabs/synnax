@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { xy } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach } from "vitest";
 
@@ -232,12 +233,16 @@ export const withControlHeld = (run: () => void): void => {
   }
 };
 
-/** Drags one element onto another, with one DataTransfer carried through the drag. */
-export const dragOnto = (from: HTMLElement, to: HTMLElement): void => {
+/**
+ * Drags one element onto another, with one DataTransfer carried through the drag.
+ * @param at - The point in the window where the drag goes over and drops.
+ */
+export const dragOnto = (from: HTMLElement, to: HTMLElement, at?: xy.XY): void => {
   const dataTransfer = new DataTransfer();
+  const over = { dataTransfer, clientX: at?.x, clientY: at?.y };
   fireEvent.dragStart(from, { dataTransfer });
-  fireEvent.dragOver(to, { dataTransfer });
-  fireEvent.drop(to, { dataTransfer });
+  fireEvent.dragOver(to, over);
+  fireEvent.drop(to, over);
   fireEvent.dragEnd(from, { dataTransfer });
 };
 

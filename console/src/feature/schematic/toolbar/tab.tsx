@@ -26,7 +26,7 @@ export const declares = (
 
 /** The props of a Properties tab for several elements. */
 export interface TabProps {
-  /** The configs that the tab edits: the selection without members of locked groups. */
+  /** The configs of the selection, which the tab edits, locked items included. */
   configs: Map<string, Schematic.ElementConfig>;
   /** How many elements the selection holds, not counting group boxes. */
   total: number;

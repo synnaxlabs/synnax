@@ -69,10 +69,10 @@ class Schematic(ConsolePage):
     def select(self, symbols: list[Symbol]) -> None:
         """Replace the selection with `symbols` and show the Properties tab."""
         # A click on a node that is already selected keeps the rest of the selection,
-        # so an empty corner of the canvas clears it first.
+        # so an empty spot of the canvas clears it first.
         if self.pane_locator is None:
             raise RuntimeError("Schematic pane locator not available")
-        self.pane_locator.click(position={"x": 10, "y": 10})
+        self.pane_locator.click(position={"x": self._empty_x(), "y": 10})
         for symbol in symbols:
             symbol.shift_click()
         self.layout.show_visualization_toolbar()
@@ -87,6 +87,22 @@ class Schematic(ConsolePage):
         locator = self.page.locator(f"[data-tab-key='{tab}']").last
         locator.wait_for(state="visible", timeout=5000)
         click_past(locator)
+
+    def _empty_x(self) -> float:
+        """The x of an empty spot at the top of the canvas, relative to its pane. In
+        edit mode the layers panel covers the left of the canvas, so the spot is right
+        of the panel.
+        """
+        if self.pane_locator is None:
+            raise RuntimeError("Schematic pane locator not available")
+        layers = self.pane_locator.locator(
+            "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
+        ).locator(".console-schematic-layers")
+        pane = self.pane_locator.bounding_box()
+        box = layers.bounding_box() if layers.count() > 0 else None
+        if pane is None or box is None:
+            return 10
+        return box["x"] + box["width"] - pane["x"] + 10
 
     def create_symbol(self, symbol: _SymbolT) -> _SymbolT:
         """Add a symbol to the schematic and configure it.
