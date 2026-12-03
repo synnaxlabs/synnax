@@ -50,7 +50,6 @@ const AddressField = (): ReactElement => {
     <Address.Field
       path={path.address}
       defaultPort={transport.type === "tls" ? TLS_PORT : PLAINTEXT_PORT}
-      hostPlaceholder="broker.example.com"
     />
   );
 };

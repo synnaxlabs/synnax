@@ -315,7 +315,7 @@ export const Connect = ({
                       path={bearer.token}
                       label="Token"
                       padHelpText={false}
-                      inputProps={AUTH_TOKEN_INPUT_PROPS}
+                      inputProps={SECRET_INPUT_PROPS}
                     />
                   )}
                   {authType === "api_key" && (
@@ -332,21 +332,19 @@ export const Connect = ({
                           path={apiKeyParameter}
                           label="Parameter"
                           padHelpText={false}
-                          inputProps={AUTH_PARAM_INPUT_PROPS}
                         />
                       ) : (
                         <Form.TextField
                           path={apiKeyHeader}
                           label="Header"
                           padHelpText={false}
-                          inputProps={AUTH_HEADER_INPUT_PROPS}
                         />
                       )}
                       <Form.TextField
                         path={apiKey.key}
                         label="Key"
                         padHelpText={false}
-                        inputProps={AUTH_KEY_INPUT_PROPS}
+                        inputProps={SECRET_INPUT_PROPS}
                       />
                     </>
                   )}
@@ -356,13 +354,12 @@ export const Connect = ({
                         path={basic.username}
                         label="Username"
                         padHelpText={false}
-                        inputProps={AUTH_USERNAME_INPUT_PROPS}
                       />
                       <Form.TextField
                         path={basic.password}
                         label="Password"
                         padHelpText={false}
-                        inputProps={AUTH_PASSWORD_INPUT_PROPS}
+                        inputProps={SECRET_INPUT_PROPS}
                       />
                     </Flex.Box>
                   )}
@@ -383,14 +380,14 @@ export const Connect = ({
                     path={healthCheck.path}
                     label="Path"
                     padHelpText={false}
-                    inputProps={HEALTH_PATH_INPUT_PROPS}
+                    inputProps={NONE_INPUT_PROPS}
                   />
                   {healthCheckMethod === "POST" && (
                     <Form.TextField
                       path={healthBody}
                       label="Body"
                       padHelpText={false}
-                      inputProps={HEALTH_BODY_INPUT_PROPS}
+                      inputProps={NONE_INPUT_PROPS}
                     />
                   )}
                   <PlatformForm.KeyValueEditor
@@ -398,16 +395,12 @@ export const Connect = ({
                     resourceName="header"
                     label="Headers"
                     keyField="name"
-                    keyPlaceholder="Content-Type"
-                    valuePlaceholder="application/json"
                   />
                   <PlatformForm.KeyValueEditor
                     path={deep.present(healthCheck.queryParams)}
                     resourceName="parameter"
                     label="Query parameters"
                     keyField="parameter"
-                    keyPlaceholder="limit"
-                    valuePlaceholder="100"
                   />
                 </Form.Section>
                 <Form.Section title="Response">
@@ -423,7 +416,7 @@ export const Connect = ({
                         path={response.pointer}
                         label="JSON pointer"
                         padHelpText={false}
-                        inputProps={HEALTH_POINTER_INPUT_PROPS}
+                        inputProps={NONE_INPUT_PROPS}
                       />
                       <Form.Field
                         path={response.expectedValueType}
@@ -440,7 +433,6 @@ export const Connect = ({
                           }
                           label="Expected value"
                           padHelpText={false}
-                          inputProps={HEALTH_EXPECTED_STRING_INPUT_PROPS}
                         />
                       )}
                       {expectedValueType === "number" && (
@@ -533,29 +525,13 @@ const NAME_INPUT_PROPS = {
   "aria-label": "Name",
 } as const;
 
-const HOST_INPUT_PROPS = { autoFocus: true, placeholder: "www.example.com" } as const;
+const HOST_INPUT_PROPS = { autoFocus: true } as const;
 
 const MAX_CONCURRENT_REQUESTS_INPUT_PROPS = {
   bounds: { lower: 1, upper: Infinity },
 } as const;
 
-const AUTH_TOKEN_INPUT_PROPS = {
-  placeholder: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-  type: "password",
-} as const;
-
-const AUTH_HEADER_INPUT_PROPS = { placeholder: "X-API-Key" } as const;
-
-const AUTH_PARAM_INPUT_PROPS = { placeholder: "key" } as const;
-
-const AUTH_KEY_INPUT_PROPS = {
-  placeholder: "sk_live_51N8...",
-  type: "password",
-} as const;
-
-const AUTH_USERNAME_INPUT_PROPS = { placeholder: "user@example.com" } as const;
-
-const AUTH_PASSWORD_INPUT_PROPS = { type: "password" } as const;
+const SECRET_INPUT_PROPS = { type: "password" } as const;
 
 interface SelectAuthTypeProps extends Select.ButtonsProps<AuthType> {}
 
@@ -597,13 +573,7 @@ const SelectSendAs = (props: SelectSendAsProps) => (
   </Select.Buttons>
 );
 
-const HEALTH_PATH_INPUT_PROPS = { placeholder: "/health" } as const;
-
-const HEALTH_BODY_INPUT_PROPS = { placeholder: '{"check": "ping"}' } as const;
-
-const HEALTH_POINTER_INPUT_PROPS = { placeholder: "/status" } as const;
-
-const HEALTH_EXPECTED_STRING_INPUT_PROPS = { placeholder: "ok" } as const;
+const NONE_INPUT_PROPS = { placeholder: "None" } as const;
 
 const SelectHealthCheckMethod = (props: Select.ButtonsProps<HealthCheckMethod>) => (
   <Select.Buttons<HealthCheckMethod> {...props}>
