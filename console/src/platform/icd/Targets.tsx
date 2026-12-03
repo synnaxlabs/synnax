@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, DisconnectedError, icd } from "@synnaxlabs/client";
+import {
+  bus,
+  channel,
+  type device,
+  DisconnectedError,
+  type icd,
+} from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
@@ -54,7 +60,7 @@ import { Write } from "@/platform/icd/write";
 import { Task } from "@/platform/task";
 
 /** The targets of every task form that sends ICD messages on a port or a socket. */
-const TARGETS = deep.path<{ config: { targets: icd.WriteTarget[] } }>().config.targets;
+const TARGETS = deep.path<{ config: { targets: bus.WriteTarget[] } }>().config.targets;
 
 interface TargetLabelProps {
   icdKey: icd.Key;
@@ -128,7 +134,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
   const form = formats.get(target.icd);
   const pick = Write.usePick();
   /** Removes the message that the target stops sending, as removeMade does. */
-  const leave = ({ icd: icdKey, message: { message: left } }: icd.WriteTarget) =>
+  const leave = ({ icd: icdKey, message: { message: left } }: bus.WriteTarget) =>
     removeMade({
       formats,
       made: made.current,
@@ -197,7 +203,7 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
  * @returns an empty payload for the message of a new target, in the format of the
  * messages that the enabled targets send, else binary.
  */
-const targetPayload = (targets: icd.WriteTarget[], messages: Messages): icd.Payload =>
+const targetPayload = (targets: bus.WriteTarget[], messages: Messages): icd.Payload =>
   createSiblingPayload(
     targets
       .filter(({ disabled }) => !disabled)
@@ -209,7 +215,7 @@ const targetPayload = (targets: icd.WriteTarget[], messages: Messages): icd.Payl
     "binary",
   );
 
-const duplicate = (target: icd.WriteTarget): icd.WriteTarget => ({
+const duplicate = (target: bus.WriteTarget): bus.WriteTarget => ({
   ...target,
   key: id.create(),
   message: Write.unbind(target.message),
@@ -254,7 +260,7 @@ const Panes = ({
     .filter(({ disabled }) => !disabled)
     .flatMap((t) => commandChannelsOf(t, targetNaming(prefix, targets, t.key)));
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
-  const messageOf = (target: icd.WriteTarget): Write.TargetMessage => ({
+  const messageOf = (target: bus.WriteTarget): Write.TargetMessage => ({
     icd: target.icd,
     message: target.message.message,
     path: TARGETS[target.key].message,
@@ -303,7 +309,7 @@ const Panes = ({
       create: (held) => [createNumbered(held, payload)],
     });
     made.current.add(message.key);
-    const target = icd.writeTargetZ.parse({
+    const target = bus.writeTargetZ.parse({
       icd: icdKey,
       message: Write.create(message),
     });

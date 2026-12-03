@@ -307,6 +307,7 @@ const halve = (
         key: keys.tail,
         source: tail,
         target: pipe.target,
+        zIndex: pipe.zIndex,
         config: { ...config, bends: bendsOf(tailPath), segments: [], label: tailLabel },
       },
     }),
@@ -433,7 +434,7 @@ const join = (
       : []),
   ];
   return {
-    key: first.key,
+    ...first,
     source: head.end,
     target: tail.end,
     config: { ...first.config, bends, segments: [], label: { ...label, positions } },

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, type device, type icd, type Synnax } from "@synnaxlabs/client";
+import { type bus, channel, type device, type Synnax } from "@synnaxlabs/client";
 
 import { sourcePrefix } from "@/platform/icd/sources";
 import { Write } from "@/platform/icd/write";
@@ -20,7 +20,7 @@ import { Write } from "@/platform/icd/write";
  */
 export const targetNaming = (
   device: string,
-  targets: icd.WriteTarget[],
+  targets: bus.WriteTarget[],
   key: string,
 ): Write.ChannelNaming => {
   const prefix = sourcePrefix(device, targets, key);
@@ -38,7 +38,7 @@ export const targetNaming = (
  */
 export const configureTargets = async (
   client: Synnax,
-  targets: icd.WriteTarget[],
+  targets: bus.WriteTarget[],
   dev: Pick<device.Device, "name">,
   stored: Record<string, channel.Key>,
 ): Promise<void> => {

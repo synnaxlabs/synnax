@@ -659,7 +659,9 @@ describe("range/explorer/Explorer", () => {
       const copy = await openSubmenu("Copy");
       fireEvent.click(within(copy).getByRole("menuitem", { name: "Link" }));
       await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-      expect(writeText.mock.calls[0][0]).toContain(`range/${rng.key}`);
+      expect(writeText.mock.calls[0][0]).toEqual(
+        expect.stringContaining(`?type=range&key=${rng.key}`),
+      );
     });
 
     it("should open a new line plot of the range on Plot", async () => {

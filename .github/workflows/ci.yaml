@@ -199,10 +199,7 @@ jobs:
           filters: .github/filters.yaml
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Find the jobs a CI edit selects
         id: ci
@@ -567,10 +564,7 @@ jobs:
             freighter/integration gorp oracle x/go
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for new Go functions that nothing reaches
         run: uv run --project scripts scripts/check_dead_code_go.py
@@ -591,10 +585,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for new dead Python code
         run: uv run --project scripts scripts/check_dead_code_py.py
@@ -922,10 +913,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check names that are public without need
         run: uv run --project scripts scripts/check_exports_py.py
@@ -946,10 +934,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py

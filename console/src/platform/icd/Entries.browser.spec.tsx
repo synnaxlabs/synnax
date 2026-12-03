@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, serial, type Synnax, type task } from "@synnaxlabs/client";
+import { bus, icd, serial, type Synnax, type task } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -52,7 +52,7 @@ interface Rendered {
 interface RenderEntriesOptions {
   /** The client of the user that renders the form, when not the one that saves it. */
   as?: Synnax;
-  entries?: icd.ReadEntry[];
+  entries?: bus.ReadEntry[];
   device?: string;
   /** The channels that the device stores for each message. */
   stored?: Task.StoredChannels["read"];
@@ -89,11 +89,11 @@ const renderEntries = async ({
   return { key: draft.key, device };
 };
 
-const retrieveEntries = async (key: task.Key): Promise<icd.ReadEntry[]> =>
+const retrieveEntries = async (key: task.Key): Promise<bus.ReadEntry[]> =>
   (await client.tasks.retrieve({ key, schemas })).config.entries;
 
 /** @returns the entries of the task, once it holds count of them. */
-const awaitEntries = async (key: task.Key, count: number): Promise<icd.ReadEntry[]> =>
+const awaitEntries = async (key: task.Key, count: number): Promise<bus.ReadEntry[]> =>
   await waitFor(async () => {
     const entries = await retrieveEntries(key);
     expect(entries).toHaveLength(count);
@@ -119,7 +119,7 @@ const newMark = (name: string): HTMLElement | null =>
   );
 
 /** @returns entry with no channel bound, as after its fields are turned off and on. */
-const clearBindings = (entry: icd.ReadEntry): icd.ReadEntry => ({
+const clearBindings = (entry: bus.ReadEntry): bus.ReadEntry => ({
   ...entry,
   messages: entry.messages.map((read) => ({
     ...read,
@@ -215,7 +215,7 @@ describe("ICD.Entries", () => {
     });
     const { key } = await renderEntries({
       entries: [
-        icd.readEntryZ.parse({
+        bus.readEntryZ.parse({
           icd: format.key,
           messages: reads.map((m) => icd.readMessageZ.parse({ message: m.key })),
         }),
@@ -303,7 +303,7 @@ describe("ICD.Entries", () => {
       client,
       icd.binaryPayloadZ.parse({ format: "binary" }),
     );
-    const gone = icd.readEntryZ.parse({ icd: reading.icd, messages: [] });
+    const gone = bus.readEntryZ.parse({ icd: reading.icd, messages: [] });
     const { key } = await renderEntries({ entries: [reading, gone] });
     const { name } = await client.icds.retrieve(reading.icd);
     const items = await screen.findAllByRole("treeitem", { name: new RegExp(name) });
@@ -356,7 +356,7 @@ describe("ICD.Entries", () => {
         match: { type: "integer", pointer: "/id", value: "3" },
       }),
     );
-    const gone = icd.readEntryZ.parse({ icd: reading.icd, messages: [] });
+    const gone = bus.readEntryZ.parse({ icd: reading.icd, messages: [] });
     const { key } = await renderEntries({ entries: [reading, gone] });
     const { name } = await client.icds.retrieve(reading.icd);
     const items = await screen.findAllByRole("treeitem", { name: new RegExp(name) });
@@ -516,7 +516,7 @@ describe("ICD.Entries", () => {
       return key;
     };
 
-    const retrievePoll = async (key: task.Key): Promise<icd.Poll | undefined> =>
+    const retrievePoll = async (key: task.Key): Promise<bus.Poll | undefined> =>
       (await retrieveEntries(key))[0].poll;
 
     it("should poll with a query written in hexadecimal, at the default rate", async () => {

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
+	"github.com/synnaxlabs/x/invariants"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -157,7 +158,13 @@ var _ = Describe("Writer Write with a skip", func() {
 		})
 		Expect(err).ToNot(HaveOccurred())
 		Expect(skipped).To(BeTrue())
-		Expect(allocs).To(BeZero())
+		// A test build reads the ID of the goroutine that runs skip from a stack trace
+		// on the heap, once for each call.
+		want := 0.0
+		if invariants.Enabled {
+			want = 1
+		}
+		Expect(allocs).To(Equal(want))
 		Expect(w.Close()).To(Succeed())
 	})
 })

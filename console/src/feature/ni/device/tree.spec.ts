@@ -65,11 +65,10 @@ describe("NI device tree item", async () => {
       where: { name: { eq: name } },
     });
     const renamed = uniqueName("renamed");
-    await createTestClient().ni.devices.update(dev.key, {
-      ...ni.device.configurationZ.parse(dev),
-      group: "configuration",
-      name: renamed,
-    });
+    await createTestClient().ni.devices.dispatch(
+      dev.key,
+      ni.device.set({ path: ["name"], value: renamed }),
+    );
     await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
   });
 

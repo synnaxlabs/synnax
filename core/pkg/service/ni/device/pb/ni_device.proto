@@ -256,8 +256,7 @@ message Identity {
   string model = 5;
   // chassis is the chassis that holds the device. Absent for a standalone device.
   optional string chassis = 6;
-  // hardware is what the Driver read from DAQmx about the device. An update without it
-  // keeps the stored value.
+  // hardware is what the Driver read from DAQmx about the device.
   optional Hardware hardware = 7;
 }
 
@@ -362,12 +361,4 @@ message Hardware {
   repeated .x.spatial.pb.ClosedBounds ao_voltage_ranges = 13;
   // ao_current_ranges are the analog output current ranges of the device.
   repeated .x.spatial.pb.ClosedBounds ao_current_ranges = 14;
-}
-
-// Update is a write to one field group of a device.
-message Update {
-  oneof variant {
-    Identity identity = 1;
-    Configuration configuration = 2;
-  }
 }

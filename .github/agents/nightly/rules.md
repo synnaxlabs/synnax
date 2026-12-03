@@ -5,11 +5,12 @@ rules. Nobody watches this session, so do not ask questions.
 
 ## How to work
 
-Your GitHub token expires one hour after the job starts, and pushes and `gh` then fail.
-Run `date` at the start. Work the theme's candidate list from the top until 40 minutes
-pass or the list is empty, then write the report. Push and open each PR as soon as its
-checks pass. One PR is not a stopping point: open as many as the list gives. Name any
-work you could not push in the report.
+`AGENT_DEADLINE` holds the Unix time at which this session is stopped, and a stopped
+session loses its report. Check the time (`date +%s`) before each candidate and before
+each long check. Start a candidate only when more than 40 minutes are left, and when 20
+minutes are left, stop work and write the report, even mid-candidate. Push and open each
+PR as soon as its checks pass. One PR is not a stopping point: open as many as the list
+gives. Name any work you could not push in the report.
 
 For each candidate, open the code and read it with its callers and tests. Then decide:
 fix it, or skip it with a reason that names what you read. "Did not read" and "did not
@@ -24,15 +25,17 @@ reached.
    fix only when the code you read shows it is wrong or unsafe, and say what showed it.
 3. Each PR holds one idea and branches from `main`, or stacks on an open PR the change
    needs (root `AGENTS.md`, Rule 3). Aim for under 200 changed lines. There is no limit
-   on the number of PRs.
+   on the number of PRs. Auto-merge skips every PR in a stack, the parent included, so
+   name each PR of a stack in the report for a person to queue.
 4. Keep each change mechanical. Change behavior only to remove the fault the theme
    names, such as a race. Never change stored shapes or wire formats, never bump
    versions, and never hand-edit generated code.
 5. Before you open a PR, look for an open PR on the same finding
    (`gh pr list --search "<words>"`). Skip a finding that already has one.
 6. Before you push, run the format check, the lint, and the tests of each package you
-   touched. Push only when they pass. When a tool is missing, run the checks you can and
-   name the missing one in the PR description.
+   touched. Push only when they pass. A Core of `main` runs on `localhost` at the port
+   in `SYNNAX_TEST_PORT`, which the client tests read. When a tool is missing, run the
+   checks you can and name the missing one in the PR description.
 
 ## Security issues
 
@@ -56,7 +59,8 @@ change such code as a side effect of a cleanup. In your report, write only
   anything under `schemas/`.
 - Never add a co-author line or a "Generated with" footer.
 - Open it with `gh pr create --base <base> --title ... --body ... --label ...`. The base
-  is `main`, or the parent's branch for a stacked PR.
+  is `main`, or the parent's branch for a stacked PR. Then link a stacked PR at once
+  with `gh stack link <parent> <child>`.
 
 ## Report
 

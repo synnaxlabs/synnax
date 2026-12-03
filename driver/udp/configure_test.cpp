@@ -15,6 +15,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
@@ -63,7 +64,7 @@ protected:
     /// @returns the task of a commanded configure of a read task named name with
     /// entries, or nullptr when the configure fails.
     std::unique_ptr<task::Task> configure_task(
-        const std::vector<synnax::icd::ReadEntry> &entries,
+        const std::vector<synnax::bus::ReadEntry> &entries,
         const std::string &name = "udp read"
     ) {
         synnax::udp::ReadConfig cfg;
@@ -89,7 +90,7 @@ protected:
     /// @returns the task of a commanded configure of a read task named name with entry,
     /// or nullptr when the configure fails.
     std::unique_ptr<task::Task> configure_task(
-        const synnax::icd::ReadEntry &entry,
+        const synnax::bus::ReadEntry &entry,
         const std::string &name = "udp read"
     ) {
         return this->configure_task(std::vector{entry}, name);
@@ -97,7 +98,7 @@ protected:
 
     /// @returns the status of a commanded configure of a read task with entry that
     /// fails.
-    synnax::task::Status configure(const synnax::icd::ReadEntry &entry) {
+    synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
         EXPECT_EQ(this->configure_task(entry), nullptr);
         const auto statuses = this->ctx->snapshot();
         EXPECT_FALSE(statuses.empty());
@@ -144,7 +145,7 @@ protected:
 
     /// @returns an entry that reads one text field into the channel with key, on an ICD
     /// with framing that it creates.
-    synnax::icd::ReadEntry lines(
+    synnax::bus::ReadEntry lines(
         const synnax::channel::Key key,
         std::optional<synnax::icd::Framing> framing = synnax::icd::DelimitedFraming{}
     ) {
@@ -196,7 +197,7 @@ TEST_F(UDPConfigure, RefusesWriteTaskOnDeviceWithNoRemote) {
 /// the device.
 TEST_F(UDPConfigure, RefusesPolledReadTaskOnDeviceWithNoRemote) {
     auto entry = this->lines(this->channel().key);
-    entry.poll = synnax::icd::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
+    entry.poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
     const auto status = this->configure(entry);
     EXPECT_EQ(status.message, "Failed to configure task");
     EXPECT_EQ(
@@ -210,7 +211,7 @@ TEST_F(UDPConfigure, RefusesPolledReadTaskOnDeviceWithNoRemote) {
 TEST_F(UDPConfigure, ConfiguresReadTaskWhosePolledEntryIsDisabled) {
     auto polled = this->lines(this->channel().key);
     polled.disabled = true;
-    polled.poll = synnax::icd::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
+    polled.poll = synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(1)};
     EXPECT_NE(
         this->configure_task(std::vector{this->lines(this->channel().key), polled}),
         nullptr

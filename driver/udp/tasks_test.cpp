@@ -21,6 +21,7 @@
 #include "asio/ip/udp.hpp"
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/udp/types.gen.h"
@@ -30,12 +31,12 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/holders.h"
+#include "driver/bus/receiver.h"
+#include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
-#include "driver/icd/receiver.h"
-#include "driver/icd/sender.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/task/task.h"
 #include "driver/transport/errors.h"
@@ -150,7 +151,7 @@ protected:
             {2, channel(2, x::telem::FLOAT64_T, 1)},
         };
         auto receiver = ASSERT_NIL_P(
-            icd::Receiver::create(
+            bus::Receiver::create(
                 {{.icd = ic.key,
                   .messages =
                       {{.message = ic.messages[0].key,
@@ -226,7 +227,7 @@ TEST_F(UDPTasks, SendsCommandedMessage) {
     b.field = v.key;
     b.channel = 2;
     auto sender = ASSERT_NIL_P(
-        icd::Sender::create(
+        bus::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
             {0},
             {ic},
@@ -280,7 +281,7 @@ TEST_F(UDPTasks, ReadKeepsDatagramsAfterTooLargeWrite) {
     b.field = blob.key;
     b.channel = 3;
     auto sender = ASSERT_NIL_P(
-        icd::Sender::create(
+        bus::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
             {0},
             {ic},

@@ -20,7 +20,6 @@ REPO = "synnaxlabs/synnax"
 # The merge group of #9065 on 2026-12-02: seven apps added suites at 17:06 and GitHub
 # started no workflow.
 NOW = datetime(2026, 12, 2, 17, 27, tzinfo=UTC)
-APPS = ("vercel", "cursor", "claude", "greptile-apps", "codecov", "sedosaur")
 
 
 def entry(
@@ -29,7 +28,8 @@ def entry(
     *,
     state: str = "AWAITING_CHECKS",
     created: str = "2026-12-02T17:06:11Z",
-    apps: tuple[str, ...] = APPS,
+    suites: int = 7,
+    actions: int = 0,
 ) -> dict[str, Any]:
     return {
         "position": position,
@@ -41,15 +41,14 @@ def entry(
         },
         "headCommit": {
             "oid": f"{position:040x}",
-            "checkSuites": {
-                "nodes": [{"createdAt": created, "app": {"slug": a}} for a in apps]
-            },
+            "checkSuites": {"nodes": [{"createdAt": created}] * suites},
+            "actions": {"totalCount": actions},
         },
     }
 
 
 STALLED = entry(1, 9065)
-STARTED = entry(1, 9066, apps=(*APPS, "github-actions"))
+STARTED = entry(1, 9066, actions=3)
 
 
 class Api:
@@ -103,13 +102,13 @@ def test_stalled_waits_until_the_group_is_old_enough() -> None:
 def test_stalled_dates_the_group_by_its_oldest_suite() -> None:
     e = entry(1, 9065)
     e["headCommit"]["checkSuites"]["nodes"].append(
-        {"createdAt": "2026-12-02T17:26:00Z", "app": {"slug": "linear-code"}}
+        {"createdAt": "2026-12-02T17:26:00Z"}
     )
     assert stalled([e], NOW) is e
 
 
 def test_stalled_skips_a_group_with_no_suites() -> None:
-    assert stalled([entry(1, 9065, apps=())], NOW) is None
+    assert stalled([entry(1, 9065, suites=0)], NOW) is None
 
 
 def test_stalled_skips_entries_not_awaiting_checks() -> None:
@@ -192,14 +191,6 @@ def test_requeue_adds_after_a_failed_dequeue_that_landed() -> None:
     line = requeue(Api(queued(False)), write, REPO, STALLED, no_sleep)
     assert "enqueuePullRequest" in write.calls[1][2]
     assert line.startswith("Requeued #9065")
-
-
-def test_stalled_reads_a_suite_with_no_app_as_not_actions() -> None:
-    e = entry(1, 9065)
-    e["headCommit"]["checkSuites"]["nodes"].append(
-        {"createdAt": "2026-12-02T17:06:11Z", "app": None}
-    )
-    assert stalled([e], NOW) is e
 
 
 def test_sweep_reads_once_and_writes_nothing_when_no_group_stalled() -> None:
