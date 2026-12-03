@@ -3,7 +3,7 @@
 The UI side of design principle 12 (`principles.md`) for a change that touches links
 between records (`../stored-data.md`, principle 11).
 
-<!-- R-ea3844 ruled Q2017 Q2016 -->
+<!-- R-d14e66 ruled Q2017 Q2016 -->
 
 **A change that touches links SHOULD show its plan, and ask only where the user must
 choose**

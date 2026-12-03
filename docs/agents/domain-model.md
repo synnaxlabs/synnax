@@ -4,7 +4,7 @@ Where each domain keeps its facts. Read this file before you design a stored sha
 place a new fact, or review such a design. The principles behind it are in
 `stored-data.md`.
 
-<!-- R-45c939 ruled Q0601 Q1094 Q1603 Q1492 -->
+<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 -->
 
 **A design SHOULD keep each fact where these decisions put it**
 

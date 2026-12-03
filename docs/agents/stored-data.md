@@ -5,7 +5,7 @@ records. Where each domain keeps its facts is in `domain-model.md`.
 
 ## 10. Stored data
 
-<!-- R-589ef2 ruled Q2004 Q2055 -->
+<!-- R-393c54 ruled Q2004 Q2055 -->
 
 **You SHOULD design the stored shape first, because it outlives the code**
 
@@ -66,7 +66,7 @@ records. Where each domain keeps its facts is in `domain-model.md`.
 
 ## 11. Links between records
 
-<!-- R-fe71f6 ruled Q2017 Q1900 Q1465 -->
+<!-- R-451a45 ruled Q2017 Q1900 Q1465 -->
 
 **The Core SHOULD own every link and check it in one place**
 

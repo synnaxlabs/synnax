@@ -6,7 +6,7 @@ unless it says MUST or MAY. When you break one, write the case in the plan or PR
 
 ## 8. The client library boundary
 
-<!-- R-e8467f ruled Q1994 Q2005 Q2148 -->
+<!-- R-2de2f8 ruled Q1994 Q2005 Q2148 -->
 
 **The client API SHOULD be the simplest and most powerful surface we build**
 
@@ -48,7 +48,7 @@ unless it says MUST or MAY. When you break one, write the case in the plan or PR
 
 ## 9. The simple path and the powerful path
 
-<!-- R-0db63f ruled Q1995 -->
+<!-- R-7eaf0d ruled Q1995 -->
 
 **The simple path SHOULD reach value fast, and the powerful path SHOULD stay
 underneath**

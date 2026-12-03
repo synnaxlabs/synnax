@@ -87,7 +87,7 @@ MUST or MAY. When you break one, write the case in the plan or PR (root `AGENTS.
 
 ### 1. Boundaries
 
-<!-- R-d90e58 ruled Q1975 Q1896 Q1408 -->
+<!-- R-2b4d3d ruled Q1975 Q1896 Q1408 -->
 
 **A boundary SHOULD be a narrow joint between two deep sides, and almost always
 one-way**
@@ -128,7 +128,7 @@ one-way**
 
 ### 2. Deep modules
 
-<!-- R-dc1e8c ruled Q1976 Q1977 Q1983 -->
+<!-- R-ad1dd7 ruled Q1976 Q1977 Q1983 -->
 
 **A module SHOULD hide a lot of work behind a small interface**
 
@@ -157,7 +157,7 @@ one-way**
 
 ### 3. Composition
 
-<!-- R-a93a2b ruled Q1978 Q1986 Q1987 -->
+<!-- R-bdfeea ruled Q1978 Q1986 Q1987 -->
 
 **You SHOULD almost always prefer "has a" over "is a"**
 
@@ -180,7 +180,7 @@ one-way**
 
 ### 4. What callers need to know
 
-<!-- R-c50c11 ruled Q1979 Q1988 -->
+<!-- R-511b84 ruled Q1979 Q1988 -->
 
 **You SHOULD design complexity out of the caller where it makes sense**
 
@@ -207,7 +207,7 @@ one-way**
 
 ### 5. Placing a seam
 
-<!-- R-4b6049 ruled Q1980 Q1989 -->
+<!-- R-0b4ba7 ruled Q1980 Q1989 -->
 
 **You SHOULD place a seam where it makes the modules on both sides deepest**
 
@@ -235,7 +235,7 @@ one-way**
 
 ### 6. When a seam deserves to exist
 
-<!-- R-61a173 ruled Q1981 Q1990 -->
+<!-- R-8dc39c ruled Q1981 Q1990 -->
 
 **A costly seam SHOULD earn its place**
 
@@ -273,7 +273,7 @@ one-way**
 
 ### 7. Naming signals design
 
-<!-- R-e6eaa6 ruled Q1991 Q1997 Q2076 -->
+<!-- R-8029df ruled Q1991 Q1997 Q2076 -->
 
 **When a module will not take a good name, you SHOULD treat it as a sign that the module
 is cut wrong**
@@ -296,7 +296,7 @@ is cut wrong**
 
 ## Product principles
 
-<!-- R-53164b ruled Q1805 Q1806 Q1838 Q0688 -->
+<!-- R-9bf655 ruled Q1805 Q1806 Q1838 Q0688 -->
 
 **The system SHOULD stay operational: speed generally comes before data integrity**
 
@@ -321,7 +321,7 @@ is cut wrong**
 - Checked by: benchmarks against `main` on a real disk, with p99 and max; the plan
   review.
 
-<!-- R-a8b0d7 ruled Q0763 Q1324 Q1726 Q0726 -->
+<!-- R-4a2330 ruled Q0763 Q1324 Q1726 Q0726 -->
 
 **You SHOULD build the best experience for the user at a reasonable complexity**
 
@@ -336,7 +336,7 @@ is cut wrong**
   9).
 - Checked by: the plan review; the `ux-work` skill for UI.
 
-<!-- R-812e0e ruled Q1175 Q0907 Q0769 Q0482 -->
+<!-- R-86281c ruled Q1175 Q0907 Q0769 Q0482 -->
 
 **You SHOULD design for growth, not completeness**
 

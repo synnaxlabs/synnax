@@ -1,6 +1,6 @@
 # Words in the UI
 
-<!-- R-3ff00b ruled Q1634 Q1343 -->
+<!-- R-4e17b6 ruled Q1634 Q1343 -->
 
 **UI text, and docs about the UI, SHOULD use these words**
 

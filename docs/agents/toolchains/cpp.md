@@ -22,7 +22,7 @@ no `copts`: `.bazelrc` gives all workspace code `WIN32_LEAN_AND_MEAN`, `NOMINMAX
 
 ## Dependencies
 
-<!-- R-a3e7b0 ruled Q0182 -->
+<!-- R-279a15 ruled Q0182 -->
 
 - When a library's newer major version is stable, you SHOULD move to it instead of
   staying on the old one.

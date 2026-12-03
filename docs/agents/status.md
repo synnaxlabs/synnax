@@ -3,7 +3,7 @@
 The text of every status. Where the Console shows one, and when it toasts, is in
 `ux/statuses.md`.
 
-<!-- R-b3fa1b ruled Q2151 -->
+<!-- R-fa9df1 ruled Q2151 -->
 
 **Every status SHOULD split its text into a name, a message, and a description**
 
