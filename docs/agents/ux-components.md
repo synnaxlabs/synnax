@@ -189,8 +189,8 @@ When unsure, use `prose`.
 - Menus and the palette show a shortcut as plain glyph text at gray step 8 ("⌘E"), with
   no chip.
 - The label comes first, and the keys follow it. Word keys start with a capital (Esc,
-  Tab). On macOS, modifiers follow Apple's order: ⌃ ⌥ ⇧ ⌘. Windows and Linux spell them
-  out: Ctrl, Alt, Shift.
+  Tab). On macOS, modifiers follow Apple's order: ⌃ ⌥ ⇧ ⌘, and Backspace shows as ⌫.
+  Windows and Linux spell them out: Ctrl, Alt, Shift.
 - A modal shows its commit shortcut in its primary button ("Create ⌘↵"), never as a hint
   in the footer.
 
@@ -515,6 +515,35 @@ bound, a log precision, or the line plot X channel.
 
 ### Schematic editing
 
+- The canvas menu shows the items for its target: one symbol, several symbols, a group,
+  one line, several lines, or the empty canvas. A selection of symbols and lines gets
+  the menu of several symbols, and Arrange moves only its symbols. Paste shows on every
+  target. Undo and Redo show grayed when there is nothing to undo or redo. Other items
+  hide when they do not apply.
+- A right click outside the selection selects the item and its group. A right click in
+  the selection keeps it, and one on the empty canvas clears it. The target stays the
+  same while the menu is open.
+- The Console builds the menu from the parts in `Schematic.Menu` and its own parts:
+  Arrange, Open line plot, and the mode items. Each part shows only for its targets and
+  in its mode. A new item is a new part, never a slot.
+- One symbol that reads a numeric channel has Open line plot first, in edit and view
+  mode. The plot shows the numeric channels that the symbol reads, not the channels it
+  sends commands to.
+- Arrange › has Align › for two or more items that can move, Space evenly › for three or
+  more, then Rotate right and Rotate left. Rotate turns the selection around its center
+  when two or more items can move. Otherwise it turns each item in place.
+- Select connected and Select same kind (⌥⌘A) are on the symbol and line menus, never on
+  a group or the canvas. The first click of Select connected adds the line through its
+  junctions, and the next click adds the system: each pipe and symbol joined to it.
+  Select same kind adds each symbol that draws the same symbol and each pipe of the same
+  variant. Neither adds a group box.
+- The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌥⌘A, and the menu keys act
+  only while the canvas has the focus, so R opens the Ranges toolbar everywhere else.
+  ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, and ⇧⌘Z act anywhere in the focused tab.
+- Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
+  align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
+  Menu key open the menu at the selection, or at the center of the canvas when nothing
+  is selected. They also open the menu in view mode.
 - A drag on a line slides the part under the pointer and selects the line on release. A
   click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a
   copy.
@@ -577,7 +606,8 @@ bound, a log precision, or the line plot X channel.
   Rejected: a range group and a channel group under headings in one menu. Each heading
   style read as an item or as a disabled item.
 - A divider separates groups of actions, never single items. Delete and Reload Console
-  are the exception: each one is a group of its own, as in every Console menu.
+  are the exception: each one is a group of its own. Every Console menu ends with Reload
+  Console, except the schematic canvas menu, which ends with its mode items.
 - A resource has one context menu on every surface that shows it. Ranges use the same
   menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
   items, and the action of a click on the resource comes first.

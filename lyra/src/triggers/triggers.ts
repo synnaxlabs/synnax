@@ -440,6 +440,6 @@ export const PASTE: Trigger = ["Control", "V"];
 /** The standard group shortcut. */
 export const GROUP: Trigger = ["Control", "G"];
 /** The standard ungroup shortcut. */
-export const UNGROUP: Trigger = ["Control", "U"];
+export const UNGROUP: Trigger = ["Control", "Shift", "G"];
 /** The escape key on its own. */
 export const ESCAPE: Trigger = ["Escape"];
