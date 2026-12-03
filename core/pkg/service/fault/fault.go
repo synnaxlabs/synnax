@@ -27,7 +27,7 @@ import (
 )
 
 // The status keys of the kinds of storage fault. A repeat of a kind updates its status
-// in place.
+// in place. The keys of a metadata and a torn fault end in the key of the channel.
 const (
 	keyPrefix   = "storage_fault/"
 	removeKey   = "storage_fault/remove"
@@ -44,9 +44,9 @@ type Config struct {
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
-// status for each kind of fault, which a repeat updates in place. It logs each error,
-// and it raises the statuses once Bind gives it the status service. A Reporter is safe
-// for concurrent use.
+// status for each kind of fault, and for each channel of a metadata or torn fault. A
+// repeat updates its status in place. It logs each error, and it raises the statuses
+// once Bind gives it the status service. A Reporter is safe for concurrent use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
@@ -95,9 +95,8 @@ func (r *Reporter) signal() {
 
 // Run raises the status of each queued error once r is bound, until ctx ends. Storage
 // reports each fault that is still there when it opens, so in its first pass after
-// Bind,
-// Run also deletes each storage fault status that this start did not report. It returns
-// nil when ctx ends.
+// Bind, Run also deletes each storage fault status that this start did not report. It
+// returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	cleared := false
 	for {
