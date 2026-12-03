@@ -28,6 +28,7 @@
 #include "x/cpp/json/number.h"
 #include "x/cpp/json/text.h"
 #include "x/cpp/strings/strings.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 namespace x::json {

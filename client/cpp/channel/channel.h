@@ -13,6 +13,7 @@
 
 #include "client/cpp/channel/types.gen.h"
 #include "freighter/cpp/freighter.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "core/pkg/api/channel/pb/channel.pb.h"
