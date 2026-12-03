@@ -141,6 +141,45 @@ TEST(ControlPipeline, StopsWhenReopenedStreamerRejectsChannels) {
     EXPECT_EQ(sink->opens.load(), 0);
 }
 
+/// @brief it should open again when a streamer that opened while channels were set
+/// rejects them with an interrupted error.
+TEST(ControlPipeline, RetriesReopenedStreamerInterruptedOnSetChannels) {
+    const auto factory = std::make_shared<testutil::StreamerFactory>(
+        std::vector<x::errors::Error>{},
+        std::make_shared<std::vector<testutil::StreamerConfig>>(std::vector{
+            testutil::StreamerConfig{
+                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+                .set_channels_err = synnax::errors::INTERRUPTED,
+            },
+            testutil::StreamerConfig{
+                .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+            },
+        })
+    );
+    std::promise<void> release;
+    factory->open_gate = release.get_future().share();
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        factory,
+        {.channels = {1}},
+        sink,
+        x::breaker::Config{
+            .base_interval = 10 * x::telem::MILLISECOND,
+            .scale = 1,
+            .max_interval = 10 * x::telem::MILLISECOND,
+        }
+    );
+    ASSERT_TRUE(control.start());
+    ASSERT_EVENTUALLY_GE(factory->open_calls.load(), 1);
+    ASSERT_NIL(control.set_channels({2}));
+    release.set_value();
+    ASSERT_EVENTUALLY_GE(factory->streamer_opens.load(), 2);
+    EXPECT_TRUE(control.running());
+    control.stop();
+    ASSERT_EQ(factory->config.channels, std::vector<synnax::channel::Key>{2});
+    ASSERT_NIL(sink->stop_err);
+}
+
 /// @brief it should change only the channels of the next open while it waits for the
 /// Core, and not call a streamer that it closed.
 TEST(ControlPipeline, SetChannelsWhileWaitingForCore) {

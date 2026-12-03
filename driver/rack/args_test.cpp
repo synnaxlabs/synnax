@@ -111,6 +111,23 @@ TEST(ArgsTest, RejectOverflowingStartupTimeout) {
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
 }
 
+/// @brief it should reject a negative or NaN Arc calculation reload delay.
+TEST(ArgsTest, RejectInvalidCalculationReloadDelay) {
+    for (const auto &delay: {"-1", "nan", "1e10"}) {
+        x::errors::Error err;
+        load({"--calculation-reload-delay", delay}, err);
+        ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    }
+}
+
+/// @brief it should read the Arc calculation reload delay from its flag.
+TEST(ArgsTest, CalculationReloadDelay) {
+    x::errors::Error err;
+    const auto cfg = load({"--calculation-reload-delay", "0.25"}, err);
+    ASSERT_NIL(err);
+    EXPECT_EQ(cfg.arc.calculation_reload_delay, 250 * x::telem::MILLISECOND);
+}
+
 /// @brief it should read a zero startup timeout from SYNNAX_DRIVER_STARTUP_TIMEOUT.
 TEST(ArgsTest, StartupTimeoutEnv) {
     x::env::set("SYNNAX_DRIVER_STARTUP_TIMEOUT", "0");

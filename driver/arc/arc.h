@@ -39,9 +39,15 @@ struct Config {
             "calculation_reload_delay",
             this->calculation_reload_delay.seconds()
         );
-        this->calculation_reload_delay = x::telem::TimeSpan(
-            static_cast<int64_t>(delay_s * 1e9)
-        );
+        // The cast is undefined for NaN or a value out of range, so check first.
+        const auto delay_ns = delay_s * 1e9;
+        if (!(delay_ns >= 0 &&
+              delay_ns < static_cast<double>(x::telem::TimeSpan::max().nanoseconds())))
+            p.field_err("calculation_reload_delay", "must be zero or more seconds");
+        else
+            this->calculation_reload_delay = x::telem::TimeSpan(
+                static_cast<int64_t>(delay_ns)
+            );
     }
 };
 
