@@ -451,6 +451,71 @@ describe("channel/tree", () => {
       expect(screen.queryByText("Uses the channel")).toBeNull();
     });
 
+    it("offers no Delete too for a blocker that the delete cannot remove", async () => {
+      const index = await createChannel();
+      const rack = await client.racks.create({ name: uniqueName("rack") });
+      const device = await client.labjack.devices.create({
+        rack: rack.key,
+        name: uniqueName("t7"),
+        serial: Math.floor(Math.random() * 0xfffffffe) + 1,
+        connection: "LJM_ctUSB",
+        model: "t7",
+        ports: { model: "t7" },
+        readIndex: index.key,
+      });
+      await openDelete(client, [index]);
+      const blocks = await screen.findByRole("region", { name: "Blocks the delete" });
+      await within(blocks).findByText(device.name);
+      expect(within(blocks).queryByRole("checkbox")).toBeNull();
+      await clickDelete();
+      await screen.findByText("1 record blocks the delete");
+      screen.getByText("Remove the channel from it, or cancel.");
+      expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
+    });
+
+    it("focuses the check of the first blocker when the records arrive", async () => {
+      const ch = await createChannel();
+      const task = await createReadTask(client, [ch.key]);
+      await openDelete(client, [ch]);
+      const check = await screen.findByRole("checkbox", {
+        name: `${task.name} Delete too`,
+      });
+      await waitFor(() => expect(document.activeElement).toBe(check));
+    });
+
+    it("focuses Delete when nothing blocks the delete", async () => {
+      const ch = await createVirtualChannel(client);
+      await createPlot(client, ch.key);
+      await openDelete(client, [ch]);
+      await waitForDelete();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(findLastButton("Delete")),
+      );
+    });
+
+    it("passes the scroll of a long list on to the dialog at its end", async () => {
+      const ch = await createVirtualChannel(client);
+      const proj = await client.projects.create({ name: uniqueName("proj") });
+      await client.lineplots.create(
+        Array.from({ length: 9 }, () => ({
+          project: proj.key,
+          name: uniqueName("plot"),
+          channels: { y1: [ch.key] },
+        })),
+      );
+      await openDelete(client, [ch]);
+      const list = await screen.findByRole("region", {
+        name: "Loses the channel, 9 records",
+      });
+      expect(getComputedStyle(list).overscrollBehaviorY).toBe("auto");
+      const scrolls = (el: HTMLElement) =>
+        ["auto", "scroll"].includes(getComputedStyle(el).overflowY);
+      let body = list.parentElement;
+      while (body != null && !scrolls(body)) body = body.parentElement;
+      assertDefined(body);
+      expect(getComputedStyle(body).overscrollBehaviorY).toBe("contain");
+    });
+
     it("lists a hidden plot with no check when nothing blocks", async () => {
       const ch = await createChannel();
       const proj = await client.projects.create({ name: uniqueName("proj") });
