@@ -201,6 +201,7 @@ var _ = Describe("Compile keys breaker 3", Ordered, ContinueOnFailure, func() {
 			DB:               db,
 			Table:            arcTable,
 			Channel:          channelSvc,
+			Group:            groupSvc,
 			Task:             taskSvc,
 			MatchTasks:       arcTaskSvc.MatchArcs,
 			Status:           statusSvc,
