@@ -340,8 +340,8 @@ func (s *Service) Retrieve(
 // Compiled returns a handler that runs retrieve and then, when the request includes
 // programs, compiles each automation that retrieve returns and each calculated channel
 // that the automation reads. Compilation runs after retrieve releases its snapshot. A
-// rack's request is its Driver taking the programs to run, so it records each
-// program's channels for the task that the rack holds.
+// rack's request is its Driver taking the programs to run, so it records each program's
+// channels for the task that the rack holds.
 func (s *Service) Compiled(
 	retrieve freighter.UnaryHandler[RetrieveRequest, RetrieveResponse],
 ) freighter.UnaryHandler[RetrieveRequest, RetrieveResponse] {
@@ -471,9 +471,9 @@ func materialize(a Arc) Arc {
 }
 
 // compile compiles the source of an automation into its program and the calculated
-// channels that the program reads, as channel.RetryChanged does, and leaves a module
-// as is. A rack's compile records the program's channels for the rack's task. Returns
-// an error if parsing, analysis, or compilation fails.
+// channels that the program reads, as channel.RetryChanged does, and leaves a module as
+// is. A rack's compile records the program's channels for the rack's task. Returns an
+// error if parsing, analysis, or compilation fails.
 func (s *Service) compile(ctx context.Context, a *Arc) error {
 	automation, ok := a.Variant.(arc.AutomationArc)
 	if !ok {

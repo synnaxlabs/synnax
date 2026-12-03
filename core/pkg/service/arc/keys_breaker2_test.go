@@ -208,8 +208,8 @@ var _ = Describe("Compile keys breaker 2", Ordered, ContinueOnFailure, func() {
 				Inputs: msgpack.EncodedJSON{"channel": float64(other.Key())},
 			}),
 		})).To(Succeed())
-		// The resync of the edit gives the task a new config. The Driver still runs
-		// the program that reads kb2_in.
+		// The resync of the edit gives the task a new config. The Driver still runs the
+		// program that reads kb2_in.
 		Eventually(func() string { return retrieveTask(ctx, db, tk).ConfigHash }).
 			ShouldNot(Equal(first))
 		Expect(uses(ctx, in)).To(ContainElement(gorp.NewTarget(arc.DriftTable, tk)))
