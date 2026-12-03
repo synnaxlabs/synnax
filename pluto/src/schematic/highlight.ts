@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /** HighlightStore holds the keys of the symbols and lines that a schematic outlines. */
 export interface HighlightStore {
@@ -51,8 +51,22 @@ export const useHighlighted = (key: string): boolean => {
 
 /**
  * @returns a function that outlines the symbols and lines of the keys on the schematic,
- * in place of the ones it outlined before. An empty list clears the outline. Call it
- * from a child of the schematic.
+ * in place of the ones it outlined before. An empty list clears the outline, and so
+ * does an unmount of the caller while its outline shows. Call it from a child of the
+ * schematic.
  */
-export const useHighlight = (): ((keys: readonly string[]) => void) =>
-  useHighlightContext("Schematic.useHighlight").set;
+export const useHighlight = (): ((keys: readonly string[]) => void) => {
+  const store = useHighlightContext("Schematic.useHighlight");
+  // An element that goes away under the pointer gets no mouse leave.
+  const shownRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (shownRef.current) store.set([]);
+    },
+    [store],
+  );
+  return (keys) => {
+    shownRef.current = keys.length > 0;
+    store.set(keys);
+  };
+};

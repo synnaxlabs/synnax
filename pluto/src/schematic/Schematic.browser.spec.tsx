@@ -431,28 +431,56 @@ describe("Schematic", () => {
       expect(items.length).toBeGreaterThan(1);
     });
 
-    const Highlighter = (): ReactElement => {
+    interface HighlighterProps {
+      keys: string[];
+    }
+
+    const Highlighter = ({ keys }: HighlighterProps): ReactElement => {
       const highlight = Schematic.useHighlight();
       return (
         <>
-          <button onClick={() => highlight(["n1"])}>Outline</button>
+          <button onClick={() => highlight(keys)}>Outline</button>
           <button onClick={() => highlight([])}>Clear</button>
         </>
       );
     };
 
+    const RemovableHighlighter = (): ReactElement => {
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          {shown && <Highlighter keys={["n1"]} />}
+          <button onClick={() => setShown(false)}>Remove</button>
+        </>
+      );
+    };
+
+    const symbolMarked = (container: HTMLElement): Element | null =>
+      container.querySelector(
+        ".react-flow__node[data-id='n1'] > .pluto-schematic__node--highlighted",
+      );
+
     it("should outline the symbol that a child highlights", async () => {
-      const { utils } = await renderSchematic(PUMP, { children: <Highlighter /> });
+      const { utils } = await renderSchematic(PUMP, {
+        children: <Highlighter keys={["n1"]} />,
+      });
       await utils.findByText("Pump");
-      const marked = () =>
-        utils.container.querySelector(
-          ".react-flow__node[data-id='n1'] > .pluto-schematic__node--highlighted",
-        );
-      expect(marked()).toBeNull();
+      expect(symbolMarked(utils.container)).toBeNull();
       fireEvent.click(utils.getByText("Outline"));
-      await waitFor(() => expect(marked()).not.toBeNull());
+      await waitFor(() => expect(symbolMarked(utils.container)).not.toBeNull());
       fireEvent.click(utils.getByText("Clear"));
-      await waitFor(() => expect(marked()).toBeNull());
+      await waitFor(() => expect(symbolMarked(utils.container)).toBeNull());
+    });
+
+    it("should clear the outline when the child that set it unmounts", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        children: <RemovableHighlighter />,
+      });
+      await utils.findByText("Pump");
+      fireEvent.click(utils.getByText("Outline"));
+      await waitFor(() => expect(symbolMarked(utils.container)).not.toBeNull());
+      fireEvent.click(utils.getByText("Remove"));
+      await waitFor(() => expect(symbolMarked(utils.container)).toBeNull());
     });
 
     const Selector = (): ReactElement => {

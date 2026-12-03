@@ -16,14 +16,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Schematic } from "@synnaxlabs/pluto";
-import {
-  type DragEvent,
-  type MouseEvent,
-  type ReactElement,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type DragEvent, type MouseEvent, type ReactElement, useState } from "react";
 
 import { Glyph } from "@/feature/schematic/layers/Glyph";
 import { CSS } from "@/platform/css";
@@ -142,26 +135,13 @@ export const Item = (props: Tree.ItemRenderProps<string>): ReactElement | null =
         ? []
         : actions.drop(itemKey, zoneOf(event, item.kind), items),
   });
-  // An item that a drop or a removal takes away under the pointer gets no mouse leave.
-  const hovered = useRef(false);
-  useEffect(
-    () => () => {
-      if (hovered.current) highlight([]);
-    },
-    [highlight],
-  );
   if (item == null) return null;
   const { kind, name, locked } = item;
   const movable = kind === "symbol" || kind === "group";
   const rename = movable ? renameOf(itemKey, config, dispatch) : undefined;
-  const handleMouseEnter = () => {
-    hovered.current = true;
+  const handleMouseEnter = () =>
     highlight(kind === "lines" ? (item.lines ?? []) : [itemKey]);
-  };
-  const handleMouseLeave = () => {
-    hovered.current = false;
-    highlight([]);
-  };
+  const handleMouseLeave = () => highlight([]);
   const handleLock = (e: MouseEvent) => {
     e.stopPropagation();
     dispatch(schematic.set({ path: ["nodes", itemKey, "locked"], value: !locked }));
