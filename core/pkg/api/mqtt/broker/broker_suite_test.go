@@ -59,8 +59,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
-	StartRun(svc.Run)
+	svc = svctestutil.StartLayer(ctx, node)
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Rack.NewWriter(tx).Apply(
 			ctx,

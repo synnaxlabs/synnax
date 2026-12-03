@@ -246,6 +246,35 @@ var _ = Describe("Meta", func() {
 					Expect(subFs.Exists(meta.File)).To(BeFalse())
 				})
 			})
+
+			Describe("Write", func() {
+				It("Should replace the metadata file that a directory holds", func(
+					ctx SpecContext,
+				) {
+					key := GenerateChannelKey()
+					subFs := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
+					old := channel.Channel{Key: key, Index: 1, DataType: telem.Float32T}
+					Expect(meta.Write(subFs, old, json.Codec)).To(Succeed())
+					written := channel.Channel{
+						Key:      key,
+						Index:    1,
+						DataType: telem.Int64T,
+					}
+					Expect(meta.Write(subFs, written, json.Codec)).To(Succeed())
+					Expect(meta.Read(ctx, subFs, json.Codec)).
+						To(HaveField("DataType", telem.Int64T))
+				})
+
+				It("Should refuse an invalid channel and write no meta file", func() {
+					subFs := MustSucceed(fs.Sub("1"))
+					Expect(meta.Write(
+						subFs,
+						channel.Channel{Key: 1},
+						json.Codec,
+					)).To(MatchError(ContainSubstring("data_type")))
+					Expect(subFs.Exists(meta.File)).To(BeFalse())
+				})
+			})
 		})
 	}
 })

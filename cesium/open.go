@@ -75,6 +75,7 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.indexRetains = make(map[channel.Key]func())
 	db.drops.pending = make(set.Set[*unary.DB])
 	db.mu.virtualDirs = set.New[channel.Key]()
+	db.mu.creating = make(set.Set[channel.Key])
 	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
 		return nil, err
@@ -156,6 +157,7 @@ func (db *DB) openUnary(
 	ch Channel,
 	fs fs.FS,
 	asIndex bool,
+	metaSynced bool,
 ) (err error) {
 	if _, isOpen := db.mu.dbs.unary[ch.Key]; isOpen {
 		return nil
@@ -164,12 +166,14 @@ func (db *DB) openUnary(
 		FS:              fs,
 		MetaCodec:       db.metaCodec,
 		Channel:         ch,
+		MetaSynced:      metaSynced,
 		Instrumentation: db.Instrumentation,
 		FileSize:        db.fileSize,
 		GCThreshold:     db.gcCfg.Threshold,
 		OnHistoryChange: func(ctx context.Context, tr telem.TimeRange) {
 			db.historyChanges.Notify(ctx, HistoryChange{Key: ch.Key, TimeRange: tr})
 		},
+		ErrorHandler: func(err error) { db.errorHandler(channel.Wrap(ch.Key, err)) },
 	})
 	if err != nil {
 		return err
@@ -268,7 +272,7 @@ func (db *DB) openChannel(ctx context.Context, ch Channel, asIndex bool) error {
 	if err != nil {
 		return err
 	}
-	err = db.openUnary(ctx, ch, fs, asIndex)
+	err = db.openUnary(ctx, ch, fs, asIndex, false)
 	if errors.Is(err, unary.ErrVirtual) {
 		db.mu.virtualDirs.Add(ch.Key)
 		return nil

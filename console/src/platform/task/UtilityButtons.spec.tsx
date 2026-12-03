@@ -17,6 +17,7 @@ import { act, fireEvent, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, type Mock } from "vitest";
 import { z } from "zod";
 
+import { Link } from "@/platform/link";
 import { Task } from "@/platform/task";
 import {
   createRegistry,
@@ -406,6 +407,11 @@ describe("UtilityButtons", () => {
     });
     clickIcon(container, "link");
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0][0]).toBe("synnax://cluster/cluster-1/task/task_123");
+    expect(writeText.mock.calls[0][0]).toBe(
+      Link.create("cluster-1", {
+        type: "task",
+        key: "task_123",
+      }),
+    );
   });
 });

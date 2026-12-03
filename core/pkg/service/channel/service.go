@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -135,7 +136,9 @@ type Service struct {
 	builtIns atomic.Pointer[builtInSet]
 	// builtInFilters holds the filters of MatchBuiltIn.
 	builtInFilters builtInFilters
-	mu             struct {
+	// tombstones holds the paths of deleted channels that a display still holds.
+	tombstones *tombstones
+	mu         struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit.
@@ -183,6 +186,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	s.drops = openDrops(cfg.Instrumentation, s.deleteStorage)
 	ok(nil, s.drops)
+	if s.tombstones, err = openTombstones(
+		ctx,
+		cfg.DB,
+		cfg.Instrumentation,
+	); err != nil || !ok(nil, s.tombstones.table) {
+		return nil, err
+	}
 	// The channel limit counts each non-virtual channel. Declare takes the built-ins
 	// out after the scan. This is the only walk of the table: no index holds Virtual.
 	var externalNonVirtualChannels []Channel
@@ -284,13 +294,19 @@ func (s *Service) validateChannels(_ gorp.Context, channels []Channel) error {
 
 // NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by name or
 // numeric key, for analyzing and compiling Arc expressions such as calculated channels.
-// The resolver looks up channels in snap and sees only the channels that every filter
-// matches.
-func (s *Service) NewArcSymbolResolver(
+// The resolver looks up channels in snap.
+func (s *Service) NewArcSymbolResolver(snap gorp.Snapshot) arc.SymbolResolver {
+	return &symbolResolver{svc: s, snap: snap}
+}
+
+// NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only the
+// channels that a subject can retrieve, in any folder. access returns whether the
+// subject can retrieve a record, and the resolver calls it at each lookup.
+func (s *Service) NewSubjectResolver(
 	snap gorp.Snapshot,
-	filters ...Filter,
+	access func(context.Context) (func(resource.ID) bool, error),
 ) arc.SymbolResolver {
-	return &symbolResolver{svc: s, snap: snap, filters: filters}
+	return &symbolResolver{svc: s, snap: snap, access: access}
 }
 
 // CalculationInputs returns the stored channels that the calculated channels among

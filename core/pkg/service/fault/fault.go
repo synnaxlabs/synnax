@@ -33,6 +33,7 @@ const (
 	removeKey   = "storage_fault/remove"
 	deletesKey  = "storage_fault/deletes"
 	metadataKey = "storage_fault/metadata"
+	tornKey     = "storage_fault/torn"
 	otherKey    = "storage_fault/other"
 )
 
@@ -180,8 +181,7 @@ func build(err error) status.Status[any] {
 		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
 	case errors.Is(err, cesium.ErrMetaInvalid):
 		// Cesium names the channel of each directory that it skips.
-		chErr, _ := errors.AsType[cesium.ChannelError](err)
-		key := strconv.FormatUint(uint64(chErr.Key), 10)
+		key := channelKey(err)
 		st.Key = metadataKey + "/" + key
 		st.Message = "Skipped a channel whose metadata or index is invalid"
 		st.Description = fmt.Sprintf(
@@ -191,6 +191,22 @@ func build(err error) status.Status[any] {
 			key,
 			err.Error(),
 		)
+	case errors.Is(err, cesium.ErrTornDomains):
+		key := channelKey(err)
+		st.Key = tornKey + "/" + key
+		st.Message = "Dropped data that a crash left incomplete"
+		st.Description = fmt.Sprintf(
+			"Storage opened channel %s without the data of the writes that a crash "+
+				"left incomplete. %s",
+			key,
+			err.Error(),
+		)
 	}
 	return st
+}
+
+// channelKey returns the key of the channel that Cesium names in err.
+func channelKey(err error) string {
+	chErr, _ := errors.AsType[cesium.ChannelError](err)
+	return strconv.FormatUint(uint64(chErr.Key), 10)
 }

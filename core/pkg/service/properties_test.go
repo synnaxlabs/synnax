@@ -104,6 +104,24 @@ var _ = Describe("Device properties", Ordered, func() {
 		Entry("UDP", udp.Make, msgpack.EncodedJSON{"local_port": 5032}),
 	)
 
+	DescribeTable("Should refuse malformed write channels on a bus device",
+		func(ctx SpecContext, deviceMake string, props msgpack.EncodedJSON) {
+			props["write"] = map[string]any{"target#field": "seven"}
+			err := create(ctx, newDevice(deviceMake, props))
+			Expect(err).To(MatchError(validate.ErrValidation))
+			Expect(err).To(MatchError(ContainSubstring(`"/write/target#field"`)))
+		},
+		Entry("serial", serial.Make, msgpack.EncodedJSON{
+			"port":      "/dev/ttyUSB0",
+			"baud_rate": 9600,
+			"data_bits": 8,
+		}),
+		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
+		Entry("UDP", udp.Make, msgpack.EncodedJSON{"local_port": 5032}),
+	)
+
+	write := map[string]any{"target#field": 9}
+
 	read := map[string]any{
 		"entry#message": map[string]any{
 			"index":    7,
@@ -121,7 +139,18 @@ var _ = Describe("Device properties", Ordered, func() {
 			"baud_rate": 9600,
 			"data_bits": 8,
 		}),
+		Entry("serial with write channels", serial.Make, msgpack.EncodedJSON{
+			"port":      "/dev/ttyUSB0",
+			"baud_rate": 9600,
+			"data_bits": 8,
+			"write":     write,
+		}),
 		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
+		Entry("TCP with write channels", tcp.Make, msgpack.EncodedJSON{
+			"host":  "127.0.0.1",
+			"port":  502,
+			"write": write,
+		}),
 		Entry("TCP with read channels", tcp.Make, msgpack.EncodedJSON{
 			"host": "127.0.0.1",
 			"port": 502,
@@ -135,6 +164,10 @@ var _ = Describe("Device properties", Ordered, func() {
 		Entry("UDP with read channels", udp.Make, msgpack.EncodedJSON{
 			"local_port": 5032,
 			"read":       read,
+		}),
+		Entry("UDP with write channels", udp.Make, msgpack.EncodedJSON{
+			"local_port": 5032,
+			"write":      write,
 		}),
 		Entry("UDP with a remote", udp.Make, msgpack.EncodedJSON{
 			"remote": map[string]any{"host": "127.0.0.1", "port": 5031},

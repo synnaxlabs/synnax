@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package cesium is an embedded time-series database for telemetry. It stores the
+// samples of each channel on disk and lets callers write, read, and delete them by time
+// range.
 package cesium
 
 import (
@@ -16,6 +19,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/claim"
+	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/cesium/internal/unary"
@@ -54,6 +58,9 @@ var (
 	// directory whose metadata is missing or invalid, or whose index Open could not
 	// load.
 	ErrMetaInvalid = meta.ErrInvalid
+	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
+	// channel that a crash left torn, with their data.
+	ErrTornDomains = domain.ErrTorn
 )
 
 // HeldError is the refusal of a writer open, a commit, or a delete that reaches the
@@ -73,6 +80,9 @@ type DB struct {
 	// releasing counts the removals that are releasing their retain on an index, so
 	// that the free of that index starts its removal also after Close starts.
 	releasing atomic.Int32
+	// creates tracks the CreateChannel calls that started before Close, which Close
+	// waits for, since they write files with no lock held.
+	creates sync.WaitGroup
 	*options
 	// intents makes each delete durable until the files of its channels are gone.
 	intents        *intents
@@ -108,6 +118,9 @@ type DB struct {
 		skippedDirs set.Set[ChannelKey]
 		// indexDeletes holds a record for each DeleteTimeRange running on an index.
 		indexDeletes []*indexDelete
+		// creating holds the keys of the channels that a CreateChannel writes with no
+		// lock held, so no other call creates them meanwhile.
+		creating set.Set[ChannelKey]
 		sync.RWMutex
 	}
 }
@@ -210,8 +223,10 @@ func (db *DB) Run(ctx context.Context) error {
 }
 
 // Close closes the database. Call it only after Run returns: while Run runs, Close
-// returns an error wrapping ErrOpen and closes nothing. Close is not safe to call with
-// any other DB methods concurrently.
+// returns an error wrapping ErrOpen and closes nothing. Close waits for each
+// CreateChannel in progress. A create that has not yet opened its channels returns
+// ErrDBClosed and creates nothing. Close is not safe to call concurrently with any
+// other DB method.
 //
 // Close marks the database closed, so that it refuses new operations, and closes each
 // channel with no open writer, iterator, or delete. While a channel, open or deleted,
@@ -226,7 +241,10 @@ func (db *DB) Close() error {
 	if err != nil {
 		return errors.Wrap(resource.ErrOpen, err.Error())
 	}
+	db.mu.Lock()
 	db.closed.Store(true)
+	db.mu.Unlock()
+	db.creates.Wait()
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	// A data channel releases its retain on its index once it closes, so the data

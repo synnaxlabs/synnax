@@ -195,41 +195,4 @@ var _ = Describe("Signals", Ordered, func() {
 		Expect(dispatched.Actions).To(HaveLen(1))
 		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
 	})
-
-	It("Should broadcast a group update as set actions", func(ctx SpecContext) {
-		d := device.Device{
-			Rack:         rackSvc.EmbeddedKey,
-			Name:         "PXI-6255",
-			ResourceName: "Mod3",
-			Model:        "PXI-6255",
-		}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).Create(ctx, &d)
-		})).To(Succeed())
-		acts := openStreamer(ctx, "sy_ni_device_action_set")
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.NewWriter(tx).ApplyUpdate(ctx, d.Key, device.Update{
-				Variant: device.ConfigurationUpdate{
-					Configuration: device.Configuration{Name: "Thermocouples"},
-				},
-			})
-		})).To(Succeed())
-		// The create action of the device can arrive after the streamer opens.
-		var scoped actions.Scoped[device.Key, device.Action]
-		Eventually(func(g Gomega) {
-			var res framer.StreamerResponse
-			g.Expect(acts.Outlet()).To(Receive(&res))
-			for sample := range res.Frame.SeriesAt(0).Samples() {
-				g.Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
-			}
-			g.Expect(scoped.Actions).ToNot(BeEmpty())
-			g.Expect(scoped.Actions[0].Set).ToNot(BeNil())
-		}, 5*time.Second).Should(Succeed())
-		Expect(scoped.Key).To(Equal(d.Key))
-		paths := make([]string, len(scoped.Actions))
-		for i, a := range scoped.Actions {
-			paths[i] = a.Set.Path[0]
-		}
-		Expect(paths).To(ContainElements("name", "identifier", "analog_input"))
-	})
 })

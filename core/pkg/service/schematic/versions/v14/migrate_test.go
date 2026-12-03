@@ -415,7 +415,24 @@ var _ = Describe("MigrateNode", func() {
 			box, ok := out.Config.Variant.(v14.BoxNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(box.StrokeColor).To(Equal(fixed(1)))
+			Expect(out.Locked).To(BeFalse())
 		},
+	)
+	DescribeTable("Should move the lock of a group box onto its node",
+		func(ctx SpecContext, locked bool) {
+			out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+				Key:    "g",
+				ZIndex: -1,
+				Config: v13.NodeConfig{
+					Variant: v13.GroupBoxNodeConfig{Locked: locked},
+				},
+			}))
+			Expect(out.Locked).To(Equal(locked))
+			Expect(out.ZIndex).To(BeEquivalentTo(-1))
+			Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{}))
+		},
+		Entry("locked", true),
+		Entry("unlocked", false),
 	)
 })
 

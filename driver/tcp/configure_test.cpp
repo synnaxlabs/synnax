@@ -13,6 +13,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/tcp/json.gen.h"
@@ -61,7 +62,7 @@ protected:
     /// @returns the task of a commanded configure of a read task named name with entry,
     /// or nullptr when the configure fails.
     std::unique_ptr<task::Task> configure_task(
-        const synnax::icd::ReadEntry &entry,
+        const synnax::bus::ReadEntry &entry,
         const std::string &name = "tcp read"
     ) {
         synnax::tcp::ReadConfig cfg;
@@ -86,7 +87,7 @@ protected:
 
     /// @returns the status of a commanded configure of a read task with entry that
     /// fails.
-    synnax::task::Status configure(const synnax::icd::ReadEntry &entry) {
+    synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
         EXPECT_EQ(this->configure_task(entry), nullptr);
         const auto statuses = this->ctx->snapshot();
         EXPECT_FALSE(statuses.empty());
@@ -95,7 +96,7 @@ protected:
 
     /// @returns an entry that reads lines of one text field into the channel with key,
     /// on an ICD that it creates.
-    synnax::icd::ReadEntry lines(const synnax::channel::Key key) {
+    synnax::bus::ReadEntry lines(const synnax::channel::Key key) {
         synnax::icd::DelimitedTextField v;
         v.key = x::uuid::create();
         v.name = "v";

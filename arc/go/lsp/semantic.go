@@ -465,6 +465,8 @@ func mapSymbolKind(kind symbol.Kind) *uint32 {
 	case symbol.KindLoopVariable, symbol.KindModule, symbol.KindModuleAlias,
 		symbol.KindAmbient:
 		tokenType = SemanticTokenTypeVariable
+	default:
+		panic("unknown symbol kind " + kind.String())
 	}
 	return &tokenType
 }

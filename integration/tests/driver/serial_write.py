@@ -70,7 +70,7 @@ class SerialWrite(BusCase, WriteTaskCase[serial.WriteTask]):
             name=task_name,
             device=device.key,
             targets=[
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,

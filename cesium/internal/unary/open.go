@@ -50,6 +50,9 @@ type Config struct {
 	// creating a new database. If the database already exists, the Channel information
 	// will be read from the DB's meta file.
 	Channel channel.Channel
+	// MetaSynced reports that the metadata file holds Channel, which the caller wrote
+	// and synced, so Open does not read the file.
+	MetaSynced bool
 	// FileSize is the maximum size, in bytes, for a writer to be created on a file.
 	// Note while that a file's size may still exceed this value, it is not likely to
 	// exceed by much with frequent commits.
@@ -69,6 +72,11 @@ type Config struct {
 	//
 	// [OPTIONAL]
 	OnHistoryChange func(context.Context, telem.TimeRange)
+	// ErrorHandler receives each error that Open survives and does not return. See
+	// domain.Config.ErrorHandler.
+	//
+	// [OPTIONAL]
+	ErrorHandler func(error)
 	// Clock times the AutoIndexPersistInterval of each writer. See domain.Config.Clock.
 	//
 	// [OPTIONAL] Default: xtime.Real
@@ -91,11 +99,13 @@ func (cfg Config) Override(other Config) Config {
 	if cfg.Channel.Key == 0 {
 		cfg.Channel = other.Channel
 	}
+	cfg.MetaSynced = cfg.MetaSynced || other.MetaSynced
 	cfg.Instrumentation = override.Zero(cfg.Instrumentation, other.Instrumentation)
 	cfg.FileSize = override.Numeric(cfg.FileSize, other.FileSize)
 	cfg.GCThreshold = override.Numeric(cfg.GCThreshold, other.GCThreshold)
 	cfg.MetaCodec = override.Nil(cfg.MetaCodec, other.MetaCodec)
 	cfg.OnHistoryChange = override.Nil(cfg.OnHistoryChange, other.OnHistoryChange)
+	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
 	return cfg
 }
@@ -108,9 +118,11 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg.Channel, err = meta.Open(ctx, cfg.FS, cfg.Channel, cfg.MetaCodec)
-	if err != nil {
-		return nil, err
+	if !cfg.MetaSynced {
+		cfg.Channel, err = meta.Open(ctx, cfg.FS, cfg.Channel, cfg.MetaCodec)
+		if err != nil {
+			return nil, err
+		}
 	}
 	wrapError := channel.NewErrorWrapper(cfg.Channel)
 	if cfg.Channel.Virtual {
@@ -122,6 +134,7 @@ func Open(ctx context.Context, configs ...Config) (*DB, error) {
 		FileSize:        cfg.FileSize,
 		GCThreshold:     cfg.GCThreshold,
 		OnHistoryChange: cfg.OnHistoryChange,
+		ErrorHandler:    cfg.ErrorHandler,
 		Clock:           cfg.Clock,
 	})
 	if err != nil {
