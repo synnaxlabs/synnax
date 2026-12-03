@@ -7,16 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, uuid } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
+import { query } from "@/query";
+import { resource } from "@/resource";
 import { serial } from "@/serial";
-import { createTestClient, expectLive } from "@/testutil";
+import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
+const other = createTestClient();
 
 describe("Serial port", async () => {
+  await other.connect();
   const rack = await client.racks.create({ name: "serial-port-test" });
   const createNew = (name = "Scale"): serial.port.New => ({
     rack: rack.key,
@@ -77,6 +81,49 @@ describe("Serial port", async () => {
       const retrieved = await client.serial.ports.retrieve({
         key: s.key,
         includeStatus: true,
+      });
+
+      it("should update the status of a cached port", async () => {
+        const s = await create();
+        const params = { key: s.key, includeStatus: true };
+        onTestFinished(client.serial.ports.watch(params).onChange(() => {}));
+        await client.serial.ports.retrieve(params);
+        await client.statuses.set({
+          owner: serial.port.resourceID(s.key),
+          name: s.name,
+          variant: "success",
+          message: "Connected",
+          time: TimeStamp.now(),
+          details: { rack: rack.key, port: s.key },
+        });
+        await expect
+          .poll(() => {
+            const cached = client.serial.ports.watch(params).getCached();
+            return query.isLive(cached) ? cached.status?.message : undefined;
+          })
+          .toBe("Connected");
+      });
+
+      it("should update the status of a port in a watched list", async () => {
+        const s = await create();
+        const list = client.serial.ports.watch({ rack: rack.key, includeStatus: true });
+        onTestFinished(list.onChange(() => {}));
+        await list.retrieve();
+        await client.statuses.set({
+          owner: serial.port.resourceID(s.key),
+          name: s.name,
+          variant: "warning",
+          message: "Degraded",
+          time: TimeStamp.now(),
+          details: { rack: rack.key, port: s.key },
+        });
+        await expect
+          .poll(
+            () =>
+              list.getCached()?.records.find(({ key }) => key === s.key)?.status
+                ?.message,
+          )
+          .toBe("Degraded");
       });
       expect(retrieved.status?.owner).toEqual(serial.port.resourceID(s.key));
     });
@@ -189,6 +236,62 @@ describe("Serial port", async () => {
       await expect(client.serial.ports.retrieve({ key: s.key })).rejects.toThrow(
         NotFoundError,
       );
+    });
+  });
+
+  describe("cache", () => {
+    it("should receive a port another client creates", async () => {
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.serial.ports.onSet((port) => seen.push(port.key));
+      const s = await create();
+      await expect.poll(() => seen).toContain(s.key);
+      stop();
+    });
+
+    it("should receive a port another client renames", async () => {
+      const s = await create();
+      await other.serial.ports.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const seen: string[] = [];
+      const stop = other.serial.ports.onSet((port) => seen.push(port.name));
+      await client.serial.ports.dispatch(
+        s.key,
+        serial.port.set({ path: ["name"], value: "Streamed" }),
+      );
+      await expect.poll(() => seen).toContain("Streamed");
+      stop();
+    });
+
+    it("should drop a port another client deletes", async () => {
+      const s = await create();
+      await other.serial.ports.retrieve({ key: s.key });
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.serial.ports.onDelete((key) => deleted.push(key));
+      await client.serial.ports.delete(s.key);
+      await expect.poll(() => deleted).toContain(s.key);
+      stop();
+    });
+  });
+
+  describe("resource search", () => {
+    it("should rename a port in a subscribed search", async () => {
+      const token = `serial${Math.random().toString(36).slice(2)}`;
+      const s = await create(token);
+      const params = { searchTerm: token, types: ["serial_port" as const] };
+      expect(await client.resources.search(params)).toHaveLength(1);
+      const list = client.resources.watch(params);
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await client.serial.ports.dispatch(
+        s.key,
+        serial.port.set({ path: ["name"], value: `${token} renamed` }),
+      );
+      const key = resource.idToString(serial.port.resourceID(s.key));
+      await expect
+        .poll(() => list.getCached()?.records.find((r) => r.key === key)?.name)
+        .toBe(`${token} renamed`);
     });
   });
 });
