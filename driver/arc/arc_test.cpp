@@ -48,6 +48,55 @@ x::errors::Error create_automation(
     return x::errors::NIL;
 }
 
+/// @brief an indexed input channel and an indexed output channel of one data type.
+struct IOChannels {
+    synnax::channel::Channel input_idx;
+    synnax::channel::Channel input_ch;
+    synnax::channel::Channel output_idx;
+    synnax::channel::Channel output_ch;
+};
+
+/// @brief creates an input and an output channel of the data type, each with its own
+/// index channel, under unique names built from the given ones.
+IOChannels create_io_channels(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const std::string &input_name,
+    const std::string &output_name,
+    const x::telem::DataType &data_type
+) {
+    IOChannels io{
+        .input_idx =
+            {.name = make_unique_channel_name(input_name + "_idx"),
+             .data_type = x::telem::TIMESTAMP_T,
+             .is_index = true,
+             .index = 0},
+        .output_idx = {
+            .name = make_unique_channel_name(output_name + "_idx"),
+            .data_type = x::telem::TIMESTAMP_T,
+            .is_index = true,
+            .index = 0
+        },
+    };
+    EXPECT_NIL(client->channels.create(io.input_idx));
+    EXPECT_NIL(client->channels.create(io.output_idx));
+    if (::testing::Test::HasFailure()) return io;
+    io.input_ch = {
+        .name = make_unique_channel_name(input_name),
+        .data_type = data_type,
+        .is_index = false,
+        .index = io.input_idx.key
+    };
+    io.output_ch = {
+        .name = make_unique_channel_name(output_name),
+        .data_type = data_type,
+        .is_index = false,
+        .index = io.output_idx.key
+    };
+    EXPECT_NIL(client->channels.create(io.input_ch));
+    EXPECT_NIL(client->channels.create(io.output_ch));
+    return io;
+}
+
 TEST(TaskConfigParsing, DefaultLoopConfig) {
     nlohmann::json cfg{{"arc_key", "12345678-1234-5678-1234-567812345678"}};
     auto parser = x::json::Parser(nlohmann::to_string(cfg));
@@ -108,40 +157,12 @@ TEST(TaskConfigParsing, Module) {
 TEST(ArcTests, testCalcDoubling) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("ox_pt_1_idx");
-    auto input_name = make_unique_channel_name("ox_pt_1");
-    auto output_idx_name = make_unique_channel_name("ox_pt_doubled_idx");
-    auto output_name = make_unique_channel_name("ox_pt_doubled");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "ox_pt_1",
+        "ox_pt_doubled",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("calc_test")}
@@ -151,7 +172,7 @@ TEST(ArcTests, testCalcDoubling) {
             .raw = "func calc() {val f32} f32 {\n"
                    "    return val * 2\n"
                    "}\n" +
-                   input_name + " -> calc() -> " + output_name + "\n"
+                   io.input_ch.name + " -> calc() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -180,12 +201,12 @@ TEST(ArcTests, testCalcDoubling) {
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(5.0f);
     input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(input_ch.key, std::move(input_val_series));
+    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
+    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
     input_frames->push_back(std::move(input_fr));
 
     auto mock_streamer = driver::pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -203,8 +224,8 @@ TEST(ArcTests, testCalcDoubling) {
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
     const auto &output_fr = mock_writer->writes->at(0);
-    ASSERT_TRUE(output_fr.contains(output_ch.key));
-    auto output_val = output_fr.at<float>(output_ch.key, 0);
+    ASSERT_TRUE(output_fr.contains(io.output_ch.key));
+    auto output_val = output_fr.at<float>(io.output_ch.key, 0);
     EXPECT_FLOAT_EQ(output_val, 10.0f);
 }
 
@@ -889,40 +910,8 @@ void expect_status(
 TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("trap_input_idx");
-    auto input_name = make_unique_channel_name("trap_input");
-    auto output_idx_name = make_unique_channel_name("trap_output_idx");
-    auto output_name = make_unique_channel_name("trap_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto
+        io = create_io_channels(client, "trap_input", "trap_output", x::telem::INT32_T);
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("trap_test")}
@@ -930,7 +919,8 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
             .raw = "func divide_by_zero() {val i32} i32 { return val / 0 }\n" +
-                   input_name + " -> divide_by_zero() -> " + output_name + "\n"
+                   io.input_ch.name + " -> divide_by_zero() -> " + io.output_ch.name +
+                   "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -959,12 +949,12 @@ TEST(ArcErrorHandling, WasmTrapSendsWarning) {
     trigger_idx_series.alignment = x::telem::Alignment(1, 0);
     auto trigger_val_series = x::telem::Series(static_cast<int32_t>(42));
     trigger_val_series.alignment = x::telem::Alignment(1, 0);
-    trigger_fr.emplace(input_idx.key, std::move(trigger_idx_series));
-    trigger_fr.emplace(input_ch.key, std::move(trigger_val_series));
+    trigger_fr.emplace(io.input_idx.key, std::move(trigger_idx_series));
+    trigger_fr.emplace(io.input_ch.key, std::move(trigger_val_series));
     input_frames->push_back(std::move(trigger_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -1360,40 +1350,12 @@ TEST(ArcErrorHandling, NodeWarningKeepsProgramRunning) {
 TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("restart_trap_input_idx");
-    auto input_name = make_unique_channel_name("restart_trap_input");
-    auto output_idx_name = make_unique_channel_name("restart_trap_output_idx");
-    auto output_name = make_unique_channel_name("restart_trap_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "restart_trap_input",
+        "restart_trap_output",
+        x::telem::INT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("restart_trap_test")}
@@ -1404,7 +1366,7 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
                    "    if val == 0 { return 1 / val }\n"
                    "    return val * 2\n"
                    "}\n" +
-                   input_name + " -> maybe_trap() -> " + output_name + "\n"
+                   io.input_ch.name + " -> maybe_trap() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -1433,12 +1395,12 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     trap_idx.alignment = x::telem::Alignment(1, 0);
     auto trap_val = x::telem::Series(static_cast<int32_t>(0));
     trap_val.alignment = x::telem::Alignment(1, 0);
-    trap_trigger.emplace(input_idx.key, std::move(trap_idx));
-    trap_trigger.emplace(input_ch.key, std::move(trap_val));
+    trap_trigger.emplace(io.input_idx.key, std::move(trap_idx));
+    trap_trigger.emplace(io.input_ch.key, std::move(trap_val));
     input_frames->push_back(std::move(trap_trigger));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -1469,8 +1431,8 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
     normal_idx.alignment = x::telem::Alignment(2, 0);
     auto normal_val = x::telem::Series(static_cast<int32_t>(5));
     normal_val.alignment = x::telem::Alignment(2, 0);
-    normal_trigger.emplace(input_idx.key, std::move(normal_idx));
-    normal_trigger.emplace(input_ch.key, std::move(normal_val));
+    normal_trigger.emplace(io.input_idx.key, std::move(normal_idx));
+    normal_trigger.emplace(io.input_ch.key, std::move(normal_val));
     input_frames->push_back(std::move(normal_trigger));
 
     task->start("test_start_2");
@@ -1479,8 +1441,8 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
 
     bool found_output = false;
     for (const auto &fr: mock_writer->writes->snapshot()) {
-        if (fr.contains(output_ch.key)) {
-            auto val = fr.at<int32_t>(output_ch.key, 0);
+        if (fr.contains(io.output_ch.key)) {
+            auto val = fr.at<int32_t>(io.output_ch.key, 0);
             EXPECT_EQ(val, 10);
             found_output = true;
             break;
@@ -1492,48 +1454,20 @@ TEST(ArcErrorHandling, RestartAfterWasmTrap) {
 TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("multi_cycle_input_idx");
-    auto input_name = make_unique_channel_name("multi_cycle_input");
-    auto output_idx_name = make_unique_channel_name("multi_cycle_output_idx");
-    auto output_name = make_unique_channel_name("multi_cycle_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "multi_cycle_input",
+        "multi_cycle_output",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("multi_cycle_test")}
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "func double() {val f32} f32 { return val * 2 }\n" + input_name +
-                   " -> double() -> " + output_name + "\n"
+            .raw = "func double() {val f32} f32 { return val * 2 }\n" +
+                   io.input_ch.name + " -> double() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -1557,7 +1491,7 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -1579,8 +1513,8 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
         idx_series.alignment = x::telem::Alignment(cycle + 1, 0);
         auto val_series = x::telem::Series(static_cast<float>(cycle + 1));
         val_series.alignment = x::telem::Alignment(cycle + 1, 0);
-        input_fr.emplace(input_idx.key, std::move(idx_series));
-        input_fr.emplace(input_ch.key, std::move(val_series));
+        input_fr.emplace(io.input_idx.key, std::move(idx_series));
+        input_fr.emplace(io.input_ch.key, std::move(val_series));
         input_frames->push_back(std::move(input_fr));
 
         task->start("test_start_" + std::to_string(cycle));
@@ -1592,8 +1526,8 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
 
         bool found_output = false;
         for (const auto &fr: mock_writer->writes->snapshot()) {
-            if (fr.contains(output_ch.key)) {
-                auto val = fr.at<float>(output_ch.key, 0);
+            if (fr.contains(io.output_ch.key)) {
+                auto val = fr.at<float>(io.output_ch.key, 0);
                 EXPECT_FLOAT_EQ(val, static_cast<float>((cycle + 1) * 2));
                 found_output = true;
                 break;
@@ -1606,48 +1540,20 @@ TEST(ArcErrorHandling, MultipleErrorRecoveryCycles) {
 TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("status_verify_input_idx");
-    auto input_name = make_unique_channel_name("status_verify_input");
-    auto output_idx_name = make_unique_channel_name("status_verify_output_idx");
-    auto output_name = make_unique_channel_name("status_verify_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "status_verify_input",
+        "status_verify_output",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("status_verify_test")}
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
+            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -1676,12 +1582,12 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
     idx_series.alignment = x::telem::Alignment(1, 0);
     auto val_series = x::telem::Series(1.0f);
     val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(idx_series));
-    input_fr.emplace(input_ch.key, std::move(val_series));
+    input_fr.emplace(io.input_idx.key, std::move(idx_series));
+    input_fr.emplace(io.input_ch.key, std::move(val_series));
     input_frames->push_back(std::move(input_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -1746,48 +1652,20 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
     x::breaker::Breaker cancel;
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("stop_cmd_input_idx");
-    auto input_name = make_unique_channel_name("stop_cmd_input");
-    auto output_idx_name = make_unique_channel_name("stop_cmd_output_idx");
-    auto output_name = make_unique_channel_name("stop_cmd_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "stop_cmd_input",
+        "stop_cmd_output",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("stop_cmd_test")}
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
+            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -1809,7 +1687,7 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
     auto mock_writer = std::make_shared<pipeline::testutil::WriterFactory>();
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -1852,48 +1730,20 @@ TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
 TEST(ArcEdgeCases, RapidStartStop) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("rapid_input_idx");
-    auto input_name = make_unique_channel_name("rapid_input");
-    auto output_idx_name = make_unique_channel_name("rapid_output_idx");
-    auto output_name = make_unique_channel_name("rapid_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "rapid_input",
+        "rapid_output",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("rapid_test")}
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
+            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -1917,7 +1767,7 @@ TEST(ArcEdgeCases, RapidStartStop) {
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -1947,48 +1797,20 @@ TEST(ArcEdgeCases, RapidStartStop) {
 TEST(ArcEdgeCases, StopWithoutStart) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("nostart_input_idx");
-    auto input_name = make_unique_channel_name("nostart_input");
-    auto output_idx_name = make_unique_channel_name("nostart_output_idx");
-    auto output_name = make_unique_channel_name("nostart_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "nostart_input",
+        "nostart_output",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("nostart_test")}
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
+            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2012,7 +1834,7 @@ TEST(ArcEdgeCases, StopWithoutStart) {
     auto input_frames = std::make_shared<std::vector<x::telem::Frame>>();
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -2340,48 +2162,20 @@ TEST(ArcTests, testChannelConfigParamReadWrite) {
 TEST(ArcEdgeCases, DoubleStart) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("double_start_input_idx");
-    auto input_name = make_unique_channel_name("double_start_input");
-    auto output_idx_name = make_unique_channel_name("double_start_output_idx");
-    auto output_name = make_unique_channel_name("double_start_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::FLOAT32_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "double_start_input",
+        "double_start_output",
+        x::telem::FLOAT32_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("double_start_test")}
     };
     arc_prog.source = synnax::arc::TextSource{
         .text = ::arc::text::Text{
-            .raw = "func pass() {val f32} f32 { return val }\n" + input_name +
-                   " -> pass() -> " + output_name + "\n"
+            .raw = "func pass() {val f32} f32 { return val }\n" + io.input_ch.name +
+                   " -> pass() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2410,12 +2204,12 @@ TEST(ArcEdgeCases, DoubleStart) {
     idx.alignment = x::telem::Alignment(1, 0);
     auto val = x::telem::Series(5.0f);
     val.alignment = x::telem::Alignment(1, 0);
-    fr.emplace(input_idx.key, std::move(idx));
-    fr.emplace(input_ch.key, std::move(val));
+    fr.emplace(io.input_idx.key, std::move(idx));
+    fr.emplace(io.input_ch.key, std::move(val));
     input_frames->push_back(std::move(fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -2437,40 +2231,12 @@ TEST(ArcEdgeCases, DoubleStart) {
 TEST(ArcTests, testRestartResetsState) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 
-    auto input_idx_name = make_unique_channel_name("restart_input_idx");
-    auto input_name = make_unique_channel_name("restart_input");
-    auto output_idx_name = make_unique_channel_name("restart_output_idx");
-    auto output_name = make_unique_channel_name("restart_output");
-
-    auto input_idx = synnax::channel::Channel{
-        .name = input_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(input_idx));
-    auto output_idx = synnax::channel::Channel{
-        .name = output_idx_name,
-        .data_type = x::telem::TIMESTAMP_T,
-        .is_index = true,
-        .index = 0
-    };
-    ASSERT_NIL(client->channels.create(output_idx));
-
-    auto input_ch = synnax::channel::Channel{
-        .name = input_name,
-        .data_type = x::telem::INT64_T,
-        .is_index = false,
-        .index = input_idx.key
-    };
-    auto output_ch = synnax::channel::Channel{
-        .name = output_name,
-        .data_type = x::telem::INT64_T,
-        .is_index = false,
-        .index = output_idx.key
-    };
-    ASSERT_NIL(client->channels.create(input_ch));
-    ASSERT_NIL(client->channels.create(output_ch));
+    const auto io = create_io_channels(
+        client,
+        "restart_input",
+        "restart_output",
+        x::telem::INT64_T
+    );
 
     synnax::arc::AutomationArc arc_prog{
         {.name = make_unique_channel_name("restart_test")}
@@ -2482,7 +2248,7 @@ TEST(ArcTests, testRestartResetsState) {
                    "    count = count + trigger\n"
                    "    return count\n"
                    "}\n" +
-                   input_name + " -> counter() -> " + output_name + "\n"
+                   io.input_ch.name + " -> counter() -> " + io.output_ch.name + "\n"
         }
     };
     ASSERT_NIL(create_automation(client, arc_prog));
@@ -2511,12 +2277,12 @@ TEST(ArcTests, testRestartResetsState) {
     input_idx_series.alignment = x::telem::Alignment(1, 0);
     auto input_val_series = x::telem::Series(static_cast<int64_t>(1));
     input_val_series.alignment = x::telem::Alignment(1, 0);
-    input_fr.emplace(input_idx.key, std::move(input_idx_series));
-    input_fr.emplace(input_ch.key, std::move(input_val_series));
+    input_fr.emplace(io.input_idx.key, std::move(input_idx_series));
+    input_fr.emplace(io.input_ch.key, std::move(input_val_series));
     input_frames->push_back(std::move(input_fr));
 
     auto mock_streamer = pipeline::testutil::simple_streamer_factory(
-        {input_idx.key, input_ch.key},
+        {io.input_idx.key, io.input_ch.key},
         input_frames
     );
 
@@ -2533,8 +2299,8 @@ TEST(ArcTests, testRestartResetsState) {
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
     const auto &output_fr_1 = mock_writer->writes->at(0);
-    ASSERT_TRUE(output_fr_1.contains(output_ch.key));
-    auto output_val_1 = output_fr_1.at<int64_t>(output_ch.key, 0);
+    ASSERT_TRUE(output_fr_1.contains(io.output_ch.key));
+    auto output_val_1 = output_fr_1.at<int64_t>(io.output_ch.key, 0);
     EXPECT_EQ(output_val_1, 1);
 
     task->stop("test_stop_1", true);
@@ -2550,8 +2316,8 @@ TEST(ArcTests, testRestartResetsState) {
     input_idx_series_2.alignment = x::telem::Alignment(2, 0);
     auto input_val_series_2 = x::telem::Series(static_cast<int64_t>(1));
     input_val_series_2.alignment = x::telem::Alignment(2, 0);
-    input_fr_2.emplace(input_idx.key, std::move(input_idx_series_2));
-    input_fr_2.emplace(input_ch.key, std::move(input_val_series_2));
+    input_fr_2.emplace(io.input_idx.key, std::move(input_idx_series_2));
+    input_fr_2.emplace(io.input_ch.key, std::move(input_val_series_2));
     input_frames->push_back(std::move(input_fr_2));
 
     task->start("test_start_2");
@@ -2560,8 +2326,8 @@ TEST(ArcTests, testRestartResetsState) {
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
     const auto &output_fr_2 = mock_writer->writes->at(0);
-    ASSERT_TRUE(output_fr_2.contains(output_ch.key));
-    auto output_val_2 = output_fr_2.at<int64_t>(output_ch.key, 0);
+    ASSERT_TRUE(output_fr_2.contains(io.output_ch.key));
+    auto output_val_2 = output_fr_2.at<int64_t>(io.output_ch.key, 0);
     EXPECT_EQ(output_val_2, 1) << "State should be reset on restart, count should be 1";
 }
 
