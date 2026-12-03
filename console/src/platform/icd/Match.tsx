@@ -152,7 +152,7 @@ export const Match = ({
             path={match.pointer}
             label="Pointer"
             padHelpText={false}
-            inputProps={POINTER_INPUT_PROPS}
+            inputProps={type === "present" ? undefined : POINTER_INPUT_PROPS}
           />
           <Value path={path.match} type={type} />
         </Flex.Box>

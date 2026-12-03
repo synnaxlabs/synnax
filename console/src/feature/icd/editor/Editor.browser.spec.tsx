@@ -1222,7 +1222,7 @@ describe("ICD editor", () => {
         match: { type: "present", pointer: "/fault" },
       }),
     );
-    expect(screen.getByDisplayValue("/fault")).toBeTruthy();
+    expect(screen.getByDisplayValue("/fault")).toHaveProperty("placeholder", "");
     expect(screen.queryByLabelText(/^Value/)).toBeNull();
   });
 
