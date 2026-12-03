@@ -26,7 +26,7 @@ from agent_deploy import (
     Invocations,
     check_names,
     install_commands,
-    public_address,
+    public_hostname,
     run,
     scaler_paused,
 )
@@ -374,22 +374,25 @@ class TestCheckNames:
         check_names({CACHE: cache(state="terminated", agent="")})
 
 
-class TestPublicAddress:
-    """Tests for reading the public address of the box."""
+class TestPublicHostname:
+    """Tests for reading the public DNS name of the box."""
 
     def test_should_ask_the_metadata_service_with_a_session_token(self) -> None:
         requests: list[Request] = []
+        hostname = "ec2-203-0-113-7.compute-1.amazonaws.com"
 
         def fetch(request: Request) -> bytes:
             requests.append(request)
-            return b"token" if request.get_method() == "PUT" else b"203.0.113.7\n"
+            if request.get_method() == "PUT":
+                return b"token"
+            return f"{hostname}\n".encode()
 
-        assert public_address(fetch) == "203.0.113.7"
-        token, address = requests
+        assert public_hostname(fetch) == hostname
+        token, name = requests
         assert token.full_url == "http://169.254.169.254/latest/api/token"
         assert token.get_header("X-aws-ec2-metadata-token-ttl-seconds") == "60"
-        assert address.full_url.endswith("/meta-data/public-ipv4")
-        assert address.get_header("X-aws-ec2-metadata-token") == "token"
+        assert name.full_url.endswith("/meta-data/public-hostname")
+        assert name.get_header("X-aws-ec2-metadata-token") == "token"
 
 
 class Switch(conftest.Writer):
@@ -465,7 +468,7 @@ def start(
     monkeypatch: pytest.MonkeyPatch, fleet: Fleet, controller: Controller, *argv: str
 ) -> int:
     monkeypatch.setattr(sys, "argv", ["agent_deploy.py", *argv])
-    monkeypatch.setattr(agent_deploy, "AWS", lambda: fleet)
+    monkeypatch.setattr(agent_deploy, "AWS", lambda _: fleet)
     monkeypatch.setattr(agent_deploy, "metadata", lambda request: b"203.0.113.7")
     monkeypatch.setattr(agent_deploy, "parameter_store", lambda: None)
     monkeypatch.setattr(agent_deploy, "connect", lambda args, store: controller)

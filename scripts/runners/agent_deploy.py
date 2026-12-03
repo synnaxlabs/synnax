@@ -30,10 +30,11 @@ from typing import Protocol, TypedDict
 from urllib.request import Request, urlopen
 
 import synnax as sy
+from botocore.config import Config
 from mypy_boto3_ssm.type_defs import CommandInvocationTypeDef
 
 from agent_log import WINDOWS_RUNNER_DIRS
-from aws import AWS
+from aws import AWS, TIMEOUTS
 from common import Samples, Writes, add_connection_args, connect, parameter_store
 from scaler import SCALER_CMD, SCALER_ENABLED
 
@@ -50,6 +51,8 @@ NAME = re.compile(r"[A-Za-z0-9_]+")
 # The controller beats the scaler state every 5 s while it runs.
 BEAT_WINDOW = 30 * sy.TimeSpan.SECOND
 SWITCH_TIMEOUT = 1 * sy.TimeSpan.MINUTE
+# A run polls every runner each POLL, and SSM rate-limits that many calls.
+RETRIES = TIMEOUTS.merge(Config(retries={"max_attempts": 10, "mode": "standard"}))
 
 # The runner name prefix and the labels each pool's runners register with, by the Name
 # tag of their instances.
@@ -88,8 +91,8 @@ def metadata(request: Request) -> bytes:
         return bytes(response.read())
 
 
-def public_address(fetch: Callable[[Request], bytes]) -> str:
-    """The public IPv4 address of this instance, where the agents reach the Core."""
+def public_hostname(fetch: Callable[[Request], bytes]) -> str:
+    """The public DNS name of this instance, where the agents reach the Core."""
     token = fetch(
         Request(
             f"{IMDS}/api/token",
@@ -97,13 +100,13 @@ def public_address(fetch: Callable[[Request], bytes]) -> str:
             headers={"X-aws-ec2-metadata-token-ttl-seconds": "60"},
         )
     ).decode()
-    address = fetch(
+    name = fetch(
         Request(
-            f"{IMDS}/meta-data/public-ipv4",
+            f"{IMDS}/meta-data/public-hostname",
             headers={"X-aws-ec2-metadata-token": token},
         )
     )
-    return address.decode().strip()
+    return name.decode().strip()
 
 
 def check_pools(found: dict[str, dict]) -> None:
@@ -331,7 +334,7 @@ def main() -> int:
     install.add_argument("--commit", required=True)
     add_connection_args(install)
     args = p.parse_args()
-    aws = AWS()
+    aws = AWS(RETRIES)
     # Before the stop too, which the workflow runs ahead of the install.
     found = aws.instances()
     check_pools(found)
@@ -339,7 +342,7 @@ def main() -> int:
     if args.action == "stop":
         stop = (STOP_LINUX, STOP_WINDOWS)
         return 0 if run(aws, commands=lambda _: stop) else 1
-    host = public_address(metadata)
+    host = public_hostname(metadata)
     ca = base64.b64encode(Path(args.ca_cert).read_bytes()).decode()
 
     def install_on(info: dict) -> tuple[list[str], list[str]]:
