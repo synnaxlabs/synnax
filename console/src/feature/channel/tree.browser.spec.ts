@@ -75,9 +75,7 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
 
 /** Waits for the dialog's Delete button to finish planning, then clicks it. */
 const clickDelete = async () => {
-  await waitFor(() =>
-    expect(findLastButton("Delete").getAttribute("aria-disabled")).toBeNull(),
-  );
+  await waitForDelete();
   fireEvent.click(findLastButton("Delete"));
 };
 
@@ -305,6 +303,40 @@ describe("channel/tree", () => {
       );
       await clickDelete();
       await expectGone(async () => await client.channels.retrieve(ch.key));
+    });
+
+    it("wraps a long channel name inside the dialog", async () => {
+      const ch = await client.channels.create({
+        name: `${uniqueName("ch")}_${"pressure_".repeat(12)}`,
+        dataType: DataType.FLOAT32,
+        virtual: true,
+      });
+      await createReadTask(client, [ch.key]);
+      const userClient = await createTestClientWithPolicy(client, {
+        name: uniqueName("impact"),
+        objects: [channelClient.resourceID(ch.key)],
+        actions: ["retrieve", "delete"],
+      });
+      await openDelete(userClient, [ch]);
+      const surface = findSurface();
+      const insideSurface = (el: HTMLElement): boolean => {
+        const text = document.createRange();
+        text.selectNodeContents(el);
+        return (
+          text.getBoundingClientRect().right <= surface.getBoundingClientRect().right
+        );
+      };
+      expect(insideSurface(await screen.findByText(`Delete channel ${ch.name}`))).toBe(
+        true,
+      );
+      fireEvent.click(
+        await screen.findByRole("checkbox", {
+          name: "1 record you cannot see Delete too",
+        }),
+      );
+      await clickDelete();
+      const denied = await screen.findByText(`Cannot delete channel ${ch.name}`);
+      expect(insideSurface(denied)).toBe(true);
     });
 
     it("deletes a task that blocks the delete once the user picks it", async () => {

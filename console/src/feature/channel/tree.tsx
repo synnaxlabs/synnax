@@ -76,12 +76,11 @@ const useDelete = ({
   state: { getResource },
 }: Tree.ContextMenuProps): (() => void) => {
   const open = Impact.useDialog();
-  return () => {
-    void open({
+  return () =>
+    open({
       change: impact.deleteChannels(ids.map((id) => Number(id.key))),
       names: getResource(ids).map((r) => r.name),
     });
-  };
 };
 
 const useRename = Tree.createUseRename({

@@ -48,9 +48,8 @@ const footer = (): string =>
 
 /** Waits until the plan in flight lands or fails. */
 const settle = async () =>
-  await waitFor(
-    () => expect(deleteEnabled() || footer().includes(UPDATE_FAILED)).toBe(true),
-    { timeout: 5000 },
+  await waitFor(() =>
+    expect(deleteEnabled() || footer().includes(UPDATE_FAILED)).toBe(true),
   );
 
 const pickOf = (name: string): HTMLElement =>

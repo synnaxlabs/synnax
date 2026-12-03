@@ -29,6 +29,7 @@
     -webkit-user-select: text;
     user-select: text;
     overscroll-behavior: contain;
+    overflow-wrap: anywhere;
 }
 
 /*
@@ -41,6 +42,7 @@
     padding-right: 3rem;
     -webkit-user-select: text;
     user-select: text;
+    overflow-wrap: anywhere;
     min-height: calc(
         var(--pluto-p-line-height) + 1rem + 2 * var(--pluto-small-line-height)
     );

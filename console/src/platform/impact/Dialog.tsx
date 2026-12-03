@@ -737,7 +737,7 @@ const Dialog = ({
   change,
   names,
   close,
-}: Modals.ContentProps<DialogParams, impact.Plan>): ReactElement => {
+}: Modals.ContentProps<DialogParams, void>): ReactElement => {
   const client = Synnax.use();
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
   const { picks, hiddenPicked, request } = selection;
@@ -886,7 +886,7 @@ const Dialog = ({
     }
     setApplying(false);
     if (applied != null) {
-      close(applied);
+      close();
       return;
     }
     if (!(failure instanceof PlanChangedError)) {
@@ -1056,7 +1056,6 @@ const Dialog = ({
 
 /**
  * Opens a dialog that plans change, shows every record that it touches, takes the
- * user's picks, and applies it. Resolves with the applied plan, or null when the user
- * cancels.
+ * user's picks, and applies it.
  */
-export const useDialog = Modals.createPrompt<impact.Plan, DialogParams>(Dialog);
+export const useDialog = Modals.create<DialogParams>(Dialog);
