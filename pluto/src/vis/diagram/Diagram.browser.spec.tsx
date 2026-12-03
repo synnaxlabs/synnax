@@ -17,7 +17,7 @@ import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { useReactFlow } from "@xyflow/react";
+import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
 import { type CSSProperties, type ReactElement, type ReactNode, useState } from "react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -56,6 +56,7 @@ interface HarnessProps {
   viewportMode?: Viewport.Mode;
   snap?: Diagram.snap.State;
   onSnapChange?: (state: Diagram.snap.State) => void;
+  onNodesChange?: (changes: Diagram.NodeChange[]) => void;
 }
 
 // The diagram fills its parent, so the parent gives it a size.
@@ -74,6 +75,7 @@ const Harness = ({
   viewportMode = "zoom",
   snap: initialSnap,
   onSnapChange,
+  onNodesChange = noop,
 }: HarnessProps): ReactElement => {
   const [selected, setSelected] = useState<string[]>([]);
   const [snap, setSnap] = useState(initialSnap);
@@ -93,7 +95,7 @@ const Harness = ({
             <Base
               nodes={NODES}
               edges={[]}
-              onNodesChange={noop}
+              onNodesChange={onNodesChange}
               onEdgesChange={noop}
               selected={selected}
               onSelectionChange={handleSelectionChange}
@@ -132,6 +134,7 @@ const renderDiagram = async (
     | "viewportMode"
     | "snap"
     | "onSnapChange"
+    | "onNodesChange"
   > = {},
 ) => {
   const onSelectionChange = vi.fn<(selected: string[]) => void>();
@@ -404,6 +407,29 @@ describe("Diagram", () => {
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
     });
 
+    it("should zoom to the selection at no more than 200% on Shift+2", async () => {
+      const onViewportChange = await renderFocused();
+      fireEvent.click(node("a"));
+      fireEvent.click(screen.getByRole("button", { name: "Pan" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(0.5));
+      container().focus();
+      fireEvent.keyDown(container(), { code: "ShiftLeft", shiftKey: true });
+      pressKeys("Digit2", { shiftKey: true });
+      fireEvent.keyUp(container(), { code: "ShiftLeft" });
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(2));
+    });
+
+    it("should zoom to 100% on Shift+0", async () => {
+      const onViewportChange = await renderFocused();
+      fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(4));
+      container().focus();
+      fireEvent.keyDown(container(), { code: "ShiftLeft", shiftKey: true });
+      pressKeys("Digit0", { shiftKey: true });
+      fireEvent.keyUp(container(), { code: "ShiftLeft" });
+      await waitFor(() => expect(zoomOf(onViewportChange)).toBe(1));
+    });
+
     it("should keep the browser from zooming the page while the diagram has the focus", async () => {
       await renderFocused();
       const event = new KeyboardEvent("keydown", {
@@ -427,6 +453,31 @@ describe("Diagram", () => {
       fireEvent.click(screen.getByRole("button", { name: "Zoom in far" }));
       await waitFor(() => expect(zoomOf(onViewportChange)).toBe(4));
       expect(scale()).toBe("0.5");
+    });
+  });
+
+  describe("snap", () => {
+    // A resize from the top and a moved line end move a node this way.
+    const MoveNode = (): ReactElement => {
+      const { optionsStore } = useReactFlowStoreApi();
+      const move = (): void =>
+        optionsStore
+          .getState()
+          .emitNodeChanges([{ type: "position", id: "a", position: { x: -20, y: 7 } }]);
+      return <button onClick={move}>Move a</button>;
+    };
+
+    it("should leave a move that is not a drag or an arrow key in place", async () => {
+      const onNodesChange = vi.fn<(changes: Diagram.NodeChange[]) => void>();
+      await renderDiagram(<MoveNode />, {
+        snap: { disabled: false, mode: "box" },
+        onNodesChange,
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Move a" }));
+      const moves = onNodesChange.mock.calls
+        .flat(2)
+        .filter((c) => c.type === "position");
+      expect(moves.at(-1)).toMatchObject({ key: "a", position: { x: -20, y: 7 } });
     });
   });
 

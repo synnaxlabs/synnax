@@ -604,6 +604,7 @@ export const create = ({
 
     const handleKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>): void => {
       handleActivationKey(e);
+      snapping.onKeyDownCapture(e);
       if (handleHasFocus() && isPageZoom(e)) e.preventDefault();
     };
 
@@ -618,6 +619,7 @@ export const create = ({
         onMouseMove={handleMouseMove}
         onContextMenu={onContextMenu}
         onKeyDownCapture={handleKeyDownCapture}
+        onKeyDown={snapping.onKeyDown}
         onKeyUpCapture={handleActivationKey}
         tabIndex={-1}
       >

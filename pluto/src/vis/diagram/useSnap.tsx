@@ -17,7 +17,7 @@ import {
   useReactFlowStoreApi,
   ViewportPortal,
 } from "@xyflow/react";
-import { type ReactElement, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/css";
 import type { diagram } from "@/vis/diagram/aether";
@@ -29,6 +29,8 @@ const INVERT_TRIGGERS: Triggers.Trigger[] = [["Control"]];
 // Held with an arrow key, makes the move fine when snapping is on and coarse when off.
 const FINE_TRIGGERS: Triggers.Trigger[] = [["Shift"]];
 const NO_GUIDES: snap.Guide[] = [];
+// The keys that React Flow moves the selection on.
+const ARROW_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 type Move = Extract<RFNodeChange, { type: "position" }> & { position: xy.XY };
 
@@ -58,6 +60,13 @@ export interface UseSnapReturn {
   apply: (changes: Iterable<RFNodeChange>) => RFNodeChange[];
   /** Records the node and the point that a drag grabs. */
   onDragStart: (e: MouseEvent | TouchEvent, node: RFNode) => void;
+  /**
+   * Marks the key press that React Flow moves the selection on. Call it in the capture
+   * phase of a key down around React Flow, and {@link onKeyDown} in its bubble phase.
+   * Only the moves between the two step to the grid.
+   */
+  onKeyDownCapture: (e: KeyboardEvent) => void;
+  onKeyDown: () => void;
   /** The guides to show for the drag in progress. */
   guides: snap.Guide[];
 }
@@ -75,6 +84,7 @@ export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn =>
   const { screenToFlowPosition } = useReactFlow();
   const [guides, setGuides] = useState(NO_GUIDES);
   const draggingRef = useRef(false);
+  const arrowRef = useRef(false);
   const grabRef = useRef<Grab | null>(null);
   const nodesRef = useSyncedRef(nodes);
   const edgesRef = useSyncedRef(edges);
@@ -187,10 +197,21 @@ export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn =>
     // A drag ends with one more change that is not dragging, as an arrow key moves.
     const ended = !dragging && draggingRef.current;
     draggingRef.current = dragging;
-    if (!dragging && !ended) return nudge(state, changes, moves);
-    const { delta, guides: next } = snapDrag(state, moves);
-    setGuides(ended || next.length === 0 ? NO_GUIDES : next);
-    return shift(changes, delta);
+    if (dragging || ended) {
+      const { delta, guides: next } = snapDrag(state, moves);
+      setGuides(ended || next.length === 0 ? NO_GUIDES : next);
+      return shift(changes, delta);
+    }
+    // A resize from the top or left and a moved line end also move a node.
+    return arrowRef.current ? nudge(state, changes, moves) : changes;
+  };
+
+  const onKeyDownCapture = (e: KeyboardEvent): void => {
+    arrowRef.current = ARROW_KEYS.has(e.key);
+  };
+
+  const onKeyDown = (): void => {
+    arrowRef.current = false;
   };
 
   const onDragStart = (e: MouseEvent | TouchEvent, node: RFNode): void => {
@@ -203,7 +224,7 @@ export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn =>
     grabRef.current = { node: node.id, point: xy.sub(pointer, node.position) };
   };
 
-  return { apply, onDragStart, guides };
+  return { apply, onDragStart, onKeyDownCapture, onKeyDown, guides };
 };
 
 export interface GuidesProps {
