@@ -1973,23 +1973,6 @@ describe("delete rollback", () => {
       );
   });
 
-  it("should report a fetch that the Core denies", async () => {
-    const onError = vi.fn();
-    const table = newTable(async () => {
-      throw new AccessDeniedError("denied");
-    }, onError);
-    table.set("k1", doc("a"));
-    table.delete("k1")();
-    await expect
-      .poll(() => onError.mock.calls[0]?.[0])
-      .toEqual(
-        expect.objectContaining({
-          message: "failed to refetch entries",
-          cause: expect.objectContaining({ message: "denied" }),
-        }),
-      );
-  });
-
   it.each([
     ["cannot reach the Core", () => new Unreachable()],
     ["runs after a logout", () => new MissingCredentialsError()],
@@ -2048,6 +2031,30 @@ describe("refetch", () => {
     expect(table.get("k1")).toEqual(doc("a"));
     land([doc("b")]);
     await expect.poll(() => table.get("k1")).toEqual(doc("b"));
+  });
+
+  it("should fetch the keys again when a reconcile runs during the fetch", async () => {
+    let name = "a";
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const fetch = vi.fn(async (keys: string[]) => {
+      const fetched = keys.map((key) => ({ key, name }));
+      if (fetch.mock.calls.length === 1) await released;
+      return fetched;
+    });
+    const table = new query.Table<string, Doc>({ onError: noopError, fetch });
+    table.set("k1", doc("a"));
+    table.refetch(["k1", "k2"]);
+    await expect.poll(() => fetch.mock.calls.length).toBe(1);
+    name = "b";
+    await table.reconcile();
+    release();
+    await expect.poll(() => fetch.mock.calls.length).toBe(3);
+    await expect
+      .poll(() => table.get(["k1", "k2"]))
+      .toEqual([
+        { key: "k1", name: "b" },
+        { key: "k2", name: "b" },
+      ]);
   });
 });
 
@@ -2490,6 +2497,21 @@ describe("mirror", () => {
       return table;
     };
 
+    it("should tombstone a vanished key and refresh the others on a refetch", async () => {
+      const table = new query.Table<string, Doc>({
+        onError: noopError,
+        fetch: async (keys) => {
+          if (keys.includes("k2")) throw new NotFoundError("gone");
+          return keys.map((key) => ({ key, name: "fresh" }));
+        },
+      });
+      table.set("k1", { key: "k1", name: "stale" });
+      table.set("k2", { key: "k2", name: "stale" });
+      table.refetch(["k1", "k2"]);
+      await expect.poll(() => table.status("k2")).toBe("tombstoned");
+      expect(table.get("k1")).toEqual({ key: "k1", name: "fresh" });
+    });
+
     it("should apply a streamed set to a key a refresh found missing", async () => {
       const table = newHeld();
       await table.retrieve(["k1"], { refresh: true });
@@ -2542,9 +2564,9 @@ describe("mirror", () => {
 
   describe("keys the caller cannot retrieve", () => {
     /** @returns a table whose fetch refuses a batch that holds a key in denied. */
-    const newDenying = (denied: Set<string>) => {
+    const newDenying = (denied: Set<string>, onError = noopError) => {
       const table = new query.Table<string, Doc>({
-        onError: noopError,
+        onError,
         fetch: async (keys) => {
           if (keys.some((key) => denied.has(key)))
             throw new AccessDeniedError("denied");
@@ -2563,6 +2585,16 @@ describe("mirror", () => {
         { key: "k3", name: "fresh" },
       ]);
       expect(table.status("k2")).toBe("unknown");
+    });
+
+    it("should refresh the other keys and evict a denied key on a refetch", async () => {
+      const onError = vi.fn();
+      const table = newDenying(new Set(["k2"]), onError);
+      table.refetch(["k1", "k2", "k3"]);
+      await expect.poll(() => table.get("k1")).toEqual({ key: "k1", name: "fresh" });
+      expect(table.get("k3")).toEqual({ key: "k3", name: "fresh" });
+      expect(table.status("k2")).toBe("unknown");
+      expect(onError).not.toHaveBeenCalled();
     });
 
     it("should hold a denied key again once the caller can retrieve it", async () => {
