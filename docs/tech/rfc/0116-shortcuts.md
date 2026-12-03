@@ -61,12 +61,13 @@ symbols while the operator holds control of it.
 ### 4.0 Commands
 
 The Console defines its commands as a module-level `const` list. `Command.create` gains
-`keys` and a menu group; its hint-only `trigger` goes. A command is available where the
-focused area, or an area around it, provides it. A schematic provides `schematic.group`,
-so its key and its palette entry exist only while a schematic has focus. The window
-provides the global commands. `useVisible` stays as the permission and platform gate. A
-command can take a target, so the palette's per-result actions are commands with the
-highlighted resource as the target.
+`keys` and a menu group; its hint-only `trigger` goes. A command whose key acts on press
+and release, such as a held Mod+W that closes the window, also takes `useOnKey`. A
+command is available where the focused area, or an area around it, provides it. A
+schematic provides `schematic.group`, so its key and its palette entry exist only while
+a schematic has focus. The window provides the global commands. `useVisible` stays as
+the permission and platform gate. A command can take a target, so the palette's
+per-result actions are commands with the highlighted resource as the target.
 
 The palette lists available commands, the ones the focused area provides first, and
 shows each key. Menu items name a command and bind no key of their own.
@@ -94,11 +95,11 @@ Mod chords and Escape reach commands.
 
 ### 4.3 Hints, the sheet, and the menu bar
 
-`Shortcut.Text` takes a command and renders its current keys with the platform's symbols
-(`docs/claude/ux.md`, keycaps). ⌘/ opens the shortcut sheet, a floating dialog that is
-also a palette command. It lists the keys of the focused area first, then the global
-keys, then gestures, and in a schematic the control keys. It searches by name or by
-pressed keys and links to Settings.
+`Shortcut.Text` takes a command and renders its current keys with the symbols of the
+platform the provider names (`docs/claude/ux.md`, keycaps). ⌘/ opens the shortcut sheet,
+a floating dialog that is also a palette command. It lists the keys of the focused area
+first, then the global keys, then gestures, and in a schematic the control keys. It
+searches by name or by pressed keys and links to Settings.
 
 On macOS, the desktop Console builds its menu bar from the list with
 `@tauri-apps/api/menu` in place of Tauri's default menu: File, Edit, View, Window, and
@@ -163,12 +164,12 @@ releasing control is a schematic command.
 | 10    | Set, show, and list control keys in schematics            | `pluto/src/schematic`, `console/src/feature/schematic`, `console/src/app/palette`                                                                                                                                        | 7, 9       |
 
 Phase 2 adds `lyra/src/shortcut` beside `lyra/src/triggers`, so phases 3 to 6 each move
-a set of areas and leave `main` green. Phase 3 fixes the double Ctrl+E, and phase 5
-drops the Monaco re-dispatch to `window` (`pluto/src/code/Editor.tsx:76-106`), whose
-synthetic events hide the focused field. Phase 6 deletes the held-key set, the numeric
-priorities, and the prevent-default lists that the list now derives. Phase 8 drops the
-plugin's Meta+W (`console/src-tauri/src/main.rs:37`). Phase 9 lands with no way to set a
-key, so phase 10 ships the setting and the canvas badge together.
+a set of areas and leave `main` green. Phase 3 fixes the double Ctrl+E, and drops the
+Monaco re-dispatch to `window` and its no-op Mod+P rules (`pluto/src/code/Editor.tsx`),
+whose synthetic events hide the focused field. Phase 6 deletes the held-key set, the
+numeric priorities, and the prevent-default lists that the list now derives. Phase 8
+drops the plugin's Meta+W (`console/src-tauri/src/main.rs:37`). Phase 9 lands with no
+way to set a key, so phase 10 ships the setting and the canvas badge together.
 
 ## 6 Resolved decisions
 
