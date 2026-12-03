@@ -587,7 +587,7 @@ func looksUp(w channel.Where) bool {
 // lookupsOnly reports whether w holds no match but key, name, path, and or.
 func lookupsOnly(w channel.Where) bool {
 	return len(w.And) == 0 && w.Not == nil && w.Leaseholder == nil &&
-		w.DataType == nil && w.IsIndex == nil && w.BuiltIn == nil &&
+		w.DataType == nil && w.IsIndex == nil && w.Builtin == nil &&
 		w.Virtual == nil && len(w.Groups) == 0 && w.Grouped == nil
 }
 
@@ -628,7 +628,7 @@ func translateChannelsForward(
 			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency,
-			BuiltIn:     builtIn(ch.Key()),
+			Builtin:     builtIn(ch.Key()),
 			Expression:  ch.Expression,
 			Operations:  ch.Operations,
 			Group:       ch.Group,
