@@ -416,7 +416,7 @@ export const Connect = ({
                         path={response.pointer}
                         label="JSON pointer"
                         padHelpText={false}
-                        inputProps={NONE_INPUT_PROPS}
+                        inputProps={POINTER_INPUT_PROPS}
                       />
                       <Form.Field
                         path={response.expectedValueType}
@@ -574,6 +574,8 @@ const SelectSendAs = (props: SelectSendAsProps) => (
 );
 
 const NONE_INPUT_PROPS = { placeholder: "None" } as const;
+
+const POINTER_INPUT_PROPS = { placeholder: "Whole body" } as const;
 
 const SelectHealthCheckMethod = (props: Select.ButtonsProps<HealthCheckMethod>) => (
   <Select.Buttons<HealthCheckMethod> {...props}>
