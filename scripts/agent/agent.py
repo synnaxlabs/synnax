@@ -30,8 +30,9 @@ discarded. It uses the agent's login in place.
 
 --sandbox runs the shell commands of Claude Code in its sandbox, which needs bubblewrap
 and socat. They get no network and no privilege change, and write only to the working
-directory, a temporary directory, and the agent's output directory. The tools that act
-outside the sandbox are off: Edit, Write, NotebookEdit, WebFetch, and WebSearch.
+directory, a temporary directory, and the agent's output directory. The tools that write
+files or reach the network outside the sandbox are off: Edit, Write, NotebookEdit,
+WebFetch, and WebSearch.
 
 The last stdout line is the PR URL for pr and comment, and is also written as `pr-url`
 to $GITHUB_OUTPUT when it is set. --dry-run runs the agent but pushes, comments, and
