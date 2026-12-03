@@ -102,8 +102,8 @@ end that four-way drift for paths and methods together; that is its own RFC.
 - **Python**: `_request` sends the target's method. urllib3 2.8 accepts any method, and
   its default retry set holds `GET`, `PUT`, and `DELETE`, so it would resend those after
   a read timeout while the Core still runs the first request. Freighter sets
-  `Retry(read=0)`: it retries only connect errors, on every method, and a read timeout
-  stays `Timeout`, as it is for `POST` today.
+  `Retry(read=False)`: it retries only connect errors, on every method, and a read
+  timeout stays `Timeout`, as it is for `POST` today.
 - **C++ and gRPC**: No change. The C++ client and the Driver reach the Core over gRPC
   (`client/cpp/transport.h:34`), and gRPC sends every call as an HTTP/2 `POST` by
   definition.
