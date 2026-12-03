@@ -12,9 +12,9 @@
 A client can send a random 32-byte idempotency key with a create call. The Core stores a
 record of the first success in the same Gorp transaction as the create. A retry with the
 same key gets the first response back and writes nothing. A retry that comes after the
-record could have expired gets an error, not a second create. The Driver uses one key
-per enrollment, so a lost response or a restart no longer makes a second rack and an
-orphan API key.
+record could have expired gets an error, not a second create, unless the client clock
+steps back by more than a day. The Driver uses one key per enrollment, so a lost
+response or a restart no longer makes a second rack and an orphan API key.
 
 ## 1 Motivation
 
@@ -115,9 +115,9 @@ nearest analog is the session table, swept by `auth.Service.Run`
 (`core/pkg/service/auth/service.go:154`); the idempotency service runs the same way.
 
 - **TTL** (`--idempotency-ttl`, default 30 days): A keyed call older than the TTL fails
-  (§3.1 step 1), so a late retry never creates a second time without a signal. 30 days
-  is longer than any Driver outage we plan for (RFC 0113), at a small cost. The docs
-  publish the TTL.
+  (§3.1 step 1), so a late retry does not create a second time without a signal, unless
+  the client clock steps back by more than a day (below). 30 days is longer than any
+  Driver outage we plan for (RFC 0113), at a small cost. The docs publish the TTL.
 - **Sweep**: Every TTL / 24, deletes records older than the TTL plus one day. The extra
   day covers drift, time on the wire, and a client clock stepped back by less than a
   day, so a call that passes step 1 finds its record. A step back of more than a day can
@@ -182,21 +182,21 @@ Repeatable Requests v1.0, Adyen, Square, and PayPal `PayPal-Request-Id`. Kuberne
 makes creates safe to retry with client-chosen names, which is the per-entity shape of
 #9129.
 
-| Decision            | What others do                                                                                                | Ours, and why                                                                                                                              |
-| ------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Key and transport   | A client string in a header (Stripe up to 255, Adyen 64, IETF a String) or a body field (EC2 64, AIP-155 36)  | A header-like param, as Stripe and IETF. 32 random bytes, since the key also derives the cipher key                                        |
-| Who makes the key   | The client, everywhere; UUIDv4 is the common advice                                                           | The client. UUIDv4 has 122 random bits, too few for a cipher key                                                                           |
-| Scope               | Per user (Brandur), per account (Adyen), per region (EC2)                                                     | Per subject and endpoint. Adyen warns that its account scope lets credentials read each other's responses                                  |
-| Mismatch            | Error: IETF 422, EC2 and DynamoDB `IdempotentParameterMismatch`, Brandur 409, OASIS 400                       | A validation error with a clear message. A typed error, as AWS, waits for a caller that branches on it                                     |
-| Concurrent call     | 409 (IETF, Brandur, Adyen 704), DynamoDB `TransactionInProgressException`                                     | Wait. The Gorp write lock orders the calls; others have no such lock                                                                       |
-| Stored outcomes     | Stripe v1 stores every response after execution begins, 500 included; Brandur stores terminal errors only     | Successes only. A failed create rolls back whole, so a rerun is correct; Stripe stores errors because external effects may remain          |
-| What a replay sends | The first response (Stripe, AIP-155); the current state (PayPal, EC2)                                         | The first response. Only it holds the API key token                                                                                        |
-| Retention           | Stripe 24 h or more, Brandur 24 to 72 h, Adyen 7 to 14 days, DynamoDB 10 min, Azure 5 min or more             | 30 days, published as IETF asks. Longer, for long Driver outages                                                                           |
-| Late retry          | Most rerun as new (Stripe, DynamoDB); OASIS and Azure reject a request whose first-sent time is out of window | Reject, as OASIS, but on an age from one client clock, not a time compared across two clocks. Changed: a late retry was a silent duplicate |
-| Unsupported key     | Azure fails a request with the header on an endpoint without support                                          | A validation error, as Azure                                                                                                               |
-| Response size cap   | None published                                                                                                | 1 MB, a setting                                                                                                                            |
-| Access on replay    | OASIS authenticates first; none documents a new access check                                                  | Check again (§5.4). Stricter, because a replay can hold a token                                                                            |
-| Encryption at rest  | None documented; Brandur stores the body as plain JSON                                                        | Encrypt under a key derived from the idempotency key                                                                                       |
+| Decision            | What others do                                                                                                | Ours, and why                                                                                                                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Key and transport   | A client string in a header (Stripe up to 255, Adyen 64, IETF a String) or a body field (EC2 64, AIP-155 36)  | A header-like param, as Stripe and IETF. 32 random bytes, since the key also derives the cipher key                                                                                                  |
+| Who makes the key   | The client, everywhere; UUIDv4 is the common advice                                                           | The client. UUIDv4 has 122 random bits, too few for a cipher key                                                                                                                                     |
+| Scope               | Per user (Brandur), per account (Adyen), per region (EC2)                                                     | Per subject and endpoint. Adyen warns that its account scope lets credentials read each other's responses                                                                                            |
+| Mismatch            | Error: IETF 422, EC2 and DynamoDB `IdempotentParameterMismatch`, Brandur 409, OASIS 400                       | A validation error with a clear message. A typed error, as AWS, waits for a caller that branches on it                                                                                               |
+| Concurrent call     | 409 (IETF, Brandur, Adyen 704), DynamoDB `TransactionInProgressException`                                     | Wait. The Gorp write lock orders the calls; others have no such lock                                                                                                                                 |
+| Stored outcomes     | Stripe v1 stores every response after execution begins, 500 included; Brandur stores terminal errors only     | Successes only. A failed create rolls back whole, so a rerun is correct; Stripe stores errors because external effects may remain                                                                    |
+| What a replay sends | The first response (Stripe, AIP-155); the current state (PayPal, EC2)                                         | The first response. Only it holds the API key token                                                                                                                                                  |
+| Retention           | Stripe 24 h or more, Brandur 24 to 72 h, Adyen 7 to 14 days, DynamoDB 10 min, Azure 5 min or more             | 30 days, published as IETF asks. Longer, for long Driver outages                                                                                                                                     |
+| Late retry          | Most rerun as new (Stripe, DynamoDB); OASIS and Azure reject a request whose first-sent time is out of window | Reject, as OASIS, but on an age from one client clock, not a time compared across two clocks. Changed: a late retry was a silent duplicate; it still is after a client clock step back of over a day |
+| Unsupported key     | Azure fails a request with the header on an endpoint without support                                          | A validation error, as Azure                                                                                                                                                                         |
+| Response size cap   | None published                                                                                                | 1 MB, a setting                                                                                                                                                                                      |
+| Access on replay    | OASIS authenticates first; none documents a new access check                                                  | Check again (§5.4). Stricter, because a replay can hold a token                                                                                                                                      |
+| Encryption at rest  | None documented; Brandur stores the body as plain JSON                                                        | Encrypt under a key derived from the idempotency key                                                                                                                                                 |
 
 ### 3.6 End state for #9129 and #9130
 
