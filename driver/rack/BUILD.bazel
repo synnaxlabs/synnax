@@ -106,6 +106,7 @@ cc_test(
     deps = [
         "//driver/rack",
         "//x/cpp/args",
+        "//x/cpp/env",
         "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

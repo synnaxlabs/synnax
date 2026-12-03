@@ -70,6 +70,7 @@ var _ = Describe("Service", func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
@@ -516,8 +517,8 @@ var _ = Describe("Service", func() {
 				func(d device.Device) (device.Device, error) {
 					d.AnalogInput.Channels = map[uint16]channel.Key{0: ch}
 					d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
-						1: {Lines: map[uint8]device.CommandStatePair{
-							2: {Command: &ch},
+						1: {Lines: map[uint8]channel.CommandStatePair{
+							2: {Command: ch},
 						}},
 					}
 					return d, nil
@@ -542,8 +543,8 @@ var _ = Describe("Service", func() {
 				func(d device.Device) (device.Device, error) {
 					d.AnalogInput.Channels = map[uint16]channel.Key{0: chs[0]}
 					d.DigitalOutput = map[uint16]device.DigitalOutputChannels{
-						1: {Lines: map[uint8]device.CommandStatePair{
-							2: {Command: &chs[1]},
+						1: {Lines: map[uint8]channel.CommandStatePair{
+							2: {Command: chs[1]},
 						}},
 					}
 					return d, nil
@@ -797,6 +798,7 @@ var _ = Describe("Service", func() {
 			mChannel := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 				Channel: mNode.Channel,
 				TS:      mNode.Storage.TS,
+				Framer:  mNode.Framer,
 				DB:      mDB,
 				HostKey: mNode.Identity.HostKey,
 				Status:  mStat,
@@ -817,6 +819,12 @@ var _ = Describe("Service", func() {
 					Index:    deleted,
 					Channels: map[string]channel.Key{"0": kept, "1": deleted},
 				},
+				DigitalOutput: v0.OutputPorts{
+					Channels: map[string]v0.CommandStatePair{
+						"2l3": {Command: deleted, State: kept},
+						"2l4": {Command: kept, State: kept},
+					},
+				},
 			}
 			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Device]{DB: mDB}))
 			Expect(gorp.NewCreate[v0.Key, v0.Device]().Entry(&old).Exec(ctx, mDB)).
@@ -833,6 +841,9 @@ var _ = Describe("Service", func() {
 			Expect(got.AnalogInput.Index).To(BeZero())
 			Expect(got.AnalogInput.Channels).
 				To(Equal(map[uint16]channel.Key{0: kept}))
+			Expect(got.DigitalOutput[2].Lines).To(Equal(
+				map[uint8]channel.CommandStatePair{4: {Command: kept, State: &kept}},
+			))
 			Expect(got.Validate()).To(Succeed())
 		})
 	})

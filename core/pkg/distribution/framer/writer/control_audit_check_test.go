@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
@@ -27,14 +26,13 @@ import (
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	xtime "github.com/synnaxlabs/x/time"
 )
 
 // Each spec pins the answer of core/v0.62.0, where Cesium arbitrated control in
 // cesium/internal/control and answered for the writer in cesium/writer_stream.go.
 var _ = Describe("Check: control answers as core/v0.62.0", func() {
 	var (
-		db     *cesium.DB
+		db     *testDB
 		svc    *writer.Service
 		idxA   = channel.NewKey(1, 1)
 		dataA  = channel.NewKey(1, 2)
@@ -46,8 +44,8 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 		}
 	)
 	BeforeEach(func(ctx SpecContext) {
-		db = MustOpen(cesium.Open(ctx, "db", cesium.WithFS(xfs.NewMem())))
-		StartRun(db.Run)
+		db = mustOpenDBOnFS(ctx, xfs.NewMem())
+		svc = db.svc
 		sharedIndex := indexChannel(shared)
 		sharedIndex.Concurrency = cesium.Concurrency(control.ConcurrencyShared)
 		exclusiveVirtual := virtualChannel(uint32(v))
@@ -60,12 +58,11 @@ var _ = Describe("Check: control answers as core/v0.62.0", func() {
 			sharedIndex,
 			exclusiveVirtual,
 		)).To(Succeed())
-		svc = MustSucceed(writer.NewService(writer.ServiceConfig{
-			TS:           db,
-			Writes:       confluence.NewStream[relay.Response](1000),
-			RelayStopped: make(chan struct{}),
-			Clock:        xtime.Real,
-		}))
+		// The record of v says exclusive, as the metadata of v did in core/v0.62.0.
+		Expect(db.Resolve(ctx, channel.Keys{v})).To(HaveKeyWithValue(
+			v,
+			HaveField("Concurrency", control.ConcurrencyExclusive),
+		))
 	})
 	config := func(
 		name string,

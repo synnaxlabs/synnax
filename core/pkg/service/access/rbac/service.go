@@ -13,6 +13,7 @@ package rbac
 
 import (
 	"context"
+	"slices"
 	"uuid"
 
 	"github.com/samber/lo"
@@ -385,4 +386,16 @@ func covers(
 		}
 	}
 	return false
+}
+
+// SameAccess returns whether the policies a and b of one subject grant the same access.
+// It compares the key, objects, and actions of each policy in order, since only these
+// grant access. A reorder can report a change, but lists that grant different access
+// never report the same.
+func SameAccess(a, b []policy.Policy) bool {
+	return slices.EqualFunc(a, b, func(x, y policy.Policy) bool {
+		return x.Key == y.Key &&
+			slices.Equal(x.Objects, y.Objects) &&
+			slices.Equal(x.Actions, y.Actions)
+	})
 }

@@ -64,6 +64,8 @@ import { Canvas } from "@/vis/canvas";
 import { diagram } from "@/vis/diagram/aether";
 import type { SelectionKeys } from "@/vis/diagram/clipboard";
 import { Context } from "@/vis/diagram/Context";
+import type { snap } from "@/vis/diagram/snap";
+import { Guides, useSnap } from "@/vis/diagram/useSnap";
 import {
   calculateCursorPosition,
   internalNodeBox,
@@ -131,9 +133,9 @@ const PRO_OPTIONS: ProOptions = {
   hideAttribution: true,
 };
 
-// Holding one of these turns a click into a toggle of that element in the selection.
-// Meta covers macOS, Control covers Windows and Linux, and Shift covers both.
-const MULTI_SELECT_KEY_CODES = ["Meta", "Control", "Shift"];
+// Holding Shift turns a click into a toggle of that element in the selection. Command
+// (Control) is not one of these keys: held during a drag, it inverts snapping.
+const MULTI_SELECT_KEY_CODES = ["Shift"];
 
 // A modified click on a node or edge belongs to the selection, so only a click on the
 // empty canvas resets the zoom.
@@ -205,10 +207,31 @@ export interface DiagramProps
    * to a removed node, which go with that node. One delete is then one change.
    */
   onDelete?: (keys: SelectionKeys) => void;
+  /** How drags and arrow keys snap the nodes. Without it, nothing snaps. */
+  snap?: snap.State;
+  onSnapChange?: (state: snap.State) => void;
 }
 
-const DELETE_KEY_CODES: Triggers.Trigger = ["Backspace", "Delete"];
+/** The keys that delete the selection. Menus show the first. */
+export const DELETE_KEYS: Triggers.Key[] = ["Backspace", "Delete"];
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
+
+const ZOOM_COMMANDS = Object.keys(View.ZOOM_TRIGGERS) as View.ZoomCommand[];
+const ZOOM_TRIGGERS = Object.values(View.ZOOM_TRIGGERS).flat();
+
+// A browser zooms the page on Control (Command) with these keys, with or without Shift.
+// They zoom the diagram.
+const PAGE_ZOOM_KEYS = new Set<Triggers.Key | null>(["Equal", "Minus"]);
+
+const isPageZoom = (e: KeyboardEvent<HTMLDivElement>): boolean =>
+  (e.metaKey || e.ctrlKey) && PAGE_ZOOM_KEYS.has(Triggers.eventKey(e));
+
+const NOOP = (): void => {};
+
+// Handles keep their size on screen up to 100% and grow with the square root of the
+// zoom above it, so they stay easy to see and hit when zoomed in.
+const handleScale = (zoom: number): number =>
+  zoom <= 1 ? 1 / zoom : 1 / Math.sqrt(zoom);
 
 export const create = ({
   node: nodeRenderer,
@@ -293,6 +316,8 @@ export const create = ({
     setFitViewOnResize,
     visible,
     fitViewOptions = diagram.FIT_VIEW_OPTIONS,
+    minZoom = diagram.MIN_ZOOM,
+    maxZoom = diagram.MAX_ZOOM,
     className,
     dragHandleSelector,
     snapToGrid = false,
@@ -306,6 +331,10 @@ export const create = ({
     onDelete,
     onMouseMove,
     onContextMenu,
+    onNodeDragStart,
+    snap: snapState,
+    onSnapChange = NOOP,
+    children,
     ...rest
   }: DiagramProps): ReactElement => {
     const { path, setState } = Aether.useLifecycle({
@@ -355,7 +384,12 @@ export const create = ({
     const handleViewportChange = (vp: RFViewport): void => {
       // Set before the dedupe: a remounted React Flow reports an unchanged viewport
       // on a fresh element that has no variable yet.
-      triggerRef.current?.style.setProperty(CSS.variable("diagram-zoom"), `${vp.zoom}`);
+      const style = triggerRef.current?.style;
+      style?.setProperty(CSS.variable("diagram-zoom"), `${vp.zoom}`);
+      style?.setProperty(
+        CSS.variable("diagram-handle-scale"),
+        `${handleScale(vp.zoom)}`,
+      );
       const prev = viewportRef.current;
       if (prev != null && prev.x === vp.x && prev.y === vp.y && prev.zoom === vp.zoom)
         return;
@@ -419,7 +453,15 @@ export const create = ({
       if (mutations.length > 0) onMutations(mutations);
     };
 
-    const handleNodesChange = (changes: NodeChangeset) => {
+    const snapping = useSnap({ state: snapState, nodes, edges });
+
+    const handleNodeDragStart: typeof onNodeDragStart = (e, node, dragged) => {
+      snapping.onDragStart(e, node);
+      onNodeDragStart?.(e, node, dragged);
+    };
+
+    const handleNodesChange = (changeset: NodeChangeset) => {
+      const changes = snapping.apply(changeset);
       const { passthrough, sizes, removed } = partitionNodeChanges(changes);
       if (sizes.length > 0 || removed.length > 0)
         setMeasured((prev) => {
@@ -466,7 +508,7 @@ export const create = ({
         const reg = triggerRef.current;
         if (reg == null || stage !== "start" || !box.contains(reg, cursor)) return;
         if (target.closest(ELEMENT_SELECTOR) != null) return;
-        fitView();
+        fitView(fitViewOptions);
       },
     });
 
@@ -482,7 +524,31 @@ export const create = ({
       zoomActivationKeyCode: zoomTriggers,
     };
 
-    const containerRefs = useCombinedRefs(ref, resizeRef);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    // The focus is on the diagram when it is in the container, outside a text field.
+    const handleHasFocus = (): boolean => {
+      const container = containerRef.current;
+      const active = document.activeElement;
+      if (container == null || active == null || !container.contains(active))
+        return false;
+      return !isInputOrContentEditable({ target: active });
+    };
+
+    const applyZoom = View.useZoom(fitViewOptions);
+    Triggers.use({
+      triggers: ZOOM_TRIGGERS,
+      // A quick second press is a double press, and steps again.
+      double: true,
+      enabled: handleHasFocus,
+      callback: ({ stage, triggers: matched }: Triggers.UseEvent) => {
+        if (stage !== "start") return;
+        const command = ZOOM_COMMANDS.find((c) =>
+          Triggers.match(View.ZOOM_TRIGGERS[c], matched),
+        );
+        if (command != null) applyZoom(command);
+      },
+    });
 
     const ctxValue = {
       visible,
@@ -494,6 +560,10 @@ export const create = ({
       viewportMode,
       onViewportModeChange,
       triggers,
+      hasFocus: handleHasFocus,
+      zoom: applyZoom,
+      snap: snapState,
+      onSnapChange,
     };
 
     const defautlViewport = diagram.translateViewportForward(viewport);
@@ -536,6 +606,12 @@ export const create = ({
       blockActivation(e);
     };
 
+    const handleKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>): void => {
+      handleActivationKey(e);
+      snapping.onKeyDownCapture(e);
+      if (handleHasFocus() && isPageZoom(e)) e.preventDefault();
+    };
+
     return (
       <div
         className={CSS.BE("diagram", "container")}
@@ -546,7 +622,8 @@ export const create = ({
         onPaste={handlePaste}
         onMouseMove={handleMouseMove}
         onContextMenu={onContextMenu}
-        onKeyDownCapture={handleActivationKey}
+        onKeyDownCapture={handleKeyDownCapture}
+        onKeyDown={snapping.onKeyDown}
         onKeyUpCapture={handleActivationKey}
         tabIndex={-1}
       >
@@ -577,20 +654,24 @@ export const create = ({
                 defaultViewport={defautlViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}
-                minZoom={fitViewOptions.minZoom}
-                maxZoom={fitViewOptions.maxZoom}
+                minZoom={minZoom}
+                maxZoom={maxZoom}
                 isValidConnection={isValidConnection}
                 connectionMode={ConnectionMode.Loose}
                 selectionMode={SelectionMode.Partial}
                 multiSelectionKeyCode={MULTI_SELECT_KEY_CODES}
                 proOptions={PRO_OPTIONS}
-                deleteKeyCode={DELETE_KEY_CODES}
+                deleteKeyCode={DELETE_KEYS}
                 snapToGrid={snapToGrid}
                 forceColorMode={dark ? "dark" : "light"}
                 {...rest}
                 {...editableProps}
                 nodesDraggable={editable}
-              />
+                onNodeDragStart={handleNodeDragStart}
+              >
+                {children}
+                <Guides guides={snapping.guides} />
+              </ReactFlow>
             )}
           </Aether.Composite>
         </Context>

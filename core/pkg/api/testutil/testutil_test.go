@@ -18,9 +18,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 )
@@ -65,4 +67,39 @@ var _ = Describe("StreamDispatchKeys", func() {
 			Expect(next(streamed.Key)).To(Equal("dk-stream"))
 		},
 	)
+})
+
+var _ = Describe("CreateUser and Grant", func() {
+	It("Should create a stored user that has no access", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := svctestutil.StartLayer(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		Expect(u.Name).To(HavePrefix("user-"))
+		Expect(
+			svc.User.NewRetrieve().Where(user.MatchKeys(u.Key)).Exists(ctx, node.DB),
+		).
+			To(BeTrue())
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{rack.NewKey(1, 2).ResourceID()},
+		})).To(MatchError(access.ErrDenied))
+	})
+
+	It("Should let the user take the granted actions", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := svctestutil.StartLayer(ctx, node)
+		u := CreateUser(ctx, node.DB, svc)
+		obj := rack.NewKey(1, 2).ResourceID()
+		Grant(ctx, node.DB, svc, u, []access.Action{access.ActionRetrieve}, obj)
+		req := access.Request{
+			Subject: u.ResourceID(),
+			Action:  access.ActionRetrieve,
+			Objects: []resource.ID{obj},
+		}
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).To(Succeed())
+		req.Action = access.ActionDelete
+		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).
+			To(MatchError(access.ErrDenied))
+	})
 })

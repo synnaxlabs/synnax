@@ -232,7 +232,7 @@ struct Base {
     /// @brief name is a human-readable name for the module.
     std::string name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
-    Source source = TextSource{};
+    Source source = Source{std::in_place_type<TextSource>};
     /// @brief directory is the key of the directory that holds the Arc.
     std::optional<x::uuid::UUID> directory;
 
