@@ -31,7 +31,7 @@ const STORED: Payload = {
   calculated: false,
 };
 
-describe("description breaker", () => {
+describe("description", () => {
   it("should apply a set of the description that the Core takes", () => {
     const { next } = reduceAll(STORED, [
       set({ path: ["description"], value: "Outlet pressure" }),

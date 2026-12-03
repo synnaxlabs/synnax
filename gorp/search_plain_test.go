@@ -20,7 +20,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Search gate breaker", func() {
+var _ = Describe("Plain search index", func() {
 	// 5831318722 stages 1,000 writes on a plain search index and searches them in
 	// 1,753,839 to 1,756,163 bytes per op. The budget allows 2% over that.
 	const budget = 1_791_000

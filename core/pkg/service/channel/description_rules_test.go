@@ -23,7 +23,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-var _ = Describe("Description breaker", func() {
+var _ = Describe("Description rules", func() {
 	uniqueWord := func() string { return fmt.Sprintf("kw%016x", rand.Uint64()) }
 	described := func(name, description string) channel.Channel {
 		return channel.Channel{

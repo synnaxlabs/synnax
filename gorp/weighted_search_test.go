@@ -18,7 +18,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Weighted search breaker", func() {
+var _ = Describe("Weighted search", func() {
 	var (
 		db    *gorp.DB
 		idx   *gorp.SearchIndex[int32, indexedEntry]

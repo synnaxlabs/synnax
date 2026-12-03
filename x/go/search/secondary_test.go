@@ -78,7 +78,7 @@ func (o weightedOracle) expectRanked(keys []int, term string) {
 	}
 }
 
-var _ = Describe("Secondary text breaker", func() {
+var _ = Describe("Secondary text", func() {
 	var idx *search.Index[int]
 	BeforeEach(func() { idx = search.New[int]() })
 	find := func(term string) []int {

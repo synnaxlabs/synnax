@@ -18,7 +18,7 @@ import (
 	"github.com/synnaxlabs/x/telem"
 )
 
-var _ = Describe("Description breaker", func() {
+var _ = Describe("Description", func() {
 	It("Should send the description of a created channel on the set channel", func(
 		ctx SpecContext,
 	) {

@@ -36,7 +36,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-var _ = Describe("Description breaker", func() {
+var _ = Describe("Description on the wire", func() {
 	ch := apichannel.Channel{
 		Key:         7,
 		Name:        "pt_01",

@@ -36,7 +36,7 @@ def _client(creator: _Creator) -> Client:
 
 
 @pytest.mark.channel
-class TestChannelDescriptionBreaker:
+class TestChannelDescriptionPayload:
     def test_to_payload_keeps_the_description(self) -> None:
         ch = Channel(
             name="pt_01", data_type=sy.DataType.FLOAT32, description="Inlet pressure"

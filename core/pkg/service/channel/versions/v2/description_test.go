@@ -20,7 +20,7 @@ import (
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 )
 
-var _ = Describe("Description breaker", func() {
+var _ = Describe("Description", func() {
 	It("Should return an error, not panic, on a record from before the field", func() {
 		w := orc.NewWriter(0)
 		Expect(v2.Channel{

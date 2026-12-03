@@ -16,7 +16,7 @@ import (
 	. "github.com/synnaxlabs/oracle/testutil"
 )
 
-var _ = Describe("Search secondary breaker", func() {
+var _ = Describe("Search secondary", func() {
 	var (
 		loader *MockFileLoader
 		p      *query.Plugin

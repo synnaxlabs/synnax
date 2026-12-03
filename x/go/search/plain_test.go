@@ -17,7 +17,7 @@ import (
 	"github.com/synnaxlabs/x/search"
 )
 
-var _ = Describe("Gate breaker", func() {
+var _ = Describe("Plain index", func() {
 	It("Should build and search a small index with no secondary text in the bytes "+
 		"of base", func() {
 		res := testing.Benchmark(func(b *testing.B) {
