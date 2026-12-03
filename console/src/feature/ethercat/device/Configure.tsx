@@ -312,6 +312,7 @@ const General = (): ReactElement => {
         path={path.properties.identifier}
         label="Identifier"
         padHelpText={false}
+        required
       />
       <Flex.Box y gap="small">
         <Text.Text level="small" color={9}>
