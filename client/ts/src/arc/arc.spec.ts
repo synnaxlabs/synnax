@@ -460,8 +460,10 @@ describe("arc", () => {
       const before = await userClient.arcs.task.retrieve(created.key);
       const first = userClient.arcs.updateTask(created.key, { autoStart: true });
       const second = userClient.arcs.updateTask(created.key, { performance: "high" });
-      await expect(first).rejects.toSatisfy(AccessDeniedError.matches);
-      await expect(second).rejects.toSatisfy(AccessDeniedError.matches);
+      await Promise.all([
+        expect(first).rejects.toSatisfy(AccessDeniedError.matches),
+        expect(second).rejects.toSatisfy(AccessDeniedError.matches),
+      ]);
       const cached = expectLive(userClient.arcs.task.watch(created.key).getCached());
       expect(cached?.config.autoStart).toBe(false);
       expect(cached?.config.performance).toBe(before?.config.performance);
