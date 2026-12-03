@@ -123,12 +123,16 @@ public:
     x::errors::Error transform(x::telem::Frame &frame) override {
         std::lock_guard lock(mutex);
         if (tare_all || !channels_to_tare.empty()) {
-            for (const auto &[ch_key, series]: frame)
-                if (tare_all ? tare_channels.contains(ch_key)
-                             : channels_to_tare.contains(ch_key))
-                    tare_values[ch_key] = series.avg<double>();
-            tare_all = false;
-            channels_to_tare.clear();
+            bool tared = false;
+            for (const auto &[ch_key, series]: frame) {
+                if (series.empty()) continue;
+                if (tare_all ? !tare_channels.contains(ch_key)
+                             : channels_to_tare.erase(ch_key) == 0)
+                    continue;
+                tare_values[ch_key] = series.avg<double>();
+                tared = true;
+            }
+            if (tared) tare_all = false;
         }
 
         for (const auto &[ch_key, series]: frame) {
