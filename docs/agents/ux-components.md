@@ -1171,6 +1171,12 @@ says why in a sentence, then gives the raw error.
   holds actions and tabs).
 - The X1 dialog floats, so it can be wider than its trigger.
 
+### Plot drops
+
+- A channel dropped on the plot area goes to Y1, on a Y axis to that axis, and on the X
+  axis becomes its channel. A string, JSON, or UUID channel has no target, as the axis
+  pickers hide these types. Both read `LinePlot.UNPLOTTABLE_DATA_TYPES`.
+
 ### Plot lines tab
 
 - The aggregation and detail of a line are compact selects, not rows of buttons. The
