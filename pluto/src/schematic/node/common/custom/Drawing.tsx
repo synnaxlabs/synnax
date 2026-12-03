@@ -28,8 +28,6 @@ import { Region } from "@/schematic/node/common/region";
  */
 export const DRAWING_CLASS = CSS.BE("symbol", "drawing");
 
-const MIRRORED_CLASS = CSS.BE("symbol", "mirrored");
-
 export interface DrawingProps extends Primitive.SVGBasedProps {
   spec: schematic.symbol.Spec;
   /**
@@ -86,7 +84,14 @@ export const Drawing = ({
     throw new Error("Custom.Drawing draws motion only inside a Custom.MotionProvider");
   const motion =
     context == null ? undefined : { ...context, readings, disabled: motionDisabled };
-  const setDrawing = useRender({ spec, paints, strokeColor, builtIn, motion });
+  const setDrawing = useRender({
+    spec,
+    paints,
+    strokeColor,
+    builtIn,
+    motion,
+    mirrored,
+  });
   const { ref, ...parts } = usePartClicks({
     spec,
     clicks: partClicks,
@@ -108,10 +113,7 @@ export const Drawing = ({
         strokeColor={strokeColor}
         className={CSS.cls(DRAWING_CLASS, !builtIn && CSS.B("custom-drawing"))}
       >
-        <g
-          transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}
-          className={mirrored ? MIRRORED_CLASS : undefined}
-        >
+        <g transform={mirrored ? `translate(${dims.width} 0) scale(-1 1)` : undefined}>
           <g ref={hostRef} {...parts} />
         </g>
       </Primitive.SVG>

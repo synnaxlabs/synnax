@@ -757,6 +757,62 @@ describe("Custom.Drawing mirrored", () => {
     expect(matrix.a).toBeGreaterThan(0);
   });
 
+  it("should keep the transform of a text in a flipped drawing", async () => {
+    const withText = createOrientedSpec(
+      `${BODY}<text transform="translate(5 10)">PT</text>`,
+    );
+    const renderText = async (mirrored: boolean) => {
+      const { container } = await render(
+        <Primitive.Div>
+          <Custom.Drawing spec={withText} mirrored={mirrored} />
+        </Primitive.Div>,
+      );
+      const svg = container.querySelector("svg");
+      const text = container.querySelector("text");
+      if (svg == null || !(text instanceof SVGGraphicsElement))
+        throw new Error("text not mounted");
+      // The center of the text as fractions of the symbol's box.
+      const center = (): xy.XY => {
+        const box = svg.getBoundingClientRect();
+        const { left, top, width, height } = text.getBoundingClientRect();
+        return {
+          x: (left + width / 2 - box.left) / box.width,
+          y: (top + height / 2 - box.top) / box.height,
+        };
+      };
+      return { text, center };
+    };
+    const plain = (await renderText(false)).center();
+    const { text, center } = await renderText(true);
+    expect(text.getAttribute("transform")).toBe("translate(5 10)");
+    expect(text.getScreenCTM()?.a).toBeGreaterThan(0);
+    // WebKit lays out the glyphs of a text a few pixels apart from one render to the
+    // next, so the centers match to a twentieth of the box.
+    expect(center().x).toBeCloseTo(1 - plain.x, 1);
+    expect(center().y).toBeCloseTo(plain.y, 1);
+    // Motion writes the transform of a text, and the text still moves.
+    text.setAttribute("transform", "translate(15 10)");
+    expect(center().x).toBeCloseTo(1 - plain.x - 0.25, 1);
+  });
+
+  it("should draw the text as before once the drawing turns back", async () => {
+    const withText = createOrientedSpec(`${BODY}<text x="5" y="10">PT</text>`);
+    const { container, rerender } = await render(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} mirrored />
+      </Primitive.Div>,
+    );
+    await rerender(
+      <Primitive.Div>
+        <Custom.Drawing spec={withText} />
+      </Primitive.Div>,
+    );
+    const text = container.querySelector("text");
+    if (!(text instanceof SVGGraphicsElement)) throw new Error("text not mounted");
+    expect(container.querySelector(`.${CSS.BE("symbol", "text")}`)).toBeNull();
+    expect(text.getScreenCTM()?.a).toBeGreaterThan(0);
+  });
+
   it("should move a handle to the mirrored spot and turn it to face out", async () => {
     const withHandle: schematic.symbol.Spec = {
       ...spec,
