@@ -103,7 +103,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
               }
             />
           )}
-          <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
+          <Tree.CopyJSONContextMenuItem {...props} retrieve={retrieve} />
         </>
       )}
       <Menu.Divider />

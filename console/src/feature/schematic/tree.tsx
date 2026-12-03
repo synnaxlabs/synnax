@@ -78,7 +78,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           <Link.CopyContextMenuItem
             onClick={() => handleLink({ name: first.name, resourceID: firstID })}
           />
-          <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
+          <Tree.CopyJSONContextMenuItem {...props} retrieve={retrieve} />
         </>
       )}
       <Menu.Divider />

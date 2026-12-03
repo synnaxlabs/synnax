@@ -36,26 +36,26 @@ const Item = ({ client, id, state, retrieve }: ItemProps): ReactElement | null =
       itemKey="copyData"
       text={async () => binary.JSON_CODEC.encodeString(await retrieve(client, id.key))}
       successMessage={{
-        message: "Copied properties to clipboard",
+        message: "Copied JSON to clipboard",
         name: resource.name,
       }}
     >
       <Icon.JSON />
-      Copy properties
+      Copy as JSON
     </Menu.CopyItem>
   );
 };
 
-export interface CopyPropertiesContextMenuItemProps extends ContextMenuProps {
+export interface CopyJSONContextMenuItemProps extends ContextMenuProps {
   retrieve: Retrieve;
 }
 
-export const CopyPropertiesContextMenuItem = ({
+export const CopyJSONContextMenuItem = ({
   client,
   selection: { ids },
   state,
   retrieve,
-}: CopyPropertiesContextMenuItemProps): ReactElement | null => {
+}: CopyJSONContextMenuItemProps): ReactElement | null => {
   if (ids.length !== 1) return null;
   return <Item client={client} id={ids[0]} state={state} retrieve={retrieve} />;
 };

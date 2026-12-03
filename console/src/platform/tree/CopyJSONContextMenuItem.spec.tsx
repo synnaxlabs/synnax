@@ -39,7 +39,7 @@ const renderCopyItem = async (
   };
   await renderWithConsole(
     <PMenu.Menu>
-      <Tree.CopyPropertiesContextMenuItem
+      <Tree.CopyJSONContextMenuItem
         {...props}
         retrieve={async () => await Promise.resolve(properties)}
       />
@@ -48,7 +48,7 @@ const renderCopyItem = async (
   );
 };
 
-describe("CopyPropertiesContextMenuItem", () => {
+describe("CopyJSONContextMenuItem", () => {
   const chID = resource.idZ.parse("channel:1");
   const properties = { rate: 25, virtual: false };
   const ch = createResource(chID, "my_channel");
@@ -60,7 +60,7 @@ describe("CopyPropertiesContextMenuItem", () => {
 
   it("should copy the retrieved properties as JSON when clicked", async () => {
     await renderCopyItem([chID], [ch], properties);
-    fireEvent.click(screen.getByText("Copy properties"));
+    fireEvent.click(screen.getByText("Copy as JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(JSON.stringify(properties)),
     );
@@ -73,7 +73,7 @@ describe("CopyPropertiesContextMenuItem", () => {
       key: 65537,
       status: { time: new TimeStamp(1000n) },
     });
-    fireEvent.click(screen.getByText("Copy properties"));
+    fireEvent.click(screen.getByText("Copy as JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith('{"key":65537,"status":{"time":"1000"}}'),
     );
@@ -83,16 +83,16 @@ describe("CopyPropertiesContextMenuItem", () => {
     const otherID = resource.idZ.parse("channel:2");
     const other = createResource(otherID, "other_channel");
     await renderCopyItem([chID, otherID], [ch, other]);
-    expect(screen.queryByText("Copy properties")).toBeNull();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 
   it("should render nothing when the tree no longer holds the resource", async () => {
     await renderCopyItem([chID], []);
-    expect(screen.queryByText("Copy properties")).toBeNull();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 
   it("should render nothing when the selection is empty", async () => {
     await renderCopyItem([], []);
-    expect(screen.queryByText("Copy properties")).toBeNull();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 });
