@@ -1492,7 +1492,7 @@ describe("LinePlot", () => {
     });
 
     describe("channel of a type that a plot cannot draw", () => {
-      const TYPES = ["string", "json", "uuid"];
+      const TYPES = ["string", "json", "bytes", "uuid"];
       const unplottable = new Map<string, channel.Channel>();
       let virtual: channel.Channel;
       beforeAll(async () => {

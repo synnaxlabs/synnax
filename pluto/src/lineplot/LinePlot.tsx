@@ -180,7 +180,12 @@ const useDropHighlight = (canDrop: Haul.CanDrop): DropHighlight => {
 };
 
 /** The data types of the channels that a line plot cannot draw. */
-export const UNPLOTTABLE_DATA_TYPES = [DataType.STRING, DataType.JSON, DataType.UUID];
+export const UNPLOTTABLE_DATA_TYPES = [
+  DataType.STRING,
+  DataType.JSON,
+  DataType.BYTES,
+  DataType.UUID,
+];
 
 interface ChannelDrop {
   /** @returns the channel items of a drag that the plot can draw. */
