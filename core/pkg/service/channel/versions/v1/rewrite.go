@@ -78,10 +78,9 @@ func (r *Renames) Resolve(_ context.Context, name string) (*symbol.Symbol, error
 	return r.symbol(name, b.key), nil
 }
 
-// ResolveKey implements symbol.Resolver. A key resolves as Resolve resolves its digits,
-// so the text passes keep the answers they gave before keys had their own lookup.
-func (r *Renames) ResolveKey(ctx context.Context, key uint32) (*symbol.Symbol, error) {
-	return r.Resolve(ctx, strconv.FormatUint(uint64(key), 10))
+// ResolveKey implements symbol.Resolver. It finds nothing, since no pass reads a key.
+func (*Renames) ResolveKey(_ context.Context, key uint32) (*symbol.Symbol, error) {
+	return nil, errors.Wrapf(query.ErrNotFound, "channel %d", key)
 }
 
 // symbol returns the channel symbol of key under name.
@@ -621,7 +620,7 @@ func (n names) Resolve(ctx context.Context, name string) (*symbol.Symbol, error)
 
 // ResolveKey implements symbol.Resolver, as Renames.ResolveKey does.
 func (n names) ResolveKey(ctx context.Context, key uint32) (*symbol.Symbol, error) {
-	return n.Resolve(ctx, strconv.FormatUint(uint64(key), 10))
+	return n.renames.ResolveKey(ctx, key)
 }
 
 // Search implements symbol.Resolver. It finds nothing, since no pass completes names.
