@@ -719,9 +719,9 @@ func (s *Symbol) resolve(
 }
 
 // ResolveName resolves the name that a value site in Arc source holds. A dotted name
-// that no call follows is the member of an imported module or the channel at that
-// path, and fails when it is both. A dotted name with a keyword segment is a member
-// only. Any other name resolves as ResolveMember does.
+// that no call follows is the member of an imported module or the channel at that path,
+// and fails when it is both. A dotted name with a keyword segment is a member only. Any
+// other name resolves as ResolveMember does.
 func (s *Symbol) ResolveName(
 	ctx context.Context,
 	n parser.Name,

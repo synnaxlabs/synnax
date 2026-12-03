@@ -50,8 +50,8 @@ var _ = Describe("Bare channel paths in the LSP (breaker)", func() {
 			Position:     protocol.Position{Line: line, Character: char},
 		})))
 	}
-	const localHead = "func f() {\n    stand := 1.0\n    y := stand + stand.sensors.pt_01\n}\n" +
-		"stand.trig -> f()\n"
+	const localHead = "func f() {\n    stand := 1.0\n" +
+		"    y := stand + stand.sensors.pt_01\n}\nstand.trig -> f()\n"
 
 	DescribeTable("L1 shows no channel on a bare path with the keyword for",
 		func(ctx SpecContext, char uint32) {
