@@ -219,6 +219,7 @@ var _ = Describe("Delete breaker", func() {
 				Channel: limited.Channel,
 				Status:  limited.Status,
 				Impact:  limited.Impact,
+				Tree:    limited.Tree,
 			}))
 			for range 2 {
 				over = channel.Channel{
