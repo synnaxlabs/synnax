@@ -213,7 +213,10 @@ TEST(Union, RejectsProtoWithoutVariant) {
 TEST(Number, RejectsUnknownDataType) {
     Number number;
     number.data_type = "string";
-    ASSERT_FALSE(number.to_proto().second.ok());
+    ASSERT_EQ(
+        number.to_proto().second.type(),
+        "unrecognized NumericDataType value: string"
+    );
 }
 
 /// @brief it should round trip a filter tree through protobuf.
