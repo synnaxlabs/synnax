@@ -537,13 +537,17 @@ func (w *logWriter) seal(lk *logKey) error {
 	return nil
 }
 
-// endStretch commits, then makes the next write start a new stretch.
-func (w *logWriter) endStretch(ctx context.Context) error {
-	if _, _, err := w.commit(ctx, nil); err != nil {
-		return err
+// endStretch commits, then makes the next write start a new stretch. When skip holds a
+// key, it commits nothing, keeps the stretch, and returns true.
+func (w *logWriter) endStretch(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (bool, error) {
+	if _, skipped, err := w.commit(ctx, skip); err != nil || skipped {
+		return skipped, err
 	}
 	w.number = 0
-	return nil
+	return false, nil
 }
 
 // sync syncs every segment with unsynced bytes, then logs the records since the last

@@ -250,7 +250,11 @@ func (w *Writer) EndDomain(
 		if !slices.Contains(indexes, w.log.clock) {
 			return false, nil
 		}
-		return false, w.fail(w.log.endStretch(ctx))
+		kept, err := w.log.endStretch(ctx, skip)
+		if err != nil {
+			return false, w.fail(err)
+		}
+		return kept, nil
 	}
 	kept := false
 	for _, idx := range w.internal {

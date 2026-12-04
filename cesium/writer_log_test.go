@@ -304,6 +304,22 @@ var _ = Describe("Writer on the pointer log", func() {
 					cesium.HistoryChange{Key: data, TimeRange: tr},
 				))
 			})
+		It("Should commit nothing and keep the stretch when skip holds a data key",
+			func(ctx SpecContext) {
+				w := openWriter(ctx, 10*telem.SecondTS)
+				MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+				skipData := func(k cesium.ChannelKey) bool { return k == data }
+				Expect(w.EndDomain(ctx, skipData, idx)).To(BeTrue())
+				Expect(read(ctx, idx).Series).To(BeEmpty())
+				MustSucceed2(w.Write(ctx, frame(12), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Close()).To(Succeed())
+				for _, key := range keys {
+					series := read(ctx, key).Series
+					Expect(series).To(HaveLen(1))
+					Expect(series[0].Len()).To(Equal(int64(3)))
+				}
+			})
 
 		It("Should not read samples that are not committed", func(ctx SpecContext) {
 			w := openWriter(ctx, 10*telem.SecondTS)
