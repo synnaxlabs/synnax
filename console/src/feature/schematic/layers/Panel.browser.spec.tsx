@@ -45,6 +45,7 @@ import {
   HaulProvider,
   type TestStore,
   withControlHeld,
+  withShiftHeld,
 } from "@/testutil";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
@@ -180,6 +181,17 @@ describe("Layers.Panel", () => {
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["bc", "cd"]));
     });
 
+    it("should add the range to a Shift-click with all that each item holds", async () => {
+      const { key, store } = await renderLayers();
+      fireEvent.click(getLayer("d"));
+      await waitFor(() => expect(selectedIn(store, key)).toEqual(["d"]));
+      withShiftHeld(() => fireEvent.click(getLayer("g"), { shiftKey: true }));
+      await waitFor(() =>
+        expect(selectedIn(store, key)).toEqual(["a", "ab", "b", "c", "d", "g"]),
+      );
+      expect(isOpen("g")).toBe(false);
+    });
+
     it("should open the groups that hold a selection made on the canvas", async () => {
       const { key, store } = await renderLayers();
       expect(isOpen("g")).toBe(false);
@@ -199,6 +211,35 @@ describe("Layers.Panel", () => {
       expect(
         store.getState()[Session.Nav.SLICE_NAME].windows[MAIN_WINDOW]?.bottom.visible,
       ).toBe(true);
+    });
+  });
+
+  describe("hover", () => {
+    const outlined = (key: string): boolean =>
+      getElement(key).querySelector(
+        ":scope > .pluto-schematic__node--highlighted, .pluto-diagram-edge__band--highlighted",
+      ) != null;
+
+    it.each(["c", "g"])(
+      "should outline item %s on the canvas until the pointer leaves",
+      async (item) => {
+        await renderLayers();
+        fireEvent.mouseEnter(getLayer(item));
+        await waitFor(() => expect(outlined(item)).toBe(true));
+        expect(outlined("d")).toBe(false);
+        fireEvent.mouseLeave(getLayer(item));
+        await waitFor(() => expect(outlined(item)).toBe(false));
+      },
+    );
+
+    it("should outline the lines of a Lines item", async () => {
+      await renderLayers();
+      fireEvent.mouseEnter(getLayer(LINES));
+      await waitFor(() => expect(outlined("bc")).toBe(true));
+      expect(outlined("cd")).toBe(true);
+      expect(outlined("ab")).toBe(false);
+      fireEvent.mouseLeave(getLayer(LINES));
+      await waitFor(() => expect(outlined("bc")).toBe(false));
     });
   });
 
