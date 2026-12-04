@@ -12,7 +12,6 @@ package cesium
 import (
 	"context"
 	"io"
-	"sync"
 
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/segment"
@@ -22,22 +21,20 @@ import (
 )
 
 // logSource opens the cursors of one key on the pointer log layout. It lives as long as
-// the channel of the key. Its pools give each cursor and range reader that a Close gave
-// back to a later open, so reads of the key may run at once. A Close clears what it
-// gives back, so no value that a cursor or a reader returned holds pooled memory, and a
-// build with invariants panics on a use after Close.
+// the channel of the key. A cursor or a range reader that a Close gives back goes to
+// the pools of the engine, for a later open of any key. A Close clears what it gives
+// back, so a pooled cursor or reader holds nothing of its key and no value that one
+// returned holds pooled memory. A build with invariants panics on a use after Close.
 type logSource struct {
 	e   *engine
 	key ChannelKey
-	// cursors holds *logCursor and readers holds *logReader.
-	cursors, readers sync.Pool
 }
 
 var _ domain.Source = (*logSource)(nil)
 
 // OpenCursor implements domain.Source.
 func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	c, ok := s.cursors.Get().(*logCursor)
+	c, ok := s.e.cursors.Get().(*logCursor)
 	if !ok {
 		c = &logCursor{}
 	}
@@ -61,7 +58,7 @@ type logCursor struct {
 
 var _ domain.Ranges = (*logCursor)(nil)
 
-// live panics in a build with invariants when c went back to its source.
+// live panics in a build with invariants when c went back to the engine.
 func (c *logCursor) live() {
 	if invariants.Enabled && c.src == nil {
 		panic("cesium: use of a pointer log cursor after its Close")
@@ -189,7 +186,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 		hs.give(h)
 		return nil, err
 	}
-	lr, ok := c.src.readers.Get().(*logReader)
+	lr, ok := e.readers.Get().(*logReader)
 	if !ok {
 		lr = &logReader{}
 	}
@@ -205,13 +202,13 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	return lr, nil
 }
 
-// Close implements domain.Ranges. It gives c back to its source, so c must not be used
+// Close implements domain.Ranges. It gives c back to the engine, so c must not be used
 // after it.
 func (c *logCursor) Close() error {
 	c.live()
-	src := c.src
+	e := c.src.e
 	*c = logCursor{}
-	src.cursors.Put(c)
+	e.cursors.Put(c)
 	return nil
 }
 
@@ -252,19 +249,19 @@ func (r *logReader) Size() telem.Size {
 	return telem.Size(r.size)
 }
 
-// Close implements domain.RangeReader. It gives r back to its source, so r must not be
+// Close implements domain.RangeReader. It gives r back to the engine, so r must not be
 // used after it.
 func (r *logReader) Close() error {
 	r.live()
 	r.h.Release()
 	r.hs.give(r.h)
-	src := r.src
+	e := r.src.e
 	*r = logReader{}
-	src.readers.Put(r)
+	e.readers.Put(r)
 	return nil
 }
 
-// live panics in a build with invariants when r went back to its source.
+// live panics in a build with invariants when r went back to the engine.
 func (r *logReader) live() {
 	if invariants.Enabled && r.src == nil {
 		panic("cesium: use of a pointer log range reader after its Close")

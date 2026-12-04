@@ -53,6 +53,9 @@ type engine struct {
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
+	// cursors and readers pool the *logCursor and *logReader values that a Close gave
+	// back, for the reads of every key.
+	cursors, readers sync.Pool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes.
 	handles struct {
