@@ -86,6 +86,7 @@ const MOUSE = {
 
 interface Keys {
   altKey?: boolean;
+  ctrlKey?: boolean;
   shiftKey?: boolean;
 }
 
@@ -190,10 +191,10 @@ const tap = async (at: xy.XY, keys: Keys = {}): Promise<void> => {
   });
 };
 
-const press = async (key: string): Promise<void> =>
+const press = async (key: string, keys: Keys = {}): Promise<void> =>
   await act(async () => {
     (document.activeElement ?? document.body).dispatchEvent(
-      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...keys }),
     );
     await frame();
   });
@@ -1342,10 +1343,13 @@ describe("Schematic editing", () => {
       return n.position;
     };
 
-    const hold = (key: string): void =>
-      void fireEvent.keyDown(window, { key, code: `${key}Left` });
+    const CONTROL: Keys = { ctrlKey: true };
 
-    const release = (key: string): void =>
+    // A held key sets its own flag on its press, and on each event until its release.
+    const hold = (key: "Control" | "Shift", keys: Keys): void =>
+      void fireEvent.keyDown(window, { key, code: `${key}Left`, ...keys });
+
+    const release = (key: "Control" | "Shift"): void =>
       void fireEvent.keyUp(window, { key, code: `${key}Left` });
 
     it("should put a side port on the grid and the box corner on the other axis", async () => {
@@ -1368,8 +1372,8 @@ describe("Schematic editing", () => {
       });
       const from = body("a");
       const before = toFlow(from);
-      hold("Control");
-      await drag(from, xy.translate(from, { x: 17, y: 23 }));
+      hold("Control", CONTROL);
+      await drag(from, xy.translate(from, { x: 17, y: 23 }), CONTROL);
       release("Control");
       const moved = xy.sub(toFlow(body("a")), before);
       expect(onGrid(100 + moved.x)).toBe(false);
@@ -1426,8 +1430,9 @@ describe("Schematic editing", () => {
           snap,
         });
         (query('.react-flow__node[data-id="a"]') as HTMLElement).focus();
-        if (shift) hold("Shift");
-        await press(key);
+        const keys: Keys = { shiftKey: shift };
+        if (shift) hold("Shift", keys);
+        await press(key, keys);
         if (shift) release("Shift");
         let x = 100;
         await waitFor(async () => {

@@ -697,9 +697,8 @@ describe("Diagram", () => {
   });
 
   describe("zoom reset", () => {
-    // The spec waits for the fit, then pans away from it and holds Control over the
-    // canvas.
-    const panAndHoldControl = async (): Promise<
+    // The spec waits for the fit, then pans away from it.
+    const panAway = async (): Promise<
       ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>
     > => {
       const { onViewportChange } = await renderDiagram(<Pan />);
@@ -707,22 +706,19 @@ describe("Diagram", () => {
       onViewportChange.mockClear();
       fireEvent.click(screen.getByRole("button", { name: "Pan" }));
       await waitFor(() => expect(onViewportChange).toHaveBeenCalled());
-      const { left, top } = pane().getBoundingClientRect();
-      fireEvent.mouseMove(window, { clientX: left + 10, clientY: top + 10 });
-      fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
       onViewportChange.mockClear();
       return onViewportChange;
     };
 
     it("resets the view on a Control-click of the canvas", async () => {
-      const onViewportChange = await panAndHoldControl();
-      fireEvent.mouseDown(pane(), { button: 0 });
+      const onViewportChange = await panAway();
+      fireEvent.pointerDown(pane(), { button: 0, ctrlKey: true });
       await waitFor(() => expect(onViewportChange).toHaveBeenCalled());
     });
 
     it("leaves the view alone on a Control-click of a node", async () => {
-      const onViewportChange = await panAndHoldControl();
-      fireEvent.mouseDown(handle("a"), { button: 0 });
+      const onViewportChange = await panAway();
+      fireEvent.pointerDown(handle("a"), { button: 0, ctrlKey: true });
       await act(async () => {});
       expect(onViewportChange).not.toHaveBeenCalled();
     });
