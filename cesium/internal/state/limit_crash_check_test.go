@@ -11,7 +11,6 @@ package state_test
 
 import (
 	"context"
-	"io"
 	"os"
 	"sync"
 
@@ -69,20 +68,29 @@ func replay(image *fault.FS, h *state.Snapshot) error {
 func replayInto(s *state.State, image *fault.FS, next uint64) (uint64, error) {
 	GinkgoHelper()
 	f := MustSucceed(image.Open(log.Name(1), os.O_RDONLY))
-	b := MustSucceed(io.ReadAll(f))
-	Expect(f.Close()).To(Succeed())
-	// A frame that fails its decode ends the valid frames, unless the log wrote a mark
-	// there and goes on at the next block boundary.
+	defer func() { Expect(f.Close()).To(Succeed()) }()
+	size := MustSucceed(f.Stat()).Size()
+	// frame reads the frame at at, and reports whether it decodes. A frame that fails
+	// its decode ends the valid frames, unless the log wrote a mark there and goes on
+	// at the next block boundary.
 	frame := func(at int64) (log.Frame, bool) {
-		fr, err := log.DecodeFrame(b[at:], 7, 1, uint64(at))
+		b := make([]byte, log.FrameHeaderSize)
+		MustSucceed(f.ReadAt(b, at))
+		n, ok := log.FrameSize(b)
+		if !ok || at+int64(n) > size {
+			return log.Frame{}, false
+		}
+		b = make([]byte, n)
+		MustSucceed(f.ReadAt(b, at))
+		fr, err := log.DecodeFrame(b, 7, 1, uint64(at))
 		return fr, err == nil
 	}
 	at := int64(log.FramesStart)
-	for at+log.FrameHeaderSize <= int64(len(b)) {
+	for at+log.FrameHeaderSize <= size {
 		fr, ok := frame(at)
 		if !ok {
 			aligned := (at + log.BlockSize - 1) &^ (log.BlockSize - 1)
-			if aligned == at || aligned+log.FrameHeaderSize > int64(len(b)) {
+			if aligned == at || aligned+log.FrameHeaderSize > size {
 				return next, nil
 			}
 			at = aligned
