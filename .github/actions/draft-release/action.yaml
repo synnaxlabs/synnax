@@ -29,6 +29,9 @@ inputs:
     description: Mark the release as a pre-release
     required: false
     default: "false"
+  token:
+    description: A token with the Workflows permission, such as the release GitHub App's
+    required: true
 
 runs:
   using: composite
@@ -38,7 +41,7 @@ runs:
     - name: Draft release
       shell: bash
       env:
-        GH_TOKEN: ${{ github.token }}
+        GH_TOKEN: ${{ inputs.token }}
         TAG: ${{ inputs.tag }}
         TITLE: ${{ inputs.title }}
         PREVIOUS_TAG: ${{ inputs.previous_tag }}
