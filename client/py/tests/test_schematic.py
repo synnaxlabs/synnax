@@ -392,6 +392,38 @@ class TestClient:
         with pytest.raises(sy.ValidationError, match="ghost is not a group box"):
             client.schematics.create(diagram)
 
+    def test_create_shared_key(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should reject an edge whose key is the key of a node."""
+        diagram = sy.Schematic(
+            project=project.key,
+            name="Shared Key",
+            nodes=[
+                schematic.Node(
+                    key="a",
+                    position=spatial.XY(x=0, y=0),
+                    config=schematic.TankNodeConfig(),
+                ),
+                schematic.Node(
+                    key="b",
+                    position=spatial.XY(x=100, y=0),
+                    config=schematic.TankNodeConfig(),
+                ),
+            ],
+            edges=[
+                schematic.Edge(
+                    key="a",
+                    source=schematic.Handle(node="a", param="outlet"),
+                    target=schematic.Handle(node="b", param="inlet"),
+                    config=schematic.PipeEdgeConfig(),
+                )
+            ],
+        )
+        with pytest.raises(
+            sy.ValidationError,
+            match="edges.0.key: a is the key of another element of the schematic",
+        ):
+            client.schematics.create(diagram)
+
     def test_create_multiple(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should create multiple schematics."""
         schematics = client.schematics.create(
