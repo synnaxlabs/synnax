@@ -35,7 +35,8 @@ const entryLimit = log.MaxFrame / 4
 type logWriter struct {
 	e  *engine
 	st *state.Writer
-	// history reports the time range of a commit before the newest data of a key.
+	// history reports the time range of a commit before the newest data of a key, and
+	// of the samples that a take back takes out of view.
 	history func(context.Context, HistoryChange)
 	// clock is the key of the clock, and keys holds the clock first.
 	clock ChannelKey
@@ -70,6 +71,9 @@ type logWriter struct {
 	// it the records of an entry before it answers the Append. free holds the Commits
 	// to fill again.
 	logged, spent, free []*log.Commit
+	// pendingSeals holds each Seal that w added to an entry since the last flush that
+	// the log took, so a sync that loses the entry can log them again.
+	pendingSeals []log.Seal
 }
 
 // logRecord is a commit record in progress, with the keys of its slots.
@@ -222,6 +226,7 @@ func (w *logWriter) openState(
 			return errors.Join(err, st.Close())
 		}
 		w.entry.Add(&seal)
+		w.pendingSeals = append(w.pendingSeals, seal)
 	}
 	return nil
 }
@@ -550,9 +555,9 @@ func (w *logWriter) commit(
 		end := w.end + 1
 		w.samples, w.lastCommit, w.since = 0, end, end
 	}
-	err := w.sealFull()
+	err := w.sealFull(ctx)
 	if err == nil && len(w.entry.Bytes()) > entryLimit {
-		err = w.sync()
+		err = w.sync(ctx)
 	}
 	if held {
 		return 0, true, err
@@ -681,13 +686,21 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 }
 
 // sealFull seals each segment that reached the file size cap, so the next write creates
-// another.
-func (w *logWriter) sealFull() error {
+// another. It syncs before the first seal, because a take back after a later failed
+// sync reaches only the segments that w holds.
+func (w *logWriter) sealFull(ctx context.Context) error {
+	synced := false
 	for _, lk := range w.keys {
 		// A seal ends the segment at its committed length, so a key with uncommitted
 		// samples keeps its segment.
 		if lk.w == nil || len(lk.ranges) > 0 || lk.w.Len() < w.e.fileSize {
 			continue
+		}
+		if !synced {
+			if err := w.sync(ctx); err != nil {
+				return err
+			}
+			synced = true
 		}
 		if err := w.seal(lk); err != nil {
 			return err
@@ -702,6 +715,7 @@ func (w *logWriter) seal(lk *logKey) error {
 		return err
 	}
 	w.entry.Add(&seal)
+	w.pendingSeals = append(w.pendingSeals, seal)
 	w.sealed = append(w.sealed, lk.h)
 	lk.h, lk.w = nil, nil
 	return nil
@@ -722,9 +736,10 @@ func (w *logWriter) endStretch(
 
 // sync syncs every segment with unsynced bytes, then logs the records since the last
 // sync and waits until they are durable. A failed segment sync, or an entry that the
-// log refuses, takes the samples that no durable record covers out of view, and logs
-// the Seal of each segment at its durable length, in the delete reserve.
-func (w *logWriter) sync() error {
+// log refuses, takes the samples that no durable record covers out of view, reports
+// their time ranges to history, and logs the Seal of each segment at its durable
+// length, in the delete reserve.
+func (w *logWriter) sync(ctx context.Context) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
 		if lk.dirty && lk.h != nil {
@@ -733,8 +748,10 @@ func (w *logWriter) sync() error {
 	}
 	err := w.e.budget.Sync(handles)
 	if err != nil {
+		lost := len(w.pendingSeals)
 		w.resetEntry()
-		err = errors.Join(err, w.takeBack())
+		err = errors.Join(err, w.takeBack(ctx))
+		w.logSealsAgain(lost)
 	} else {
 		for _, lk := range w.keys {
 			lk.dirty = false
@@ -744,10 +761,15 @@ func (w *logWriter) sync() error {
 	switch {
 	case flushErr == nil || err != nil:
 	case errors.Is(flushErr, log.ErrSyncFailed):
-		flushErr = errors.Join(flushErr, w.st.TakeBackUnknown())
+		taken, takeErr := w.st.TakeBackUnknown()
+		w.reportTaken(ctx, taken)
+		flushErr = errors.Join(flushErr, takeErr)
 	default:
 		// The log took none of the entry, so the clock write goes back.
-		flushErr = errors.Join(flushErr, w.takeBack(), w.flush())
+		lost := len(w.pendingSeals)
+		takeErr := w.takeBack(ctx)
+		w.logSealsAgain(lost)
+		flushErr = errors.Join(flushErr, takeErr, w.flush())
 	}
 	err = errors.Join(err, flushErr)
 	for _, h := range w.sealed {
@@ -757,15 +779,33 @@ func (w *logWriter) sync() error {
 	return err
 }
 
-// takeBack takes back the samples of w that no durable record covers, and adds the
-// Seals of their segments to the entry, which may use the delete reserve, since a full
-// log refuses a fenced Seal.
-func (w *logWriter) takeBack() error {
-	seals, err := w.st.TakeBack()
+// takeBack takes back the samples of w that no durable record covers, reports their
+// time ranges to history, and adds the Seals of their segments to the entry, which may
+// use the delete reserve, since a full log refuses a fenced Seal.
+func (w *logWriter) takeBack(ctx context.Context) error {
+	seals, taken, err := w.st.TakeBack()
+	w.reportTaken(ctx, taken)
 	for i := range seals {
 		w.entry.AddDeleteSeal(&seals[i])
 	}
+	w.pendingSeals = append(w.pendingSeals, seals...)
 	return err
+}
+
+// logSealsAgain adds the first n Seals of pendingSeals, which an entry that the log did
+// not take held, to the entry again, in the delete reserve. Each goes in as a copy,
+// since the log hands the records of an entry to the state.
+func (w *logWriter) logSealsAgain(n int) {
+	for _, seal := range w.pendingSeals[:n] {
+		w.entry.AddDeleteSeal(&seal)
+	}
+}
+
+// reportTaken reports to history each time range that a take back took out of view.
+func (w *logWriter) reportTaken(ctx context.Context, taken []state.Taken) {
+	for _, t := range taken {
+		w.history(ctx, HistoryChange{Key: t.Key, TimeRange: t.TimeRange})
+	}
 }
 
 // flush logs the records since the last sync and waits until they are durable.
@@ -776,6 +816,9 @@ func (w *logWriter) flush() error {
 	ack := w.e.log.Append(&w.entry)
 	w.resetEntry()
 	_, err := ack.Wait()
+	if err == nil {
+		w.pendingSeals = w.pendingSeals[:0]
+	}
 	return err
 }
 
@@ -785,7 +828,7 @@ func (w *logWriter) close() error {
 	if w.unstored {
 		return nil
 	}
-	err := w.sync()
+	err := w.sync(context.Background())
 	err = errors.Join(err, w.st.Close())
 	for _, lk := range w.keys {
 		if lk.h != nil {

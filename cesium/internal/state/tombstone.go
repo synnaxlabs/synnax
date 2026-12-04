@@ -385,11 +385,7 @@ func (s *State) pending(
 			if first > last || p.Last < start {
 				continue
 			}
-			w := seg.holder
-			if w == nil {
-				w = s.sealing[seg.vis.ID]
-			}
-			return w, span{first: first, last: p.Last}, true
+			return seg.holder, span{first: first, last: p.Last}, true
 		}
 	}
 	return nil, span{}, false

@@ -209,7 +209,7 @@ func (c *core) commit(r *log.Commit) error {
 	if err := c.checkCommit(r); err != nil {
 		return err
 	}
-	first, last := telem.TimeStamp(r.First), telem.TimeStamp(r.Last)
+	last := telem.TimeStamp(r.Last)
 	clear(c.keys)
 	var clock uint32
 	for i, slot := range r.Slots {
@@ -228,7 +228,8 @@ func (c *core) commit(r *log.Commit) error {
 		case c.keys.Contains(s.key):
 			return refuse("commit names two segments of key %d", s.key)
 		}
-		if err := checkGrow(r, slot, s.key, s.dur.pointers, s.dur.length); err != nil {
+		first, err := checkGrow(r, slot, s.key, s.dur.pointers, s.dur.length)
+		if err != nil {
 			return err
 		}
 		if p, ok := c.channels[s.key].overlaps(first, last, true); ok {
@@ -253,9 +254,7 @@ func (c *core) commit(r *log.Commit) error {
 		ch := c.channels[s.key]
 		ch.durSpan = ch.durSpan.cover(p)
 		s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
-		if s.dur.length == s.vis.Length {
-			s.commits = s.commits[:0]
-		}
+		s.trimCommits(telem.Alignment(r.Alignment).AddSamples(r.Samples))
 	}
 	return nil
 }

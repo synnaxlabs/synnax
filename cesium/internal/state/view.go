@@ -31,10 +31,19 @@ type segEntry struct {
 	dur     durable
 	// holder is the writer that holds the open segment, or nil.
 	holder *Writer
-	// commits holds the alignment and first stamp of the visible commits of the
-	// segment, from at least the first that no durable record covers, in commit order.
-	// A durable Seal frees it.
+	// commits holds the alignment and first stamp of each visible commit of the segment
+	// that no durable record covers, in commit order. A durable Seal frees it.
 	commits []commitStart
+}
+
+// trimCommits drops the commits of s that start below end, the alignment after the
+// samples of a durable commit. Commits apply in order, so a durable record covers each.
+func (s *segEntry) trimCommits(end telem.Alignment) {
+	i := 0
+	for i < len(s.commits) && s.commits[i].alignment < end {
+		i++
+	}
+	s.commits = slices.Delete(s.commits, 0, i)
 }
 
 // commitStart is the alignment and the stamp of the first sample of a commit.
@@ -425,26 +434,35 @@ func checkOrder(c *log.Commit, i int) error {
 
 // checkGrow checks slot of c against one view of its segment of key, whose pointers
 // ptrs end at length: the slot grows the length, the stamps of c go on after the
-// stretch that it extends, and the pointer that it leaves last passes checkShape.
+// stretch that it extends, and the pointer that it leaves last passes checkShape. It
+// returns the first stamp that the slot adds to the view: the stamp after the stretch
+// that it extends, or else the first stamp of c.
 func checkGrow(
 	c *log.Commit,
 	slot log.Slot,
 	key uint32,
 	ptrs []Pointer,
 	length uint32,
-) error {
+) (telem.TimeStamp, error) {
 	if slot.Length <= length {
-		return refuse("commit gives segment %d length %d, not above %d",
+		return 0, refuse("commit gives segment %d length %d, not above %d",
 			slot.Segment, slot.Length, length)
 	}
 	first := telem.TimeStamp(c.First)
 	p, extended := grow(ptrs, telem.Alignment(c.Alignment), first,
 		telem.TimeStamp(c.Last), length, slot.Length, c.Samples)
-	if extended && first <= ptrs[len(ptrs)-1].Last {
-		return refuse("commit of key %d at %d goes back inside its stretch, which "+
-			"reaches %d", key, first, ptrs[len(ptrs)-1].Last)
+	if extended {
+		reach := ptrs[len(ptrs)-1].Last
+		if first <= reach {
+			return 0, refuse("commit of key %d at %d goes back inside its stretch, "+
+				"which reaches %d", key, first, reach)
+		}
+		first = reach + 1
 	}
-	return checkShape(slot.Segment, key, p)
+	if err := checkShape(slot.Segment, key, p); err != nil {
+		return 0, err
+	}
+	return first, nil
 }
 
 // growView returns the pointers ptrs and span sp of one view of a segment, which ends

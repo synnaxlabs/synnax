@@ -108,9 +108,6 @@ type State struct {
 	parked []request
 	// grown holds the views that the records of the commit in check leave.
 	grown []grown
-	// sealing maps each segment that a writer sealed, and whose Seal is not durable, to
-	// that writer, so a take-back of the writer takes the segment back too.
-	sealing map[uint64]*Writer
 	// deletes holds each delete whose entry is in the log.
 	deletes []*Delete
 }
@@ -128,7 +125,6 @@ func Open(cfg Config, head *Snapshot) (*State, error) {
 		wake:    make(chan struct{}, 1),
 		exit:    make(chan struct{}),
 		stepped: make(chan bool, 1),
-		sealing: map[uint64]*Writer{},
 	}
 	if err := s.core.load(head); err != nil {
 		return nil, err
@@ -361,7 +357,6 @@ func (r *durableRequest) run(s *State) {
 		s.fail(err)
 		return
 	}
-	s.forgetSeals(r.records)
 	s.sealDeleted(r.records)
 	s.endDeletes(r.records, nil)
 	if invariants.Enabled {
@@ -371,15 +366,6 @@ func (r *durableRequest) run(s *State) {
 		s.unpark()
 	}
 	s.storeKeysIfChanged()
-}
-
-// forgetSeals takes each segment that a Seal of records seals out of sealing.
-func (s *State) forgetSeals(records []log.Record) {
-	for _, rec := range records {
-		if r, ok := rec.(*log.Seal); ok {
-			delete(s.sealing, r.Segment)
-		}
-	}
 }
 
 // sealDeleted logs the Seal of each open segment that no writer holds and that a

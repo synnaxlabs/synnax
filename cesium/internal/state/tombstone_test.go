@@ -584,6 +584,32 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.takeDead(s)).To(BeEmpty())
 		})
 
+	It("Should apply a Seal that a writer logs again after a Tombstone of its "+
+		"segment, and replay the two to the same state", func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), sample()))
+		a.s, a.seq = s, sample().Sequence
+		run(s)
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		_, ok := MustSucceed2(w.Held(6))
+		Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
+		seal := MustSucceed(w.Seal(6))
+		cut := &log.Tombstone{Key: 6, Start: 0, End: 35}
+		Expect(a.durable([]log.Record{cut})).To(Succeed())
+		Expect(a.durable([]log.Record{&seal})).To(Succeed())
+		live := MustSucceed(s.Snapshot())
+		Expect(s.Err()).To(Succeed())
+		replayed := MustSucceed(state.Open(config(&appended{}), sample()))
+		Expect(replayed.Replay(sample().Sequence+1, []log.Record{cut})).To(Succeed())
+		Expect(replayed.Replay(sample().Sequence+2, []log.Record{&seal})).To(Succeed())
+		run(replayed)
+		Expect(MustSucceed(replayed.Snapshot()).Channels).To(Equal(live.Channels))
+	})
+
 	It("Should log no Seal of a segment that a Tombstone empties after the writer "+
 		"that sealed it in view closes with its Seal not logged, and bury it at the "+
 		"next restart", func() {

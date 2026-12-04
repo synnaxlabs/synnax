@@ -78,7 +78,7 @@ func (w *Writer) Sync() error {
 		return err
 	}
 	if w.log != nil {
-		return w.fail(w.log.sync())
+		return w.fail(w.log.sync(context.Background()))
 	}
 	return w.fail(w.idx.persist())
 }
