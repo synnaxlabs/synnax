@@ -71,6 +71,9 @@ type logWriter struct {
 	// it the records of an entry before it answers the Append. free holds the Commits
 	// to fill again.
 	logged, spent, free []*log.Commit
+	// pendingSeals holds each Seal that w added to an entry since the last flush that
+	// the log took, so a sync that loses the entry can log them again.
+	pendingSeals []log.Seal
 }
 
 // logRecord is a commit record in progress, with the keys of its slots.
@@ -223,6 +226,7 @@ func (w *logWriter) openState(
 			return errors.Join(err, st.Close())
 		}
 		w.entry.Add(&seal)
+		w.pendingSeals = append(w.pendingSeals, seal)
 	}
 	return nil
 }
@@ -682,8 +686,8 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 }
 
 // sealFull seals each segment that reached the file size cap, so the next write creates
-// another. It syncs before the first seal, so the samples of each segment that it seals
-// are durable before the Seal goes in the entry.
+// another. It syncs before the first seal, because a take back after a later failed
+// sync reaches only the segments that w holds.
 func (w *logWriter) sealFull(ctx context.Context) error {
 	synced := false
 	for _, lk := range w.keys {
@@ -711,6 +715,7 @@ func (w *logWriter) seal(lk *logKey) error {
 		return err
 	}
 	w.entry.Add(&seal)
+	w.pendingSeals = append(w.pendingSeals, seal)
 	w.sealed = append(w.sealed, lk.h)
 	lk.h, lk.w = nil, nil
 	return nil
@@ -743,8 +748,10 @@ func (w *logWriter) sync(ctx context.Context) error {
 	}
 	err := w.e.budget.Sync(handles)
 	if err != nil {
+		lost := len(w.pendingSeals)
 		w.resetEntry()
 		err = errors.Join(err, w.takeBack(ctx))
+		w.logSealsAgain(lost)
 	} else {
 		for _, lk := range w.keys {
 			lk.dirty = false
@@ -759,7 +766,10 @@ func (w *logWriter) sync(ctx context.Context) error {
 		flushErr = errors.Join(flushErr, takeErr)
 	default:
 		// The log took none of the entry, so the clock write goes back.
-		flushErr = errors.Join(flushErr, w.takeBack(ctx), w.flush())
+		lost := len(w.pendingSeals)
+		takeErr := w.takeBack(ctx)
+		w.logSealsAgain(lost)
+		flushErr = errors.Join(flushErr, takeErr, w.flush())
 	}
 	err = errors.Join(err, flushErr)
 	for _, h := range w.sealed {
@@ -778,7 +788,17 @@ func (w *logWriter) takeBack(ctx context.Context) error {
 	for i := range seals {
 		w.entry.AddDeleteSeal(&seals[i])
 	}
+	w.pendingSeals = append(w.pendingSeals, seals...)
 	return err
+}
+
+// logSealsAgain adds the first n Seals of pendingSeals, which an entry that the log did
+// not take held, to the entry again, in the delete reserve. Each goes in as a copy,
+// since the log hands the records of an entry to the state.
+func (w *logWriter) logSealsAgain(n int) {
+	for _, seal := range w.pendingSeals[:n] {
+		w.entry.AddDeleteSeal(&seal)
+	}
 }
 
 // reportTaken reports to history each time range that a take back took out of view.
@@ -796,6 +816,9 @@ func (w *logWriter) flush() error {
 	ack := w.e.log.Append(&w.entry)
 	w.resetEntry()
 	_, err := ack.Wait()
+	if err == nil {
+		w.pendingSeals = w.pendingSeals[:0]
+	}
 	return err
 }
 

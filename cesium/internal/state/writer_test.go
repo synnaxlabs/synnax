@@ -646,51 +646,6 @@ var _ = Describe("Writer", func() {
 			}),
 		)
 
-		DescribeTable("Should take a segment that the writer sealed, with a Seal that "+
-			"is not durable, back to its durable length", func(unknown bool) {
-			Expect(w.Commit(first())).To(Succeed())
-			durable(create(clk, 5, 5), create(data, 6, 5), first())
-			Expect(w.Commit(commit(1, number, 2, 120, 120, slot(clk, 24),
-				slot(data, 12)))).To(Succeed())
-			n := MustSucceed(w.NewAlignment())
-			Expect(w.Commit(commit(1, n, 0, 130, 130, slot(clk, 32), slot(data, 16)))).
-				To(Succeed())
-			Expect(w.Seal(6)).To(HaveField("Length", uint32(16)))
-			if unknown {
-				Expect(w.TakeBackUnknown()).To(Equal(takenOf(111, 131, 5, 6)))
-			} else {
-				seals, taken := MustSucceed2(w.TakeBack())
-				Expect(seals).To(Equal([]log.Seal{
-					{Segment: clk, Length: 16, TailCRC: 48},
-					{Segment: data, Length: 8, TailCRC: 24},
-				}))
-				Expect(taken).To(Equal(takenOf(111, 131, 5, 6)))
-			}
-			ch := s.Channel(6)
-			seg := segments(ch)[0]
-			Expect(seg.Sealed).To(BeTrue())
-			Expect(seg.Length).To(Equal(uint32(8)))
-			Expect(seg.Pointers).
-				To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 8, 2)}))
-			Expect(ch.At(1)).To(BeZero())
-			Expect(ch.Last()).To(Equal(telem.TimeStamp(110)))
-		},
-			Entry("with its Seal at that length", false),
-			Entry("after a failed log sync", true),
-		)
-
-		It("Should not take back a segment that the writer sealed once its Seal is "+
-			"durable", func() {
-			Expect(w.Commit(first())).To(Succeed())
-			durable(create(clk, 5, 5), create(data, 6, 5), first())
-			seal := MustSucceed(w.Seal(6))
-			durable(&seal)
-			Expect(w.TakeBack()).To(Equal([]log.Seal{{
-				Segment: clk, Length: 16,
-				TailCRC: 48,
-			}}))
-		})
-
 		It(
 			"Should fail the state on a durable commit whose create the log lacks",
 			func() {

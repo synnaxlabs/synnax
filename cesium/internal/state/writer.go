@@ -750,7 +750,6 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
-	s.sealing[seg.vis.ID] = w
 	return log.Seal{
 		Segment: seg.vis.ID,
 		Length:  seg.vis.Length,
@@ -794,11 +793,10 @@ func (r *takeBackRequest) run(s *State) {
 }
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
-// every segment that w holds, or sealed with a Seal that is not durable, seals each at
-// its durable length, and returns their Seals, which the caller logs, and the samples
-// it took, in key order. A segment with no durable Create leaves the state for OnDead
-// instead. A writer calls it after a failed segment sync or a refused entry, with no
-// entry of its own in the log queue.
+// every segment that w holds, seals each at its durable length, and returns their
+// Seals, which the caller logs, and the samples it took, in key order. A segment with
+// no durable Create leaves the state for OnDead instead. A writer calls it after a
+// failed segment sync or a refused entry, with no entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 	r := &takeBackRequest{w: w}
 	if err := w.call(r); err != nil {
@@ -825,19 +823,11 @@ func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
 		seals = make([]log.Seal, 0, len(w.held))
 		taken []Taken
 	)
-	take := func(seg *segEntry) {
+	for _, seg := range w.held {
 		if tr, ok := undurable(seg); ok {
 			taken = append(taken, Taken{Key: seg.key, TimeRange: tr})
 		}
 		seals = s.takeBackSegment(w, seg, unknown, seals)
-	}
-	for id, sealer := range s.sealing {
-		if sealer == w {
-			take(s.core.segments[id])
-		}
-	}
-	for _, seg := range w.held {
-		take(seg)
 	}
 	sortSeals(seals)
 	slices.SortFunc(taken, func(a, b Taken) int {
@@ -868,10 +858,9 @@ func undurable(seg *segEntry) (telem.TimeRange, bool) {
 	return sp.first.Range(sp.last + 1), true
 }
 
-// takeBackSegment takes seg, which w holds or sealed in view, back to its durable view,
-// and appends its Seal there to seals: a segment sealed in view keeps its Seal, and w
-// seals a held one in view. A segment with no durable Create leaves the state instead,
-// unless unknown is true, and gets no Seal.
+// takeBackSegment takes seg, which w holds, back to its durable view, seals it there in
+// view, and appends its Seal to seals. A segment with no durable Create leaves the
+// state instead, unless unknown is true, and gets no Seal.
 func (s *State) takeBackSegment(
 	w *Writer,
 	seg *segEntry,
@@ -882,32 +871,15 @@ func (s *State) takeBackSegment(
 	// Visible data that is not durable is a suffix of vis, so samples leave when vis
 	// runs past the durable length.
 	gone := seg.vis.Length > seg.dur.length
-	sealed := seg.vis.Sealed
 	if !seg.dur.created && !unknown {
-		if sealed {
-			delete(s.sealing, seg.vis.ID)
-		} else {
-			delete(w.held, seg.key)
-		}
+		delete(w.held, seg.key)
 		s.discard(seg)
 	} else {
+		ch.cut(seg, len(seg.dur.pointers))
 		seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
 		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
-		if sealed {
-			// Published Channels share the sealed views, so the new view goes in a new
-			// array.
-			ch.split()
-			ch.respan()
-			seals = append(seals, log.Seal{
-				Segment: seg.vis.ID,
-				Length:  seg.dur.length,
-				TailCRC: seg.dur.tailCRC,
-			})
-		} else {
-			ch.cut(seg, len(seg.dur.pointers))
-			ch.respan()
-			seals = append(seals, s.sealVisible(w, seg))
-		}
+		ch.respan()
+		seals = append(seals, s.sealVisible(w, seg))
 	}
 	ch.checkViews()
 	if gone {
@@ -992,15 +964,13 @@ func (r *closeRequest) run(s *State) {
 	for _, seg := range r.w.held {
 		seg.holder = nil
 	}
-	maps.DeleteFunc(s.sealing, func(_ uint64, w *Writer) bool { return w == r.w })
 	clear(r.w.held)
 	clear(r.w.claims)
 	r.w.done <- nil
 }
 
 // Close releases the claims of w and the open segments it holds, which a later writer
-// may take over, and forgets each Seal that w was given and did not log. Call it once
-// the last entry of w is durable.
+// may take over. Call it once the last entry of w is durable.
 func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
 
 type claimedRequest struct {
