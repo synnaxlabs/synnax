@@ -43,6 +43,9 @@ class Harness:
     """Stub dpkg-query, sudo, and timeout executables first on PATH."""
 
     def __init__(self, path: Path) -> None:
+        real_timeout = shutil.which("timeout")
+        if real_timeout is None:
+            pytest.skip("needs coreutils timeout")
         bin_dir = path / "bin"
         bin_dir.mkdir()
         stubs = {"dpkg-query": DPKG_QUERY, "sudo": SUDO, "timeout": TIMEOUT}
@@ -57,7 +60,7 @@ class Harness:
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "STATUS_DIR": str(self.status_dir),
             "SUDO_LOG": str(self.sudo_log),
-            "REAL_TIMEOUT": shutil.which("timeout") or "timeout",
+            "REAL_TIMEOUT": real_timeout,
         }
 
     def status(self, package: str, abbrev: str) -> None:
@@ -122,7 +125,7 @@ class TestAptInstall:
     ) -> None:
         harness.stall(call)
         result = harness.run("autoconf")
-        assert result.returncode != 0
+        assert result.returncode == 124
         assert (
             f"::error::The download of {download} did not finish in 5 minutes. A "
             "package mirror is too slow; run the job again."

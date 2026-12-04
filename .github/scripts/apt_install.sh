@@ -12,7 +12,7 @@
 # Installs the apt packages that are not installed yet. The build bots keep their
 # packages between jobs, so an Ubuntu mirror outage fails only a bot that misses one. A
 # mirror can send data so slowly that the read timeout of apt never fires, so each
-# download stops after 5 minutes. The install after it reads only local files.
+# download stops after 5 minutes. The install that follows reads only local files.
 # Usage: apt_install.sh PACKAGE...
 
 set -euo pipefail
