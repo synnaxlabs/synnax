@@ -216,7 +216,7 @@ func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
 	return Tiers[K]{
 		full: full,
 		matchPartial: func() Result[K] {
-			return idx.matchPartial(words, full.Keys, except)
+			return idx.matchPartial(words, set.New(full.Keys...), except)
 		},
 	}
 }
@@ -225,15 +225,14 @@ func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
 // leaving out the keys that except refuses.
 func (idx *Index[K]) matchPartial(
 	words []string,
-	full []K,
+	full set.Set[K],
 	except func(K) bool,
 ) Result[K] {
-	matched := set.New(full...)
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 	s := idx.matchWords(words)
 	defer idx.release(s)
-	return idx.partialOf(s, matched, except)
+	return idx.partialOf(s, full, except)
 }
 
 // partialOf returns the matches in s whose keys are not in full, leaving out the keys

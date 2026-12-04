@@ -73,39 +73,25 @@ var _ = Describe("Tiers", func() {
 			Expect(idx.Match(" _ ", nil).Gate(0, nil)).To(BeEmpty())
 		})
 
-		It(
+		DescribeTable(
 			"Should match the partial tier when Gate needs it after a full match",
-			func() {
+			func(write func(), expected []string) {
 				var checked []string
 				t := idx.Match("pump inlet", nil)
+				write()
+				Expect(t.Gate(0, refuse(&checked, "1", "5", "6"))).To(Equal(expected))
+			},
+			Entry("a new partial match and a deleted one", func() {
 				idx.Set("7", "pump")
 				idx.Delete("3")
-				Expect(t.Gate(0, refuse(&checked, "1", "5", "6"))).
-					To(Equal([]string{"2", "7"}))
-			},
-		)
-
-		It(
-			"Should keep in the partial tier a match that a write after Match makes full",
-			func() {
-				var checked []string
-				t := idx.Match("pump inlet", nil)
+			}, []string{"2", "7"}),
+			Entry("a partial match that a write makes full", func() {
 				idx.Set("2", "pump inlet")
-				Expect(t.Gate(0, refuse(&checked, "1", "5", "6"))).
-					To(Equal([]string{"2", "3"}))
-			},
-		)
-
-		It("Should keep in the partial tier a full match that reuses the id of a full "+
-			"match of Match",
-			func() {
-				var checked []string
-				t := idx.Match("pump inlet", nil)
+			}, []string{"2", "3"}),
+			Entry("a new full match in the id of a deleted full match", func() {
 				idx.Delete("1")
 				idx.Set("8", "pump inlet")
-				Expect(t.Gate(0, refuse(&checked, "1", "5", "6"))).
-					To(Equal([]string{"8", "2", "3"}))
-			},
+			}, []string{"8", "2", "3"}),
 		)
 
 		It("Should keep the partial tier of Match when no entry matches every word",
