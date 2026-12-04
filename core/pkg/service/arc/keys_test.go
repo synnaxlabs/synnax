@@ -16,6 +16,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/text"
@@ -199,6 +200,53 @@ var _ = Describe("Compile keys", Ordered, func() {
 			Eventually(lists(ctx, a.Base().Key)).
 				Should(Equal([2][]channel.Key{keys(in), keys(out)}))
 		},
+	)
+
+	DescribeTable(
+		"Should keep the keys of program variables and function parameters out of "+
+			"the lists of an Arc bound to a task",
+		func(ctx SpecContext, raw string, reads, writes []*channel.Channel) {
+			a := createArc(ctx, arc.TypeAutomation, textBase("ck_slots", raw))
+			deploy(ctx, a.Base().Key)
+			Eventually(lists(ctx, a.Base().Key)).Should(Equal([2][]channel.Key{
+				keys(lo.FromSlicePtr(reads)...),
+				keys(lo.FromSlicePtr(writes)...),
+			}))
+		},
+		Entry(
+			"a function that writes through a channel parameter",
+			`func count(target chan f64) {
+	target = 1.0
+}
+ck_other => main
+sequence main {
+	stage first {
+		ck_in > 25.0 => count(target=ck_out)
+	}
+}`,
+			[]*channel.Channel{&in, &other},
+			[]*channel.Channel{&out},
+		),
+		Entry(
+			"a function that reads a top-level variable",
+			`LIMIT f64 := 25.0
+func over() {p f64} f64 {
+	return p - LIMIT
+}
+ck_in -> over() -> ck_out`,
+			[]*channel.Channel{&in},
+			[]*channel.Channel{&out},
+		),
+		Entry(
+			"a sequence that writes a variable of its own to a channel",
+			`ck_other => main
+sequence main {
+	v f64 := 10.0
+	v -> ck_out
+}`,
+			[]*channel.Channel{&other},
+			[]*channel.Channel{&out},
+		),
 	)
 
 	It("Should fill the lists of a stored Arc only when FillLists runs", func(

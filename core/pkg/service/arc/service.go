@@ -592,8 +592,10 @@ func channelKeys(program ir.IR, graph bool) (reads, writes []channel.Key) {
 	return reads, writes
 }
 
-// collectKeys returns the keys of the map that held picks from the channels of each
-// node and function of program, sorted with no repeats, in one allocation.
+// collectKeys returns the channel keys of the map that held picks from the channels of
+// each node and function of program, sorted with no repeats, in one allocation. The
+// maps also hold the slots of program variables and function parameters, under keys
+// with a zero lease that no channel has, and collectKeys leaves those out.
 func collectKeys(
 	program ir.IR,
 	held func(types.Channels) map[uint32]string,
@@ -605,22 +607,27 @@ func collectKeys(
 	for i := range program.Functions {
 		n += len(held(program.Functions[i].Channels))
 	}
-	if n == 0 {
-		return nil
-	}
 	keys := make([]channel.Key, 0, n)
 	for i := range program.Nodes {
-		for k := range held(program.Nodes[i].Channels) {
-			keys = append(keys, channel.Key(k))
-		}
+		keys = appendChannelKeys(keys, held(program.Nodes[i].Channels))
 	}
 	for i := range program.Functions {
-		for k := range held(program.Functions[i].Channels) {
-			keys = append(keys, channel.Key(k))
-		}
+		keys = appendChannelKeys(keys, held(program.Functions[i].Channels))
+	}
+	if len(keys) == 0 {
+		return nil
 	}
 	slices.Sort(keys)
 	return slices.Compact(keys)
+}
+
+func appendChannelKeys(keys []channel.Key, held map[uint32]string) []channel.Key {
+	for k := range held {
+		if key := channel.Key(k); key.Lease() != 0 {
+			keys = append(keys, key)
+		}
+	}
+	return keys
 }
 
 // retrieveHashed returns the Arc with key in snap and the hash of its content.
