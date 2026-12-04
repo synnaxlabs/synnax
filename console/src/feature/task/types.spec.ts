@@ -49,7 +49,7 @@ describe("getIntegration", () => {
   it.each([
     ["ethercat_read", EtherCAT.Device.INTEGRATION_KEY],
     ["http_read", HTTP.Device.INTEGRATION_KEY],
-    ["kafka_read", Kafka.Device.INTEGRATION_KEY],
+    ["kafka_read", Kafka.Cluster.INTEGRATION_KEY],
     ["labjack_read", LabJack.Device.INTEGRATION_KEY],
     ["modbus_read", Modbus.Device.INTEGRATION_KEY],
     ["mqtt_read", MQTT.Device.INTEGRATION_KEY],

@@ -9,5 +9,4 @@
 
 export * from "@/feature/kafka/cluster";
 export * from "@/feature/kafka/ContextMenuItems";
-export * from "@/feature/kafka/device";
 export * from "@/feature/kafka/task";
