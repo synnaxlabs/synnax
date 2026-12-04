@@ -125,8 +125,9 @@ func dropOrphans(
 	return cfg, dropped || len(cfg.Commands) != n
 }
 
-// removeOrphans drops, in tx, the bindings that sym orphans from each node that draws
-// sym, through a set node action for each node that it changes.
+// removeOrphans drops, in tx, the bindings and control keys that sym orphans from each
+// schematic with a node that draws sym, through a set node action for each node that it
+// changes and one set action for the control keys.
 func (s *Service) removeOrphans(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -151,6 +152,12 @@ func (s *Service) removeOrphans(
 				n.Config.Variant = cfg
 				acts = append(acts, NewSetNodeAction(SetNodePayload{Node: n}))
 			}
+		}
+		if dropKeyOrphans(&sc, map[symbol.Key]symbol.Symbol{sym.Key: sym}) {
+			acts = append(acts, NewSetAction(SetPayload{
+				Path:  []string{"control_keys"},
+				Value: sc.ControlKeys,
+			}))
 		}
 		if len(acts) == 0 {
 			continue

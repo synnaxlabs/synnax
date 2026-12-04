@@ -134,8 +134,8 @@ func (s *Service) importOld(
 }
 
 // fitNodes makes each node of sch whose custom symbol tx lacks draw a missing symbol
-// with the same key, so DropDangling keeps the node, and drops the bindings that the
-// symbol of each other node orphans.
+// with the same key, so DropDangling keeps the node, and drops the bindings and control
+// keys that the symbol of each other node orphans.
 func (s *Service) fitNodes(ctx context.Context, tx gorp.Tx, sch *Schematic) error {
 	held, err := s.NewWriter(tx).customSymbols(ctx, customKeys(*sch))
 	if err != nil {
@@ -160,6 +160,7 @@ func (s *Service) fitNodes(ctx context.Context, tx gorp.Tx, sch *Schematic) erro
 		}
 		sch.Nodes[i].Config.Variant = cfg
 	}
+	dropKeyOrphans(sch, held)
 	return nil
 }
 

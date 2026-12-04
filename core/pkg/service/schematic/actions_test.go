@@ -288,6 +288,28 @@ var _ = Describe("Reducer", func() {
 				pipe("e3", "n2", "out", "n3", "in", "#ff0000"),
 			}))
 		})
+		It("Should remove the control keys of the node", func() {
+			state := schematic.Schematic{
+				Nodes: []schematic.Node{node("n1", 0, 0), node("n2", 1, 1)},
+				ControlKeys: []schematic.ControlKey{
+					{Function: 1, Node: "n1"},
+					{Function: 2, Node: "n2"},
+					{Function: 3, Shifted: true, Node: "n1"},
+				},
+			}
+			out := MustSucceed(
+				schematic.Reduce(
+					state,
+					schematic.NewRemoveNodeAction(schematic.RemoveNodePayload{
+						Key: "n1",
+					}),
+				),
+			)
+			Expect(out.ControlKeys).To(Equal([]schematic.ControlKey{
+				{Function: 2, Node: "n2"},
+			}))
+			Expect(state.ControlKeys).To(HaveLen(3))
+		})
 		It("Should be a no-op when the key does not match any node", func() {
 			state := schematic.Schematic{
 				Nodes: []schematic.Node{

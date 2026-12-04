@@ -12,6 +12,7 @@ package schematic
 import (
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/x/patch"
 )
@@ -45,9 +46,9 @@ func (p SetNodePayload) Handle(state Schematic) (Schematic, error) {
 	return state, nil
 }
 
-// Handle removes the node with the matching key and the edges that connect to it. The
-// children of a removed group box move to the parent of the group box. No-op if no node
-// matches.
+// Handle removes the node with the matching key, the edges that connect to it, and its
+// control keys. The children of a removed group box move to the parent of the group
+// box. No-op if no node matches.
 func (p RemoveNodePayload) Handle(state Schematic) (Schematic, error) {
 	i := slices.IndexFunc(state.Nodes, func(n Node) bool { return n.Key == p.Key })
 	if i == -1 {
@@ -58,6 +59,10 @@ func (p RemoveNodePayload) Handle(state Schematic) (Schematic, error) {
 	state.Edges = slices.DeleteFunc(
 		state.Edges,
 		func(e Edge) bool { return e.Source.Node == p.Key || e.Target.Node == p.Key },
+	)
+	state.ControlKeys = lo.Filter(
+		state.ControlKeys,
+		func(k ControlKey, _ int) bool { return k.Node != p.Key },
 	)
 	for j, n := range state.Nodes {
 		if n.Parent != nil && *n.Parent == p.Key {
@@ -97,9 +102,9 @@ func hasEdge(state Schematic, key string) bool {
 	return slices.ContainsFunc(state.Edges, func(e Edge) bool { return e.Key == key })
 }
 
-// Handle applies the set to the schematic's name, group, or project, to the config,
-// parent, lock, or stacking order of a node, or to the config or stacking order of an
-// edge.
+// Handle applies the set to the schematic's name, group, project, or control keys, to
+// the config, parent, lock, or stacking order of a node, or to the config or stacking
+// order of an edge.
 func (p SetPayload) Handle(state Schematic) (Schematic, error) {
 	return apply(state, patch.Set(p))
 }
@@ -120,10 +125,10 @@ func (p MovePayload) Handle(state Schematic) (Schematic, error) {
 	return apply(state, patch.Move(p))
 }
 
-// apply applies a path action to the schematic's name, group, or project, to the
-// config, parent, lock, or stacking order of a node, or to the config or stacking order
-// of an edge. Any other path fails, except that a path through a node or edge that does
-// not exist does nothing.
+// apply applies a path action to the schematic's name, group, project, or control keys,
+// to the config, parent, lock, or stacking order of a node, or to the config or
+// stacking order of an edge. Any other path fails, except that a path through a node or
+// edge that does not exist does nothing.
 func apply[A patch.Action](state Schematic, a A) (Schematic, error) {
 	c, err := patch.Begin(a)
 	if err != nil {

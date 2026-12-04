@@ -52,6 +52,9 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if err := w.checkBindings(ctx, *s, nil); err != nil {
 		return err
 	}
+	if err := w.checkControlKeys(ctx, *s, nil, nil); err != nil {
+		return err
+	}
 	return w.insert(ctx, s)
 }
 
@@ -71,6 +74,9 @@ func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 		return err
 	}
 	if err := validateParents(*s); err != nil {
+		return err
+	}
+	if err := validateControlKeys(*s); err != nil {
 		return err
 	}
 	return project.CheckMember(s.Project)
@@ -175,7 +181,18 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err = validateParents(next); err != nil {
 				return Schematic{}, err
 			}
+			if err = validateControlKeys(next); err != nil {
+				return Schematic{}, err
+			}
 			if err = w.checkBindings(ctx, next, only); err != nil {
+				return Schematic{}, err
+			}
+			if err = w.checkControlKeys(
+				ctx,
+				next,
+				prev.ControlKeys,
+				only,
+			); err != nil {
 				return Schematic{}, err
 			}
 			return next, project.CheckMember(next.Project)
