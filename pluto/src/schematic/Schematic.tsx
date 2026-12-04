@@ -507,7 +507,8 @@ export const Schematic = ({
         keys = Group.withLines(unit, parentOfRef.current, edgesRef.current);
       } else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
       if (keys !== current && (keys.length > 0 || current.length > 0)) select(keys);
-      const node = target?.closest(NODE_SELECTOR)?.getAttribute("data-id") ?? null;
+      const pointedConfig = key == null ? undefined : configsRef.current[key];
+      const node = pointedConfig != null && Node.isConfig(pointedConfig) ? key : null;
       setOpened({ target: targetOfSelection(keys), keys, pointed, node, items: null });
     }
     if (menu != null) contextMenu.open(e);
@@ -590,6 +591,7 @@ export const Schematic = ({
           onNodeMouseLeave={clearHovered}
           onNodeDragStart={clearHovered}
           onContextMenu={handleContextMenu}
+          pointedNode={pinnedAt}
           onCopy={onCopy}
           onCut={onCut}
           onPaste={onPaste}

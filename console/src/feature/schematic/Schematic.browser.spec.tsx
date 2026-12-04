@@ -20,7 +20,7 @@ import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { canvas } from "@synnaxlabs/pluto/ether";
-import { color, location, type xy } from "@synnaxlabs/x";
+import { box, color, location, type xy } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -78,6 +78,13 @@ const openMenu = async (grants: Grants): Promise<void> => {
 const positionsOf = async (key: string): Promise<Record<string, xy.XY>> =>
   Object.fromEntries(
     (await client.schematics.retrieve(key)).nodes.map((n) => [n.key, n.position]),
+  );
+
+// React Flow shows a symbol once it measures it, and a step or a hit test reads that
+// size.
+const waitForMeasured = async (...keys: string[]): Promise<void> =>
+  await waitFor(() =>
+    keys.forEach((k) => expect(getElement(k).style.visibility).toBe("visible")),
   );
 
 preloadTab();
@@ -153,8 +160,8 @@ describe("Schematic tab content", () => {
       return rendered;
     };
 
-    const open = async (target: HTMLElement): Promise<void> => {
-      fireEvent.contextMenu(target);
+    const open = async (target: HTMLElement, at?: xy.XY): Promise<void> => {
+      fireEvent.contextMenu(target, at == null ? {} : { clientX: at.x, clientY: at.y });
       // The mode items resolve a permission query, so they prove the menu settled.
       await screen.findByRole("menuitem", { name: /able editing/, hidden: true });
     };
@@ -492,6 +499,32 @@ describe("Schematic tab content", () => {
         expect(await positionsOf(key)).toEqual({
           a: { x: 0, y: 0 },
           b: { x: 0, y: 300 },
+        }),
+      );
+    });
+
+    it("should align to the locked symbol that a right-click points at", async () => {
+      const { key } = await renderMenu(["a", "b", "c"], {
+        nodes: [
+          { ...tank("a", 0), locked: true },
+          { ...tank("b", 200), position: { x: 200, y: 300 } },
+          { ...tank("c", 400), locked: true },
+        ],
+        edges: [],
+      });
+      await waitForMeasured("c");
+      // A locked symbol lets the press through to the pane.
+      await open(getPane(), box.center(box.construct(getElement("c"))));
+      clickItem("Arrange");
+      clickItem("Align");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Left", hidden: true }),
+      );
+      await waitFor(async () =>
+        expect(await positionsOf(key)).toEqual({
+          a: { x: 0, y: 0 },
+          b: { x: 400, y: 300 },
+          c: { x: 400, y: 0 },
         }),
       );
     });
@@ -1034,6 +1067,37 @@ describe("Schematic tab content", () => {
       });
     });
 
+    it("should align to the locked symbol under the pointer on Alt+A", async () => {
+      const { key } = await renderSchematic(Content, {
+        schematic: {
+          nodes: [
+            { key: "t", position: { x: 100, y: 0 }, config: TANK, locked: true },
+            { key: "u", position: { x: 500, y: 0 }, config: TANK, locked: true },
+            { key: "v", position: { x: 300, y: 200 }, config: createValveNode() },
+          ],
+        },
+        sessionState: { editable: true, selected: ["t", "u", "v"] },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await waitForMeasured("u");
+      // The focus scrolls the page, so it comes before the pointer finds the symbol. A
+      // locked symbol lets the pointer through to the pane.
+      getCanvas().focus();
+      const at = box.center(box.construct(getElement("u")));
+      fireEvent.mouseMove(getPane(), { clientX: at.x, clientY: at.y });
+      await pressWith("KeyA", ["Alt"]);
+      await waitFor(async () => {
+        const { nodes } = await client.schematics.retrieve(key);
+        const position = (k: string) => nodes.find((n) => n.key === k)?.position;
+        expect([position("t"), position("u"), position("v")]).toEqual([
+          { x: 100, y: 0 },
+          { x: 500, y: 0 },
+          { x: 500, y: 200 },
+        ]);
+      });
+    });
+
     it("should flip the selection on Shift+H while the canvas has the focus", async () => {
       const { key } = await renderSchematic(Content, {
         schematic: {
@@ -1103,12 +1167,7 @@ describe("Schematic tab content", () => {
           additionalRegistry: STUB_REGISTRY,
           visible: true,
         });
-        // React Flow shows a symbol once it measures it, and a step reads that size.
-        await waitFor(() =>
-          ["a", "b"].forEach((k) =>
-            expect(getElement(k).style.visibility).toBe("visible"),
-          ),
-        );
+        await waitForMeasured("a", "b");
         getCanvas().focus();
         await pressWith(code, modifiers);
         await waitFor(async () => {
