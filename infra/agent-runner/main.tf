@@ -242,12 +242,14 @@ resource "aws_ssm_document" "host" {
   })
 }
 
-# Runs host.sh on each seat when the script or the seats change. A stopped seat runs it
-# when it next starts.
+# Runs host.sh on each seat when the script or the seats change, and again every 30
+# minutes. A seat that is stopped at the change misses that run, as SSM gives up on it,
+# so the schedule reaches it once it starts.
 resource "aws_ssm_association" "host" {
-  name             = aws_ssm_document.host.name
-  association_name = "synnax-agent-seat-host"
-  document_version = aws_ssm_document.host.default_version
+  name                = aws_ssm_document.host.name
+  association_name    = "synnax-agent-seat-host"
+  document_version    = aws_ssm_document.host.default_version
+  schedule_expression = "rate(30 minutes)"
   targets {
     key    = "InstanceIds"
     values = [for seat in aws_instance.seat : seat.id]
