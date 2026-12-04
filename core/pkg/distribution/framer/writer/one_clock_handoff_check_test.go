@@ -122,8 +122,9 @@ var _ = Describe("One clock handoff check", func() {
 		Entry("set authority", func(b *storageWriter) error {
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			return b.SetAuthority(storageConfig{
-				Channels:    []cesium.ChannelKey{idx, data},
-				Authorities: []control.Authority{0},
+				ControlSubject: testSubject,
+				Channels:       []cesium.ChannelKey{idx, data},
+				Authorities:    []control.Authority{0},
 			})
 		}),
 	)
@@ -153,8 +154,9 @@ var _ = Describe("One clock handoff check", func() {
 		Entry("set authority", func(b *storageWriter) error {
 			DeferCleanup(func() { Expect(b.Close()).To(Succeed()) })
 			return b.SetAuthority(storageConfig{
-				Channels:    []cesium.ChannelKey{idx, data},
-				Authorities: []control.Authority{0},
+				ControlSubject: testSubject,
+				Channels:       []cesium.ChannelKey{idx, data},
+				Authorities:    []control.Authority{0},
 			})
 		}),
 	)

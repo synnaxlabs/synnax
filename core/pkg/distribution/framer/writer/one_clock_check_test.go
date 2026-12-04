@@ -81,6 +81,7 @@ var _ = Describe("One clock check", func() {
 
 	It("Should return the end of a stream-only commit", func(ctx SpecContext) {
 		w := openFramer(ctx, writer.Config{
+			ControlSubject:   testSubject,
 			Keys:             channel.KeysFromUint32(keys),
 			Start:            10 * telem.SecondTS,
 			Mode:             writer.ModeStreamOnly,
@@ -98,14 +99,22 @@ var _ = Describe("One clock check", func() {
 	It(
 		"Should not give a stream-only write the alignment of a persisted live write",
 		func(ctx SpecContext) {
-			p := open(ctx, storageConfig{Channels: keys, Start: 10 * telem.SecondTS})
+			p := open(
+				ctx,
+				storageConfig{
+					ControlSubject: testSubject,
+					Channels:       keys,
+					Start:          10 * telem.SecondTS,
+				},
+			)
 			persisted := MustSucceed(p.Write(ctx, fr(secs(10, 11, 12), 1, 2, 3)))
 			MustSucceed(p.Commit(ctx))
 			Expect(p.Close()).To(Succeed())
 			s := open(ctx, storageConfig{
-				Channels: keys,
-				Start:    20 * telem.SecondTS,
-				Mode:     writer.ModeStreamOnly,
+				ControlSubject: testSubject,
+				Channels:       keys,
+				Start:          20 * telem.SecondTS,
+				Mode:           writer.ModeStreamOnly,
 			})
 			streamed := MustSucceed(s.Write(ctx, fr(secs(20, 21), 4, 5)))
 			a1 := persisted.Get(data).Series[0].Alignment
@@ -173,9 +182,10 @@ var _ = Describe("One clock check", func() {
 		"Should refuse an invalid frame of stored channels in stream-only mode",
 		func(ctx SpecContext, bad func() cesium.Frame, msg string) {
 			s := open(ctx, storageConfig{
-				Channels: keys,
-				Start:    10 * telem.SecondTS,
-				Mode:     writer.ModeStreamOnly,
+				ControlSubject: testSubject,
+				Channels:       keys,
+				Start:          10 * telem.SecondTS,
+				Mode:           writer.ModeStreamOnly,
 			})
 			_, err := s.Write(ctx, bad())
 			Expect(err).To(MatchError(validate.ErrValidation))
@@ -213,14 +223,22 @@ var _ = Describe("One clock check", func() {
 	It(
 		"Should refuse a stream-only writer whose start lies in stored data",
 		func(ctx SpecContext) {
-			p := open(ctx, storageConfig{Channels: keys, Start: 10 * telem.SecondTS})
+			p := open(
+				ctx,
+				storageConfig{
+					ControlSubject: testSubject,
+					Channels:       keys,
+					Start:          10 * telem.SecondTS,
+				},
+			)
 			MustSucceed(p.Write(ctx, fr(secs(10, 11, 12), 1, 2, 3)))
 			MustSucceed(p.Commit(ctx))
 			Expect(p.Close()).To(Succeed())
 			Expect(db.OpenWriter(ctx, storageConfig{
-				Channels: keys,
-				Start:    11 * telem.SecondTS,
-				Mode:     writer.ModeStreamOnly,
+				ControlSubject: testSubject,
+				Channels:       keys,
+				Start:          11 * telem.SecondTS,
+				Mode:           writer.ModeStreamOnly,
 			})).Error().To(MatchError(ContainSubstring(
 				"cannot open writer because there is already data in the writer's " +
 					"time range",

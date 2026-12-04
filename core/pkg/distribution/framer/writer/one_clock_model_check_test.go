@@ -96,7 +96,14 @@ var _ = Describe("One clock model check", func() {
 	It(
 		"Should thread a frame of two clocks through both writers",
 		func(ctx SpecContext) {
-			s := open(ctx, storageConfig{Channels: all, Start: 10 * telem.SecondTS})
+			s := open(
+				ctx,
+				storageConfig{
+					ControlSubject: testSubject,
+					Channels:       all,
+					Start:          10 * telem.SecondTS,
+				},
+			)
 			written := MustSucceed(s.Write(ctx, both(
 				[]int64{10, 11}, []int64{10, 11, 12}, []int64{1, 2}, []int64{5, 6, 7},
 			)))
@@ -117,7 +124,14 @@ var _ = Describe("One clock model check", func() {
 	)
 
 	It("Should write a frame that leaves one clock out", func(ctx SpecContext) {
-		s := open(ctx, storageConfig{Channels: all, Start: 10 * telem.SecondTS})
+		s := open(
+			ctx,
+			storageConfig{
+				ControlSubject: testSubject,
+				Channels:       all,
+				Start:          10 * telem.SecondTS,
+			},
+		)
 		written := MustSucceed(s.Write(ctx, telem.MultiFrame(
 			[]cesium.ChannelKey{i2, d2},
 			[]telem.Series{ts(10, 11), telem.NewSeriesV[int64](1, 2)},
@@ -175,7 +189,14 @@ var _ = Describe("One clock model check", func() {
 	)
 
 	It("Should end the session on the error of one clock", func(ctx SpecContext) {
-		s := open(ctx, storageConfig{Channels: all, Start: 10 * telem.SecondTS})
+		s := open(
+			ctx,
+			storageConfig{
+				ControlSubject: testSubject,
+				Channels:       all,
+				Start:          10 * telem.SecondTS,
+			},
+		)
 		Expect(s.Write(ctx, both(
 			[]int64{10, 11}, []int64{12, 11}, []int64{1, 2}, []int64{5, 6},
 		))).Error().To(MatchError(ContainSubstring("index out of order")))
@@ -184,7 +205,14 @@ var _ = Describe("One clock model check", func() {
 	})
 
 	It("Should end the domain of one clock of two", func(ctx SpecContext) {
-		s := open(ctx, storageConfig{Channels: all, Start: 10 * telem.SecondTS})
+		s := open(
+			ctx,
+			storageConfig{
+				ControlSubject: testSubject,
+				Channels:       all,
+				Start:          10 * telem.SecondTS,
+			},
+		)
 		MustSucceed(s.Write(ctx, both(
 			[]int64{10, 11}, []int64{10, 11}, []int64{1, 2}, []int64{5, 6},
 		)))
@@ -244,8 +272,9 @@ var _ = Describe("One clock model check", func() {
 			h := open(
 				ctx,
 				storageConfig{
-					Channels: []cesium.ChannelKey{i2, d2},
-					Start:    10 * telem.SecondTS,
+					ControlSubject: testSubject,
+					Channels:       []cesium.ChannelKey{i2, d2},
+					Start:          10 * telem.SecondTS,
 				},
 			)
 			MustSucceed(
@@ -260,12 +289,17 @@ var _ = Describe("One clock model check", func() {
 			Expect(h.Close()).To(Succeed())
 			Expect(db.OpenWriter(
 				ctx,
-				storageConfig{Channels: all, Start: 11 * telem.SecondTS},
+				storageConfig{
+					ControlSubject: testSubject,
+					Channels:       all,
+					Start:          11 * telem.SecondTS,
+				},
 			)).Error().To(MatchError(validate.ErrValidation))
 			fill := open(ctx, storageConfig{
-				Channels: []cesium.ChannelKey{i1, d1},
-				Start:    11 * telem.SecondTS,
-				Mode:     writer.ModePersistOnly,
+				ControlSubject: testSubject,
+				Channels:       []cesium.ChannelKey{i1, d1},
+				Start:          11 * telem.SecondTS,
+				Mode:           writer.ModePersistOnly,
 			})
 			MustSucceed(
 				fill.Write(
@@ -285,15 +319,23 @@ var _ = Describe("One clock model check", func() {
 			h := open(
 				ctx,
 				storageConfig{
-					Channels: []cesium.ChannelKey{i1},
-					Start:    10 * telem.SecondTS,
+					ControlSubject: testSubject,
+					Channels:       []cesium.ChannelKey{i1},
+					Start:          10 * telem.SecondTS,
 				},
 			)
 			MustSucceed(h.Write(ctx, telem.UnaryFrame(i1, ts(10, 11, 12))))
 			MustSucceed(h.Commit(ctx))
 			Expect(h.Close()).To(Succeed())
 			keys := []cesium.ChannelKey{d1, i2, d2}
-			s := open(ctx, storageConfig{Channels: keys, Start: 10 * telem.SecondTS})
+			s := open(
+				ctx,
+				storageConfig{
+					ControlSubject: testSubject,
+					Channels:       keys,
+					Start:          10 * telem.SecondTS,
+				},
+			)
 			MustSucceed(s.Write(ctx, telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesV[int64](
 					1,
