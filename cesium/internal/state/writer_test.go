@@ -889,9 +889,9 @@ var _ = Describe("Writer", func() {
 				commit(2, number, 0, 100, 110, slot(clk, 16), slot(data, 8)))
 			durable(other(115)...)
 			Expect(a.durable([]log.Record{extend(120)})).To(Succeed())
-			Eventually(s.Err).Should(MatchError(ContainSubstring(
+			Eventually(s.Err).Should(SatisfyAll(refused(), MatchError(ContainSubstring(
 				"commit of key 5 from 111 to 120 overlaps its pointer from 115 to 115",
-			)))
+			))))
 		})
 	})
 

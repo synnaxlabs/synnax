@@ -394,7 +394,10 @@ func checkGrow(
 		}
 		first = reach + 1
 	}
-	return first, checkShape(slot.Segment, key, p)
+	if err := checkShape(slot.Segment, key, p); err != nil {
+		return 0, err
+	}
+	return first, nil
 }
 
 // growView returns the pointers ptrs and span sp of one view of a segment, which ends
