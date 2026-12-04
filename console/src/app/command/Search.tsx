@@ -14,6 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import type { runtime } from "@synnaxlabs/x";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
@@ -23,11 +24,32 @@ import {
 
 import { CSS } from "@/platform/css";
 
+/**
+ * @returns the text of each chord that a key press stands for, best match first. The
+ * provider tries each one, so Shift+1 matches both "Shift+!" and "Shift+1".
+ */
+export const pressedKeys = (e: KeyboardEvent, os: runtime.OS | undefined): string[] =>
+  Shortcut.eventChords(e, os).map((chord) => Shortcut.format([chord]));
+
+/** @returns whether a binding, as text, is one of the chords of a press. */
+export const pressMatches = (bindings: string[], pressed: string[]): boolean =>
+  bindings.some((text) => pressed.includes(text));
+
+/**
+ * @returns the first text of a press that a binding uses, as the provider runs the
+ * first chord that has a command, else the first text.
+ */
+export const pickKeys = (pressed: string[], bindings: string[]): string | undefined =>
+  pressed.find((text) => bindings.includes(text)) ?? pressed[0];
+
 export interface SearchProps {
   term: string;
   onTermChange: (term: string) => void;
-  keys: string | null;
-  onKeysChange: (keys: string | null) => void;
+  /** The text of each chord of the pressed keys, from {@link pressedKeys}. */
+  keys: string[] | null;
+  onKeysChange: (keys: string[] | null) => void;
+  /** The bindings that the search covers, as text, which pick the keys it shows. */
+  bindings: string[];
   recording: boolean;
   onRecordingChange: (recording: boolean) => void;
   autoFocus?: boolean;
@@ -40,6 +62,7 @@ export const Search = ({
   onTermChange,
   keys,
   onKeysChange,
+  bindings,
   recording,
   onRecordingChange,
   autoFocus = false,
@@ -56,29 +79,30 @@ export const Search = ({
       onRecordingChange(false);
       return;
     }
-    const [chord] = Shortcut.eventChords(e.nativeEvent, os);
-    if (chord != null) onKeysChange(Shortcut.format([chord]));
+    const pressed = pressedKeys(e.nativeEvent, os);
+    if (pressed.length > 0) onKeysChange(pressed);
   };
+  const shown = keys == null ? undefined : pickKeys(keys, bindings);
   const placeholder = recording ? "Press keys" : "Search shortcuts";
   const toggleName = recording ? "Search by name" : "Search by pressed keys";
   return (
     <Flex.Box x align="center" className={CSS.B("shortcut-search")}>
       <Icon.Search />
-      {recording && keys != null ? (
+      {recording && shown != null ? (
         <Flex.Box
           x
           grow
           align="center"
           className={CSS.BE("shortcut-search", "recorded")}
         >
-          <Shortcut.Text binding={Shortcut.parse(keys)} level="small" el="span" />
+          <Shortcut.Text binding={Shortcut.parse(shown)} level="small" el="span" />
         </Flex.Box>
       ) : null}
       <Input.Text
         ref={ref}
         value={recording ? "" : term}
         onChange={onTermChange}
-        placeholder={recording && keys != null ? "" : placeholder}
+        placeholder={recording && shown != null ? "" : placeholder}
         size={size}
         variant="text"
         flush
@@ -108,7 +132,7 @@ export const Search = ({
 /** @returns the state of a {@link Search} and a function that clears it. */
 export const useSearch = () => {
   const [term, setTerm] = useState("");
-  const [keys, setKeys] = useState<string | null>(null);
+  const [keys, setKeys] = useState<string[] | null>(null);
   const [recording, setRecording] = useState(false);
   const clear = () => {
     setTerm("");
