@@ -12,6 +12,7 @@ package signals_test
 import (
 	"context"
 	"runtime"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -422,13 +423,36 @@ var _ = Describe("PublishReferenceChanges beside a table", func() {
 	})
 })
 
-// heapAfterGC returns the bytes of live heap objects after a collection.
-func heapAfterGC() int64 {
+// feedBytes returns the bytes of the live objects that the methods of a reference feed
+// allocated since runtime.MemProfileRate became 1.
+func feedBytes() int64 {
+	// The profile counts the frees of a collection from the next one on.
 	runtime.GC()
 	runtime.GC()
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
-	return int64(m.HeapAlloc)
+	n, _ := runtime.MemProfile(nil, true)
+	records := make([]runtime.MemProfileRecord, n)
+	for {
+		var ok bool
+		if n, ok = runtime.MemProfile(records, true); ok {
+			break
+		}
+		records = make([]runtime.MemProfileRecord, n+n/2)
+	}
+	var held int64
+	for _, r := range records[:n] {
+		frames := runtime.CallersFrames(r.Stack())
+		for {
+			f, more := frames.Next()
+			if strings.Contains(f.Function, "signals.(*referenceFeed).") {
+				held += r.InUseBytes()
+				break
+			}
+			if !more {
+				break
+			}
+		}
+	}
+	return held
 }
 
 var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
@@ -479,19 +503,22 @@ var _ = Describe("PublishReferenceChanges after a bulk commit", func() {
 				}
 			},
 		))
-		before := heapAfterGC()
+		// The bytes of the feed's own allocations leave out the store's room for the
+		// bulk delete, which the heap holds for as long as the store wants.
+		rate := runtime.MemProfileRate
+		runtime.MemProfileRate = 1
+		DeferCleanup(func() { runtime.MemProfileRate = rate })
 		Expect(holders.NewDelete().
 			Where(gorp.MatchKeys[string, refHolder](keys...)).
 			Exec(ctx, db)).To(Succeed())
 		Eventually(holderCounts).Should(Receive(Equal(bulkHolders)))
+		Expect(feedBytes()).To(BeNumerically(">", 8<<20))
 		for range 10 {
 			h := holderOn(nextName())
 			Expect(holders.NewCreate().Entry(&h).Exec(ctx, db)).To(Succeed())
 			Eventually(holderCounts).Should(Receive(Equal(1)))
 		}
-		// A feed that keeps the room of the bulk commit holds about 17 MiB more.
-		Expect(heapAfterGC() - before).To(BeNumerically("<", 6<<20))
-		runtime.KeepAlive(keys)
+		Expect(feedBytes()).To(BeNumerically("<", 1<<20))
 	})
 })
 
