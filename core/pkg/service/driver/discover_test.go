@@ -18,6 +18,8 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"io"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
@@ -146,6 +148,23 @@ var _ = Describe("Discover", func() {
 					"Certificate does not match the address",
 					"Connect with a host name that the certificate names.",
 				)
+			},
+		)
+
+		It("Should offer a hybrid post-quantum key exchange with no config",
+			func(ctx SpecContext) {
+				server := httptest.NewUnstartedServer(noop)
+				server.Config.ErrorLog = log.New(io.Discard, "", 0)
+				server.TLS = &tls.Config{}
+				curves := RecordCurves(server.TLS)
+				server.StartTLS()
+				DeferCleanup(server.Close)
+				expectFailure(
+					handshake(ctx, server, nil),
+					"Certificate not trusted",
+					"Set the CA certificate that signed the certificate of the server.",
+				)
+				Eventually(curves).Should(Equal([]tls.CurveID{tls.X25519MLKEM768}))
 			},
 		)
 
