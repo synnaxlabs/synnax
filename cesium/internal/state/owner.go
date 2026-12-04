@@ -109,6 +109,8 @@ type State struct {
 	// sealing maps each segment that a writer sealed, and whose Seal is not durable, to
 	// that writer, so a take-back of the writer takes the segment back too.
 	sealing map[uint64]*Writer
+	// deletes holds each delete whose entry is in the log.
+	deletes []*Delete
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -356,6 +358,7 @@ func (r *durableRequest) run(s *State) {
 		return
 	}
 	s.sealDeleted(r.records)
+	s.endDeletes(r.records, nil)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}

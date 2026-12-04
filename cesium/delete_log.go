@@ -210,18 +210,18 @@ func (db *DB) removeLogDir(ctx context.Context, key ChannelKey) error {
 	return db.fs.SyncDir("")
 }
 
-// deleteTimeRangeLog deletes as DeleteTimeRange does on the pointer log layout: the
-// data keys first, then the indexes, since the state refuses a clock range that a data
-// key still uses. Each key with data in tr gets one durable Tombstone. It returns the
-// history change of each key that it removed data from, also when it fails after a
-// delete. It refuses a range that starts after it ends. It waits for the orphan pass of
-// Run before it takes db.mu, or returns the error of ctx.
+// deleteTimeRangeLog deletes as DeleteTimeRange does on the pointer log layout. It
+// claims tr in every key at once, builds the cuts of each key with data in tr, and logs
+// their Tombstones in one entry, the data keys first, so the delete is all or nothing.
+// It holds db.mu only while it reads the channels. It returns the history change of
+// each key that it removed data from. It refuses a range that starts after it ends. It
+// waits for the orphan pass of Run, or returns the error of ctx.
 func (db *DB) deleteTimeRangeLog(
 	ctx context.Context,
 	keys []ChannelKey,
 	tr telem.TimeRange,
-) (changes []HistoryChange, err error) {
-	if err = ctx.Err(); err != nil {
+) ([]HistoryChange, error) {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if !tr.Valid() {
@@ -237,78 +237,110 @@ func (db *DB) deleteTimeRangeLog(
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	db.mu.Lock()
-	defer db.mu.Unlock()
-	var data, indexes []Channel
-	for _, k := range lo.Uniq(keys) {
-		ch, ok := db.mu.channels[k]
-		if !ok || ch.Virtual {
-			return nil, channel.Wrap(k, channel.ErrNotFound)
-		}
-		if ch.IsIndex {
-			indexes = append(indexes, ch)
-		} else {
-			data = append(data, ch)
-		}
+	chs, end, err := db.readRangeDelete(keys)
+	if err != nil {
+		return nil, err
 	}
-	for _, ch := range append(data, indexes...) {
-		clock := ch.Index
-		if ch.IsIndex {
-			clock = ch.Key
-		}
-		changed, err := db.engine.deleteRange(ch.Key, ch.DataType, clock, tr)
-		if err != nil {
-			return changes, channel.Wrap(ch.Key, err)
-		}
-		if changed {
-			changes = append(changes, HistoryChange{Key: ch.Key, TimeRange: tr})
-		}
+	defer end()
+	if tr.Start == tr.End {
+		return nil, nil
+	}
+	deleted, err := db.engine.deleteRange(chs, tr)
+	if err != nil {
+		return nil, err
+	}
+	changes := make([]HistoryChange, len(deleted))
+	for i, key := range deleted {
+		changes[i] = HistoryChange{Key: key, TimeRange: tr}
 	}
 	return changes, nil
 }
 
-// deleteRange logs a durable Tombstone of tr for key, whose samples are of type dt and
-// timed by clock, and returns false when key holds no data in tr. A claim of the state
-// keeps commits out of tr from the cuts to the ack of the Tombstone.
-func (e *engine) deleteRange(
-	key ChannelKey,
-	dt telem.DataType,
-	clock ChannelKey,
-	tr telem.TimeRange,
-) (changed bool, err error) {
-	if tr.Start == tr.End {
-		return false, nil
+// readRangeDelete returns the channels of keys, the data channels first, under db.mu.
+// It records the indexes among them until end runs, so that CreateChannel waits to add
+// a channel on one of them. It returns ErrDBClosed after Close.
+func (db *DB) readRangeDelete(
+	keys []ChannelKey,
+) (chs []Channel, end func(), err error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.closed.Load() {
+		return nil, nil, ErrDBClosed
 	}
-	d, err := e.state.BeginDelete(key, tr.Start, tr.End)
+	var (
+		data, indexes []Channel
+		indexKeys     = set.New[ChannelKey]()
+	)
+	for _, k := range lo.Uniq(keys) {
+		ch, ok := db.mu.channels[k]
+		if !ok || ch.Virtual {
+			return nil, nil, channel.Wrap(k, channel.ErrNotFound)
+		}
+		if ch.IsIndex {
+			indexes = append(indexes, ch)
+			indexKeys.Add(k)
+		} else {
+			data = append(data, ch)
+		}
+	}
+	return append(data, indexes...), db.recordIndexDelete(indexKeys), nil
+}
+
+// deleteRange logs a durable Tombstone of tr for each of chs with data in tr, in one
+// entry in the order of chs, and returns their keys. A claim of the state keeps commits
+// out of tr from the cuts to the end of the delete.
+func (e *engine) deleteRange(chs []Channel, tr telem.TimeRange) ([]ChannelKey, error) {
+	keys := make([]uint32, len(chs))
+	byKey := make(map[ChannelKey]Channel, len(chs))
+	for i, ch := range chs {
+		keys[i], byKey[ch.Key] = ch.Key, ch
+	}
+	d, err := e.state.BeginDelete(keys, tr.Start, tr.End)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	defer func() { err = errors.Join(err, d.Release()) }()
-	if d.Empty {
-		return false, nil
+	ts := make([]*log.Tombstone, len(d.Keys))
+	deleted := make([]ChannelKey, len(d.Keys))
+	for i, ends := range d.Keys {
+		if ts[i], err = e.tombstone(byKey[ends.Key], ends, tr); err != nil {
+			return nil, errors.Join(err, d.Release())
+		}
+		deleted[i] = ends.Key
 	}
-	t := &log.Tombstone{Key: key, Start: int64(tr.Start), End: int64(tr.End)}
-	if d.Left != nil {
-		t.Left, err = e.cutPointer(key, dt, clock, d.Left, tr.Start, true)
+	if err = d.Log(ts); err != nil {
+		if ce, ok := errors.AsType[state.ClockError](err); ok {
+			return nil, indexInUse(ce.Clock, ce.Key, tr)
+		}
+		return nil, err
+	}
+	return deleted, nil
+}
+
+// tombstone returns the Tombstone of tr for ch, with the cuts of the pointers at ends.
+func (e *engine) tombstone(
+	ch Channel,
+	ends state.Ends,
+	tr telem.TimeRange,
+) (*log.Tombstone, error) {
+	var (
+		t   = &log.Tombstone{Key: ch.Key, Start: int64(tr.Start), End: int64(tr.End)}
+		err error
+	)
+	if ends.Left != nil {
+		t.Left, err = e.cutPointer(ch.Key, ch.DataType, ch.Clock(), ends.Left, tr.Start,
+			true)
 		if err != nil {
-			return false, err
+			return nil, channel.Wrap(ch.Key, err)
 		}
 	}
-	if d.Right != nil {
-		t.Right, err = e.cutPointer(key, dt, clock, d.Right, tr.End, false)
+	if ends.Right != nil {
+		t.Right, err = e.cutPointer(ch.Key, ch.DataType, ch.Clock(), ends.Right, tr.End,
+			false)
 		if err != nil {
-			return false, err
+			return nil, channel.Wrap(ch.Key, err)
 		}
 	}
-	if err = d.Check(t); err != nil {
-		return false, err
-	}
-	var entry log.Entry
-	entry.Add(t)
-	if _, err = e.log.Append(&entry).Wait(); err != nil {
-		return false, err
-	}
-	return true, nil
+	return t, nil
 }
 
 // cutPointer returns the cut of the pointer of edge at the first sample whose stamp is

@@ -495,6 +495,7 @@ type refusedRequest struct {
 func (*refusedRequest) fail(error) {}
 
 func (r *refusedRequest) run(s *State) {
+	s.endDeletes(r.records, r.err)
 	for _, rec := range r.records {
 		if _, ok := rec.(*log.Reserve); ok {
 			s.core.reserved = s.core.limits
@@ -506,8 +507,8 @@ func (r *refusedRequest) run(s *State) {
 }
 
 // Refused queues the refusal of an entry of records by the log, with the error err that
-// refused it. A refused Reserve fails every request that waits for its values, with
-// err. Refused returns at once.
+// refused it. A refused Reserve fails every request that waits for its values, and a
+// refused delete ends, with err. Refused returns at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }
