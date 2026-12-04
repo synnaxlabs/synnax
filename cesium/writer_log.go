@@ -545,9 +545,9 @@ func (w *logWriter) commit(
 		end := w.end + 1
 		w.samples, w.lastCommit, w.since = 0, end, end
 	}
-	err := w.sealFull()
+	err := w.sealFull(ctx)
 	if err == nil && len(w.entry.Bytes()) > entryLimit {
-		err = w.sync()
+		err = w.sync(ctx)
 	}
 	if held {
 		return 0, true, err
@@ -676,13 +676,21 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 }
 
 // sealFull seals each segment that reached segmentLimit, so the next write creates
-// another.
-func (w *logWriter) sealFull() error {
+// another. It syncs before the first seal, because a take back after a later failed
+// sync reaches only the segments that w holds.
+func (w *logWriter) sealFull(ctx context.Context) error {
+	synced := false
 	for _, lk := range w.keys {
 		// A seal ends the segment at its committed length, so a key with uncommitted
 		// samples keeps its segment.
 		if lk.w == nil || len(lk.ranges) > 0 || lk.w.Len() < segmentLimit {
 			continue
+		}
+		if !synced {
+			if err := w.sync(ctx); err != nil {
+				return err
+			}
+			synced = true
 		}
 		if err := w.seal(lk); err != nil {
 			return err
@@ -717,11 +725,11 @@ func (w *logWriter) endStretch(
 
 // sync syncs every segment with unsynced bytes, then logs the records since the last
 // sync and waits until they are durable. A failed sync takes the samples that no
-// durable record covers out of view, and logs only the Seals of each segment at its
-// durable length. After an entry that the log refuses, it takes those samples back too,
-// but logs no Seals: each segment stays open in the durable view until the next
-// restart.
-func (w *logWriter) sync() error {
+// durable record covers out of view, reports their time ranges to history, and logs
+// only the Seals of each segment at its durable length. After an entry that the log
+// refuses, it takes those samples back too, but logs no Seals: each segment stays open
+// in the durable view until the next restart.
+func (w *logWriter) sync(ctx context.Context) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
 		if lk.dirty && lk.h != nil {
@@ -730,7 +738,8 @@ func (w *logWriter) sync() error {
 	}
 	err := w.e.budget.Sync(handles)
 	if err != nil {
-		seals, takeErr := w.st.TakeBack()
+		seals, taken, takeErr := w.st.TakeBack()
+		w.reportTaken(ctx, taken)
 		w.resetEntry()
 		for i := range seals {
 			w.entry.Add(&seals[i])
@@ -745,10 +754,13 @@ func (w *logWriter) sync() error {
 	switch {
 	case flushErr == nil || err != nil:
 	case errors.Is(flushErr, log.ErrSyncFailed):
-		flushErr = errors.Join(flushErr, w.st.TakeBackUnknown())
+		taken, takeErr := w.st.TakeBackUnknown()
+		w.reportTaken(ctx, taken)
+		flushErr = errors.Join(flushErr, takeErr)
 	default:
 		// The log took none of the entry, so the clock write goes back.
-		_, takeErr := w.st.TakeBack()
+		_, taken, takeErr := w.st.TakeBack()
+		w.reportTaken(ctx, taken)
 		flushErr = errors.Join(flushErr, takeErr)
 	}
 	err = errors.Join(err, flushErr)
@@ -757,6 +769,13 @@ func (w *logWriter) sync() error {
 	}
 	w.sealed = w.sealed[:0]
 	return err
+}
+
+// reportTaken reports to history each time range that a take back took out of view.
+func (w *logWriter) reportTaken(ctx context.Context, taken []state.Taken) {
+	for _, t := range taken {
+		w.history(ctx, HistoryChange{Key: ChannelKey(t.Key), TimeRange: t.TimeRange})
+	}
 }
 
 // flush logs the records since the last sync and waits until they are durable.
@@ -772,7 +791,7 @@ func (w *logWriter) flush() error {
 
 // close syncs, releases the claims of w, and closes its segment files.
 func (w *logWriter) close() error {
-	err := w.sync()
+	err := w.sync(context.Background())
 	err = errors.Join(err, w.st.Close())
 	for _, lk := range w.keys {
 		if lk.h != nil {
