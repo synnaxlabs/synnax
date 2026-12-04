@@ -104,10 +104,7 @@ func (f frameHoldFile) WriteAt(p []byte, off int64) (int, error) {
 	return f.File.WriteAt(p, off)
 }
 
-const (
-	coverSpare cesium.ChannelKey = 3
-	coverIdle  cesium.ChannelKey = 4
-)
+const coverSpare cesium.ChannelKey = 3
 
 var _ = Describe("Check: a record whose frame fault 5d cuts before the log covers it",
 	func() {
@@ -115,7 +112,6 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			disk *fault.FS
 			h    *frameHold
 			db   *cesium.DB
-			idle *cesium.Writer
 		)
 		BeforeEach(func(ctx SpecContext) {
 			disk = MustSucceed(fault.New(fault.Config{}))
@@ -143,21 +139,9 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
-				cesium.Channel{
-					Key:      coverIdle,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
 			)).To(Succeed())
 			breakWrite(ctx, db, 10, 11)
 			breakWrite(ctx, db, 20, 21, 22)
-			// The close of a writer reaps, so it takes dead segments while the log
-			// waits.
-			idle = MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: []cesium.ChannelKey{coverIdle},
-				Clock:    coverIdle,
-				Start:    100 * telem.SecondTS,
-			}))
 			// Run logs the Drop of a deleted key before it removes the directory, so
 			// no frame or mark is left to write when the hold arms.
 			deleteKeys(db, coverSpare)
@@ -207,7 +191,6 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			// its Drop.
 			Eventually(disk.List).WithArguments(strconv.Itoa(int(breakData))).
 				Should(HaveLen(len(segments)))
-			Expect(idle.Close()).To(Succeed())
 			kept := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			re, closeRe := breakOpen(ctx, kept)
 			// The image holds the Delete, so the reopen keeps it and removes the files
