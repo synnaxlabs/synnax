@@ -159,11 +159,11 @@ public:
         return true;
     }
 
-    MockScanner(
+    explicit MockScanner(
         const std::vector<std::vector<synnax::device::Device>> &devices_,
-        const std::vector<x::errors::Error> &scan_errors_,
-        const std::vector<x::errors::Error> &start_errors_,
-        const std::vector<x::errors::Error> &stop_errors_
+        const std::vector<x::errors::Error> &scan_errors_ = {},
+        const std::vector<x::errors::Error> &start_errors_ = {},
+        const std::vector<x::errors::Error> &stop_errors_ = {}
     ):
         devices(devices_),
         scan_errors(scan_errors_),
@@ -442,12 +442,7 @@ TEST(TestScanTask, testSingleScan) {
     dev2.name = "Device 2";
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1, dev2}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
@@ -478,12 +473,7 @@ TEST(TestScanTask, TestNoRecreateOnExistingRemote) {
     dev2.name = "Device 2";
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1, dev2}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     remote_devices->push_back(dev1);
@@ -531,12 +521,7 @@ TEST(TestScanTask, TestTakeOverWhenRackChanges) {
         {dev1_moved},
         {dev1_moved_2}
     };
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     remote_devices->push_back(dev1);
@@ -584,12 +569,7 @@ TEST(TestScanTask, TestUpdateWhenLocationChanges) {
     dev1_renamed.configured = false;
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_renamed}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     remote_devices->push_back(dev1);
@@ -637,12 +617,7 @@ TEST(TestScanTask, TestUpdateWhenModelChanges) {
     dev1_scanned.configured = false;
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_scanned}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     remote_devices->push_back(dev1);
@@ -698,12 +673,7 @@ TEST(TestScanTask, TestRetryFailedUpdate) {
         {dev1_moved},
         {dev1_moved},
     };
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     remote_devices->push_back(dev1);
@@ -766,10 +736,7 @@ TEST(TestScanTask, TestRetryFailedCreate) {
     task.name = "Test Scan Task";
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}, {dev}},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}, {dev}}
         ),
         std::make_shared<task::MockContext>(nullptr),
         task,
@@ -810,10 +777,7 @@ TEST(TestScanTask, TestNoStatusForAFailedCreate) {
     task.name = "Test Scan Task";
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{{dev}, {dev}}
         ),
         std::make_shared<task::MockContext>(nullptr),
         task,
@@ -858,10 +822,7 @@ TEST(TestScanTask, TestTakeOverDeviceOnOtherRack) {
     task.name = "Test Scan Task";
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}}
         ),
         std::make_shared<task::MockContext>(nullptr),
         task,
@@ -914,10 +875,7 @@ TEST(TestScanTask, TestRetryFailedTakeOver) {
     task.name = "Test Scan Task";
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{{scanned}, {scanned}}
         ),
         std::make_shared<task::MockContext>(nullptr),
         task,
@@ -960,16 +918,11 @@ TEST(TestScanTask, TestRecreateDeviceMissingFromCore) {
     task.rack = 1;
     task.name = "Test Scan Task";
     ScanTask scan_task(
-        std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{
-                {scanned},
-                {scanned},
-                {scanned}
-            },
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
-        ),
+        std::make_unique<MockScanner>(std::vector<std::vector<synnax::device::Device>>{
+            {scanned},
+            {scanned},
+            {scanned}
+        }),
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
@@ -1039,10 +992,7 @@ TEST(TestScanTask, TestUserEditDuringFailedUpdate) {
             {scanned},
             {scanned},
             {scanned}
-        },
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
+        }
     );
     scanner->make = stored.make;
     ScanTask scan_task(
@@ -1107,16 +1057,11 @@ TEST(TestScanTask, TestDeleteDuringFailedUpdate) {
     task.rack = 1;
     task.name = "Test Scan Task";
     ScanTask scan_task(
-        std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{
-                {scanned},
-                {scanned},
-                {scanned}
-            },
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
-        ),
+        std::make_unique<MockScanner>(std::vector<std::vector<synnax::device::Device>>{
+            {scanned},
+            {scanned},
+            {scanned}
+        }),
         std::make_shared<task::MockContext>(nullptr),
         task,
         x::breaker::Config{},
@@ -1151,12 +1096,7 @@ TEST(TestScanTask, TestNoUpdateWhenLocationSame) {
     dev1_scanned.configured = false;
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_scanned}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     remote_devices->push_back(dev1);
@@ -1191,12 +1131,7 @@ TEST(TestScanTask, TestDeduplicateKeepsLastNewSlot) {
 
     // Old slot first, new slot last -> new_slot should win
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_old, dev1_new}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
@@ -1228,12 +1163,7 @@ TEST(TestScanTask, TestDeduplicateKeepsLastOldSlot) {
 
     // New slot first, old slot last -> old_slot should win
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_new, dev1_old}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
@@ -1275,12 +1205,7 @@ TEST(TestScanTask, TestDeduplicateOnUpdate) {
     dev1_new.location = "final_slot";
 
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_old, dev1_new}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     remote_devices->push_back(existing_dev);
@@ -1331,12 +1256,7 @@ TEST(TestScanTask, TestStatePropagation) {
 
     // First scan will find both devices, second scan only dev1
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1, dev2}, {dev1}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     auto created_devices = std::make_shared<std::vector<synnax::device::Device>>();
@@ -1402,10 +1322,7 @@ TEST(TestScanTask, DisconnectedDeviceWithoutStatus) {
     const auto *cluster_api_ptr = cluster_api.get();
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{}
         ),
         std::make_shared<task::MockContext>(nullptr),
         synnax::task::Task{},
@@ -1556,10 +1473,7 @@ TEST(TestScanTask, testDisabledRefusesStart) {
     const auto task = new_test_task_record();
     ScanTask scan_task(
         std::make_unique<MockScanner>(
-            std::vector<std::vector<synnax::device::Device>>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{},
-            std::vector<x::errors::Error>{}
+            std::vector<std::vector<synnax::device::Device>>{}
         ),
         ctx,
         task,
@@ -1806,12 +1720,7 @@ TEST(TestScanTask, TestUpdateWhenParentDeviceChanges) {
 
     // Scanner returns the device with a parent
     std::vector<std::vector<synnax::device::Device>> devices = {{dev1_with_parent}};
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     remote_devices->push_back(dev1);
@@ -1856,12 +1765,7 @@ TEST(TestScanTask, TestNoUpdateWhenParentDeviceSame) {
         {dev1_scanned},
         {dev1_scanned}
     };
-    auto scanner = std::make_unique<MockScanner>(
-        devices,
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
-    );
+    auto scanner = std::make_unique<MockScanner>(devices);
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
     remote_devices->push_back(dev1);
@@ -1895,10 +1799,7 @@ TEST(TestScanTask, TestNoUpdateWhenScannerOmitsParent) {
     remote.parent = "chassis-1";
 
     auto scanner = std::make_unique<MockScanner>(
-        std::vector<std::vector<synnax::device::Device>>{{scanned}},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
+        std::vector<std::vector<synnax::device::Device>>{{scanned}}
     );
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();
@@ -1947,10 +1848,7 @@ TEST(TestScanTask, TestUpdateKeepsStoredParent) {
     scanned.location = "slot-2";
 
     auto scanner = std::make_unique<MockScanner>(
-        std::vector<std::vector<synnax::device::Device>>{{scanned}},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{},
-        std::vector<x::errors::Error>{}
+        std::vector<std::vector<synnax::device::Device>>{{scanned}}
     );
 
     auto remote_devices = std::make_shared<std::vector<synnax::device::Device>>();

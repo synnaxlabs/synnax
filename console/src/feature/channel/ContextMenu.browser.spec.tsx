@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { waitForDelete } from "@/feature/channel/testutil";
 import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 
@@ -54,11 +55,12 @@ describe("Channel.ContextMenu", () => {
     expect(screen.queryByText("Rename")).toBeNull();
   });
 
-  it("should delete the channel from the Core after confirmation", async () => {
+  it("should delete the channel from the Core through the impact dialog", async () => {
     const ch = await createChannel();
     await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
     fireEvent.click(await screen.findByText("Delete"));
-    await screen.findByText(`Are you sure you want to delete ${ch.name}?`);
+    await screen.findByText(`Delete channel ${ch.name}`);
+    await waitForDelete();
     fireEvent.click(findModalButton("Delete"));
     await waitFor(async () => {
       await expect(client.channels.retrieve(ch.key)).rejects.toSatisfy((e) =>

@@ -25,6 +25,8 @@ export interface Node {
   parent: Node | null;
   depth: number;
   active: RefObject<boolean>;
+  /** The element the area needs the focus in, or null when it needs none. */
+  focus: RefObject<Element | null> | null;
   /** Rises with each mount, so the area mounted last holds the highest. */
   mounted: RefObject<number>;
 }
@@ -49,21 +51,37 @@ const [AreaContext, useAreaContext] = context.create<AreaContextValue>({
 });
 export { AreaContext };
 
+const holdsFocus = ({ focus }: Node): boolean =>
+  focus?.current?.contains(document.activeElement) === true;
+
 /** @returns whether the node and every area around it are active. */
 export const isActive = (node: Node | null): boolean =>
-  node == null || (node.active.current && isActive(node.parent));
+  node == null ||
+  (node.active.current &&
+    (node.focus == null || holdsFocus(node)) &&
+    isActive(node.parent));
+
+/** @returns whether the node or an area around it holds the focus. */
+export const isFocused = (node: Node | null): boolean =>
+  node != null && (holdsFocus(node) || isFocused(node.parent));
 
 /** Props for {@link Area}. */
 export interface AreaProps extends PropsWithChildren {
   active: boolean;
+  /**
+   * The element the area needs the focus in, such as a tree. The area provides its
+   * commands only while the focus is inside the element.
+   */
+  focus?: RefObject<Element | null>;
 }
 
 /**
  * Provides the commands of its subtree while active is true and every area around it
- * is active. A key runs the command of the deepest active area that provides one for
- * it. At equal depth, the area mounted last wins.
+ * is active. A key runs the command of an area that holds the focus first, then of the
+ * deepest active area that provides one for it. At equal depth, the area mounted last
+ * wins.
  */
-export const Area = ({ active, children }: AreaProps): ReactElement => {
+export const Area = ({ active, focus, children }: AreaProps): ReactElement => {
   const parent = useAreaContext("Shortcut.Area");
   const activeRef = useSyncedRef(active);
   const mounted = useRef(0);
@@ -72,6 +90,7 @@ export const Area = ({ active, children }: AreaProps): ReactElement => {
       parent: parent.node,
       depth: parent.node.depth + 1,
       active: activeRef,
+      focus: focus ?? null,
       mounted,
     },
     provide: parent.provide,

@@ -31,52 +31,8 @@ export const NAMES: Record<Key, string> = {
 
 type Config = Schematic.ElementConfig;
 
-const FIELDS = MultiEdit.fieldsByVariant(schematic.ELEMENT_CONFIG_SCHEMAS);
-
-// Fields that mean the same thing in every kind of element, so they paste across kinds.
-const SHARED: Record<Key, string[]> = {
-  style: [
-    "color",
-    "strokeColor",
-    "fillColor",
-    "textColor",
-    "levelColor",
-    "axisColor",
-    "strokeWidth",
-  ],
-  label: [],
-  telemetry: ["stalenessTimeout", "precision", "notation", "rollingAverage"],
-  control: ["control"],
-};
-
-// Fields whose meaning depends on the kind, so they paste only within one kind.
-const OWN: Record<Key, string[]> = {
-  style: [
-    "scale",
-    "borderRadius",
-    "level",
-    "size",
-    "barWidth",
-    "caretHidden",
-    "caretSide",
-    "caretVisible",
-    "levelHidden",
-    "scaleHidden",
-    "scaleVisible",
-  ],
-  label: [],
-  telemetry: [],
-  control: [],
-};
-
-/**
- * The fields that hold the color that tells what an element is, in order of
- * preference: a symbol's color, then a stroke, then a fill, then a text color.
- */
-export const MAIN_COLORS = ["color", "strokeColor", "fillColor", "textColor"] as const;
-
-/** A field that can hold the main color of an element. */
-export type MainColor = (typeof MAIN_COLORS)[number];
+/** The fields that each kind of element declares. */
+export const FIELDS = MultiEdit.fieldsByVariant(schematic.ELEMENT_CONFIG_SCHEMAS);
 
 // A symbol label pastes all but its text onto another symbol. A line label holds only
 // its text, its size, and where its copies are, so only the size pastes to or from one.
@@ -90,8 +46,8 @@ const fieldOf = (config: Config, field: string): unknown =>
   (config as Record<string, unknown>)[field];
 
 /** @returns the field that holds the main color of the element, if it has one. */
-export const mainColorOf = (config: Config): MainColor | undefined =>
-  MAIN_COLORS.find((f) => has(config, f));
+export const mainColorOf = (config: Config): Schematic.MainColorField | undefined =>
+  Schematic.MAIN_COLOR_FIELDS.find((f) => has(config, f));
 
 const labelOf = (config: Config): Record<string, unknown> | undefined => {
   const label = fieldOf(config, "label");
@@ -110,12 +66,12 @@ const writes = (
   // The main colors pair up, so neither pastes by name onto a second color.
   const main = category === "style" ? mainColorOf(target) : undefined;
   const from = category === "style" ? mainColorOf(source) : undefined;
-  for (const f of SHARED[category])
+  const { shared, own }: Schematic.TabFields = Schematic.TAB_FIELDS[category];
+  for (const f of shared)
     if (has(source, f) && has(target, f) && f !== main && f !== from)
       out.push([f, fieldOf(source, f)]);
   if (source.variant === target.variant)
-    for (const f of OWN[category])
-      if (has(target, f)) out.push([f, fieldOf(source, f)]);
+    for (const f of own) if (has(target, f)) out.push([f, fieldOf(source, f)]);
   if (category === "style") {
     if (main != null && from != null) out.push([main, fieldOf(source, from)]);
     if (Schematic.Edge.isConfig(source) && Schematic.Edge.isConfig(target))

@@ -73,7 +73,12 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
   const ch = useChannel(item);
   const kind = ch == null ? null : PChannel.resolveKindName(ch.payload);
   return (
-    <Search.Row {...rest} name={item.name} icon={ICON}>
+    <Search.Row
+      {...rest}
+      name={item.name}
+      icon={ICON}
+      folder={ch == null ? null : <PChannel.Folder channel={ch} />}
+    >
       {kind != null && (
         <Text.Text level="small" color={9}>
           {kind}

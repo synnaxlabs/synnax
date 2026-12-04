@@ -30,7 +30,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { Schematic } from "@/feature/schematic";
-import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
+import { Keys } from "@/feature/schematic/Keys";
 import {
   client,
   createSymbolPayload,
@@ -56,6 +56,7 @@ import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
 import {
   createTestClientWithGrants,
+  getIconButton,
   type Grants,
   HaulProvider,
   installMissingGPU,
@@ -705,26 +706,33 @@ describe("Schematic tab content", () => {
           edges: [],
         });
         const held = { ctrlKey: true, metaKey: true, altKey: true };
-        const tap = async (code: string): Promise<void> =>
-          await act(async () => {
-            fireEvent.keyDown(getCanvas(), { code, ...held });
-            fireEvent.keyUp(getCanvas(), { code, ...held });
-          });
-        // A second press of a modifier inside 300 ms reads as a double press, so the
-        // modifiers stay down for both keys.
+        const tap = (code: string): void => {
+          fireEvent.keyDown(getCanvas(), { code, ...held });
+          fireEvent.keyUp(getCanvas(), { code, ...held });
+        };
+        const select = (selected: string[]): void => {
+          store.dispatch(Session.Schematic.setSelected({ key, selected }));
+        };
         getCanvas().focus();
         fireEvent.keyDown(getCanvas(), { code: "ControlLeft", ...held });
         fireEvent.keyDown(getCanvas(), { code: "AltLeft", ...held });
-        await tap("KeyC");
-        act(() => {
-          store.dispatch(Session.Schematic.setSelected({ key, selected: ["b"] }));
+        await act(async () => tap("KeyC"));
+        // A quick second press of V is a double press, and pastes again.
+        await act(async () => {
+          select(["b"]);
+          tap("KeyV");
+          select(["c"]);
+          tap("KeyV");
         });
-        await tap("KeyV");
         fireEvent.keyUp(getCanvas(), { code: "AltLeft", ctrlKey: true });
         fireEvent.keyUp(getCanvas(), { code: "ControlLeft" });
-        await waitFor(async () =>
-          expect((await retrieveConfigs(key)).b).toMatchObject({ strokeColor: RED }),
-        );
+        await waitFor(async () => {
+          const configs = await retrieveConfigs(key);
+          expect([configs.b, configs.c]).toMatchObject([
+            { strokeColor: RED },
+            { strokeColor: RED },
+          ]);
+        });
         // The keys hold Cmd+C and Cmd+V, so the canvas must not copy and paste symbols.
         expect(Object.keys(await positionsOf(key)).sort()).toEqual(["a", "b", "c"]);
       });
@@ -1234,7 +1242,7 @@ describe("Schematic tab content", () => {
       const Bench = (): ReactElement => (
         <SchematicBench>
           <Counted id="keys">
-            <ArrangeKeys />
+            <Keys />
           </Counted>
         </SchematicBench>
       );
@@ -1270,15 +1278,20 @@ describe("Schematic tab content", () => {
       </>
     );
 
-    // Two tanks 200 apart, with the Arrange tab open on both.
-    const renderPair = async () => {
+    const ACROSS: schematic.Node[] = [
+      schematic.nodeZ.parse({ key: "a", position: { x: 0, y: 0 }, config: TANK }),
+      schematic.nodeZ.parse({ key: "b", position: { x: 200, y: 0 }, config: TANK }),
+    ];
+
+    // The tanks, two 200 apart across by default, with the Arrange tab open on all.
+    // Tanks with one shared gap wait for the tab to show it.
+    const renderArrange = async (
+      nodes = ACROSS,
+      field = "Gap across",
+      shared = true,
+    ) => {
       const rendered = await renderSchematic(Bench, {
-        schematic: {
-          nodes: [
-            { key: "a", position: { x: 0, y: 0 }, config: TANK },
-            { key: "b", position: { x: 200, y: 0 }, config: TANK },
-          ],
-        },
+        schematic: { nodes },
         sessionState: {
           editable: true,
           toolbar: {
@@ -1294,13 +1307,16 @@ describe("Schematic tab content", () => {
       await waitFor(() => getElement("b"));
       act(() => {
         rendered.store.dispatch(
-          Session.Schematic.setSelected({ key: rendered.key, selected: ["a", "b"] }),
+          Session.Schematic.setSelected({
+            key: rendered.key,
+            selected: nodes.map((n) => n.key),
+          }),
         );
       });
       fireEvent.click(await screen.findByRole("tab", { name: "Arrange" }));
-      const gap = await screen.findByLabelText<HTMLInputElement>("Gap across");
+      const gap = await screen.findByLabelText<HTMLInputElement>(field);
       // The tab measures the tanks on the frame after it opens.
-      await waitFor(() => expect(gap.value).toMatch(/^\d+$/));
+      if (shared) await waitFor(() => expect(gap.value).toMatch(/^\d+$/));
       return { ...rendered, gap, shown: Number(gap.value) };
     };
 
@@ -1322,7 +1338,7 @@ describe("Schematic tab content", () => {
     };
 
     it("should show the gap between the tanks", async () => {
-      const { shown } = await renderPair();
+      const { shown } = await renderArrange();
       const a = getElement("a").getBoundingClientRect();
       const b = getElement("b").getBoundingClientRect();
       // The canvas starts at a zoom of 1, so the gap on the screen is the gap.
@@ -1330,7 +1346,7 @@ describe("Schematic tab content", () => {
     });
 
     it("should place the tanks at a typed gap", async () => {
-      const { key, gap, shown } = await renderPair();
+      const { key, gap, shown } = await renderArrange();
       const width = 200 - shown;
       fireEvent.change(gap, { target: { value: "30" } });
       fireEvent.blur(gap);
@@ -1344,7 +1360,7 @@ describe("Schematic tab content", () => {
     });
 
     it("should change the gap by grid steps on a drag", async () => {
-      const { key, gap, shown } = await renderPair();
+      const { key, gap, shown } = await renderArrange();
       const release = dragGap(gap, DRAG);
       // A change of 10 snaps to two grid steps.
       await waitFor(() => expect(gap.value).toBe(String(shown + 12)));
@@ -1355,7 +1371,7 @@ describe("Schematic tab content", () => {
     });
 
     it("should change the gap by pixels on a drag while Alt is held", async () => {
-      const { key, gap, shown } = await renderPair();
+      const { key, gap, shown } = await renderArrange();
       fireEvent.keyDown(document.body, { code: "AltLeft", altKey: true });
       const release = dragGap(gap, DRAG);
       await waitFor(() => expect(gap.value).toBe(String(shown + 10)));
@@ -1364,6 +1380,84 @@ describe("Schematic tab content", () => {
       await waitFor(async () =>
         expect((await positionsOf(key)).b).toEqual({ x: 200 + 10, y: 0 }),
       );
+    });
+
+    describe("label above the lower tank", () => {
+      const labeled = (y: number): schematic.Node =>
+        schematic.nodeZ.parse({
+          key: "b",
+          position: { x: 0, y },
+          config: PSchematic.Node.createConfig({
+            variant: "tank",
+            label: { label: "Lower tank", orientation: "top" },
+          }),
+        });
+      const top = schematic.nodeZ.parse({
+        key: "a",
+        position: { x: 0, y: 0 },
+        config: TANK,
+      });
+      const DOWN = [top, labeled(300)];
+
+      // The canvas zooms out to fit the tanks, so screen sizes divide by the zoom.
+      const zoomOf = (): number => {
+        const viewport = document.querySelector<HTMLElement>(".react-flow__viewport");
+        return Number(/scale\(([\d.]+)\)/.exec(viewport?.style.transform ?? "")?.[1]);
+      };
+
+      const measure = () => {
+        const zoom = zoomOf();
+        const a = getElement("a").getBoundingClientRect();
+        const b = getElement("b").getBoundingClientRect();
+        const label = within(getElement("b"))
+          .getByText("Lower tank")
+          .closest(".pluto-grid__item")
+          ?.getBoundingClientRect();
+        assertDefined(label);
+        return {
+          aHeight: a.height / zoom,
+          gap: (label.top - a.bottom) / zoom,
+          lift: (b.top - label.top) / zoom,
+        };
+      };
+
+      it("should measure the gap down to the top of the label", async () => {
+        const { shown } = await renderArrange(DOWN, "Gap down");
+        const { gap, lift } = measure();
+        expect(lift).toBeGreaterThan(0);
+        expect(shown).toBe(Math.round(gap));
+      });
+
+      it("should place the label of the lower tank at a typed gap", async () => {
+        const { key, gap } = await renderArrange(DOWN, "Gap down");
+        const { aHeight, lift } = measure();
+        fireEvent.change(gap, { target: { value: "30" } });
+        fireEvent.blur(gap);
+        await waitFor(async () =>
+          expect((await positionsOf(key)).b.y).toBeCloseTo(aHeight + 30 + lift, 0),
+        );
+      });
+
+      it("should land the first handle of the labeled tank on the grid when spaced", async () => {
+        const bottom = schematic.nodeZ.parse({
+          key: "c",
+          position: { x: 0, y: 700 },
+          config: TANK,
+        });
+        const { key } = await renderArrange(
+          [top, labeled(500), bottom],
+          "Gap down",
+          false,
+        );
+        fireEvent.click(getIconButton(document.body, "distribute-y"));
+        await waitFor(async () => expect((await positionsOf(key)).b.y).not.toBe(500));
+        const position = (await positionsOf(key)).b;
+        const first = Diagram.measureNode("b", position, zoomOf()).handles[0];
+        assertDefined(first);
+        const { y } = first.absolutePosition;
+        const grid = Diagram.snap.GRID;
+        expect(Math.abs(y - Math.round(y / grid) * grid)).toBeLessThan(0.5);
+      });
     });
   });
 

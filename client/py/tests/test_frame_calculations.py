@@ -1905,8 +1905,23 @@ class TestStatOperationsAlignment:
     domains.
     """
 
-    def test_avg_operation_alignment_across_domains(self, client: sy.Synnax) -> None:
-        """Should correctly calculate avg with proper alignment per domain."""
+    @pytest.mark.parametrize(
+        ("op", "domain_one", "domain_two", "expected"),
+        [
+            ("avg", [10.0, 20.0, 30.0], [40.0, 50.0, 60.0], (20.0, 35.0)),
+            ("min", [30.0, 10.0, 20.0], [60.0, 40.0, 50.0], (10.0, 10.0)),
+            ("max", [10.0, 30.0, 20.0], [40.0, 60.0, 50.0], (30.0, 60.0)),
+        ],
+    )
+    def test_operation_alignment_across_domains(
+        self,
+        client: sy.Synnax,
+        op: Literal["avg", "min", "max"],
+        domain_one: list[float],
+        domain_two: list[float],
+        expected: tuple[float, float],
+    ) -> None:
+        """Should correctly calculate the operation with proper alignment per domain."""
         idx = client.channels.create(
             name=random_name(),
             data_type=sy.DataType.TIMESTAMP,
@@ -1920,46 +1935,23 @@ class TestStatOperationsAlignment:
         calc = client.channels.create(
             name=random_name(),
             expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="avg")],
+            operations=[sy.channel.Operation(type=op)],
         )
 
-        # First domain
-        with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            1 * sy.TimeSpan.SECOND,
-                            2 * sy.TimeSpan.SECOND,
-                            3 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    data.key: np.array([10.0, 20.0, 30.0], dtype=np.float32),
-                }
-            )
+        for first, values in ((1, domain_one), (6, domain_two)):
+            with client.open_writer(
+                first * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
+            ) as w:
+                w.write(
+                    {
+                        idx.key: np.array(
+                            [(first + i) * sy.TimeSpan.SECOND for i in range(3)],
+                            dtype=np.int64,
+                        ),
+                        data.key: np.array(values, dtype=np.float32),
+                    }
+                )
 
-        # Second domain
-        with client.open_writer(
-            6 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            6 * sy.TimeSpan.SECOND,
-                            7 * sy.TimeSpan.SECOND,
-                            8 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    data.key: np.array([40.0, 50.0, 60.0], dtype=np.float32),
-                }
-            )
-
-        # Read calculated channel
         res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
         calc_multi = res[calc.key]
         idx_multi = res[calc.index]
@@ -1968,177 +1960,15 @@ class TestStatOperationsAlignment:
         assert len(calc_multi.series) == 2
         assert len(idx_multi.series) == 2
 
-        # Verify domain 0 alignment
-        assert calc_multi.series[0].alignment.domain_index == 0
-        assert calc_multi.series[0].alignment.sample_index == 0
-        assert idx_multi.series[0].alignment.domain_index == 0
-
-        # Verify domain 1 alignment
-        assert calc_multi.series[1].alignment.domain_index == 1
-        assert calc_multi.series[1].alignment.sample_index == 0
-        assert idx_multi.series[1].alignment.domain_index == 1
-
-        assert calc_multi.series[0][0] == pytest.approx(20.0)
-        assert calc_multi.series[1][0] == pytest.approx(35.0)
-
-        assert calc_multi.series[0].alignment == idx_multi.series[0].alignment
-        assert calc_multi.series[1].alignment == idx_multi.series[1].alignment
-
-    def test_min_operation_alignment_across_domains(self, client: sy.Synnax) -> None:
-        """Should correctly calculate min with proper alignment per domain."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
-        calc = client.channels.create(
-            name=random_name(),
-            expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="min")],
-        )
-
-        # First domain
-        with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            1 * sy.TimeSpan.SECOND,
-                            2 * sy.TimeSpan.SECOND,
-                            3 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    data.key: np.array([30.0, 10.0, 20.0], dtype=np.float32),
-                }
+        for domain in (0, 1):
+            assert calc_multi.series[domain].alignment.domain_index == domain
+            assert calc_multi.series[domain].alignment.sample_index == 0
+            assert idx_multi.series[domain].alignment.domain_index == domain
+            assert calc_multi.series[domain][0] == pytest.approx(expected[domain])
+            assert (
+                calc_multi.series[domain].alignment
+                == idx_multi.series[domain].alignment
             )
-
-        # Second domain
-        with client.open_writer(
-            6 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            6 * sy.TimeSpan.SECOND,
-                            7 * sy.TimeSpan.SECOND,
-                            8 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    data.key: np.array([60.0, 40.0, 50.0], dtype=np.float32),
-                }
-            )
-
-        # Read calculated channel
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
-        calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
-
-        # Should have 2 series (one per domain)
-        assert len(calc_multi.series) == 2
-        assert len(idx_multi.series) == 2
-
-        # Verify domain 0 alignment
-        assert calc_multi.series[0].alignment.domain_index == 0
-        assert calc_multi.series[0].alignment.sample_index == 0
-
-        # Verify domain 1 alignment
-        assert calc_multi.series[1].alignment.domain_index == 1
-        assert calc_multi.series[1].alignment.sample_index == 0
-
-        assert calc_multi.series[0][0] == pytest.approx(10.0)
-        assert calc_multi.series[1][0] == pytest.approx(10.0)
-
-        # Verify calc and index alignments match
-        assert calc_multi.series[0].alignment == idx_multi.series[0].alignment
-        assert calc_multi.series[1].alignment == idx_multi.series[1].alignment
-
-    def test_max_operation_alignment_across_domains(self, client: sy.Synnax) -> None:
-        """Should correctly calculate max with proper alignment per domain."""
-        idx = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            data_type=sy.DataType.FLOAT32,
-            index=idx.key,
-        )
-        calc = client.channels.create(
-            name=random_name(),
-            expression=f"return {data.name}",
-            operations=[sy.channel.Operation(type="max")],
-        )
-
-        # First domain
-        with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            1 * sy.TimeSpan.SECOND,
-                            2 * sy.TimeSpan.SECOND,
-                            3 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    data.key: np.array([10.0, 30.0, 20.0], dtype=np.float32),
-                }
-            )
-
-        # Second domain
-        with client.open_writer(
-            6 * sy.TimeSpan.SECOND, [idx.key, data.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            6 * sy.TimeSpan.SECOND,
-                            7 * sy.TimeSpan.SECOND,
-                            8 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    data.key: np.array([40.0, 60.0, 50.0], dtype=np.float32),
-                }
-            )
-
-        # Read calculated channel
-        res = client.read(sy.TimeRange.MAX, [calc.key, calc.index])
-        calc_multi = res[calc.key]
-        idx_multi = res[calc.index]
-
-        # Should have 2 series (one per domain)
-        assert len(calc_multi.series) == 2
-        assert len(idx_multi.series) == 2
-
-        # Verify domain 0 alignment
-        assert calc_multi.series[0].alignment.domain_index == 0
-        assert calc_multi.series[0].alignment.sample_index == 0
-
-        # Verify domain 1 alignment
-        assert calc_multi.series[1].alignment.domain_index == 1
-        assert calc_multi.series[1].alignment.sample_index == 0
-
-        assert calc_multi.series[0][0] == pytest.approx(30.0)
-        assert calc_multi.series[1][0] == pytest.approx(60.0)
-
-        # Verify calc and index alignments match
-        assert calc_multi.series[0].alignment == idx_multi.series[0].alignment
-        assert calc_multi.series[1].alignment == idx_multi.series[1].alignment
 
     def test_literal_minus_f32_should_succeed(self, client: sy.Synnax) -> None:
         """Regression: literal on left side of f32 channel should coerce to f32.

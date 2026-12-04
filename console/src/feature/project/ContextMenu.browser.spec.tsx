@@ -26,10 +26,13 @@ describe("Project.ContextMenu", () => {
   it("should act on the project from its key alone", async () => {
     const proj = await createProject();
     const onRename = vi.fn();
-    await renderResourceMenu(
+    const { store } = await renderResourceMenu(
       <Project.ContextMenu keys={[proj.key]} onRename={onRename} />,
       { client },
     );
+    act(() => {
+      store.dispatch(Session.Project.select(proj.key));
+    });
     fireEvent.click(await screen.findByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: proj.key }));
     for (const item of [
