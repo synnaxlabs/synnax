@@ -17,6 +17,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "google/protobuf/empty.pb.h"
@@ -183,11 +184,14 @@ class Middleware final : public freighter::PassthroughMiddleware {
         grpc::auth::SessionCreateRequest req;
         *req.mutable_proof() = this->proof;
         const std::string target = "/auth/session/create";
-        auto [res, err] = canceler != nullptr
-                            ? create_client->send_cancellable(target, req, canceler)
-                        : deadline.has_value()
-                            ? create_client->send_until(target, req, *deadline)
-                            : create_client->send(target, req);
+        grpc::auth::SessionCreateResponse res;
+        x::errors::Error err;
+        if (canceler != nullptr)
+            std::tie(res, err) = create_client->send_cancellable(target, req, canceler);
+        else if (deadline.has_value())
+            std::tie(res, err) = create_client->send_until(target, req, *deadline);
+        else
+            std::tie(res, err) = create_client->send(target, req);
         if (err) return err;
         auto [session, session_err] = session_from_pb(res.session());
         if (session_err) return session_err;
