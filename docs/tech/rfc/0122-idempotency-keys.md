@@ -25,11 +25,14 @@ The key is the `Idempotency-Key` header of
 `draft-ietf-httpapi-idempotency-key-header-09`: a string chosen by the client, with a
 UUIDv4 advised. Freighter params carry it on every transport: an HTTP header, and gRPC
 metadata as `idempotency-key`, since gRPC allows only lowercase keys
-(`client/cpp/auth/auth.h:35`). The Core reads both forms, as it does for `Authorization`
+(`client/cpp/auth/auth.h:35`). The Core reads both, as it does for `Authorization`
 (`core/pkg/api/auth/middleware.go:113`). Creates are unary, so WebSocket streams do not
-take it. With the methods of RFC 0123, the header applies to `POST` and `PATCH`. This
-RFC converts only creates, which are `POST`; a `PATCH` route rejects the header until a
-later change converts it.
+take it. Under RFC 0123 every write stays `POST`, so the header applies to `POST` only.
+
+The draft defines the value as an RFC 9651 Structured Field String, so it is quoted:
+`Idempotency-Key: "8e03978e-..."`. Every client sends the quoted form. The Core parses
+it as an sf-string on both transports and rejects an unquoted value with a validation
+error. No shipped client sends the header, so no bare form needs support.
 
 The TS unary client already takes per-call params (`freighter/ts/src/unary.ts:29`); the
 C++ and Python ones get an optional params argument. A create takes a batch, and the key
