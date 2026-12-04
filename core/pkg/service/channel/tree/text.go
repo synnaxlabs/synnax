@@ -283,8 +283,6 @@ func (s *Service) Refresh(ctx context.Context) error {
 
 // holderText is the text plan of one holder record.
 type holderText struct {
-	// src is the text that the plan read and analyzed.
-	src string
 	// lookups records the channel lookups of the analysis of src.
 	lookups *channel.Lookups
 	// edits are the edits that the plan makes to src.
@@ -378,7 +376,7 @@ func (s *Service) planSource(
 	src string,
 ) (holderText, bool, error) {
 	cfg := s.textConfig()
-	ht := holderText{src: src, lookups: &channel.Lookups{}}
+	ht := holderText{lookups: &channel.Lookups{}}
 	scopeAt, parsed, err := s.cfg.TextHolders[id.Type].Analyze(
 		ctx,
 		snap,
@@ -419,7 +417,7 @@ func (s *Service) planSource(
 
 // checkTexts returns the text plan of c against tx, under the write lock, from p. It
 // plans again every holder when p is nil or p's change differs from c, each holder
-// written since p, and each holder of p whose text or lookups changed.
+// written since p, and each holder of p whose lookups changed.
 func (s *Service) checkTexts(
 	ctx context.Context,
 	tx gorp.Snapshot,
@@ -456,25 +454,16 @@ func (s *Service) checkTexts(
 		}
 	}
 	for id, ht := range holders {
-		src, ok, err := s.cfg.TextHolders[id.Type].Read(ctx, tx, id)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			delete(holders, id)
-			continue
-		}
 		same, err := ht.lookups.Unchanged(ctx, tx)
 		if err != nil {
 			return nil, err
 		}
-		if src == ht.src && same {
+		if same {
 			continue
 		}
-		if ht, _, err = s.planSource(ctx, tx, c, id, src); err != nil {
+		if holders[id], _, err = s.planText(ctx, tx, c, id); err != nil {
 			return nil, err
 		}
-		holders[id] = ht
 	}
 	return holders, nil
 }
@@ -511,26 +500,28 @@ func (s *Service) planAll(
 	return holders, nil
 }
 
-// textEntries returns an entry for each record of holders with an edit or a note,
-// sorted by record, and the records whose edits apply by chosen. A record with an edit
-// takes update_text, or keep when picked, with both as choices when choices is true.
-// A record with only notes keeps its text and offers no choice. A record that skip
-// holds gets no entry, since another entry covers it.
-func textEntries(
+// texting is the text part of a plan, and the records whose edits applying it writes.
+type texting struct {
+	holders map[resource.ID]holderText
+	edited  set.Set[resource.ID]
+}
+
+// mergeTexts returns entries with an entry for each record of holders with an edit or a
+// note, sorted by record, and the text part of the plan. A record with an edit takes
+// update_text, or keep when picked, with both as choices when choices is true. A record
+// with only notes keeps its text and offers no choice.
+func mergeTexts(
+	entries []impact.Entry,
 	holders map[resource.ID]holderText,
 	chosen *impact.Picks,
 	choices bool,
-	skip func(resource.ID) bool,
-) ([]impact.Entry, set.Set[resource.ID], error) {
+) ([]impact.Entry, texting, error) {
 	var (
-		entries []impact.Entry
-		edited  = make(set.Set[resource.ID])
+		all    = slices.Clone(entries)
+		edited = make(set.Set[resource.ID])
 	)
 	for id, ht := range holders {
 		if len(ht.edits) == 0 && len(ht.notes) == 0 {
-			continue
-		}
-		if skip != nil && skip(id) {
 			continue
 		}
 		e := impact.Entry{Record: id, Effect: impact.EffectKeep, Notes: ht.notes}
@@ -542,7 +533,7 @@ func textEntries(
 				if chosen != nil {
 					var err error
 					if e.Effect, err = chosen.Of(e); err != nil {
-						return nil, nil, err
+						return nil, texting{}, err
 					}
 				}
 			}
@@ -550,55 +541,8 @@ func textEntries(
 				edited.Add(id)
 			}
 		}
-		entries = append(entries, e)
+		all = append(all, e)
 	}
-	slices.SortFunc(entries, impact.CompareEntries)
-	return entries, edited, nil
-}
-
-// texting is the text part of a plan, and the records whose edits applying it writes.
-type texting struct {
-	holders map[resource.ID]holderText
-	edited  set.Set[resource.ID]
-}
-
-// mergeTexts returns entries with the text entries of holders, sorted, and the text
-// part of the plan. A record that entries already holds keeps its entry and takes its
-// notes, and its edits apply when that entry takes retarget, since keep leaves both its
-// links and its text. The other records take entries as textEntries gives them.
-func mergeTexts(
-	entries []impact.Entry,
-	holders map[resource.ID]holderText,
-	chosen *impact.Picks,
-	choices bool,
-) ([]impact.Entry, texting, error) {
-	at := make(map[resource.ID]int, len(entries))
-	for i, e := range entries {
-		at[e.Record] = i
-	}
-	texts, edited, err := textEntries(
-		holders,
-		chosen,
-		choices,
-		func(id resource.ID) bool {
-			_, ok := at[id]
-			return ok
-		},
-	)
-	if err != nil {
-		return nil, texting{}, err
-	}
-	for id, ht := range holders {
-		i, ok := at[id]
-		if !ok {
-			continue
-		}
-		entries[i].Notes = ht.notes
-		if len(ht.edits) > 0 && entries[i].Effect == impact.EffectRetarget {
-			edited.Add(id)
-		}
-	}
-	all := slices.Concat(entries, texts)
 	slices.SortFunc(all, impact.CompareEntries)
 	return all, texting{holders: holders, edited: edited}, nil
 }
