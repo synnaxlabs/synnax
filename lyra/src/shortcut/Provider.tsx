@@ -62,6 +62,7 @@ const reachesCommands = (chord: Chord): boolean =>
   chord.key === "Escape" || (chord.mod && !fieldKeeps(chord));
 
 interface Handler {
+  command: string;
   node: Node;
   order: number;
   run: RefObject<() => void>;
@@ -82,6 +83,8 @@ export interface ContextValue {
   available: (command: string) => boolean;
   /** @returns the bindings of the command. */
   bindings: (command: string) => Binding[];
+  /** @returns the command that the binding runs now, or undefined when none does. */
+  commandOf: (binding: Binding) => string | undefined;
   /** The platform that decides what Mod means. */
   os: runtime.OS | undefined;
 }
@@ -154,7 +157,7 @@ export const Provider = ({
     },
     next: () => ++order.current,
     provide: (command, node, run) => {
-      const handler: Handler = { node, order: order.current++, run };
+      const handler: Handler = { command, node, order: order.current++, run };
       handlers.current.set(command, [
         ...(handlers.current.get(command) ?? []),
         handler,
@@ -261,6 +264,8 @@ export const Provider = ({
     },
     available: (command) => winner([command]) != null,
     bindings: (command) => parsed.byCommand.get(command) ?? [],
+    commandOf: (binding) =>
+      winner(parsed.byBinding.get(format(binding)) ?? [])?.command,
     os,
   };
 

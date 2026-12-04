@@ -226,6 +226,15 @@ describe("app/command handlers", () => {
       expect(isWindowOpen(store)).toBe(true);
     });
 
+    it("should keep the window when it loses focus during the hold", async () => {
+      const store = await renderHandlers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      act(() => hold("w"));
+      act(() => void fireEvent.blur(window));
+      act(() => void vi.advanceTimersByTime(400));
+      expect(isWindowOpen(store)).toBe(true);
+    });
+
     // A browser page cannot close its own tab, so the reducer must not drop the
     // window either: the panel selectors key off it.
     it("should keep the window in the browser", async () => {
@@ -344,6 +353,30 @@ describe("app/command handlers", () => {
       const { pan, tabKey } = await resourceTab();
       await renderWindow(pan);
       const name = await screen.findByText(tabName(tabKey));
+      act(() => press("e"));
+      expect(name.getAttribute("contenteditable")).not.toBe("true");
+    });
+
+    it("should leave the name alone for a user who may not update the resource", async () => {
+      const { pan, tabKey } = await resourceTab();
+      const reader = await createTestClientWithGrants(client, {
+        retrieve: [panel.TYPE_RESOURCE_ID, log.TYPE_RESOURCE_ID],
+      });
+      const store = await renderWindow(pan, reader);
+      focusTab(store, pan.key, tabKey);
+      await screen.findByText(/can edit false/);
+      const name = await screen.findByText(tabName(tabKey));
+      act(() => press("e"));
+      expect(name.getAttribute("contenteditable")).not.toBe("true");
+    });
+
+    it("should leave the name of a view tab alone", async () => {
+      const tab = viewTab();
+      const pan = await createServerPanel(client, { variant: "leaf", tabs: [tab] });
+      const store = await renderWindow(pan);
+      focusTab(store, pan.key, tab.key);
+      await screen.findByText(/can edit true/);
+      const name = await screen.findByText(tabName(tab.key));
       act(() => press("e"));
       expect(name.getAttribute("contenteditable")).not.toBe("true");
     });
