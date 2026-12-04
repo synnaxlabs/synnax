@@ -14,11 +14,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Code } from "@/code";
 
-const { registerExtensionMock, registerFileURLMock, updateMock } = vi.hoisted(() => ({
-  registerExtensionMock: vi.fn(),
-  registerFileURLMock: vi.fn(),
-  updateMock: vi.fn(),
-}));
+const { registerExtensionMock, registerFileURLMock, updateMock, whenReadyMock } =
+  vi.hoisted(() => ({
+    registerExtensionMock: vi.fn(),
+    registerFileURLMock: vi.fn(),
+    updateMock: vi.fn(),
+    whenReadyMock: vi.fn(async () => {}),
+  }));
 vi.mock("@codingame/monaco-vscode-api/extensions", () => ({
   registerExtension: registerExtensionMock,
   ExtensionHostKind: { LocalProcess: 1 },
@@ -55,7 +57,10 @@ const LANGUAGE: Code.Language = {
 describe("language", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    registerExtensionMock.mockReturnValue({ registerFileUrl: registerFileURLMock });
+    registerExtensionMock.mockReturnValue({
+      registerFileUrl: registerFileURLMock,
+      whenReady: whenReadyMock,
+    });
   });
 
   describe("BASE_THEMES", () => {
@@ -97,6 +102,25 @@ describe("language", () => {
       const [, url] = registerFileURLMock.mock.calls[0] as [string, string];
       const body = url.slice(url.indexOf(",") + 1);
       expect(decodeURIComponent(body)).toBe(raw);
+    });
+
+    it("should resolve only once Monaco has added the language", async () => {
+      let ready = (): void => {};
+      whenReadyMock.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          ready = resolve;
+        }),
+      );
+      let registered = false;
+      const done = Code.registerLanguage(LANGUAGE).then(() => {
+        registered = true;
+      });
+      await vi.waitFor(() => expect(whenReadyMock).toHaveBeenCalled());
+      expect(registered).toBe(false);
+      expect(updateMock).not.toHaveBeenCalled();
+      ready();
+      await done;
+      expect(updateMock).toHaveBeenCalled();
     });
   });
 });

@@ -7,6 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -73,6 +74,8 @@ The Console creates a command channel for each field on a channel. It names the 
 after the device, the position of the target, and the field, such as
 `Controller_1_setpoint_cmd`. A message needs at least one field on a channel. When you
 select a message that has a cycle time, the Console sets **Period** to the cycle time.
+
+<Video id="hardware/udp/write-task" label="Create and start a UDP write task" />
 
   </Fragment>
   <Fragment slot="python">

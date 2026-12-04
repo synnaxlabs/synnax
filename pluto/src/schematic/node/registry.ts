@@ -136,7 +136,7 @@ const nonZero = (key: channel.Key | undefined): channel.Key | undefined =>
  * first binding that reads a channel. The command slot of every other node is its
  * command channel, and the state slot is its channel or its state channel.
  */
-export const slotsOf = (config: Config, spec?: Bindable): Slots => {
+export const slotChannelsOf = (config: Config, spec?: Bindable): Slots => {
   if (config.variant === SYMBOL_VARIANT) {
     const first = spec?.states[0]?.key;
     const binding =
@@ -238,8 +238,8 @@ export const changeConfig = <V extends Variant>(
       ? schematic.dropOrphans(fields, spec.states, spec.commands)
       : fields;
   const held = new Set([...channelsOf(next), ...commandChannelsOf(next)]);
-  const kept = slotsOf(next, spec);
-  const moved = slotsOf(config);
+  const kept = slotChannelsOf(next, spec);
+  const moved = slotChannelsOf(config);
   const carry = (slot: Slot): channel.Key | undefined => {
     const key = moved[slot];
     return kept[slot] ?? (key == null || held.has(key) ? undefined : key);

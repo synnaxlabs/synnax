@@ -36,10 +36,11 @@ public:
     /// task on dev holds it open. Each open claims the port for dev until the port
     /// closes. A missing or busy port does not fail, since each turn on the connection
     /// opens it again.
+    /// @param report gets each change in whether the tasks on dev reach it.
     /// @returns transport::CONFIG_ERROR naming the device that has the port open, or
     /// when another task holds dev with other port settings or the port cannot apply
     /// them, and transport::CRITICAL_ERROR when reopening cannot fix the failure.
     std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
-    acquire(const Device &dev);
+    acquire(const Device &dev, const transport::Report &report = nullptr);
 };
 }

@@ -13,6 +13,9 @@ import { z } from "zod";
 /** The grid pitch, in diagram pixels. */
 export const GRID = 6;
 
+/** The pitch of the major grid, every fourth grid line, in diagram pixels. */
+export const MAJOR_GRID = GRID * 4;
+
 /**
  * The point of a node that a drag snaps: the top left corner of its box, its handles,
  * or its handles with the handle at the other end of an edge first.

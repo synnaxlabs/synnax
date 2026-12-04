@@ -15,9 +15,6 @@ import { useContext } from "@/vis/diagram/Context";
 import { snap } from "@/vis/diagram/snap";
 import { selectZoom } from "@/vis/diagram/util";
 
-// A major dot marks every fourth grid line.
-const MAJOR_GAP = snap.GRID * 4;
-
 /**
  * The dot grid of an editable diagram. While the diagram snaps, it shows the snap grid:
  * major dots that fade out below 50%, and a dot on each grid line that fades in from
@@ -36,7 +33,12 @@ export const Background = (): ReactElement | null => {
   return (
     <>
       {major > 0 && (
-        <Base id="major" gap={MAJOR_GAP} size={1.4 * k} style={{ opacity: major }} />
+        <Base
+          id="major"
+          gap={snap.MAJOR_GRID}
+          size={1.4 * k}
+          style={{ opacity: major }}
+        />
       )}
       {minor > 0 && (
         <Base id="minor" gap={snap.GRID} size={0.8 * k} style={{ opacity: minor }} />

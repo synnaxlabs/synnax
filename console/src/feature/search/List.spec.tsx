@@ -12,8 +12,8 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
@@ -21,15 +21,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
 import { LinePlot } from "@/feature/lineplot";
+import { Panel } from "@/feature/panel";
 import { Search } from "@/feature/search";
+import { Command } from "@/platform/command";
 import { Palette } from "@/platform/palette";
 import { Search as PlatformSearch } from "@/platform/search";
+import { Tree } from "@/platform/tree";
 import { Triggers as PlatformTriggers } from "@/platform/triggers";
 import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
 
 const PLACEHOLDER = <>Search</>;
+
+// The keys of the rename commands, which share Mod+E.
+const BINDINGS = Command.createBindings([...Panel.COMMANDS, ...Tree.COMMANDS]);
 
 interface HarnessProps {
   items?: PlatformSearch.ListItems;
@@ -62,7 +68,7 @@ const renderSearch = async (
   items?: PlatformSearch.ListItems,
   workspace?: ReactNode,
 ): Promise<void> => {
-  const { wrapper } = await createConsoleWrapper({ client });
+  const { wrapper } = await createConsoleWrapper({ client, bindings: BINDINGS });
   render(<Harness items={items}>{workspace}</Harness>, { wrapper });
 };
 
@@ -73,6 +79,7 @@ const press = (...codes: string[]): void => {
   const input = searchInput();
   const modifiers = {
     metaKey: codes.some((code) => code.startsWith("Meta")),
+    ctrlKey: codes.some((code) => code.startsWith("Control")),
     altKey: codes.some((code) => code.startsWith("Alt")),
   };
   codes.forEach((code) => fireEvent.keyDown(input, { code, ...modifiers }));
@@ -101,6 +108,15 @@ const searchInput = (): HTMLInputElement => {
   return input;
 };
 
+// The details pane also shows the name of the highlighted result, so a spec looks for
+// a result's name only in the list.
+const findListed = async (name: string): Promise<void> => {
+  await waitFor(() => {
+    const items = document.querySelectorAll(".console-palette__list .lyra-list__item");
+    expect([...items].some((item) => item.textContent?.includes(name))).toBe(true);
+  });
+};
+
 describe("Search.List", () => {
   it("shows the empty state once the search answers with nothing", async () => {
     await renderSearch({});
@@ -125,7 +141,7 @@ describe("Search.List", () => {
       limit: 1,
     });
     await renderSearch();
-    expect(await screen.findByText(first.name)).toBeTruthy();
+    await findListed(first.name);
     expect(screen.queryByText("No resources found")).toBeNull();
   });
 
@@ -137,7 +153,7 @@ describe("Search.List", () => {
     });
     await renderSearch();
     fireEvent.change(searchInput(), { target: { value: ch.name } });
-    await waitFor(() => expect(screen.getByText(ch.name)).toBeTruthy());
+    await findListed(ch.name);
   });
 
   it("shows the new name of a result renamed while the palette is open", async () => {
@@ -146,9 +162,9 @@ describe("Search.List", () => {
     const plot = await client.lineplots.create({ project: proj.key, name: token });
     await renderSearch(LinePlot.SEARCH_LIST_ITEMS);
     fireEvent.change(searchInput(), { target: { value: token } });
-    await screen.findByText(token);
+    await findListed(token);
     await client.lineplots.rename(plot.key, `${token} renamed`);
-    expect(await screen.findByText(`${token} renamed`)).toBeTruthy();
+    await findListed(`${token} renamed`);
   });
 
   it("fires a search item's onSelect exactly once per mouse click", async () => {
@@ -215,21 +231,25 @@ describe("Search.List", () => {
       ContextMenu,
     });
 
-    // A focused tab that renames on Cmd+E and saves on Cmd+Enter, at the default
-    // priority, as the workspace does.
-    const Workspace = (): ReactElement => {
-      Triggers.use({
-        triggers: [["Control", "E"]],
-        callback: ({ stage }) => {
-          if (stage === "start") renameTab();
-        },
-      });
-      return (
+    const RenameTab = (): null => {
+      Shortcut.useCommand(Panel.RENAME_TAB_COMMAND, renameTab);
+      return null;
+    };
+
+    // A focused tab that renames on Mod+E and saves on Cmd+Enter. Its area sits deeper
+    // than the palette's, so only the focus lets the palette win.
+    const Workspace = (): ReactElement => (
+      <>
+        <Shortcut.Area active>
+          <Shortcut.Area active>
+            <RenameTab />
+          </Shortcut.Area>
+        </Shortcut.Area>
         <Button.Button trigger={PlatformTriggers.SAVE} onClick={save}>
           Save
         </Button.Button>
-      );
-    };
+      </>
+    );
 
     const renderActions = async (count: number): Promise<channel.Channel[]> => {
       const channels = await createChannels(count);
@@ -254,9 +274,9 @@ describe("Search.List", () => {
       expect(onSelect.mock.calls[0][0].name).toEqual(ch.name);
     });
 
-    it("renames the result and not the focused tab on Cmd+E", async () => {
+    it("renames the result and not the focused tab on Mod+E", async () => {
       await renderActions(1);
-      press("MetaLeft", "KeyE");
+      press("ControlLeft", "KeyE");
       expect(rename).toHaveBeenCalledTimes(1);
       expect(renameTab).not.toHaveBeenCalled();
     });

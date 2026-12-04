@@ -20,9 +20,6 @@ import { Scope } from "@/schematic/scope";
 import { Synnax } from "@/synnax";
 import { Diagram } from "@/vis/diagram";
 
-// These hooks read the registry of every symbol, so they stay out of queries.ts, which
-// the Console loads at startup.
-
 export interface AddNodeProps<V extends Node.Variant = Node.Variant> {
   key: string;
   /**

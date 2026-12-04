@@ -236,6 +236,103 @@ describe("Diagram.useTriggers", () => {
       press("ControlLeft", "KeyD");
       expect(onDuplicate).not.toHaveBeenCalled();
     });
+
+    // A browser bookmarks the page on Control+D.
+    const pressDuplicate = (): boolean => {
+      fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
+      return !fireEvent.keyDown(document.body, { code: "KeyD", ctrlKey: true });
+    };
+
+    it("should keep the browser from acting on Control+D when it duplicates", () => {
+      renderInDiagram({ onDuplicate: vi.fn() }, focused);
+      expect(pressDuplicate()).toBe(true);
+    });
+
+    it.each([
+      { name: "a read-only diagram", props: { editable: false }, context: focused },
+      { name: "no focus", props: {}, context: {} },
+    ])("should leave Control+D to the browser with $name", ({ props, context }) => {
+      renderInDiagram({ onDuplicate: vi.fn(), ...props }, context);
+      expect(pressDuplicate()).toBe(false);
+    });
+
+    it("should leave Control+D to the browser without a duplicate handler", () => {
+      renderInDiagram({}, focused);
+      expect(pressDuplicate()).toBe(false);
+    });
+  });
+
+  describe("menu keys", () => {
+    const focused = { hasFocus: () => true };
+
+    // Returns whether the browser default of each event ran.
+    const pressShiftF10 = (): boolean[] => {
+      const init = { code: "F10", shiftKey: true };
+      fireEvent.keyDown(document.body, { code: "ShiftLeft", shiftKey: true });
+      const prevented = [
+        !fireEvent.keyDown(document.body, init),
+        !fireEvent.keyUp(document.body, init),
+      ];
+      fireEvent.keyUp(document.body, { code: "ShiftLeft" });
+      return prevented;
+    };
+
+    it("should open the menu on a press of Shift+F10 and keep the browser out", () => {
+      const onMenuKey = vi.fn();
+      renderInDiagram({ onMenuKey }, focused);
+      fireEvent.keyDown(document.body, { code: "ShiftLeft", shiftKey: true });
+      expect(!fireEvent.keyDown(document.body, { code: "F10", shiftKey: true })).toBe(
+        true,
+      );
+      expect(onMenuKey).toHaveBeenCalledOnce();
+    });
+
+    it("should open the menu on a release of the Menu key and keep the browser out", () => {
+      const onMenuKey = vi.fn();
+      renderInDiagram({ onMenuKey }, focused);
+      expect(!fireEvent.keyDown(document.body, { code: "ContextMenu" })).toBe(true);
+      expect(onMenuKey).not.toHaveBeenCalled();
+      expect(!fireEvent.keyUp(document.body, { code: "ContextMenu" })).toBe(true);
+      expect(onMenuKey).toHaveBeenCalledOnce();
+    });
+
+    it("should open the menu again on a quick second press of Shift+F10", () => {
+      const onMenuKey = vi.fn();
+      renderInDiagram({ onMenuKey }, focused);
+      pressShiftF10();
+      pressShiftF10();
+      expect(onMenuKey).toHaveBeenCalledTimes(2);
+    });
+
+    // The Console turns the other keys off in view mode.
+    it.each([
+      { name: "a read-only diagram", props: { editable: false } },
+      { name: "the other keys turned off", props: { enabled: false } },
+    ])("should open the menu on $name", ({ props }) => {
+      const onMenuKey = vi.fn();
+      renderInDiagram({ onMenuKey, ...props }, focused);
+      pressShiftF10();
+      expect(onMenuKey).toHaveBeenCalledOnce();
+    });
+
+    it("should leave the menu keys to the browser without the focus", () => {
+      const onMenuKey = vi.fn();
+      renderInDiagram({ onMenuKey }, {});
+      expect(pressShiftF10()).toEqual([false, false]);
+      expect(onMenuKey).not.toHaveBeenCalled();
+    });
+
+    it("should leave the menu keys to the browser without a menu", () => {
+      renderInDiagram({}, focused);
+      expect(pressShiftF10()).toEqual([false, false]);
+    });
+
+    it("should not open the menu on Control+Shift+F10", () => {
+      const onMenuKey = vi.fn();
+      renderInDiagram({ onMenuKey }, focused);
+      press("ControlLeft", "ShiftLeft", "F10");
+      expect(onMenuKey).not.toHaveBeenCalled();
+    });
   });
 
   describe("snap", () => {

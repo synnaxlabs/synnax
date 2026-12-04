@@ -1333,7 +1333,7 @@ var _ = Describe("Task", Ordered, func() {
 					return stat.NewWriter(tx).Set(ctx, &st)
 				})).To(Succeed())
 			}
-			const unfitDescription = "The config no longer fits: device: status is " +
+			const unfitDescription = "The config does not fit: device: status is " +
 				"broken. Change the config, then deploy the task."
 
 			It("Should report a record write that the config no longer fits on the "+
@@ -1346,6 +1346,19 @@ var _ = Describe("Task", Ordered, func() {
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Message).To(Equal("Task cannot start"))
 				Expect(st.Description).To(Equal(unfitDescription))
+			})
+
+			It("Should report a config edit that does not fit on a task that was "+
+				"never deployed", func(ctx SpecContext) {
+				setStatus(ctx, db, stat, "st-other", brokenMessage)
+				Expect(dispatch(ctx, watched.Key, "dk", []task.Action{
+					set([]string{"config", "device"}, "st-other"),
+				})).Error().ToNot(HaveOccurred())
+				st := taskStatus(ctx)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Message).To(Equal("Task cannot start"))
+				Expect(st.Description).To(Equal(unfitDescription))
+				Expect(st.Details.ConfigHash).To(BeEmpty())
 			})
 
 			It("Should keep the details of a running instance in the error", func(
@@ -1435,7 +1448,7 @@ var _ = Describe("Task", Ordered, func() {
 					To(BeEmpty())
 				st := taskStatus(ctx)
 				Expect(st.Variant).To(Equal(status.VariantError))
-				Expect(st.Description).To(Equal("The config no longer fits: device: " +
+				Expect(st.Description).To(Equal("The config does not fit: device: " +
 					"names no status. Change the config, then deploy the task."))
 			})
 

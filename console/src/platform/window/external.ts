@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/platform/window/Buttons";
+export * from "@/platform/window/commands";
 export * from "@/platform/window/Controls";
 export * from "@/platform/window/useDropOutside";

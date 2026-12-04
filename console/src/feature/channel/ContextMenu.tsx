@@ -17,8 +17,8 @@ import type { ReactElement, ReactNode } from "react";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
+import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
-import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 
 /** An item of the channel menu that a surface can replace with its own. */
@@ -65,10 +65,7 @@ export const ContextMenu = ({
   const canDelete = Access.useDeleteGranted(ids);
   const handleLink = Core.useCopyLinkToClipboard();
   const openCalculated = Channel.useCalculatedModal();
-  const confirm = Modals.useConfirmDelete({ type: "Channel" });
-  const { update: handleDelete } = PChannel.useDelete({
-    beforeUpdate: async () => await confirm(channels),
-  });
+  const openDelete = Impact.useDialog();
   // A click on empty space, or channels that still load, leave nothing to act on.
   if (channels.length === 0)
     return (
@@ -125,7 +122,13 @@ export const ContextMenu = ({
       )}
       {extraMenuItems}
       <Menu.Divider />
-      {canDelete && <Base.DeleteItem onClick={() => handleDelete(keys)} />}
+      {canDelete && (
+        <Base.DeleteItem
+          onClick={() =>
+            openDelete({ channels: keys, names: channels.map((ch) => ch.name) })
+          }
+        />
+      )}
       <Menu.Divider />
       <Base.ReloadConsoleItem />
     </Base.Menu>

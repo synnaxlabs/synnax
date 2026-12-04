@@ -409,6 +409,76 @@ describe("group", () => {
     });
   });
 
+  describe("isLocked", () => {
+    const params = (keys: string[], nodes: schematic.Node[]) => ({
+      keys,
+      parentOf: forestParentOf,
+      lines: forestLines,
+      pinned: Group.pinnedOf(nodes, forestLines),
+    });
+
+    it("should be true when each symbol and group that acts alone is pinned", () => {
+      const nodes = lock(forestNodes, "mid1", "l1");
+      expect(Group.isLocked(params(["mid1", "s2", "e1", "l1"], nodes))).toBe(true);
+    });
+
+    it("should be false when one of them is not pinned", () => {
+      expect(Group.isLocked(params(["l1", "l2"], lock(forestNodes, "l1")))).toBe(false);
+    });
+
+    it("should be false for lines alone", () => {
+      expect(Group.isLocked(params(["e6"], lock(forestNodes, "l1")))).toBe(false);
+    });
+  });
+
+  describe("lockActions", () => {
+    it("should lock each symbol and group that acts alone, and no line", () => {
+      const keys = ["mid1", "s2", "l1", "e6"];
+      const actions = Group.lockActions({
+        nodes: forestNodes,
+        lines: forestLines,
+        keys,
+      });
+      expect(Group.lockedOf(reduce(forestNodes, actions))).toEqual(
+        new Set(["mid1", "l1"]),
+      );
+    });
+
+    it("should unlock the keys when each of them is locked", () => {
+      const nodes = lock(forestNodes, "l1", "l2");
+      const keys = ["l1", "l2"];
+      const actions = Group.lockActions({ nodes, lines: forestLines, keys });
+      expect(Group.lockedOf(reduce(nodes, actions)).size).toBe(0);
+    });
+
+    it("should lock all of the keys when only some of them are locked", () => {
+      const nodes = lock(forestNodes, "l1");
+      const keys = ["l1", "l2"];
+      const actions = Group.lockActions({ nodes, lines: forestLines, keys });
+      expect(actions).toHaveLength(1);
+      expect(Group.lockedOf(reduce(nodes, actions))).toEqual(new Set(["l1", "l2"]));
+    });
+
+    it("should set the lock it is given, with no action for a node that has it", () => {
+      const nodes = lock(forestNodes, "l1");
+      const params = { nodes, lines: forestLines, keys: ["l1"] };
+      expect(Group.lockActions({ ...params, locked: true })).toEqual([]);
+      const actions = Group.lockActions({ ...params, locked: false });
+      expect(Group.lockedOf(reduce(nodes, actions)).size).toBe(0);
+    });
+  });
+
+  describe("unlockActions", () => {
+    it("should unlock every locked node", () => {
+      const nodes = lock(forestNodes, "mid1", "l1");
+      expect(Group.lockedOf(reduce(nodes, Group.unlockActions(nodes))).size).toBe(0);
+    });
+
+    it("should return no action when nothing is locked", () => {
+      expect(Group.unlockActions(forestNodes)).toEqual([]);
+    });
+  });
+
   describe("lockHolderOf", () => {
     it("should return a locked member of a group that is not locked", () => {
       expect(Group.lockHolderOf("s6", forestParentOf, new Set(["s6"]))).toBe("s6");
