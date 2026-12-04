@@ -11,10 +11,13 @@ package certificate
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/tls"
 	"crypto/x509"
 	"io/fs"
 	"strings"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -34,16 +37,73 @@ const expiryWarning = 30 * telem.Day
 
 const dateLayout = "January 2, 2006"
 
+// p256Distrust is when Chrome stops trusting a CA with an ECDSA P-256 key.
+var p256Distrust = telem.NewTimeStamp(
+	time.Date(2027, time.March, 15, 0, 0, 0, 0, time.UTC),
+)
+
 // expiryStatus returns the status that reports the validity of c at now, and false when
-// the expiry of c is unknown.
-func expiryStatus(c Certificate, now telem.TimeStamp) (status.Status[any], bool) {
+// the expiry of c is unknown. The status also warns when the chain of a stored
+// certificate holds a CA with an ECDSA P-256 key. The Core does not read the chain of a
+// file certificate.
+func expiryStatus(
+	c Certificate,
+	now telem.TimeStamp,
+) (status.Status[any], bool, error) {
 	details, ok := c.Details()
 	if !ok {
-		return status.Status[any]{}, false
+		return status.Status[any]{}, false, nil
 	}
 	s := validityStatus(c.Base().Name, details, now)
 	s.Owner = new(c.ResourceID())
-	return s, true
+	if stored, ok := c.Variant.(StoredCertificate); ok {
+		_, chain, err := parseChain(stored.Pem)
+		if err != nil {
+			return status.Status[any]{}, false, err
+		}
+		if hasP256CA(chain) {
+			s = addP256CA(s, now, p256Distrust)
+		}
+	}
+	return s, true, nil
+}
+
+// hasP256CA reports whether a CA in the leaf-first chain has an ECDSA key on P-256.
+// Each certificate after the leaf is a CA, and the leaf is one when its basic
+// constraints say so. A leaf with a P-256 key under another CA is not affected.
+func hasP256CA(chain []*x509.Certificate) bool {
+	for i, c := range chain {
+		if (i > 0 || c.IsCA) && isP256(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func isP256(c *x509.Certificate) bool {
+	key, ok := c.PublicKey.(*ecdsa.PublicKey)
+	return ok && key.Curve == elliptic.P256()
+}
+
+// addP256CA adds to s, the validity status of a certificate at now, the warning that
+// its chain holds a CA with an ECDSA P-256 key, which Chrome stops trusting at
+// distrust. A validity warning or error keeps its message, as the certificate needs a
+// replacement either way, and the description gives both.
+func addP256CA(s status.Status[any], now, distrust telem.TimeStamp) status.Status[any] {
+	if s.Variant == status.VariantSuccess {
+		s.Variant = status.VariantWarning
+		s.Message = "CA uses a P-256 key"
+	}
+	date := distrust.Time().UTC().Format(dateLayout)
+	chrome := "Chrome stops trusting these CAs on " + date + ". Before then, get"
+	if now >= distrust {
+		chrome = "Chrome does not trust these CAs after " + date + ". Get"
+	}
+	s.Description += " The certificate chain holds a CA with an ECDSA P-256 key. " +
+		chrome + " a certificate from a CA that does not use a P-256 key. Google has " +
+		"not said if this applies to a CA that your organization installs on its " +
+		"computers."
+	return s
 }
 
 // validityStatus returns the status named name that reports the validity at now of a
@@ -101,7 +161,11 @@ func (s *Service) writeExpiry(ctx context.Context) error {
 		now := s.cfg.Now()
 		next := make(map[resource.ID]status.Status[any], len(certs))
 		for _, c := range certs {
-			if st, ok := expiryStatus(c, now); ok {
+			st, ok, err := expiryStatus(c, now)
+			if err != nil {
+				return err
+			}
+			if ok {
 				next[*st.Owner] = st
 			}
 		}
@@ -160,8 +224,11 @@ func (s *Service) readOwn(now telem.TimeStamp) ownCheck {
 		next:   make(map[status.Key]status.Status[any]),
 		unread: make(set.Set[status.Key]),
 	}
-	add := func(key, name string, details Details) {
+	add := func(key, name string, details Details, p256CA bool) {
 		st := validityStatus(name, details, now)
+		if p256CA {
+			st = addP256CA(st, now, p256Distrust)
+		}
 		st.Key = key
 		c.next[key] = st
 	}
@@ -177,12 +244,13 @@ func (s *Service) readOwn(now telem.TimeStamp) ownCheck {
 				s.caPrefix()+details.Sha256,
 				"CA certificate "+details.Sha256[:8],
 				details,
+				isP256(ca),
 			)
 		}
 	}
 	for _, l := range s.cfg.Listeners {
 		key := s.ownPrefix() + string(l.Address)
-		leaf, err := readLeaf(l.Source)
+		chain, err := readChain(l.Source)
 		if err != nil {
 			c.unread.Add(key)
 			s.cfg.L.Error(
@@ -192,19 +260,37 @@ func (s *Service) readOwn(now telem.TimeStamp) ownCheck {
 			)
 			continue
 		}
-		add(key, "Certificate of "+string(l.Address), newDetails(leaf))
+		add(
+			key,
+			"Certificate of "+string(l.Address),
+			newDetails(chain[0]),
+			hasP256CA(chain),
+		)
 	}
 	return c
 }
 
-// readLeaf returns the leaf certificate that src presents to a client that sends no
+// readChain returns the leaf-first chain that src presents to a client that sends no
 // server name.
-func readLeaf(src cert.Source) (*x509.Certificate, error) {
+func readChain(src cert.Source) ([]*x509.Certificate, error) {
 	c, err := src.GetCertificate(&tls.ClientHelloInfo{})
 	if err != nil {
 		return nil, err
 	}
-	return cert.Leaf(c)
+	leaf, err := cert.Leaf(c)
+	if err != nil {
+		return nil, err
+	}
+	chain := []*x509.Certificate{leaf}
+	for i := 1; i < len(c.Certificate); i++ {
+		der := c.Certificate[i]
+		ca, err := x509.ParseCertificate(der)
+		if err != nil {
+			return nil, err
+		}
+		chain = append(chain, ca)
+	}
+	return chain, nil
 }
 
 // writeOwnExpiry writes the expiry status of each certificate that the node presents

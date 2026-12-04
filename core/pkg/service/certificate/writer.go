@@ -133,7 +133,11 @@ func checkFile(f FileCertificate, privateKey []byte) error {
 // no details keeps the status it owns, such as a migration warning, under its new name.
 // When prev had details, writeStatus deletes that status, a stale expiry status.
 func (w Writer) writeStatus(ctx context.Context, prev, next Certificate) error {
-	if st, ok := expiryStatus(next, w.now()); ok {
+	st, ok, err := expiryStatus(next, w.now())
+	if err != nil {
+		return err
+	}
+	if ok {
 		return w.statuses.Set(ctx, &st)
 	}
 	if _, ok := prev.Details(); ok {
@@ -155,10 +159,11 @@ func (w Writer) prepareStored(
 	c StoredCertificate,
 	privateKey []byte,
 ) (StoredCertificate, error) {
-	chain, leaf, err := parseChain(c.Pem)
+	chain, certs, err := parseChain(c.Pem)
 	if err != nil {
 		return StoredCertificate{}, err
 	}
+	leaf := certs[0]
 	c.Pem = chain
 	c.Details = newDetails(leaf)
 	c.PrivateKey = nil

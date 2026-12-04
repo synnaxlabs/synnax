@@ -31,16 +31,17 @@ func (p ReplacePemPayload) Handle(c Certificate) (Certificate, error) {
 		v.Ternary("source", true, "must be stored to replace the PEM")
 		return Certificate{}, v.Error()
 	}
-	chain, leaf, err := parseChain(p.Pem)
+	chain, certs, err := parseChain(p.Pem)
 	if err != nil {
 		return Certificate{}, err
 	}
+	leaf := certs[0]
 	if stored.PrivateKey != nil {
-		_, prevLeaf, err := parseChain(stored.Pem)
+		_, prev, err := parseChain(stored.Pem)
 		if err != nil {
 			return Certificate{}, err
 		}
-		if !samePublicKey(prevLeaf.PublicKey, leaf.PublicKey) {
+		if !samePublicKey(prev[0].PublicKey, leaf.PublicKey) {
 			v := validate.New("certificate")
 			v.Ternary("pem", true, "must match the saved private key")
 			return Certificate{}, v.Error()
