@@ -165,17 +165,16 @@ const RENAME_TRIGGERS: Triggers.Trigger[] = [ContextMenu.RENAME_TRIGGER];
 const RENAME_PRIORITY = 1;
 
 interface RenameKeysProps {
-  id: resource.ID;
-  store: Store.Store;
   /** The key acts only while the focus is inside this element. */
   treeRef: RefObject<HTMLDivElement | null>;
-  onRename: (resource: Resource) => void;
+  /** Renames the selected item. Without it, the key renames nothing. */
+  onRename?: () => void;
 }
 
-// Stops the press and its release, so the shell's Cmd+E never sees them. A press
-// inside a name that is being edited, or without the grant to rename, renames nothing.
-const RenameKeys = ({ id, store, treeRef, onRename }: RenameKeysProps): null => {
-  const canRename = Access.useUpdateGranted(id);
+// Owns Cmd+E while the tree has the focus. It stops the press and its release, so the
+// shell's Cmd+E never renames the focused tab from inside the tree. A press inside a
+// name that is being edited renames nothing.
+const RenameKeys = ({ treeRef, onRename }: RenameKeysProps): null => {
   Triggers.use({
     triggers: RENAME_TRIGGERS,
     loose: true,
@@ -183,12 +182,34 @@ const RenameKeys = ({ id, store, treeRef, onRename }: RenameKeysProps): null => 
     enabled: () => treeRef.current?.contains(document.activeElement) === true,
     callback: ({ stage, target, stopPropagation }) => {
       stopPropagation();
-      if (stage !== "start" || !canRename || target.isContentEditable) return;
-      const renamed = store.get(resource.idToString(id));
-      if (renamed != null) onRename(renamed);
+      if (stage === "start" && onRename != null && !target.isContentEditable)
+        onRename();
     },
   });
   return null;
+};
+
+interface SelectedRenameKeysProps extends Pick<RenameKeysProps, "treeRef"> {
+  id: resource.ID;
+  store: Store.Store;
+  onRename: (resource: Resource) => void;
+}
+
+// Renames the one selected item when the user may rename it.
+const SelectedRenameKeys = ({
+  id,
+  store,
+  treeRef,
+  onRename,
+}: SelectedRenameKeysProps): ReactElement => {
+  const canRename = Access.useUpdateGranted(id);
+  const handleRename = () => {
+    const renamed = store.get(resource.idToString(id));
+    if (renamed != null) onRename(renamed);
+  };
+  return (
+    <RenameKeys treeRef={treeRef} onRename={canRename ? handleRename : undefined} />
+  );
 };
 
 interface CreateStoreParams extends Pick<
@@ -343,10 +364,10 @@ const Internal = ({
   return (
     <Context value={{ store, ...dragAndDrop }}>
       <Menu.ContextMenu menu={renderMenu} {...menuProps} />
-      {renameID != null && RenameItem?.renamable === true && (
+      {renameID != null && RenameItem?.renamable === true ? (
         <RenameItem.OnRename>
           {(onRename) => (
-            <RenameKeys
+            <SelectedRenameKeys
               id={renameID}
               store={store}
               treeRef={treeRef}
@@ -354,6 +375,8 @@ const Internal = ({
             />
           )}
         </RenameItem.OnRename>
+      ) : (
+        <RenameKeys treeRef={treeRef} />
       )}
       <Base.Tree<string, Resource>
         {...treeProps}

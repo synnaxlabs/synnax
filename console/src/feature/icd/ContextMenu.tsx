@@ -35,8 +35,6 @@ export interface ContextMenuProps {
   onRename?: (record: icd.ICD) => void;
   /** The key that renames on this surface. Rename shows it and binds nothing. */
   renameTrigger?: Triggers.Trigger;
-  /** Items the surface adds after Rename. */
-  editMenuItems?: ReactNode;
   /** Items the surface adds after the link item. */
   extraMenuItems?: ReactNode;
 }
@@ -50,7 +48,6 @@ export const ContextMenu = ({
   replacedItems = NO_ITEMS,
   onRename,
   renameTrigger,
-  editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const icds = ICD.useResultMultiple({ keys }).data ?? [];
@@ -87,7 +84,6 @@ export const ContextMenu = ({
               triggerIndicator={renameTrigger}
             />
           )}
-          {editMenuItems}
           {single != null && (
             <Menu.Item itemKey="import" onClick={() => handleImport(single.key)}>
               <Icon.Import />

@@ -66,9 +66,8 @@ const pressRename = (target: Element): void => {
 const isEditing = (id: string): boolean =>
   findEditableText(id).getAttribute("contenteditable") === "true";
 
-// Renders a project tree with a selected line plot in it, beside the shell, with a tab
-// focused.
-const renderSelectedPlot = async () => {
+// Renders a project tree with a line plot in it, beside the shell, with a tab focused.
+const renderPlot = async () => {
   const proj = await client.projects.create({ name: uniqueName("project") });
   const plot = await client.lineplots.create({
     project: proj.key,
@@ -82,6 +81,12 @@ const renderSelectedPlot = async () => {
   });
   focusTab(store);
   const row = await findTreeRow(plot.name);
+  return { plot, row };
+};
+
+// Renders the line plot of renderPlot selected.
+const renderSelectedPlot = async () => {
+  const { plot, row } = await renderPlot();
   fireEvent.click(row);
   await waitFor(() => expect(row.getAttribute("aria-selected")).toBe("true"));
   const nameID = List.itemNameID(resource.idToString(lineplot.resourceID(plot.key)));
@@ -101,6 +106,14 @@ describe("Cmd+E", () => {
     await waitFor(async () =>
       expect((await client.lineplots.retrieve(plot.key)).name).toBe(renamed),
     );
+  });
+
+  it("should rename nothing while the tree has the focus and no item is selected", async () => {
+    await renderPlot();
+    const tree = screen.getByRole("tree");
+    act(() => tree.focus());
+    act(() => pressRename(tree));
+    expect(isEditing(PlatformPanel.tabNameID(TAB))).toBe(false);
   });
 
   it("should rename the focused tab while the focus is outside the tree", async () => {

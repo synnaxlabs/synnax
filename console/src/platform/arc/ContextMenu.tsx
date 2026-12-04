@@ -41,8 +41,6 @@ export interface ContextMenuProps {
   onRename?: (record: arc.Arc) => void;
   /** The key that renames on this surface. Rename shows it and binds nothing. */
   renameTrigger?: Triggers.Trigger;
-  /** Items the surface adds after Rename. */
-  editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
   extraMenuItems?: ReactNode;
 }
@@ -58,7 +56,6 @@ export const ContextMenu = ({
   replacedItems = NO_ITEMS,
   onRename,
   renameTrigger,
-  editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
   const arcs = Arc.useResultMultiple({ keys }).data ?? [];
@@ -138,16 +135,11 @@ export const ContextMenu = ({
         </Menu.Item>
       )}
       <Menu.Divider />
-      {canUpdate && (
-        <>
-          {single != null && onRename != null && (
-            <Base.RenameItem
-              onClick={() => onRename(single)}
-              triggerIndicator={renameTrigger}
-            />
-          )}
-          {editMenuItems}
-        </>
+      {canUpdate && single != null && onRename != null && (
+        <Base.RenameItem
+          onClick={() => onRename(single)}
+          triggerIndicator={renameTrigger}
+        />
       )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={arcs.map(toResource)} />
