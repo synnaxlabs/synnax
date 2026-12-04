@@ -172,11 +172,11 @@ var _ = Describe("Cutover", func() {
 		Expect(d.WriteStateIndex).To(HaveValue(Equal(keys[1])))
 		Expect(d.Ports.Variant).To(Equal(device.T7Ports{
 			AnalogInput: map[device.T7AnalogInputPort]channel.Key{"AIN0": keys[2]},
-			AnalogOutput: map[device.AnalogOutputPort]device.CommandStatePair{
+			AnalogOutput: map[device.AnalogOutputPort]channel.CommandStatePair{
 				"DAC0": {Command: keys[3], State: &keys[4]},
 			},
 			DigitalInput: map[device.T7DigitalPort]channel.Key{"DIO4": keys[5]},
-			DigitalOutput: map[device.T7DigitalPort]device.CommandStatePair{
+			DigitalOutput: map[device.T7DigitalPort]channel.CommandStatePair{
 				"DIO5": {Command: keys[6]},
 			},
 		}))
@@ -208,12 +208,12 @@ var _ = Describe("Cutover", func() {
 		ports, ok := d.Ports.Variant.(device.T7Ports)
 		Expect(ok).To(BeTrue())
 		Expect(ports.AnalogOutput).To(Equal(
-			map[device.AnalogOutputPort]device.CommandStatePair{
+			map[device.AnalogOutputPort]channel.CommandStatePair{
 				"DAC1": {Command: keys[0]},
 			},
 		))
 		Expect(ports.DigitalOutput).To(Equal(
-			map[device.T7DigitalPort]device.CommandStatePair{
+			map[device.T7DigitalPort]channel.CommandStatePair{
 				"DIO6": {Command: keys[1]},
 			},
 		))
@@ -242,7 +242,7 @@ var _ = Describe("Cutover", func() {
 			map[device.T8AnalogInputPort]channel.Key{"AIN0": keys[1]},
 		))
 		Expect(ports.DigitalOutput).To(Equal(
-			map[device.T8DigitalPort]device.CommandStatePair{
+			map[device.T8DigitalPort]channel.CommandStatePair{
 				"DIO4": {Command: keys[2]},
 			},
 		))

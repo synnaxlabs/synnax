@@ -205,11 +205,11 @@ func inputs[P ~string](channels map[string]channel.Key) map[P]channel.Key {
 
 // outputs converts legacy command and state pairs. A pair with no command channel is
 // not configured, so it is left out.
-func outputs[P ~string](pairs map[string]legacyPair) map[P]device.CommandStatePair {
-	out := make(map[P]device.CommandStatePair, len(pairs))
+func outputs[P ~string](pairs map[string]legacyPair) map[P]channel.CommandStatePair {
+	out := make(map[P]channel.CommandStatePair, len(pairs))
 	for port, p := range pairs {
 		if p.Command != 0 {
-			out[P(port)] = device.CommandStatePair{
+			out[P(port)] = channel.CommandStatePair{
 				Command: p.Command,
 				State:   optional(p.State),
 			}
@@ -353,7 +353,7 @@ func resolvePins(d *device.Device) []string {
 
 func dropInputs[P ~string](
 	inputs map[P]channel.Key,
-	outputs map[P]device.CommandStatePair,
+	outputs map[P]channel.CommandStatePair,
 ) []string {
 	var shared []string
 	for port := range inputs {
@@ -412,7 +412,7 @@ func dropMissing(
 }
 
 func dropCommands[P comparable](
-	outputs map[P]device.CommandStatePair,
+	outputs map[P]channel.CommandStatePair,
 	exists func(channel.Key) (bool, error),
 ) (bool, error) {
 	dropped := false
