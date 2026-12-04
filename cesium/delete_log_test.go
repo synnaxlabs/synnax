@@ -83,14 +83,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		var (
 			more cesium.ChannelKey
 			all  []cesium.ChannelKey
-			iter interface {
-				SeekFirst() bool
-				SeekGE(stamp telem.TimeStamp) bool
-				Next(span telem.TimeSpan) bool
-				Value() cesium.Frame
-				Error() error
-				Close() error
-			}
+			iter *cesium.Iterator
 		)
 		// writeOn writes the stamps from second from, ten of them, to idx, and the
 		// seconds as values to each key of on after idx, its first.
