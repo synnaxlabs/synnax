@@ -14,7 +14,7 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select as LSelect } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, Flux, Status } from "@synnaxlabs/pluto";
+import { Device as PDevice, Flux, Location, Status } from "@synnaxlabs/pluto";
 import type { net } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
@@ -34,14 +34,19 @@ const ListItem = (props: List.ItemRenderProps<kafka.cluster.Key>) => {
   if (item == null) return null;
   const { name, brokers, status } = item;
   return (
-    <LSelect.Item {...props} className={CSS.BE("kafka-cluster-select", "item")}>
+    <LSelect.Item
+      {...props}
+      className={CSS.BE("kafka-cluster-select", "item")}
+      align="center"
+    >
       <Flex.Box y grow className={CSS.BE("kafka-cluster-select", "item-text")}>
         <Text.Text el="span" overflow="fade">
           {name}
         </Text.Text>
-        <Text.Text el="span" level="small" color={9} overflow="fade">
-          {brokers.map(brokerLabel).join(", ")}
-        </Text.Text>
+        <Location.Location
+          value={brokers.map(brokerLabel).join(", ")}
+          format={NETWORK.location}
+        />
       </Flex.Box>
       <Status.Indicator status={status} tooltipLocation="left" />
     </LSelect.Item>
