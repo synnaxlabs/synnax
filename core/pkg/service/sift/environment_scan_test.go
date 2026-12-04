@@ -32,7 +32,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Typed environment scan", func() {
+var _ = Describe("Environment scan", func() {
 	var (
 		f        driver.Factory
 		server   *fake.Server
@@ -41,7 +41,6 @@ var _ = Describe("Typed environment scan", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		cfg := factoryConfig()
-		cfg.Typed = true
 		f = MustOpen(sift.OpenFactory(cfg))
 		server = MustOpen(fake.Open(fake.Config{APIKey: fakeKey}))
 		r := rack.Rack{Name: "Sift", Integrations: []string{environment.Integration}}
@@ -231,7 +230,7 @@ var _ = Describe("Typed environment scan", func() {
 		eventualStatus(ctx, e, status.VariantSuccess)
 	})
 
-	It("Should answer no commands", func(ctx SpecContext) {
+	It("Should fail a command that names no environment", func(ctx SpecContext) {
 		stat := execCommand(ctx, start(ctx), scanTask, "list_assets", map[string]any{})
 		Expect(stat.Variant).To(Equal(status.VariantError))
 	})
