@@ -663,6 +663,77 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("Several Clocks", func() {
+		DescribeTable(
+			"Should commit the earlier clocks and break the writer when auto-commit "+
+				"meets a failure in a later clock",
+			func(ctx SpecContext, pointerLog bool) {
+				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+					InMemory:          new(true),
+					PointerLogEnabled: new(pointerLog),
+				}))
+				DeferCleanup(
+					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
+				)
+				DeferCleanup(StartRun(st.Run))
+				host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: st})
+				create := func(ch channel.Channel) channel.Channel {
+					GinkgoHelper()
+					return MustSucceed(host.CreateChannels(ctx, []channel.Channel{ch}))[0]
+				}
+				idx1 := create(channel.Channel{
+					Name:     "time_1",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				})
+				data1 := create(channel.Channel{
+					Name:       "data_1",
+					DataType:   telem.Int64T,
+					LocalIndex: idx1.LocalKey,
+				})
+				idx2 := create(channel.Channel{
+					Name:     "time_2",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				})
+				data2 := create(channel.Channel{
+					Name:       "data_2",
+					DataType:   telem.Int64T,
+					LocalIndex: idx2.LocalKey,
+				})
+				keys := channel.Keys{idx1.Key(), data1.Key(), idx2.Key(), data2.Key()}
+				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					Keys:             keys,
+					Start:            10 * telem.SecondTS,
+					EnableAutoCommit: new(true),
+					Sync:             new(true),
+					ControlSubject:   testSubject,
+				}))
+				failed := MatchError(validate.ErrValidation)
+				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10, 11, 12),
+					telem.NewSeriesV[int64](1, 2, 3),
+					telem.NewSeriesSecondsTSV(10, 11),
+					telem.NewSeriesV[int64](4, 5, 6),
+				}))).Error().To(failed)
+				fr := MustSucceed(host.Storage.TS.Read(
+					ctx,
+					telem.TimeRangeMax,
+					uint32(data1.Key()),
+					uint32(data2.Key()),
+				))
+				Expect(fr.Get(uint32(data1.Key())).Series).To(HaveLen(1))
+				Expect(fr.Get(uint32(data1.Key())).Series[0]).
+					To(MatchSeriesDataV[int64](1, 2, 3))
+				Expect(fr.Get(uint32(data2.Key())).Series).To(BeEmpty())
+				Expect(w.Commit()).Error().To(failed)
+				Expect(w.Close()).To(failed)
+			},
+			Entry("on the old layout", false),
+			Entry("on the pointer log", true),
+		)
+	})
+
 	Describe("Control", func() {
 		DescribeTable(
 			"Should report a refused write once and keep the end of a commit with control",
