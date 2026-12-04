@@ -763,7 +763,6 @@ const Dialog = ({
   const [footer, setFooter] = useState<FooterStatus | null>(null);
   const [hiddenUnpicked, setHiddenUnpicked] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
-  const deleteRef = useRef<HTMLButtonElement>(null);
   const focused = useRef(false);
   const titleID = useId();
   // The checks lock while an apply runs, which takes the focus from a focused check. It
@@ -919,15 +918,14 @@ const Dialog = ({
   const shown = listing || listFailed ? null : view;
   const plan = shown?.plan;
   const status = updating ? UPDATING : footer;
-  // Once the first records show, focus goes to the first check, or to Delete when there
-  // is none.
+  // Once the first records show, focus goes to the first check. With no check it stays
+  // on the dialog, so Enter never deletes.
   useEffect(() => {
     if (focused.current || !painted || shown == null) return;
     focused.current = true;
-    const check = frameRef.current?.querySelector<HTMLInputElement>(
-      'input[type="checkbox"]',
-    );
-    (check ?? deleteRef.current)?.focus();
+    frameRef.current
+      ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+      ?.focus();
   }, [painted, shown]);
   const empty =
     plan != null &&
@@ -1039,7 +1037,6 @@ const Dialog = ({
             Cancel
           </Button.Button>
           <Button.Button
-            ref={deleteRef}
             variant="filled"
             status={applying ? "loading" : "error"}
             disabled={shown == null || failure != null || planning || updating}

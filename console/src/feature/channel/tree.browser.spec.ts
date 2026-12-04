@@ -514,14 +514,17 @@ describe("channel/tree", () => {
       await waitFor(() => expect(document.activeElement).toBe(check));
     });
 
-    it("focuses Delete when nothing blocks the delete", async () => {
+    it("keeps the focus off Delete when nothing blocks the delete", async () => {
       const ch = await createVirtualChannel(client);
       await createPlot(client, ch.key);
       await openDelete(client, [ch]);
       await waitForDelete();
-      await waitFor(() =>
-        expect(document.activeElement).toBe(findLastButton("Delete")),
-      );
+      const del = findLastButton("Delete");
+      const dialog = del.closest("dialog");
+      assertDefined(dialog);
+      await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+      await act(async () => {});
+      expect(document.activeElement).not.toBe(del);
     });
 
     it("passes the scroll of a long list on to the dialog at its end", async () => {
