@@ -20,7 +20,8 @@ from tests.driver.task import DriverTask, create_channel, create_index
 from tests.hitl.arc_loop_case import ArcLoopCase
 from tests.hitl.labjack import retrieve_labjack
 from tests.hitl.remote_driver import RemoteDriverCase
-from tests.hitl.server2_labjack import T7_SERIAL, Server2LabJack
+from tests.hitl.server2_case import Server2
+from tests.hitl.server2_labjack import T7_SERIAL
 
 LOOP_SOURCE = """
 func flip() {x u8} u8 {
@@ -35,7 +36,7 @@ _SAMPLE_RATE = 5000 * sy.Rate.HZ
 _STREAM_RATE = 500 * sy.Rate.HZ
 
 
-class _Server2Arc(Server2LabJack):
+class _Server2Arc(Server2):
     """The Linux Driver on server-2, with the Arc and LabJack integrations."""
 
     start_args = "--enable-integrations arc,labjack"
