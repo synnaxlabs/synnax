@@ -47,20 +47,20 @@ export interface RowProps extends ListItemProps {
   /** Runs what Enter and a click do. */
   onSelect: () => void;
   /**
-   * Where the result sits, such as a channel's folders. It follows the name and fades
-   * before the name does, so two results of one name differ.
+   * The folders the result sits in, which follow the name so two results of one name
+   * differ. They give way with the name, before the facts do.
    */
-  path?: ReactNode;
+  folder?: ReactNode;
   /** The facts that tell results of the type apart, after the name. */
   children?: ReactNode;
 }
 
-/** A result: its icon, its name with the matched words marked, its path, its facts. */
+/** A result: its icon, its name with matched words marked, its folders, its facts. */
 export const Row = ({
   name,
   icon,
   onSelect,
-  path,
+  folder,
   children,
   ...rest
 }: RowProps): ReactElement => {
@@ -72,7 +72,7 @@ export const Row = ({
         <Text.Text el="span" weight={450} highlight={term} overflow="fade">
           {name}
         </Text.Text>
-        {path}
+        {folder}
       </Text.Text>
       {children != null && (
         <Flex.Box x align="center" justify="end" gap="medium" grow>

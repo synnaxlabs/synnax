@@ -44,7 +44,6 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
   });
 
 const SearchListItem = Channel.SEARCH_LIST_ITEMS.channel;
-if (SearchListItem == null) throw new Error("channel SearchListItem is not defined");
 
 const renderSearchItem = async (item: resource.Resource) =>
   await renderRows({ client, listItem: SearchListItem, items: [item] });

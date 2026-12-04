@@ -123,27 +123,12 @@ export const describeOpenTab = ({
     it(`opens the ${noun} as a tab when the search result is selected`, async () => {
       const key = uuid.create();
       const name = uniqueName(noun);
-      const item = createResource(resourceID(key), name);
-      const SearchListItem = listItems[type];
-      if (SearchListItem == null)
-        throw new Error(`${type} SearchListItem is not defined`);
-      const Harness = (): ReactElement => {
-        const staticProps = List.useStaticData<string, resource.Resource>({
-          data: [item],
-        });
-        return (
-          <Select.Frame<string, resource.Resource>
-            {...staticProps}
-            value={undefined}
-            onChange={() => {}}
-          >
-            <SearchListItem key={item.key} itemKey={item.key} index={0} />
-          </Select.Frame>
-        );
-      };
-      const { wrapper, store } = await createConsoleWrapper({ client });
+      const store = await renderRows({
+        client,
+        listItem: listItems[type],
+        items: [createResource(resourceID(key), name)],
+      });
       await selectTestProject(store, client);
-      render(<Harness />, { wrapper });
       fireEvent.click(await screen.findByText(name), { detail: 0 });
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");

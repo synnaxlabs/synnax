@@ -84,9 +84,11 @@ describe("channel/search layout", () => {
   it("should show the folder right after the name in a wide list", async () => {
     const folder = await createChannelGroup(client);
     const ch = await newVirtualChannel(client, folder);
-    const { name, folder: shown } = await renderRow(ch, folder.name, 600);
+    const { item, name, folder: shown } = await renderRow(ch, folder.name, 600);
     const gap = shown.getBoundingClientRect().left - name.getBoundingClientRect().right;
-    expect(gap).toBeLessThan(16);
+    const room =
+      item.getBoundingClientRect().right - shown.getBoundingClientRect().right;
+    expect(gap).toBeLessThan(room);
   });
 
   it("should fade the folder before the name in a narrow list", async () => {

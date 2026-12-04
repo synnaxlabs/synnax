@@ -27,7 +27,7 @@ import { Search } from "@/platform/search";
 const ICON = <Icon.Channel />;
 
 const useChannel = (item: resource.Resource): channel.Channel | undefined =>
-  PChannel.useResult({ key: Number(item.id.key), includePath: true }).data;
+  PChannel.useResult({ key: Number(item.id.key) }).data;
 
 /**
  * Enter plots the channel, or logs one that only a log shows, in the plot or log that
@@ -77,7 +77,7 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
       {...rest}
       name={item.name}
       icon={ICON}
-      path={ch == null ? null : <PChannel.Folder channel={ch} />}
+      folder={ch == null ? null : <PChannel.Folder channel={ch} />}
     >
       {kind != null && (
         <Text.Text level="small" color={9}>
