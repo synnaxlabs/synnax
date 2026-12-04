@@ -84,14 +84,20 @@ describe("StringDisplay", () => {
     });
 
     it("should render the style controls", () => {
-      const { getAllByText, getByText } = renderForm();
+      const { getByText } = renderForm();
       fireEvent.click(getByText("Style"));
-      expect(getByText("Label")).toBeDefined();
-      expect(getByText("Position")).toBeDefined();
       expect(getByText("Stroke")).toBeDefined();
-      expect(getAllByText("Text")).toHaveLength(2);
+      expect(getByText("Text")).toBeDefined();
       expect(getByText("Width")).toBeDefined();
-      expect(getAllByText("Size")).toHaveLength(2);
+      expect(getByText("Size")).toBeDefined();
+    });
+
+    it("should render the label controls", () => {
+      const { getAllByText, getByRole, getByText } = renderForm();
+      fireEvent.click(getByRole("tab", { name: "Label" }));
+      expect(getByText("Position")).toBeDefined();
+      expect(getAllByText("Text")).toHaveLength(1);
+      expect(getAllByText("Size")).toHaveLength(1);
     });
 
     it("should render the telemetry controls with no stale color", () => {

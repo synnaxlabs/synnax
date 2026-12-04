@@ -50,9 +50,15 @@ export interface UseSingleAllowNoneProps<K extends record.Key> {
   autoSelectOnNone?: boolean;
 }
 
-/** Props for {@link useSingle} when a selection is mandatory. */
+/**
+ * Props for {@link useSingle} when a selection is mandatory. A pick never clears it.
+ */
 export interface UseSingleRequiredProps<K extends record.Key> {
-  value: K;
+  /**
+   * The selected option. Absent shows no option as selected, such as for a field
+   * whose items hold different values, until the user picks one.
+   */
+  value?: K;
   onChange: (next: K, extra: UseOnChangeExtra<K>) => void;
   allowNone: false | undefined;
   closeDialogOnSelect?: boolean;

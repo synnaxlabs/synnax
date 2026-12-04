@@ -102,7 +102,7 @@ export const ContextMenu = ({
               })
             }
           />
-          <Tree.CopyPropertiesContextMenuItem
+          <Tree.CopyJSONContextMenuItem
             resource={toResource(single)}
             retrieve={retrieve}
           />

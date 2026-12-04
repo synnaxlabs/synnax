@@ -24,8 +24,9 @@ const CreateCommand = Command.create({
 });
 
 /**
- * The commands that move, turn, flip, or reorder the selected symbols. The canvas
- * provides them while it has the focus, and the Arrange menu shows their keys.
+ * The commands that move, turn, flip, or reorder the selected symbols. A schematic in
+ * edit mode provides them, their keys act only while the canvas has the focus, and the
+ * Arrange menu shows their keys.
  */
 export const ARRANGE_COMMANDS = {
   alignLeft: Command.create({
@@ -126,8 +127,29 @@ export const ARRANGE_COMMANDS = {
   }),
 };
 
+/**
+ * The commands that copy the properties of the one selected element and paste them onto
+ * the selection. A schematic in edit mode provides them, their keys act only while the
+ * canvas has the focus, and the context menu shows their keys.
+ */
+export const PROPERTIES_COMMANDS = {
+  copy: Command.create({
+    key: "schematic_copy_properties",
+    name: "Copy properties",
+    icon: <Icon.Copy />,
+    keys: ["Mod+Alt+C"],
+  }),
+  paste: Command.create({
+    key: "schematic_paste_properties",
+    name: "Paste properties",
+    icon: <Icon.Paste />,
+    keys: ["Mod+Alt+V"],
+  }),
+};
+
 export const COMMANDS = [
   CreateCommand,
   ...Object.values(ARRANGE_COMMANDS),
+  ...Object.values(PROPERTIES_COMMANDS),
   ...Symbol.Edit.COMMANDS,
 ];
