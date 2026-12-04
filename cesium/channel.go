@@ -189,7 +189,7 @@ func (db *DB) validateNewChannels(ch []Channel) ([]Channel, error) {
 func (db *DB) channelOf(key ChannelKey) (Channel, bool) {
 	if db.engine != nil {
 		ch, ok := db.mu.channels[key]
-		return ch, ok
+		return ch.Channel, ok
 	}
 	u, ok := db.mu.dbs.unary[key]
 	if !ok {
@@ -298,7 +298,7 @@ func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, err
 // of the file. On the pointer log layout, it adds ch to the channel list.
 func (db *DB) openNewChannel(ctx context.Context, ch Channel) error {
 	if db.engine != nil {
-		db.mu.channels[ch.Key] = ch
+		db.mu.channels[ch.Key] = db.newLogChannel(ch)
 		db.mu.torn.Remove(ch.Key)
 		return nil
 	}

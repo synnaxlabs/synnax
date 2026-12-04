@@ -51,10 +51,14 @@ type Iterator struct {
 	// each index lookup once. It is reset before each call and each chunk, because
 	// writes can change the index between them.
 	cache *index.Cache
-	// views holds the view of each clock of a read on the pointer log, which each step
-	// loads again with the reset of cache. viewArr backs it for a read on one clock.
-	views   []*logView
-	viewArr [1]*logView
+	// clocks holds the view and the index of each clock of a read on the pointer log.
+	// Each step loads the views again with the reset of cache. clockArr backs it for a
+	// read on one clock.
+	clocks   []*logClock
+	clockArr [1]*logClock
+	// byClock finds the clocks of a read on more than maxScannedClocks clocks, once the
+	// open of the read builds it.
+	byClock map[ChannelKey]*logClock
 	// limited is true when the read has a limit reduction. A limited read is never
 	// chunked, because a chunk edge would cut its groups.
 	limited   bool
@@ -192,6 +196,11 @@ func (i *Iterator) Close() error {
 	for _, u := range i.internal {
 		err = errors.Join(err, u.Close())
 	}
+	for _, c := range i.clocks {
+		c.release()
+	}
+	clear(i.clocks)
+	i.byClock = nil
 	return err
 }
 
@@ -199,8 +208,9 @@ func (i *Iterator) Close() error {
 // at its next seek, since writes can change the state between steps.
 func (i *Iterator) reset() {
 	i.cache.Reset()
-	for _, v := range i.views {
-		v.stale()
+	for _, c := range i.clocks {
+		c.live()
+		c.view.stale()
 	}
 }
 
@@ -310,10 +320,7 @@ func (i *Iterator) readInChunks(
 		end := last
 		clear(probed)
 		for j, u := range i.internal {
-			idx := u.Channel.Index
-			if u.Channel.IsIndex {
-				idx = u.Channel.Key
-			}
+			idx := u.Channel.Clock()
 			if u.View().End >= ends[j] || probed.Contains(idx) {
 				continue
 			}
