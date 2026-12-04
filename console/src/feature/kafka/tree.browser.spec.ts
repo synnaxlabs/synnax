@@ -43,7 +43,7 @@ describe("Kafka cluster tree context menu", async () => {
             Tree.toResource("kafka_cluster"),
           ),
         ]),
-        ...Kafka.Cluster.TREE_ITEMS,
+        ...Kafka.TREE_ITEMS,
       },
     });
     await openTreeRowContextMenu(cluster.name);
@@ -59,7 +59,7 @@ describe("Kafka cluster tree context menu", async () => {
       await createTypedCluster(client, rack.key),
       await createTypedCluster(client, rack.key),
     ];
-    const { ContextMenu } = Kafka.Cluster.TREE_ITEMS.kafka_cluster;
+    const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
@@ -69,5 +69,34 @@ describe("Kafka cluster tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+  });
+
+  it("should offer to create a read task and a write task for one cluster", async () => {
+    const cluster = await createTypedCluster(client, rack.key);
+    const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(kafka.cluster.resourceID(cluster.key), cluster.name)],
+    });
+    expect(await screen.findByText("Create read task")).toBeTruthy();
+    expect(screen.getByText("Create write task")).toBeTruthy();
+  });
+
+  it("should not offer task creation for several clusters", async () => {
+    const clusters = [
+      await createTypedCluster(client, rack.key),
+      await createTypedCluster(client, rack.key),
+    ];
+    const { ContextMenu } = Kafka.TREE_ITEMS.kafka_cluster;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: clusters.map((r) =>
+        createResource(kafka.cluster.resourceID(r.key), r.name),
+      ),
+    });
+    await screen.findByText("Delete");
+    expect(screen.queryByText("Create read task")).toBeNull();
   });
 });

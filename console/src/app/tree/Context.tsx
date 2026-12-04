@@ -56,7 +56,7 @@ const TREE_ITEMS: Tree.Items = {
   ...NI.TREE_ITEMS,
   ...(FLAGS.typedOPCUAServers ? OPCUA.Server.TREE_ITEMS : {}),
   ...(FLAGS.typedMQTTBrokers ? MQTT.Broker.TREE_ITEMS : {}),
-  ...Kafka.Cluster.TREE_ITEMS,
+  ...Kafka.TREE_ITEMS,
   ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
   ...(FLAGS.typedHTTPServers ? HTTP.Server.TREE_ITEMS : {}),
   ...(FLAGS.typedEtherCATDevices

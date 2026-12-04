@@ -42,7 +42,7 @@ describe("Kafka cluster tree item", async () => {
             Tree.toResource("kafka_cluster"),
           ),
         ]),
-        ...Kafka.Cluster.TREE_ITEMS,
+        ...Kafka.TREE_ITEMS,
       },
     });
     return cluster;
@@ -66,7 +66,7 @@ describe("Kafka cluster tree item", async () => {
 
   it("should preview a dragged cluster with its type name", () => {
     render(
-      Kafka.Cluster.TREE_ITEMS.kafka_cluster.haulPreview({
+      Kafka.TREE_ITEMS.kafka_cluster.haulPreview({
         resource: createResource(kafka.cluster.resourceID(uuid.create()), "Cluster A"),
         client,
         count: 1,
