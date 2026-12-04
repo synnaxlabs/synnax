@@ -10,6 +10,7 @@
 package state
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 
@@ -230,7 +231,7 @@ func (c *core) tombstone(t *log.Tombstone) error {
 		c.bury(s)
 	}
 	if gone {
-		ch.cut()
+		ch.publishCut()
 	} else {
 		ch.publish()
 	}
@@ -282,12 +283,21 @@ func cut(seg uint64, ptrs []Pointer, t *log.Tombstone) []Pointer {
 	return out
 }
 
-// Edge is the durable pointer that holds an end of a deleted range, and its segment.
-type Edge struct {
+// Ref is a durable pointer and its segment.
+type Ref struct {
 	// Segment is the segment of the pointer, as readers see it.
 	Segment Segment
 	// Pointer is the durable pointer.
 	Pointer Pointer
+}
+
+// Edge is the durable pointer that holds an end of a deleted range, with the durable
+// pointers of its clock that hold the stamps of its samples.
+type Edge struct {
+	Ref
+	// Stamps holds the pointers of the clock of Segment whose samples overlap those of
+	// Pointer, in rising order of their first sample.
+	Stamps []Ref
 }
 
 // Ends holds the durable pointers at the ends of the deleted range of one key.
@@ -310,14 +320,68 @@ func (c *keyEntry) ends(start, end telem.TimeStamp) (Ends, bool) {
 			}
 			found = true
 			if p.First < start {
-				e.Left = &Edge{Segment: seg.vis, Pointer: p}
+				e.Left = &Edge{Ref: Ref{Segment: seg.vis, Pointer: p}}
 			}
 			if p.Last >= end {
-				e.Right = &Edge{Segment: seg.vis, Pointer: p}
+				e.Right = &Edge{Ref: Ref{Segment: seg.vis, Pointer: p}}
 			}
 		}
 	}
 	return e, found
+}
+
+// pending returns the writer of the first visible pointer of c that reaches the range
+// from start to last with samples that the durable view does not hold, and the span of
+// those samples. It returns false when the durable view holds every sample of c in the
+// range. A writer moves its claim to its new stretch before the old one is durable, so
+// its claim does not cover them.
+func (s *State) pending(
+	c *keyEntry,
+	start, last telem.TimeStamp,
+) (*Writer, span, bool) {
+	for _, seg := range c.segs {
+		dur := seg.dur.pointers
+		for i, p := range seg.vis.Pointers {
+			first := p.First
+			if i < len(dur) {
+				if dur[i].Last >= p.Last {
+					continue
+				}
+				first = dur[i].Last + 1
+			}
+			if first > last || p.Last < start {
+				continue
+			}
+			w := seg.holder
+			if w == nil {
+				w = s.sealing[seg.vis.ID]
+			}
+			return w, span{first: first, last: p.Last}, true
+		}
+	}
+	return nil, span{}, false
+}
+
+// addStamps sets the Stamps of e, when e is not nil.
+func (s *State) addStamps(e *Edge) {
+	if e == nil {
+		return
+	}
+	p := e.Pointer
+	from := p.Alignment.SampleIndex()
+	to := from + p.Samples
+	for _, seg := range s.core.channels[e.Segment.Clock].segs {
+		for _, q := range seg.dur.pointers {
+			first := q.Alignment.SampleIndex()
+			if q.Alignment.DomainIndex() == p.Alignment.DomainIndex() &&
+				first < to && first+q.Samples > from {
+				e.Stamps = append(e.Stamps, Ref{Segment: seg.vis, Pointer: q})
+			}
+		}
+	}
+	slices.SortFunc(e.Stamps, func(a, b Ref) int {
+		return cmp.Compare(a.Pointer.Alignment, b.Pointer.Alignment)
+	})
 }
 
 // Delete is a delete of a time range of keys that the state holds a claim for. Its
@@ -331,9 +395,9 @@ type Delete struct {
 	// logged is the first Tombstone of the entry of the delete, which the owner matches
 	// to the entry once the log takes or refuses it.
 	logged log.Tombstone
-	// Keys holds the ends of the range of each key with durable data in it, in the
+	// Ends holds the ends of the range of each key with durable data in it, in the
 	// order of the keys of BeginDelete.
-	Keys []Ends
+	Ends []Ends
 }
 
 type beginDeleteRequest struct {
@@ -346,7 +410,7 @@ func (r *beginDeleteRequest) fail(err error) { r.d.done <- err }
 
 func (r *beginDeleteRequest) run(s *State) {
 	last := r.end - 1
-	claimed := make([]*keyEntry, 0, len(r.keys))
+	entries := make([]*keyEntry, 0, len(r.keys))
 	for _, key := range r.keys {
 		ch := s.core.channels[key]
 		if ch == nil {
@@ -366,15 +430,35 @@ func (r *beginDeleteRequest) run(s *State) {
 				return
 			}
 		}
-		claimed = append(claimed, ch)
+		if w, sp, ok := s.pending(ch, r.start, last); ok {
+			r.d.done <- errors.Wrapf(
+				heldBy(
+					w,
+					key,
+					claimed(sp.first, sp.last),
+					telem.TimeRange{Start: r.start, End: r.end},
+					false,
+				),
+				"delete of key %d from %d to %d reaches samples of another writer that "+
+					"are not durable, from %d",
+				key,
+				r.start,
+				r.end,
+				sp.first,
+			)
+			return
+		}
+		entries = append(entries, ch)
 	}
-	for _, ch := range claimed {
+	for _, ch := range entries {
 		ch.claims = append(ch.claims, r.d.c)
 		if e, ok := ch.ends(r.start, r.end); ok {
-			r.d.Keys = append(r.d.Keys, e)
+			s.addStamps(e.Left)
+			s.addStamps(e.Right)
+			r.d.Ends = append(r.d.Ends, e)
 		}
 	}
-	r.d.claimed = claimed
+	r.d.claimed = entries
 	r.d.done <- nil
 }
 
@@ -385,7 +469,8 @@ func (r *beginDeleteRequest) run(s *State) {
 // wraps validate.ErrValidation, and a writer open whose claim reaches it waits, so the
 // durable view of the range does not change. It returns a claim.HeldError of the key,
 // and claims nothing, when the claim of a writer or another delete reaches the range of
-// one of keys. A key that the state does not hold gets no claim.
+// one of keys, or when the range of one of keys holds visible samples of a writer that
+// are not durable. A key that the state does not hold gets no claim.
 func (s *State) BeginDelete(
 	keys []uint32,
 	start, end telem.TimeStamp,

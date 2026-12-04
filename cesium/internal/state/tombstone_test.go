@@ -279,8 +279,8 @@ var _ = Describe("Tombstone", func() {
 		"pointers at the ends of the range of each key with data in it", func() {
 		run(s)
 		d := MustSucceed(s.BeginDelete([]uint32{6, 5}, 15, 25))
-		Expect(d.Keys).To(HaveLen(2))
-		six, five := d.Keys[0], d.Keys[1]
+		Expect(d.Ends).To(HaveLen(2))
+		six, five := d.Ends[0], d.Ends[1]
 		Expect(six.Key).To(Equal(uint32(6)))
 		Expect(six.Left.Segment.ID).To(Equal(uint64(3)))
 		Expect(six.Left.Pointer).To(Equal(pointer(1, 0, 10, 30, 0, 12, 3)))
@@ -291,10 +291,10 @@ var _ = Describe("Tombstone", func() {
 		Expect(five.Right).To(Equal(five.Left))
 		Expect(d.Release()).To(Succeed())
 		d = MustSucceed(s.BeginDelete([]uint32{6}, 0, 100))
-		Expect(d.Keys).To(Equal([]state.Ends{{Key: 6}}))
+		Expect(d.Ends).To(Equal([]state.Ends{{Key: 6}}))
 		Expect(d.Release()).To(Succeed())
 		d = MustSucceed(s.BeginDelete([]uint32{6, 7}, 100, 200))
-		Expect(d.Keys).To(BeEmpty())
+		Expect(d.Ends).To(BeEmpty())
 		Expect(d.Release()).To(Succeed())
 	})
 

@@ -191,9 +191,6 @@ func (i *Iterator) Close() error {
 	for _, u := range i.internal {
 		err = errors.Join(err, u.Close())
 	}
-	for _, v := range i.views {
-		v.drop()
-	}
 	return err
 }
 

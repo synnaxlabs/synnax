@@ -20,6 +20,7 @@ import (
 	claims "github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -105,14 +106,17 @@ func claimed(start, end telem.TimeStamp) telem.TimeRange {
 // the holder of the writer of c, or none for a delete. The refusal of a commit also
 // matches validate.ErrValidation.
 func (c *claim) held(key uint32, refused telem.TimeRange, commit bool) error {
+	return heldBy(c.w, key, claimed(c.start, c.end), refused, commit)
+}
+
+// heldBy returns the refusal of refused, a time range of key that the time range held
+// of w reaches. It names the holder of w, or none when w is nil.
+func heldBy(w *Writer, key uint32, held, refused telem.TimeRange, commit bool) error {
 	var holders []any
-	if c.w != nil {
-		holders = []any{c.w.cfg.Holder}
+	if w != nil {
+		holders = []any{w.cfg.Holder}
 	}
-	return channel.Wrap(
-		key,
-		claims.NewHeldError(claimed(c.start, c.end), refused, holders, commit),
-	)
+	return channel.Wrap(key, claims.NewHeldError(held, refused, holders, commit))
 }
 
 // owner names what holds c in an error: a writer, or a delete, which has none.
@@ -785,57 +789,63 @@ func (w *Writer) TakeBackUnknown() error {
 func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 	seals := make([]log.Seal, 0, len(w.held))
 	for id, sealer := range s.sealing {
-		if sealer != w {
-			continue
+		if sealer == w {
+			seals = s.takeBackSegment(w, s.core.segments[id], unknown, seals)
 		}
-		seg := s.core.segments[id]
-		ch := s.core.channels[seg.key]
-		gone := seg.vis.Length > seg.dur.length
-		if !seg.dur.created && !unknown {
-			delete(s.sealing, id)
-			s.discard(seg)
+	}
+	for _, seg := range w.held {
+		seals = s.takeBackSegment(w, seg, unknown, seals)
+	}
+	sortSeals(seals)
+	return seals
+}
+
+// takeBackSegment takes seg, which w holds or sealed in view, back to its durable view,
+// and appends its Seal there to seals: a segment sealed in view keeps its Seal, and w
+// seals a held one in view. A segment with no durable Create leaves the state instead,
+// unless unknown is true, and gets no Seal.
+func (s *State) takeBackSegment(
+	w *Writer,
+	seg *segEntry,
+	unknown bool,
+	seals []log.Seal,
+) []log.Seal {
+	ch := s.core.channels[seg.key]
+	// Visible data that is not durable is a suffix of vis, so samples leave when vis
+	// runs past the durable length.
+	gone := seg.vis.Length > seg.dur.length
+	sealed := seg.vis.Sealed
+	if !seg.dur.created && !unknown {
+		if sealed {
+			delete(s.sealing, seg.vis.ID)
 		} else {
-			seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
-			seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
+			delete(w.held, seg.key)
+		}
+		s.discard(seg)
+	} else {
+		seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
+		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
+		if sealed {
 			// Published Channels share the sealed views, so the new view goes in a new
 			// array.
 			ch.split()
 			ch.respan()
 			seals = append(seals, log.Seal{
-				Segment: id,
+				Segment: seg.vis.ID,
 				Length:  seg.dur.length,
 				TailCRC: seg.dur.tailCRC,
 			})
-			ch.checkViews()
-		}
-		if gone {
-			ch.cut()
 		} else {
-			ch.publish()
-		}
-	}
-	for _, seg := range w.held {
-		ch := s.core.channels[seg.key]
-		// Visible data that is not durable is a suffix of vis, so samples leave when
-		// vis runs past the durable length.
-		gone := seg.vis.Length > seg.dur.length
-		if !seg.dur.created && !unknown {
-			delete(w.held, seg.key)
-			s.discard(seg)
-		} else {
-			seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
-			seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
 			ch.respan()
 			seals = append(seals, s.sealVisible(w, seg))
-			ch.checkViews()
 		}
-		if gone {
-			ch.cut()
-		} else {
-			ch.publish()
-		}
+		ch.checkViews()
 	}
-	sortSeals(seals)
+	if gone {
+		ch.publishCut()
+	} else {
+		ch.publish()
+	}
 	return seals
 }
 
@@ -923,3 +933,34 @@ func (r *closeRequest) run(s *State) {
 // may take over, and forgets each Seal that w was given and did not log. Call it once
 // the last entry of w is durable.
 func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
+
+type claimedRequest struct {
+	keys    []uint32
+	claimed set.Set[uint32]
+	done    chan error
+}
+
+func (r *claimedRequest) fail(err error) { r.done <- err }
+
+func (r *claimedRequest) run(s *State) {
+	r.claimed = set.New[uint32]()
+	for _, key := range r.keys {
+		if ch := s.core.channels[key]; ch != nil && len(ch.claims) > 0 {
+			r.claimed.Add(key)
+		}
+	}
+	r.done <- nil
+}
+
+// Claimed returns the keys of keys that an open writer claims, as a key that it writes
+// or as the clock that it pins.
+func (s *State) Claimed(keys []uint32) (set.Set[uint32], error) {
+	r := &claimedRequest{keys: keys, done: make(chan error, 1)}
+	if err := s.enqueue(r); err != nil {
+		return nil, err
+	}
+	if err := wait(s, r.done); err != nil {
+		return nil, err
+	}
+	return r.claimed, nil
+}

@@ -750,5 +750,7 @@ func (w *logWriter) close() error {
 			err = errors.Join(err, lk.h.Close())
 		}
 	}
+	// A Delete of a key that w claims waits for this close.
+	w.e.askDelete()
 	return err
 }

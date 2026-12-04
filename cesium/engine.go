@@ -51,9 +51,9 @@ type engine struct {
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
-	// readers pools the checked segment readers, each of which holds a block.
-	readers      sync.Pool
-	readsChecked bool
+	// readers pools the segment readers, which check their reads when the options
+	// check reads. A reader that checks holds a block.
+	readers sync.Pool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes.
 	handles struct {
@@ -109,10 +109,9 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
 		readers: sync.Pool{
-			New: func() any { return segment.NewReader() },
+			New: func() any { return segment.NewReader(o.readsChecked) },
 		},
-		readsChecked: o.readsChecked,
-		cover:        newCover(),
+		cover: newCover(),
 	}
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
@@ -547,11 +546,8 @@ func (e *engine) cut(name string, size int64) error {
 }
 
 // reader returns a segment reader from the pool, with no block held from an earlier
-// read, or nil, which reads as stored, when reads are not checked.
+// read.
 func (e *engine) reader() *segment.Reader {
-	if !e.readsChecked {
-		return nil
-	}
 	rd, ok := e.readers.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
@@ -561,11 +557,7 @@ func (e *engine) reader() *segment.Reader {
 }
 
 // giveReader gives rd, a reader that reader returned, back to the pool.
-func (e *engine) giveReader(rd *segment.Reader) {
-	if rd != nil {
-		e.readers.Put(rd)
-	}
-}
+func (e *engine) giveReader(rd *segment.Reader) { e.readers.Put(rd) }
 
 // committed returns the identity, block layout, and committed part of seg, a segment of
 // key.

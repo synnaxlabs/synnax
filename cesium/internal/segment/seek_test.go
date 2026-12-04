@@ -26,8 +26,8 @@ var _ = Describe("Seek", func() {
 			var (
 				h    *segment.Handle
 				tail uint32
-				// unchecked is a nil reader, which checks nothing.
-				unchecked *segment.Reader
+				// unchecked is a reader that checks nothing.
+				unchecked = segment.NewReader(false)
 			)
 			// write writes the samples of sizes to a new variable-density segment, and
 			// returns the stream and the stream offset where each sample starts.
@@ -221,7 +221,7 @@ var _ = Describe("Seek", func() {
 			DescribeTable("Should find each sample start with checks, as with none",
 				func(sizes []int) {
 					stream, starts := write(sizes...)
-					rd := segment.NewReader()
+					rd := segment.NewReader(true)
 					buf := make([]byte, 16)
 					for pos := range uint32(len(starts)) {
 						Expect(rd.SeekFrom(h, committed(stream), buf, 0, pos)).
@@ -238,7 +238,7 @@ var _ = Describe("Seek", func() {
 				stream, starts := write(repeat(segment.BlockSize/2-4, 20)...)
 				at := varCfg.FileOffset(2*segment.BlockSize) - 16
 				bad := &flipReader{ReaderAt: h, at: at, left: 1}
-				Expect(segment.NewReader().SeekFrom(
+				Expect(segment.NewReader(true).SeekFrom(
 					bad,
 					committed(stream),
 					make([]byte, 16),
@@ -251,7 +251,7 @@ var _ = Describe("Seek", func() {
 				stream, _ := write(repeat(segment.BlockSize/2-4, 20)...)
 				at := varCfg.FileOffset(2*segment.BlockSize) - 16
 				bad := &flipReader{ReaderAt: h, at: at, left: -1}
-				Expect(segment.NewReader().SeekFrom(
+				Expect(segment.NewReader(true).SeekFrom(
 					bad,
 					committed(stream),
 					make([]byte, 16),
@@ -270,7 +270,7 @@ var _ = Describe("Seek", func() {
 			It("Should refuse a sample length in a block that fails its check", func() {
 				stream, _ := write(5, 5, 5)
 				bad := &flipReader{ReaderAt: h, at: 1, left: -1}
-				Expect(segment.NewReader().SeekFrom(
+				Expect(segment.NewReader(true).SeekFrom(
 					bad,
 					committed(stream),
 					make([]byte, 16),

@@ -10,7 +10,6 @@
 package cesium
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"path"
@@ -56,13 +55,28 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 	return nil
 }
 
-// removeDeleted removes the files of each key with a live delete intent. A clock goes
-// only once no other key stores a segment on it and no channel names it as its index,
-// so it keeps its intent until then. A failed removal goes to the error handler, and
-// the next Open finishes it. removeDeleted returns when ctx ends, and the next Run goes
-// on.
+// removeDeleted removes the files of each key with a live delete intent that no open
+// writer claims. The close of a writer asks for it again. A clock goes only once no
+// other key stores a segment on it and no channel names it as its index, so it keeps
+// its intent until then. A failed removal goes to the error handler, and the next Open
+// finishes it. removeDeleted returns when ctx ends, and the next Run goes on.
 func (db *DB) removeDeleted(ctx context.Context) {
+	db.mu.RLock()
+	idle := len(db.mu.deleting) == 0
+	db.mu.RUnlock()
+	if idle {
+		return
+	}
 	snapshot, err := db.engine.state.Snapshot()
+	if err != nil {
+		db.errorHandler(errors.Mark(
+			errors.Wrap(err, "failed to remove the files of the deleted channels"),
+			ErrRemoveFailed,
+		))
+		return
+	}
+	// A key with a live intent gains no claim, as OpenWriter refuses it.
+	claimed, err := db.engine.state.Claimed(snapshot.Intents)
 	if err != nil {
 		db.errorHandler(errors.Mark(
 			errors.Wrap(err, "failed to remove the files of the deleted channels"),
@@ -78,7 +92,7 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if len(users[key]) > 0 || db.namedAsIndex(key) {
+			if len(users[key]) > 0 || claimed.Contains(key) || db.namedAsIndex(key) {
 				continue
 			}
 			pending.Remove(key)
@@ -244,17 +258,29 @@ func (db *DB) readRangeDelete(
 func (e *engine) deleteRange(chs []Channel, tr telem.TimeRange) ([]ChannelKey, error) {
 	keys := make([]uint32, len(chs))
 	byKey := make(map[ChannelKey]Channel, len(chs))
+	var buf []byte
 	for i, ch := range chs {
 		keys[i], byKey[ch.Key] = ch.Key, ch
+		if buf == nil && ch.DataType.IsVariable() {
+			buf = make([]byte, segment.BlockSize)
+		}
 	}
+	// The registered count keeps each segment that BeginDelete returns until the delete
+	// ends, so the cuts read no file that an unlink took.
+	count := e.register()
+	defer e.unregister(count)
 	d, err := e.state.BeginDelete(keys, tr.Start, tr.End)
 	if err != nil {
 		return nil, err
 	}
-	ts := make([]*log.Tombstone, len(d.Keys))
-	deleted := make([]ChannelKey, len(d.Keys))
-	for i, ends := range d.Keys {
-		if ts[i], err = e.tombstone(byKey[ends.Key], ends, tr); err != nil {
+	// A channel Delete of a key that d claims waits for d to end.
+	defer e.askDelete()
+	rd := e.reader()
+	defer e.giveReader(rd)
+	ts := make([]*log.Tombstone, len(d.Ends))
+	deleted := make([]ChannelKey, len(d.Ends))
+	for i, ends := range d.Ends {
+		if ts[i], err = e.tombstone(rd, buf, byKey[ends.Key], ends, tr); err != nil {
 			return nil, errors.Join(err, d.Release())
 		}
 		deleted[i] = ends.Key
@@ -268,8 +294,11 @@ func (e *engine) deleteRange(chs []Channel, tr telem.TimeRange) ([]ChannelKey, e
 	return deleted, nil
 }
 
-// tombstone returns the Tombstone of tr for ch, with the cuts of the pointers at ends.
+// tombstone returns the Tombstone of tr for ch, with the cuts of the pointers at ends,
+// which it reads through rd. buf is scratch space of a block for a variable-density ch.
 func (e *engine) tombstone(
+	rd *segment.Reader,
+	buf []byte,
 	ch Channel,
 	ends state.Ends,
 	tr telem.TimeRange,
@@ -279,15 +308,13 @@ func (e *engine) tombstone(
 		err error
 	)
 	if ends.Left != nil {
-		t.Left, err = e.cutPointer(ch.Key, ch.DataType, ch.Clock(), ends.Left, tr.Start,
-			true)
+		t.Left, err = e.cutPointer(rd, buf, ch, ends.Left, tr.Start, true)
 		if err != nil {
 			return nil, channel.Wrap(ch.Key, err)
 		}
 	}
 	if ends.Right != nil {
-		t.Right, err = e.cutPointer(ch.Key, ch.DataType, ch.Clock(), ends.Right, tr.End,
-			false)
+		t.Right, err = e.cutPointer(rd, buf, ch, ends.Right, tr.End, false)
 		if err != nil {
 			return nil, channel.Wrap(ch.Key, err)
 		}
@@ -295,35 +322,30 @@ func (e *engine) tombstone(
 	return t, nil
 }
 
-// cutPointer returns the cut of the pointer of edge at the first sample whose stamp is
-// at or after at: a left cut, which keeps the samples before it, or a right cut, which
-// keeps it and the samples after it. It reads the stamps of the pointer from clock.
+// cutPointer returns the cut of the pointer of edge, a pointer of ch, at the first
+// sample whose stamp is at or after at: a left cut, which keeps the samples before it,
+// or a right cut, which keeps it and the samples after it. It reads through rd.
 func (e *engine) cutPointer(
-	key ChannelKey,
-	dt telem.DataType,
-	clock ChannelKey,
+	rd *segment.Reader,
+	buf []byte,
+	ch Channel,
 	edge *state.Edge,
 	at telem.TimeStamp,
 	left bool,
 ) (*log.Cut, error) {
 	p := edge.Pointer
-	rd := e.reader()
-	defer e.giveReader(rd)
-	c, err := e.openStamps(rd, clock, p.Alignment, p.Samples)
-	if err != nil {
-		return nil, err
-	}
+	c := e.openStamps(rd, ch.Clock(), edge)
 	k, stamp, err := c.search(at, left)
 	if err = errors.Join(err, c.close()); err != nil {
 		return nil, err
 	}
 	var offset uint32
-	if dt.IsVariable() {
-		if offset, err = e.variableOffset(rd, key, edge, k); err != nil {
+	if ch.DataType.IsVariable() {
+		if offset, err = e.variableOffset(rd, buf, ch.Key, edge, k); err != nil {
 			return nil, err
 		}
 	} else {
-		offset = p.Offset + uint32(dt.Density().Size(int64(k)))
+		offset = p.Offset + uint32(ch.DataType.Density().Size(int64(k)))
 	}
 	return &log.Cut{
 		Segment:   edge.Segment.ID,
@@ -334,18 +356,22 @@ func (e *engine) cutPointer(
 }
 
 // stampSpan is the run of stamps of a stampReader that one pointer of the clock holds:
-// those of samples lo to below hi, the first at stream offset off of seg.
+// those of samples lo to below hi of the reader. The pointer starts at stream offset
+// off of seg, and its first sample has index start in the domain.
 type stampSpan struct {
 	seg    state.Segment
 	lo, hi int
 	off    int64
+	start  uint32
 }
 
 // stampReader reads the stamps of samples of a clock for a search by time, through rd.
 type stampReader struct {
-	e       *engine
-	rd      *segment.Reader
-	clock   ChannelKey
+	e     *engine
+	rd    *segment.Reader
+	clock ChannelKey
+	// from is the index in the domain of the first sample.
+	from    uint32
 	samples int
 	spans   []stampSpan
 	// h is the handle of segment hSeg, or nil.
@@ -353,49 +379,35 @@ type stampReader struct {
 	hSeg uint64
 }
 
-// openStamps returns the reader of the stamps of samples samples of clock from
-// alignment on, which the pointers of clock at the same domain hold, through rd. The
-// caller closes it.
+// openStamps returns the reader of the stamps of the samples of the pointer of edge,
+// which the pointers in edge.Stamps of clock hold, through rd. The caller closes it.
 func (e *engine) openStamps(
 	rd *segment.Reader,
 	clock ChannelKey,
-	alignment telem.Alignment,
-	samples uint32,
-) (*stampReader, error) {
-	ch := e.state.Channel(clock)
-	if ch == nil {
-		return nil, errors.Newf("clock %d holds no stamps", clock)
+	edge *state.Edge,
+) *stampReader {
+	p := edge.Pointer
+	r := &stampReader{
+		e:       e,
+		rd:      rd,
+		clock:   clock,
+		from:    p.Alignment.SampleIndex(),
+		samples: int(p.Samples),
+		spans:   make([]stampSpan, 0, len(edge.Stamps)),
 	}
-	r := &stampReader{e: e, rd: rd, clock: clock, samples: int(samples)}
-	from, found := alignment.SampleIndex(), uint32(0)
-	for seg := range ch.All() {
-		for _, q := range seg.Pointers {
-			if q.Alignment.DomainIndex() != alignment.DomainIndex() {
-				continue
-			}
-			lo, hi := max(from, q.Alignment.SampleIndex()),
-				min(from+samples, q.Alignment.SampleIndex()+q.Samples)
-			if lo >= hi {
-				continue
-			}
-			r.spans = append(r.spans, stampSpan{
-				seg: *seg,
-				lo:  int(lo - from),
-				hi:  int(hi - from),
-				off: int64(q.Offset) + int64(lo-q.Alignment.SampleIndex())*8,
-			})
-			found += hi - lo
-		}
+	for _, q := range edge.Stamps {
+		start := q.Pointer.Alignment.SampleIndex()
+		lo := max(r.from, start)
+		hi := min(r.from+p.Samples, start+q.Pointer.Samples)
+		r.spans = append(r.spans, stampSpan{
+			seg:   q.Segment,
+			lo:    int(lo - r.from),
+			hi:    int(hi - r.from),
+			off:   int64(q.Pointer.Offset),
+			start: start,
+		})
 	}
-	if found != samples {
-		return nil, errors.Newf("clock %d holds %d of the %d stamps from alignment %d",
-			clock, found, samples, uint64(alignment))
-	}
-	slices.SortFunc(
-		r.spans,
-		func(a, b stampSpan) int { return cmp.Compare(a.lo, b.lo) },
-	)
-	return r, nil
+	return r
 }
 
 // search returns k, the index of the first stamp at or after at, by a binary search
@@ -448,8 +460,8 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		r.h = r.e.budget.Open(r.e.fs, segmentName(r.clock, sp.seg.ID))
 		r.hSeg = sp.seg.ID
 	}
-	off := sp.off + int64(i-sp.lo)*8
-	stamp, err := r.rd.Stamp(r.h, r.e.committed(r.clock, sp.seg), off)
+	com := r.e.committed(r.clock, sp.seg)
+	stamp, err := r.rd.Stamp(r.h, com, sp.off, int(r.from-sp.start)+i)
 	return telem.TimeStamp(stamp), err
 }
 
@@ -464,10 +476,11 @@ func (r *stampReader) close() error {
 }
 
 // variableOffset returns the stream offset of sample k of the pointer of edge, whose
-// samples each hold a uint32 length and then that many bytes, through rd. It reads the
-// trailers of a few blocks, not the whole pointer.
+// samples each hold a uint32 length and then that many bytes, through rd, with buf as
+// scratch space. It reads the trailers of a few blocks, not the whole pointer.
 func (e *engine) variableOffset(
 	rd *segment.Reader,
+	buf []byte,
 	key ChannelKey,
 	edge *state.Edge,
 	k int,
@@ -475,7 +488,6 @@ func (e *engine) variableOffset(
 	p := edge.Pointer
 	h := e.budget.Open(e.fs, segmentName(key, edge.Segment.ID))
 	com := e.committed(key, edge.Segment)
-	buf := make([]byte, segment.BlockSize)
 	at, err := rd.SeekFrom(h, com, buf, int64(p.Offset), uint32(k))
 	if err = errors.Join(err, h.Close()); err != nil {
 		return 0, err

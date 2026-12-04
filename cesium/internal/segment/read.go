@@ -28,11 +28,12 @@ type Committed struct {
 	TailCRC uint32
 }
 
-// Reader reads and checks stream bytes of segments. It keeps the last block that it
-// checked until Reset, so a later read inside that block reads no bytes again. It is
-// not safe for concurrent use.
+// Reader reads stream bytes of segments, and checks them when it checks reads. It keeps
+// the last block that it checked until Reset, so a later read inside that block reads
+// no bytes again. It is not safe for concurrent use.
 type Reader struct {
-	block []byte
+	checked bool
+	block   []byte
 	// held names the checked bytes of block: their segment, the stream offset of the
 	// block, and their size. size is zero when block holds none.
 	held struct {
@@ -41,21 +42,24 @@ type Reader struct {
 	}
 }
 
-// NewReader returns a reader that holds no checked block yet.
-func NewReader() *Reader {
-	return &Reader{block: make([]byte, BlockSize+variableTrailer)}
+// NewReader returns a reader that checks its reads when checked is true, and holds no
+// checked block yet. A reader that does not check reads as Committed.ReadStored does.
+func NewReader(checked bool) *Reader {
+	if !checked {
+		return &Reader{}
+	}
+	return &Reader{checked: true, block: make([]byte, BlockSize+variableTrailer)}
 }
 
 // Read reads len(p) stream bytes from stream offset off of the committed segment s in
-// r, and checks every block that it reads: a full block against its trailer, and the
-// unfinished last block against s.TailCRC. It reads each block with one ReadAt, and
-// reads a block that fails its check once more before it decides. A block that fails
-// twice returns an error that wraps place.ErrCorrupt and names the key, the segment,
-// and the stream offset of the block. The bytes must lie in s. A read of a file that is
-// shorter than s.Length returns an error that wraps place.ErrCorrupt. A nil Reader
-// reads as Committed.ReadStored does, and checks nothing.
+// r. A reader that checks reads checks every block that it reads: a full block against
+// its trailer, and the unfinished last block against s.TailCRC. It reads each block
+// with one ReadAt, and reads a block that fails its check once more before it decides.
+// A block that fails twice returns an error that wraps place.ErrCorrupt and names the
+// key, the segment, and the stream offset of the block. The bytes must lie in s. A read
+// of a file that is shorter than s.Length returns an error that wraps place.ErrCorrupt.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
-	if rd == nil {
+	if !rd.checked {
 		return s.ReadStored(r, p, off)
 	}
 	for len(p) > 0 {
@@ -80,11 +84,11 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 	return nil
 }
 
-// Stamp returns the little-endian int64 at stream offset off of s in r, a stamp of a
-// clock segment, which it reads as Read does.
-func (rd *Reader) Stamp(r io.ReaderAt, s Committed, off int64) (int64, error) {
-	var b [8]byte
-	if err := rd.Read(r, s, b[:], off); err != nil {
+// Stamp returns stamp i of the samples of a clock segment s in r that start at stream
+// offset off, and reads it as Read does.
+func (rd *Reader) Stamp(r io.ReaderAt, s Committed, off int64, i int) (int64, error) {
+	var b [stampSize]byte
+	if err := rd.Read(r, s, b[:], off+int64(i)*stampSize); err != nil {
 		return 0, err
 	}
 	return int64(binary.LittleEndian.Uint64(b[:])), nil
