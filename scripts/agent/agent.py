@@ -195,6 +195,8 @@ def parse(argv: Sequence[str], *, env: dict[str, str]) -> Options:
         p.error("--sandbox runs only Claude Code")
     if a.agent == "codex" and a.resume_minutes is not None:
         p.error("--resume-minutes resumes only Claude Code")
+    if a.resume_minutes is not None and a.resume_minutes < 1:
+        p.error("--resume-minutes must be at least 1")
     if a.add_dir and not a.sandbox:
         p.error("--add-dir needs --sandbox")
     if a.recipient is not None and a.output != "report":
@@ -586,7 +588,9 @@ def run_session(
 ) -> str:
     """Runs the agent on prompt within --timeout-minutes and returns its final
     message. With --resume-minutes, resumes the session while more than that many
-    minutes are left, at most MAX_RESUMES times."""
+    minutes are left, at most MAX_RESUMES times. A resume that fails or times out
+    ends the session with the message of the last run that finished. Raises as
+    run_cli does for the first run, and on a usage limit or a rejected login."""
     deadline = time.monotonic() + opts.timeout_minutes * 60
     session = str(uuid.uuid4()) if opts.resume_minutes is not None else None
     cmd = agent_command(opts, prompt=prompt, out=out, session=session)
@@ -605,7 +609,11 @@ def run_session(
             session=session,
             resume=True,
         )
-        message = run_cli(opts, cmd, env=env, quiet=quiet, seconds=left)
+        try:
+            message = run_cli(opts, cmd, env=env, quiet=quiet, seconds=left)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as e:
+            print(f"The resumed session did not finish: {e!r}", file=sys.stderr)
+            break
     return message
 
 
