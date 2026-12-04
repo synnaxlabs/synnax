@@ -35,6 +35,7 @@ import {
   client,
   createSymbolPayload,
   createValveNode,
+  dragHandle,
   getCanvas,
   getElement,
   getPane,
@@ -1304,34 +1305,6 @@ describe("Schematic tab content", () => {
       return { ...rendered, gap, shown: Number(gap.value) };
     };
 
-    // Presses the drag handle of the gap field and moves it dx to the right.
-    const dragGap = (
-      gap: HTMLElement,
-      dx: number,
-    ): { move: (dx: number) => void; release: () => void } => {
-      const handle = gap
-        .closest(".lyra-input__container")
-        ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
-      if (handle == null) throw new Error("no drag handle on the gap field");
-      const at = (x: number) => ({
-        pointerId: 1,
-        button: 0,
-        isPrimary: true,
-        clientX: x,
-        clientY: 0,
-      });
-      let x = dx;
-      fireEvent.pointerDown(handle, at(0));
-      fireEvent.pointerMove(handle, at(x));
-      return {
-        move: (next) => {
-          x = next;
-          fireEvent.pointerMove(handle, at(x));
-        },
-        release: () => fireEvent.pointerUp(handle, at(x)),
-      };
-    };
-
     it("should show the gap between the tanks", async () => {
       const { shown } = await renderPair();
       const a = getElement("a").getBoundingClientRect();
@@ -1356,7 +1329,7 @@ describe("Schematic tab content", () => {
 
     it("should change the gap by grid steps on a drag", async () => {
       const { key, gap, shown } = await renderPair();
-      const { release } = dragGap(gap, DRAG);
+      const { release } = dragHandle(gap, DRAG);
       // A change of 10 snaps to two grid steps.
       await waitFor(() => expect(gap.value).toBe(String(shown + 12)));
       release();
@@ -1367,7 +1340,7 @@ describe("Schematic tab content", () => {
 
     it("should take back a gap drag with a pause in one undo step", async () => {
       const { key, gap } = await renderPair();
-      const { move, release } = dragGap(gap, DRAG);
+      const { move, release } = dragHandle(gap, DRAG);
       await waitFor(async () => expect((await positionsOf(key)).b.x).toBe(200 + 12));
       // Longer than the window that joins moves.
       await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
@@ -1389,7 +1362,7 @@ describe("Schematic tab content", () => {
     it("should change the gap by pixels on a drag while Alt is held", async () => {
       const { key, gap, shown } = await renderPair();
       fireEvent.keyDown(document.body, { code: "AltLeft", altKey: true });
-      const { release } = dragGap(gap, DRAG);
+      const { release } = dragHandle(gap, DRAG);
       await waitFor(() => expect(gap.value).toBe(String(shown + 10)));
       release();
       fireEvent.keyUp(document.body, { code: "AltLeft" });
