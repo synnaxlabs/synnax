@@ -25,7 +25,7 @@ export interface Section {
 }
 
 /** The section of the commands that no named area holds. */
-export const EVERYWHERE = "Everywhere";
+const EVERYWHERE = "Everywhere";
 
 /**
  * @returns the commands a key runs now, one section per named area that holds them,

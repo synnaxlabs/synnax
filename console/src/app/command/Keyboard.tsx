@@ -19,7 +19,13 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Fragment, type ReactElement, useEffect, useState } from "react";
 
 import { type Group, GROUPS, resolveBindings } from "@/app/command/commands";
-import { Search, useSearch } from "@/app/command/Search";
+import {
+  pickKeys,
+  pressedKeys,
+  pressMatches,
+  Search,
+  useSearch,
+} from "@/app/command/Search";
 import { matches } from "@/app/command/sections";
 import { Command } from "@/feature/command";
 import { CSS } from "@/platform/css";
@@ -112,10 +118,12 @@ const Recorder = ({ onKeyDown }: RecorderProps): null => {
   return null;
 };
 
+// A conflict holds the press, not the commands it found, so Replace acts on the keys
+// the commands have when a person clicks it.
 type State =
   | { step: "idle" }
   | { step: "recording"; refused: boolean }
-  | { step: "conflict"; binding: string; others: Item[] };
+  | { step: "conflict"; binding: string; pressed: string[] };
 
 const IDLE: State = { step: "idle" };
 const RECORDING: State = { step: "recording", refused: false };
@@ -176,11 +184,19 @@ const Row = ({ item, items, singleKeysDisabled }: RowProps): ReactElement => {
     if (sameKeys(next, target.keys)) dispatch(Session.Shortcut.resetKeys(target.key));
     else dispatch(Session.Shortcut.setKeys({ command: target.key, keys: next }));
   };
-  const take = (binding: string, others: Item[]): void => {
-    for (const other of others)
+  // The commands whose keys a press runs in a place this command runs too.
+  const conflictsOf = (pressed: string[]): Item[] =>
+    items.filter(
+      (other) =>
+        other !== item &&
+        pressMatches(other.keys.map(normalize), pressed) &&
+        overlaps(item, other),
+    );
+  const take = (binding: string, pressed: string[]): void => {
+    for (const other of conflictsOf(pressed))
       setKeys(
         other.command,
-        other.keys.filter((text) => normalize(text) !== binding),
+        other.keys.filter((text) => !pressed.includes(normalize(text))),
       );
     setKeys(command, [binding]);
     setState(IDLE);
@@ -195,23 +211,24 @@ const Row = ({ item, items, singleKeysDisabled }: RowProps): ReactElement => {
       setState(IDLE);
       return;
     }
-    const [chord] = Shortcut.eventChords(e, os);
-    if (chord == null) return;
+    const pressed = pressedKeys(e, os);
+    // Store the chord a binding already uses, such as "Shift+1" for Shift and 1, so the
+    // conflict check and the defaults see the same keys the provider runs.
+    const used = items
+      .flatMap((other) => [...other.keys, ...other.command.keys])
+      .map(normalize);
+    const binding = pickKeys(pressed, used);
+    if (binding == null) return;
+    const [chord] = Shortcut.parse(binding);
     if (isControlKey(chord)) {
       setState({ step: "recording", refused: true });
       return;
     }
-    const binding = Shortcut.format([chord]);
-    const others = items.filter(
-      (other) =>
-        other !== item &&
-        other.keys.some((text) => normalize(text) === binding) &&
-        overlaps(item, other),
-    );
-    if (others.length === 0) take(binding, []);
-    else setState({ step: "conflict", binding, others });
+    if (conflictsOf(pressed).length === 0) take(binding, pressed);
+    else setState({ step: "conflict", binding, pressed });
   };
   const recording = state.step === "recording";
+  const conflicts = state.step === "conflict" ? conflictsOf(state.pressed) : [];
   return (
     <Flex.Box y>
       <Flex.Box
@@ -278,11 +295,11 @@ const Row = ({ item, items, singleKeysDisabled }: RowProps): ReactElement => {
           Shift.
         </Text.Text>
       )}
-      {state.step === "conflict" && (
+      {state.step === "conflict" && conflicts.length > 0 && (
         <Conflict
           binding={state.binding}
-          others={state.others}
-          onReplace={() => take(state.binding, state.others)}
+          others={conflicts}
+          onReplace={() => take(state.binding, state.pressed)}
           onCancel={() => setState(IDLE)}
         />
       )}
@@ -349,7 +366,7 @@ export const Keyboard = (): ReactElement => {
   const searching = search.keys != null || search.term.trim().length > 0;
   const shown = items.filter((item) =>
     search.keys != null
-      ? item.keys.some((text) => normalize(text) === search.keys)
+      ? pressMatches(item.keys.map(normalize), search.keys)
       : matches(item.command.commandName, search.term),
   );
   const handleResetAll = (): void => {
@@ -378,7 +395,11 @@ export const Keyboard = (): ReactElement => {
       <Flex.Box y gap="medium">
         <Flex.Box x align="center" gap="medium">
           <Flex.Box x align="center" className={CSS.BE("keyboard", "search")}>
-            <Search {...search} size="medium" />
+            <Search
+              {...search}
+              bindings={items.flatMap((item) => item.keys).map(normalize)}
+              size="medium"
+            />
           </Flex.Box>
           <Button.Button
             variant="outlined"

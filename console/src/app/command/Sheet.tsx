@@ -17,12 +17,13 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Fragment, type ReactElement, useState } from "react";
 
-import { Search, useSearch } from "@/app/command/Search";
+import { pressMatches, Search, useSearch } from "@/app/command/Search";
 import { collect, type Entry, matches, type Section } from "@/app/command/sections";
 import { Settings } from "@/app/settings";
 import { Command } from "@/feature/command";
 import { CSS } from "@/platform/css";
 import { Panel } from "@/platform/panel";
+import { Session } from "@/session";
 
 const Bindings = ({ bindings }: Pick<Entry, "bindings">): ReactElement => (
   <Flex.Box x align="center" gap="small" className={CSS.BE("shortcut-sheet", "keys")}>
@@ -71,20 +72,23 @@ const SectionView = ({ section }: { section: Section }): ReactElement => (
   </Flex.Box>
 );
 
-const filter = (sections: Section[], term: string, keys: string | null): Section[] =>
+const textsOf = ({ bindings }: Entry): string[] =>
+  bindings.map((binding) => Shortcut.format(binding));
+
+const filter = (sections: Section[], term: string, keys: string[] | null): Section[] =>
   sections
     .map((section) => ({
       ...section,
       entries: section.entries.filter((entry) =>
-        keys != null
-          ? entry.bindings.some((b) => Shortcut.format(b) === keys)
-          : matches(entry.name, term),
+        keys != null ? pressMatches(textsOf(entry), keys) : matches(entry.name, term),
       ),
     }))
     .filter(({ entries }) => entries.length > 0);
 
 const Footer = ({ onClose }: { onClose: () => void }): ReactElement => {
   const openSettings = Settings.useOpen(Settings.KEYBOARD_SECTION);
+  // The sheet also opens on the login screen and the splash, where no tab can open.
+  const workspace = Session.Project.useSelectIsAnySelected();
   return (
     <Flex.Box
       x
@@ -97,17 +101,19 @@ const Footer = ({ onClose }: { onClose: () => void }): ReactElement => {
           Show or hide
         </Shortcut.Text>
       </Text.Text>
-      <Button.Button
-        size="small"
-        variant="text"
-        onClick={() => {
-          onClose();
-          openSettings();
-        }}
-      >
-        <Icon.Settings />
-        Change keys
-      </Button.Button>
+      {workspace && (
+        <Button.Button
+          size="small"
+          variant="text"
+          onClick={() => {
+            onClose();
+            openSettings();
+          }}
+        >
+          <Icon.Settings />
+          Change keys
+        </Button.Button>
+      )}
     </Flex.Box>
   );
 };
@@ -157,7 +163,12 @@ export const Sheet = (): ReactElement => {
       >
         <Flex.Box y gap={0} full>
           <Flex.Box x align="center" className={CSS.BE("shortcut-sheet", "header")}>
-            <Search {...search.props} autoFocus size="huge" />
+            <Search
+              {...search.props}
+              bindings={sections.flatMap(({ entries }) => entries.flatMap(textsOf))}
+              autoFocus
+              size="huge"
+            />
           </Flex.Box>
           <div className={CSS.BE("shortcut-sheet", "body")}>
             {shown.map((section) => (
