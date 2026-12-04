@@ -235,7 +235,7 @@ public:
     /// @brief ends the client's own session and forgets it. A later request logs in
     /// again. Does nothing when no session is open, and a session the Core already
     /// ended counts as logged out.
-    x::errors::Error logout() {
+    x::errors::Error log_out() {
         if (!this->authenticated) return x::errors::NIL;
         const auto sent = this->current_token();
         grpc::auth::SessionDeleteRequest req;
@@ -245,6 +245,9 @@ public:
         this->forget(sent);
         return x::errors::NIL;
     }
+
+    /// @brief deprecated alias of log_out. The next minor release removes it.
+    [[deprecated("Use log_out.")]] x::errors::Error logout() { return this->log_out(); }
 
     /// @brief implements `freighter::Middleware`, ensuring that all requests to the
     /// Synnax Core are appropriately authenticated.
