@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -119,10 +120,24 @@ func syncAll(f *fault.FS, dir string) {
 	Expect(f.SyncDir(dir)).To(Succeed())
 }
 
-var _ = Describe("Sweep crash check", func() {
-	It("Should open after a crash in a Sweep that drops a channel with no data", func(
-		ctx SpecContext,
-	) {
+// crashImages returns the FS that takes a crash image of disk at each event while
+// armed, and the images it took.
+func crashImages(
+	disk *fault.FS,
+	armed *atomic.Bool,
+	cfg fault.CrashConfig,
+) (*snapFS, *[]*fault.FS) {
+	images := &[]*fault.FS{}
+	return &snapFS{inner: disk, onEvent: func() {
+		if armed.Load() {
+			*images = append(*images, MustSucceed(disk.Crash(cfg)))
+		}
+	}}, images
+}
+
+var _ = Describe("Delete crash check, intents", func() {
+	It("Should open and delete again after a crash in a Delete of a channel with no "+
+		"data", func(ctx SpecContext) {
 		var failures []string
 		for runKey := range uint64(48) {
 			disk := MustSucceed(fault.New(fault.Config{}))
@@ -130,14 +145,8 @@ var _ = Describe("Sweep crash check", func() {
 			idx, empty := cesium.ChannelKey(1), cesium.ChannelKey(2)
 			Expect(db.CreateChannel(
 				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key:      empty,
-					IsIndex:  true,
-					DataType: telem.TimestampT,
-				},
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: empty, IsIndex: true, DataType: telem.TimestampT},
 			)).To(Succeed())
 			Expect(db.WriteSeries(
 				ctx,
@@ -147,170 +156,34 @@ var _ = Describe("Sweep crash check", func() {
 			)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 			syncAll(disk, "")
-			var (
-				images []*fault.FS
-				armed  bool
-			)
-			wrapped := &snapFS{inner: disk, onEvent: func() {
-				if !armed {
-					return
-				}
-				images = append(images, MustSucceed(disk.Crash(fault.CrashConfig{
-					RunKey:            runKey,
-					EntrySurvivalRate: 0.5,
-					DataSurvivalRate:  0.5,
-				})))
-			}}
+			armed := &atomic.Bool{}
+			wrapped, images := crashImages(disk, armed, fault.CrashConfig{
+				RunKey:            runKey,
+				EntrySurvivalRate: 0.5,
+				DataSurvivalRate:  0.5,
+			})
 			db = MustSucceed(cesium.Open(ctx, "", cesium.WithFS(wrapped)))
-			armed = true
-			Expect(keptOf(db.Sweep(ctx, []cesium.ChannelKey{idx}))).To(BeEmpty())
-			armed = false
+			armed.Store(true)
+			Expect(db.Delete([]cesium.ChannelKey{empty})).To(Succeed())
+			// Close waits for the removal, so the images hold each of its steps.
 			Expect(db.Close()).To(Succeed())
-			Expect(images).ToNot(BeEmpty())
-			for i, image := range images {
-				re, err := cesium.Open(ctx, "", cesium.WithFS(image))
-				if err != nil {
-					var names []string
-					for _, d := range MustSucceed(image.List("")) {
-						names = append(names, d.Name())
-						if d.IsDir() {
-							for _, f := range MustSucceed(image.List(d.Name())) {
-								names = append(names, d.Name()+"/"+f.Name())
-							}
-						}
-					}
-					failures = append(failures, fmt.Sprintf(
-						"run key %d, image %d: %v; files %v", runKey, i, err, names,
-					))
-					continue
-				}
-				Expect(keptOf(re.Sweep(ctx, []cesium.ChannelKey{idx}))).To(BeEmpty())
-				Expect(re.Close()).To(Succeed())
-			}
-		}
-		Expect(failures).To(BeEmpty())
-	})
-
-	It("Should find no corrupt intent after a crash in an append", func(
-		ctx SpecContext,
-	) {
-		var failures []uint64
-		for runKey := range uint64(48) {
-			disk := MustSucceed(fault.New(fault.Config{}))
-			var (
-				images []*fault.FS
-				armed  bool
-			)
-			wrapped := &snapFS{inner: disk, onEvent: func() {
-				if !armed {
-					return
-				}
-				images = append(images, MustSucceed(disk.Crash(fault.CrashConfig{
-					RunKey:           runKey,
-					DataSurvivalRate: 0.5,
-				})))
-			}}
-			db := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(wrapped)))
-			first := make([]cesium.ChannelKey, 340)
-			for i := range first {
-				first[i] = cesium.ChannelKey(1000 + i)
-			}
-			Expect(db.Intend(first)).To(Succeed())
-			armed = true
-			Expect(db.Intend([]cesium.ChannelKey{2000, 2001, 2002, 2003})).
-				To(Succeed())
-			armed = false
-			Expect(db.Close()).To(Succeed())
-			for _, image := range images {
-				re := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(image)))
-				if re.CorruptIntents() != 0 {
-					failures = append(failures, runKey)
-				}
-				Expect(re.Close()).To(Succeed())
-			}
-		}
-		Expect(failures).To(BeEmpty())
-	})
-
-	It("Should open and sweep again after a crash in a Sweep that drops an intended "+
-		"data channel", func(ctx SpecContext) {
-		var (
-			failures []string
-			// emptied counts the images that hold the truncate of the intents file.
-			emptied int
-		)
-		for runKey := range uint64(48) {
-			disk := MustSucceed(fault.New(fault.Config{}))
-			db := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(disk)))
-			idx, kept, dropped := cesium.ChannelKey(1), cesium.ChannelKey(2),
-				cesium.ChannelKey(3)
-			Expect(db.CreateChannel(
-				ctx,
-				cesium.Channel{
-					Key: idx, IsIndex: true, DataType: telem.TimestampT,
-				},
-				cesium.Channel{
-					Key: kept, Index: idx, DataType: telem.Int64T,
-				},
-				cesium.Channel{
-					Key: dropped, Index: idx, DataType: telem.Int64T,
-				},
-			)).To(Succeed())
-			Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
-				[]cesium.ChannelKey{idx, kept, dropped},
-				[]telem.Series{
-					telem.NewSeriesSecondsTSV(10, 11, 12),
-					telem.NewSeriesV[int64](1, 2, 3),
-					telem.NewSeriesV[int64](4, 5, 6),
-				},
-			))).To(Succeed())
-			Expect(db.Intend([]cesium.ChannelKey{dropped})).To(Succeed())
-			Expect(db.Close()).To(Succeed())
-			syncAll(disk, "")
-			var (
-				images []*fault.FS
-				armed  bool
-			)
-			wrapped := &snapFS{inner: disk, onEvent: func() {
-				if !armed {
-					return
-				}
-				images = append(images, MustSucceed(disk.Crash(fault.CrashConfig{
-					RunKey:            runKey,
-					EntrySurvivalRate: 0.5,
-					DataSurvivalRate:  0.5,
-					TornRate:          0.5,
-				})))
-			}}
-			records := []cesium.ChannelKey{idx, kept}
-			db = MustSucceed(cesium.Open(ctx, "", cesium.WithFS(wrapped)))
-			armed = true
-			Expect(keptOf(db.Sweep(ctx, records))).To(BeEmpty())
-			armed = false
-			Expect(db.Close()).To(Succeed())
-			for i, image := range images {
-				if MustSucceed(image.Stat("delete-intents")).Size() == 0 {
-					emptied++
-				}
+			armed.Store(false)
+			Expect(*images).ToNot(BeEmpty())
+			for i, image := range *images {
 				re, err := cesium.Open(ctx, "", cesium.WithFS(image))
 				if err == nil {
-					var kept2 []cesium.KeptChannel
-					kept2, _, err = re.Sweep(ctx, records)
-					if err == nil && len(kept2) > 0 {
-						err = errors.Newf("kept %v", kept2)
-					}
+					err = re.Delete([]cesium.ChannelKey{empty})
 				}
 				if err == nil {
-					if _, rErr := re.RetrieveChannel(ctx, dropped); rErr == nil {
-						err = errors.Newf("dropped channel still open")
+					if _, rErr := re.RetrieveChannel(ctx, empty); rErr == nil {
+						err = errors.New("deleted channel still open")
 					}
 				}
 				if err == nil {
 					var fr cesium.Frame
-					if fr, err = re.Read(ctx, telem.TimeRangeMax, kept); err == nil &&
-						fr.Get(kept).Len() != 3 {
-						err = errors.Newf("kept channel holds %d samples",
-							fr.Get(kept).Len())
+					if fr, err = re.Read(ctx, telem.TimeRangeMax, idx); err == nil &&
+						fr.Get(idx).Len() != 3 {
+						err = errors.Newf("index holds %d samples", fr.Get(idx).Len())
 					}
 				}
 				if re != nil {
@@ -318,23 +191,90 @@ var _ = Describe("Sweep crash check", func() {
 				}
 				if err != nil {
 					failures = append(failures, fmt.Sprintf(
-						"run key %d, image %d: %v", runKey, i, err,
+						"run key %d, image %d: %v; files %v",
+						runKey,
+						i,
+						err,
+						fileNames(image),
 					))
 				}
 			}
 		}
 		Expect(failures).To(BeEmpty())
-		Expect(emptied).To(BeNumerically(">", 0))
+	})
+
+	It("Should report no damaged intents after a crash in an append of them", func(
+		ctx SpecContext,
+	) {
+		var failures []string
+		for runKey := range uint64(48) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			armed := &atomic.Bool{}
+			wrapped, images := crashImages(disk, armed, fault.CrashConfig{
+				RunKey:           runKey,
+				DataSurvivalRate: 0.5,
+			})
+			db := MustSucceed(cesium.Open(ctx, "", cesium.WithFS(wrapped)))
+			channels := make([]cesium.Channel, 512)
+			keys := make([]cesium.ChannelKey, len(channels))
+			for i := range channels {
+				keys[i] = cesium.ChannelKey(1000 + i)
+				channels[i] = cesium.Channel{
+					Key:      keys[i],
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}
+			}
+			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+			// The iterator holds the removals, so no clear goes in the file. The
+			// first batch ends 24 bytes before a block, so the second crosses it.
+			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: keys,
+			}))
+			Expect(db.Delete(keys[:508])).To(Succeed())
+			armed.Store(true)
+			Expect(db.Delete(keys[508:])).To(Succeed())
+			armed.Store(false)
+			Expect(iter.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			Expect(*images).ToNot(BeEmpty())
+			for i, image := range *images {
+				var damaged []error
+				re := MustSucceed(cesium.Open(
+					ctx,
+					"",
+					cesium.WithFS(image),
+					cesium.WithErrorHandler(func(err error) {
+						if errors.Is(err, cesium.ErrDeletesDamaged) {
+							damaged = append(damaged, err)
+						}
+					}),
+				))
+				Expect(re.Close()).To(Succeed())
+				if len(damaged) > 0 {
+					failures = append(failures, fmt.Sprintf(
+						"run key %d, image %d: %v", runKey, i, damaged,
+					))
+				}
+			}
+		}
+		Expect(failures).To(BeEmpty())
 	})
 })
 
-// keptOf returns the kept channels of a Sweep that must succeed.
-func keptOf(
-	kept []cesium.KeptChannel,
-	_ cesium.ChannelKey,
-	err error,
-) []cesium.KeptChannel {
+// fileNames returns the names of the files and directories of the root of image and
+// of each directory in it.
+func fileNames(image *fault.FS) []string {
 	GinkgoHelper()
-	Expect(err).ToNot(HaveOccurred())
-	return kept
+	var names []string
+	for _, d := range MustSucceed(image.List("")) {
+		names = append(names, d.Name())
+		if d.IsDir() {
+			for _, f := range MustSucceed(image.List(d.Name())) {
+				names = append(names, d.Name()+"/"+f.Name())
+			}
+		}
+	}
+	return names
 }

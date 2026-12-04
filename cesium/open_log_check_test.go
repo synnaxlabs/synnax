@@ -27,15 +27,18 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// openLog opens and runs Cesium on the pointer log in fs, and returns its close.
-func openLog(ctx context.Context, fs xfs.FS) (*cesium.DB, func() error, error) {
-	db, err := cesium.Open(
-		ctx,
-		"",
+// openLog opens and runs Cesium on the pointer log in fs, with opts, and returns its
+// close.
+func openLog(
+	ctx context.Context,
+	fs xfs.FS,
+	opts ...cesium.Option,
+) (*cesium.DB, func() error, error) {
+	db, err := cesium.Open(ctx, "", append([]cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithPointerLog(),
 		cesium.WithRandom(rand.NewPCG(1, 2)),
-	)
+	}, opts...)...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -251,18 +254,19 @@ var _ = Describe("Pointer log open check", func() {
 
 	It("Should put the Restart in log 1 when a crash past three quarters of it finds "+
 		"no room for log 2", func(ctx SpecContext) {
-		disks := fault.Config{Capacity: log.FileSize + 1<<20}
-		disk := MustSucceed(fault.New(disks))
-		db, closeDB := MustSucceed2(openLog(ctx, disk))
-		// The failed prepare of log 2 fills the disk, so the spec creates no channel.
-		// Each Intend takes one block of the log: its frame, then a mark at the next
-		// block boundary. 12,400 blocks pass three quarters of the log.
-		for range 12_400 {
-			Expect(db.Intend([]cesium.ChannelKey{1})).To(Succeed())
-		}
-		image := MustSucceed(disk.Crash(fault.CrashConfig{Image: disks}))
+		const size = log.MinFileSize
+		small := cesium.WithLogFileSize(telem.Size(size))
+		disk := MustSucceed(fault.New(fault.Config{}))
+		end := &atomic.Int64{}
+		db, closeDB := MustSucceed2(openLog(ctx, noNextLogFS{FS: disk, end: end}, small))
+		// The open fills log 1 with zeros.
+		end.Store(0)
+		Expect(fillLog(ctx, db, 1, end, size/4*3+32*log.BlockSize)).To(Succeed())
+		image := MustSucceed(disk.Crash(fault.CrashConfig{
+			Image: fault.Config{Capacity: size + 1<<20},
+		}))
 		Expect(closeDB()).To(Succeed())
-		_, closeImage := MustSucceed2(openLog(ctx, image))
+		_, closeImage := MustSucceed2(openLog(ctx, image, small))
 		Expect(closeImage()).To(Succeed())
 	})
 

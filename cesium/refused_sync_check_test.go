@@ -75,8 +75,8 @@ func (f liveLogFile) WriteAt(p []byte, off int64) (int, error) {
 var _ = Describe("Check: a Sync that the full log refuses", func() {
 	const (
 		idxA, dataA, idxB, dataB = 1, 2, 3, 4
-		// intended is the key of the delete intents that fill the log.
-		intended cesium.ChannelKey = 9
+		// filler is the key of the index whose commits fill the log.
+		filler cesium.ChannelKey = 9
 	)
 	keysA := []cesium.ChannelKey{idxA, dataA}
 	keysB := []cesium.ChannelKey{idxB, dataB}
@@ -186,10 +186,18 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			}))
 			Expect(write(ctx, b, keysB, 10, 11, 12)).To(Succeed())
 			Expect(write(ctx, a, keysA, 20, 21)).To(Succeed())
-			// Log 2 is not ready, so the log takes the intents past three quarters,
-			// where a Commit does not fit.
-			for end.Load() <= log.MinFileSize/4*3 {
-				Expect(db.Intend([]cesium.ChannelKey{intended})).To(Succeed())
+			// Log 2 is not ready, so the log takes commits past three quarters, up to
+			// the delete reserve, then deletes into the reserve, where a Commit does not
+			// fit.
+			const fence = log.MinFileSize - log.DeleteReserve
+			Expect(fillLog(ctx, db, filler, end, fence-4*log.BlockSize)).To(Succeed())
+			for key := cesium.ChannelKey(100); end.Load() <= fence; key++ {
+				Expect(db.CreateChannel(ctx, cesium.Channel{
+					Key:      key,
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				})).To(Succeed())
+				Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 			}
 			full := MatchError(
 				ContainSubstring("does not fit in log 1: log file is full"),

@@ -52,8 +52,8 @@ func (f orphanGateFS) List(name string) ([]xfs.FileInfo, error) {
 	return f.FS.List(name)
 }
 
-var _ = Describe("Check: a Drop during the orphan pass", func() {
-	It("Should not fail Run when the Drop removes a directory that the pass listed",
+var _ = Describe("Check: a Delete during the orphan pass", func() {
+	It("Should not fail Run when the Delete removes a directory that the pass listed",
 		func(ctx SpecContext) {
 			open := func(fs xfs.FS) *cesium.DB {
 				GinkgoHelper()
@@ -104,20 +104,21 @@ var _ = Describe("Check: a Drop during the orphan pass", func() {
 			gate.armed.Store(true)
 			stop = GoRun(ctx, re.Run)
 			Eventually(gate.held).WithTimeout(10 * time.Second).Should(BeClosed())
-			dropped := make(chan error, 1)
-			go func() { dropped <- re.Drop(ctx, []cesium.ChannelKey{3}) }()
-			// A Drop that waits for the orphan pass returns only after the release.
+			deleted := make(chan error, 1)
+			go func() { deleted <- re.Delete([]cesium.ChannelKey{3}) }()
+			// A Delete that waits for the orphan pass returns only after the release.
 			select {
-			case err := <-dropped:
+			case err := <-deleted:
 				release()
 				Expect(err).ToNot(HaveOccurred())
 			case <-time.After(time.Second):
 				release()
-				Eventually(dropped).WithTimeout(10 * time.Second).
+				Eventually(deleted).WithTimeout(10 * time.Second).
 					Should(Receive(Succeed()))
 			}
+			// Run removes the files of a deleted channel after the orphan pass.
+			Eventually(disk.Exists).WithArguments("3").Should(BeFalse())
 			Expect(stop()).To(Succeed())
 			Expect(re.Close()).To(Succeed())
-			Expect(MustSucceed(disk.Exists("3"))).To(BeFalse())
 		})
 })

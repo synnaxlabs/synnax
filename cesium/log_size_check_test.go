@@ -12,6 +12,8 @@ package cesium_test
 import (
 	"context"
 	"math/rand/v2"
+	"os"
+	"sync/atomic"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -24,9 +26,77 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// noNextLogFS refuses to create the file of log 2, as a disk with no room for it does,
+// and keeps in end the furthest end of a write to the file of log 1.
+type noNextLogFS struct {
+	xfs.FS
+	end *atomic.Int64
+}
+
+func (f noNextLogFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil || name != "" {
+		return sub, err
+	}
+	return noNextLogFS{FS: sub, end: f.end}, nil
+}
+
+func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
+	switch {
+	case name == log.Name(2) && flag&os.O_CREATE != 0:
+		return nil, errors.New("no room for log 2")
+	case name == log.Name(1):
+		file, err := f.FS.Open(name, flag)
+		if err != nil {
+			return nil, err
+		}
+		return liveLogFile{File: file, end: f.end}, nil
+	}
+	return f.FS.Open(name, flag)
+}
+
+// fillLog creates the index clock and commits one synced sample of it at a time until
+// a write to log 1 ends past past, or, when past is 0, until the log refuses a commit.
+// It returns the error of the refused commit.
+func fillLog(
+	ctx context.Context,
+	db *cesium.DB,
+	clock cesium.ChannelKey,
+	end *atomic.Int64,
+	past int64,
+) error {
+	GinkgoHelper()
+	Expect(db.CreateChannel(ctx, cesium.Channel{
+		Key:      clock,
+		IsIndex:  true,
+		DataType: telem.TimestampT,
+	})).To(Succeed())
+	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+		Channels: []cesium.ChannelKey{clock},
+		Start:    telem.SecondTS,
+	}))
+	var err error
+	for second := telem.TimeStamp(1); past == 0 || end.Load() <= past; second++ {
+		if _, _, err = w.Write(ctx, telem.UnaryFrame(
+			clock,
+			telem.NewSeriesSecondsTSV(second),
+		), nil); err != nil {
+			break
+		}
+		if _, _, err = w.Commit(ctx, nil); err != nil {
+			break
+		}
+		if err = w.Sync(); err != nil {
+			break
+		}
+	}
+	return errors.Join(err, w.Close())
+}
+
 var _ = Describe("Check: the next log of a recovery past three quarters of a small log",
 	func() {
 		const size = log.MinFileSize
+		full := MatchError(ContainSubstring("does not fit in log 1: log file is full"))
 		// recovered opens fs, which recovers it, and returns the bytes of log 2 before
 		// the DB runs, or nil when there is no log 2.
 		recovered := func(ctx context.Context, fs xfs.FS) []byte {
@@ -46,51 +116,62 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 			Expect(errors.Join(GoRun(ctx, db.Run)(), db.Close())).To(Succeed())
 			return b
 		}
-		// crashed returns an image, taken while the DB runs, of a root whose log 1
-		// holds n Intends, or as many as it takes when n is 0. The disk has no room for
-		// log 2, so the DB never switches, and the image has room.
-		crashed := func(ctx SpecContext, n int) *fault.FS {
+		// opened opens and runs a DB on a disk where log 2 cannot be made, so the DB
+		// never switches. It returns the disk, the DB, the end of the writes to log 1
+		// after the open, and the stop of Run.
+		opened := func(
+			ctx SpecContext,
+		) (*fault.FS, *cesium.DB, *atomic.Int64, func() error) {
 			GinkgoHelper()
-			disk := MustSucceed(fault.New(fault.Config{Capacity: size + 1<<20}))
+			disk := MustSucceed(fault.New(fault.Config{}))
+			end := &atomic.Int64{}
 			db := MustSucceed(cesium.Open(
 				ctx,
 				"",
-				cesium.WithFS(disk),
+				cesium.WithFS(noNextLogFS{FS: disk, end: end}),
 				cesium.WithPointerLog(),
 				cesium.WithRandom(rand.NewPCG(1, 2)),
 				cesium.WithLogFileSize(telem.Size(size)),
 			))
-			stop := GoRun(ctx, db.Run)
-			// Each Intend takes one block of the log.
-			taken := 0
-			for ; n == 0 || taken < n; taken++ {
-				if err := db.Intend([]cesium.ChannelKey{1}); err != nil {
-					Expect(n).To(BeZero(), "%v", err)
-					break
-				}
-			}
-			Expect(taken).To(BeNumerically(">", size/log.BlockSize*3/4))
-			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
-			Expect(errors.Join(stop(), db.Close())).To(Or(Succeed(), HaveOccurred()))
-			// The failed prepare of log 2 can leave its file. Removing it gives each
-			// spec the one log 2 that it names.
-			if MustSucceed(image.Exists(log.Name(2))) {
-				Expect(image.Remove(log.Name(2))).To(Succeed())
-			}
-			return image
+			// The open fills log 1 with zeros.
+			end.Store(0)
+			return disk, db, end, GoRun(ctx, db.Run)
 		}
 
 		It(
 			"Should keep the Restart in a full log, whose last two blocks only marks "+
 				"and the Restart may take",
 			func(ctx SpecContext) {
-				Expect(recovered(ctx, crashed(ctx, 0))).To(BeNil())
+				disk, db, end, stop := opened(ctx)
+				Expect(fillLog(ctx, db, 1, end, 0)).To(full)
+				// The commits stop at the delete reserve, which deletes then fill.
+				channels := make([]cesium.Channel, 400)
+				for i := range channels {
+					channels[i] = cesium.Channel{
+						Key:      cesium.ChannelKey(1000 + i),
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					}
+				}
+				Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+				var err error
+				for i := 0; err == nil; i++ {
+					Expect(i).To(BeNumerically("<", len(channels)))
+					err = db.Delete([]cesium.ChannelKey{channels[i].Key})
+				}
+				Expect(err).To(full)
+				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+				Expect(errors.Join(stop(), db.Close())).To(Succeed())
+				Expect(recovered(ctx, image)).To(BeNil())
 			},
 		)
 
 		It("Should switch to a whole new log of the log file size",
 			func(ctx SpecContext) {
-				image := crashed(ctx, size/log.BlockSize*3/4+32)
+				disk, db, end, stop := opened(ctx)
+				Expect(fillLog(ctx, db, 1, end, size/4*3+32*log.BlockSize)).To(Succeed())
+				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
+				Expect(errors.Join(stop(), db.Close())).To(Succeed())
 				Expect(log.Prepare(image, 2, size)).To(Succeed())
 				b := recovered(ctx, image)
 				Expect(b).To(HaveLen(int(size)))
