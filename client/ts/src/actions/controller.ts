@@ -67,25 +67,22 @@ const join = <A>(top: StackEntry<A>, next: StackEntry<A>): StackEntry<A> => ({
 const capped = <A>(stack: StackEntry<A>[], cap: number): StackEntry<A>[] =>
   stack.length > cap ? stack.slice(stack.length - cap) : stack;
 
-// A remade entry merges only into the entry it merged into the first time. An entry
-// that follows merges into the entry before it, whatever its kind, age, or targets.
+// A remade entry merges only into the entry it merged into the first time.
 const pushOnto = <A>(
   stack: StackEntry<A>[],
   next: StackEntry<A>,
   window: TimeSpan,
   cap: number,
   remade: boolean,
-  follows: boolean,
 ): StackEntry<A>[] => {
   const top = stack.at(-1);
   const mergeable =
     top != null &&
     (remade
       ? top.key === next.key
-      : follows ||
-        (top.kind === next.kind &&
-          next.ts.span(top.ts).lessThanOrEqual(window) &&
-          array.equalUnordered(top.targets, next.targets)));
+      : top.kind === next.kind &&
+        next.ts.span(top.ts).lessThanOrEqual(window) &&
+        array.equalUnordered(top.targets, next.targets));
   return capped(
     mergeable ? [...stack.slice(0, -1), join(top, next)] : [...stack, next],
     cap,
@@ -100,14 +97,15 @@ interface Opened<A> {
   below?: StackEntry<A>;
 }
 
-// Joins next to every entry pushed since the transaction opened, under the key of
-// next. An edit since then that merged into the entry below comes back out of it.
+// Joins every entry pushed since the transaction opened, and next when there is one,
+// under the key of the last. An edit since then that merged into the entry below comes
+// back out of it with a new key and the first tick after the open, so a transaction
+// that opened at the same tick or before also gathers it.
 const gatherOnto = <A>(
   stack: StackEntry<A>[],
-  next: StackEntry<A>,
+  next: StackEntry<A> | null,
   { tick, below }: Opened<A>,
   cap: number,
-  follows: boolean,
 ): StackEntry<A>[] => {
   let start = stack.length;
   while (start > 0 && stack[start - 1].tick > tick) start--;
@@ -122,19 +120,16 @@ const gatherOnto = <A>(
     rest[rest.length - 1] = below;
     since.unshift({
       ...under,
+      key: id.create(),
       forward: under.forward.slice(below.forward.length),
       inverse: under.inverse.slice(0, under.inverse.length - below.inverse.length),
-      tick,
+      tick: tick + 1,
     });
   }
-  const gathered = { ...[...since, next].reduce(join), key: next.key };
-  const top = rest.at(-1);
-  return capped(
-    follows && top != null
-      ? [...rest.slice(0, -1), join(top, gathered)]
-      : [...rest, gathered],
-    cap,
-  );
+  const gathered = next == null ? since : [...since, next];
+  const last = gathered.at(-1);
+  if (last == null) return stack;
+  return capped([...rest, { ...gathered.reduce(join), key: last.key }], cap);
 };
 
 export interface Reducer<State extends query.Data, Action> {
@@ -153,13 +148,11 @@ export interface Reversal<Action> {
 
 export interface CommitOptions {
   /**
-   * Joins the commit's undo entry to the entry before it, so one undo takes back both.
-   */
-  follows?: boolean;
-  /**
    * Joins the commit's undo entry to every entry made while the transaction was open,
    * so one undo takes back the transaction and the edits made during it. An entry from
-   * before the transaction stays apart, even when one of those edits merged into it.
+   * before the transaction stays apart, even when one of those edits merged into it. A
+   * transaction with no actions of its own sends nothing, and still joins the entries
+   * made while it was open.
    */
   gathers?: boolean;
 }
@@ -865,7 +858,6 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     targets: readonly string[],
     kindOverride?: string,
     remakeOf?: string,
-    follows = false,
     opened?: Opened<Action>,
   ): { rollback: destructor.Destructor; entryKey?: string } {
     if (targets.length === 0) return { rollback: destructor.NOOP };
@@ -890,9 +882,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
               this.params.coalesceWindow,
               this.params.stackCap,
               remakeOf != null,
-              follows,
             )
-          : gatherOnto(s.undo, entry, opened, this.params.stackCap, follows),
+          : gatherOnto(s.undo, entry, opened, this.params.stackCap),
       redo: [],
     }));
     return { rollback, entryKey: this.undos.get(key)?.undo.at(-1)?.key };
@@ -903,7 +894,6 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   private stackRecorder(
     key: Key,
     kind?: string,
-    follows = false,
     opened?: Opened<Action>,
   ): (applied: Applied<Action>) => destructor.Destructor {
     let entryKey: string | undefined;
@@ -915,7 +905,6 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         targets,
         kind,
         entryKey,
-        follows,
         opened,
       );
       entryKey ??= recorded.entryKey;
@@ -1283,21 +1272,24 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         entry.actions.push(...arr);
         this.track(key, current, entry, next);
       },
-      commit: async ({ follows = false, gathers = false } = {}) => {
+      commit: async ({ gathers = false } = {}) => {
         if (done) return false;
         done = true;
-        if (entry.actions.length === 0) return false;
+        if (entry.actions.length === 0) {
+          // A state written for a doc with no undo stack would pin the doc.
+          if (gathers && this.undos.has(key))
+            this.updateUndo(key, (s) => ({
+              ...s,
+              undo: gatherOnto(s.undo, null, opened, this.params.stackCap),
+            }));
+          return false;
+        }
         // The batch that adopts the entry adds to its actions.
         const actions = [...entry.actions];
         // Inverse must be computed against the pre-transaction snapshot so
         // undo restores to where the user started, not the last-add post-state.
         const { inverse, targets } = this.params.reduce(initial, actions);
-        const commitStack = this.stackRecorder(
-          key,
-          kind,
-          follows,
-          gathers ? opened : undefined,
-        );
+        const commitStack = this.stackRecorder(key, kind, gathers ? opened : undefined);
         const edit: Queued<State, Action> = {
           actions,
           rollback: commitStack({ processed: actions, inverse, targets }),

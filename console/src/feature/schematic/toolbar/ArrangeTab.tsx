@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { actions, schematic } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -44,6 +45,8 @@ interface Drag {
   /** The value that the drag handle scrubs from. */
   from: number;
   spread: (change: number) => number;
+  /** tx gathers the moves of the drag into one undo step, however long it pauses. */
+  tx: actions.Transaction<schematic.Action>;
 }
 
 /** @returns whether the Arrange tab has a field for the selection. */
@@ -88,6 +91,8 @@ export const ArrangeTab = ({
   alignable,
   rotatable,
 }: ArrangeTabProps): ReactElement => {
+  const key = Schematic.useKey();
+  const { beginTransaction } = Schematic.useDispatch();
   const arrange = useArrange();
   const operations = useOperations();
   const handleChange = useChange();
@@ -104,7 +109,8 @@ export const ArrangeTab = ({
     const shown = shownOf(dir);
     const spread = operations(keys)?.beginSpread(dir, shown);
     // The handle scrubs from the value that the field shows, or zero when Mixed.
-    if (spread != null) drag.current = { dir, from: shown ?? 0, spread };
+    if (spread != null)
+      drag.current = { dir, from: shown ?? 0, spread, tx: beginTransaction({ key }) };
   };
   const handleGapChange = (dir: direction.Direction, value: number): void => {
     const d = drag.current;
@@ -118,6 +124,7 @@ export const ArrangeTab = ({
     setLive({ dir, gap: Math.round(d.spread(change)) });
   };
   const handleDragEnd = (): void => {
+    void drag.current?.tx.commit({ gathers: true });
     drag.current = null;
     setLive(null);
   };

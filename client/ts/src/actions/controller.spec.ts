@@ -991,19 +991,6 @@ describe("actions.Controller", () => {
       ]);
     });
 
-    it("joins a commit that follows to the entry before it", async () => {
-      const { docs, controller } = setupStore();
-      prime(docs, "k", { a: 0, b: 0 });
-      await controller.dispatch("k", [set("a", 1)]);
-      const tx = controller.transaction("k");
-      tx.add(set("b", 2));
-      expect(await tx.commit({ follows: true })).toBe(true);
-      const r = controller.prepareUndo("k");
-      expect(r?.actions).toEqual([set("b", 0), set("a", 0)]);
-      r?.commit();
-      expect(controller.hasUndo("k")).toBe(false);
-    });
-
     it("joins a commit that gathers to every entry made while it was open", async () => {
       const clock = createFakeClock();
       const { docs, controller } = setupStore({ now: clock.now });
@@ -1048,7 +1035,65 @@ describe("actions.Controller", () => {
       expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
     });
 
-    it("keeps a commit that does not follow apart from the entry before it", async () => {
+    it("joins every entry made while a transaction with no actions was open", async () => {
+      const clock = createFakeClock();
+      const { docs, controller, send } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(false);
+      expect(send).toHaveBeenCalledTimes(2);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1), set("a", 0)]);
+      r?.commit();
+      expect(controller.hasUndo("k")).toBe(false);
+      expect(controller.prepareRedo("k")?.actions).toEqual([set("a", 1), set("a", 2)]);
+    });
+
+    it("takes an edit that merged into the entry before a transaction with no actions back out of it", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const tx = controller.transaction("k");
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await tx.commit({ gathers: true })).toBe(false);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("gathers into an outer transaction the edit that an inner one took back out", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      await controller.dispatch("k", [set("a", 1)]);
+      const outer = controller.transaction("k");
+      const inner = controller.transaction("k");
+      // Within the coalesce window, with the same kind and targets as the entry before.
+      await controller.dispatch("k", [set("a", 2)]);
+      expect(await inner.commit({ gathers: true })).toBe(false);
+      outer.add(set("b", 1));
+      expect(await outer.commit({ gathers: true })).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("b", 0), set("a", 1)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("leaves the stack as it was when a transaction with no actions gathers nothing", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0, b: 0 });
+      expect(await controller.transaction("k").commit({ gathers: true })).toBe(false);
+      expect(controller.hasUndo("k")).toBe(false);
+      await controller.dispatch("k", [set("a", 1)]);
+      expect(await controller.transaction("k").commit({ gathers: true })).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
+    });
+
+    it("keeps a commit apart from the entry before it", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });
       await controller.dispatch("k", [set("a", 1)]);
