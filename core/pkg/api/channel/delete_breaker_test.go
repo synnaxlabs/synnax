@@ -214,11 +214,12 @@ var _ = Describe("Delete breaker", func() {
 				}),
 			)
 			svc = MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
-				DB:      limitedDB,
-				RBAC:    limited.RBAC,
-				Channel: limited.Channel,
-				Status:  limited.Status,
-				Impact:  limited.Impact,
+				DB:          limitedDB,
+				RBAC:        limited.RBAC,
+				Channel:     limited.Channel,
+				Status:      limited.Status,
+				Calculation: limited.Calculation,
+				Impact:      limited.Impact,
 			}))
 			for range 2 {
 				over = channel.Channel{
