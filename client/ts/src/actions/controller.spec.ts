@@ -1048,6 +1048,27 @@ describe("actions.Controller", () => {
       expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 0)]);
     });
 
+    it("keeps an edit made while it was open when it undoes", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k", "move");
+      await controller.dispatch("k", [set("a", 1)]);
+      tx.add(set("a", 2));
+      expect(await tx.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1)]);
+    });
+
+    it("commits an add to a value made while it was open", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k", "move");
+      await controller.dispatch("k", [set("p", 1)]);
+      tx.add({ type: "child", key: "p", value: 2 });
+      expect(await tx.commit()).toBe(true);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(docs.get("k")).toEqual({ values: { a: 0, p: 1, "p.child": 2 } });
+    });
+
     it("keeps a commit that does not follow apart from the entry before it", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });

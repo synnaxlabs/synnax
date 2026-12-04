@@ -1289,9 +1289,18 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         if (entry.actions.length === 0) return false;
         // The batch that adopts the entry adds to its actions.
         const actions = [...entry.actions];
-        // Inverse must be computed against the pre-transaction snapshot so
-        // undo restores to where the user started, not the last-add post-state.
-        const { inverse, targets } = this.params.reduce(initial, actions);
+        // The undo restores the doc without the transaction, so it keeps the edits made
+        // while the transaction was open. When a new epoch or an eviction dropped the
+        // pending entries, it restores the doc as it was at the open.
+        const r = this.rebases.get(key);
+        const before =
+          r == null
+            ? initial
+            : this.rebuild(key, {
+                ...r,
+                pending: r.pending.filter((p) => p !== entry),
+              });
+        const { inverse, targets } = this.params.reduce(before, actions);
         const commitStack = this.stackRecorder(
           key,
           kind,
