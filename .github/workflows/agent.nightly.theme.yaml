@@ -47,7 +47,7 @@ jobs:
       prompt: ${{ inputs.prompt }}
       agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
       output: report
-      setup: .github/agents/nightly/setup.sh
+      setup: .github/agents/setup.sh
       timeout-minutes: 180
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
