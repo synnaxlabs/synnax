@@ -791,6 +791,23 @@ describe("Schematic editing", () => {
       expect(query(`.react-flow__edge[data-id="e"]`).classList).toContain("selected");
     });
 
+    it("should take back a part slide with a pause in one undo step", async () => {
+      const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      const before = (await s.stored()).edges[0].config.bends;
+      const from = midpoint("e");
+      const to = xy.translate(from, { x: 0, y: 60 });
+      await pausedDrag(from, to);
+      await waitFor(async () => {
+        const y = toFlow(to).y;
+        const { edges } = await s.stored();
+        expect(edges[0].config.bends.some((b) => Math.abs(b.y - y) < 1)).toBe(true);
+      });
+      s.undo();
+      await waitFor(async () =>
+        expect((await s.stored()).edges[0].config.bends).toEqual(before),
+      );
+    });
+
     it("should join a pipe dropped on a port in use through a new tee 24 out", async () => {
       const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
       const from = port("c", "1");
@@ -1878,6 +1895,58 @@ describe("Schematic editing", () => {
         const { nodes } = await s.stored();
         expect(nodes[0].config).toMatchObject({ dimensions });
       });
+    });
+
+    it("should end a resize when a lock from another client hides its controls", async () => {
+      const dimensions = { width: 100, height: 200 };
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: { x: 100, y: 100 },
+            config: { variant: "tank", dimensions },
+          },
+          valve("b", { x: 400, y: 100 }),
+        ],
+        [],
+        ["t"],
+      );
+      const CONTROL = `.react-flow__node[data-id="t"] .react-flow__resize-control`;
+      const from = center(query(`${CONTROL}.bottom.right`));
+      const to = xy.translate(from, { x: 60, y: 60 });
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      const dimensionsOf = async () =>
+        schematic.tankNodeConfigZ.parse(
+          (await s.stored()).nodes.find((n) => n.key === "t")?.config,
+        ).dimensions;
+      await waitFor(async () => expect(await dimensionsOf()).not.toEqual(dimensions));
+      const resized = await dimensionsOf();
+      const remote = createTestClient();
+      await remote.schematics.retrieve(s.key);
+      await act(async () => {
+        await remote.schematics.dispatch(
+          s.key,
+          schematic.set({ path: ["nodes", "t", "locked"], value: true }),
+        );
+      });
+      await waitFor(() => expect(document.querySelector(CONTROL)).toBeNull());
+      // An edit while the pointer is still down, longer after the resize than the
+      // window that joins edits, is not part of the resize.
+      await act(async () => {
+        await sleep.sleep(TimeSpan.milliseconds(600));
+        await client.schematics.dispatch(
+          s.key,
+          schematic.setNodePosition({ key: "b", position: { x: 400, y: 300 } }),
+        );
+      });
+      await step("pointerup", to, 0);
+      s.undo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.find((n) => n.key === "b")?.position).toEqual({ x: 400, y: 100 });
+      });
+      expect(await dimensionsOf()).toEqual(resized);
     });
 
     it("should take back a drag of a box selection with a pause in one undo step", async () => {

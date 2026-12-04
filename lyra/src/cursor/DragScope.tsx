@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { PropsWithChildren, ReactElement } from "react";
+import { type PropsWithChildren, type ReactElement, useEffect, useRef } from "react";
 
 import { context } from "@/context";
 
@@ -29,9 +29,9 @@ export { useDragListener };
 export interface DragScopeProps extends PropsWithChildren, DragListener {}
 
 /**
- * DragScope tells its listener when each drag of {@link useDrag} or
- * {@link useVirtualDrag} in its subtree starts and ends, however long the drag pauses.
- * Only the nearest scope hears a drag.
+ * DragScope tells its listener when each drag of {@link useDrag},
+ * {@link useVirtualDrag}, or {@link useDragReport} in its subtree starts and ends,
+ * however long the drag pauses. Only the nearest scope hears a drag.
  */
 export const DragScope = ({
   onStart,
@@ -40,3 +40,31 @@ export const DragScope = ({
 }: DragScopeProps): ReactElement => (
   <Context value={{ onStart, onEnd }}>{children}</Context>
 );
+
+/**
+ * Reports a drag that another library runs, such as a resize handle, to the nearest
+ * {@link DragScope}. A drag that started ends when onEnd runs or when the calling
+ * component unmounts, because such a library can drop its listeners without an end.
+ */
+export const useDragReport = (): DragListener => {
+  const listener = useDragListener();
+  // The scope that heard the drag start also hears it end.
+  const heard = useRef<DragListener | null>(null);
+  useEffect(
+    () => () => {
+      heard.current?.onEnd();
+      heard.current = null;
+    },
+    [],
+  );
+  return {
+    onStart: () => {
+      heard.current = listener;
+      listener?.onStart();
+    },
+    onEnd: () => {
+      heard.current?.onEnd();
+      heard.current = null;
+    },
+  };
+};
