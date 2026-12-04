@@ -536,7 +536,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			Channels: []cesium.ChannelKey{data},
 		}))
 		Expect(iter.SeekFirst()).To(BeTrue())
-		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+		deleteKeys(db, data)
 		Expect(iter.Next(cesium.AutoSpan)).To(BeTrue())
 		Expect(iter.Value().Get(data).Series).To(HaveLen(1))
 		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))

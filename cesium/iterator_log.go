@@ -229,7 +229,7 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 type logCursor struct {
 	src    *logSource
 	bounds telem.TimeRange
-	// ch is the Channel of the last seek, or nil when the state does not hold the key.
+	// ch is the Channel that the last seek took from the view, or nil when it has none.
 	ch    *state.Channel
 	pos   int
 	valid bool

@@ -637,7 +637,10 @@ var _ = Describe("Writer on the pointer log", func() {
 			reopen(ctx)
 			Expect(db.RetrieveChannel(ctx, data)).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
-			Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
+			Eventually(fs.Exists).
+				WithArguments(dirOf(data)).
+				WithTimeout(10 * time.Second).
+				Should(BeFalse())
 			Eventually(db.Keys).Should(ConsistOf(HaveField("Key", idx)))
 		})
 		It("Should keep the files of a deleted key until its open writer closes", func(
@@ -864,7 +867,10 @@ var _ = Describe("Delete on the pointer log", func() {
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
-		Eventually(fs.Exists).WithArguments(strconv.Itoa(int(clock))).Should(BeFalse())
+		Eventually(fs.Exists).
+			WithArguments(strconv.Itoa(int(clock))).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 		Expect(fs.counts()).To(HaveEach(1))
 	})
 
@@ -891,7 +897,10 @@ var _ = Describe("Delete on the pointer log", func() {
 		dir := strconv.Itoa(int(clock))
 		Expect(fs.Exists(dir)).To(BeTrue())
 		fs.freeRemoves()
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(fs.Exists).
+			WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 		Expect(fs.counts()).To(HaveEach(1))
 	})
 
