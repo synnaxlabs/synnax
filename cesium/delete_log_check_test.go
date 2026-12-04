@@ -93,13 +93,8 @@ var _ = Describe("Pointer log delete check", func() {
 			Start: 10 * telem.SecondTS,
 			End:   13 * telem.SecondTS,
 		})).To(Succeed())
-		// Each synced commit takes one block of the log. The log switches on the next
-		// entry after log 2 is prepared, and the switch seals every open segment that
-		// no
-		// writer holds.
-		Expect(fillLog(ctx, db, GenerateChannelKey(), func() (bool, error) {
-			return fs.Exists("0000000000000002.head")
-		})).To(Succeed())
+		// The switch to log 2 seals every open segment that no writer holds.
+		switchLog(ctx, db, fs, GenerateChannelKey())
 		// The close of a writer takes the segments that left the state, and each is
 		// unlinked once the log covers the record that took it out.
 		write(ctx, 20, 21)

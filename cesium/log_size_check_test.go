@@ -55,15 +55,14 @@ func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
 	return f.FS.Open(name, flag)
 }
 
-// fillLog creates the index clock and commits one synced sample of it at a time until
-// done reports true or the log refuses a commit. It returns the error of done or of the
-// refused commit.
-func fillLog(
+// openClock creates the index clock and opens a writer of it. The commit it returns
+// writes the sample at second, commits it, and syncs it, which takes one block of the
+// log.
+func openClock(
 	ctx context.Context,
 	db *cesium.DB,
 	clock cesium.ChannelKey,
-	done func() (bool, error),
-) error {
+) (*cesium.Writer, func(second telem.TimeStamp) error) {
 	GinkgoHelper()
 	Expect(db.CreateChannel(ctx, cesium.Channel{
 		Key:      clock,
@@ -75,6 +74,31 @@ func fillLog(
 		Clock:    clock,
 		Start:    telem.SecondTS,
 	}))
+	return w, func(second telem.TimeStamp) error {
+		if _, _, err := w.Write(ctx, telem.UnaryFrame(
+			clock,
+			telem.NewSeriesSecondsTSV(second),
+		), nil); err != nil {
+			return err
+		}
+		if _, _, err := w.Commit(ctx, nil); err != nil {
+			return err
+		}
+		return w.Sync()
+	}
+}
+
+// fillLog creates the index clock and commits one synced sample of it at a time until
+// done reports true or the log refuses a commit. It returns the error of done or of the
+// refused commit.
+func fillLog(
+	ctx context.Context,
+	db *cesium.DB,
+	clock cesium.ChannelKey,
+	done func() (bool, error),
+) error {
+	GinkgoHelper()
+	w, commit := openClock(ctx, db, clock)
 	var (
 		full bool
 		err  error
@@ -83,16 +107,7 @@ func fillLog(
 		if full, err = done(); full || err != nil {
 			break
 		}
-		if _, _, err = w.Write(ctx, telem.UnaryFrame(
-			clock,
-			telem.NewSeriesSecondsTSV(second),
-		), nil); err != nil {
-			break
-		}
-		if _, _, err = w.Commit(ctx, nil); err != nil {
-			break
-		}
-		if err = w.Sync(); err != nil {
+		if err = commit(second); err != nil {
 			break
 		}
 	}
