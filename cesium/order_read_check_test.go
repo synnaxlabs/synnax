@@ -51,6 +51,7 @@ var _ = Describe("Check: reads of the pointer log while writers add, extend, and
 		const per = 5
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    idx,
 			Start:    telem.TimeStamp(from) * telem.SecondTS,
 		}))
 		for start := from; start <= to; start += per {
