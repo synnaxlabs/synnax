@@ -21,10 +21,7 @@ import (
 )
 
 // logSource opens the cursors of one key on the pointer log layout. It lives as long as
-// the channel of the key. A cursor or a range reader that a Close gives back goes to
-// the pools of the engine, for a later open of any key. A Close clears what it gives
-// back, so a pooled cursor or reader holds nothing of its key and no value that one
-// returned holds pooled memory. A build with invariants panics on a use after Close.
+// the channel of the key.
 type logSource struct {
 	e   *engine
 	key ChannelKey
@@ -191,7 +188,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 		lr = &logReader{}
 	}
 	*lr = logReader{
-		src:    c.src,
+		e:      e,
 		cfg:    e.segmentConfig(*r.Segment),
 		hs:     hs,
 		h:      h,
@@ -215,7 +212,7 @@ func (c *logCursor) Close() error {
 // logReader reads the bytes of one pointer from its segment file, through a handle that
 // no other read holds, which it holds open until Close.
 type logReader struct {
-	src    *logSource
+	e      *engine
 	cfg    segment.Config
 	hs     *segmentHandles
 	h      *segment.Handle
@@ -255,7 +252,7 @@ func (r *logReader) Close() error {
 	r.live()
 	r.h.Release()
 	r.hs.give(r.h)
-	e := r.src.e
+	e := r.e
 	*r = logReader{}
 	e.readers.Put(r)
 	return nil
@@ -263,7 +260,7 @@ func (r *logReader) Close() error {
 
 // live panics in a build with invariants when r went back to the engine.
 func (r *logReader) live() {
-	if invariants.Enabled && r.src == nil {
+	if invariants.Enabled && r.e == nil {
 		panic("cesium: use of a pointer log range reader after its Close")
 	}
 }
