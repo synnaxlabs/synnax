@@ -390,19 +390,6 @@ var _ = Describe("Heal", func() {
 				Expect(svc.Heals(ctx, db, nil, renames)).To(BeEmpty())
 			})
 
-			It("Should match a renamed path in its normal form", func(ctx SpecContext) {
-				g := createFolder(ctx)
-				base := UniqueChannelName()
-				dead := create(ctx, base+"_caf\u00e9", g)
-				hold(ctx, dead.Key())
-				del(ctx, dead.Key())
-				live := create(ctx, UniqueChannelName(), g)
-				renames := map[channel.Key]string{live.Key(): base + "_cafe\u0301"}
-				heals := MustSucceed(svc.Heals(ctx, db, nil, renames))
-				Expect(heals).To(HaveLen(1))
-				Expect(heals[0].Tombstone.Key).To(Equal(dead.Key()))
-			})
-
 			It("Should take both the new name and the new folder of a channel", func(
 				ctx SpecContext,
 			) {
@@ -514,6 +501,46 @@ var _ = Describe("Heal", func() {
 				Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
 			},
 		)
+	})
+})
+
+var _ = Describe("Heals with name validation off", func() {
+	It("Should match a renamed path in its normal form", func(ctx SpecContext) {
+		db := DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		StartRun(db.Run)
+		cfg, _ := serviceConfig(ctx, testutil.NewNode(ctx), db)
+		cfg.Retargets = func(id gorp.ReferenceID) bool { return id.Table == "display" }
+		cfg.ValidateNames = new(false)
+		svc := MustOpen(channel.OpenService(ctx, cfg))
+		displays := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, healHolder]{
+			DB:   db,
+			Name: "display",
+			References: []gorp.Reference[string, healHolder]{
+				holderRef(func(h *healHolder) *channel.Key { return &h.Channel }),
+			},
+		}))
+		Expect(svc.Heal(ctx)).To(Succeed())
+		create := func(name string) channel.Channel {
+			GinkgoHelper()
+			ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			return ch
+		}
+		base := UniqueChannelName()
+		dead := create(base + "_caf\u00e9")
+		Expect(displays.NewCreate().
+			Entry(&healHolder{Key: UniqueChannelName(), Channel: dead.Key()}).
+			Exec(ctx, db)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Delete(ctx, dead.Key(), false)
+		})).To(Succeed())
+		live := create(UniqueChannelName())
+		renames := map[channel.Key]string{live.Key(): base + "_cafe\u0301"}
+		heals := MustSucceed(svc.Heals(ctx, db, nil, renames))
+		Expect(heals).To(HaveLen(1))
+		Expect(heals[0].Tombstone.Key).To(Equal(dead.Key()))
 	})
 })
 
