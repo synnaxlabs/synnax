@@ -17,8 +17,8 @@ export const components = mdxOverrides;
 The UDP integration reads and writes the messages of a device that sends UDP datagrams,
 such as a sensor that streams packets to a fixed port, or a controller that takes
 commands in datagrams. An [interface control document (ICD)](/reference/hardware/icds)
-says what the messages hold. In Synnax, a UDP device is one local port that the Driver
-listens on, with an optional remote address that it sends to. The
+says what the messages hold. In Synnax, a UDP device is one local port that the Synnax
+Driver listens on, with an optional remote address that it sends to. The
 [read task](/reference/hardware/udp/read-task) and the
 [write task](/reference/hardware/udp/write-task) add the messages.
 
