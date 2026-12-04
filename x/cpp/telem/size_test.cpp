@@ -346,11 +346,12 @@ TEST(SizeFieldTests, testJSON) {
 
 /// @brief it should bind a field error to a bad JSON size.
 TEST(SizeFieldTests, testJSONInvalid) {
-    json::Parser p(json::json{{"text", "64XB"}, {"flag", true}});
-    size_field(p, "text", BYTE);
-    size_field(p, "flag", BYTE);
+    json::Parser p(json::json{{"text", "64XB"}, {"flag", true}, {"fraction", 1.5}});
+    ASSERT_EQ(size_field(p, "text", KILOBYTE), KILOBYTE);
+    ASSERT_EQ(size_field(p, "flag", KILOBYTE), KILOBYTE);
+    ASSERT_EQ(size_field(p, "fraction", KILOBYTE), KILOBYTE);
     ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
-    ASSERT_EQ(p.error_json()["errors"].size(), 2);
+    ASSERT_EQ(p.error_json()["errors"].size(), 3);
 }
 
 /// @brief it should read an argument as text or as a number of bytes.
@@ -365,7 +366,7 @@ TEST(SizeFieldTests, testArgs) {
 /// @brief it should bind a field error to a bad argument size.
 TEST(SizeFieldTests, testArgsInvalid) {
     args::Parser p(std::vector<std::string>{"program", "--a", "4XB"});
-    size_field(p, "a", BYTE);
+    ASSERT_EQ(size_field(p, "a", KILOBYTE), KILOBYTE);
     ASSERT_OCCURRED_AS(p.error(), errors::VALIDATION);
 }
 

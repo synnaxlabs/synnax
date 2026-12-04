@@ -367,17 +367,29 @@ inline Size Size::parse(x::json::Parser parser) {
 /// @brief reads a size setting from a JSON, environment, or argument parser. The
 /// setting holds text that Size::parse reads, such as "64MB", or a number of bytes.
 /// @returns default_value when the setting is unset. On a bad value, it binds a field
-/// error to p.
+/// error to p and returns default_value.
 template<typename Parser>
 Size size_field(Parser &p, const std::string &name, const Size &default_value) {
-    if constexpr (std::is_same_v<Parser, x::json::Parser>)
-        return p.template field<Size>(name, default_value);
-    else {
-        const auto text = p.field(name, std::optional<std::string>());
-        if (!text) return default_value;
-        const auto [size, err] = Size::parse(*text);
-        if (err) p.field_err(name, err);
-        return size;
+    std::string text;
+    if constexpr (std::is_same_v<Parser, x::json::Parser>) {
+        const auto value = p.template field<std::optional<x::json::json>>(name);
+        if (!value) return default_value;
+        if (value->is_number())
+            text = value->dump();
+        else if (value->is_string())
+            text = value->template get<std::string>();
+        else {
+            p.field_err(name, R"(expected a size such as "64MB" or a number of bytes)");
+            return default_value;
+        }
+    } else {
+        const auto value = p.field(name, std::optional<std::string>());
+        if (!value) return default_value;
+        text = *value;
     }
+    const auto [size, err] = Size::parse(text);
+    if (!err) return size;
+    p.field_err(name, err);
+    return default_value;
 }
 }
