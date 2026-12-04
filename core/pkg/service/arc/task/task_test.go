@@ -2402,9 +2402,13 @@ var _ = Describe("Task", Ordered, func() {
 		)
 
 		// startAboveHolder starts a task at 200 on an exclusive channel that a
-		// writer at 100 waits on. It returns the task and a count of its status
-		// commits.
-		startAboveHolder := func(ctx SpecContext) (task.Key, driver.Task, *atomic.Int32) {
+		// writer at 100 waits on, with imports and body as in startIdle. It returns
+		// the task and a count of its status commits.
+		startAboveHolder := func(
+			ctx SpecContext,
+			imports string,
+			body string,
+		) (task.Key, driver.Task, *atomic.Int32) {
 			GinkgoHelper()
 			idx, data := createIndexed(ctx, "blocked_cmd")
 			holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
@@ -2414,7 +2418,7 @@ var _ = Describe("Task", Ordered, func() {
 				ControlSubject: named("Schematic 1"),
 			}))
 			DeferCleanup(func() { Expect(holder.Close()).To(Succeed()) })
-			key, t := startIdle(ctx, 200, "", "", &data)
+			key, t := startIdle(ctx, 200, imports, body, &data)
 			Eventually(matchClear(ctx, key)).Should(Succeed())
 			Consistently(matchClear(ctx, key), 100*time.Millisecond).Should(Succeed())
 			stat := MustSucceed(retrieveStatus(ctx, key))
@@ -2432,7 +2436,7 @@ var _ = Describe("Task", Ordered, func() {
 		It(
 			"Should write no status on a Stop while another writer waits on a channel",
 			func(ctx SpecContext) {
-				key, t, commits := startAboveHolder(ctx)
+				key, t, commits := startAboveHolder(ctx, "", "")
 				Expect(t.Stop()).To(Succeed())
 				Consistently(commits.Load, 200*time.Millisecond).Should(BeZero())
 				Expect(MustSucceed(retrieveStatus(ctx, key)).Message).
@@ -2444,12 +2448,37 @@ var _ = Describe("Task", Ordered, func() {
 			"Should write only the stop status on a stop while another writer waits "+
 				"on a channel",
 			func(ctx SpecContext) {
-				key, t, commits := startAboveHolder(ctx)
+				key, t, commits := startAboveHolder(ctx, "", "")
 				Expect(t.Exec(ctx, task.Command{Type: "stop"})).To(Succeed())
 				Consistently(commits.Load, 200*time.Millisecond).
 					Should(BeEquivalentTo(1))
 				Expect(MustSucceed(retrieveStatus(ctx, key)).Message).
 					To(Equal("Stopped task"))
+			},
+		)
+
+		It(
+			"Should write only the exit status on an exit while another writer waits "+
+				"on a channel",
+			func(ctx SpecContext) {
+				exit := createVirtualCh(ctx, "blocked_exit", telem.Uint8T)
+				key, _, commits := startAboveHolder(
+					ctx,
+					"import program\n",
+					exit.Name+" => program.exit(message=\"Done\")\n",
+				)
+				w := openHolder(ctx, exit, named("Trigger"), 255)
+				Expect(w.Write(frame.NewUnary(exit.Key(), telem.NewSeriesV[uint8](1)))).
+					To(BeTrue())
+				Expect(w.Close()).To(Succeed())
+				Eventually(func(g Gomega) {
+					stat, err := retrieveStatus(ctx, key)
+					g.Expect(err).ToNot(HaveOccurred())
+					g.Expect(stat.Message).To(Equal("Done"))
+					g.Expect(stat.Details.Running).To(BeFalse())
+				}).Should(Succeed())
+				Consistently(commits.Load, 200*time.Millisecond).
+					Should(BeEquivalentTo(1))
 			},
 		)
 
