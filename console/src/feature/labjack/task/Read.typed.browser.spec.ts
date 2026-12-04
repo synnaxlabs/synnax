@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
@@ -18,6 +19,7 @@ import {
 } from "@/feature/labjack/testutil";
 import {
   awaitEditableForm,
+  clickDeploy,
   clickFailedDeploy,
   deployAndAwaitTask,
   preloadForms,
@@ -53,19 +55,22 @@ const renderRead = async (taskKey: string) => {
 };
 
 describe("Read with typed devices", () => {
-  it("should keep a new index when the Core refuses the port write", async () => {
+  it("should keep a new index when a later step of configure fails", async () => {
     const key = await createTypedLabJackDevice(client);
-    const refused = await createDraft(key, [
-      createAnalogReadChannel("AIN48"),
-      createDigitalReadChannel("DIO21"),
-    ]);
+    const { identifier } = await client.labjack.devices.retrieve({ key });
+    await client.channels.create({
+      name: `${identifier}_AIN1`,
+      dataType: "timestamp",
+      isIndex: true,
+    });
+    const refused = await createDraft(key, [createAnalogReadChannel("AIN1")]);
     const first = await renderRead(refused.key);
     await clickFailedDeploy(first.container);
     first.unmount();
     const { readIndex } = await client.labjack.devices.retrieve({ key });
     expect(readIndex).toBeDefined();
 
-    const allowed = await createDraft(key, [createAnalogReadChannel("AIN48")]);
+    const allowed = await createDraft(key, [createAnalogReadChannel("AIN0")]);
     const second = await renderRead(allowed.key);
     await deployAndAwaitTask(
       client,
@@ -76,5 +81,30 @@ describe("Read with typed devices", () => {
     second.unmount();
     const after = await client.labjack.devices.retrieve({ key });
     expect(after.readIndex).toBe(readIndex);
+  });
+
+  it("should keep the Mux80 when a task that reads it adds an address line", async () => {
+    const key = await createTypedLabJackDevice(client);
+    const ain48 = createAnalogReadChannel("AIN48");
+    const draft = await createDraft(key, [ain48]);
+    const first = await renderRead(draft.key);
+    await deployAndAwaitTask(
+      client,
+      first.container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    first.unmount();
+    const before = await client.labjack.devices.retrieve({ key });
+
+    const both = await createDraft(key, [ain48, createDigitalReadChannel("DIO21")]);
+    const second = await renderRead(both.key);
+    await clickDeploy(second.container);
+    expect(
+      await screen.findByText("DIO21 addresses the Mux80 that AIN48 uses"),
+    ).toBeTruthy();
+    second.unmount();
+    const after = await client.labjack.devices.retrieve({ key });
+    expect(after.ports).toEqual(before.ports);
   });
 });
