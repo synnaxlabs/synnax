@@ -28,6 +28,7 @@ import {
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import { useClipboard } from "@/schematic/clipboard";
+import { ControlKey } from "@/schematic/controlKey";
 import { Diagram, FocusContext } from "@/schematic/Diagram";
 import { Edge } from "@/schematic/edge";
 import { useAddNode } from "@/schematic/editor";
@@ -44,7 +45,9 @@ import {
   useAllConfigs,
   useAllEdges,
   useAllNodes,
+  useControlKeys,
   useGroup,
+  useName,
   useParentOf,
   usePinned,
   useRedo,
@@ -59,6 +62,7 @@ import { Tooltip } from "@/schematic/tooltip";
 import { useConvert } from "@/schematic/useConvert";
 import { useDropChannels } from "@/schematic/useDropChannels";
 import { useDuplicate } from "@/schematic/useDuplicate";
+import { Control } from "@/telem/control";
 import { Diagram as BaseDiagram } from "@/vis/diagram";
 import { Staleness } from "@/vis/staleness";
 
@@ -148,6 +152,9 @@ export const Schematic = ({
   ...props
 }: SchematicProps): ReactElement => {
   const key = useKey();
+  const name = useName();
+  const controlKeys = useControlKeys();
+  const { status } = Control.useContext();
   const nodes = useAllNodes();
   const nodesRef = useSyncedRef(nodes);
   const edges = useAllEdges();
@@ -593,89 +600,99 @@ export const Schematic = ({
     editable === true && Group.unitsOf(selected ?? [], parentOf, edges).length > 1;
 
   return (
-    <Tooltip.HideProvider value={hideTooltip}>
-      <FocusContext value={focused}>
-        <Diagram
-          ref={ref}
-          className={CSS.cls(
-            CSS.B("schematic"),
-            multi && CSS.BM("schematic", "multi"),
-            className,
-          )}
-          dragHandleSelector={DRAG_HANDLE_SELECTOR}
-          autoRenderInterval={AUTO_RENDER_INTERVAL}
-          onNodesChange={handleNodesChange}
-          onEdgesChange={handleEdgesChange}
-          viewport={viewport}
-          onSelectionChange={handleSelectionChange}
-          edgesReconnectable={false}
-          elevateNodesOnSelect={false}
-          isValidConnection={isValidConnection}
-          onDelete={handleDelete}
-          editable={editable}
-          onDoubleClick={onDoubleClick}
-          onNodeDoubleClick={handleNodeDoubleClick}
-          onNodeMouseMove={handleNodeMouseMove}
-          onNodeMouseLeave={clearHovered}
-          onNodeDragStart={handleNodeDragStart}
-          onNodeDragStop={duplicating.onDragStop}
-          onContextMenu={handleContextMenu}
-          pointedNode={pinnedAt}
-          onCopy={onCopy}
-          onCut={onCut}
-          onPaste={onPaste}
-          nodes={editable === true ? Group.pinNodes(nodes, pinned) : nodes}
-          edges={editable === true ? Group.pinLines(edges, pinned) : edges}
-          selected={selected}
-          {...dropProps}
-          {...props}
-        >
-          <Placement.Placer ref={placerRef} onLand={handlePlace} />
-          <Keys
-            onSelectAll={handleSelectAll}
-            onDuplicate={duplicating.duplicate}
-            onSelectKind={handleSelectKind}
-            onClearSelection={hasSelection ? handleClearSelection : undefined}
-            onUndo={undo}
-            onRedo={redo}
-            onGroup={handleGroup}
-            onUngroup={handleUngroup}
-            onToggleLock={handleToggleLock}
+    <ControlKey.Provider>
+      <Tooltip.HideProvider value={hideTooltip}>
+        <FocusContext value={focused}>
+          <Diagram
+            ref={ref}
+            className={CSS.cls(
+              CSS.B("schematic"),
+              multi && CSS.BM("schematic", "multi"),
+              className,
+            )}
+            dragHandleSelector={DRAG_HANDLE_SELECTOR}
+            autoRenderInterval={AUTO_RENDER_INTERVAL}
+            onNodesChange={handleNodesChange}
+            onEdgesChange={handleEdgesChange}
+            viewport={viewport}
+            onSelectionChange={handleSelectionChange}
+            edgesReconnectable={false}
+            elevateNodesOnSelect={false}
+            isValidConnection={isValidConnection}
+            onDelete={handleDelete}
             editable={editable}
-            menuKeys={editable ? (selected ?? []) : []}
-            onOpenMenu={menu == null ? undefined : handleOpenMenu}
-          />
-          <SelectionClicks
-            ref={hitsRef}
-            editable={editable === true}
-            pinned={pinned}
-            onClick={handleSelectionClick}
-          />
-          <SelectContext value={handleSelect}>
-            <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
-          </SelectContext>
-          {editable && <Convert />}
-          {!editable &&
-            !tooltipsDisabled &&
-            hiders === 0 &&
-            hovered != null &&
-            !contextMenu.visible &&
-            hoveredConfig != null &&
-            Node.isConfig(hoveredConfig) && (
-              <Tooltip.Panel
-                key={hovered.nodeKey}
-                anchor={hovered.anchor}
-                config={hoveredConfig}
+            onDoubleClick={onDoubleClick}
+            onNodeDoubleClick={handleNodeDoubleClick}
+            onNodeMouseMove={handleNodeMouseMove}
+            onNodeMouseLeave={clearHovered}
+            onNodeDragStart={handleNodeDragStart}
+            onNodeDragStop={duplicating.onDragStop}
+            onContextMenu={handleContextMenu}
+            pointedNode={pinnedAt}
+            onCopy={onCopy}
+            onCut={onCut}
+            onPaste={onPaste}
+            nodes={editable === true ? Group.pinNodes(nodes, pinned) : nodes}
+            edges={editable === true ? Group.pinLines(edges, pinned) : edges}
+            selected={selected}
+            {...dropProps}
+            {...props}
+          >
+            <Placement.Placer ref={placerRef} onLand={handlePlace} />
+            <Keys
+              onSelectAll={handleSelectAll}
+              onDuplicate={duplicating.duplicate}
+              onSelectKind={handleSelectKind}
+              onClearSelection={hasSelection ? handleClearSelection : undefined}
+              onUndo={undo}
+              onRedo={redo}
+              onGroup={handleGroup}
+              onUngroup={handleUngroup}
+              onToggleLock={handleToggleLock}
+              editable={editable}
+              menuKeys={editable ? (selected ?? []) : []}
+              onOpenMenu={menu == null ? undefined : handleOpenMenu}
+            />
+            <SelectionClicks
+              ref={hitsRef}
+              editable={editable === true}
+              pinned={pinned}
+              onClick={handleSelectionClick}
+            />
+            <SelectContext value={handleSelect}>
+              <Menu.OpenContext value={openMenu}>{children}</Menu.OpenContext>
+            </SelectContext>
+            {editable && <Convert />}
+            {!editable &&
+              !tooltipsDisabled &&
+              hiders === 0 &&
+              hovered != null &&
+              !contextMenu.visible &&
+              hoveredConfig != null &&
+              Node.isConfig(hoveredConfig) && (
+                <Tooltip.Panel
+                  key={hovered.nodeKey}
+                  anchor={hovered.anchor}
+                  config={hoveredConfig}
+                />
+              )}
+            {nodes.length === 0 && emptyContent != null && (
+              <Flex.Box center className={CSS.BE("schematic", "empty")}>
+                {emptyContent}
+              </Flex.Box>
+            )}
+            <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
+            {!editable && (
+              <ControlKey.Listener
+                schematic={key}
+                name={name}
+                keys={controlKeys}
+                acquired={status === "acquired"}
               />
             )}
-          {nodes.length === 0 && emptyContent != null && (
-            <Flex.Box center className={CSS.BE("schematic", "empty")}>
-              {emptyContent}
-            </Flex.Box>
-          )}
-          <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
-        </Diagram>
-      </FocusContext>
-    </Tooltip.HideProvider>
+          </Diagram>
+        </FocusContext>
+      </Tooltip.HideProvider>
+    </ControlKey.Provider>
   );
 };

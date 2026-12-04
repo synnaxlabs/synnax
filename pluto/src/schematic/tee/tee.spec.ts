@@ -357,6 +357,7 @@ describe("tee", () => {
       name: "s",
       nodes: [node("a"), node("b"), node("c"), J],
       edges,
+      controlKeys: [],
     });
     const head = edge("p", { node: "a", param: "2" }, { node: "j", param: "1" });
     const rest = edge("q", { node: "j", param: "2" }, { node: "b", param: "1" });
@@ -487,6 +488,7 @@ describe("tee", () => {
         name: "s",
         nodes: [node("a"), node("b"), node("c"), node("v"), node("w"), J],
         edges,
+        controlKeys: [],
       });
       const into = edge("p", { node: "a", param: "2" }, { node: "v", param: "1" });
       const out = edge("q", { node: "v", param: "2" }, { node: "b", param: "1" });

@@ -78,7 +78,8 @@ const defaultLabel = (client: Client, config: Node.Config): string | undefined =
  * input names, dispatched as a single undoable step. A label that still reads the old
  * symbol's name takes the new symbol's name. A symbol node drops the bindings that
  * spec, the spec of its new symbol, orphans. Each node keeps the channels in its slots,
- * as {@link Node.changeConfig} moves them.
+ * as {@link Node.changeConfig} moves them. The schematic drops each control key that
+ * the new symbol cannot press.
  * @throws {Error} if the input names a symbol node and spec is unset.
  */
 export const useChangeSymbol = () => {
@@ -92,6 +93,7 @@ export const useChangeSymbol = () => {
   ) => {
     const s = client?.schematics.watch({ key }).getCached();
     if (client == null || !query.isLive(s)) return;
+    const orphaned: schematic.ControlKey[] = [];
     const actions = keys.flatMap((k) => {
       const config = s.nodes.find((n) => n.key === k)?.config;
       if (config == null || !Node.isConfig(config))
@@ -106,8 +108,18 @@ export const useChangeSymbol = () => {
         config.label.label === defaultLabel(client, config)
       )
         next.label.label = defaultLabel(client, next) ?? next.label.label;
+      orphaned.push(
+        ...schematic.keyOrphans(s.controlKeys, k, next, spec?.interactions),
+      );
       return schematic.setChanged({ key: k, base: config, next });
     });
+    if (orphaned.length > 0)
+      actions.push(
+        schematic.set({
+          path: ["control_keys"],
+          value: s.controlKeys.filter((c) => !orphaned.includes(c)),
+        }),
+      );
     if (actions.length > 0) dispatch(actions);
   };
 };
