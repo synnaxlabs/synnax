@@ -83,6 +83,45 @@ describe("queries", () => {
     });
   });
 
+  describe("useMultiple", () => {
+    it("should retrieve the projects with the keys", async () => {
+      const [a, b] = await Promise.all([
+        client.projects.create({ name: `project_${id.create()}` }),
+        client.projects.create({ name: `project_${id.create()}` }),
+      ]);
+      const { result } = await renderHookSuspended(
+        () => Project.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the projects is renamed", async () => {
+      const [a, b] = await Promise.all([
+        client.projects.create({ name: `project_${id.create()}` }),
+        client.projects.create({ name: `project_${id.create()}` }),
+      ]);
+      const { result } = await renderHookSuspended(
+        () => Project.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.projects.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
+    });
+  });
+
   describe("useRename", () => {
     it("should correctly rename a project", async () => {
       const proj = await client.projects.create({
