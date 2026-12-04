@@ -114,11 +114,16 @@ func expectUndone(ctx context.Context, disk xfs.FS) {
 
 // crashes are the power losses that each disk takes: one keeps no change that is not
 // durable, and the others keep half of them.
-var crashes = []fault.CrashConfig{
-	{},
-	{RunKey: 1, DataSurvivalRate: 0.5, EntrySurvivalRate: 0.5},
-	{RunKey: 2, DataSurvivalRate: 0.5, EntrySurvivalRate: 0.5},
-}
+var crashes = append(
+	[]fault.CrashConfig{{}},
+	lo.Times(8, func(i int) fault.CrashConfig {
+		return fault.CrashConfig{
+			RunKey:            uint64(i + 1),
+			DataSurvivalRate:  0.5,
+			EntrySurvivalRate: 0.5,
+		}
+	})...,
+)
 
 // failEachSync runs undo on a copy of base with its first sync failing, then on a copy
 // with its second sync failing, and so on until undo succeeds. It gives check each
@@ -156,10 +161,15 @@ var _ = Describe("Power loss", func() {
 		failEachSync(
 			base,
 			func(disk *fault.FS) error {
-				_, err := diskBackups(disk).Undo()
+				GinkgoHelper()
+				res, err := diskBackups(disk).Undo()
+				if err != nil {
+					Expect(res).To(BeZero())
+				}
 				return err
 			},
 			func(disk *fault.FS) {
+				GinkgoHelper()
 				if diskExists(disk, restoreMarkerFile) {
 					Expect(storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))).
 						Error().To(beRefused())
@@ -200,7 +210,9 @@ var _ = Describe("Power loss", func() {
 		failEachSync(
 			base,
 			func(disk *fault.FS) error {
-				_, err := storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))
+				GinkgoHelper()
+				l, err := storage.OpenLayer(ctx, diskConfig(disk, "0.60.0"))
+				Expect(l).To(BeNil())
 				if errors.Is(err, syscall.EIO) {
 					return err
 				}
@@ -208,6 +220,7 @@ var _ = Describe("Power loss", func() {
 				return nil
 			},
 			func(disk *fault.FS) {
+				GinkgoHelper()
 				if diskExists(disk, restoreMarkerFile) {
 					MustSucceed(diskBackups(disk).Restore(name))
 				}
