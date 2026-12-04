@@ -271,7 +271,7 @@ class DevicesToolbar(ConsoleCase):
             dev.name, device_name="LabJack T4", identifier="lt"
         )
 
-        props = self.console.devices.copy_properties("LabJack T4")
+        props = self.console.devices.copy_as_json("LabJack T4")
         assert props.configured, f"Expected configured=True, got {props.configured}"
         assert props.name == "LabJack T4", (
             f"Expected name 'LabJack T4', got '{props.name}'"

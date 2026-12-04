@@ -25,13 +25,13 @@ const path = deep.path<schematic.ScaleNodeConfig>();
 export const ScaleForm = ({ tab, onTabChange }: FormProps): ReactElement => {
   const { value: orientation } = Base.useField(path.orientation);
   return (
-    <Properties.Tabs tabs={["telemetry", "style"]} tab={tab} onTabChange={onTabChange}>
+    <Properties.Tabs
+      tabs={["telemetry", "style", "label"]}
+      tab={tab}
+      onTabChange={onTabChange}
+    >
       <Tabs.Content itemKey="style">
         <Base.Sections x>
-          <Base.Section title="Label">
-            <Label.Form path={path.label} />
-            <Orientation.Field path={path} hideInner label="Position" />
-          </Base.Section>
           <Base.Section title="Dimensions">
             <Base.NumericField
               path={path.dimensions.width}
@@ -62,6 +62,14 @@ export const ScaleForm = ({ tab, onTabChange }: FormProps): ReactElement => {
           </Base.Section>
           <Base.Section title="Appearance">
             <Scale.StyleFields />
+          </Base.Section>
+        </Base.Sections>
+      </Tabs.Content>
+      <Tabs.Content itemKey="label">
+        <Base.Sections x>
+          <Base.Section title="Label">
+            <Label.Form path={path.label} />
+            <Orientation.Field path={path} hideInner label="Position" />
           </Base.Section>
         </Base.Sections>
       </Tabs.Content>

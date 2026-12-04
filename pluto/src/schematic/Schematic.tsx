@@ -102,6 +102,7 @@ interface Opened {
   target: Menu.Target;
   keys: string[];
   pointed: Menu.Pointed | null;
+  node: string | null;
   /** items go over the items of the menu. */
   items: ReactNode;
 }
@@ -535,6 +536,7 @@ export const Schematic = ({
         target: symbol ? "symbol" : "canvas",
         keys: symbol ? [key] : [],
         pointed: null,
+        node: symbol ? key : null,
         items: null,
       });
     } else {
@@ -557,14 +559,22 @@ export const Schematic = ({
         keys = Group.withLines(unit, parentOfRef.current, edgesRef.current);
       } else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
       if (keys !== current && (keys.length > 0 || current.length > 0)) select(keys);
-      setOpened({ target: targetOfSelection(keys), keys, pointed, items: null });
+      const pointedConfig = key == null ? undefined : configsRef.current[key];
+      const node = pointedConfig != null && Node.isConfig(pointedConfig) ? key : null;
+      setOpened({ target: targetOfSelection(keys), keys, pointed, node, items: null });
     }
     if (menu != null) contextMenu.open(e);
   };
 
   const openMenu = ({ keys, at, items }: Menu.OpenParams) => {
     if (menu == null) return;
-    setOpened({ target: targetOfSelection(keys), keys, pointed: null, items });
+    setOpened({
+      target: targetOfSelection(keys),
+      keys,
+      pointed: null,
+      node: null,
+      items,
+    });
     contextMenu.open(at);
   };
 
@@ -575,6 +585,7 @@ export const Schematic = ({
     target: opened?.target ?? "canvas",
     keys: opened?.keys ?? [],
     pointed: opened?.pointed ?? null,
+    node: opened?.node ?? null,
     select: (keys) => select(keys),
     selectAll: handleSelectAll,
     selectKind: handleSelectKind,
@@ -634,6 +645,7 @@ export const Schematic = ({
           onNodeDragStart={handleNodeDragStart}
           onNodeDragStop={duplicating.onDragStop}
           onContextMenu={handleContextMenu}
+          pointedNode={pinnedAt}
           onCopy={onCopy}
           onCut={onCut}
           onPaste={onPaste}
