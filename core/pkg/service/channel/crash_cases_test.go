@@ -166,7 +166,6 @@ var _ = Describe("Crash adapter, delete cases", func() {
 				cases.run(ctx, profile, false)
 				cases.run(ctx, profile, true)
 			}
-			GinkgoWriter.Printf("cases: %+v\n", cases)
 			Expect(cases.recorded).To(BeZero())
 			Expect(cases.committed).To(BeNumerically(">", 0))
 			Expect(cases.cutRemoval).To(BeNumerically(">", 0))

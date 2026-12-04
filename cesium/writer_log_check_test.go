@@ -160,7 +160,7 @@ var _ = Describe("Pointer log writer check", func() {
 				[]telem.Series{telem.NewSeriesSecondsTSV(12, 13, 14)},
 			), nil)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("is missing a series for channel")),
+				MatchError(ContainSubstring("frame has no series for the channel")),
 			))
 			Expect(w.Close()).To(MatchError(validate.ErrValidation))
 		},
@@ -168,7 +168,7 @@ var _ = Describe("Pointer log writer check", func() {
 		Entry("pointer log", []cesium.Option{cesium.WithPointerLog()}),
 	)
 
-	It("Should drop a clock with the key that it times, across a reopen", func(
+	It("Should delete a clock with the key that it times, across a reopen", func(
 		ctx SpecContext,
 	) {
 		start(ctx, cesium.WithPointerLog())
@@ -185,7 +185,7 @@ var _ = Describe("Pointer log writer check", func() {
 	})
 
 	DescribeTable(
-		"Should refuse a create of a clock that a drop keeps for a key that it times",
+		"Should refuse a create of a clock that a delete keeps for a key that it times",
 		func(ctx SpecContext, opts []cesium.Option) {
 			start(ctx, opts...)
 			w := openWriter(ctx, 10)
@@ -197,7 +197,9 @@ var _ = Describe("Pointer log writer check", func() {
 				Key: idx, IsIndex: true, DataType: telem.TimestampT,
 			})).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("already exists")),
+				MatchError(ContainSubstring(
+					"cannot create the channel because its delete has not finished",
+				)),
 			))
 		},
 		Entry("old layout", []cesium.Option(nil)),

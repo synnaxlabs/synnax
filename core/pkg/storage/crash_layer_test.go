@@ -103,7 +103,8 @@ const (
 type layerEngine struct {
 	fs    xfs.FS
 	layer *storage.Layer
-	stop  func() error
+	// close stops Run and closes the layer.
+	close func() error
 }
 
 func openLayerEngine(ctx context.Context, fs xfs.FS, w *writes) (*layerEngine, error) {
@@ -117,17 +118,20 @@ func openLayerEngine(ctx context.Context, fs xfs.FS, w *writes) (*layerEngine, e
 	if err != nil {
 		return nil, err
 	}
-	e := &layerEngine{fs: fs, layer: layer, stop: GoRun(ctx, layer.Run)}
+	stop := GoRun(ctx, layer.Run)
+	e := &layerEngine{fs: fs, layer: layer, close: func() error {
+		return errors.Join(stop(), layer.Close(ctx))
+	}}
 	if _, err = layer.TS.RetrieveChannel(ctx, layerData); err == nil {
 		return e, nil
 	}
 	if err = layer.TS.CreateChannel(
 		ctx,
 		cesium.Channel{
-			Key: layerIndex, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+			Key: layerIndex, IsIndex: true, DataType: telem.TimestampT,
 		},
 		cesium.Channel{
-			Key: layerData, Name: "data", Index: layerIndex, DataType: telem.Uint8T,
+			Key: layerData, Index: layerIndex, DataType: telem.Uint8T,
 		},
 	); err != nil {
 		return nil, errors.Join(err, e.Close())
@@ -195,7 +199,7 @@ func (e *layerEngine) Recovered(ctx context.Context) ([]crash.Record, error) {
 	return records, nil
 }
 
-func (e *layerEngine) Close() error { return errors.Join(e.stop(), e.layer.Close()) }
+func (e *layerEngine) Close() error { return e.close() }
 
 var _ = Describe("Crash harness on the storage layer", func() {
 	It("Should count the writes of the key-value store and of Cesium on one disk",
