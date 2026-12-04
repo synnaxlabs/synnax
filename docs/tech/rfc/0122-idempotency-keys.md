@@ -100,10 +100,11 @@ have no action broadcast, so it sends none.
 ### 1.5 Expiry
 
 `--idempotency-ttl`, default 14 days, the top of Adyen's 7 to 14 days. Every TTL / 24,
-14 hours by default, a Core routine calls a Gorp sweep that deletes older entries from
-each table's index. 14 days covers most Driver offline periods; a retry after that can
-still create a second rack. A TTL shorter than the 14-day retry window of the Driver can
-create a second rack. The docs publish the TTL.
+14 hours by default and never under one second, a Core routine calls a Gorp sweep that
+deletes older entries from each table's index. 14 days covers most Driver offline
+periods; a retry after that can still create a second rack. A TTL shorter than the
+14-day retry window of the Driver can create a second rack. The Core rejects a TTL that
+is not positive when it starts. The docs publish the TTL.
 
 ### 1.6 The Driver
 
