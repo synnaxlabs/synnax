@@ -10,10 +10,11 @@
 package cesium
 
 import (
-	"cmp"
 	"context"
+	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -63,68 +64,91 @@ func (e *engine) waitCovered(ctx context.Context, sequence uint64) error {
 	}
 }
 
-// readCount is a publish count that reads registered, with the number of them.
-type readCount struct {
-	count uint64
-	reads int
+// noRead is the count of a slot whose view uses no load.
+const noRead uint64 = math.MaxUint64
+
+// lineCount is a count alone on its cache line. Its 128 bytes are a size class whose
+// objects start on 128-byte boundaries, so stores to memory near it do not slow its
+// loads.
+type lineCount struct {
+	atomic.Uint64
+	_ [120]byte
 }
 
-// register registers the publish count of the state for a read, which then loads with
-// State.Load, and returns it. Until unregister, cover keeps each dead segment whose
-// Count is past the count. A segment that free took before the call has a Count at most
-// one past it, and Load waits out that request.
-func (e *engine) register() uint64 {
+// addSlot adds the slot of a view of a read, with noRead in it, and returns it. The
+// view stores in it the oldest publish count that it uses, and free keeps each dead
+// segment whose Count is past a count in a slot. Before its first State.Load, a view
+// stores the count of the state in its slot. A segment that free took before that store
+// has a Count at most one past the count, and Load waits out that request.
+func (e *engine) addSlot() *lineCount {
+	s := &lineCount{}
+	s.Store(noRead)
 	e.cover.Lock()
 	defer e.cover.Unlock()
-	count := e.state.Count()
-	if n := len(e.cover.reads); n > 0 && e.cover.reads[n-1].count == count {
-		e.cover.reads[n-1].reads++
-	} else {
-		e.cover.reads = append(e.cover.reads, readCount{count: count, reads: 1})
-	}
-	return count
+	e.cover.slots = append(e.cover.slots, s)
+	return s
 }
 
-// unregister drops a read of count, which register returned, and unlinks on the
-// executor each dead segment that the log covers and that no read may use after it.
-func (e *engine) unregister(count uint64) {
+// dropSlot drops s, which addSlot returned, and unlinks on the executor each dead
+// segment that the log covers and that no read may use after it.
+func (e *engine) dropSlot(s *lineCount) {
 	e.cover.Lock()
-	i, found := slices.BinarySearchFunc(
-		e.cover.reads,
-		count,
-		func(r readCount, c uint64) int { return cmp.Compare(r.count, c) },
-	)
-	if !found {
+	i := slices.Index(e.cover.slots, s)
+	if i < 0 {
 		e.cover.Unlock()
-		panic(errors.Newf("cesium: unregister of count %d, which no read holds", count))
+		panic(errors.New("cesium: drop of a slot that the cover does not hold"))
 	}
-	var free []state.Dead
-	if e.cover.reads[i].reads--; e.cover.reads[i].reads == 0 {
-		e.cover.reads = slices.Delete(e.cover.reads, i, i+1)
-		if i == 0 {
-			free = e.free()
-		}
+	e.cover.slots = slices.Delete(e.cover.slots, i, i+1)
+	free := e.free()
+	e.cover.Unlock()
+	e.unlinkLater(free)
+}
+
+// moved unlinks on the executor each dead segment that a slot kept, after the slot
+// moved from old to a later count. It takes the lock only when old was below the Count
+// of a dead segment that only slots keep.
+func (e *engine) moved(old uint64) {
+	if old >= e.cover.blocked.Load() {
+		return
 	}
+	e.cover.Lock()
+	free := e.free()
 	e.cover.Unlock()
 	e.unlinkLater(free)
 }
 
 // free takes out of cover and returns each dead segment that the log covers and that no
-// read may use: no read holds it or a count below that of the segment. The caller holds
-// e.cover, and passes the result to unlink.
+// read may use: no read holds it, and no slot holds a count below its Count. The caller
+// holds e.cover, and passes the result to unlink.
 func (e *engine) free() []state.Dead {
+	// blocked rises before the scan, so a view that moves its slot after the scan read
+	// it then loads a blocked past its old count, and calls free itself.
+	var top uint64
+	for _, d := range e.cover.dead {
+		top = max(top, d.Count)
+	}
+	e.cover.blocked.Store(top)
+	oldest := noRead
+	for _, s := range e.cover.slots {
+		oldest = min(oldest, s.Load())
+	}
 	var free []state.Dead
 	waiting := e.cover.dead[:0]
+	top = 0
 	for _, d := range e.cover.dead {
-		if d.Sequence < e.cover.covered && e.cover.held[d.Segment] == 0 &&
-			(len(e.cover.reads) == 0 || e.cover.reads[0].count >= d.Count) {
+		switch {
+		case d.Sequence >= e.cover.covered || e.cover.held[d.Segment] > 0:
+			waiting = append(waiting, d)
+		case oldest < d.Count:
+			waiting = append(waiting, d)
+			top = max(top, d.Count)
+		default:
 			free = append(free, d)
 			e.cover.unlinking[d.Key]++
-		} else {
-			waiting = append(waiting, d)
 		}
 	}
 	e.cover.dead = waiting
+	e.cover.blocked.Store(top)
 	return free
 }
 
@@ -140,10 +164,13 @@ type cover struct {
 	dead    []state.Dead
 	// advanced is closed and replaced each time covered rises.
 	advanced chan struct{}
-	// reads holds the publish counts that reads registered, in rising order, and
-	// held counts the reads that froze each segment.
-	reads []readCount
+	// slots holds the slot of each view of a read, and held counts the reads that froze
+	// each segment.
+	slots []*lineCount
 	held  map[uint64]int
+	// blocked is the highest Count of a dead segment that only slots keep, or 0. Reads
+	// load it without the lock.
+	blocked *lineCount
 	// unlinking counts the unlinks of each key that have not ended: its segments that
 	// free took, and the removal of its directory. unlinked is closed and replaced each
 	// time an unlink ends.
@@ -238,7 +265,7 @@ func (e *engine) unlinkLater(dead []state.Dead) {
 		}
 		for _, key := range dirs {
 			if err = e.removeDir(key); err != nil {
-				e.errorHandler(removeFailed(key, err))
+				e.errorHandler(removeFailedError(key, err))
 			}
 		}
 	})

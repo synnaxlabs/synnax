@@ -35,11 +35,12 @@ func KeptData(
 	return keptData(ctx, db, stored)
 }
 
-// Purge removes from ts the files of each key of keys that KeptData lists or that holds
-// no bytes, with no channel record, pending drop, or live delete. It returns the keys
-// of keys that hold no data, which it leaves as they are. It refuses a key with a
-// channel record, a key whose data a pending drop holds, and a key that another channel
-// of ts names as its index, and then removes nothing. No Core may run on db or ts.
+// Purge removes from ts the files of each key of keys with no channel record, pending
+// drop, or live delete, empty directories included. It returns each key of keys that
+// has no files, or whose delete is in progress, and leaves it as it is. It refuses a
+// key with a channel record, a key whose data a pending drop holds, and a key that
+// another channel of ts names as its index, and then removes nothing. No Core may run
+// on db or ts.
 func Purge(
 	ctx context.Context,
 	db *gorp.DB,

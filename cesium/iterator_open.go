@@ -41,6 +41,9 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		for _, u := range internal {
 			err = errors.Combine(err, u.Close())
 		}
+		for _, c := range clocks {
+			c.view.drop()
+		}
 	}()
 	for _, key := range cfg.Channels {
 		ucfg := unary.IteratorConfig{

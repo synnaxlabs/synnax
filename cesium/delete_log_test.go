@@ -220,6 +220,22 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", data)))
 	})
 
+	It("Should remove the directory of a deleted key once each open read loads past "+
+		"its Delete", func(ctx SpecContext) {
+		write(ctx, 10, 11)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{idx},
+		}))
+		DeferCleanup(func() { Expect(iter.Close()).To(Succeed()) })
+		Expect(iter.SeekFirst()).To(BeTrue())
+		deleteKeys(db, data)
+		dir := strconv.FormatUint(uint64(data), 10)
+		Expect(fs.Exists(dir)).To(BeTrue())
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+	})
+
 	It("Should refuse a channel of a deleted key until a read that holds its segments "+
 		"ends", func(ctx SpecContext) {
 		write(ctx, 10, 11)
