@@ -234,7 +234,8 @@ class WindowsArcTimer(_OnEmbeddedDriver, _TimerSpacing):
 
 class WindowsArcTimerLoaded(_OnEmbeddedDriver, _TimerSpacing):
     """An Arc timer at 1 kHz on the embedded Driver while a busy process runs on each
-    core of the Windows machine."""
+    core of the Windows machine. The conductor starts the processes, so it must run on
+    that machine."""
 
     bounds = _WINDOWS_LOADED
 
@@ -254,6 +255,7 @@ class WindowsArcTimerLoaded(_OnEmbeddedDriver, _TimerSpacing):
         finally:
             for proc in procs:
                 proc.kill()
+                proc.wait()
 
 
 class WindowsWaitSamples(_OnEmbeddedDriver, _WaitSamples):
