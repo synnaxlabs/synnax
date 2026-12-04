@@ -80,14 +80,14 @@ const Name = ({ current }: NameProps): ReactElement => {
   );
 };
 
-const LogOut = (): ReactElement => {
-  const logout = Core.useLogout();
+const Logout = (): ReactElement => {
+  const logOut = Core.useLogOut();
   return (
     <PlatformSettings.Entry
       label="Log out"
       description="End your session on this Core."
     >
-      <Button.Button variant="outlined" status="error" onClick={logout}>
+      <Button.Button variant="outlined" status="error" onClick={logOut}>
         <Icon.Logout />
         Log out
       </Button.Button>
@@ -109,7 +109,7 @@ export const ProfileSettings = (): ReactElement | null => {
             <Text.Text color={10}>{core.username}</Text.Text>
           </PlatformSettings.Entry>
         )}
-        {!Session.Runtime.CORE_EMBEDDED && <LogOut />}
+        {!Session.Runtime.CORE_EMBEDDED && <Logout />}
       </Page.Card>
       <SignIn userKey={current.key} />
     </>

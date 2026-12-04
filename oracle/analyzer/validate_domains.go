@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/diagnostics"
+	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -1320,8 +1321,10 @@ func multipleOfProblem(
 	case !step.IsInt:
 		return "its step is not a whole number"
 	}
-	if limit, ok := integerMax[base]; ok && uint64(step.Int) > limit {
-		return "its step does not fit in a " + base
+	if limit, ok := integerMax[base]; ok {
+		if u, err := xmath.Narrow[uint64](step.Int); err != nil || u > limit {
+			return "its step does not fit in a " + base
+		}
 	}
 	return ""
 }

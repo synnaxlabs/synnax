@@ -197,6 +197,10 @@ var _ = DescribeTable("Crash harness",
 		"data_type: required"),
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, uint64(0), crash.R4,
 		"data_type: required"),
+	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
+		"data_type: required"),
+	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
+		"data_type: required"),
 	// A meta file that a corruption damaged stops the open, since it has no checksum:
 	// the damage breaks its JSON, or leaves JSON that fails validation. CreateChannel
 	// syncs the file, so a corruption profile reaches it.
@@ -204,13 +208,7 @@ var _ = DescribeTable("Crash harness",
 		crash.R4, "index channel must be of type timestamp"),
 	Entry("Durable, NewCorruption: R4", crash.Durable, crash.NewCorruption, uint64(0),
 		crash.R4, "error decoding meta"),
-	// One bad read of a meta file stops the open: no checksum, and no second read. A
-	// create writes each meta file before it opens a channel, so a Mixed crash reaches
-	// such a read first.
-	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, uint64(0), crash.R4,
-		"error decoding meta"),
-	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, uint64(0), crash.R4,
-		"error decoding meta"),
+	// One bad read of a meta file stops the open: no checksum, and no second read.
 	Entry("Durable, OneTimeReadFaults: R4", crash.Durable, crash.OneTimeReadFaults,
 		uint64(0), crash.R4, "error decoding meta"),
 	Entry("Visible, OneTimeReadFaults: R4", crash.Visible, crash.OneTimeReadFaults,
@@ -224,7 +222,6 @@ var _ = DescribeTable("Crash harness",
 // With the directory changes in order, as ext4, XFS, APFS, and NTFS journals keep them,
 // Cesium breaks the same rule: a crash during a create, after Sub makes the channel
 // directory and before the meta file is written, keeps the directory with no meta file.
-// A Mixed crash reaches a bad read of a meta file first.
 var _ = DescribeTable("Crash harness, ordered entries",
 	func(
 		ctx SpecContext,
@@ -244,9 +241,9 @@ var _ = DescribeTable("Crash harness, ordered entries",
 	Entry("Visible, Partial: R4", crash.Visible, crash.Partial, crash.R4,
 		"data_type: required"),
 	Entry("Durable, Mixed: R4", crash.Durable, crash.Mixed, crash.R4,
-		"error decoding meta"),
+		"data_type: required"),
 	Entry("Visible, Mixed: R4", crash.Visible, crash.Mixed, crash.R4,
-		"error decoding meta"),
+		"data_type: required"),
 )
 
 // Each entry holds: a Visible commit promises only that a read sees it, and each crash

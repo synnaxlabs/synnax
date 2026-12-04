@@ -591,7 +591,7 @@ private:
     std::atomic<bool> exit_early{false};
     /// @brief notified by stop, under mu, to end a wait between runs.
     std::condition_variable stopped;
-    /// @brief set by the streamer when the Core dropped task changes. Read and written
+    /// @brief set by the streamer when the Driver missed task changes. Read and written
     /// only on the thread that runs the streamer.
     bool missed = false;
     /// @brief true while the monitor loop's read of the control state runs.

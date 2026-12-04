@@ -267,24 +267,38 @@ Rewire struct {
   leaves `path` absent when the subject cannot retrieve every folder on it, and a lookup
   through such a folder matches nothing.
 - **Display paths**: The TypeScript client builds each channel's path from its name and
-  the cached folders that the Core sent, so a rename or a move shows with no fetch. The
-  path is for display only: no request sends it, and every request names a channel by
-  key or by the text that the user typed. A missing folder or a cycle leaves the path
-  absent, never partial. One set of cases (names, nesting, NFC) runs in the Core's path
-  spec and in the client's, so the two joins cannot drift.
+  the cached folders that the Core sent, so a rename or a move shows with no fetch. No
+  request sends the built path: every request names a channel by key or by the text that
+  the user typed, and the cache of the TypeScript client compares that text with the
+  built path ("Clients"). A missing folder or a cycle leaves the path absent, never
+  partial. One set of cases (names, nesting, NFC) runs in the Core's path spec and in
+  the client's, so the two joins cannot drift.
 - **Lookup**: Every channel lookup is a key or a path. A request takes each channel as
-  the user typed it, and the Core applies the whole rule in one place: key or path, NFC,
-  and the folders that the caller cannot retrieve. The name is the last segment of a
-  path. A string with no `.` is the channel of that name at the root. A path is exact
-  from the root (NEW `MatchPaths`): the walk splits the text at `.` and probes the
-  sibling space once per segment, with no record read. No lookup matches a name in any
-  folder: a delete, a data delete, a rename, a retrieve that acts, a writer, a streamer,
-  and `RetrieveIfNameExists` with no folder take keys or paths (§4.1 has its order). So
-  no lookup is ambiguous.
-- **Clients**: Clients keep no lookup code. No client splits, resolves, or normalizes
-  the channels of a request. A delete and a data delete look up and act in one
-  transaction. A stream does one lookup before it opens, since the client needs the data
-  type of each channel for the frame codec, and that lookup takes the same input.
+  the user typed it, and the Core applies the whole rule: key or path, NFC, and the
+  folders that the caller cannot retrieve. The cache of the TypeScript client answers a
+  lookup by the same rule, or sends it to the Core ("Clients"). The name is the last
+  segment of a path. A string with no `.` is the channel of that name at the root. A
+  path is exact from the root (NEW `MatchPaths`): the walk splits the text at `.` and
+  probes the sibling space once per segment, with no record read. No lookup matches a
+  name in any folder: a delete, a data delete, a rename, a retrieve that acts, a writer,
+  a streamer, and `RetrieveIfNameExists` with no folder take keys or paths (§4.1 has its
+  order). So no lookup is ambiguous.
+- **Clients**: While its change stream is live and a reconcile succeeded after it last
+  went live or missed changes, the TypeScript client answers a lookup from its cache
+  when each lookup of the request finds exactly one cached channel: a key, or a path in
+  NFC that the client builds from the folders it holds, for a channel whose path the
+  Core sent while it sat in its current folder. No edit on the channel or its folders
+  may wait for the Core. Change events keep the folders and channels current, so a
+  rename or a move makes the old path miss. Otherwise the client sends the whole request
+  to the Core. A list retrieve returns each channel once, at the first lookup that finds
+  it, from the cache or from the Core; `lookUp` returns one channel for each lookup,
+  repeats included. When the caller's access changes, the Core sends a missed marker on
+  the change stream, and the client reads its cached records again, which evicts each
+  folder that the caller can no longer retrieve. The Core's path spec and the client's
+  lookup spec run one set of cases. No other client splits, resolves, or normalizes the
+  channels of a request. A delete and a data delete look up and act in one transaction.
+  A stream does one lookup before it opens, since the client needs the data type of each
+  channel for the frame codec, and that lookup takes the same input.
 - **Not found**: The error names the fix: "pt_01 does not exist. Did you mean
   stand_a.pt_01?" It lists only channels that the caller can retrieve.
 - **Search**: The explorer's search filter, `names` (`MatchNames`,

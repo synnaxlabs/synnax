@@ -197,7 +197,7 @@ var _ = Describe("Control updates and release", func() {
 				[]cesium.ChannelKey{keys[0]},
 				(2 * telem.SecondTS).Range(3*telem.SecondTS),
 			)).To(Succeed())
-			Expect(db.DeleteChannel(keys[1])).To(Succeed())
+			Expect(db.Delete([]cesium.ChannelKey{keys[1]})).To(Succeed())
 			Expect(taken()).To(BeEmpty())
 		})
 	})

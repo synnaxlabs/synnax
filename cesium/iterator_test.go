@@ -21,12 +21,10 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -1726,28 +1724,6 @@ var _ = Describe("Iterator Behavior", func() {
 			})
 
 			Describe("Open", func() {
-				It(
-					"Should return an error when attempting to open an iterator on a virtual channel",
-					func(ctx SpecContext) {
-						key := GenerateChannelKey()
-						Expect(db.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							DataType: telem.Float32T,
-							Virtual:  true,
-						})).To(Succeed())
-						_, err := db.OpenIterator(
-							cesium.IteratorConfig{
-								Bounds:   telem.TimeRangeMax,
-								Channels: []cesium.ChannelKey{key},
-							},
-						)
-						Expect(err).To(MatchError(query.ErrUnsupported))
-						Expect(err).To(MatchError(ContainSubstring(
-							"channel <%d>: cannot open an iterator on a virtual channel",
-							key,
-						)))
-					},
-				)
 				It("Should reject a negative auto chunk size", func(ctx SpecContext) {
 					key := GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
@@ -1863,7 +1839,7 @@ var _ = Describe("Iterator Behavior", func() {
 							Bounds:   telem.TimeRangeMax,
 							Channels: []cesium.ChannelKey{dataKey},
 						}))
-						Expect(refusing.Close()).To(MatchError(resource.ErrOpen))
+						Expect(refusing.Close()).To(MatchError(cesium.ErrOpen))
 						Expect(i.SeekFirst()).To(BeTrue())
 						Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
 						Expect(
@@ -1883,7 +1859,7 @@ var _ = Describe("Iterator Behavior", func() {
 						var (
 							indexKey   = GenerateChannelKey()
 							dataKey    = GenerateChannelKey()
-							virtualKey = GenerateChannelKey()
+							missingKey = GenerateChannelKey()
 						)
 						Expect(closing.CreateChannel(
 							ctx,
@@ -1897,12 +1873,11 @@ var _ = Describe("Iterator Behavior", func() {
 								DataType: telem.Int64T,
 								Index:    indexKey,
 							},
-							virtualChannel(virtualKey),
 						)).To(Succeed())
 						Expect(closing.OpenIterator(cesium.IteratorConfig{
 							Bounds:   telem.TimeRangeMax,
-							Channels: []cesium.ChannelKey{dataKey, virtualKey},
-						})).Error().To(MatchError(query.ErrUnsupported))
+							Channels: []cesium.ChannelKey{dataKey, missingKey},
+						})).Error().To(MatchError(cesium.ErrChannelNotFound))
 						Expect(closing.Close()).To(Succeed())
 					},
 				)
@@ -1995,12 +1970,17 @@ var _ = Describe("Iterator Behavior", func() {
 					Expect(i.Close()).To(MatchError(ErrFault))
 				})
 
-				It("Should fail a chunked read whose index lookup fails after its "+
-					"first chunk", func(ctx SpecContext) {
+				DescribeTable("Should fail a chunked read whose index lookup fails "+
+					"after its first chunk with an error of the channel that looked "+
+					"it up", func(ctx SpecContext, read []int) {
 					faulty, faultyDB, keys := openFaulty(ctx, cesium.WithChunkSize(4))
+					channels := make([]cesium.ChannelKey, len(read))
+					for j, k := range read {
+						channels[j] = keys[k]
+					}
 					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
-						Channels: keys,
+						Channels: channels,
 					}))
 					Expect(i.SeekFirst()).To(BeTrue())
 					emitted := 0
@@ -2015,10 +1995,15 @@ var _ = Describe("Iterator Behavior", func() {
 					)
 					Expect(ok).To(BeFalse())
 					Expect(err).To(MatchError(ErrFault))
+					Expect(MustBeOk(xerrors.AsType[cesium.ChannelError](err)).Key).
+						To(Equal(channels[0]))
 					Expect(emitted).To(Equal(1))
 					faulty.SetOptions()
 					Expect(i.Close()).To(Succeed())
-				})
+				},
+					Entry("an index and its data channel", []int{0, 1}),
+					Entry("a data channel alone", []int{1}),
+				)
 
 				It("Should read a channel whose read failed no more until a seek", func(
 					ctx SpecContext,

@@ -5,8 +5,8 @@ description:
   docs site (`site/docs`) page by page. Use when asked to work through, polish, improve,
   restructure, or rewrite a docs section or page. Researches code facts, the current
   pages, and prior art, then drives three user gates (section charter, page brief,
-  written page review), writes the pages, verifies every claim against source,
-  re-records videos, and edits whatever the pages need.
+  written page review), writes the pages, verifies every claim against source, writes
+  video capture scripts, and edits whatever the pages need.
 ---
 
 # Docs refine
@@ -14,18 +14,21 @@ description:
 The job is to bring one docs section up to par: the right pages, each with one clear
 responsibility, every claim true against the code, and the best presentation the site
 can give it. The skill edits and upgrades. It is not a review tool: when a page needs a
-new component, a CSS fix, a moved paragraph in another section, or a re-recorded video,
-the session does that work.
+new component, a CSS fix, a moved paragraph in another section, or a video capture
+script, the session does that work.
 
 The user steers structure at three gates. Everything between the gates runs without the
-user.
+user. This skill never raises parallel sessions, worktrees, git layout, or PR plans.
 
-## 🚨 THE INTERVIEW RULE 🚨
+<!-- R-4e4730 ruled Q2149 -->
 
-EVERY QUESTION TO THE USER FOLLOWS THE `interview` SKILL. LOAD IT BEFORE THE FIRST
-QUESTION. ONE QUESTION PER MESSAGE, PLAIN PROSE, A RECOMMENDATION WITH EVIDENCE, NEVER
-AskUserQuestion. PLAIN WORDS: NO FILE:LINE, COMPONENT NAMES, OR INTERNAL JARGON IN THE
-QUESTION ITSELF. A QUESTION THE USER CANNOT PARSE IN ONE PASS GETS `/restate`.
+## Questions to the user
+
+Every question follows the `interview` skill. Load it before the first question. Use
+plain words: no file:line, component names, or internal terms in the question. A
+question the user cannot read in one pass gets `restate`.
+
+<!-- R-bed4f7 inherited -->
 
 ## Read first
 
@@ -37,6 +40,8 @@ QUESTION ITSELF. A QUESTION THE USER CANNOT PARSE IN ONE PASS GETS `/restate`.
    decision.
 5. `site/docs/CONTRIBUTING.md` and the Prose section of the root `AGENTS.md`.
 
+<!-- R-700f5f ruled Q2149 Q1499 -->
+
 ## The process spine
 
 1. **Research** the whole section once (below).
@@ -45,8 +50,11 @@ QUESTION ITSELF. A QUESTION THE USER CANNOT PARSE IN ONE PASS GETS `/restate`.
    1. **Gate 2: page brief.** Lock its shape decisions one question at a time.
    2. **Write** the page, re-checking each claim against code as it goes.
    3. **Verify** (below).
-   4. **Gate 3: review.** Give the dev URL and wait for the user's reaction.
-4. **Close out** the section: report, memory status, media upload.
+4. **Gate 3: review.** When every page is written and verified, give all the URLs in one
+   message.
+5. **Close out** the section: report and memory status.
+
+<!-- R-7a16b4 inherited -->
 
 ## Research
 
@@ -70,6 +78,8 @@ before the charter.
 Start the section memory file when research is done (template below). Record the
 verified facts there.
 
+<!-- R-d7c94d inherited -->
+
 ## Gate 1: the section charter
 
 One message, then stop. It holds:
@@ -84,6 +94,8 @@ One message, then stop. It holds:
 
 Nothing gets written before the user approves the charter. Changes to the charter go
 through the interview, one decision at a time.
+
+<!-- R-9e5701 inherited -->
 
 ## Gate 2: the page brief
 
@@ -105,6 +117,8 @@ One page at a time. The brief holds:
 - **Shape decisions**: then ask them one at a time, under the interview skill. Decisions
   with one obvious answer are not questions: state them in the brief and move on.
 
+<!-- R-df66e6 ruled Q2149 -->
+
 ## Writing
 
 - Obey `rules.md` and the page type checklist.
@@ -113,15 +127,23 @@ One page at a time. The brief holds:
   memory file, never on the page. Old text gets the same check as new text: the old text
   is where the errors were. A claim that cannot be verified goes to the user as a
   question. It is never reworded to sound safe.
+- A claim about vendor hardware needs the code, the vendor's docs, and one independent
+  source.
 - No live Core runs and no manual tests to verify prose. Code reading is the standard.
 - Code bugs found along the way go into the report. Do not fix them.
 - Edit whatever the page needs: other sections' pages, shared components, CSS, layouts,
   redirects in `astro.config.ts`. When a page moves, add an exact redirect.
 - A new component or new CSS gets a look in Chrome (light and dark, desktop and phone
   width) before the user sees it. Routine prose needs no screenshot.
+- A docs island that loads on demand renders its content from the server component. A
+  plain docs script never imports a Lyra React module. After a change to a docs client
+  script, load a few pages on the dev server in a real browser and check for page
+  errors.
 - A visual choice the user has not seen (a badge style, a table form, a layout) gets a
   real prototype on the real page, one problem at a time. Never ship a guess, and never
   build several unseen variants behind a switcher.
+
+<!-- R-7c10fc inherited -->
 
 ## Verify
 
@@ -137,27 +159,42 @@ A failure in a page this session did not touch gets reported, not fixed silently
 network timeouts to external sites, and report them. For component or CSS changes, also
 run `pnpm exec vitest run`, `pnpm lint`, and `pnpm check-types`.
 
+<!-- R-f09126 ruled Q2149 Q1499 -->
+
 ## Gate 3: review
 
 Run the dev server (`pnpm dev` in `site/docs`, on the port the user names, else the
-first free one from 4321). End the message with the exact localhost URL of each written
-page. Then stop. Apply the user's corrections, re-verify, and give the URLs again.
+first free one from 4321). End the message with the exact localhost URL of every written
+page, in nav order. Then stop. Apply the user's corrections, verify again, and give the
+URLs again.
+
+<!-- R-b235b3 ruled Q2149 Q1794 -->
 
 ## Media
 
 Videos come from the studio pipeline (`studio/README.md`, `studio/AUTHORING.md`). Each
 `<Video id>` maps to a script in `studio/scripts` through `studio/videos.ts`.
 
+- No video recordings while the program's code PRs are open. Never offer or start a full
+  Studio batch: render, check, and upload docs videos only in the pre-release pass the
+  user starts.
 - After the user approves a page's media plan, start background agents to write or edit
-  the scripts and render the videos. Give each agent the shot description, the reason
-  the video exists, the names used in the page examples, and the rules in
-  `studio/AUTHORING.md`. One agent at a time: each capture uses the studio Core port and
-  the Console dev server.
+  the capture scripts. Give each agent the shot description, the reason the video
+  exists, the names used in the page examples, and the rules in `studio/AUTHORING.md`.
+  In the pre-release pass, follow the `studio/AUTHORING.md` loop (draft renders
+  included), check each end frame yourself, and upload. Capture agents can work in
+  parallel, each on its own `--port` (`studio/AUTHORING.md`, "Running in parallel"),
+  except entries that set `port: 9090` in `videos.ts`: they run one at a time, before
+  the pool. Add every new `videos.ts` entry before any capture starts. Never edit
+  `videos.ts`, `src/capture`, or `src/cli` while a capture is in progress.
+- Speed up only typing; every other beat plays at natural speed.
 - Keep the video id when re-recording, so the page does not change.
-- Show the rendered videos to the user at gate 3.
 - Ask the user for approval before `pnpm upload`. After the upload, confirm each CDN
   file with `curl -I`. The CDN can serve the old file for up to an hour.
-- Still images have no capture tool. List them in the brief for the user.
+- Page-top stills come from a Studio still (`design-system.md`): the whole Console
+  window, realistic data, both themes, high resolution, never a tight crop.
+
+<!-- R-e48bf3 inherited -->
 
 ## Learning
 
@@ -165,6 +202,8 @@ When the user corrects something that applies beyond this page or section, edit 
 skill at once: `rules.md` for content rules, this file for process, `page-types.md` for
 a type rule. Tell the user in one line what changed. Do not ask first. Section-specific
 locks go in the section memory file instead.
+
+<!-- R-f95fcf inherited -->
 
 ## The section memory file
 
@@ -192,6 +231,8 @@ Code bugs found: <bug> -> <file:line>.
 
 Status: <which pages are written, reviewed, uploaded>.
 ```
+
+<!-- R-24585f inherited -->
 
 ## Close out
 

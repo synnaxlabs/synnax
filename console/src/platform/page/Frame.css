@@ -48,6 +48,10 @@
     margin: 0 0 4rem calc(2rem - (var(--pluto-height-small) - var(--pluto-p-size)) / 2);
 }
 
+.console-page__back {
+    margin-bottom: 1rem;
+}
+
 .console-page__nav-group {
     position: relative;
 }
