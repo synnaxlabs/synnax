@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/cesium/internal/virtual"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
@@ -622,44 +621,4 @@ func (w *idxWriter) resolveCommitEnd(
 		return approx, index.NewDiscontinuousStampError(w.start)
 	}
 	return approx, nil
-}
-
-type virtualWriter struct {
-	internal map[ChannelKey]*virtual.Writer
-}
-
-func (w virtualWriter) write(
-	skip func(ChannelKey) bool,
-	excluded *[]ChannelKey,
-	fr Frame,
-) (Frame, error) {
-	for rawI, k := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(rawI) {
-			continue
-		}
-		v, ok := w.internal[k]
-		if !ok {
-			continue
-		}
-		s := fr.RawSeriesAt(rawI)
-		alignment, skipped, err := v.WriteUnless(s, skip)
-		if err != nil {
-			return fr, err
-		}
-		if skipped {
-			*excluded = append(*excluded, k)
-			continue
-		}
-		s.Alignment = alignment
-		fr.SetRawSeriesAt(rawI, s)
-	}
-	return fr, nil
-}
-
-func (w virtualWriter) Close() error {
-	var err error
-	for _, chW := range w.internal {
-		err = errors.Join(err, chW.Close())
-	}
-	return err
 }

@@ -164,7 +164,11 @@ jobs:
       cancel-in-progress: false
     runs-on: [self-hosted, review]
     timeout-minutes: 30
+    # Claude Code reads Actions runs through the actions MCP server, with
+    # GITHUB_TOKEN. It must hold read scopes only.
     permissions:
+      actions: read
+      checks: read
       contents: read
       pull-requests: read
     env:

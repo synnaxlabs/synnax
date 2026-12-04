@@ -578,6 +578,63 @@ var _ = Describe("Changes", func() {
 		Entry("when the index has not loaded", false),
 	)
 
+	DescribeTable(
+		"Should read the links of a deleted record from the index or the record "+
+			"that the delete read",
+		func(ctx SpecContext, loaded bool) {
+			kvs := DeferClose(memkv.New())
+			pre := gorp.Wrap(kvs, gorp.WithCodec(msgpack.Codec))
+			Expect(gorp.NewCreate[uint32, refRack]().
+				Entry(&refRack{Key: 1}).
+				Exec(ctx, pre)).To(Succeed())
+			Expect(gorp.NewCreate[string, refLabel]().
+				Entries(&[]refLabel{{Key: "l1"}, {Key: "l2"}}).
+				Exec(ctx, pre)).To(Succeed())
+			Expect(gorp.NewCreate[string, refDevice]().
+				Entry(&refDevice{Key: "d", Rack: 1, Labels: []string{"l1", "l2"}}).
+				Exec(ctx, pre)).To(Succeed())
+			store := kvs
+			if !loaded {
+				store = &failOnceDB{DB: kvs, err: errors.New("populate failed")}
+			}
+			linked := gorp.Wrap(store, gorp.WithCodec(msgpack.Codec))
+			StartRun(linked.Run)
+			refs := newDeviceRefs()
+			devices := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refDevice]{
+				DB:         linked,
+				Name:       "device",
+				References: []gorp.Reference[string, refDevice]{refs.rack, refs.labels},
+			}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, refRack]{
+				DB:   linked,
+				Name: "rack",
+			}))
+			MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, refLabel]{
+				DB:   linked,
+				Name: "label",
+			}))
+			if loaded {
+				Expect(refs.rack.Get(ctx, nil, 1)).To(ConsistOf("d"))
+			} else {
+				Expect(refs.rack.Get(ctx, nil, 1)).Error().
+					To(MatchError(gorp.ErrIndexInvalid))
+			}
+			tx := DeferClose(linked.OpenTx())
+			Expect(devices.NewDelete().
+				Where(gorp.MatchKeys[string, refDevice]("d")).
+				Exec(ctx, tx)).To(Succeed())
+			links := []gorp.Link{rackLink(1), labelLink("l1"), labelLink("l2")}
+			Expect(gorp.ChangesOf(tx)).To(HaveExactElements(gorp.Change{
+				Record:  gorp.NewTarget("device", "d"),
+				Kind:    gorp.ChangeDelete,
+				Removed: links,
+				Links:   links,
+			}))
+		},
+		Entry("when the index has loaded", true),
+		Entry("when the index has not loaded", false),
+	)
+
 	It(
 		"Should fail a write whose stored record cannot be decoded, naming the record",
 		func(ctx SpecContext) {

@@ -16,7 +16,7 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { type ReactElement, type ReactNode, useState } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -728,6 +728,99 @@ describe("Schematic", () => {
       await waitFor(async () => expect((await lockOf(key)).n1).toBe(true));
       await pressWith(container(utils), "KeyL", true);
       await waitFor(async () => expect((await lockOf(key)).n1).toBe(false));
+    });
+
+    const LINE: schematic.New["edges"] = [
+      {
+        key: "e",
+        source: { node: "n1", param: "1" },
+        target: { node: "n2", param: "1" },
+        config: { variant: "pipe" },
+      },
+    ];
+    const GROUPED: schematic.New["nodes"] = [
+      { key: "g", position: { x: -20, y: -20 }, config: { variant: "group_box" } },
+      ...(TANKS ?? []).map((n) => ({ ...n, parent: "g" })),
+    ];
+    type OnSelectionChange = Mock<(keys: string[]) => void>;
+    const lastSelected = (fn: OnSelectionChange): string[] =>
+      [...(fn.mock.lastCall?.[0] ?? [])].sort();
+    const parentsOf = async (
+      key: string,
+    ): Promise<Record<string, string | undefined>> =>
+      Object.fromEntries(
+        (await client.schematics.retrieve({ key })).nodes.map((n) => [n.key, n.parent]),
+      );
+
+    it("should group the selection and the lines it holds on Control+G", async () => {
+      const onSelectionChange: OnSelectionChange = vi.fn();
+      const { key, utils } = await renderSchematic(TANKS, {
+        edges: LINE,
+        selected: ["n1", "n2"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      container(utils).focus();
+      await pressWith(container(utils), "KeyG");
+      await waitFor(async () => {
+        const parents = await parentsOf(key);
+        expect(parents.n1).toBeDefined();
+        expect(parents.n2).toBe(parents.n1);
+      });
+      const group = (await parentsOf(key)).n1 ?? "";
+      expect(lastSelected(onSelectionChange)).toEqual([group, "n1", "n2", "e"].sort());
+    });
+
+    it("should not group a locked selection on Control+G", async () => {
+      const onSelectionChange = vi.fn();
+      const { key, utils } = await renderSchematic(lockedOf(TANKS, "n1", "n2"), {
+        selected: ["n1", "n2"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      container(utils).focus();
+      await pressWith(container(utils), "KeyG");
+      expect(onSelectionChange).not.toHaveBeenCalled();
+      expect(await parentsOf(key)).toEqual({ n1: undefined, n2: undefined });
+    });
+
+    it("should not ungroup a locked group on Shift+Control+G", async () => {
+      const onSelectionChange = vi.fn();
+      const { key, utils } = await renderSchematic(lockedOf(GROUPED, "g"), {
+        selected: ["g", "n1", "n2"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      container(utils).focus();
+      await pressWith(container(utils), "KeyG", true);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+      expect(await parentsOf(key)).toEqual({ g: undefined, n1: "g", n2: "g" });
+    });
+
+    it("should select a locked member of a group alone on a right click and offer to unlock it", async () => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(lockedOf(GROUPED, "n1"), {
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(node(utils, "n1"));
+      await utils.findByRole("menuitem", { name: /^Unlock/, hidden: true });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["n1"]);
+    });
+
+    it("should give a group and the line it holds the group menu", async () => {
+      const onSelectionChange: OnSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(GROUPED, {
+        edges: LINE,
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(node(utils, "n1"));
+      await utils.findByRole("menuitem", { name: /^Ungroup/, hidden: true });
+      expect(lastSelected(onSelectionChange)).toEqual(["e", "g", "n1", "n2"]);
+      expect(
+        utils.queryByRole("menuitem", { name: /^Select connected/, hidden: true }),
+      ).toBeNull();
     });
   });
 

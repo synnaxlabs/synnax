@@ -52,6 +52,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       # Builds the workspace packages the site imports before the check. Prerendered
       # pages read the latest releases from the GitHub API, which rate limits

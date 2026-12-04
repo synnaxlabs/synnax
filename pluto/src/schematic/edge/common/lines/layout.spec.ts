@@ -293,6 +293,13 @@ describe("Lines.layout", () => {
         const drawing = layout([tee, right, free], [up, draft]).get("p1")!.points;
         expect(drawing).toEqual(alone);
       });
+
+      it("should draw no line for a pipe a person draws again, but keep its sides", () => {
+        const before = layout([tee, right, left], [up, aside]);
+        const pulled = layout([tee, right, left], [{ ...up, replaced: true }, aside]);
+        expect(pulled.has("p1")).toBe(false);
+        expect(pulled.get("p2")!.points).toEqual(before.get("p2")!.points);
+      });
     });
 
     it("should keep the corners of a pipe a person is still drawing", () => {

@@ -715,6 +715,21 @@ describe("schematic queries", () => {
       await waitFor(() => expect(getEdgeCfg()).toMatchObject({ variant: "pipe" }));
       expect(getEdgeCfg()).not.toHaveProperty("strokeColor");
     });
+
+    it("keeps an edge without a stroke when the batch adds it again", async () => {
+      await dispatch(schematic.addEdge({ edge: edge(pipe()) }));
+      await dispatch(greenTank);
+      const moved = { ...edge(pipe()), target: { node: "n2", param: "out" } };
+      await dispatch(
+        schematic.removeEdge({ key: moved.key }),
+        schematic.addEdge({ edge: moved }),
+      );
+      await waitFor(async () => {
+        const stored = await client.schematics.retrieve(schem.key);
+        expect(stored.edges.find((e) => e.key === moved.key)?.target.param).toBe("out");
+      });
+      expect(getEdgeCfg()).not.toHaveProperty("strokeColor");
+    });
   });
 
   describe("useDispatch — edge segment preprocess", () => {

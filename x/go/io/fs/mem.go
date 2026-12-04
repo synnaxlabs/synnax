@@ -51,7 +51,7 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 		if n := dir.children[frag]; n != nil {
 			// file exists
 			if flag&os.O_CREATE != 0 && flag&os.O_EXCL != 0 {
-				return errors.New("memfs: file already exists with O_EXCL")
+				return &os.PathError{Op: "open", Path: fullName, Err: syscall.EEXIST}
 			}
 			if n.isDir && flag&(os.O_WRONLY|os.O_RDWR) != 0 {
 				return &os.PathError{Op: "open", Path: fullName, Err: syscall.EISDIR}

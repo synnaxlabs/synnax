@@ -324,17 +324,15 @@ class WriteFrameAdapter:
             series_list: list[CrudeSeries] = (
                 list(series) if isinstance(series, list) else [series]
             )
+            n_channels, n_series = len(channels_or_data), len(series_list)
+            if n_series != n_channels:
+                raise ValidationError(
+                    f"Received {n_channels} channels but {n_series} series."
+                )
             channels: list[channel.Key] = []
             o_series: list[Series] = []
             for i, ch in enumerate(channels_or_data):
                 key = self._adapt_to_key(ch)
-                if i >= len(series_list):
-                    n_channels, n_series = len(channels_or_data), len(series_list)
-                    raise ValidationError(
-                        f"""
-                    Received {n_channels} channels but only {n_series} series.
-                    """
-                    )
                 channels.append(key)
                 o_series.append(Series(series_list[i]))
 

@@ -90,7 +90,18 @@ export const deleteGroupsChangeZ = z.object({
 });
 export interface DeleteGroupsChange extends z.infer<typeof deleteGroupsChangeZ> {}
 
-export const CHANGE_TYPES = ["delete", "delete_groups"] as const;
+/**
+ * UngroupGroupsChange moves the channels, folders, and tombstones in channel folders to
+ * their parents, then deletes the folders.
+ */
+export const ungroupGroupsChangeZ = z.object({
+  type: z.literal("ungroup_groups"),
+  /** groups are the channel folders to ungroup. */
+  groups: group.keyZ.array().default(() => []),
+});
+export interface UngroupGroupsChange extends z.infer<typeof ungroupGroupsChangeZ> {}
+
+export const CHANGE_TYPES = ["delete", "delete_groups", "ungroup_groups"] as const;
 export const changeTypeZ = z.enum(CHANGE_TYPES);
 export type ChangeType = z.infer<typeof changeTypeZ>;
 
@@ -98,14 +109,16 @@ export type ChangeType = z.infer<typeof changeTypeZ>;
 export const changeZ = z.discriminatedUnion("type", [
   deleteChangeZ,
   deleteGroupsChangeZ,
+  ungroupGroupsChangeZ,
 ]);
-export type Change = DeleteChange | DeleteGroupsChange;
+export type Change = DeleteChange | DeleteGroupsChange | UngroupGroupsChange;
 
 export const CHANGE_SCHEMAS: {
   [K in ChangeType]: z.ZodType<Extract<Change, { type: K }>>;
 } = {
   delete: deleteChangeZ,
   delete_groups: deleteGroupsChangeZ,
+  ungroup_groups: ungroupGroupsChangeZ,
 };
 
 /** Plan is every record that a change touches, with the picks for each. */
@@ -172,7 +185,15 @@ export const deleteGroupsResponseZ = z.object({
 });
 export interface DeleteGroupsResponse extends z.infer<typeof deleteGroupsResponseZ> {}
 
-export const RESPONSE_TYPES = ["delete", "delete_groups"] as const;
+/** UngroupGroupsResponse answers an ungroup of channel folders. */
+export const ungroupGroupsResponseZ = z.object({
+  type: z.literal("ungroup_groups"),
+  /** plan is the plan of the ungroup. */
+  plan: planZ,
+});
+export interface UngroupGroupsResponse extends z.infer<typeof ungroupGroupsResponseZ> {}
+
+export const RESPONSE_TYPES = ["delete", "delete_groups", "ungroup_groups"] as const;
 export const responseTypeZ = z.enum(RESPONSE_TYPES);
 export type ResponseType = z.infer<typeof responseTypeZ>;
 
@@ -180,12 +201,14 @@ export type ResponseType = z.infer<typeof responseTypeZ>;
 export const responseZ = z.discriminatedUnion("type", [
   deleteResponseZ,
   deleteGroupsResponseZ,
+  ungroupGroupsResponseZ,
 ]);
-export type Response = DeleteResponse | DeleteGroupsResponse;
+export type Response = DeleteResponse | DeleteGroupsResponse | UngroupGroupsResponse;
 
 export const RESPONSE_SCHEMAS: {
   [K in ResponseType]: z.ZodType<Extract<Response, { type: K }>>;
 } = {
   delete: deleteResponseZ,
   delete_groups: deleteGroupsResponseZ,
+  ungroup_groups: ungroupGroupsResponseZ,
 };
