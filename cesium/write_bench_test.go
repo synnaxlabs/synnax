@@ -76,8 +76,9 @@ func benchmarkWrite(b *testing.B, mem, contended bool) {
 	}
 }
 
-// openBenchDB opens a DB on an in-memory file system when mem is true, and in a
-// temporary directory otherwise. The DB runs until the benchmark ends, then closes.
+// openBenchDB opens a DB with extra on an in-memory file system when mem is true, and
+// in a temporary directory otherwise. The DB runs until the benchmark ends, then
+// closes.
 func openBenchDB(b *testing.B, mem bool, extra ...cesium.Option) *cesium.DB {
 	b.Helper()
 	opts := append(
