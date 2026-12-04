@@ -128,6 +128,7 @@ var _ = Describe("Pointer log replay breaker", func() {
 		for range 3 {
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    (second + 1) * telem.SecondTS,
 			}))
 			for i := range 40 {

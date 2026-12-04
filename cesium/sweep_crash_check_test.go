@@ -148,12 +148,10 @@ var _ = Describe("Delete crash check, intents", func() {
 				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 				cesium.Channel{Key: empty, IsIndex: true, DataType: telem.TimestampT},
 			)).To(Succeed())
-			Expect(db.WriteSeries(
-				ctx,
+			Expect(commitFrame(ctx, db, 10*telem.SecondTS, telem.UnaryFrame(
 				idx,
-				10*telem.SecondTS,
 				telem.NewSeriesSecondsTSV(10, 11, 12),
-			)).To(Succeed())
+			))).To(Succeed())
 			Expect(db.Close()).To(Succeed())
 			syncAll(disk, "")
 			armed := &atomic.Bool{}
