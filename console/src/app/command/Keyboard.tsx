@@ -274,7 +274,8 @@ const Row = ({ item, items, singleKeysDisabled }: RowProps): ReactElement => {
       {recording && <Recorder onKeyDown={handleKeyDown} />}
       {state.step === "recording" && state.refused && (
         <Text.Text level="small" status="error" className={CSS.BE("keyboard", "note")}>
-          F1 to F12 are kept for control keys in schematics. Add Mod, Control, or Alt.
+          F1 to F12 are kept for control keys in schematics. Add a modifier other than
+          Shift.
         </Text.Text>
       )}
       {state.step === "conflict" && (
@@ -405,7 +406,7 @@ export const Keyboard = (): ReactElement => {
             })}
             {shown.length === 0 && (
               <Text.Text color={9} className={CSS.BE("keyboard", "empty")}>
-                No shortcuts match.
+                No shortcuts match
               </Text.Text>
             )}
           </Flex.Box>

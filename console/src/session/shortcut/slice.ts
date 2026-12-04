@@ -8,9 +8,28 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import z from "zod";
 
 export const SLICE_NAME = "shortcut";
+
+const parses = (text: string): boolean => {
+  try {
+    Shortcut.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// A key that does not parse, such as one a newer Console stored, would stop the Console
+// at start. The change to its command drops, so the command keeps its default keys.
+const keysZ = z
+  .record(z.string(), z.array(z.string()))
+  .default({})
+  .transform((keys) =>
+    Object.fromEntries(Object.entries(keys).filter(([, texts]) => texts.every(parses))),
+  );
 
 export const sliceStateZ = z
   .object({
@@ -19,7 +38,7 @@ export const sliceStateZ = z
      * The keys a person set, by command. They replace the command's default keys, and
      * an empty list turns its keys off. A command with no entry keeps its defaults.
      */
-    keys: z.record(z.string(), z.array(z.string())).default({}),
+    keys: keysZ,
     /** Whether a key that types a character runs no command without a modifier. */
     singleKeysDisabled: z.boolean().default(false),
   })
