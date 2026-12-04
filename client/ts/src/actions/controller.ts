@@ -315,6 +315,8 @@ interface Pending<Action> {
   deadline?: ReturnType<typeof setTimeout>;
   /** Whether the entry is a create. */
   create?: boolean;
+  /** Whether the entry is a transaction that has not committed, so it sends later. */
+  open?: boolean;
 }
 
 /** The dispatch state of a doc that has pending entries. */
@@ -1260,7 +1262,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   transaction(key: Key, kind?: string): Transaction<Action> {
     this.cached(key);
-    const entry = this.createPending(id.create());
+    const entry: Pending<Action> = { ...this.createPending(id.create()), open: true };
     const opened: Opened<Action> = {
       tick: this.tick,
       below: this.undos.get(key)?.undo.at(-1),
@@ -1269,6 +1271,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const abort = (): void => {
       if (done) return;
       done = true;
+      entry.open = false;
       this.discard(key, entry.dispatchKey);
     };
     return {
@@ -1287,20 +1290,29 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
       commit: async ({ follows = false, gathers = false } = {}) => {
         if (done) return false;
         done = true;
+        entry.open = false;
         if (entry.actions.length === 0) return false;
         // The batch that adopts the entry adds to its actions.
         const actions = [...entry.actions];
         // The undo restores the doc without the transaction, so it keeps the edits made
-        // while the transaction was open.
+        // while the transaction was open. A transaction that is still open sends after
+        // this one, so the undo leaves it out too.
         const r = this.rebases.get(key);
-        const before =
-          r == null
-            ? this.cached(key)
-            : this.rebuild(key, {
-                ...r,
-                pending: r.pending.filter((p) => p !== entry),
-              });
-        const { inverse, targets } = this.params.reduce(before, actions);
+        let applied: ReturnType<Reducer<State, Action>> | undefined;
+        try {
+          const before =
+            r == null
+              ? this.cached(key)
+              : this.rebuild(key, {
+                  ...r,
+                  pending: r.pending.filter((p) => p !== entry && p.open !== true),
+                });
+          applied = this.params.reduce(before, actions);
+        } finally {
+          // The commit fails before it sends, so the entry must not stay pending.
+          if (applied == null) this.discard(key, entry.dispatchKey);
+        }
+        const { inverse, targets } = applied;
         const commitStack = this.stackRecorder(
           key,
           kind,

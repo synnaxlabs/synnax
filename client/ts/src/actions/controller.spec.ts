@@ -1080,6 +1080,36 @@ describe("actions.Controller", () => {
       expect(docs.get("k")).toEqual({ values: { a: 0, p: 1, "p.child": 2 } });
     });
 
+    it("leaves a transaction that is still open out of its undo", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const first = controller.transaction("k", "first");
+      const second = controller.transaction("k", "second");
+      first.add(set("a", 1));
+      second.add(set("a", 2));
+      first.add(set("a", 3));
+      expect(await first.commit()).toBe(true);
+      expect(await second.commit()).toBe(true);
+      const r = controller.prepareUndo("k");
+      expect(r?.actions).toEqual([set("a", 3)]);
+      r?.commit();
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("releases the doc when its undo needs a value that an open transaction made", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const first = controller.transaction("k");
+      const second = controller.transaction("k");
+      second.add(set("p", 1));
+      first.add({ type: "child", key: "p", value: 2 });
+      await expect(first.commit()).rejects.toThrow("no value at p");
+      second.abort();
+      expect(send).not.toHaveBeenCalled();
+      expect(controller.hasPending("k")).toBe(false);
+      expect(docs.get("k")).toEqual({ values: { a: 0 } });
+    });
+
     it("keeps a commit that does not follow apart from the entry before it", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0, b: 0 });
