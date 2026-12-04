@@ -84,6 +84,6 @@ describe("OPCUA.Task create", () => {
       OPCUA.Task.WRITE_SCHEMAS,
       { rackKey: rack.key },
     );
-    expect(tsk.config.device).toBe("");
+    expect(tsk.config.device).toBeUndefined();
   });
 });
