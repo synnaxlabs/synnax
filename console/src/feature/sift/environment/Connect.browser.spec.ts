@@ -12,6 +12,7 @@ import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { Device } from "@/feature/device";
 import { Sift } from "@/feature/sift";
 import { createAPIKey, createEnvironment } from "@/feature/sift/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
@@ -171,5 +172,17 @@ describe("Sift.Environment.useConnectModal", () => {
         apiKey: env.apiKey,
       }),
     );
+  });
+});
+
+describe("Device.useConnectModal for Sift", () => {
+  it("should open the typed environment form from the picker", async () => {
+    const rack = await createRack();
+    await renderModalOpener(
+      Device.useConnectModal,
+      [{ integration: "sift", rack: rack.key }],
+      { client },
+    );
+    expect(await screen.findByPlaceholderText("Environment name")).toBeTruthy();
   });
 });
