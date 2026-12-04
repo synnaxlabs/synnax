@@ -175,7 +175,11 @@ export interface Transaction<Action> {
    * transaction.
    */
   add: (actions: Action | Action[]) => void;
-  /** @throws {NotCachedError} if the doc is no longer cached, before any send. */
+  /**
+   * @throws {NotCachedError} if the doc is no longer cached, before any send.
+   * @throws {Error} if the doc without the open transactions cannot hold the actions,
+   * before any send.
+   */
   commit: (opts?: CommitOptions) => Promise<boolean>;
   abort: () => void;
 }
@@ -315,7 +319,7 @@ interface Pending<Action> {
   deadline?: ReturnType<typeof setTimeout>;
   /** Whether the entry is a create. */
   create?: boolean;
-  /** Whether the entry is a transaction that has not committed, so it sends later. */
+  /** Whether the entry is a transaction still open, which sends after the others. */
   open?: boolean;
 }
 
@@ -1262,21 +1266,19 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    */
   transaction(key: Key, kind?: string): Transaction<Action> {
     this.cached(key);
-    const entry: Pending<Action> = { ...this.createPending(id.create()), open: true };
+    const entry = { ...this.createPending(id.create()), open: true };
     const opened: Opened<Action> = {
       tick: this.tick,
       below: this.undos.get(key)?.undo.at(-1),
     };
-    let done = false;
     const abort = (): void => {
-      if (done) return;
-      done = true;
+      if (!entry.open) return;
       entry.open = false;
       this.discard(key, entry.dispatchKey);
     };
     return {
       add: (actions) => {
-        if (done) throw new Error("transaction finalized");
+        if (!entry.open) throw new Error("transaction finalized");
         const current = this.docs.get(key);
         if (current == null) {
           abort();
@@ -1288,8 +1290,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.track(key, current, entry, next);
       },
       commit: async ({ follows = false, gathers = false } = {}) => {
-        if (done) return false;
-        done = true;
+        if (!entry.open) return false;
         entry.open = false;
         if (entry.actions.length === 0) return false;
         // The batch that adopts the entry adds to its actions.
