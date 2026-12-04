@@ -61,7 +61,6 @@ def start(
     binary: Path,
     log_path: Path,
     stop_timeout: float = 5.0,
-    integrations: list[str] | None = None,
     connection: SynnaxConnection = CONNECTION,
 ) -> drivers.Process:
     return drivers.Process(
@@ -69,7 +68,6 @@ def start(
         connection=connection,
         log_path=log_path,
         stop_timeout=stop_timeout,
-        integrations=integrations,
     )
 
 
@@ -97,15 +95,6 @@ class TestProcess:
         process.stop()
         args = log_path.read_text().splitlines()[0]
         assert "--secure=true --ca-cert /etc/synnax/ca.pem" in args
-
-    def test_integrations(self, binary: Path, tmp_path: Path) -> None:
-        """Should run only the integrations it names, NI included when named."""
-        log_path = tmp_path / "driver.log"
-        process = start(binary, log_path, integrations=["serial", "tcp"])
-        process.stop()
-        args = log_path.read_text().splitlines()[0]
-        assert "--enable-integrations serial,tcp" in args
-        assert "--disable-integrations" not in args
 
     def test_api_key(
         self, binary: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

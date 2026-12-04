@@ -29,11 +29,10 @@ class Process:
         connection: SynnaxConnection,
         log_path: Path,
         stop_timeout: float = _STOP_TIMEOUT,
-        integrations: list[str] | None = None,
     ) -> None:
-        """:param stop_timeout: Seconds stop waits for the Driver before it kills it.
-        :param integrations: The integrations the Driver runs. None runs its defaults
-            except NI.
+        """Starts a Driver that runs its default integrations except NI.
+
+        :param stop_timeout: Seconds stop waits for the Driver before it kills it.
         """
         self._stop_timeout = stop_timeout
         self._state = Path(tempfile.mkdtemp(prefix="synnax-driver-"))
@@ -53,10 +52,7 @@ class Process:
             args += ["--ca-cert", connection.ca_cert]
         args += ["--state-file", str(self._state / "state.json")]
         args += ["--config", str(config)]
-        if integrations is None:
-            args += ["--disable-integrations", "ni"]
-        else:
-            args += ["--enable-integrations", ",".join(integrations)]
+        args += ["--disable-integrations", "ni"]
         # Unbuffered, so a write to a Driver that exited fails at once.
         self._popen = subprocess.Popen(
             args,

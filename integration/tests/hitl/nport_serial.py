@@ -7,19 +7,19 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Serial tasks on port 1 of the Moxa NPort 5610-8-DT of the HITL station.
+"""Serial tasks on port 1 of the Moxa NPort 5610-8-DT of the HITL station, run by the
+embedded Driver.
 
 The NPort runs in Real COM mode, so port 1 is COM1 on server-1. A jumper ties pins 2
 (RxD) and 3 (TxD) of the port, so the port reads each byte that it sends.
 """
 
-import pathlib
 from uuid import uuid4
 
 import synnax as sy
 from framework import resources
+from framework.hardware_case import HardwareCase
 from synnax import serial
-from tests.driver.bus_task import BusDriverCase
 from tests.driver.task import create_channel, create_index
 
 PORT = "COM1"
@@ -31,7 +31,7 @@ _QUIET_WINDOW = 1 * sy.TimeSpan.SECOND
 _TASK_TIMEOUT = 10 * sy.TimeSpan.SECOND
 
 
-class NPortSerialLoopback(BusDriverCase):
+class NPortSerialLoopback(HardwareCase):
     """Sends each setpoint as a line such as "SET,12.5" on COM1 through a write task,
     and checks through a read task on the same port that the line comes back with its
     value, and that nothing else comes back."""
@@ -40,15 +40,12 @@ class NPortSerialLoopback(BusDriverCase):
     def resources(cls) -> frozenset[str]:
         return super().resources() | {resources.NPORT}
 
-    def driver_binary(self) -> pathlib.Path:
-        return pathlib.Path.home() / "synnax-binaries" / "synnax-driver.exe"
-
     def run(self) -> None:
         [device] = self.create_test_devices(
             [
                 sy.Device(
                     key=str(uuid4()),
-                    rack=self.device_rack().key,
+                    rack=self.client.racks.retrieve_embedded_rack().key,
                     location=PORT,
                     make="serial",
                     model="serial",
@@ -117,9 +114,9 @@ class NPortSerialLoopback(BusDriverCase):
                 )
             ],
         )
-        # Teardown deletes the rack of the Driver, with its devices and tasks.
         self.client.tasks.configure(write)
         self.client.tasks.configure(read)
+        self.track_test_tasks(self.client.tasks.retrieve(keys=[write.key, read.key]))
         with (
             read.run(timeout=_TASK_TIMEOUT),
             write.run(timeout=_TASK_TIMEOUT),
