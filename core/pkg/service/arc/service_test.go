@@ -644,6 +644,18 @@ var _ = Describe("Build", func() {
 			return compileText(ctx, a, root, opts...)
 		}
 	}
+	// settle returns the count of compiles once it holds still. The resyncs that a
+	// create and an edit schedule compile too.
+	settle := func(compiles *atomic.Int32) int32 {
+		GinkgoHelper()
+		var settled int32
+		Eventually(func(g Gomega) {
+			settled = compiles.Load()
+			g.Consistently(compiles.Load, 50*time.Millisecond, 5*time.Millisecond).
+				Should(Equal(settled))
+		}).Should(Succeed())
+		return settled
+	}
 	// programOf returns the program hash in the config of the task with key.
 	programOf := func(ctx SpecContext, key task.Key) func() any {
 		return func() any {
@@ -705,8 +717,9 @@ var _ = Describe("Build", func() {
 		s := openService(ctx, counting(&compiles))
 		a := createAutomation(ctx, s)
 		b := MustSucceed(s.Build(ctx, a.Base().Key))
+		settled := settle(&compiles)
 		tsk := deploy(ctx, s, a, b)
-		Expect(compiles.Load()).To(BeEquivalentTo(1))
+		Expect(compiles.Load()).To(Equal(settled))
 		Expect(tsk.Config).To(HaveKeyWithValue("hash", programHash(ctx, a)))
 	})
 
@@ -720,12 +733,14 @@ var _ = Describe("Build", func() {
 		Expect(dispatch(ctx, a.Base().Key, "", insert("func f() {}"))).To(Succeed())
 		var tsk *task.Task
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+			// A resync compiles in a snapshot, which waits for this transaction.
+			before := compiles.Load()
 			tsk, err = s.NewWriter(tx).UpdateTask(
 				ctx,
 				a.Base().Key,
 				arc.TaskUpdate{Rack: new(testRack.Key), Build: b},
 			)
-			Expect(compiles.Load()).To(BeEquivalentTo(1))
+			Expect(compiles.Load()).To(Equal(before))
 			return err
 		})).To(Succeed())
 		Eventually(programOf(ctx, tsk.Key)).Should(Equal(programHash(ctx, a)))
@@ -810,14 +825,7 @@ var _ = Describe("Build", func() {
 		Expect(dispatch(ctx, a.Base().Key, "", insert("func f() { return x }"))).
 			To(Succeed())
 		b := MustSucceed(s.Build(ctx, a.Base().Key))
-		// The resyncs that the create and the edit schedule compile too, so the count
-		// holds still before the deploy.
-		var settled int32
-		Eventually(func(g Gomega) {
-			settled = compiles.Load()
-			g.Consistently(compiles.Load, 50*time.Millisecond, 5*time.Millisecond).
-				Should(Equal(settled))
-		}).Should(Succeed())
+		settled := settle(&compiles)
 		deploy(ctx, s, a, b)
 		Expect(compiles.Load()).To(Equal(settled))
 	})
