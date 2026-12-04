@@ -250,8 +250,9 @@ export const unitsOf = (
 };
 
 /**
- * pinnedOf returns the keys that a lock holds in place: each locked node, each node
- * inside a locked group, and each line that a locked group holds.
+ * pinnedOf returns the keys of the pinned items. An item is pinned when a lock holds it
+ * in place: a locked node, a node inside a locked group, or a line that a locked group
+ * holds. Locked is the stored field of a node, and pinned is what its lock holds.
  */
 export const pinnedOf = (
   nodes: readonly schematic.Node[],
@@ -328,6 +329,75 @@ export const lockHolderOf = (
 /** lockedOf returns the keys of the locked nodes. */
 export const lockedOf = (nodes: readonly schematic.Node[]): Set<string> =>
   new Set(nodes.filter((n) => n.locked).map((n) => n.key));
+
+// The symbols and groups among the keys that act alone. Only nodes take a lock.
+const lockUnitsOf = (
+  keys: readonly string[],
+  parentOf: Map<string, string>,
+  lines: readonly Line[],
+): string[] => {
+  const lineKeys = new Set(lines.map((l) => l.key));
+  return unitsOf(keys, parentOf, lines).filter((k) => !lineKeys.has(k));
+};
+
+export interface IsLockedParams {
+  keys: readonly string[];
+  parentOf: Map<string, string>;
+  lines: readonly Line[];
+  pinned: ReadonlySet<string>;
+}
+
+/**
+ * isLocked returns whether the keys hold a symbol or group that acts alone, and each of
+ * them is pinned.
+ */
+export const isLocked = ({
+  keys,
+  parentOf,
+  lines,
+  pinned,
+}: IsLockedParams): boolean => {
+  const units = lockUnitsOf(keys, parentOf, lines);
+  return units.length > 0 && units.every((k) => pinned.has(k));
+};
+
+export interface LockActionsParams {
+  nodes: readonly schematic.Node[];
+  lines: readonly Line[];
+  keys: readonly string[];
+  /**
+   * locked is the lock to set. Without it, the actions lock the keys, or unlock them
+   * when {@link isLocked} holds for them.
+   */
+  locked?: boolean;
+}
+
+/**
+ * lockActions returns the actions that set the lock of each symbol and group among the
+ * keys that acts alone. A node that already has the lock takes no action.
+ */
+export const lockActions = ({
+  nodes,
+  lines,
+  keys,
+  locked,
+}: LockActionsParams): schematic.Action[] => {
+  const parentOf = buildParentOf(nodes);
+  const value =
+    locked ?? !isLocked({ keys, parentOf, lines, pinned: pinnedOf(nodes, lines) });
+  const byKey = new Map(nodes.map((n) => [n.key, n]));
+  return lockUnitsOf(keys, parentOf, lines).flatMap((key) => {
+    const node = byKey.get(key);
+    if (node == null || node.locked === value) return [];
+    return [schematic.set({ path: ["nodes", key, "locked"], value })];
+  });
+};
+
+/** unlockActions returns the actions that unlock every locked node. */
+export const unlockActions = (nodes: readonly schematic.Node[]): schematic.Action[] =>
+  nodes
+    .filter((n) => n.locked)
+    .map((n) => schematic.set({ path: ["nodes", n.key, "locked"], value: false }));
 
 /** isInside returns whether the group holds the key at any depth. */
 export const isInside = (

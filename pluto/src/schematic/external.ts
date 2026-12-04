@@ -16,6 +16,7 @@ export * from "@/schematic/haul";
 export { useHighlight } from "@/schematic/highlight";
 export * from "@/schematic/Icons";
 export * from "@/schematic/layers";
+export * from "@/schematic/lock";
 export * from "@/schematic/menu";
 export * from "@/schematic/mirror";
 export * from "@/schematic/node";

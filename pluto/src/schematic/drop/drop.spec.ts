@@ -136,25 +136,25 @@ describe("Drop.configsOf", () => {
   });
 });
 
-describe("Drop.bind", () => {
+describe("Drop.fill", () => {
   const value = (): Node.Config => Node.createConfig({ variant: "value" });
   const valve = (): Node.Config =>
     Node.createConfig({ variant: "symbol", spec: { type: "builtin", name: "valve" } });
 
   it("should bind a numeric channel to the state of a value", () => {
     const ch = createChannel("pressure");
-    expect(Drop.bind(value(), [ch])).toMatchObject({ channel: ch.key });
+    expect(Drop.fill(value(), [ch])).toMatchObject({ channel: ch.key });
   });
 
   it("should replace the channel in a full slot", () => {
     const ch = createChannel("pressure");
     const full = Node.createConfig({ variant: "value", channel: 999 });
-    expect(Drop.bind(full, [ch])).toMatchObject({ channel: ch.key });
+    expect(Drop.fill(full, [ch])).toMatchObject({ channel: ch.key });
   });
 
   it("should bind a _cmd channel to the command of a valve", () => {
     const cmd = createChannel("vlv_cmd", DataType.UINT8);
-    expect(Drop.bind(valve(), [cmd], VALVE)).toMatchObject({
+    expect(Drop.fill(valve(), [cmd], VALVE)).toMatchObject({
       states: [{ key: "active", source: { type: "channel", command: cmd.key } }],
     });
   });
@@ -162,7 +162,7 @@ describe("Drop.bind", () => {
   it("should bind a pair to the state and command of a valve", () => {
     const cmd = createChannel("vlv_cmd", DataType.UINT8);
     const state = createChannel("vlv_state", DataType.UINT8);
-    expect(Drop.bind(valve(), [cmd, state], VALVE)).toMatchObject({
+    expect(Drop.fill(valve(), [cmd, state], VALVE)).toMatchObject({
       states: [binding(state.key, cmd.key)],
     });
   });
@@ -170,24 +170,24 @@ describe("Drop.bind", () => {
   it("should bind a text channel to a string display", () => {
     const ch = createChannel("status", DataType.STRING);
     const display = Node.createConfig({ variant: "string_display" });
-    expect(Drop.bind(display, [ch])).toMatchObject({ channel: ch.key });
+    expect(Drop.fill(display, [ch])).toMatchObject({ channel: ch.key });
   });
 
   it("should bind a text _cmd channel to the command of an input", () => {
     const cmd = createChannel("msg_cmd", DataType.STRING);
     const input = Node.createConfig({ variant: "input" });
-    expect(Drop.bind(input, [cmd])).toMatchObject({ commandChannel: cmd.key });
+    expect(Drop.fill(input, [cmd])).toMatchObject({ commandChannel: cmd.key });
   });
 
   it("should refuse a numeric _cmd channel on an input, which writes text", () => {
     const cmd = createChannel("x_cmd");
-    expect(Drop.bind(Node.createConfig({ variant: "input" }), [cmd])).toBeNull();
+    expect(Drop.fill(Node.createConfig({ variant: "input" }), [cmd])).toBeNull();
   });
 
   it("should bind a numeric _cmd channel to the command of a setpoint", () => {
     const cmd = createChannel("x_cmd");
     const setpoint = Node.createConfig({ variant: "setpoint" });
-    expect(Drop.bind(setpoint, [cmd])).toMatchObject({ commandChannel: cmd.key });
+    expect(Drop.fill(setpoint, [cmd])).toMatchObject({ commandChannel: cmd.key });
   });
 
   it.each([
@@ -210,7 +210,7 @@ describe("Drop.bind", () => {
       [createChannel("a"), createChannel("b"), createChannel("c")],
     ],
   ])("should refuse %s", (_, config, channels) => {
-    expect(Drop.bind(config(), channels, VALVE)).toBeNull();
+    expect(Drop.fill(config(), channels, VALVE)).toBeNull();
   });
 
   it("should refuse a _cmd channel on a light, which takes no commands", () => {
@@ -219,6 +219,6 @@ describe("Drop.bind", () => {
       spec: { type: "builtin", name: "light" },
     });
     const cmd = createChannel("lamp_cmd", DataType.UINT8);
-    expect(Drop.bind(light, [cmd], Node.BUILT_INS.get("light"))).toBeNull();
+    expect(Drop.fill(light, [cmd], Node.BUILT_INS.get("light"))).toBeNull();
   });
 });

@@ -20,7 +20,7 @@ import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
 import { Layers } from "@/feature/schematic/layers";
 import { Legend } from "@/feature/schematic/Legend";
-import { ContextMenu } from "@/feature/schematic/menu/ContextMenu";
+import { CanvasMenu } from "@/feature/schematic/menu/CanvasMenu";
 import { Navigate } from "@/feature/schematic/navigate";
 import { PropertiesKeys } from "@/feature/schematic/PropertiesKeys";
 import { Empty } from "@/platform/empty";
@@ -95,7 +95,7 @@ const Internal = (): ReactElement => {
     <Controller>
       <Base.Schematic
         enableTriggers={isCurrentlyEditable}
-        menu={<ContextMenu />}
+        menu={<CanvasMenu />}
         selected={selected}
         onSelectionChange={handleSelectionChange}
         viewportMode={viewport.mode}

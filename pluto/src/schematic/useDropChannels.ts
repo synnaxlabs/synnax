@@ -78,7 +78,7 @@ export const useDropChannels = ({
       ? s.nodes.find((n) => n.key === target)?.config
       : undefined;
     if (base == null || !Node.isConfig(base)) return false;
-    const next = Drop.bind(base, channels, await specOf(c, base));
+    const next = Drop.fill(base, channels, await specOf(c, base));
     if (next == null) return false;
     dispatch(schematic.setChanged({ key: target, base, next }));
     onSelectionChange?.([target]);

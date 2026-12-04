@@ -12,6 +12,7 @@ import { id, type location, uuid, xy } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
+import { snap } from "@/vis/diagram/snap";
 
 /** JUNCTION is the symbol a tee puts where a branch joins a pipe. Lines meet at its
  * center, and it draws nothing until selected. */
@@ -151,9 +152,9 @@ export const nearest = ({
   return best;
 };
 
-/** AWAY is how far out along its pipe, in schematic units, a tee joins a pipe at a
- * handle in use. */
-const AWAY = 24;
+/** AWAY is how far out along its pipe a tee joins a pipe at a handle in use: one major
+ * grid step. */
+const AWAY = snap.MAJOR_GRID;
 
 export interface AwayParams {
   pipe: schematic.Edge;
