@@ -67,10 +67,15 @@ const setup = (props: Viewport.UseProps = {}, canvasBox: box.Box = CANVAS): Hand
   document.body.appendChild(canvas);
   canvases.push(canvas);
   const { result, rerender } = renderHook(
-    (p: Viewport.UseProps) => Viewport.use({ onChange, ref, ...p }),
+    (p: Viewport.UseProps) => {
+      const value = Viewport.use({ onChange, ref, ...p });
+      // The canvas binds its drag listener in an effect, so it takes the element as a
+      // rendered canvas does: before the effects run.
+      value.ref.current = canvas;
+      return value;
+    },
     { wrapper: Wrapper, initialProps: props },
   );
-  result.current.ref.current = canvas;
   return { canvas, measure, onChange, result, rerender, ref };
 };
 
