@@ -441,67 +441,58 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		holdsChannel := func(k channel.Key) types.GomegaMatcher {
 			return HaveKeyWithValue("channel", BeNumerically("==", k))
 		}
-		// healText creates a text Arc that reads one channel and writes another, waits
-		// for its lists, deletes the channel it reads, and makes a channel at that path.
-		// It returns the Arc's key, the Arc before the delete, and the new channel.
+		// healText creates a text Arc that reads two channels and writes two, waits for
+		// its lists, deletes the first channel it reads, and makes one at that path. It
+		// returns the Arc's key, the Arc before the delete, and the new channel.
 		healText := func(ctx SpecContext) (arc.Key, arc.Base, channel.Channel) {
 			GinkgoHelper()
-			made := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
-			dead, out := made[0], made[1]
-			k := createArc(ctx, arc.Source{Variant: arc.TextSource{
-				Text: text.Text{Raw: dead.Name + " * 2.0 -> " + out.Name},
-			}})
+			made := createChannels(
+				ctx,
+				UniqueChannelName(),
+				UniqueChannelName(),
+				UniqueChannelName(),
+				UniqueChannelName(),
+			)
+			k := createArc(ctx, arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: made[0].Name + " * 2.0 -> " + made[2].Name + "\n" +
+					made[1].Name + " * 2.0 -> " + made[3].Name,
+			}}})
 			Eventually(func(g Gomega) {
 				b := retrieveArc(ctx, k)
-				g.Expect(b.Reads).To(Equal([]channel.Key{dead.Key()}))
-				g.Expect(b.Writes).To(Equal([]channel.Key{out.Key()}))
+				g.Expect(b.Reads).To(Equal(channel.KeysFromChannels(made[:2])))
+				g.Expect(b.Writes).To(Equal(channel.KeysFromChannels(made[2:])))
 			}).Should(Succeed())
 			before := retrieveArc(ctx, k)
-			deleteChannels(ctx, dead)
-			return k, before, createChannels(ctx, dead.Name)[0]
+			deleteChannels(ctx, made[0])
+			return k, before, createChannels(ctx, made[0].Name)[0]
 		}
 
-		It("Should heal a graph node's channel onto a channel made at its path", func(
-			ctx SpecContext,
-		) {
-			made := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
-			dead, out := made[0], made[1]
+		It("Should heal the read and write nodes of a graph onto the channels made at "+
+			"their paths in one create", func(ctx SpecContext) {
+			dead := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
 			k := createArc(ctx, arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
 				Nodes: graph.Nodes{{Key: "source"}, {Key: "sink"}},
 				Inputs: map[string]msgpack.EncodedJSON{
-					"source": {"type": "on", "channel": float64(dead.Key())},
-					"sink":   {"type": "write", "channel": float64(out.Key())},
-				},
-			}}})
-			deleteChannels(ctx, dead)
-			live := createChannels(ctx, dead.Name)[0]
-			inputs := graphInputs(ctx, k)
-			Expect(inputs["source"]).To(holdsChannel(live.Key()))
-			Expect(inputs["sink"]).To(holdsChannel(out.Key()))
-			Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
-		})
-
-		It("Should heal two nodes of one graph in one create", func(ctx SpecContext) {
-			dead := createChannels(ctx, UniqueChannelName(), UniqueChannelName())
-			k := createArc(ctx, arc.Source{Variant: arc.GraphSource{Graph: graph.Graph{
-				Nodes: graph.Nodes{{Key: "first"}, {Key: "second"}},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"first":  {"type": "on", "channel": float64(dead[0].Key())},
-					"second": {"type": "on", "channel": float64(dead[1].Key())},
+					"source": {"type": "on", "channel": float64(dead[0].Key())},
+					"sink":   {"type": "write", "channel": float64(dead[1].Key())},
 				},
 			}}})
 			deleteChannels(ctx, dead...)
-			live := createChannels(ctx, dead[1].Name, dead[0].Name)
+			live := createChannels(ctx, dead[0].Name, dead[1].Name)
 			inputs := graphInputs(ctx, k)
-			Expect(inputs["first"]).To(holdsChannel(live[1].Key()))
-			Expect(inputs["second"]).To(holdsChannel(live[0].Key()))
+			Expect(inputs["source"]).To(holdsChannel(live[0].Key()))
+			Expect(inputs["sink"]).To(holdsChannel(live[1].Key()))
+			Expect(tombstones(ctx)).ToNot(ContainElement(HaveField(
+				"Key",
+				BeElementOf(channel.KeysFromChannels(dead)),
+			)))
 		})
 
 		It("Should move a text Arc's lists onto a channel made at the path of one it "+
 			"read and keep its text", func(ctx SpecContext) {
 			k, before, live := healText(ctx)
 			after := retrieveArc(ctx, k)
-			Expect(after.Reads).To(Equal([]channel.Key{live.Key()}))
+			Expect(after.Reads).To(Equal([]channel.Key{before.Reads[1], live.Key()}))
 			Expect(after.Writes).To(Equal(before.Writes))
 			Expect(after.Source).To(Equal(before.Source))
 		})
