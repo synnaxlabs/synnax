@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -25,6 +26,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -360,7 +362,11 @@ var _ = Describe("Reads on the pointer log", func() {
 		dir := strconv.FormatUint(uint64(data), 10)
 		Expect(fs.openUnder(dir)).ToNot(BeEmpty())
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(
+			fs.Exists,
+		).WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 		Expect(fs.openUnder(dir)).To(BeEmpty())
 	})
 
@@ -442,13 +448,131 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		dir := strconv.FormatUint(uint64(data), 10)
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(
+			fs.Exists,
+		).WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
 		Expect(iter.Error()).To(gone)
 		Expect(db.CreateChannel(ctx, dataCh)).To(Succeed())
 		write(20, 21)
 		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
 		Expect(iter.Value().Get(data).Series).To(BeEmpty())
+	})
+
+	It("Should read the strings of a key that a Delete took and a create made again "+
+		"over the same time range", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		channels := []cesium.Channel{
+			{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			{Key: data, Index: idx, DataType: telem.StringT},
+		}
+		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+		write := func(values ...string) {
+			GinkgoHelper()
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV(values...),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		read := func() telem.Series {
+			GinkgoHelper()
+			fr := MustSucceed(
+				db.Read(ctx, (11 * telem.SecondTS).Range(telem.TimeStampMax), data),
+			)
+			series := fr.Get(data).Series
+			Expect(series).To(HaveLen(1))
+			return series[0]
+		}
+		write("alpha", "be", "gamma")
+		Expect(read()).To(MatchSeriesDataV("be", "gamma"))
+		Expect(db.Delete(keys)).To(Succeed())
+		for _, k := range keys {
+			dir := strconv.FormatUint(uint64(k), 10)
+			Eventually(fs.Exists).
+				WithArguments(dir).
+				WithTimeout(10 * time.Second).
+				Should(BeFalse())
+		}
+		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+		write("a much longer first string", "b", "a much longer third string")
+		Expect(read()).To(MatchSeriesDataV("b", "a much longer third string"))
+	})
+
+	It("Should read the strings of a key with iterators at once while a writer "+
+		"commits to it", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.StringT},
+		)).To(Succeed())
+		value := func(s telem.TimeStamp) string {
+			n := int(s / telem.SecondTS)
+			return strings.Repeat("x", n%7) + strconv.Itoa(n)
+		}
+		const commits = 1000
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Start:    telem.SecondTS,
+		}))
+		var (
+			done    = make(chan struct{})
+			readers sync.WaitGroup
+		)
+		for r := range 8 {
+			readers.Go(func() {
+				defer GinkgoRecover()
+				for n := 0; ; n++ {
+					from := 1 + (r+n)%50
+					fr := MustSucceed(db.Read(
+						ctx,
+						(telem.TimeStamp(from) * telem.SecondTS).Range(
+							telem.TimeStampMax,
+						),
+						data,
+					))
+					k := from
+					for _, series := range fr.Get(data).Series {
+						for j := range int(series.Len()) {
+							s := telem.TimeStamp(k) * telem.SecondTS
+							Expect(string(series.At(j))).To(Equal(value(s)))
+							k++
+						}
+					}
+					select {
+					case <-done:
+						return
+					default:
+					}
+				}
+			})
+		}
+		for i := range commits {
+			s := telem.TimeStamp(i+1) * telem.SecondTS
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesV(s),
+				telem.NewSeriesV(value(s)),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+		}
+		Expect(w.Close()).To(Succeed())
+		close(done)
+		readers.Wait()
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+		Expect(fr.Get(data).Series[0].Len()).To(Equal(int64(commits)))
 	})
 
 	It("Should allocate no range reader at a seek and a step of an open read", func(

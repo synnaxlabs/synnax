@@ -74,7 +74,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	if err != nil {
 		return err
 	}
-	db.mu.channels = make(map[ChannelKey]Channel)
+	db.mu.channels = make(map[ChannelKey]logChannel)
 	db.mu.torn = set.New[ChannelKey]()
 	db.mu.deleting = set.New(snapshot.Intents...)
 	for _, info := range infos {
@@ -87,7 +87,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 		case err != nil:
 			return err
 		case ok:
-			db.mu.channels[ch.Key] = ch
+			db.mu.channels[ch.Key] = db.newLogChannel(ch)
 		case db.engine.stored.Contains(key):
 			db.mu.skippedDirs.Add(key)
 			db.errorHandler(channel.Wrap(key, errors.Wrap(
