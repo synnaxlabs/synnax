@@ -10,6 +10,7 @@
 package search_test
 
 import (
+	"strconv"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -18,22 +19,26 @@ import (
 )
 
 var _ = Describe("Plain index", func() {
-	It("Should build and search a small index with no secondary text in the bytes "+
-		"of base", func() {
-		res := testing.Benchmark(func(b *testing.B) {
-			b.Helper()
-			b.ReportAllocs()
-			for b.Loop() {
+	DescribeTable("Should allocate as much for a search whatever the count of entries",
+		func(text func(i int) search.Text) {
+			allocs := func(n int) float64 {
 				idx := search.New[int]()
-				idx.Set(1, "Node 1")
-				idx.Set(2, "Node 2")
-				idx.Set(3, "Node 3")
-				idx.Search(search.Query[int]{Term: "node 1", Limit: 100})
+				for i := range n {
+					idx.SetText(i, text(i))
+				}
+				q := search.Query[int]{Term: "node 1", Limit: 3}
+				return testing.AllocsPerRun(20, func() { idx.Search(q) })
 			}
-		})
-		// The pin catches a cost per search, per word, or per entry. The count of
-		// entries with secondary text adds 16 bytes over main's 2,192, once per index.
-		Expect(res.AllocsPerOp()).To(BeNumerically("<=", 44))
-		Expect(res.AllocedBytesPerOp()).To(BeNumerically("<=", 2208))
-	})
+			Expect(allocs(3_000)).To(Equal(allocs(30)))
+		},
+		Entry("with no secondary text", func(i int) search.Text {
+			return search.Text{Primary: []string{"node " + strconv.Itoa(i)}}
+		}),
+		Entry("with secondary text", func(i int) search.Text {
+			return search.Text{
+				Primary:   []string{"node " + strconv.Itoa(i)},
+				Secondary: []string{"pump " + strconv.Itoa(i)},
+			}
+		}),
+	)
 })

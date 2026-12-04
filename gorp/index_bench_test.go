@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -298,6 +299,48 @@ func BenchmarkTableCreate(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// BenchmarkSearchStage stages 1,000 creates on a table whose search index holds no
+// secondary text, and searches them in the same transaction.
+func BenchmarkSearchStage(b *testing.B) {
+	db := openBenchDB(b)
+	ctx := context.Background()
+	idx := gorp.NewSearchIndex(
+		"search", func(e *indexBenchEntry) []string { return []string{e.Name} },
+	)
+	table, err := gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[int32, indexBenchEntry]{
+			DB:      db,
+			Indexes: []gorp.Index[int32, indexBenchEntry]{idx},
+		},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() {
+		if err := table.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
+	entries := makeIndexBenchEntries(1000)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		tx := db.OpenTx()
+		if err := table.NewCreate().Entries(&entries).Exec(ctx, tx); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := idx.Search(
+			ctx, tx, search.Query[int32]{Term: "name", Limit: 10},
+		); err != nil {
+			b.Fatal(err)
+		}
+		if err := tx.Close(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
