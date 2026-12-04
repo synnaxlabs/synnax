@@ -27,7 +27,13 @@ from x.testutil import assert_eventually, untyped
 def _device(rack: sy.rack.Key) -> sy.Device:
     key = str(uuid4())
     return sy.Device(
-        key=key, name=key, rack=rack, location="dev", make="tcp", model="test"
+        key=key,
+        name=key,
+        rack=rack,
+        location="dev",
+        make="tcp",
+        model="test",
+        properties={"host": "127.0.0.1", "port": 502},
     )
 
 
