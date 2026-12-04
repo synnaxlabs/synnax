@@ -65,6 +65,8 @@ const STAYS_STOPPED = "A running task stops and stays stopped.";
 const BLOCKS = "Blocks the delete";
 const REMOVE = "Remove from task";
 const DELETE_TASK = "Delete task";
+const REMOVED =
+  "Removed each entry that used a deleted channel. Start the task to use the change.";
 
 /** Reads the channel of each entry of a Modbus read task config. */
 const configZ = z.object({ channels: z.object({ channel: z.number() }).array() });
@@ -525,16 +527,16 @@ describe("impact dialog", () => {
       await waitForDelete();
       fireEvent.click(findLastButton("Delete"));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      const removed = await screen.findAllByText("Removed channel from task");
+      const removed = await screen.findAllByText("Updated task");
       expect(removed).toHaveLength(2);
       for (const t of tasks) screen.getByText(t.name);
-      expect(screen.getAllByText("Start the task to use the change.")).toHaveLength(2);
+      expect(screen.getAllByText(REMOVED)).toHaveLength(2);
     });
 
-    it("names the channels in the status of a delete of several", async () => {
+    it("adds the same status when a task held only some deleted channels", async () => {
       const a = await createVirtualChannel(client);
       const b = await createVirtualChannel(client);
-      const task = await createReadTask(client, [a.key, b.key]);
+      const task = await createReadTask(client, [a.key]);
       await openDelete(client, [a, b], createElement(UncappedFeed));
       await findChoiceOf(task.name);
       await settle();
@@ -542,7 +544,9 @@ describe("impact dialog", () => {
       await waitForDelete();
       fireEvent.click(findLastButton("Delete"));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-      await screen.findByText("Removed channels from task");
+      await screen.findByText("Updated task");
+      screen.getByText(task.name);
+      screen.getByText(REMOVED);
     });
 
     it("starts each check of a group with a selector at the selector's edge", async () => {

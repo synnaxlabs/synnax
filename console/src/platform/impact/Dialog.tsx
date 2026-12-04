@@ -1154,10 +1154,9 @@ const Dialog = ({
           addStatus({
             variant: "success",
             name: nameOf({ entry: e, resource: view.resources.get(recordKey(e)) }),
-            message: plural
-              ? "Removed channels from task"
-              : "Removed channel from task",
-            description: "Start the task to use the change.",
+            message: "Updated task",
+            description:
+              "Removed each entry that used a deleted channel. Start the task to use the change.",
           });
       close();
       return;
