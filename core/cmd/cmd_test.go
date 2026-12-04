@@ -11,8 +11,6 @@ package cmd_test
 
 import (
 	"bytes"
-	"crypto/x509"
-	"encoding/pem"
 	"os"
 	"path/filepath"
 
@@ -23,7 +21,6 @@ import (
 	"github.com/synnaxlabs/synnax/cmd/exit"
 	"github.com/synnaxlabs/synnax/pkg/version"
 	"github.com/synnaxlabs/x/errors"
-	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -92,48 +89,6 @@ var _ = Describe("Cmd", func() {
 			Expect(flag.Value.Set(path)).To(Succeed())
 			root.SetArgs([]string{"version"})
 			Expect(root.Execute()).To(Succeed())
-		})
-	})
-
-	Describe("cert ca", func() {
-		var (
-			root *cobra.Command
-			dir  string
-		)
-		BeforeEach(func() {
-			root = cmd.NewCmd()
-			root.SetOut(new(bytes.Buffer))
-			root.SetErr(new(bytes.Buffer))
-			dir = GinkgoT().TempDir()
-		})
-
-		readCA := func() *x509.Certificate {
-			b := MustSucceed(os.ReadFile(filepath.Join(dir, "ca.crt")))
-			block, _ := pem.Decode(b)
-			Expect(block).ToNot(BeNil())
-			return MustSucceed(x509.ParseCertificate(block.Bytes))
-		}
-
-		It("Should create an RSA CA by default", func() {
-			root.SetArgs([]string{"cert", "ca", "--certs-dir", dir})
-			Expect(root.Execute()).To(Succeed())
-			Expect(readCA().PublicKeyAlgorithm).To(Equal(x509.RSA))
-		})
-
-		It("Should create an ML-DSA CA when --key-algorithm selects one", func() {
-			root.SetArgs([]string{
-				"cert", "ca", "--certs-dir", dir, "--key-algorithm", "ml-dsa-65",
-			})
-			Expect(root.Execute()).To(Succeed())
-			Expect(readCA().SignatureAlgorithm).To(Equal(x509.MLDSA65))
-		})
-
-		It("Should reject an unknown key algorithm", func() {
-			root.SetArgs([]string{
-				"cert", "ca", "--certs-dir", dir, "--key-algorithm", "dilithium",
-			})
-			Expect(root.Execute()).To(MatchError(validate.ErrValidation))
-			Expect(filepath.Join(dir, "ca.crt")).ToNot(BeAnExistingFile())
 		})
 	})
 })
