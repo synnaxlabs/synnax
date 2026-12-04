@@ -53,11 +53,12 @@ not collide.
 
 ### 1.2 Create and replay
 
-A converted create binds with `bind.Create(s, create, replay)`. Every other binder in
-`bind` rejects a call that carries the header with a validation error, so an unconverted
-create never drops a key. `bind.Create` hashes the request with HMAC-SHA256, under a key
-derived with HKDF from the persisted `SecretsKey` (`core/pkg/service/layer.go:164`),
-without `dispatch_key`. In the create's transaction:
+A converted create binds with `bind.Create(s, create, replay)`. A Core middleware on
+every unary route, beside the one that reads `Authorization`, rejects the header with a
+validation error unless the route binds with `bind.Create`, so no route drops a key.
+`bind.Create` hashes the request with HMAC-SHA256, under a key derived with HKDF from
+the persisted `SecretsKey` (`core/pkg/service/layer.go:164`), without `dispatch_key`. In
+the create's transaction:
 
 1. A miss: the create runs as today and writes the index entry.
 2. A hit with another hash: `idempotency.ErrMismatch`.
@@ -139,9 +140,9 @@ warning on damaged state survive, with two keys in place of the ID and secret.
 | Phase | Scope                                                       | Touches                                                                                                                                                                                                                                                                                                                                             | Depends on    |
 | ----- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
 | 1     | Add an idempotency index to every Gorp table                | `gorp`                                                                                                                                                                                                                                                                                                                                              | -             |
-| 2     | Map typed errors to HTTP status codes in Freighter          | `freighter/go/http`, `freighter/ts`, `core/pkg/api`                                                                                                                                                                                                                                                                                                 | -             |
+| 2     | Map typed errors to HTTP status codes on `/api/v2`          | `freighter/go/http`, `freighter/ts`, `core/pkg/api`                                                                                                                                                                                                                                                                                                 | -             |
 | 3     | Send per-call params from C++ and Python unary clients      | `freighter/cpp`, `freighter/py`                                                                                                                                                                                                                                                                                                                     | -             |
-| 4     | Read the idempotency key and replay keyed creates in bind   | `core/pkg/api/bind`, `core/pkg/service`, `core/cmd`, `site/docs`                                                                                                                                                                                                                                                                                    | 1, 2          |
+| 4     | Read the idempotency key and replay keyed creates in bind   | `core/pkg/api/bind`, `core/pkg/api/auth`, `core/pkg/service`, `core/cmd`, `site/docs`                                                                                                                                                                                                                                                               | 1, 2          |
 | 5     | Make rack and API key creates idempotent                    | `core/pkg/service/rack`, `core/pkg/service/auth/apikey`, `core/pkg/api/rack`, `core/pkg/api/auth/apikey`                                                                                                                                                                                                                                            | 4             |
 | 6     | Make data and workspace creates idempotent                  | `core/pkg/api/channel`, `core/pkg/api/ranger`, `core/pkg/api/project`, `core/pkg/api/schematic`, `core/pkg/api/lineplot`, `core/pkg/api/panel`, `core/pkg/api/log`, `core/pkg/api/table`, `core/pkg/api/view`, `core/pkg/api/icd`, `core/pkg/api/label`, `core/pkg/api/group`, `core/pkg/api/color`, `core/pkg/api/enumeration`, `core/pkg/api/arc` | 4             |
 | 7     | Make device, task, and integration creates idempotent       | `core/pkg/api/device`, `core/pkg/api/task`, `core/pkg/api/ni`, `core/pkg/api/labjack`, `core/pkg/api/ethercat`, `core/pkg/api/opcua`, `core/pkg/api/modbus`, `core/pkg/api/http`, `core/pkg/api/kafka`, `core/pkg/api/mqtt`, `core/pkg/api/sift`                                                                                                    | 4             |
