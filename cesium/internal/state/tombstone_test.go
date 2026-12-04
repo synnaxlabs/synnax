@@ -458,8 +458,9 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.takeDead(s)).To(BeEmpty())
 		})
 
-	It("Should log the Seal of a segment that a Tombstone empties once the writer "+
-		"that sealed it in view closes with its Seal not logged", func() {
+	It("Should log no Seal of a segment that a Tombstone empties after the writer "+
+		"that sealed it in view closes with its Seal not logged, and bury it at the "+
+		"next restart", func() {
 		a = &appended{}
 		s = MustSucceed(state.Open(config(a), sample()))
 		run(s)
@@ -473,8 +474,13 @@ var _ = Describe("Tombstone", func() {
 		Expect(s.Durable(10, []log.Record{
 			&log.Tombstone{Key: 6, Start: 0, End: 35},
 		})).To(Succeed())
-		MustSucceed(s.Snapshot())
-		Expect(a.seals()).To(Equal([]log.Seal{{Segment: 3, Length: 12, TailCRC: 3}}))
+		snap := MustSucceed(s.Snapshot())
+		Expect(a.seals()).To(BeEmpty())
+		b := &appended{}
+		next := MustSucceed(state.Open(config(b), snap))
+		Expect(next.Replay(11, []log.Record{&log.Restart{}})).To(Succeed())
+		run(next)
+		Expect(b.takeDead(next)).To(HaveExactElements(deadSegment(3, 6, 11)))
 	})
 
 	It("Should apply a durable tombstone to what readers see", func() {
