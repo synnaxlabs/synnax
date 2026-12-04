@@ -629,8 +629,8 @@ TEST_F(StatusTest, ReportsARefusedSetFromTheOutboxThread) {
     EXPECT_EQ(this->outbox->refused(), 1);
     ASSERT_EVENTUALLY_FALSE(reports->snapshot().empty());
     const auto got = reports->snapshot();
-    EXPECT_EQ(got[0].message, SET_FAILURE_MSG);
-    EXPECT_EQ(got[0].description, refused_description(1, ::driver::outbox::FULL));
+    EXPECT_EQ(got[0].message, HOLD_MSG);
+    EXPECT_EQ(got[0].description, refused_description(1, ::driver::outbox::FULL, true));
     EXPECT_FALSE(on_caller.load());
 }
 
@@ -773,6 +773,50 @@ TEST(SetsTest, ReportsRefusedSetsOnce) {
         "Core takes them. Check the connection to the Core, or set statuses less "
         "often."
     );
+}
+
+/// @brief it should report held sets apart from dropped sets.
+TEST(SetsTest, ReportsHeldSetsApartFromDroppedSets) {
+    const auto reports = std::make_shared<Reports>();
+    Sets sets(nullptr, recordingReporter(reports));
+    const auto full = x::errors::Error(::driver::outbox::FULL, "outbox is full");
+    sets.refuse(full);
+    sets.refuse(full, true);
+    sets.refuse(full, true);
+    sets.report_refused();
+    const auto calls = reports->snapshot();
+    ASSERT_EQ(calls.size(), 2u);
+    EXPECT_EQ(calls[0].message, SET_FAILURE_MSG);
+    EXPECT_TRUE(calls[0].description.starts_with("Dropped 1 set,"));
+    EXPECT_EQ(calls[1].message, HOLD_MSG);
+    EXPECT_TRUE(calls[1].description.starts_with("Holding 2 sets to try again,"));
+}
+
+/// @brief it should count a set that a node tries again as held only once.
+TEST_F(StatusTest, CountsARetriedSetAsHeldOnce) {
+    this->outbox.reset();
+    auto cfg = test_client_config();
+    cfg.port = 1;
+    this->outbox = this->open_outbox(
+        std::make_shared<synnax::Synnax>(cfg),
+        1,
+        250 * x::telem::MILLISECOND
+    );
+    const auto reports = std::make_shared<Reports>();
+    const auto f = set_spec().config({unique_name("set_held_"), "msg", "info"});
+    Module module(this->outbox, this->keys, recordingReporter(reports));
+    auto created = ASSERT_NIL_P(module.create(f.make_config()));
+    auto ctx = make_context();
+    for (int i = 0; i < 3; i++) {
+        ctx.cycle.elapsed = i * x::telem::SECOND;
+        ASSERT_NIL(created->next(ctx));
+    }
+    ASSERT_EQ(this->outbox->refused(), 3);
+    ASSERT_EVENTUALLY_FALSE(reports->snapshot().empty());
+    const auto got = reports->snapshot();
+    ASSERT_EQ(got.size(), 1u);
+    EXPECT_EQ(got[0].message, HOLD_MSG);
+    EXPECT_EQ(got[0].description, refused_description(1, ::driver::outbox::FULL, true));
 }
 
 /// @brief it should give the error of a set the outbox failed to write.

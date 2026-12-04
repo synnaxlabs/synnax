@@ -43,12 +43,29 @@ const std::string SET_FAILURE_MSG = "Failed to set status";
 const std::string MULTI_MATCH_MSG = "Found duplicate status names";
 /// @brief the message when the Core took a set, but the Driver cannot save its key.
 const std::string KEY_SAVE_FAILURE_MSG = "Failed to save status key";
+/// @brief the message when status.set nodes hold refused sets to try them again.
+const std::string HOLD_MSG = "Holding status sets";
 
-/// @brief returns the description for sets the outbox refused.
-inline std::string
-refused_description(const size_t count, const x::errors::Error &err) {
-    const auto dropped = "Dropped " + std::to_string(count) +
-                         (count == 1 ? " set" : " sets");
+/// @brief what queue_set does with a set the outbox refuses.
+enum class Refusal {
+    /// @brief counts the set as dropped.
+    Drop,
+    /// @brief counts the set as held, since the caller tries it again.
+    Hold,
+    /// @brief counts nothing, since the caller already counted the set.
+    Repeat,
+};
+
+/// @brief returns the description for sets the outbox refused. held tells whether the
+/// sets wait to be tried again or are dropped.
+inline std::string refused_description(
+    const size_t count,
+    const x::errors::Error &err,
+    const bool held = false
+) {
+    const auto dropped = (held ? "Holding " : "Dropped ") + std::to_string(count) +
+                         (count == 1 ? " set" : " sets") +
+                         (held ? " to try again" : "");
     if (err.matches(::driver::outbox::FULL))
         return dropped +
                ", because the Driver holds the most changes it can until the Core "
@@ -75,7 +92,8 @@ class Sets {
     Reporter reporter;
     std::shared_ptr<Keys> keys;
     std::mutex refused_mu;
-    size_t refused_sets = 0;
+    size_t dropped_sets = 0;
+    size_t held_sets = 0;
     x::errors::Error refused_err;
 
 public:
@@ -94,26 +112,32 @@ public:
         return this->keys->get(key_or_name);
     }
 
-    /// @brief counts a set the outbox refused, without waiting on the Core.
+    /// @brief counts a set the outbox refused, without waiting on the Core. held tells
+    /// whether the caller tries the set again.
     /// @returns true when no other refused set waits for a report.
-    bool refuse(const x::errors::Error &err) {
+    bool refuse(const x::errors::Error &err, const bool held = false) {
         std::lock_guard lock(this->refused_mu);
         this->refused_err = err;
-        return this->refused_sets++ == 0;
+        const bool first = this->dropped_sets + this->held_sets == 0;
+        ++(held ? this->held_sets : this->dropped_sets);
+        return first;
     }
 
     /// @brief reports the sets refused since the last call, if any. It can wait on the
     /// Core, so only the outbox thread calls it.
     void report_refused() {
-        size_t count = 0;
+        size_t dropped = 0;
+        size_t held = 0;
         x::errors::Error err;
         {
             std::lock_guard lock(this->refused_mu);
-            count = std::exchange(this->refused_sets, 0);
+            dropped = std::exchange(this->dropped_sets, 0);
+            held = std::exchange(this->held_sets, 0);
             err = this->refused_err;
         }
-        if (count == 0) return;
-        this->report(SET_FAILURE_MSG, refused_description(count, err));
+        if (dropped > 0)
+            this->report(SET_FAILURE_MSG, refused_description(dropped, err));
+        if (held > 0) this->report(HOLD_MSG, refused_description(held, err, true));
     }
 
     /// @brief stops reports, and waits for a report in progress, so the reporter can
@@ -127,6 +151,8 @@ public:
 /// @brief queues a status set stamped with the current time, and reports a failure
 /// through sets. Reports a set the outbox refuses from the send thread of the outbox.
 /// Never waits for the Core.
+/// @param refusal what to count when the outbox refuses the set. A set too large for
+/// the outbox always counts as dropped.
 /// @returns the key of the last resolved set of key_or_name, or "" when none has
 /// resolved, and the error of the outbox when it refused the set.
 inline std::pair<std::string, x::errors::Error> queue_set(
@@ -134,7 +160,8 @@ inline std::pair<std::string, x::errors::Error> queue_set(
     const std::shared_ptr<Sets> &sets,
     const std::string &key_or_name,
     const std::string &message,
-    const std::string &variant
+    const std::string &variant,
+    Refusal refusal = Refusal::Drop
 ) {
     ::grpc::status::SetByKeyOrNameRequest req;
     req.set_key_or_name(key_or_name);
@@ -166,7 +193,9 @@ inline std::pair<std::string, x::errors::Error> queue_set(
                 );
         }
     );
-    if (err && sets->refuse(err))
+    if (err.matches(::driver::journal::TOO_LARGE)) refusal = Refusal::Drop;
+    if (err && refusal != Refusal::Repeat &&
+        sets->refuse(err, refusal == Refusal::Hold))
         outbox.post([weak = std::weak_ptr(sets)] {
             if (const auto sets = weak.lock(); sets != nullptr) sets->report_refused();
         });
@@ -223,13 +252,17 @@ public:
             ctx.set_deadline(*this->retry_at, this->outbox->retry_interval());
             return x::errors::NIL;
         }
+        // A retry is of a set the node already counted as held.
+        const auto refusal = this->retry_at.has_value() ? Refusal::Repeat
+                                                        : Refusal::Hold;
         this->retry_at.reset();
         const auto [resolved_key, err] = queue_set(
             *this->outbox,
             this->sets,
             this->state.string_input("key_or_name"),
             this->state.string_input("message"),
-            this->state.string_input("variant")
+            this->state.string_input("variant"),
+            refusal
         );
         *this->state.output(0) = x::telem::Series(resolved_key);
         *this->state.output_time(0) = x::telem::Series(ctx.cycle.now);
