@@ -10,8 +10,8 @@
 import { modbus } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { useConnectModal } from "@/feature/modbus/server/Connect";
-import { useDelete, useRetrieve } from "@/feature/modbus/server/queries";
+import { Server } from "@/feature/modbus/server";
+import { Task } from "@/feature/modbus/task";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -19,9 +19,21 @@ const TreeItem = Device.createStatusTreeItem({
   typeName: "Modbus server",
   icon: <Icon.Logo.Modbus />,
   resourceID: modbus.server.resourceID,
-  useRetrieve,
-  useDelete,
-  useConnectModal,
+  useRetrieve: Server.useRetrieve,
+  useDelete: Server.useDelete,
+  useConnectModal: Server.useConnectModal,
+  taskItems: [
+    Device.createTaskContextMenuItem({
+      itemKey: "modbus.readTask",
+      label: "Create read task",
+      useCreate: Task.useCreateRead,
+    }),
+    Device.createTaskContextMenuItem({
+      itemKey: "modbus.writeTask",
+      label: "Create write task",
+      useCreate: Task.useCreateWrite,
+    }),
+  ],
   linkable: true,
 });
 

@@ -17,7 +17,7 @@ import { describeResourceItem } from "@/platform/tree/testutil";
 describeResourceItem("Modbus server tree item", {
   noun: "server",
   typeName: "Modbus server",
-  items: Modbus.Server.TREE_ITEMS,
+  items: Modbus.TREE_ITEMS,
   resourceID: modbus.server.resourceID,
   createRack: async (client) =>
     await client.racks.create({ name: uniqueName("modbus_rack") }),
