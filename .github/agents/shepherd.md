@@ -27,7 +27,7 @@ When CI failed on the head:
 2. Find the cause and fix it in one place. Run the failed check locally when you can.
 3. When the failure does not come from this pull request, change no code:
    - For a flake or an outage, put the line `<!-- agent:rerun -->` in your last message.
-     The workflow then reruns the failed jobs.
+     The workflow then reruns the failed jobs of the CI run on the head.
    - For a break on the base branch, a rerun tests the same merge commit again, so it
      never sees a later fix. The checkout step of the failed job names the merge commit
      as `Merge <head> into <tested base>`. `--log-failed` leaves out passed steps, so
@@ -60,10 +60,13 @@ run when it found one. The removal cancels the run, so it can show as cancelled.
 2. Read the failed jobs: `gh run view <run> --log-failed`.
 3. Merge the base branch as in step 1. Fix what the merged tree breaks, in one place.
    Run the failed check locally when you can.
-4. When the failure does not come from this pull request, change no code. For a flake,
-   when the pull request has the `review/bot` label, put it back in the queue:
-   `gh pr merge <number> --auto --squash`. Otherwise, or for a break on the base branch,
-   name the failure in your last message for a person.
+4. When the failure does not come from this pull request, change no code. For a flake or
+   an outage, put the line `<!-- agent:rerun -->` in your last message. Never rerun the
+   merge group run. The workflow then turns auto-merge on again for a `review/bot` pull
+   request that is not a draft, not `review/human`, and not in a stack, and GitHub
+   queues it when the checks of its head pass. For any other pull request, also name the
+   flake in your last message so a person can queue it again. For a break on the base
+   branch, follow the base branch case of section 2.
 
 ## 5. Address every review finding
 

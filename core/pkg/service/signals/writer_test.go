@@ -78,6 +78,21 @@ var _ = Describe("Run", func() {
 			To(ConsistOf(HaveField("Key", e.Key)))
 	})
 
+	It("Should be ready once Run opens its writer", func(ctx SpecContext) {
+		responses := openStreamer(ctx, retrieveChannel(ctx, setName).Key())
+		Expect(sigs.Ready()).ToNot(BeClosed())
+		StartRun(sigs.Run)
+		Eventually(sigs.Ready()).Should(BeClosed())
+		createWithAction(ctx, "ready")
+		Eventually(responses.Outlet(), 5*time.Second).Should(Receive())
+	})
+
+	It("Should be ready once Run returns an error", func(ctx SpecContext) {
+		Expect(sigs.Close()).To(Succeed())
+		Expect(sigs.Run(ctx)).To(MatchError(ContainSubstring("after close")))
+		Expect(sigs.Ready()).To(BeClosed())
+	})
+
 	It("Should write nothing for a commit before Run", func(ctx SpecContext) {
 		set := retrieveChannel(ctx, setName)
 		responses := openStreamer(ctx, set.Key())
@@ -151,6 +166,7 @@ var _ = Describe("Run", func() {
 			return channelSvc.NewWriter(tx).Delete(ctx, key, true)
 		})).To(Succeed())
 		Expect(sigs.Run(ctx)).To(MatchError(query.ErrNotFound))
+		Expect(sigs.Ready()).To(BeClosed())
 	})
 
 	It("Should return nil without change channels", func(ctx SpecContext) {
@@ -162,5 +178,6 @@ var _ = Describe("Run", func() {
 		runCtx, cancel := context.WithCancelCause(ctx)
 		cancel(errors.New("stopped by spec"))
 		Expect(empty.Run(runCtx)).To(Succeed())
+		Expect(empty.Ready()).To(BeClosed())
 	})
 })

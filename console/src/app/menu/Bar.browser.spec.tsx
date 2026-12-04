@@ -28,9 +28,10 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 
 import { Command } from "@/app/command";
 import { Menu } from "@/app/menu";
-import { item, mockMenus } from "@/app/menu/testutil";
+import { item, mockMenus, type Native } from "@/app/menu/testutil";
 import { Command as FeatureCommand } from "@/feature/command";
 import { Panel } from "@/feature/panel";
+import { Session } from "@/session";
 import { createConsoleWrapper } from "@/testutil";
 
 const Window = ({ children }: PropsWithChildren): ReactElement => {
@@ -45,7 +46,7 @@ const Window = ({ children }: PropsWithChildren): ReactElement => {
 };
 
 /** @param keys - The keys a person set in Settings, by command. */
-const renderWindow = async (
+const mountWindow = async (
   children?: ReactElement,
   keys: Record<string, string[]> = {},
 ) => {
@@ -55,13 +56,32 @@ const renderWindow = async (
     bindings: Command.resolveBindings({ keys }),
     os: "macOS",
   });
-  const result = render(<Window>{children}</Window>, { wrapper });
-  // The bar is ready once it names the shortcut sheet.
-  await waitFor(() =>
-    expect(item(menus.created(), "Show keyboard shortcuts")).toBeTruthy(),
-  );
-  return { ...menus, ...result };
+  return { ...menus, ...render(<Window>{children}</Window>, { wrapper }) };
 };
+
+/** Mounts the window and waits until the bar names the shortcut sheet. */
+const renderWindow = async (
+  children?: ReactElement,
+  keys: Record<string, string[]> = {},
+) => {
+  const mounted = await mountWindow(children, keys);
+  await waitFor(() =>
+    expect(item(mounted.created(), "Show keyboard shortcuts")).toBeTruthy(),
+  );
+  return mounted;
+};
+
+// Gives the shortcuts the keys a person sets in Settings, as Pluto.Context does.
+const StoredKeys = ({ children }: PropsWithChildren): ReactElement => (
+  <Shortcut.Provider bindings={Command.useBindings()} os="macOS">
+    {children}
+  </Shortcut.Provider>
+);
+
+const isBuilt = (created: Native[]): boolean =>
+  created.some(({ kind }) => kind === "Menu");
+
+const open = (created: Native[]): Native[] => created.filter(({ closed }) => !closed);
 
 const Provides = ({ command, handler }: { command: string; handler: () => void }) => {
   Shortcut.useCommand(command, handler);
@@ -214,6 +234,49 @@ describe("Menu.Bar", () => {
     await waitFor(() =>
       expect(app()).toBe(created().find(({ kind }) => kind === "Menu")),
     );
+  });
+
+  it("should show the keys a person sets in Settings", async () => {
+    const { created } = mockMenus();
+    const { wrapper, store } = await createConsoleWrapper({ client: null });
+    render(
+      <StoredKeys>
+        <Window />
+      </StoredKeys>,
+      { wrapper },
+    );
+    await waitFor(() =>
+      expect(item(created(), "Show keyboard shortcuts").accelerator).toEqual("Cmd+/"),
+    );
+    act(() => {
+      store.dispatch(
+        Session.Shortcut.setKeys({
+          command: FeatureCommand.SHEET_COMMAND,
+          keys: ["Alt+F2"],
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(item(created(), "Show keyboard shortcuts").accelerator).toEqual("Alt+F2"),
+    );
+  });
+
+  it("should close each menu and item when the window closes", async () => {
+    const { created, unmount } = await renderWindow();
+    // An item gets its keys once the bar is built.
+    await waitFor(() =>
+      expect(item(created(), "Show commands").accelerator).toEqual("Cmd+Shift+P"),
+    );
+    unmount();
+    await waitFor(() => expect(open(created())).toEqual([]));
+  });
+
+  it("should close the menu bar that the window closes before it is built", async () => {
+    const { created, unmount } = await mountWindow();
+    expect(isBuilt(created())).toBe(false);
+    unmount();
+    await waitFor(() => expect(isBuilt(created())).toBe(true));
+    await waitFor(() => expect(open(created())).toEqual([]));
   });
 
   it("should build no menu bar in a browser", async () => {

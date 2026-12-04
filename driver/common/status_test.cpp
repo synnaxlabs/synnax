@@ -222,6 +222,47 @@ TEST(TestTaskStateHandler, testStopCommunication) {
     EXPECT_EQ(second.description, "task validation error");
 }
 
+/// @brief it should send the final status of a task that stopped on its own.
+TEST(TestTaskStateHandler, testSendStopped) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{.name = "task1", .type = "arc"};
+    auto handler = StatusHandler(ctx, task);
+    handler.send_stopped(
+        synnax::status::VARIANT_INFO,
+        "Burn complete",
+        "The program stopped the task."
+    );
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto first = ctx->snapshot()[0];
+    EXPECT_EQ(first.details.cmd, driver::task::NO_COMMAND);
+    EXPECT_EQ(first.variant, synnax::status::VARIANT_INFO);
+    EXPECT_FALSE(first.details.running);
+    EXPECT_EQ(first.message, "Burn complete");
+    EXPECT_EQ(first.description, "The program stopped the task.");
+}
+
+/// @brief it should send an earlier error of the run instead of the stopped status.
+TEST(TestTaskStateHandler, testSendStoppedKeepsError) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    const synnax::task::Task task{.name = "task1", .type = "arc"};
+    auto handler = StatusHandler(ctx, task);
+    handler.error(
+        x::errors::Error(x::errors::VALIDATION, "earlier error"),
+        "Failed to run Arc program"
+    );
+    handler.send_stopped(
+        synnax::status::VARIANT_INFO,
+        "Burn complete",
+        "The program stopped the task."
+    );
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    const auto first = ctx->snapshot()[0];
+    EXPECT_EQ(first.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_FALSE(first.details.running);
+    EXPECT_EQ(first.message, "Failed to run Arc program");
+    EXPECT_EQ(first.description, "earlier error");
+}
+
 /// @brief ack should re-send the current status unchanged, stamping the command.
 TEST(TestTaskStateHandler, testAckReSendsCurrentStatus) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);

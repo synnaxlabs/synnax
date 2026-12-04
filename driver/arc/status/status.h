@@ -69,9 +69,13 @@ inline std::string dispatch_set(
     return res.key;
 }
 
-/// @brief validates that the named param holds a string value.
-inline x::errors::Error
-validate_string(const ::arc::types::Params &params, const std::string &name) {
+/// @brief validates that the named param of a node of type node_type holds a string
+/// value.
+inline x::errors::Error validate_string(
+    const ::arc::types::Params &params,
+    const std::string &name,
+    const std::string &node_type = "status.set"
+) {
     const auto &p = params[name];
     // A var-bound param takes its value from the variable at fire time, so the
     // declared initial carries no contract.
@@ -81,7 +85,7 @@ validate_string(const ::arc::types::Params &params, const std::string &name) {
         return x::errors::NIL;
     return x::errors::Error(
         x::errors::VALIDATION,
-        "status.set inputs: " + name + " must be a string"
+        node_type + " inputs: " + name + " must be a string"
     );
 }
 

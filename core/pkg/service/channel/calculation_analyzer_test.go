@@ -424,6 +424,19 @@ var _ = Describe("Analyze", func() {
 			))
 		})
 
+		It("Should not resolve program.exit, which stops an Arc task", func(
+			ctx SpecContext,
+		) {
+			a := channel.NewCalculationAnalyzer(StaticResolver{})
+			ch := channel.Channel{
+				Name:       "calc",
+				Expression: "program.exit()\nreturn 1.0",
+			}
+			res, err := a.Analyze(ctx, ch)
+			Expect(err).To(MatchError(ContainSubstring("undefined symbol: program")))
+			Expect(res.Unresolved).To(ConsistOf("program"))
+		})
+
 		It("Should return unresolved names on analysis error", func(ctx SpecContext) {
 			a := channel.NewCalculationAnalyzer(StaticResolver{})
 			ch := channel.Channel{Name: "calc", Expression: "return nonexistent + 1"}
