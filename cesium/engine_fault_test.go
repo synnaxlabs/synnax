@@ -87,25 +87,23 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			DataType: telem.TimestampT,
 		})).To(Succeed())
 	})
-	// write opens a writer of idx, writes one stamp and commits it n times, then syncs
-	// and closes the writer. With n zero, it writes one stamp with no commit. It
-	// returns the errors of the Sync and the Close.
-	write := func(ctx context.Context, n int) error {
+	// write opens a writer of idx, writes one stamp, commits it when committed is
+	// true, then syncs and closes the writer. It returns the errors of the Sync and
+	// the Close.
+	write := func(ctx context.Context, committed bool) error {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
 			Channels: []cesium.ChannelKey{idx},
 			Start:    next,
 		}))
-		for i := range max(n, 1) {
-			MustSucceed2(w.Write(ctx, telem.UnaryFrame(
-				idx,
-				telem.NewSeries([]telem.TimeStamp{next}),
-			), nil))
-			next += telem.SecondTS
-			if i < n {
-				MustSucceed2(w.Commit(ctx, nil))
-			}
+		MustSucceed2(w.Write(ctx, telem.UnaryFrame(
+			idx,
+			telem.NewSeries([]telem.TimeStamp{next}),
+		), nil))
+		next += telem.SecondTS
+		if committed {
+			MustSucceed2(w.Commit(ctx, nil))
 		}
 		return xerrors.Join(w.Sync(), w.Close())
 	}
@@ -137,9 +135,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 
 	syncFails := func(ctx context.Context) {
 		GinkgoHelper()
-		Expect(write(ctx, 1)).To(Succeed())
+		Expect(write(ctx, true)).To(Succeed())
 		faults.logSyncs.Store(true)
-		Expect(write(ctx, 1)).To(MatchError(errSyncFault))
+		Expect(write(ctx, true)).To(MatchError(errSyncFault))
 		faults.logSyncs.Store(false)
 	}
 	headFails := func(ctx context.Context) {
@@ -153,14 +151,14 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	// the seal.
 	unlinkFails := func(ctx context.Context) {
 		GinkgoHelper()
-		Expect(write(ctx, 0)).To(Succeed())
+		Expect(write(ctx, false)).To(Succeed())
 		faults.segmentRemoves.Store(true)
 		commitUntil(ctx, MatchError(ContainSubstring("dead segment")))
 		faults.segmentRemoves.Store(false)
 	}
 	orphanFails := func(ctx context.Context) {
 		GinkgoHelper()
-		Expect(write(ctx, 1)).To(Succeed())
+		Expect(write(ctx, true)).To(Succeed())
 		Expect(shut()).To(Succeed())
 		orphan := MustSucceed(mem.Open(
 			strconv.Itoa(int(idx))+"/00000000000000ff.seg",

@@ -209,6 +209,12 @@ func build(err error) status.Status[any] {
 		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
 	case errors.Is(err, cesium.ErrLogSyncFailed):
 		st.Key, st.Message = logSyncKey, "Failed to sync the storage log"
+		st.Description = fmt.Sprintf(
+			"Storage failed to sync its log. From then until the next restart of the "+
+				"Core, each write failed. Fix the storage, then restart the Core if it "+
+				"has not restarted since. %s",
+			err.Error(),
+		)
 	case errors.Is(err, cesium.ErrMetaInvalid):
 		// Cesium names the channel of each directory that it skips.
 		key := channelKey(err)

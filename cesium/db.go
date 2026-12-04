@@ -67,8 +67,9 @@ var (
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.
 	ErrTornDomains = domain.ErrTorn
-	// ErrLogSyncFailed marks an error of the error handler: a sync of the pointer log
-	// failed, and no write is durable until the next Open.
+	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync,
+	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
+	// write is durable until the next Open.
 	ErrLogSyncFailed = log.ErrSyncFailed
 )
 
@@ -235,9 +236,9 @@ func (db *DB) Run(ctx context.Context) error {
 // returns nil once all are closed. Close waits for the removals of deleted channels. It
 // starts none, except the removal of an index that a removal it waits for frees, so the
 // next Open removes the files of a deleted channel that is open when Close starts. On
-// the pointer log layout, Close does not wait for open writers and iterators. Close
-// them after it and make no other call on them: the Close of a writer then returns
-// ErrDBClosed at once, and only closes its own files.
+// the pointer log layout, neither Run's return nor Close waits for open writers and
+// iterators. After Run returns, make no call on them but Close: the Close of a writer
+// then returns ErrDBClosed at once, and only closes its own files.
 func (db *DB) Close() error {
 	db.guard.check()
 	first, err := db.run.Close()
