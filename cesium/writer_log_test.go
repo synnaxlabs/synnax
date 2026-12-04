@@ -432,6 +432,24 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(read(ctx, data).Series).To(BeEmpty())
 			Expect(w.Close()).To(Succeed())
 		})
+		It("Should commit nothing on a commit that names only another index", func(
+			ctx SpecContext,
+		) {
+			other := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: other, IsIndex: true, DataType: telem.TimestampT,
+			})).To(Succeed())
+			w := openWriter(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+			end, skipped := MustSucceed2(w.Commit(ctx, nil, other))
+			Expect(end).To(Equal(telem.TimeStampMin))
+			Expect(skipped).To(BeFalse())
+			Expect(read(ctx, data).Series).To(BeEmpty())
+			Expect(MustSucceed2(w.Commit(ctx, nil, other, idx))).
+				To(Equal(11*telem.SecondTS + 1))
+			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
+			Expect(w.Close()).To(Succeed())
+		})
 		It("Should read the commits of a synced writer after a reopen", func(
 			ctx SpecContext,
 		) {
@@ -642,6 +660,27 @@ var _ = Describe("Writer on the pointer log", func() {
 		Expect(written.Count()).To(BeZero())
 		Expect(w.Close()).To(Succeed())
 	})
+
+	DescribeTable("Should write and commit through a writer that lists a key twice",
+		func(ctx SpecContext, listed func() []cesium.ChannelKey) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: listed(),
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+			Expect(w.Close()).To(Succeed())
+			values := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
+			Expect(values.Series).To(HaveLen(1))
+			Expect(values.Series[0]).To(MatchSeriesDataV[int64](10, 11))
+		},
+		Entry("a data key", func() []cesium.ChannelKey {
+			return []cesium.ChannelKey{idx, data, data}
+		}),
+		Entry("the clock", func() []cesium.ChannelKey {
+			return []cesium.ChannelKey{data, idx, idx}
+		}),
+	)
 
 	It("Should refuse a writer of two clocks, and a writer without its clock", func(
 		ctx SpecContext,

@@ -196,6 +196,9 @@ func (w *Writer) Commit(
 	}
 	skip = w.guardSkip(skip)
 	if w.log != nil {
+		if len(indexes) > 0 && !slices.Contains(indexes, w.log.clock) {
+			return telem.TimeStampMin, false, nil
+		}
 		end, skipped, err := w.log.commit(ctx, skip)
 		if err != nil {
 			return 0, false, w.fail(err)
