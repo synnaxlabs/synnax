@@ -121,10 +121,18 @@ export interface Item extends FC<ItemProps> {
   icon: (resource: Resource) => Icon.ReactElement | undefined;
   /** Renders its children with the handler that a double click on the item runs. */
   OnSelect: FC<OnSelectProps>;
+  /** Whether the item renames its resource in place. */
+  renamable: boolean;
+  /** Renders its children with the handler that renames the resource in place. */
+  OnRename: FC<OnRenameProps>;
 }
 
 export interface OnSelectProps {
   children: (onSelect: (resource: Resource) => void) => ReactNode;
+}
+
+export interface OnRenameProps {
+  children: (onRename: (resource: Resource) => void) => ReactNode;
 }
 
 export interface Items extends Partial<Record<resource.Type, Item>> {}
@@ -159,6 +167,8 @@ const noop = (): void => {};
 export interface CreateItemParams {
   icon?: Icon.ReactElement | ((resource: Resource) => Icon.ReactElement);
   useOnSelect?: () => (resource: Resource) => void;
+  /** Returns the handler that renames in place. Cmd+E in the tree runs it. */
+  useRename?: () => (resource: Resource) => void;
   /** Lists the children of a node of this type. */
   children?: Children;
   /** Whether a node of this type expands. Defaults to whether it lists children. */
@@ -182,6 +192,7 @@ export interface CreateItemParams {
 export const createItem = ({
   icon,
   useOnSelect,
+  useRename,
   children,
   hasChildren = children != null,
   folder = false,
@@ -196,6 +207,7 @@ export const createItem = ({
 }: CreateItemParams): Item => {
   const Row = ContentComp ?? DefaultRow;
   const useSelect = useOnSelect ?? (() => noop);
+  const useOnRename = useRename ?? (() => noop);
   const resolveIcon = (resource: Resource): Icon.ReactElement | undefined =>
     Icon.resolve(typeof icon === "function" ? icon(resource) : icon);
   const facts = typeName == null ? [] : [typeName];
@@ -222,9 +234,15 @@ export const createItem = ({
     const onSelect = useSelect();
     return children(onSelect);
   };
+  const OnRename = ({ children }: OnRenameProps): ReactNode => {
+    const onRename = useOnRename();
+    return children(onRename);
+  };
   const item = Component as Item;
   item.icon = resolveIcon;
   item.OnSelect = OnSelect;
+  item.OnRename = OnRename;
+  item.renamable = useRename != null;
   item.hasChildren = hasChildren;
   item.folder = folder;
   item.children = children;

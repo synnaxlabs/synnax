@@ -11,6 +11,7 @@ package unary_test
 
 import (
 	"context"
+	"strconv"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -21,7 +22,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
@@ -43,8 +43,7 @@ var _ = Describe("Delete", func() {
 				By("Creating channels")
 				fs = openFS()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      index,
 						DataType: telem.TimestampT,
@@ -54,8 +53,7 @@ var _ = Describe("Delete", func() {
 					Instrumentation: PanicLogger(),
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      data,
 						DataType: telem.Int64T,
@@ -1330,8 +1328,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1342,8 +1339,9 @@ var _ = Describe("Delete", func() {
 								FileSize:        40 * telem.Byte,
 							}))
 							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(
+									fs.Sub(strconv.Itoa(int(dbKey))),
+								),
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1418,8 +1416,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1430,8 +1427,9 @@ var _ = Describe("Delete", func() {
 								FileSize:        40 * telem.Byte,
 							}))
 							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(
+									fs.Sub(strconv.Itoa(int(dbKey))),
+								),
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1519,8 +1517,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1531,8 +1528,9 @@ var _ = Describe("Delete", func() {
 								FileSize:        40 * telem.Byte,
 							}))
 							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(
+									fs.Sub(strconv.Itoa(int(dbKey))),
+								),
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1617,8 +1615,7 @@ var _ = Describe("Delete", func() {
 							iKey     = GenerateChannelKey()
 							dbKey    = GenerateChannelKey()
 							indexDB2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("index")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(fs.Sub(strconv.Itoa(int(iKey)))),
 								Channel: channel.Channel{
 									Key:      iKey,
 									DataType: telem.TimestampT,
@@ -1629,8 +1626,9 @@ var _ = Describe("Delete", func() {
 								FileSize:        40 * telem.Byte,
 							}))
 							db2 = MustSucceed(unary.Open(ctx, unary.Config{
-								FS:        MustSucceed(fs.Sub("data")),
-								MetaCodec: json.Codec,
+								FS: MustSucceed(
+									fs.Sub(strconv.Itoa(int(dbKey))),
+								),
 								Channel: channel.Channel{
 									Key:      dbKey,
 									DataType: telem.Int64T,
@@ -1962,21 +1960,19 @@ var _ = Describe("Delete", func() {
 				)
 			})
 
-			Describe("MarkClosed", func() {
+			Describe("Close", func() {
 				tr := (10 * telem.SecondTS).Range(12 * telem.SecondTS)
 				It("Should refuse while a delete is open", func() {
 					_, release := MustSucceed2(dataDB.OpenDelete(tr))
-					Expect(dataDB.MarkClosed()).To(MatchError(resource.ErrOpen))
+					Expect(dataDB.Close()).To(MatchError(resource.ErrOpen))
 					release()
-					Expect(dataDB.MarkClosed()).To(Succeed())
-					dataDB.UnmarkClosed()
+					Expect(dataDB.Close()).To(Succeed())
 				})
 				It("Should refuse while a hold is open", func(ctx SpecContext) {
 					_, release := MustSucceed2(dataDB.OpenHold(ctx, tr))
-					Expect(dataDB.MarkClosed()).To(MatchError(resource.ErrOpen))
+					Expect(dataDB.Close()).To(MatchError(resource.ErrOpen))
 					release()
-					Expect(dataDB.MarkClosed()).To(Succeed())
-					dataDB.UnmarkClosed()
+					Expect(dataDB.Close()).To(Succeed())
 				})
 			})
 		})

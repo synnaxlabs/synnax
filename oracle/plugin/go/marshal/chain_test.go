@@ -26,12 +26,7 @@ import (
 var _ = Describe("Chain frozen codecs", func() {
 	It("Should emit codecs for a frozen version's defined types only", func() {
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
+		write := schemaWriter(root)
 		write("schemas/synnax/versions/channel/v0.oracle", `
 Key = uuid
 
@@ -108,12 +103,7 @@ Channel struct {
 
 	It("Should keep frozen codecs generating for an ended chain", func() {
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
+		write := schemaWriter(root)
 		write("schemas/synnax/versions/thing/v0.oracle", `
 Thing struct {
 	key uuid @key
@@ -165,43 +155,8 @@ var _ = Describe("Stored reference through a lagging pin", func() {
 	// package's codec and its specs import v0, the version its version file imports.
 	It("Should import the pinned version from a current codec and its specs", func() {
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
-		write("schemas/x/versions/color/v0.oracle", `
-Color struct {
-	r uint8
-
-	@go marshal
-}
-`)
-		write("schemas/x/versions/color/v1.oracle", `
-Color = v0.Color
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
-		write("schemas/x/color.oracle", `
-@go output "x/go/color"
-
-Color struct {
-	r uint8
-
-	@go marshal
-}
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
+		write := schemaWriter(root)
+		writeLaggingColor(write)
 		write("schemas/synnax/versions/log/v0.oracle", `
 import "schemas/x/versions/color/v0"
 
@@ -262,12 +217,7 @@ var _ = Describe("Stored reference to a struct that holds a struct", func() {
 	generate := func(color string) map[string]string {
 		GinkgoHelper()
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
+		write := schemaWriter(root)
 		shade := `
 Shade struct {
 	r uint8
@@ -376,43 +326,8 @@ var _ = Describe("Stored reference in a generic declaration", func() {
 	// generic fixture in the current package's specs imports v0 too.
 	It("Should import the pinned version from a generic declaration's specs", func() {
 		root := GinkgoT().TempDir()
-		write := func(rel, content string) {
-			GinkgoHelper()
-			full := filepath.Join(root, rel)
-			Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-			Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-		}
-		write("schemas/x/versions/color/v0.oracle", `
-Color struct {
-	r uint8
-
-	@go marshal
-}
-`)
-		write("schemas/x/versions/color/v1.oracle", `
-Color = v0.Color
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
-		write("schemas/x/color.oracle", `
-@go output "x/go/color"
-
-Color struct {
-	r uint8
-
-	@go marshal
-}
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
+		write := schemaWriter(root)
+		writeLaggingColor(write)
 		generic := `
 Wrapper struct<D?> {
 	color color.Color
@@ -470,43 +385,8 @@ var _ = Describe("Stored reference in a nested generic declaration", func() {
 		"Should import each declaration's pinned version in nested generic specs",
 		func() {
 			root := GinkgoT().TempDir()
-			write := func(rel, content string) {
-				GinkgoHelper()
-				full := filepath.Join(root, rel)
-				Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-				Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-			}
-			write("schemas/x/versions/color/v0.oracle", `
-Color struct {
-	r uint8
-
-	@go marshal
-}
-`)
-			write("schemas/x/versions/color/v1.oracle", `
-Color = v0.Color
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
-			write("schemas/x/color.oracle", `
-@go output "x/go/color"
-
-Color struct {
-	r uint8
-
-	@go marshal
-}
-
-Band struct {
-	color Color
-
-	@go marshal
-}
-`)
+			write := schemaWriter(root)
+			writeLaggingColor(write)
 			inner := `
 Inner struct<T?> {
 	tint color.Color
@@ -674,12 +554,7 @@ Log struct {
 // set, a log v2 aliases both, freezing v1.
 func writePinFixture(root string, frozen bool) {
 	GinkgoHelper()
-	write := func(rel, content string) {
-		GinkgoHelper()
-		full := filepath.Join(root, rel)
-		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
-		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
-	}
+	write := schemaWriter(root)
 	write("schemas/x/versions/color/v0.oracle", pinColorV0)
 	write("schemas/x/versions/color/v1.oracle", pinColorV1)
 	write("schemas/x/color.oracle", pinColor)
@@ -763,3 +638,49 @@ var _ = Describe("Stored references through the importing version file", func() 
 		Entry("frozen", true),
 	)
 })
+
+// schemaWriter returns a function that writes a schema file under root.
+func schemaWriter(root string) func(rel, content string) {
+	return func(rel, content string) {
+		GinkgoHelper()
+		full := filepath.Join(root, rel)
+		Expect(os.MkdirAll(filepath.Dir(full), 0o755)).To(Succeed())
+		Expect(os.WriteFile(full, []byte(content), 0o644)).To(Succeed())
+	}
+}
+
+// writeLaggingColor writes a color whose v1 only aliases v0's Color.
+func writeLaggingColor(write func(rel, content string)) {
+	GinkgoHelper()
+	write("schemas/x/versions/color/v0.oracle", `
+Color struct {
+	r uint8
+
+	@go marshal
+}
+`)
+	write("schemas/x/versions/color/v1.oracle", `
+Color = v0.Color
+
+Band struct {
+	color Color
+
+	@go marshal
+}
+`)
+	write("schemas/x/color.oracle", `
+@go output "x/go/color"
+
+Color struct {
+	r uint8
+
+	@go marshal
+}
+
+Band struct {
+	color Color
+
+	@go marshal
+}
+`)
+}

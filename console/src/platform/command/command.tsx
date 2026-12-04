@@ -14,6 +14,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { FC, ReactElement } from "react";
 
+import { CSS } from "@/platform/css";
 import { Palette } from "@/platform/palette";
 
 export interface CommandProps extends List.ItemProps<string> {}
@@ -48,7 +49,9 @@ const ListItem = ({
     {...props}
   >
     <Text.Text gap="medium">
-      <Icon.Colored>{icon}</Icon.Colored>
+      <span className={CSS.BE("palette", "icon")}>
+        <Icon.Colored>{icon}</Icon.Colored>
+      </span>
       {name}
     </Text.Text>
     {endContent != null && <Flex.Box x>{endContent}</Flex.Box>}
