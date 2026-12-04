@@ -240,7 +240,6 @@ export const Connect = ({
   );
 };
 
-
 export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
 
 const HEADER = ["MQTT broker", "Connect"];
