@@ -11,19 +11,20 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram } from "@synnaxlabs/pluto";
 import { record } from "@synnaxlabs/x";
 
-import { TRIGGERS, useCanvasArrange } from "@/feature/schematic/arrange";
+import { useCanvasArrange } from "@/feature/schematic/arrange";
 import { Category } from "@/feature/schematic/category";
 import { useClipboard } from "@/feature/schematic/properties";
-import { PROPERTIES_TRIGGERS } from "@/feature/schematic/triggers";
+import { ARRANGE_TRIGGERS, PROPERTIES_TRIGGERS } from "@/feature/schematic/triggers";
 import { Session } from "@/session";
 
-type Command = keyof typeof TRIGGERS | "copyProperties" | "pasteProperties" | "none";
+type Command =
+  keyof typeof ARRANGE_TRIGGERS | "copyProperties" | "pasteProperties" | "none";
 
 const CONFIG: Triggers.ModeConfig<Command> = {
   defaultMode: "none",
   modes: {
     none: [],
-    ...record.map(TRIGGERS, (trigger) => [trigger]),
+    ...record.map(ARRANGE_TRIGGERS, (trigger) => [trigger]),
     copyProperties: [PROPERTIES_TRIGGERS.copy],
     pasteProperties: [PROPERTIES_TRIGGERS.paste],
   },

@@ -37,15 +37,9 @@ export const useConvert = (): void => {
       const s = client.schematics.watch({ key }).getCached();
       if (!query.isLive(s)) return false;
       const { nodeLookup } = nodesStore.getState();
-      const portsOf = (node: string): tee.Port[] => {
+      const portsOf = (node: string): Base.Port[] => {
         const internals = nodeLookup.get(node)?.internals;
-        if (internals?.handleBounds == null) return [];
-        const { source, target } = internals.handleBounds;
-        return [...(source ?? []), ...(target ?? [])].flatMap((h) => {
-          const param = h.id ?? "";
-          const end = Base.resolveEndpoint(internals, param);
-          return end == null ? [] : [{ param, ...end }];
-        });
+        return internals == null ? [] : Base.portsOf(internals);
       };
       if (s.nodes.some((n) => nodeLookup.get(n.key)?.internals.handleBounds == null))
         return false;

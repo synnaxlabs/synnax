@@ -12,17 +12,21 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { Category } from "@/feature/schematic/category";
 import { MultiEdit } from "@/platform/multiedit";
 
-/** The fields that each kind of element declares. */
-export const FIELDS = MultiEdit.fieldsByVariant(schematic.ELEMENT_CONFIG_SCHEMAS);
-
-/** @returns whether any of the configs declares the field. */
-export const declares = (
+/** @returns whether any of the configs declares a field of the tab. */
+export const declaresTab = (
   configs: Map<string, Schematic.ElementConfig>,
-  field: string,
-): boolean =>
-  [...configs.values()].some((c) => FIELDS.get(c.variant)?.has(field) === true);
+  tab: keyof typeof Schematic.TAB_FIELDS,
+): boolean => {
+  const { shared, own }: Schematic.TabFields = Schematic.TAB_FIELDS[tab];
+  const tabFields = [...shared, ...own];
+  return [...configs.values()].some((c) => {
+    const fields = Category.FIELDS.get(c.variant);
+    return tabFields.some((f) => fields?.has(f) === true);
+  });
+};
 
 /** The props of a Properties tab for several elements. */
 export interface TabProps {
@@ -50,7 +54,7 @@ export const useChange = (): ((updates: schematic.SetChangedArgs[]) => void) => 
 export const useSelection = (
   configs: Map<string, Schematic.ElementConfig>,
 ): MultiEdit.Selection<Schematic.ElementConfig> =>
-  MultiEdit.selection({ configs, fields: FIELDS, onChange: useChange() });
+  MultiEdit.selection({ configs, fields: Category.FIELDS, onChange: useChange() });
 
 export interface ReachProps {
   /** How many elements the section edits. */

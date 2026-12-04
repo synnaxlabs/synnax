@@ -50,15 +50,7 @@ export const collect = ({
       parts.push({ a: ln.points[i - 1], b: ln.points[i], width: ln.width });
     all.push(...ln.points.slice(1, -1));
   }
-  for (const node of nodes) {
-    const { handleBounds } = node.internals;
-    for (const h of [
-      ...(handleBounds?.source ?? []),
-      ...(handleBounds?.target ?? []),
-    ]) {
-      const end = Diagram.resolveEndpoint(node.internals, h.id ?? "");
-      if (end != null) all.push(end.position);
-    }
-  }
+  for (const node of nodes)
+    all.push(...Diagram.portsOf(node.internals).map((e) => e.position));
   return targetsOf({ points: all, parts, width, gap });
 };

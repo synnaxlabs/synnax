@@ -11,7 +11,6 @@ import { box, dimensions, location, scale, xy } from "@synnaxlabs/x";
 import type {
   InternalNode,
   NodeChange as RFNodeChange,
-  ReactFlowInstance,
   ViewportStore,
 } from "@xyflow/react";
 
@@ -93,68 +92,77 @@ export interface NodeGeometry {
   } | null;
 }
 
-/// @brief the connection point and side of a node's handle, matching React Flow's
-/// getHandlePosition (the point sits on the handle's edge for its side, not its
-/// center). Returns null when the named handle is absent; an empty handleKey uses the
-/// first handle.
-export const resolveEndpoint = (
-  { positionAbsolute, handleBounds }: NodeGeometry,
-  handleKey: string,
+// The connection point of a handle at origin, matching React Flow's getHandlePosition:
+// the point sits on the handle's edge for its side, not at its center.
+const endpointOf = (
+  origin: xy.XY,
+  { x, y, width: w, height: h, position: orientation }: HandleGeometry,
 ): diagram.EdgeEndpoint | null => {
-  const handles = [...(handleBounds?.source ?? []), ...(handleBounds?.target ?? [])];
-  const handle = handleKey ? handles.find((h) => h.id === handleKey) : handles[0];
-  if (handle == null) return null;
-  const { x, y, width: w, height: h, position: orientation } = handle;
   if (!location.isOuter(orientation)) return null;
-  const origin = xy.translate(positionAbsolute, { x, y });
+  const at = xy.translate(origin, { x, y });
   switch (orientation) {
     case "top":
-      return { position: xy.translateX(origin, w / 2), orientation };
+      return { position: xy.translateX(at, w / 2), orientation };
     case "right":
-      return { position: xy.translate(origin, { x: w, y: h / 2 }), orientation };
+      return { position: xy.translate(at, { x: w, y: h / 2 }), orientation };
     case "bottom":
-      return { position: xy.translate(origin, { x: w / 2, y: h }), orientation };
+      return { position: xy.translate(at, { x: w / 2, y: h }), orientation };
     default:
-      return { position: xy.translateY(origin, h / 2), orientation };
+      return { position: xy.translateY(at, h / 2), orientation };
   }
 };
+
+const handlesOf = ({ handleBounds }: Pick<NodeGeometry, "handleBounds">) => [
+  ...(handleBounds?.source ?? []),
+  ...(handleBounds?.target ?? []),
+];
+
+/**
+ * @returns the connection point and side of a node's handle, or null when the named
+ * handle is absent. An empty handleKey uses the first handle.
+ */
+export const resolveEndpoint = (
+  geometry: NodeGeometry,
+  handleKey: string,
+): diagram.EdgeEndpoint | null => {
+  const handles = handlesOf(geometry);
+  const handle = handleKey ? handles.find((h) => h.id === handleKey) : handles[0];
+  return handle == null ? null : endpointOf(geometry.positionAbsolute, handle);
+};
+
+/** Port is a handle of a node: its key, and its connection point and side. */
+export interface Port extends diagram.EdgeEndpoint {
+  /** The key of the handle, or an empty string for a handle with no key. */
+  param: string;
+}
+
+/** @returns the ports of a node. */
+export const portsOf = (geometry: NodeGeometry): Port[] =>
+  handlesOf(geometry).flatMap((h) => {
+    const end = endpointOf(geometry.positionAbsolute, h);
+    return end == null ? [] : [{ param: h.id ?? "", ...end }];
+  });
 
 /** @returns the handles of a node as a snap reads them, from its top left corner. */
 export const snapHandlesOf = ({
   handleBounds,
-}: Pick<NodeGeometry, "handleBounds">): snap.Handle[] => {
-  if (handleBounds == null) return [];
-  const geometry = { positionAbsolute: xy.ZERO, handleBounds };
-  const all = [...(handleBounds.source ?? []), ...(handleBounds.target ?? [])];
-  return all.flatMap(({ id }) => {
-    if (id == null) return [];
-    const end = resolveEndpoint(geometry, id);
-    if (end == null) return [];
-    return [{ id, offset: end.position, side: end.orientation }];
-  });
-};
-
-export const selectNodeBox = (flow: ReactFlowInstance, key: string): box.Box => {
-  const n = selectNode(key);
-  const flowN = flow.getNodes().find((n) => n.id === key);
-  if (flowN == null) throw new Error(`[diagram] - cannot find node with key: ${key}`);
-  return box.construct(
-    flowN.position,
-    dimensions.scale(box.dims(box.construct(n)), 1 / flow.getZoom()),
+}: Pick<NodeGeometry, "handleBounds">): snap.Handle[] =>
+  portsOf({ positionAbsolute: xy.ZERO, handleBounds }).flatMap(
+    ({ param, position, orientation }) =>
+      param === "" ? [] : [{ id: param, offset: position, side: orientation }],
   );
-};
-
-export const selectNodeLayout = (key: string, flow: ReactFlowInstance): NodeLayout =>
-  NodeLayout.fromFlow(key, flow);
 
 export class HandleLayout {
   node_: NodeLayout | null = null;
   position: xy.XY;
   orientation: location.Outer;
+  /** The key of the handle, when the layout was read from a drawn node. */
+  param?: string;
 
-  constructor(position: xy.XY, orientation: location.Outer) {
+  constructor(position: xy.XY, orientation: location.Outer, param?: string) {
     this.position = position;
     this.orientation = orientation;
+    this.param = param;
   }
 
   set node(node: NodeLayout) {
@@ -186,27 +194,35 @@ export class NodeLayout {
   /** @returns a copy whose box and handles change apart from this layout's. */
   clone(): NodeLayout {
     const handles = this.handles.map(
-      (h) => new HandleLayout(h.position, h.orientation),
+      (h) => new HandleLayout(h.position, h.orientation, h.param),
     );
     return new NodeLayout(this.key, this.box, handles);
   }
-
-  static fromFlow(key: string, flow: ReactFlowInstance): NodeLayout {
-    const nodeBox = selectNodeBox(flow, key);
-    const nodeEl = selectNode(key);
-    const handleEls = nodeEl.getElementsByClassName("react-flow__handle");
-    const nodeElBox = box.construct(nodeEl);
-    const handles = Array.from(handleEls).map((el) => {
-      const pos = box.center(box.construct(el));
-      const dist = xy.sub(pos, box.topLeft(nodeElBox));
-      const orientation = el.className.match(/react-flow__handle-(\w+)/)?.[1];
-      if (orientation == null || !location.isOuter(orientation))
-        throw new Error(`[schematic] - cannot find handle orientation`);
-      return new HandleLayout(dist, orientation);
-    });
-    return new NodeLayout(key, nodeBox, handles);
-  }
 }
+
+const HANDLE_SIDE = /react-flow__handle-(left|right|top|bottom)/;
+
+/**
+ * measureNode reads how the canvas draws a node, scaled to the diagram by zoom: a box
+ * at position with the drawn size, and the center and side of each handle from the top
+ * left of the box. Use it where the React Flow store is out of reach, such as in a
+ * toolbar outside the diagram.
+ * @throws {Error} if the canvas does not draw the node, or a handle has no side.
+ */
+export const measureNode = (key: string, position: xy.XY, zoom: number): NodeLayout => {
+  const el = selectNode(key);
+  const drawn = box.construct(el);
+  const handles = Array.from(el.getElementsByClassName("react-flow__handle"), (h) => {
+    const side = h.className.match(HANDLE_SIDE)?.[1];
+    if (side == null || !location.isOuter(side))
+      throw new Error(`[diagram] - cannot find the side of a handle of node ${key}`);
+    const offset = xy.sub(box.center(box.construct(h)), box.topLeft(drawn));
+    const param = h.getAttribute("data-handleid") ?? undefined;
+    return new HandleLayout(xy.scale(offset, 1 / zoom), side, param);
+  });
+  const dims = dimensions.scale(box.dims(drawn), 1 / zoom);
+  return new NodeLayout(key, box.construct(position, dims), handles);
+};
 
 export const calculateCursorPosition = (
   region: box.Box,

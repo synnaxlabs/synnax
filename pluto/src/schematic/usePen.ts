@@ -288,15 +288,8 @@ export const usePen = (
     const handleNear = (s: Session, free: boolean): Target | null => {
       let best: Target | null = null;
       let reach = scale(REACH);
-      for (const node of nodes().values()) {
-        const { handleBounds } = node.internals;
-        for (const h of [
-          ...(handleBounds?.source ?? []),
-          ...(handleBounds?.target ?? []),
-        ]) {
-          const param = h.id ?? "";
-          const handle = Base.resolveEndpoint(node.internals, param);
-          if (handle == null) continue;
+      for (const node of nodes().values())
+        for (const { param, ...handle } of Base.portsOf(node.internals)) {
           const d = xy.distance(handle.position, s.cursor);
           if (d >= reach) continue;
           const at = { node: node.id, param };
@@ -305,7 +298,6 @@ export const usePen = (
           reach = d;
           best = { node: node.id, handle, param };
         }
-      }
       return best;
     };
 

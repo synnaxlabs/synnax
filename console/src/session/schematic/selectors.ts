@@ -8,7 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { Access, type Control, type Properties, Schematic } from "@synnaxlabs/pluto";
+import {
+  Access,
+  type Control,
+  type Diagram,
+  type Properties,
+  Schematic,
+} from "@synnaxlabs/pluto";
 import type { control, record } from "@synnaxlabs/x";
 import { useStore } from "react-redux";
 
@@ -17,7 +23,6 @@ import {
   type LegendState,
   SLICE_NAME,
   type SliceState,
-  type SnapState,
   type State,
   type StoreState,
   type ToolbarState,
@@ -143,7 +148,8 @@ const selectTooltipsDisabled = (params: KeyedSelectorParams): boolean =>
 
 export const useSelectTooltipsDisabled = createSelector(selectTooltipsDisabled);
 
-const selectSnap = (params: KeyedSelectorParams): SnapState => selectState(params).snap;
+const selectSnap = (params: KeyedSelectorParams): Diagram.snap.State =>
+  selectState(params).snap;
 
 export const useSelectSnap = createSelector(selectSnap);
 

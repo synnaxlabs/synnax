@@ -17,8 +17,6 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
-import { Orientation } from "@/schematic/node/common/orientation";
 import type { FormProps } from "@/schematic/node/spec";
 import { Synnax } from "@/synnax";
 import { Properties } from "@/vis/properties";
@@ -58,15 +56,6 @@ const TelemForm = (): ReactElement => {
   );
 };
 
-const LabelForm = (): ReactElement => (
-  <Base.Sections x>
-    <Base.Section title="Label">
-      <Label.Form path={path.label} />
-      <Orientation.Field path={path} hideInner label="Position" />
-    </Base.Section>
-  </Base.Sections>
-);
-
 const StyleForm = (): ReactElement => (
   <Base.Sections x>
     <Base.Section title="Appearance">
@@ -93,7 +82,7 @@ export const StringDisplayForm = ({ tab, onTabChange }: FormProps): ReactElement
       <StyleForm />
     </Tabs.Content>
     <Tabs.Content itemKey="label">
-      <LabelForm />
+      <Form.LabelSections />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <TelemForm />

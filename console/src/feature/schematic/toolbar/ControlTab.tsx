@@ -14,7 +14,7 @@ import type { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import {
-  declares,
+  declaresTab,
   Reach,
   type TabProps,
   useSelection,
@@ -22,7 +22,7 @@ import {
 
 /** @returns whether the Control tab has a field for any of the configs. */
 export const hasControl = (configs: Map<string, Schematic.ElementConfig>): boolean =>
-  declares(configs, "control");
+  declaresTab(configs, "control");
 
 /** Whether several elements show their control chip. */
 export const ControlTab = ({ configs, total }: TabProps): ReactElement => {

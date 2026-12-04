@@ -43,6 +43,18 @@ const snapped = (
 const expectOnGrid = (v: number): void =>
   expect(v / snap.GRID).toBeCloseTo(Math.round(v / snap.GRID));
 
+describe("toGrid", () => {
+  it("should round to the nearest grid line", () => {
+    expect(snap.toGrid(8)).toBe(6);
+    expect(snap.toGrid(10)).toBe(12);
+    expect(snap.toGrid(-4)).toBe(-6);
+  });
+
+  it("should round to the nearest line of a given grid", () => {
+    expect(snap.toGrid(14, 10)).toBe(10);
+  });
+});
+
 describe("snap", () => {
   describe("drag", () => {
     it("should put the top left corner on the grid in box mode", () => {
