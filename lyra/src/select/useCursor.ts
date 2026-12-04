@@ -144,6 +144,13 @@ const inOption = (target: EventTarget | null): boolean => {
   return option != null && option !== target;
 };
 
+// A button or link acts on Enter itself, unless it opened the options.
+const takesEnter = (target: EventTarget | null): boolean => {
+  if (!(target instanceof Element)) return false;
+  const control = target.closest("button, a[href]");
+  return control != null && control.getAttribute("aria-expanded") !== "true";
+};
+
 const REPEAT_DELAY = TimeSpan.milliseconds(200).milliseconds;
 const REPEAT_INTERVAL = TimeSpan.milliseconds(100).milliseconds;
 
@@ -264,6 +271,7 @@ export const useCursor = <K extends record.Key>(
     const key = targetOf(getOrder());
     if (key != null) selection?.order.contextMenu(key);
   };
+  const hasTarget = (): boolean => targetOf(getOrder()) != null;
   // The repeat outlives the render that started it, so it reads the latest step.
   const stepRef = useSyncedRef(step);
   const repeat = useDestructors();
@@ -292,6 +300,7 @@ export const useCursor = <K extends record.Key>(
 
   // The listener outlives the render that added it, so it reads the latest press.
   const pressRef = useSyncedRef(press);
+  const hasTargetRef = useSyncedRef(hasTarget);
   // A hover answers keys anywhere in the window while its options show, unless an area
   // around it holds keys back, as the page does under a modal.
   const listening =
@@ -306,6 +315,7 @@ export const useCursor = <K extends record.Key>(
       if (!areaKeysActive() || !holds(keysActiveRef.current) || inOption(e.target))
         return;
       if (CARET_KEYS.has(key) && isInputOrContentEditable(e)) return;
+      if (key === "Enter" && (takesEnter(e.target) || !hasTargetRef.current())) return;
       // The arrows would also move a field's caret or scroll the page.
       e.preventDefault();
       // The cursor repeats a held key at its own pace.
