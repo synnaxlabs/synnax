@@ -29,27 +29,23 @@ import (
 // GoRun calls run in a goroutine with a child of ctx. It returns once that goroutine
 // and the goroutines it starts, directly or through others, are parked or gone and none
 // appears between two polls. The goroutines of run are then in the baseline of a later
-// leak check. When they have not settled by the deadline of ctx, it ends the child and
-// panics with their states. When ctx has no deadline, it waits until they settle. The
-// returned stop ends the child, waits for run to return, and returns its error. Later
-// calls to stop return the same error. GoRun works outside Ginkgo, such as in
+// leak check. Until ctx ends, it waits as long as they take. When ctx ends before they
+// settle, by its deadline or a cancel, it ends the child and panics with their states.
+// The returned stop ends the child, waits for run to return, and returns its error.
+// Later calls to stop return the same error. GoRun works outside Ginkgo, such as in
 // benchmarks.
 func GoRun(
 	ctx context.Context,
 	run func(ctx context.Context) error,
 ) (stop func() error) {
-	var deadline time.Time
-	if d, ok := ctx.Deadline(); ok {
-		deadline = d
-	}
-	ctx, cancel := context.WithCancel(ctx)
+	runCtx, cancel := context.WithCancel(ctx)
 	errs := make(chan error, 1)
 	id := make(chan uint64, 1)
 	go func() {
 		id <- goroutine.Current().ID
-		errs <- run(ctx)
+		errs <- run(runCtx)
 	}()
-	if err := waitUntilSettled(<-id, deadline); err != nil {
+	if err := waitUntilSettled(ctx, <-id); err != nil {
 		cancel()
 		panic(err)
 	}
@@ -92,9 +88,9 @@ const (
 
 // waitUntilSettled waits until the goroutine with ID root and every goroutine it
 // started, directly or through others, are parked or gone, and that set of goroutines
-// is the same in two polls in a row. It returns an error with their states after
-// deadline, unless deadline is zero.
-func waitUntilSettled(root uint64, deadline time.Time) error {
+// is the same in two polls in a row. Once ctx ends, the first poll that finds them not
+// settled returns an error with their states.
+func waitUntilSettled(ctx context.Context, root uint64) error {
 	start := time.Now()
 	var prev []uint64
 	for {
@@ -108,8 +104,8 @@ func waitUntilSettled(root uint64, deadline time.Time) error {
 		if settled && slices.Equal(ids, prev) {
 			return nil
 		}
-		if !deadline.IsZero() && time.Now().After(deadline) {
-			return unsettledError(gs, deadline.Sub(start))
+		if ctx.Err() != nil {
+			return unsettledError(gs, time.Since(start), context.Cause(ctx))
 		}
 		prev = ids
 		time.Sleep(blockPollInterval)
@@ -133,15 +129,18 @@ func parked(state string) bool {
 	return false
 }
 
-// unsettledError describes the goroutines of a run that did not settle.
-func unsettledError(gs []goroutine.Goroutine, timeout time.Duration) error {
+// unsettledError describes the goroutines of a run that did not settle before its
+// context ended with cause.
+func unsettledError(gs []goroutine.Goroutine, waited time.Duration, cause error) error {
 	var b strings.Builder
 	for _, g := range gs {
 		fmt.Fprintf(&b, "\n  goroutine %d [%s]: %s", g.ID, g.State, g.TopFunction)
 	}
 	return errors.Newf(
-		"the goroutines of the run did not settle within %s:%s",
-		timeout.Round(time.Millisecond),
+		"the goroutines of the run did not settle within %s, when its context ended "+
+			"with %s:%s",
+		waited.Round(time.Millisecond),
+		cause.Error(),
 		b.String(),
 	)
 }
