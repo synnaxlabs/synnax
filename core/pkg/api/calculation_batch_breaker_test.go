@@ -87,6 +87,9 @@ var _ = Describe("Calculation batch breaker", func() {
 				channel.ResourceID(output.Key()),
 				framer.ResourceIDs(channel.Keys{actions.Key()})[0],
 			))
+			// The suite opens the layer without running it, and only a running
+			// signals writer writes the action set.
+			StartRun(svc.Signals.Run)
 			client, server := freightertestutil.NewStreams[
 				apiframer.StreamerRequest,
 				apiframer.StreamerResponse,
