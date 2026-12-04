@@ -20,6 +20,13 @@ Linux Real-Time), and linkopts (`ws2_32.lib`, `Iphlpapi.lib`). First-party targe
 no `copts`: `.bazelrc` gives all workspace code `WIN32_LEAN_AND_MEAN`, `NOMINMAX`, and
 `_WIN32_WINNT=0x0A00` on Windows, so never define them in a target or a source file.
 
+## Dependencies
+
+<!-- R-279a15 ruled Q0182 -->
+
+- When a library's newer major version is stable, you SHOULD move to it instead of
+  staying on the old one.
+
 ## Style
 
 clang-format (repo-root `.clang-format`: LLVM base, 88-char lines, 4-space indent).

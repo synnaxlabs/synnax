@@ -42,30 +42,17 @@ func (p *Pending) Commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 // Close releases the channels of p and drops its uncommitted samples.
 func (p *Pending) Close() error { return errors.Join(p.idx.persist(), p.idx.Close()) }
 
-// HandoffRun is the run of the writer that Handoff opens.
-type HandoffRun uint8
-
-const (
-	// NewRun starts a new run, for a handoff that moves the clock to another session.
-	NewRun HandoffRun = iota
-	// SameRun goes on in the run of the writer that Handoff replaces, for a handoff
-	// that keeps the clock with the same session: the samples take the next alignments
-	// of the run, and the first stamp must come after the last stamp of the run.
-	SameRun
-)
-
-// Handoff closes w and opens a writer of cfg on the clock of w in its place, in the run
-// that run names. It fails when w has uncommitted samples or adopt is not nil, and it
-// returns no Pending. On an error, Handoff closes w and adopt, and its error names the
-// clock and the time range of the samples it dropped. A handoff refuses a start of cfg
-// in stored data, as an open does. Handoff fails on the old layout, where each writer
-// of a clock stays open.
+// Handoff closes w and opens a writer of cfg on the clock of w in its place, in a new
+// stretch. It fails when w has uncommitted samples or adopt is not nil, and it returns
+// no Pending. On an error, Handoff closes w and adopt, and its error names the clock
+// and the time range of the samples it dropped. A handoff refuses a start of cfg in
+// stored data, as an open does. Handoff fails on the old layout, where each writer of a
+// clock stays open.
 func (db *DB) Handoff(
 	ctx context.Context,
 	w *Writer,
 	cfg WriterConfig,
 	adopt *Pending,
-	run HandoffRun,
 ) (_ *Writer, _ *Pending, err error) {
 	if w.log == nil {
 		err = errors.Join(
@@ -106,25 +93,22 @@ func (db *DB) Handoff(
 	); err != nil {
 		return nil, nil, err
 	}
-	if err = checkHandoff(w, cfg, run); err != nil {
+	if err = checkHandoff(w, cfg); err != nil {
 		return nil, nil, err
 	}
-	next, err := db.handoffLog(ctx, w, cfg, adopt, run)
+	next, err := db.handoffLog(ctx, w, cfg, adopt)
 	return next, nil, err
 }
 
-// checkHandoff refuses a handoff of w to cfg in run that changes the clock or whether
-// the writer stores samples, or that names an unknown run.
-func checkHandoff(w *Writer, cfg WriterConfig, run HandoffRun) error {
+// checkHandoff refuses a handoff of w to cfg that changes the clock or whether the
+// writer stores samples.
+func checkHandoff(w *Writer, cfg WriterConfig) error {
 	if cfg.Clock != w.cfg.Clock || !slices.Contains(cfg.Channels, cfg.Clock) {
 		return errors.Wrapf(
 			validate.ErrValidation,
 			"a handoff of the writer of clock %d writes that clock",
 			w.cfg.Clock,
 		)
-	}
-	if run != NewRun && run != SameRun {
-		return errors.Wrapf(validate.ErrValidation, "unknown handoff run %d", run)
 	}
 	if cfg.Unstored != w.cfg.Unstored {
 		return errors.Wrapf(
@@ -136,14 +120,14 @@ func checkHandoff(w *Writer, cfg WriterConfig, run HandoffRun) error {
 	return nil
 }
 
-// handoffLog closes w and opens a writer of cfg in run. It fails when w has uncommitted
-// samples, which the pointer log layout does not move.
+// handoffLog closes w and opens a writer of cfg. It fails when w has uncommitted
+// samples,
+// which the pointer log layout does not move.
 func (db *DB) handoffLog(
 	ctx context.Context,
 	w *Writer,
 	cfg WriterConfig,
 	adopt *Pending,
-	run HandoffRun,
 ) (*Writer, error) {
 	if adopt != nil {
 		return nil, errors.Wrap(
@@ -157,17 +141,10 @@ func (db *DB) handoffLog(
 			"the pointer log layout does not move uncommitted samples",
 		)
 	}
-	old := *w.log
 	if err := w.Close(); err != nil {
 		return nil, err
 	}
-	next, err := db.OpenWriter(ctx, cfg)
-	if err != nil || run != SameRun {
-		return next, err
-	}
-	next.log.number, next.log.next = old.number, old.next
-	next.log.last, next.log.lastCommit = old.last, old.lastCommit
-	return next, nil
+	return db.OpenWriter(ctx, cfg)
 }
 
 // uncommitted returns the time range of the samples that w has not committed, and false

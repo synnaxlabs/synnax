@@ -35,6 +35,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const handleDelete = useDeleteServer(props);
+  const resources = Tree.useResources(props.state, ids);
   const connect = useConnectModal();
   if (ids.length === 0) return null;
   return (
@@ -48,7 +49,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           Edit connection
         </Menu.Item>
       )}
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />

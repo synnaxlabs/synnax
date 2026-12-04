@@ -50,13 +50,28 @@ func (db *DB) deleteLog(keys []ChannelKey) error {
 	return nil
 }
 
-// removeDeleted removes the files of each key with a live delete intent. A clock goes
-// only once no other key stores a segment on it and no channel names it as its index,
-// so it keeps its intent until then. A failed removal goes to the error handler, and
-// the next Open finishes it. removeDeleted returns when ctx ends, and the next Run goes
-// on.
+// removeDeleted removes the files of each key with a live delete intent that no open
+// writer claims. The close of a writer asks for it again. A clock goes only once no
+// other key stores a segment on it and no channel names it as its index, so it keeps
+// its intent until then. A failed removal goes to the error handler, and the next Open
+// finishes it. removeDeleted returns when ctx ends, and the next Run goes on.
 func (db *DB) removeDeleted(ctx context.Context) {
+	db.mu.RLock()
+	idle := len(db.mu.deleting) == 0
+	db.mu.RUnlock()
+	if idle {
+		return
+	}
 	snapshot, err := db.engine.state.Snapshot()
+	if err != nil {
+		db.errorHandler(errors.Mark(
+			errors.Wrap(err, "failed to remove the files of the deleted channels"),
+			ErrRemoveFailed,
+		))
+		return
+	}
+	// A key with a live intent gains no claim, as OpenWriter refuses it.
+	claimed, err := db.engine.state.Claimed(snapshot.Intents)
 	if err != nil {
 		db.errorHandler(errors.Mark(
 			errors.Wrap(err, "failed to remove the files of the deleted channels"),
@@ -72,7 +87,7 @@ func (db *DB) removeDeleted(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if len(users[key]) > 0 || db.namedAsIndex(key) {
+			if len(users[key]) > 0 || claimed.Contains(key) || db.namedAsIndex(key) {
 				continue
 			}
 			pending.Remove(key)

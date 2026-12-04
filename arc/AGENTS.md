@@ -1,3 +1,5 @@
+Status text: @../docs/agents/status.md
+
 # Arc
 
 DSL for hardware control sequences: reactive event-driven stages, channel-based

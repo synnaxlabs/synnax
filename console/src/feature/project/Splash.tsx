@@ -22,7 +22,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Flux } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useState } from "react";
 
-import { ContextMenu, listItem } from "@/feature/project/Selector";
+import { ListContextMenu, listItem } from "@/feature/project/Selector";
 import { useOpenSample } from "@/feature/project/useOpenSample";
 import { Shell } from "@/feature/shell";
 import { CSS } from "@/platform/css";
@@ -69,7 +69,7 @@ export const Splash = (props: SplashProps): ReactElement => {
   };
 
   const contextMenu: NonNullable<Menu.ContextMenuProps["menu"]> = (props) => (
-    <ContextMenu {...props} getItem={getItem} />
+    <ListContextMenu {...props} getItem={getItem} />
   );
   const menuProps = Menu.useContextMenu();
   const awaitingProject = Session.Link.useSelectAwaitingProject();

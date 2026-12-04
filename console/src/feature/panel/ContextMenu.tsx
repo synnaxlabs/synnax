@@ -30,7 +30,7 @@ const ResourceRenameItem = (): ReactElement | null => {
   return (
     <CMenu.RenameItem
       onClick={() => PlatformPanel.editTabName(tabKey)}
-      trigger={PlatformPanel.RENAME_TRIGGER}
+      trigger={CMenu.RENAME_TRIGGER}
       triggerIndicator={isFocused}
     />
   );

@@ -18,6 +18,7 @@ import type { aether } from "@/aether/aether";
 import { Alamos } from "@/alamos";
 import { alamos } from "@/alamos/aether";
 import { color as aetherColor } from "@/color/aether";
+import { Placement } from "@/schematic/placement";
 import { Status } from "@/status";
 import { status } from "@/status/aether";
 import { Synnax } from "@/synnax";
@@ -139,6 +140,7 @@ export const createSynnaxWrapper = ({
         <RenderContextSeed context={renderContext}>{children}</RenderContextSeed>
       );
     inner = <Staleness.Provider>{inner}</Staleness.Provider>;
+    inner = <Placement.Provider>{inner}</Placement.Provider>;
     if (telemFactories != null) inner = <Telem.Provider>{inner}</Telem.Provider>;
     return (
       <AetherProvider>

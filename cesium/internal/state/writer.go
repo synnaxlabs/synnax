@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -801,3 +802,34 @@ func (r *closeRequest) run(s *State) {
 // Close releases the claims of w and the open segments it holds, which a later writer
 // may take over. Call it once the last entry of w is durable.
 func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }
+
+type claimedRequest struct {
+	keys    []uint32
+	claimed set.Set[uint32]
+	done    chan error
+}
+
+func (r *claimedRequest) fail(err error) { r.done <- err }
+
+func (r *claimedRequest) run(s *State) {
+	r.claimed = set.New[uint32]()
+	for _, key := range r.keys {
+		if ch := s.core.channels[key]; ch != nil && len(ch.claims) > 0 {
+			r.claimed.Add(key)
+		}
+	}
+	r.done <- nil
+}
+
+// Claimed returns the keys of keys that an open writer claims, as a key that it writes
+// or as the clock that it pins.
+func (s *State) Claimed(keys []uint32) (set.Set[uint32], error) {
+	r := &claimedRequest{keys: keys, done: make(chan error, 1)}
+	if err := s.enqueue(r); err != nil {
+		return nil, err
+	}
+	if err := wait(s, r.done); err != nil {
+		return nil, err
+	}
+	return r.claimed, nil
+}

@@ -93,6 +93,47 @@ describe("lineplot queries", () => {
     });
   });
 
+  describe("useMultiple", () => {
+    const createPlot = async () => {
+      const project = await client.projects.create({ name: "test_project" });
+      return await client.lineplots.create({
+        project: project.key,
+        name: `plot_${uuid.create()}`,
+      });
+    };
+
+    it("should retrieve the line plots with the keys", async () => {
+      const [a, b] = await Promise.all([createPlot(), createPlot()]);
+      const { result } = await renderHookSuspended(
+        () => LinePlot.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the line plots is renamed", async () => {
+      const [a, b] = await Promise.all([createPlot(), createPlot()]);
+      const { result } = await renderHookSuspended(
+        () => LinePlot.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.lineplots.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
+    });
+  });
+
   describe("useCreate", () => {
     it("should create a new line plot", async () => {
       const project = await client.projects.create({

@@ -11,33 +11,26 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/platform/context-menu";
-import { ContextMenuItem } from "@/platform/group/ContextMenuItem";
-import { useCreateFromSelection } from "@/platform/group/useCreateFromSelection";
+import { CreateFromSelectionItem } from "@/platform/group/CreateFromSelectionItem";
 import { Tree } from "@/platform/tree";
 
 /** The menu for a tree selection of more than one resource type. */
 export const SelectionContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids, rootID, parentID },
-    state: { shape },
+    selection: { ids },
+    state,
   } = props;
-  const groupFromSelection = useCreateFromSelection();
   const hasUpdatePermission = Access.useUpdateGranted(ids);
+  const resources = Tree.useResources(state, ids);
   return (
     <ContextMenu.Menu>
       {hasUpdatePermission && (
         <>
-          <ContextMenuItem
-            ids={ids}
-            shape={shape}
-            rootID={rootID}
-            parentID={parentID}
-            onClick={() => groupFromSelection(props)}
-          />
+          <CreateFromSelectionItem {...props} />
           <Menu.Divider />
         </>
       )}
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       <ContextMenu.ReloadConsoleItem />
     </ContextMenu.Menu>
