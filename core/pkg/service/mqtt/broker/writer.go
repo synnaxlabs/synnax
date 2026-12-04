@@ -129,7 +129,7 @@ func (w Writer) update(
 				return Broker{}, err
 			}
 			updated.Key = key
-			if err = w.prepare(ctx, updated); err != nil {
+			if err := w.prepare(ctx, updated); err != nil {
 				return Broker{}, err
 			}
 			next = updated

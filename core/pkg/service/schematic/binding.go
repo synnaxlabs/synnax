@@ -73,10 +73,10 @@ func (w Writer) checkBindings(
 		case symbol.MissingRef:
 			continue
 		}
-		if err = checkStateBindings(i, cfg.States, states); err != nil {
+		if err := checkStateBindings(i, cfg.States, states); err != nil {
 			return err
 		}
-		if err = checkCommandBindings(i, cfg.Commands, commands); err != nil {
+		if err := checkCommandBindings(i, cfg.Commands, commands); err != nil {
 			return err
 		}
 	}

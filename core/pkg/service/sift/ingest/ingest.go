@@ -356,16 +356,16 @@ func (e *Engine) Stream(
 
 // stream catches up from storage until a pass is short, then sends live samples.
 func (e *Engine) stream(ctx context.Context, a *attempt, l *live) (err error) {
-	if err = l.open(ctx); err != nil {
+	if err := l.open(ctx); err != nil {
 		return err
 	}
 	var frames <-chan framer.Frame
 	defer func() { l.drop(a.progress, frames) }()
-	if err = e.catchUpUntilShort(ctx, a, l); err != nil {
+	if err := e.catchUpUntilShort(ctx, a, l); err != nil {
 		return err
 	}
 	frames = l.forward(a.progress)
-	if err = e.catchUp(ctx, a, l); err != nil {
+	if err := e.catchUp(ctx, a, l); err != nil {
 		return err
 	}
 	a.live = true
@@ -379,14 +379,14 @@ func (e *Engine) stream(ctx context.Context, a *attempt, l *live) (err error) {
 			if len(frames) == 0 {
 				a.idle = telem.Now()
 			}
-			if err = a.checkpoint(ctx, false); err != nil {
+			if err := a.checkpoint(ctx, false); err != nil {
 				return err
 			}
 		case fr, ok := <-frames:
 			if !ok {
 				return a.fallBehind(ctx, l.err())
 			}
-			if err = e.sendFrame(ctx, a, fr); err != nil {
+			if err := e.sendFrame(ctx, a, fr); err != nil {
 				return err
 			}
 		}
@@ -501,10 +501,10 @@ func (e *Engine) read(
 		data.SetBounds(span)
 		if data.SeekFirst() && data.Next(span.Span()) {
 			fr = fr.Extend(data.Value())
-		} else if err = data.Error(); err != nil {
+		} else if err := data.Error(); err != nil {
 			return err
 		}
-		if err = fn(fr); err != nil {
+		if err := fn(fr); err != nil {
 			return err
 		}
 	}

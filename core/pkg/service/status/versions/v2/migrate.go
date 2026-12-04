@@ -123,13 +123,13 @@ func migrateOwners(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) 
 	if err != nil {
 		return err
 	}
-	if err = ownParents(ctx, tx, ins, kept, rels, taken); err != nil {
+	if err := ownParents(ctx, tx, ins, kept, rels, taken); err != nil {
 		return err
 	}
 	relWriter := gorp.WrapWriter[string, ontology.Relationship](tx)
 	moved := make(map[resource.ID]resource.ID)
 	for _, k := range kept {
-		if err = applyPlan(ctx, writer, relWriter, k); err != nil {
+		if err := applyPlan(ctx, writer, relWriter, k); err != nil {
 			return err
 		}
 		if k.key != k.old.Key {
@@ -137,7 +137,7 @@ func migrateOwners(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) 
 			moved[id] = resource.ID{Type: resource.TypeStatus, Key: k.key}
 		}
 	}
-	if err = moveResources(ctx, tx, moved, dropped); err != nil {
+	if err := moveResources(ctx, tx, moved, dropped); err != nil {
 		return err
 	}
 	return moveRelationships(ctx, relWriter, rels, moved, dropped)
@@ -166,7 +166,7 @@ func planOwners(
 			}
 			if !found {
 				dropped.Add(resource.ID{Type: resource.TypeStatus, Key: o.Key})
-				if err = writer.Delete(ctx, o.Key); err != nil {
+				if err := writer.Delete(ctx, o.Key); err != nil {
 					return nil, nil, nil, err
 				}
 				continue
@@ -204,7 +204,7 @@ func applyPlan(
 		}
 	}
 	next.Key, next.Owner = p.key, p.owner
-	if err = writer.Set(ctx, next); err != nil {
+	if err := writer.Set(ctx, next); err != nil {
 		return err
 	}
 	if p.key == p.old.Key {
@@ -308,10 +308,10 @@ func moveResources(
 			return err
 		}
 		res.ID = to
-		if err = writer.Set(ctx, res); err != nil {
+		if err := writer.Set(ctx, res); err != nil {
 			return err
 		}
-		if err = writer.Delete(ctx, from.String()); err != nil {
+		if err := writer.Delete(ctx, from.String()); err != nil {
 			return err
 		}
 	}

@@ -241,7 +241,7 @@ func (s *Service) retrieveEmbedded(
 	switch {
 	case err == nil:
 		q = q.Where(MatchKeys(Key(binary.LittleEndian.Uint32(b))))
-		if err = closer.Close(); err != nil {
+		if err := closer.Close(); err != nil {
 			return r, err
 		}
 	case errors.Is(err, query.ErrNotFound):
@@ -276,16 +276,16 @@ func (s *Service) RetrieveOrCreateEmbedded(
 			if r, err = Reduce(Rack{Name: name, Embedded: true}, acts...); err != nil {
 				return err
 			}
-			if err = w.Create(ctx, &r); err != nil {
+			if err := w.Create(ctx, &r); err != nil {
 				return err
 			}
 		case err != nil:
 			return err
 		case len(acts) > 0:
-			if err = w.Apply(ctx, r.Key, acts...); err != nil {
+			if err := w.Apply(ctx, r.Key, acts...); err != nil {
 				return err
 			}
-			if err = s.NewRetrieve().
+			if err := s.NewRetrieve().
 				Where(MatchKeys(r.Key)).
 				Entry(&r).
 				Exec(ctx, tx); err != nil {

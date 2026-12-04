@@ -119,7 +119,7 @@ func (c cutover) run(ctx context.Context, devices *legacy.Service) error {
 	for i, d := range rows {
 		var err error
 		if props[i], err = decode(d.Properties); err != nil {
-			if err = legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error()); err != nil {
+			if err := legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error()); err != nil {
 				return err
 			}
 			continue
@@ -208,7 +208,7 @@ func (c cutover) moveChassis(
 		if modules, err = c.detachModules(ctx, next.Key); err != nil {
 			return err
 		}
-		if err = w.Delete(ctx, next.Key); err != nil {
+		if err := w.Delete(ctx, next.Key); err != nil {
 			return err
 		}
 	}
@@ -318,7 +318,7 @@ func (c cutover) moveDevice(
 		return legacy.Quarantine(ctx, c.tx, c.ins, d, err.Error())
 	}
 	var found []device.Device
-	if err = c.svc.Devices.NewRetrieve().
+	if err := c.svc.Devices.NewRetrieve().
 		Where(sameHardware(next)).
 		Entries(&found).
 		Exec(ctx, c.tx); err != nil {
@@ -332,12 +332,12 @@ func (c cutover) moveDevice(
 		if found[0].Alias != "" {
 			next.Alias = found[0].Alias
 		}
-		if err = w.Delete(ctx, found[0].Key); err != nil {
+		if err := w.Delete(ctx, found[0].Key); err != nil {
 			return err
 		}
 	}
 	next.Key = legacy.TypedKey(d.Key)
-	if err = w.Create(ctx, &next); err != nil {
+	if err := w.Create(ctx, &next); err != nil {
 		return err
 	}
 	return c.finish(

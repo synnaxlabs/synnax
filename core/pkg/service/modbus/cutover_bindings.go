@@ -233,7 +233,7 @@ func taskConfigs(
 		storedReads  []ReadConfig
 		storedWrites []WriteConfig
 	)
-	if err = gorp.NewRetrieve[uuid.UUID, ReadConfig]().
+	if err := gorp.NewRetrieve[uuid.UUID, ReadConfig]().
 		Where(gorp.Match(func(_ gorp.Context, c *ReadConfig) (bool, error) {
 			return !snapshots.Contains(c.Key), nil
 		})).
@@ -241,7 +241,7 @@ func taskConfigs(
 		Exec(ctx, tx); err != nil {
 		return nil, nil, err
 	}
-	if err = gorp.NewRetrieve[uuid.UUID, WriteConfig]().
+	if err := gorp.NewRetrieve[uuid.UUID, WriteConfig]().
 		Where(gorp.Match(func(_ gorp.Context, c *WriteConfig) (bool, error) {
 			return !snapshots.Contains(c.Key), nil
 		})).

@@ -538,7 +538,7 @@ func (s *scanner) listen(
 	for _, f := range filters {
 		subs[f] = 0
 	}
-	if err = waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
+	if err := waitSubscribe(ctx, client.SubscribeMultiple(subs, nil)); err != nil {
 		return err
 	}
 	timer := time.NewTimer(duration)

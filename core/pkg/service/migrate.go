@@ -109,7 +109,7 @@ func newGroupRemovalReport(
 					Description: r.Describe(noun, name),
 					Time:        telem.Now(),
 				}
-				if err = w.Set(ctx, &s); err != nil {
+				if err := w.Set(ctx, &s); err != nil {
 					return err
 				}
 			}
@@ -149,7 +149,7 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 				Ambient: storedArcSymbols(),
 			}
 			var arcs []arc.Arc
-			if err = gorp.NewRetrieve[arc.Key, arc.Arc]().
+			if err := gorp.NewRetrieve[arc.Key, arc.Arc]().
 				Entries(&arcs).
 				Exec(ctx, tx); err != nil {
 				return err
@@ -390,14 +390,14 @@ func newRenameReport(res *resource.Service, statuses *status.Service) gorp.Migra
 				if err != nil {
 					return err
 				}
-				if err = w.Set(ctx, &s); err != nil {
+				if err := w.Set(ctx, &s); err != nil {
 					return err
 				}
 			}
-			if err = reportTextSites(ctx, tx, res, w); err != nil {
+			if err := reportTextSites(ctx, tx, res, w); err != nil {
 				return err
 			}
-			if err = channelv1.ClearTextSites(ctx, tx); err != nil {
+			if err := channelv1.ClearTextSites(ctx, tx); err != nil {
 				return err
 			}
 			return channelv1.ClearRenames(ctx, tx)
@@ -435,7 +435,7 @@ func reportTextSites(
 			return errors.Newf("staged text site of %s names no record", site.Holder)
 		}
 		s := textSiteStatus(site, holder)
-		if err = w.Set(ctx, &s); err != nil {
+		if err := w.Set(ctx, &s); err != nil {
 			return err
 		}
 	}

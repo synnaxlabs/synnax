@@ -71,25 +71,25 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if err != nil {
 			return resource.ID{}, validate.PathedError(err, "parent")
 		}
-		if err = project.ValidateGroup(
+		if err := project.ValidateGroup(
 			ctx, tx, proj, opts.Group, resource.TypeSchematic,
 		); err != nil {
 			return resource.ID{}, err
 		}
 		sch.Group, sch.Project = nil, nil
 		if isOld {
-			if err = s.importOld(ctx, tx, &sch, old, opts.Retrievable); err != nil {
+			if err := s.importOld(ctx, tx, &sch, old, opts.Retrievable); err != nil {
 				return resource.ID{}, err
 			}
 		}
-		if err = s.fitNodes(ctx, tx, &sch); err != nil {
+		if err := s.fitNodes(ctx, tx, &sch); err != nil {
 			return resource.ID{}, err
 		}
 		if _, err = s.table.DropDangling(ctx, tx, &sch); err != nil {
 			return resource.ID{}, err
 		}
 		sch.Group, sch.Project = opts.Group, &proj
-		if err = s.NewWriter(tx).Create(ctx, &sch); err != nil {
+		if err := s.NewWriter(tx).Create(ctx, &sch); err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(sch.Key), nil

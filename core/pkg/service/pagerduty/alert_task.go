@@ -100,7 +100,7 @@ func resolveRoutingKey(
 	value := string(values[key])
 	v := validate.New("pagerduty.task_config")
 	v.Ternary("routing_key", len(value) != 32, "must be exactly 32 characters")
-	if err = v.Error(); err != nil {
+	if err := v.Error(); err != nil {
 		return "", err
 	}
 	return value, nil

@@ -161,7 +161,7 @@ func (s scanner) testConnection(ctx context.Context, cmd task.Command) error {
 	if err = g.Command.Args.Unmarshal(&args); err != nil {
 		return errors.Wrap(err, "invalid connection")
 	}
-	if err = args.Connection.validate(); err != nil {
+	if err := args.Connection.validate(); err != nil {
 		return err
 	}
 	apiKey, ok := values[args.Connection.APIKey]

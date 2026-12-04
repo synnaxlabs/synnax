@@ -196,13 +196,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 				return Table{}, err
 			}
 			next.Group, next.Project = placed.Group, placed.Project
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return Table{}, err
 			}
-			if err = validateUniqueKeys(next); err != nil {
+			if err := validateUniqueKeys(next); err != nil {
 				return Table{}, err
 			}
-			if err = validateRowLengths(next); err != nil {
+			if err := validateRowLengths(next); err != nil {
 				return Table{}, err
 			}
 			return next, project.CheckMember(next.Project)

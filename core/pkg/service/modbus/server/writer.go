@@ -330,7 +330,7 @@ func (w Writer) update(
 				return Server{}, err
 			}
 			updated.Key = key
-			if err = validateServer(updated); err != nil {
+			if err := validateServer(updated); err != nil {
 				return Server{}, err
 			}
 			next = updated

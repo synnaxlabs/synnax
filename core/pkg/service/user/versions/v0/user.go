@@ -27,7 +27,7 @@ func (u *User) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = xmsgpack.Unmarshal(raw, (*alias)(u)); err != nil {
+	if err := xmsgpack.Unmarshal(raw, (*alias)(u)); err != nil {
 		return err
 	}
 	keyIsNil := u.Key == uuid.Nil()
@@ -37,7 +37,7 @@ func (u *User) DecodeMsgpack(dec *msgpack.Decoder) error {
 			Username string
 			Key      Key
 		}
-		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
+		if err := xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		if keyIsNil {

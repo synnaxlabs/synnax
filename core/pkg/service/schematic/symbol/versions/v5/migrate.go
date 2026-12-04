@@ -93,14 +93,14 @@ func NewMigration(cfg MigrationConfig) gorp.Migration {
 			defer func() { err = errors.Combine(err, iter.Close()) }()
 			for iter.First(); iter.Valid(); iter.Next() {
 				old := iter.Value()
-				if err = iter.Error(); err != nil {
+				if err := iter.Error(); err != nil {
 					return err
 				}
 				var s Symbol
 				if s, err = migrateStored(ctx, *old, intern, ins); err != nil {
 					return errors.Wrapf(err, "symbol %v", old.Key)
 				}
-				if err = writer.Set(ctx, s); err != nil {
+				if err := writer.Set(ctx, s); err != nil {
 					return err
 				}
 			}

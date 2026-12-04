@@ -123,10 +123,10 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, nodes: nodes}
 			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
-				if err = m.run(ctx, d); err != nil {
+				if err := m.run(ctx, d); err != nil {
 					return err
 				}
-				if err = w.Delete(ctx, d.Key); err != nil {
+				if err := w.Delete(ctx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -154,7 +154,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
 	}
 	next := m.server(d, p.Connection)
-	if err = m.credentials(ctx, d, p.Connection, &next); err != nil {
+	if err := m.credentials(ctx, d, p.Connection, &next); err != nil {
 		return err
 	}
 	if err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next); err != nil {
@@ -173,7 +173,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 			zap.String("name", d.Name),
 		)
 	}
-	if err = device.CarryStatus[server.StatusDetails](
+	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),
 	); err != nil {
 		return err

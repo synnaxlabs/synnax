@@ -115,10 +115,10 @@ func (s *Service) legacyMigration(cfg ServiceConfig) gorp.Migration {
 			m := move{cfg: cfg, svc: s, tx: tx, ins: ins, overrides: overrides}
 			w := cfg.Legacy.NewWriter(tx)
 			for _, d := range rows {
-				if err = m.run(ctx, d); err != nil {
+				if err := m.run(ctx, d); err != nil {
 					return err
 				}
-				if err = w.Delete(ctx, d.Key); err != nil {
+				if err := w.Delete(ctx, d.Key); err != nil {
 					return err
 				}
 			}
@@ -165,7 +165,7 @@ func (m move) run(ctx context.Context, d device.Device) error {
 			zap.String("name", d.Name),
 		)
 	}
-	if err = device.CarryStatus[server.StatusDetails](
+	if err := device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, server.ResourceID(next.Key),
 	); err != nil {
 		return err

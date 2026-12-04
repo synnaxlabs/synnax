@@ -37,7 +37,7 @@ func (s *Service) SecretMigration(names config.TaskNames) gorp.Migration {
 				return err
 			}
 			for key := range staged {
-				if err = tx.Delete(ctx, v2.PlainRoutingKeyKVKey(key)); err != nil {
+				if err := tx.Delete(ctx, v2.PlainRoutingKeyKVKey(key)); err != nil {
 					return err
 				}
 			}
@@ -88,7 +88,7 @@ func stagedRoutingKeys(tx gorp.Tx) (map[uuid.UUID]string, error) {
 		}
 		staged[key] = string(iter.Value())
 	}
-	if err = errors.Combine(iter.Error(), iter.Close()); err != nil {
+	if err := errors.Combine(iter.Error(), iter.Close()); err != nil {
 		return nil, err
 	}
 	return staged, nil

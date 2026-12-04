@@ -113,7 +113,7 @@ func (w Writer) Update(
 				return Chassis{}, err
 			}
 			updated.Key = key
-			if err = updated.Validate(); err != nil {
+			if err := updated.Validate(); err != nil {
 				return Chassis{}, err
 			}
 			next = updated

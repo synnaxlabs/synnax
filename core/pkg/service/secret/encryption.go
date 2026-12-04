@@ -112,10 +112,10 @@ func createExclusive(path, data string) (err error) {
 	defer func() { err = errors.Combine(err, os.Remove(tmp.Name())) }()
 	_, err = tmp.WriteString(data)
 	err = errors.Combine(err, tmp.Sync())
-	if err = errors.Combine(err, tmp.Close()); err != nil {
+	if err := errors.Combine(err, tmp.Close()); err != nil {
 		return err
 	}
-	if err = os.Link(tmp.Name(), path); err != nil {
+	if err := os.Link(tmp.Name(), path); err != nil {
 		return err
 	}
 	return syncDir(dir)
@@ -159,7 +159,7 @@ func loadDataKey(
 	if errors.Is(err, query.ErrNotFound) {
 		dataKey := NewEncryptionKey()
 		sealed = outer.Seal(nil, nil, dataKey[:], dataKeyKey)
-		if err = db.Set(ctx, dataKeyKey, sealed); err != nil {
+		if err := db.Set(ctx, dataKeyKey, sealed); err != nil {
 			return EncryptionKey{}, err
 		}
 		return dataKey, nil
@@ -168,7 +168,7 @@ func loadDataKey(
 		return EncryptionKey{}, err
 	}
 	plain, openErr := outer.Open(nil, nil, sealed, dataKeyKey)
-	if err = closer.Close(); err != nil {
+	if err := closer.Close(); err != nil {
 		return EncryptionKey{}, err
 	}
 	if openErr != nil {

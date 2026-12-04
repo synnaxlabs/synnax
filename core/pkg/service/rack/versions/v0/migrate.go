@@ -71,13 +71,13 @@ func renameEmbeddedRack(
 
 	for iter.First(); iter.Valid(); iter.Next() {
 		r := iter.Value()
-		if err = iter.Error(); err != nil {
+		if err := iter.Error(); err != nil {
 			return err
 		}
 		if r.Name == v1Name {
 			r.Name = v2Name
 			r.Embedded = true
-			if err = writer.Set(ctx, *r); err != nil {
+			if err := writer.Set(ctx, *r); err != nil {
 				return err
 			}
 			ins.L.Info("renamed embedded rack from v1 to v2",
@@ -103,7 +103,7 @@ func backfillStatuses(ctx context.Context, tx gorp.Tx, cfg MigrationConfig) erro
 	var racks []Rack
 	for iter.First(); iter.Valid(); iter.Next() {
 		r := iter.Value()
-		if err = iter.Error(); err != nil {
+		if err := iter.Error(); err != nil {
 			return err
 		}
 		racks = append(racks, *r)

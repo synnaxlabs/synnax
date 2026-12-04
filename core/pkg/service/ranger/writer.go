@@ -108,10 +108,10 @@ func (w Writer) apply(ctx context.Context, key Key, acts []Action) error {
 			if err != nil {
 				return Range{}, err
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return Range{}, err
 			}
-			if err = w.validate(next); err != nil {
+			if err := w.validate(next); err != nil {
 				return Range{}, err
 			}
 			return next, nil

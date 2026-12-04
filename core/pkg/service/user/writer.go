@@ -82,7 +82,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 					u.Name,
 				)
 			}
-			if err = next.Validate(); err != nil {
+			if err := next.Validate(); err != nil {
 				return User{}, err
 			}
 			return next, nil

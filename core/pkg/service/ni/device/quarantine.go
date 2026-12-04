@@ -143,10 +143,10 @@ func quarantineDevice(
 	if err != nil {
 		return err
 	}
-	if err = tx.Set(ctx, []byte(quarantinePrefix+d.Key.String()), b); err != nil {
+	if err := tx.Set(ctx, []byte(quarantinePrefix+d.Key.String()), b); err != nil {
 		return err
 	}
-	if err = gorp.WrapWriter[v2.Key, v2.Device](tx).Delete(ctx, d.Key); err != nil {
+	if err := gorp.WrapWriter[v2.Key, v2.Device](tx).Delete(ctx, d.Key); err != nil {
 		return err
 	}
 	return statuses.NewWriter(tx).DeleteOwned(ctx, ResourceID(d.Key))
