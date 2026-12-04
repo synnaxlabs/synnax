@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -313,8 +314,7 @@ var _ = Describe("Tombstone", func() {
 		})
 
 	It(
-		"Should refuse a commit and a writer start that reach a delete in flight, until "+
-			"its release",
+		"Should refuse a commit that reaches a delete in flight, until its release",
 		func() {
 			a = &appended{}
 			s = MustSucceed(state.Open(config(a), sample()))
@@ -334,19 +334,93 @@ var _ = Describe("Tombstone", func() {
 				conflict(),
 				MatchError(ContainSubstring("reaches the claim of a delete from 100")),
 			))
-			Expect(s.OpenWriter(context.Background(), state.WriterConfig{
-				Keys:    []state.WriterKey{{Key: 6, DataType: 4}},
-				Clock:   5,
-				Start:   150,
-				Bounded: true,
-			})).Error().To(SatisfyAll(
-				conflict(),
-				MatchError(ContainSubstring("reaches the claim of a delete from 100")),
-			))
 			Expect(d.Release()).To(Succeed())
 			Expect(w.Commit(backfill)).To(Succeed())
 		},
 	)
+
+	Describe("A writer open that reaches a delete in flight", func() {
+		type opened struct {
+			W   *state.Writer
+			Err error
+		}
+		var d *state.Delete
+		BeforeEach(func() {
+			run(s)
+			d = MustSucceed(s.BeginDelete(6, 100, 200))
+		})
+
+		// open opens a writer of key 6 from start in the background.
+		open := func(ctx context.Context, start telem.TimeStamp, bounded bool) chan opened {
+			ch := make(chan opened, 1)
+			go func() {
+				w, err := s.OpenWriter(ctx, state.WriterConfig{
+					Keys:    []state.WriterKey{{Key: 6, DataType: 4}},
+					Clock:   5,
+					Start:   start,
+					Bounded: bounded,
+				})
+				ch <- opened{W: w, Err: err}
+			}()
+			return ch
+		}
+
+		// release releases d, and returns the writer that ch then gets.
+		release := func(ch chan opened) *state.Writer {
+			GinkgoHelper()
+			Consistently(ch, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			var o opened
+			Eventually(ch).Should(Receive(&o))
+			Expect(o.Err).To(Succeed())
+			return o.W
+		}
+
+		It("Should make a bounded writer that starts in the range wait until the "+
+			"release, and open one that starts before the range at once", func() {
+			before := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Keys:    []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock:   5,
+				Start:   50,
+				Bounded: true,
+			}))
+			Expect(before.Close()).To(Succeed())
+			Expect(release(open(context.Background(), 150, true)).Close()).
+				To(Succeed())
+		})
+
+		It("Should make a writer that is not bounded and starts before the range wait "+
+			"until the release", func() {
+			Expect(release(open(context.Background(), 50, false)).Close()).
+				To(Succeed())
+		})
+
+		It(
+			"Should return the error of ctx when ctx ends during the wait, and leave no "+
+				"claim",
+			func() {
+				ctx, cancel := context.WithCancel(context.Background())
+				ch := open(ctx, 150, true)
+				Consistently(ch, 50*time.Millisecond).ShouldNot(Receive())
+				cancel()
+				Eventually(
+					ch,
+				).Should(Receive(HaveField("Err", MatchError(context.Canceled))))
+				Expect(d.Release()).To(Succeed())
+				Expect(MustSucceed(s.BeginDelete(6, 100, 200)).Release()).To(Succeed())
+			},
+		)
+
+		It("Should end the wait when the state closes", func() {
+			ch := open(context.Background(), 150, true)
+			Consistently(ch, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(s.Close()).To(Succeed())
+			Eventually(ch).Should(Receive(HaveField(
+				"Err",
+				MatchError(ContainSubstring("state is closed")),
+			)))
+		})
+	})
 
 	It("Should log no Seal of a segment that a writer sealed in view when a Tombstone "+
 		"cuts its durable pointers, and apply the writer's Seal after its commit",

@@ -249,10 +249,9 @@ func (db *DB) removeDirs(names ...string) {
 // Writers that open on tr in a channel it deletes, or in a dependent of an index it
 // deletes, wait until it releases tr. So does CreateChannel of a new dependent. It
 // releases tr before it calls the history handlers, so a handler may call the DB. On
-// the pointer log layout, DeleteTimeRange waits until Run or Close starts, and a writer
-// that opens in tr or a commit that reaches tr fails in place of the wait, as does
-// DeleteTimeRange when the claim of an open writer reaches tr. Each failure wraps
-// validate.ErrValidation.
+// the pointer log layout, DeleteTimeRange waits until Run or Close starts, a commit
+// that reaches tr fails, and so does DeleteTimeRange when the claim of an open writer
+// reaches tr. Each failure wraps validate.ErrValidation.
 func (db *DB) DeleteTimeRange(
 	ctx context.Context,
 	chs []ChannelKey,

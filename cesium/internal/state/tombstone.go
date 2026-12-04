@@ -303,17 +303,23 @@ func (r *beginDeleteRequest) run(s *State) {
 			}
 		}
 	}
-	r.d.c = &claim{start: r.start, end: last, bounded: true}
+	r.d.c = &claim{
+		start:    r.start,
+		end:      last,
+		bounded:  true,
+		released: make(chan struct{}),
+	}
 	ch.claims = append(ch.claims, r.d.c)
 	r.d.done <- nil
 }
 
 // BeginDelete claims the time range from start to end of key for a delete, and returns
 // the durable pointers at its ends, from which the caller builds the cuts of a
-// Tombstone. Until Release, a commit or a writer start that reaches the range gets an
-// error that wraps validate.ErrValidation, so the durable view of the range does not
-// change. It returns an error that wraps validate.ErrValidation when the claim of a
-// writer or another delete reaches the range.
+// Tombstone. Until Release, a commit that reaches the range gets an error that wraps
+// validate.ErrValidation, and a writer open whose claim reaches it waits, so the
+// durable view of the range does not change. It returns an error that wraps
+// validate.ErrValidation when the claim of a writer or another delete reaches the
+// range.
 func (s *State) BeginDelete(key uint32, start, end telem.TimeStamp) (*Delete, error) {
 	d := &Delete{s: s, key: key, done: make(chan error, 1)}
 	if err := s.enqueue(&beginDeleteRequest{d: d, start: start, end: end}); err != nil {
@@ -349,17 +355,21 @@ type releaseDeleteRequest struct{ d *Delete }
 func (r *releaseDeleteRequest) fail(err error) { r.d.done <- err }
 
 func (r *releaseDeleteRequest) run(s *State) {
-	if ch := s.core.channels[r.d.key]; ch != nil && r.d.c != nil {
-		ch.claims = slices.DeleteFunc(
-			ch.claims,
-			func(c *claim) bool { return c == r.d.c },
-		)
+	if r.d.c != nil {
+		if ch := s.core.channels[r.d.key]; ch != nil {
+			ch.claims = slices.DeleteFunc(
+				ch.claims,
+				func(c *claim) bool { return c == r.d.c },
+			)
+		}
+		close(r.d.c.released)
 	}
 	r.d.done <- nil
 }
 
-// Release drops the claim of d. The caller releases it after the ack of the Tombstone,
-// which comes after the state applies it.
+// Release drops the claim of d, and wakes each writer open that waits for it. The
+// caller releases it after the ack of the Tombstone, which comes after the state
+// applies it.
 func (d *Delete) Release() error {
 	if err := d.s.enqueue(&releaseDeleteRequest{d: d}); err != nil {
 		return err

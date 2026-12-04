@@ -71,13 +71,16 @@ type WriterConfig struct {
 	Drops uint64
 }
 
-// claim is the time range that a writer may write on one key. A pin keeps stamps that a
-// writer writes against from a delete, and conflicts with no writer.
+// claim is the time range that a writer may write on one key, or that a delete holds.
+// A pin keeps stamps that a writer writes against from a delete, and conflicts with no
+// writer.
 type claim struct {
 	w          *Writer
 	start, end telem.TimeStamp
 	bounded    bool
 	pinned     bool
+	// released closes when the delete of a claim with no writer releases it.
+	released chan struct{}
 }
 
 func (c *claim) reaches(first, last telem.TimeStamp) bool {
@@ -116,21 +119,32 @@ func (w *Writer) call(r request) error {
 	return wait(w.s, w.done)
 }
 
-type openRequest struct{ w *Writer }
+type openRequest struct {
+	w *Writer
+	// released is that of the delete claim that the open waits for, or nil when the
+	// open ran. The owner sets it before it answers.
+	released <-chan struct{}
+}
 
 func (r *openRequest) fail(err error) { r.w.done <- err }
 
-func (r *openRequest) run(s *State) { r.w.done <- s.openWriter(r.w) }
+func (r *openRequest) run(s *State) {
+	var err error
+	r.released, err = s.openWriter(r.w)
+	r.w.done <- err
+}
 
 // OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound
 // when one of its keys or its clock has a live delete intent, or when a Drop after
-// cfg.Drops dropped one of its keys. It returns an error that wraps
-// validate.ErrValidation when the start lies in stored data of one of its keys, when a
-// bounded claim starts inside another claim, or when another writer that is not bounded
-// claims one of its keys. The writer takes over each open segment of its keys that no
-// writer holds, when it has the same clock, type, and version, and every commit of it
-// is durable. The open queues until Run runs it: when ctx ends first, OpenWriter
-// returns the error of ctx, and the open never runs.
+// cfg.Drops dropped one of its keys. When the claim of a key it writes reaches the
+// claim of a delete, it waits until the delete releases it and tries again. It
+// returns an error that wraps validate.ErrValidation when the start lies in stored
+// data of one of its keys, when a bounded claim starts inside the claim of another
+// writer, or when another writer that is not bounded claims one of its keys. The writer
+// takes over each open segment of its keys that no writer holds, when it has the same
+// clock, type, and version, and every commit of it is durable. The open queues until
+// Run runs it: when ctx ends first, or during a wait, OpenWriter returns the error of
+// ctx, and the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
 		s:      s,
@@ -143,10 +157,21 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 	for _, k := range cfg.Keys {
 		w.types[k.Key] = k.DataType
 	}
-	if err := waitFor(ctx, s, &openRequest{w: w}, w.done); err != nil {
-		return nil, err
+	for {
+		r := &openRequest{w: w}
+		if err := waitFor(ctx, s, r, w.done); err != nil {
+			return nil, err
+		}
+		if r.released == nil {
+			return w, nil
+		}
+		select {
+		case <-r.released:
+		case <-s.exit:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
-	return w, nil
 }
 
 // checkDropped returns a not-found error when a Drop after the read of the channels of
@@ -163,14 +188,29 @@ func (s *State) checkDropped(w *Writer) error {
 	return nil
 }
 
-func (s *State) openWriter(w *Writer) error {
+// openWriter opens w, or returns the released channel of a delete claim that the claim
+// of w reaches, before it checks the stored data that the delete changes.
+func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 	if err := s.checkDropped(w); err != nil {
-		return err
+		return nil, err
 	}
 	start := w.cfg.Start
 	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
 	if err := s.core.liveIntent(keys); err != nil {
-		return err
+		return nil, err
+	}
+	end := telem.TimeStamp(math.MaxInt64)
+	if w.cfg.Bounded {
+		end = start
+	}
+	for key := range w.types {
+		if ch := s.core.channels[key]; ch != nil {
+			for _, o := range ch.claims {
+				if o.w == nil && o.reaches(start, end) {
+					return o.released, nil
+				}
+			}
+		}
 	}
 	for key := range w.types {
 		ch := s.core.channels[key]
@@ -178,7 +218,7 @@ func (s *State) openWriter(w *Writer) error {
 			continue
 		}
 		if p, ok := ch.overlaps(start, start, false); ok {
-			return errors.Wrapf(
+			return nil, errors.Wrapf(
 				errConflict,
 				"writer of key %d starts at %d, inside its "+
 					"stored data from %d to %d",
@@ -191,14 +231,14 @@ func (s *State) openWriter(w *Writer) error {
 		for _, o := range ch.claims {
 			refused := false
 			switch {
-			case o.pinned:
-			case w.cfg.Bounded, o.w == nil:
+			case o.pinned, o.w == nil:
+			case w.cfg.Bounded:
 				refused = o.reaches(start, start)
 			default:
 				refused = !o.bounded
 			}
 			if refused {
-				return errors.Wrapf(
+				return nil, errors.Wrapf(
 					errConflict,
 					"writer of key %d starting at %d reaches the claim of %s from %d",
 					key,
@@ -208,10 +248,6 @@ func (s *State) openWriter(w *Writer) error {
 				)
 			}
 		}
-	}
-	end := telem.TimeStamp(math.MaxInt64)
-	if w.cfg.Bounded {
-		end = start
 	}
 	for _, key := range keys {
 		if _, ok := w.claims[key]; ok {
@@ -231,7 +267,7 @@ func (s *State) openWriter(w *Writer) error {
 	}
 	s.takeOver(w)
 	s.storeKeysIfChanged()
-	return nil
+	return nil, nil
 }
 
 // liveIntent returns an error that wraps channel.ErrNotFound for the first of keys with
