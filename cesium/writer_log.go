@@ -737,8 +737,8 @@ func (w *logWriter) endStretch(
 // sync syncs every segment with unsynced bytes, then logs the records since the last
 // sync and waits until they are durable. A failed segment sync, or an entry that the
 // log refuses, takes the samples that no durable record covers out of view, reports
-// their time ranges to history, and logs the Seal of each segment at its durable
-// length, in the delete reserve.
+// their time ranges to history, and logs the Seal of each segment at its durable length
+// and each Seal of the lost entry again, in the delete reserve.
 func (w *logWriter) sync(ctx context.Context) error {
 	handles := slices.Clone(w.sealed)
 	for _, lk := range w.keys {
@@ -748,10 +748,8 @@ func (w *logWriter) sync(ctx context.Context) error {
 	}
 	err := w.e.budget.Sync(handles)
 	if err != nil {
-		lost := len(w.pendingSeals)
 		w.resetEntry()
 		err = errors.Join(err, w.takeBack(ctx))
-		w.logSealsAgain(lost)
 	} else {
 		for _, lk := range w.keys {
 			lk.dirty = false
@@ -766,10 +764,7 @@ func (w *logWriter) sync(ctx context.Context) error {
 		flushErr = errors.Join(flushErr, takeErr)
 	default:
 		// The log took none of the entry, so the clock write goes back.
-		lost := len(w.pendingSeals)
-		takeErr := w.takeBack(ctx)
-		w.logSealsAgain(lost)
-		flushErr = errors.Join(flushErr, takeErr, w.flush())
+		flushErr = errors.Join(flushErr, w.takeBack(ctx), w.flush())
 	}
 	err = errors.Join(err, flushErr)
 	for _, h := range w.sealed {
@@ -779,26 +774,22 @@ func (w *logWriter) sync(ctx context.Context) error {
 	return err
 }
 
-// takeBack takes back the samples of w that no durable record covers, reports their
-// time ranges to history, and adds the Seals of their segments to the entry, which may
-// use the delete reserve, since a full log refuses a fenced Seal.
+// takeBack takes back the samples of w that no durable record covers after a lost
+// entry, reports their time ranges to history, and adds the Seals of their segments to
+// the entry, then each Seal of the lost entry again. The entry may use the delete
+// reserve, since a full log refuses a fenced Seal.
 func (w *logWriter) takeBack(ctx context.Context) error {
 	seals, taken, err := w.st.TakeBack()
 	w.reportTaken(ctx, taken)
 	for i := range seals {
 		w.entry.AddDeleteSeal(&seals[i])
 	}
-	w.pendingSeals = append(w.pendingSeals, seals...)
-	return err
-}
-
-// logSealsAgain adds the first n Seals of pendingSeals, which an entry that the log did
-// not take held, to the entry again, in the delete reserve. Each goes in as a copy,
-// since the log hands the records of an entry to the state.
-func (w *logWriter) logSealsAgain(n int) {
-	for _, seal := range w.pendingSeals[:n] {
+	// Each goes in as a copy, since the log hands the records of an entry to the state.
+	for _, seal := range w.pendingSeals {
 		w.entry.AddDeleteSeal(&seal)
 	}
+	w.pendingSeals = append(w.pendingSeals, seals...)
+	return err
 }
 
 // reportTaken reports to history each time range that a take back took out of view.

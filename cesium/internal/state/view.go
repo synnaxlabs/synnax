@@ -31,8 +31,8 @@ type segEntry struct {
 	dur     durable
 	// holder is the writer that holds the open segment, or nil.
 	holder *Writer
-	// commits holds the alignment and first stamp of each visible commit of the segment
-	// that no durable record covers, in commit order. A durable Seal frees it.
+	// commits holds the alignment and first stamp of each commit of the segment that no
+	// durable record covers, in commit order. A durable Seal frees it.
 	commits []commitStart
 }
 
@@ -43,7 +43,7 @@ func (s *segEntry) trimCommits(end telem.Alignment) {
 	for i < len(s.commits) && s.commits[i].alignment < end {
 		i++
 	}
-	s.commits = slices.Delete(s.commits, 0, i)
+	s.commits = s.commits[i:]
 }
 
 // commitStart is the alignment and the stamp of the first sample of a commit.
