@@ -145,7 +145,6 @@ export const Connect = ({
   );
 };
 
-
 export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
 
 const HEADER = ["Sift environment", "Connect"];
