@@ -126,7 +126,7 @@ export const createTreeItems = (
         {isSingle && hasUpdatePermission && (
           <ContextMenu.RenameItem
             onClick={() => rename(first)}
-            triggerIndicator={ContextMenu.RENAME_TRIGGER}
+            shortcut={ContextMenu.RENAME_COMMAND}
           />
         )}
         <Menu.Divider />

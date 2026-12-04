@@ -66,8 +66,15 @@ const fieldKeeps = (chord: Chord): boolean =>
   FIELD_CHORDS.has(format([chord])) ||
   (!chord.alt && !chord.control && CARET_KEYS.has(chord.key));
 
+// Alt with a character types a symbol on macOS, and Alt with a caret key moves by word,
+// so only Alt with a key that types nothing, such as Enter or F2, leaves the field.
+const typesNothing = ({ key }: Chord): boolean =>
+  key.length > 1 && key !== "Space" && key !== "Plus" && !CARET_KEYS.has(key);
+
 const reachesCommands = (chord: Chord): boolean =>
-  chord.key === "Escape" || (chord.mod && !fieldKeeps(chord));
+  chord.key === "Escape" ||
+  (chord.mod && !fieldKeeps(chord)) ||
+  (chord.alt && typesNothing(chord));
 
 interface Handler {
   command: string;

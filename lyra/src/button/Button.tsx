@@ -51,10 +51,11 @@ export interface ExtensionProps
    */
   command?: string;
   /**
-   * Shows a command's keys beside the label. true shows the keys of `command`; a
-   * command name shows that command's keys, for a button whose key runs elsewhere.
+   * Shows keys beside the label. true shows the keys of `command`; a command name shows
+   * that command's keys, for a button whose key runs elsewhere; a binding shows keys
+   * that no command owns, such as the Enter of a list cursor.
    */
-  shortcut?: boolean | string;
+  shortcut?: boolean | string | Shortcut.Binding;
   /** Overrides the label color without moving the chassis off its variant. */
   textColor?: Text.TextProps["color"];
   /** The text variant of the label. */
@@ -93,12 +94,15 @@ const COLOR_VARIABLE = CSS.variable("btn-color");
 const TEXT_COLOR_VARIABLE = CSS.variable("btn-text-color");
 const DELAY_VARIABLE = CSS.variable("btn-delay");
 
+type Shown = { command: string } | { binding: Shortcut.Binding };
+
 const resolveShortcut = (
-  shortcut: boolean | string | undefined,
+  shortcut: ExtensionProps["shortcut"],
   command: string | undefined,
-): string | undefined => {
-  if (shortcut === true) return command;
-  if (typeof shortcut === "string") return shortcut;
+): Shown | undefined => {
+  if (shortcut === true) return command == null ? undefined : { command };
+  if (typeof shortcut === "string") return { command: shortcut };
+  if (Array.isArray(shortcut)) return { binding: shortcut };
   return undefined;
 };
 
@@ -275,7 +279,7 @@ export const Button = <E extends ElementType = "button">(
           className={CSS.B("trigger-indicator")}
           aria-label="trigger-indicator"
           aria-hidden
-          command={shown}
+          {...shown}
           color={9}
           gap="tiny"
           level={text.downLevel(level)}

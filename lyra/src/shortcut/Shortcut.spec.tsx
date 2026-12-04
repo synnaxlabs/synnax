@@ -314,6 +314,20 @@ describe("Shortcut", () => {
       expect(handler).not.toHaveBeenCalled();
     });
 
+    it("should keep Alt with an arrow or Space in the field", () => {
+      const handler = bind({ back: ["Alt+ArrowLeft"], space: ["Alt+Space"] }, "macOS");
+      press({ key: "ArrowLeft", code: "ArrowLeft", altKey: true }, input);
+      press({ key: " ", code: "Space", altKey: true }, input);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("should pass Alt with a key that types nothing to commands", () => {
+      const handler = bind({ "result.plot": ["Alt+Enter"], rename: ["Alt+F2"] });
+      press({ key: "Enter", code: "Enter", altKey: true }, input);
+      press({ key: "F2", code: "F2", altKey: true }, input);
+      expect(handler.mock.calls).toEqual([["result.plot"], ["rename"]]);
+    });
+
     it("should pass other Mod chords and Escape to commands", () => {
       const handler = bind({ "palette.open": ["Mod+P"], close: ["Escape"] });
       press({ key: "p", code: "KeyP", ctrlKey: true }, input);
