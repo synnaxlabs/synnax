@@ -28,9 +28,11 @@ import (
 // entry with the effect retarget, or keep when picked, and the choices retarget and
 // keep. The tombstone is an entry with the effect delete and its path, and offers no
 // choice. A record that holds the deleted channel only through links that a heal leaves
-// counts in Plan.Kept. An entry whose record or path opts.Visible hides counts in
-// Plan.Hidden. A pick that its entry does not offer, or a folder that is not a channel
-// folder, fails with a validation error.
+// counts in Plan.Kept. Each Arc and calculated channel whose text names a moved channel
+// by its path is an entry, as PlanRenameGroup lists it; a bare name keeps its text. An
+// entry whose record or path opts.Visible hides counts in Plan.Hidden. A pick that its
+// entry does not offer, or a folder that is not a channel folder, fails with a
+// validation error. pass is what PrepareMove prepared, or nil.
 func (s *Service) PlanMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -52,11 +54,12 @@ func (s *Service) PlanMove(
 }
 
 // ApplyMove moves the channels keys to the channel folder to in tx, or out of any
-// folder for nil, and heals each tombstone at a new path with the picks of opts, as
-// PlanMove plans. It plans the move in tx, as PlanMove does, and fails with an
-// impact.PlanChangedError before any write when opts.Token names another plan. An empty
-// token skips the check, and the plan it returns then holds no entries. A channel whose
-// new path holds a channel fails the move, as channel.Writer.SetGroup does.
+// folder for nil, edits the text that names their paths, and heals each tombstone at a
+// new path, with the picks of opts, as PlanMove plans. It plans the move in tx, as
+// PlanMove does, and fails with an impact.PlanChangedError before any write when
+// opts.Token names another plan. An empty token skips the check, and the plan it
+// returns then holds no entries. A channel whose new path holds a channel fails the
+// move, as channel.Writer.SetGroup does.
 func (s *Service) ApplyMove(
 	ctx context.Context,
 	tx gorp.Tx,

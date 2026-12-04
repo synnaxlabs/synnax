@@ -21,8 +21,10 @@ import (
 // PlanRename returns the plan of the rename of the channel key to name, as seen by
 // snap, with the picks of opts, and the token that ApplyRename checks. The token holds
 // name, so the plan of one name does not apply another. A rename onto the path of a
-// tombstone heals it, with the entries that PlanMove gives a heal. A pick that its
-// entry does not offer fails with a validation error.
+// tombstone heals it, with the entries that PlanMove gives a heal. Each Arc and
+// calculated channel whose text names the channel is an entry, as PlanRenameGroup lists
+// it. A pick that its entry does not offer fails with a validation error. pass is what
+// PrepareRename prepared, or nil.
 func (s *Service) PlanRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -43,12 +45,12 @@ func (s *Service) PlanRename(
 	return p, nil
 }
 
-// ApplyRename renames the channel key to name in tx, and heals the tombstone at its new
-// path with the picks of opts, as PlanRename plans. It plans the rename in tx, as
-// PlanRename does, and fails with an impact.PlanChangedError before any write when
-// opts.Token names another plan. An empty token skips the check, and the plan it
-// returns then holds only the records. A name that another channel holds, or the rename
-// of a built-in channel, fails, as channel.Writer.Rename does.
+// ApplyRename renames the channel key to name in tx, edits the text that names it, and
+// heals the tombstone at its new path, with the picks of opts, as PlanRename plans. It
+// plans the rename in tx, as PlanRename does, and fails with an impact.PlanChangedError
+// before any write when opts.Token names another plan. An empty token skips the check,
+// and the plan it returns then holds only the records. A name that another channel
+// holds, or the rename of a built-in channel, fails, as channel.Writer.Rename does.
 func (s *Service) ApplyRename(
 	ctx context.Context,
 	tx gorp.Tx,

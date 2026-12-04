@@ -45,9 +45,11 @@ type ungrouping struct {
 // snap, and the token that ApplyUngroup checks. Each tombstone in the folders whose new
 // path is taken drops: it is an entry with the effect drop and its current path. A
 // channel that moves onto the path of a tombstone heals it, as PlanMove plans, and each
-// record that the heal moves is an entry with the effect retarget. No entry offers a
-// choice. An entry whose record or path visible hides counts in Plan.Hidden. A group
-// that is not a channel folder fails with a validation error.
+// record that the heal moves is an entry with the effect retarget. Each Arc and
+// calculated channel whose text names a path below the folders is an entry with the
+// effect update_text. No entry offers a choice. An entry whose record or path visible
+// hides counts in Plan.Hidden. A group that is not a channel folder fails with a
+// validation error. pass is what PrepareUngroup prepared, or nil.
 func (s *Service) PlanUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -64,8 +66,9 @@ func (s *Service) PlanUngroup(
 }
 
 // ApplyUngroup ungroups the channel folders groups in tx. It moves their channels,
-// child folders, and tombstones to the parent of the outermost of them, heals each
-// tombstone at a new path of a channel, and deletes the folders. It plans the ungroup
+// child folders, and tombstones to the parent of the outermost of them, edits the text
+// that names a path below them, heals each tombstone at a new path of a channel, and
+// deletes the folders. It plans the ungroup
 // in tx, as PlanUngroup does, and fails with an impact.PlanChangedError before any
 // write when token names another plan. An empty token skips the check, and the plan it
 // returns then holds no entries. A member whose new path is taken fails the ungroup, as

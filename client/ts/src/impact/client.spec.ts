@@ -89,7 +89,12 @@ describe("impact", () => {
     const plot = await createPlot(ch.key);
     const plan = await client.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([
-      { record: lineplot.resourceID(plot.key), effect: "detach", choices: [] },
+      {
+        record: lineplot.resourceID(plot.key),
+        effect: "detach",
+        choices: [],
+        notes: [],
+      },
     ]);
     expect(plan.hidden).toEqual(NO_HIDDEN);
     const applied = await client.impact.apply(deleteOf(ch.key), {
@@ -126,7 +131,12 @@ describe("impact", () => {
     expect(err).toSatisfy(PlanChangedError.matches);
     const now = impact.planOf(err as PlanChangedError);
     expect(now.entries).toEqual([
-      { record: lineplot.resourceID(plot.key), effect: "detach", choices: [] },
+      {
+        record: lineplot.resourceID(plot.key),
+        effect: "detach",
+        choices: [],
+        notes: [],
+      },
     ]);
     expect(now.token).not.toEqual(stale.token);
     expect((await client.channels.retrieve(ch.key)).key).toEqual(ch.key);
