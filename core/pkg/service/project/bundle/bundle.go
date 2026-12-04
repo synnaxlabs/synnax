@@ -120,9 +120,9 @@ var unreachedTypes = set.New(
 // along with every panel tab that references it. The tasks and Arcs a panel's tabs
 // reference export into the panel's directory, since the walk never reaches them
 // otherwise. A group with no exported descendants is dropped. Two members of one
-// directory that resolve to one filename, or a member claiming a reserved root file
-// name, keep distinct names through a numeric suffix. It returns query.ErrNotFound if
-// no project has key.
+// directory that resolve to one filename, or a member claiming a reserved root
+// filename, keep distinct names through a numeric suffix. It returns query.ErrNotFound
+// if no project has key.
 func (s *Service) Export(
 	ctx context.Context,
 	snap gorp.Snapshot,
