@@ -92,6 +92,31 @@ var _ = Describe("Service", func() {
 		return s
 	}
 
+	Describe("NewService", func() {
+		DescribeTable(
+			"Should reject a config missing a required field",
+			func(field string, unset func(*apisocket.ServiceConfig)) {
+				cfg := apisocket.ServiceConfig{Socket: svc.UDP.Sockets, Status: svc.Status}
+				unset(&cfg)
+				Expect(apisocket.NewService(cfg)).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry("socket", "socket", func(c *apisocket.ServiceConfig) { c.Socket = nil }),
+			Entry(
+				"status",
+				"status",
+				func(c *apisocket.ServiceConfig) { c.Status = nil },
+			),
+		)
+
+		It("Should let a later config override an earlier one", func() {
+			base := apisocket.ServiceConfig{Socket: svc.UDP.Sockets}
+			Expect(apisocket.NewService(base, apisocket.ServiceConfig{
+				Status: svc.Status,
+			})).ToNot(BeNil())
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should stamp the dispatch key onto the create broadcast", func(
 			ctx SpecContext,
@@ -160,6 +185,18 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("Retrieve", func() {
+		It("Should reject a named socket when retrieve is not granted", func(
+			ctx SpecContext,
+		) {
+			key := createSocket(ctx).Key
+			Expect(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.RetrieveRequest{
+					Where: &socket.Where{Key: &filter.Set[socket.Key]{Eq: &key}},
+				},
+			)).Error().To(MatchError(access.ErrDenied))
+		})
+
 		It("Should attach the status", func(ctx SpecContext) {
 			s := createSocket(ctx)
 			grantRetrieve(ctx)
@@ -184,6 +221,51 @@ var _ = Describe("Service", func() {
 				testutil.AuthedCtx(ctx, u),
 				apisocket.RetrieveRequest{
 					Where: &socket.Where{Name: &filter.String{Eq: &s.Name}},
+				},
+			))
+			Expect(res.Sockets).To(BeEmpty())
+		})
+
+		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
+			r := createSocket(ctx)
+			grantRetrieve(ctx)
+			Expect(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.RetrieveRequest{
+					SearchTerm: r.Name,
+					After:      &apisocket.Cursor{Key: r.Key},
+				},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should return a path error for a malformed where", func(ctx SpecContext) {
+			grantRetrieve(ctx)
+			Expect(retrieve(testutil.AuthedCtx(ctx, u), apisocket.RetrieveRequest{
+				Where: &socket.Where{Name: &filter.String{Regex: new("(a")}},
+			})).Error().To(SatisfyAll(
+				BeAssignableToTypeOf(validate.PathError{}),
+				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
+				MatchError(validate.ErrValidation),
+			))
+		})
+
+		It("Should return no sockets for a zero limit", func(ctx SpecContext) {
+			createSocket(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.RetrieveRequest{Limit: new(uint32(0))},
+			))
+			Expect(res.Sockets).To(BeEmpty())
+		})
+
+		It("Should return no sockets for a missing key", func(ctx SpecContext) {
+			grantRetrieve(ctx)
+			missing := uuid.New()
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apisocket.RetrieveRequest{
+					Where: &socket.Where{Key: &filter.Set[socket.Key]{Eq: &missing}},
 				},
 			))
 			Expect(res.Sockets).To(BeEmpty())
