@@ -20,6 +20,7 @@ import (
 	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/set"
 )
 
@@ -37,6 +38,9 @@ type Dependencies struct {
 	ChannelDigests []stlchannels.Digest
 	// Names holds the name of every channel the program touches.
 	Names map[channel.Key]string
+	// Shared holds each channel the program touches whose writers share control: every
+	// virtual channel, and each channel of shared concurrency.
+	Shared set.Set[channel.Key]
 }
 
 func retrieveChannels(
@@ -103,8 +107,12 @@ func NewDependencies(
 	}
 	channelDigests := make([]stlchannels.Digest, 0, len(channels))
 	names := make(map[channel.Key]string, len(channels))
+	shared := make(set.Set[channel.Key])
 	for _, ch := range channels {
 		names[ch.Key()] = ch.Name
+		if ch.Virtual || ch.Concurrency == control.ConcurrencyShared {
+			shared.Add(ch.Key())
+		}
 		channelDigests = append(channelDigests, stlchannels.Digest{
 			Key:      uint32(ch.Key()),
 			Name:     ch.Name,
@@ -123,5 +131,6 @@ func NewDependencies(
 		Writes:         writes,
 		ChannelDigests: lo.Uniq(channelDigests),
 		Names:          names,
+		Shared:         shared,
 	}, nil
 }

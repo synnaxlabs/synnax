@@ -25,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -143,7 +144,8 @@ var _ = Describe("Dependencies", Ordered, func() {
 		})
 
 		It(
-			"Should name every channel the program touches, including index channels",
+			"Should name every channel the program touches, including index channels, "+
+				"and mark the virtual ones as shared",
 			func(ctx SpecContext) {
 				indexCh := &channel.Channel{
 					Name:     "names_index",
@@ -192,6 +194,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 					cmdCh.Key():   "names_cmd",
 					inputCh.Key(): "names_input",
 				}))
+				Expect(deps.Shared).To(Equal(set.New(inputCh.Key())))
 			},
 		)
 

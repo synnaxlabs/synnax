@@ -119,6 +119,8 @@ var _ = Describe("Task", Ordered, func() {
 		storageTS  *cesium.DB
 		faultyFS   *fstestutil.FaultyFS
 		controlSvc *dcontrol.Service
+		// hookedKV stores every key of db, so a spec can fail the commit of one key.
+		hookedKV *hookkv.DB
 	)
 
 	oneStatusRow := func(ctx context.Context, name string) func(Gomega) {
@@ -163,7 +165,7 @@ var _ = Describe("Task", Ordered, func() {
 			cesium.Open(ctx, "", cesium.WithFS(faultyFS)),
 		))
 		StartRun(storageTS.Run)
-		hookedKV := hookkv.Wrap(st.KV)
+		hookedKV = hookkv.Wrap(st.KV)
 		hookedDB := gorp.Wrap(hookedKV)
 		StartRun(hookedDB.Run)
 		node := testutil.NewNode(ctx, distribution.LayerConfig{
@@ -2244,7 +2246,11 @@ var _ = Describe("Task", Ordered, func() {
 		}
 
 		// startProgram starts a task that runs raw, and stops it at cleanup.
-		startProgram := func(ctx SpecContext, raw string) (task.Key, driver.Task) {
+		startProgram := func(
+			ctx SpecContext,
+			raw string,
+			cfgs ...arctask.FactoryConfig,
+		) (task.Key, driver.Task) {
 			GinkgoHelper()
 			svcTask := task.Task{
 				Key:    uuid.New(),
@@ -2254,7 +2260,7 @@ var _ = Describe("Task", Ordered, func() {
 			}
 			createTask(ctx, svcTask)
 			t := MustSucceed(
-				newTextFactory(ctx, arc.Text{Raw: raw}).
+				newTextFactory(ctx, arc.Text{Raw: raw}, cfgs...).
 					ConfigureTask(ctx, svcTask, "cmd-1"),
 			)
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
@@ -2320,17 +2326,97 @@ var _ = Describe("Task", Ordered, func() {
 		}
 
 		It(
-			"Should warn while a writer at equal authority holds control, and clear "+
-				"when it releases",
+			"Should warn while a writer at equal authority holds an exclusive channel, "+
+				"and clear when it releases",
 			func(ctx SpecContext) {
-				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
-				holder := openHolder(ctx, ch, named("Schematic 1"), 100)
-				key := startTask(ctx, ch, 100)
+				idx, data := createIndexed(ctx, "blocked_cmd")
+				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					Keys:           channel.Keys{idx.Key(), data.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{100},
+					ControlSubject: named("Schematic 1"),
+				}))
+				key := startTask(ctx, &data, 100)
 				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
-					"Schematic 1 controls %s[100]. %s", ch.Name, advice,
+					"Schematic 1 controls %s[100], %s[100]. %s",
+					idx.Name, data.Name, advice,
 				))).Should(Succeed())
 				Expect(holder.Close()).To(Succeed())
 				Eventually(matchClear(ctx, key)).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should not warn when a task at equal authority holds a virtual channel",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				first, _ := startIdle(ctx, 100, "", "", ch)
+				Eventually(func(g Gomega) {
+					states, err := controlSvc.Retrieve(ctx, ch.Key())
+					g.Expect(err).ToNot(HaveOccurred())
+					g.Expect(states).To(HaveLen(1))
+					g.Expect(states[0].Subject.Key).To(Equal(first.String()))
+				}).Should(Succeed())
+				second, _ := startIdle(ctx, 100, "", "", ch)
+				Eventually(matchClear(ctx, second)).Should(Succeed())
+				Consistently(matchClear(ctx, second), 200*time.Millisecond).
+					Should(Succeed())
+				Consistently(matchClear(ctx, first), 50*time.Millisecond).
+					Should(Succeed())
+			},
+		)
+
+		It(
+			"Should clear the warning when the task raises its authority to that of "+
+				"the holder of a virtual channel",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				holder := openHolder(ctx, ch, named("Schematic 1"), 150)
+				defer func() { Expect(holder.Close()).To(Succeed()) }()
+				key, _ := startIdle(
+					ctx,
+					100,
+					"import ( time control )\n",
+					"time.wait(duration=500ms) -> control.set_authority(value=150)\n",
+					ch,
+				)
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Schematic 1 controls %s[150]. %s", ch.Name, advice,
+				))).Should(Succeed())
+				Eventually(matchClear(ctx, key)).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should show a warning whose write failed after the status window",
+			func(ctx SpecContext) {
+				ch := createVirtualCh(ctx, "blocked_cmd", telem.Uint8T)
+				trig := createVirtualCh(ctx, "blocked_trig", telem.Uint8T)
+				key, _ := startProgram(
+					ctx,
+					fmt.Sprintf("authority 100\n%s -> %s\n", trig.Name, ch.Name),
+					arctask.FactoryConfig{StatusWindow: telem.Second},
+				)
+				Eventually(matchClear(ctx, key)).Should(Succeed())
+				stat := MustSucceed(retrieveStatus(ctx, key))
+				var refused atomic.Bool
+				DeferCleanup(hookedKV.HookKey(
+					[]byte(stat.Key),
+					func(commit func() error) error {
+						if refused.CompareAndSwap(false, true) {
+							return errCommit
+						}
+						return commit()
+					},
+				))
+				holder := openHolder(ctx, ch, named("Schematic 1"), 200)
+				defer func() { Expect(holder.Close()).To(Succeed()) }()
+				Eventually(refused.Load).Should(BeTrue())
+				Consistently(matchClear(ctx, key), 500*time.Millisecond).
+					Should(Succeed())
+				Eventually(matchBlocked(ctx, key, fmt.Sprintf(
+					"Schematic 1 controls %s[200]. %s", ch.Name, advice,
+				))).WithTimeout(5 * time.Second).Should(Succeed())
 			},
 		)
 
@@ -2462,7 +2548,7 @@ var _ = Describe("Task", Ordered, func() {
 					ctx,
 					ch,
 					control.Subject{Key: uuid.New().String(), Name: "Schematic 1"},
-					100,
+					120,
 				)
 				defer func() { Expect(first.Close()).To(Succeed()) }()
 				prog := arc.Text{Raw: fmt.Sprintf(`
@@ -2508,7 +2594,7 @@ var _ = Describe("Task", Ordered, func() {
 				}
 				trigger(send)
 				Eventually(matchBlocked(ctx, svcTask.Key, fmt.Sprintf(
-					"Schematic 1 controls %s[100]. %s",
+					"Schematic 1 controls %s[120]. %s",
 					ch.Name,
 					advice,
 				))).Should(Succeed())
