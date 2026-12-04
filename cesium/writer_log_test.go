@@ -852,7 +852,8 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 			cesium.WithPointerLog(),
 		))
 		DeferCleanup(func() { Expect(db.Close()).To(Succeed()) })
-		stop = GoRun(ctx, db.Run)
+		// The context of a setup node ends with the node, so Run takes the spec's.
+		stop = GoRun(GinkgoT().Context(), db.Run)
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		DeferCleanup(release)
 		clock = GenerateChannelKey()
