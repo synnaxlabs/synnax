@@ -611,7 +611,7 @@ var _ = DescribeTable("Crash harness on the channel services",
 		"plain, with a refused delete of the index",
 		false,
 		withRefusedDelete,
-		orphans(4, 5, 6, 7, 8, 9),
+		orphans(4, 5, 6, 7, 8, 9, 10, 11, 12, 13),
 	),
 	Entry(
 		"with durable Cesium directories",

@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"hash/crc32"
 	"os"
-	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -32,11 +31,12 @@ import (
 
 // deleteCases counts the crash images that a recovery finds in each state of a delete.
 type deleteCases struct {
-	// failedCommit is an intent whose record survived.
-	failedCommit int
+	// recorded is an intent whose record survived. The channel service writes an
+	// intent only after the delete of the record commits, so no image holds one.
+	recorded int
 	// committed is an intent whose record is gone.
 	committed int
-	// cutRemoval is a removal that a crash cut short.
+	// cutRemoval is an intent whose directory a crash kept.
 	cutRemoval int
 	// cutClear is an intent whose directory is gone: a crash came before its clear.
 	cutClear int
@@ -52,11 +52,6 @@ func (c *deleteCases) files(image *fault.FS) []cesium.ChannelKey {
 	GinkgoHelper()
 	if !MustSucceed(image.Exists("cesium")) {
 		return nil
-	}
-	for _, info := range MustSucceed(image.List("cesium")) {
-		if strings.HasSuffix(info.Name(), "-DELETE") {
-			c.cutRemoval++
-		}
 	}
 	if !MustSucceed(image.Exists("cesium/delete-intents")) {
 		return nil
@@ -100,7 +95,9 @@ func (c *deleteCases) files(image *fault.FS) []cesium.ChannelKey {
 		c.tornTail++
 	}
 	for k := range keys {
-		if !MustSucceed(image.Exists(fmt.Sprintf("cesium/%d", k))) {
+		if MustSucceed(image.Exists(fmt.Sprintf("cesium/%d", k))) {
+			c.cutRemoval++
+		} else {
 			c.cutClear++
 		}
 	}
@@ -122,7 +119,7 @@ func (c *deleteCases) records(
 			Exec(ctx, e.db)
 		switch {
 		case err == nil:
-			c.failedCommit++
+			c.recorded++
 		case errors.Is(err, query.ErrNotFound):
 			c.committed++
 		default:
@@ -169,7 +166,8 @@ var _ = Describe("Crash adapter, delete cases", func() {
 				cases.run(ctx, profile, false)
 				cases.run(ctx, profile, true)
 			}
-			Expect(cases.failedCommit).To(BeNumerically(">", 0))
+			GinkgoWriter.Printf("cases: %+v\n", cases)
+			Expect(cases.recorded).To(BeZero())
 			Expect(cases.committed).To(BeNumerically(">", 0))
 			Expect(cases.cutRemoval).To(BeNumerically(">", 0))
 			Expect(cases.cutClear).To(BeNumerically(">", 0))
