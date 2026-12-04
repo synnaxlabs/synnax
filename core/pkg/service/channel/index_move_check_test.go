@@ -119,5 +119,17 @@ var _ = Describe(
 			orphan(ctx, name, &folder.Key)
 			Expect(move(ctx, &folder.Key, calc.Key())).To(Succeed())
 		})
+
+		It("Should move a renamed calculated channel into a folder that holds a free "+
+			"index of the name of its index", func(ctx SpecContext) {
+			name := UniqueChannelName()
+			calc := calculate(ctx, name, nil)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).
+					Rename(ctx, calc.Key(), UniqueChannelName(), false)
+			})).To(Succeed())
+			orphan(ctx, name, &folder.Key)
+			Expect(move(ctx, &folder.Key, calc.Key())).To(Succeed())
+		})
 	},
 )
