@@ -29,7 +29,7 @@ describe("theming.Provider", () => {
     expect(h.providers.status?.state.statuses).toHaveLength(0);
   });
 
-  const loadSources = async (url: string): Promise<Array<string | BufferSource>> => {
+  const stubFontFace = (): Array<string | BufferSource> => {
     const sources: Array<string | BufferSource> = [];
     vi.stubGlobal(
       "FontFace",
@@ -41,6 +41,11 @@ describe("theming.Provider", () => {
       },
     );
     vi.stubGlobal("fonts", { add: vi.fn() });
+    return sources;
+  };
+
+  const loadSources = async (url: string): Promise<Array<string | BufferSource>> => {
+    const sources = stubFontFace();
     renderAether(Leaf, {
       state: {},
       theming: { theme: SYNNAX_LIGHT, fontURLs: [{ name: "Inter Four", url }] },
@@ -57,5 +62,20 @@ describe("theming.Provider", () => {
   it("loads a font from any other address by its URL", async () => {
     const sources = await loadSources("inter-400.woff2");
     expect(sources[0]).toEqual("url(inter-400.woff2)");
+  });
+
+  it("reports no error when a data URL holds malformed base64", async () => {
+    stubFontFace();
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const h = renderAether(Leaf, {
+      state: {},
+      theming: {
+        theme: SYNNAX_LIGHT,
+        fontURLs: [{ name: "Inter Four", url: "data:font/woff2;base64,*" }],
+      },
+    });
+    await expect.poll(() => consoleError.mock.calls.length).toBe(1);
+    expect(h.providers.status?.state.statuses).toHaveLength(0);
+    consoleError.mockRestore();
   });
 });

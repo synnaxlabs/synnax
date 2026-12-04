@@ -46,8 +46,8 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     if (typeof FontFace === "undefined") return;
     await Promise.all(
       this.state.fontURLs.map(async ({ name, url }) => {
-        const face = new FontFace(name, fontSource(url));
         try {
+          const face = new FontFace(name, fontSource(url));
           await face.load();
           // @ts-expect-error - font loading
           self.fonts.add(face);
