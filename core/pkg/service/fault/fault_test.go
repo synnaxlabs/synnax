@@ -100,6 +100,7 @@ var _ = Describe("Reporter", func() {
 				"storage_fault/remove",
 				"storage_fault/metadata/7",
 				"storage_fault/torn/9",
+				"storage_fault/log_sync",
 				"storage_fault/other",
 				"channel_kept_data",
 			} {
@@ -128,12 +129,27 @@ var _ = Describe("Reporter", func() {
 		MustSucceed(raised(ctx, "channel_kept_data"))
 		Expect(raised(ctx, "storage_fault/torn/9")).
 			To(HaveField("Message", "From an earlier run"))
+		Expect(raised(ctx, "storage_fault/log_sync")).
+			To(HaveField("Message", "From an earlier run"))
 		Expect(raised(ctx, "storage_fault/other")).
 			To(HaveField("Message", "From an earlier run"))
 		reporter.Handle(errors.Wrap(cesium.ErrDeletesDamaged, "later in the run"))
 		Eventually(raised).WithArguments(ctx, "storage_fault/deletes").
 			Should(HaveField("Description", ContainSubstring("later in the run")))
 		MustSucceed(raised(ctx, "storage_fault/metadata/7"))
+	})
+
+	It("Should keep the status of a failed log sync when a later fault of another "+
+		"kind comes", func(ctx SpecContext) {
+		reporter.Bind(node.DB, layer.Status)
+		reporter.Handle(errors.Wrap(cesium.ErrLogSyncFailed, "the log failed a sync"))
+		Eventually(raised).WithArguments(ctx, "storage_fault/log_sync").
+			Should(HaveField("Description", ContainSubstring("the log failed a sync")))
+		reporter.Handle(errors.New("failed to write the head of log 3"))
+		Eventually(raised).WithArguments(ctx, "storage_fault/other").
+			Should(HaveField("Description", ContainSubstring("head of log 3")))
+		Expect(raised(ctx, "storage_fault/log_sync")).
+			To(HaveField("Description", ContainSubstring("the log failed a sync")))
 	})
 
 	It("Should raise one status for each channel whose truncation failed, and delete "+
@@ -247,6 +263,13 @@ var _ = Describe("Reporter", func() {
 				ContainSubstring("tries again at each start"),
 				ContainSubstring("disk failed a copy"),
 			),
+		),
+		Entry(
+			"a failed sync of the storage log",
+			errors.Wrap(cesium.ErrLogSyncFailed, "the log failed a sync"),
+			"storage_fault/log_sync",
+			"Failed to sync the storage log",
+			ContainSubstring("the log failed a sync"),
 		),
 		Entry(
 			"any other fault",
