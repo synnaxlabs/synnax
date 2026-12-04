@@ -16,15 +16,31 @@ import { Log } from "@/platform/log";
 import { Panel } from "@/platform/panel";
 import { Session } from "@/session";
 
-// A virtual channel without an expression has no stored data to plot, so it routes to a
-// log, which displays its live samples. Calculated channels plot like persisted ones.
-const isPlainVirtual = ({ virtual, expression }: channel.Channel): boolean =>
-  virtual && expression === "";
+/**
+ * Returns whether a channel opens in a log instead of a plot. A virtual channel with no
+ * expression has no stored data to plot, and an index plots as a diagonal line, so a
+ * log shows their samples. A calculated channel plots like a stored one.
+ */
+export const opensInLog = ({
+  virtual,
+  expression,
+  isIndex,
+}: Pick<channel.Payload, "virtual" | "expression" | "isIndex">): boolean =>
+  isIndex || (virtual && expression === "");
 
-// use returns a handler that opens a channel resource in a visualization:
-// plottable channels go to the focused line plot or a new one, plain virtual
-// channels to the focused log or a new one.
-export const use = (): ((resource: resource.Resource) => void) => {
+export interface OpenOptions {
+  /** Opens a new plot or log even when one that fits has focus. */
+  newView?: boolean;
+}
+
+/**
+ * Returns a handler that opens a channel in a visualization: the focused plot or log
+ * that fits it, or a new one.
+ */
+export const use = (): ((
+  resource: resource.Resource,
+  options?: OpenOptions,
+) => void) => {
   const client = Synnax.use();
   const openTab = Panel.useOpenTab();
   const getFocusedTab = Session.Panel.useGetFocusedTab();
@@ -33,21 +49,21 @@ export const use = (): ((resource: resource.Resource) => void) => {
   const store = Session.useStore();
   const handleError = Status.useErrorHandler();
   const createPlot = LinePlot.useCreate();
-  return (item) => {
+  return (item, { newView = false } = {}) => {
     if (client == null) return;
     const channelKey = Number(item.id.key);
     handleError(async () => {
-      const virtual = isPlainVirtual(await client.channels.retrieve(channelKey));
+      const inLog = opensInLog(await client.channels.retrieve(channelKey));
       const focusedTab = getFocusedTab();
       const panelKey = getSelectedPanel();
-      if (focusedTab != null && panelKey != null) {
+      if (!newView && focusedTab != null && panelKey != null) {
         const doc = await client.panels.retrieve(panelKey);
         const tab = panel.findTab(doc.root, focusedTab);
         if (tab?.variant === "resource")
-          if (virtual && tab.resource.type === "log") {
+          if (inLog && tab.resource.type === "log") {
             await Log.addChannelsToActiveLog(client, tab.resource.key, [channelKey]);
             return;
-          } else if (!virtual && tab.resource.type === "lineplot") {
+          } else if (!inLog && tab.resource.type === "lineplot") {
             await LinePlot.addChannelsToActivePlot(client, tab.resource.key, [
               channelKey,
             ]);
@@ -55,7 +71,7 @@ export const use = (): ((resource: resource.Resource) => void) => {
           }
       }
       const project = getSelectedProject();
-      if (virtual) {
+      if (inLog) {
         const { key } = await client.logs.create({
           project,
           name: "Log",

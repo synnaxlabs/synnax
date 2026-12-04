@@ -45,6 +45,48 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				fs    xfs.FS
 			)
 
+			createIndexedData := func(ctx SpecContext) {
+				GinkgoHelper()
+				By("Creating channels")
+				Expect(db.CreateChannel(
+					ctx,
+					cesium.Channel{
+						Key:      index,
+						DataType: telem.TimestampT,
+						IsIndex:  true,
+					},
+					cesium.Channel{
+						Key:      basic,
+						DataType: telem.Int64T,
+						Index:    index,
+					},
+				)).To(Succeed())
+
+				By("Writing data to the channel")
+				for i := 1; i <= 9; i++ {
+					data := make([]int64, 10)
+					timestamps := make([]telem.TimeStamp, 10)
+					for j := range data {
+						data[j] = int64(i*100 + j*10)
+						timestamps[j] = telem.TimeStamp(i*10 + j)
+					}
+
+					Expect(
+						db.Write(
+							ctx,
+							telem.TimeStamp(10*i)*telem.SecondTS,
+							telem.MultiFrame(
+								[]cesium.ChannelKey{basic, index},
+								[]telem.Series{
+									telem.NewSeriesV(data...),
+									telem.NewSeriesSecondsTSV(timestamps...),
+								},
+							),
+						),
+					).To(Succeed())
+				}
+			}
+
 			Context("Threshold = 0", Ordered, func() {
 				BeforeAll(func(ctx SpecContext) {
 					ShouldNotLeakGoroutines()
@@ -64,44 +106,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				It(
 					"Should recycle properly for deletion on an indexed channel",
 					func(ctx SpecContext) {
-						By("Creating a channel")
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      index,
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							cesium.Channel{
-								Key:      basic,
-								DataType: telem.Int64T,
-								Index:    index,
-							},
-						)).To(Succeed())
-
-						By("Writing data to the channel")
-						for i := 1; i <= 9; i++ {
-							data := make([]int64, 10)
-							timestamps := make([]telem.TimeStamp, 10)
-							for j := range data {
-								data[j] = int64(i*100 + j*10)
-								timestamps[j] = telem.TimeStamp(i*10 + j)
-							}
-
-							Expect(
-								db.Write(
-									ctx,
-									telem.TimeStamp(10*i)*telem.SecondTS,
-									telem.MultiFrame(
-										[]cesium.ChannelKey{basic, index},
-										[]telem.Series{
-											telem.NewSeriesV(data...),
-											telem.NewSeriesSecondsTSV(timestamps...),
-										},
-									),
-								),
-							).To(Succeed())
-						}
+						createIndexedData(ctx)
 
 						By("Deleting channel data")
 						Expect(
@@ -167,44 +172,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				It(
 					"Should only garbage collect after a certain amount garbage has accumulated",
 					func(ctx SpecContext) {
-						By("Creating a channel")
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      index,
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							cesium.Channel{
-								Key:      basic,
-								DataType: telem.Int64T,
-								Index:    index,
-							},
-						)).To(Succeed())
-
-						By("Writing data to the channel")
-						for i := 1; i <= 9; i++ {
-							data := make([]int64, 10)
-							timestamps := make([]telem.TimeStamp, 10)
-							for j := range data {
-								data[j] = int64(i*100 + j*10)
-								timestamps[j] = telem.TimeStamp(i*10 + j)
-							}
-
-							Expect(
-								db.Write(
-									ctx,
-									telem.TimeStamp(10*i)*telem.SecondTS,
-									telem.MultiFrame(
-										[]cesium.ChannelKey{basic, index},
-										[]telem.Series{
-											telem.NewSeriesV(data...),
-											telem.NewSeriesSecondsTSV(timestamps...),
-										},
-									),
-								),
-							).To(Succeed())
-						}
+						createIndexedData(ctx)
 
 						By(
 							"Deleting channel data, this should not trigger GC since we only deleted 240 bytes",
@@ -289,44 +257,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				It(
 					"Should only garbage collect after a certain amount garbage has accumulated",
 					func(ctx SpecContext) {
-						By("Creating channels")
-						Expect(db.CreateChannel(
-							ctx,
-							cesium.Channel{
-								Key:      index,
-								DataType: telem.TimestampT,
-								IsIndex:  true,
-							},
-							cesium.Channel{
-								Key:      basic,
-								DataType: telem.Int64T,
-								Index:    index,
-							},
-						)).To(Succeed())
-
-						By("Writing data to the channel")
-						for i := 1; i <= 9; i++ {
-							data := make([]int64, 10)
-							timestamps := make([]telem.TimeStamp, 10)
-							for j := range data {
-								data[j] = int64(i*100 + j*10)
-								timestamps[j] = telem.TimeStamp(i*10 + j)
-							}
-
-							Expect(
-								db.Write(
-									ctx,
-									telem.TimeStamp(10*i)*telem.SecondTS,
-									telem.MultiFrame(
-										[]cesium.ChannelKey{basic, index},
-										[]telem.Series{
-											telem.NewSeriesV(data...),
-											telem.NewSeriesSecondsTSV(timestamps...),
-										},
-									),
-								),
-							).To(Succeed())
-						}
+						createIndexedData(ctx)
 
 						By("Deleting channel data")
 						Expect(

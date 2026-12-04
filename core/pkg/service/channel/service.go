@@ -137,8 +137,9 @@ type Service struct {
 	names        *gorp.UniqueIndex[Key, Channel, string]
 	index        *gorp.KeyReference[Key, Channel, Key]
 	state        *actions.State[Key, Action]
-	// builtIns holds the keys that Writer.Declare declared. A commit replaces the set
-	// under mu, so a read takes no lock.
+	// builtIns holds the keys that Writer.Declare declared. A Declare adds its key
+	// before its commit and takes it out again when the commit fails. Each change
+	// replaces the set under mu, so a read takes no lock.
 	builtIns atomic.Pointer[builtInSet]
 	// builtInFilters holds the filters of MatchBuiltIn.
 	builtInFilters builtInFilters
@@ -149,7 +150,10 @@ type Service struct {
 	mu      struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
-		// built-in, which count toward the channel limit.
+		// built-in, which count toward the channel limit. It never holds fewer keys
+		// than the committed channels. A write adds keys under the write lock of the DB
+		// and takes them out again when its commit fails. A write removes keys only
+		// after its commit.
 		externalNonVirtualSet set.Integer[Key]
 	}
 }
@@ -300,16 +304,17 @@ func (s *Service) validateChannels(_ gorp.Context, channels []Channel) error {
 	return nil
 }
 
-// NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by name or
-// numeric key, for analyzing and compiling Arc expressions such as calculated channels.
-// The resolver looks up channels in snap.
+// NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by path,
+// name, or key, for analyzing and compiling Arc expressions such as calculated
+// channels. The resolver looks up channels in snap.
 func (s *Service) NewArcSymbolResolver(snap gorp.Snapshot) arc.SymbolResolver {
 	return &symbolResolver{svc: s, snap: snap}
 }
 
 // NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only the
-// channels that a subject can retrieve, in any folder. access returns whether the
-// subject can retrieve a record, and the resolver calls it at each lookup.
+// channels that a subject can retrieve. A name or a key finds a channel in any folder,
+// and a path passes only folders that the subject can retrieve. access returns whether
+// the subject can retrieve a record, and the resolver calls it at each lookup.
 func (s *Service) NewSubjectResolver(
 	snap gorp.Snapshot,
 	access func(context.Context) (func(resource.ID) bool, error),

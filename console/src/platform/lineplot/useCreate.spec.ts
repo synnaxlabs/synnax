@@ -15,39 +15,24 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { id, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
 import { LinePlot } from "@/platform/lineplot";
+import {
+  createProject,
+  createProjectHarness,
+  type ProjectHarness,
+} from "@/platform/testutil";
 import { Session } from "@/session";
-import { createConsoleWrapper, resolveFocusedTab } from "@/testutil";
+import { resolveFocusedTab } from "@/testutil";
 
 const client: Synnax = createTestClient();
 
-interface BuildHarnessParams {
-  activeProject?: project.Project;
-}
-
-const buildHarness = async ({ activeProject }: BuildHarnessParams = {}) =>
-  await createConsoleWrapper({
-    client,
-    preloadedState: {
-      [Session.Project.SLICE_NAME]: {
-        ...Session.Project.ZERO_SLICE_STATE,
-        selected: activeProject?.key,
-      },
-    },
-  });
-
-const newProject = async (): Promise<project.Project> =>
-  await client.projects.create({
-    name: `proj_${id.create().replace(/-/g, "_")}`,
-  });
-
 const renderCreate = (
-  harness: Awaited<ReturnType<typeof buildHarness>>,
+  harness: ProjectHarness,
   props: Parameters<typeof LinePlot.useCreate>[0] = {},
 ) => renderHook(() => LinePlot.useCreate(props), { wrapper: harness.wrapper });
 
@@ -61,13 +46,13 @@ describe("lineplot useCreate", () => {
   let projectB: project.Project;
 
   beforeEach(async () => {
-    projectA = await newProject();
-    projectB = await newProject();
+    projectA = await createProject(client);
+    projectB = await createProject(client);
   });
 
   describe("project resolution", () => {
     it("prefers the prop project over the active project", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness, { project: projectB.key });
       const key = uuid.create();
       await act(async () => {
@@ -77,7 +62,7 @@ describe("lineplot useCreate", () => {
     });
 
     it("falls back to the active project when no prop is given", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -87,7 +72,7 @@ describe("lineplot useCreate", () => {
     });
 
     it("does not change the active project when creating in another one", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness, { project: projectB.key });
       const key = uuid.create();
       await act(async () => {
@@ -102,7 +87,7 @@ describe("lineplot useCreate", () => {
 
   describe("without a project", () => {
     it("throws when no params, prop, or active project is available", async () => {
-      const harness = await buildHarness();
+      const harness = await createProjectHarness(client);
       const { result } = renderCreate(harness);
       expect(() => result.current({ key: uuid.create() })).toThrow(UnexpectedError);
     });
@@ -110,7 +95,7 @@ describe("lineplot useCreate", () => {
 
   describe("tab management", () => {
     it("opens a resource tab for the created line plot", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -127,7 +112,7 @@ describe("lineplot useCreate", () => {
     });
 
     it("places no tab when the Core refuses the create", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderHook(
         () => ({
           create: LinePlot.useCreate({ project: uuid.create() }),
@@ -149,7 +134,7 @@ describe("lineplot useCreate", () => {
 
   describe("init defaults", () => {
     it("defaults the line plot name to 'Line Plot' when init omits one", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -161,7 +146,7 @@ describe("lineplot useCreate", () => {
     });
 
     it("uses the caller-provided key for the server line plot", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const callerKey = uuid.create();
       await act(async () => {
@@ -177,7 +162,7 @@ describe("lineplot useCreate", () => {
 
   describe("analytics", () => {
     it("reports the line plot it created", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const analytics = createTestSink();
       const { result } = renderHook(() => LinePlot.useCreate(), {
         wrapper: wrapWithSink(harness.wrapper, analytics),

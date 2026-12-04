@@ -24,13 +24,20 @@ const CLICK_SLOP = 3;
  */
 const LINE_REACH = 9;
 
-const BOX_SELECTOR = ".react-flow__nodesselection";
+/** BOX_SELECTOR matches the box around a selection, which covers its items. */
+export const BOX_SELECTOR = ".react-flow__nodesselection";
 const ITEM_SELECTOR = ".react-flow__node, .react-flow__edge";
 
 /** Hits finds what sits under a point on the screen. */
 export interface Hits {
   /** pinnedAt returns the topmost node that a lock holds under the point, or null. */
   pinnedAt: (client: xy.XY) => string | null;
+  /**
+   * itemAt returns the node, or else the nearest line, under a point in the box around
+   * a selection, or null. The box covers them, so it finds them by position. It skips
+   * the items a lock holds: pinnedAt finds those.
+   */
+  itemAt: (client: xy.XY) => string | null;
 }
 
 export interface SelectionClicksProps {
@@ -105,6 +112,7 @@ export const SelectionClicks = ({
 
   useImperativeHandle(ref, () => ({
     pinnedAt: (client) => nodeAt(client, (key) => pinnedRef.current.has(key)),
+    itemAt: (client) => itemAtRef.current(client),
   }));
 
   useEffect(() => {
@@ -125,7 +133,7 @@ export const SelectionClicks = ({
       const item = start.inBox
         ? itemAtRef.current(client)
         : (e.target.closest(ITEM_SELECTOR)?.getAttribute("data-id") ?? null);
-      const shift = Diagram.MULTI_SELECT_KEY_CODES.some((k) => e.getModifierState(k));
+      const shift = Diagram.MULTI_SELECT_KEYS.some((k) => e.getModifierState(k));
       if (!onClickRef.current(item, shift, start.inBox)) return;
       e.stopPropagation();
       store.optionsStore.setState({ nodesSelectionActive: false });

@@ -173,7 +173,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       {isSingle && (
-        <Tree.CopyPropertiesContextMenuItem resource={first} retrieve={retrieve} />
+        <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
       )}
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}

@@ -79,9 +79,10 @@ def assert_distribution(
     symbols: list[Symbol],
     distribution: DistributionType,
     *,
-    tolerance: float = 3.0,
+    tolerance: float = 7.0,
 ) -> None:
-    """Assert that symbols are evenly distributed along the specified axis."""
+    """Assert that symbols are evenly distributed along the specified axis. Space
+    evenly lands handles on the 6 px grid, so the gaps differ by up to one grid step."""
     if len(symbols) < 3:
         raise ValueError("At least 3 symbols are required for distribution assertion")
 
