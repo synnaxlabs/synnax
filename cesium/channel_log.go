@@ -69,8 +69,9 @@ func channelSum(db uint64, key ChannelKey, b []byte) uint32 {
 // deleting. A channel file that fails its check twice, or no channel file, is a create
 // or a removal that a stop cut short when the key holds no segment. loadChannels
 // removes such a directory when it holds nothing but segment and check files, and loads
-// the key as torn otherwise. On a key with segments, loadChannels skips the directory,
-// keeps its files, and sends an error that wraps ErrMetaInvalid to the error handler.
+// the key as torn otherwise. A failed removal goes to the error handler, and the key
+// loads as torn. On a key with segments, loadChannels skips the directory, keeps its
+// files, and sends an error that wraps ErrMetaInvalid to the error handler.
 func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 	infos, err := db.fs.List("")
 	if err != nil {
@@ -117,7 +118,7 @@ func (db *DB) loadChannels(snapshot *state.Snapshot) error {
 
 // removeCutShort removes the directory of key, which has no channel file and no segment
 // or intent in the state, when it holds nothing but segment and check files, and
-// reports whether it went.
+// reports whether it went. A failed removal goes to the error handler.
 func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 	dir := keyToDirName(key)
 	infos, err := db.fs.List(dir)
@@ -129,7 +130,11 @@ func (db *DB) removeCutShort(key ChannelKey) (bool, error) {
 			return false, nil
 		}
 	}
-	return true, db.fs.Remove(dir)
+	if err = db.fs.Remove(dir); err != nil {
+		db.errorHandler(removeFailedError(key, err))
+		return false, nil
+	}
+	return true, nil
 }
 
 // readChannel reads the channel file of key, and reads it once more when it fails its

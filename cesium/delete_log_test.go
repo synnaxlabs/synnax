@@ -284,6 +284,30 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(fs.Exists(dir + "/note")).To(BeTrue())
 			Expect(db.Keys()).To(ContainElement(HaveField("Key", data)))
 		})
+
+		It("Should open with the key torn when the removal of its directory fails, "+
+			"and remove it at the next Open", func(ctx SpecContext) {
+			Expect(iter.Close()).To(Succeed())
+			refuse := newRefuseFS(fs)
+			refuse.prefix.Store(&dir)
+			errs := make(chan error, 10)
+			refused := DeferClose(openDBOnFS(
+				ctx,
+				refuse,
+				cesium.WithPointerLog(),
+				cesium.WithErrorHandler(func(err error) { errs <- err }),
+			))
+			Eventually(errs).Should(Receive(SatisfyAll(
+				MatchError(errRemoveRefused),
+				beMarked(cesium.ErrRemoveFailed),
+			)))
+			Expect(fs.Exists(dir)).To(BeTrue())
+			Expect(refused.Keys()).To(ContainElement(HaveField("Key", data)))
+			Expect(refused.Close()).To(Succeed())
+			db = mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+			Expect(fs.Exists(dir)).To(BeFalse())
+			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
+		})
 	})
 
 	It("Should refuse a channel of a deleted key until a read that holds its segments "+
