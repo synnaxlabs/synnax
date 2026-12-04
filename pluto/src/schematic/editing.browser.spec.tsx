@@ -2226,6 +2226,35 @@ describe("Schematic editing", () => {
       await tap(body("b"));
       expect(selectedKeys()).toEqual(["b"]);
     });
+
+    const rightClick = async (at: xy.XY): Promise<void> =>
+      await act(async () => {
+        fireEvent.contextMenu(document.elementFromPoint(at.x, at.y) ?? document.body, {
+          clientX: at.x,
+          clientY: at.y,
+        });
+        await frame();
+      });
+
+    it("should keep the selection on a right-click of a symbol in the box", async () => {
+      await renderSchematic(NODES);
+      await boxSelect();
+      await rightClick(body("a"));
+      expect(
+        await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      ).toBeTruthy();
+      expect(selectedKeys()).toEqual(["a", "b"]);
+    });
+
+    it("should keep the selection on a right-click of empty space in the box", async () => {
+      await renderSchematic(NODES);
+      await boxSelect();
+      await rightClick(xy.scale(xy.translate(body("a"), body("b")), 0.5));
+      expect(
+        await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      ).toBeTruthy();
+      expect(selectedKeys()).toEqual(["a", "b"]);
+    });
   });
 
   describe("lock", () => {

@@ -54,7 +54,7 @@ import {
   useUngroup,
 } from "@/schematic/queries";
 import { Select } from "@/schematic/select";
-import { type Hits, SelectionClicks } from "@/schematic/SelectionClicks";
+import { BOX_SELECTOR, type Hits, SelectionClicks } from "@/schematic/SelectionClicks";
 import { useKey } from "@/schematic/Suspended";
 import { Tooltip } from "@/schematic/tooltip";
 import { useConvert } from "@/schematic/useConvert";
@@ -475,17 +475,23 @@ export const Schematic = ({
   };
 
   // The menu acts on what the person clicked: a node or line outside the selection
-  // replaces it, and the empty canvas clears it. In view mode, it acts on the symbol
-  // under the pointer.
+  // replaces it, and the empty canvas clears it. The box around a selection covers its
+  // items, so a right-click in the box finds the item by position, and empty space in
+  // the box keeps the selection. In view mode, it acts on the symbol under the pointer.
   const handleContextMenu = (e: MouseEvent): void => {
     const target = e.target instanceof Element ? e.target : null;
-    const hit =
-      target?.closest(`${EDGE_SELECTOR}, ${NODE_SELECTOR}`)?.getAttribute("data-id") ??
-      null;
+    const client = { x: e.clientX, y: e.clientY };
+    const inBox = target?.closest(BOX_SELECTOR) != null;
+    const hit = inBox
+      ? (hitsRef.current?.itemAt(client) ?? null)
+      : (target
+          ?.closest(`${EDGE_SELECTOR}, ${NODE_SELECTOR}`)
+          ?.getAttribute("data-id") ?? null);
     const onCanvas = hit != null || target?.closest(PANE_SELECTOR) != null;
-    const key =
-      (onCanvas ? pinnedAt({ x: e.clientX, y: e.clientY }, hit) : null) ?? hit;
-    const edge = target?.closest(EDGE_SELECTOR)?.getAttribute("data-id");
+    const key = (onCanvas ? pinnedAt(client, hit) : null) ?? hit;
+    const edge = inBox
+      ? edgesRef.current.find((line) => line.key === hit)?.key
+      : target?.closest(EDGE_SELECTOR)?.getAttribute("data-id");
     const corner = target
       ?.closest(`[${Edge.Segmented.CORNER_ATTRIBUTE}]`)
       ?.getAttribute(Edge.Segmented.CORNER_ATTRIBUTE);
@@ -497,7 +503,7 @@ export const Schematic = ({
         ? null
         : {
             edge,
-            client: { x: e.clientX, y: e.clientY },
+            client,
             corner: corner == null ? null : Number(corner),
             copy: copy == null ? null : Number(copy),
           };
@@ -533,7 +539,8 @@ export const Schematic = ({
             )
           : closureOf([key]);
         keys = Group.withLines(unit, parentOfRef.current, edgesRef.current);
-      } else if (key == null && target?.closest(PANE_SELECTOR) != null) keys = [];
+      } else if (key == null && !inBox && target?.closest(PANE_SELECTOR) != null)
+        keys = [];
       if (keys !== current && (keys.length > 0 || current.length > 0)) select(keys);
       const pointedConfig = key == null ? undefined : configsRef.current[key];
       const node = pointedConfig != null && Node.isConfig(pointedConfig) ? key : null;

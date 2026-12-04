@@ -24,13 +24,19 @@ const CLICK_SLOP = 3;
  */
 const LINE_REACH = 9;
 
-const BOX_SELECTOR = ".react-flow__nodesselection";
+/** BOX_SELECTOR matches the box around a selection, which covers its items. */
+export const BOX_SELECTOR = ".react-flow__nodesselection";
 const ITEM_SELECTOR = ".react-flow__node, .react-flow__edge";
 
 /** Hits finds what sits under a point on the screen. */
 export interface Hits {
   /** pinnedAt returns the topmost node that a lock holds under the point, or null. */
   pinnedAt: (client: xy.XY) => string | null;
+  /**
+   * itemAt returns the node or line under a point in the selection box, or null. The
+   * box covers them, so it finds them by position.
+   */
+  itemAt: (client: xy.XY) => string | null;
 }
 
 export interface SelectionClicksProps {
@@ -105,6 +111,7 @@ export const SelectionClicks = ({
 
   useImperativeHandle(ref, () => ({
     pinnedAt: (client) => nodeAt(client, (key) => pinnedRef.current.has(key)),
+    itemAt: (client) => itemAtRef.current(client),
   }));
 
   useEffect(() => {
