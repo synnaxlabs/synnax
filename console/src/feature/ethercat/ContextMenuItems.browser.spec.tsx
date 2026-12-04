@@ -10,7 +10,6 @@
 import { type device, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -89,13 +88,13 @@ const renderContextMenu = async (devices: EtherCAT.Device.SlaveDevice[]) => {
   // act never commits, so the mount needs an async act (see renderHookSuspended).
   await act(async () => {
     result.rerender(
-      <Triggers.Provider>
+      <>
         {loaders}
         <PMenu.Menu>
           <Items {...props} />
         </PMenu.Menu>
         <Modals.Stack />
-      </Triggers.Provider>,
+      </>,
     );
   });
   return { store };

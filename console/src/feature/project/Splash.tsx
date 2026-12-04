@@ -87,7 +87,7 @@ export const Splash = (props: SplashProps): ReactElement => {
         getItem={getItem}
         subscribe={subscribe}
         onFetchMore={more}
-        enableTriggers
+        keysActive
       >
         <Flex.Box
           y

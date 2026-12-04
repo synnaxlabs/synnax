@@ -22,7 +22,6 @@ import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Group } from "@synnaxlabs/pluto";
 import { map, strings, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -1447,19 +1446,6 @@ describe("Tree.Tree search", () => {
       },
     );
 
-    it("should leave no key held after Enter moves into the results", async () => {
-      const { root, tok, names } = await createSearchTree(client);
-      await renderSearchableTree(client, root, useGroupSearch);
-      searchTree(tok);
-      await findTreeRow(itemName(names.charlie));
-      const { result } = renderHook(
-        () => Triggers.useHeldRef({ triggers: [["ArrowDown"]], loose: true }),
-        { wrapper: Triggers.Provider },
-      );
-      fireEvent.keyDown(field(), { key: "Enter", code: "Enter" });
-      fireEvent.keyUp(results(), { key: "Enter", code: "Enter" });
-      expect(result.current.current.held).toBe(false);
-    });
 
     it.each([
       ["an Enter", { key: "Enter", isComposing: true }],

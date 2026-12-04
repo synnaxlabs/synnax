@@ -186,7 +186,7 @@ const ListMenu = ({ onChange }: { onChange: (key: string) => void }): ReactEleme
         data={["alpha", "bravo"]}
         onChange={onChange}
         initialHover={0}
-        enableTriggers
+        keysActive
       >
         <List.Scroll>
           <Select.Items<string>>

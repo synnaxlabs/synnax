@@ -137,7 +137,7 @@ describe("Select.Item", () => {
 
   describe("keys", () => {
     const pressArrowDownEnter = (
-      enableTriggers?: boolean,
+      keysActive?: boolean,
     ): ReturnType<typeof vi.fn> => {
       const onChange = vi.fn();
       render(
@@ -147,7 +147,7 @@ describe("Select.Item", () => {
               value={undefined}
               onChange={onChange}
               allowNone
-              enableTriggers={enableTriggers}
+              keysActive={keysActive}
             >
               <Select.Item itemKey={1}>Option 1</Select.Item>
               <Select.Item itemKey={2}>Option 2</Select.Item>

@@ -61,7 +61,7 @@ export interface UseSingleRequiredProps<K extends record.Key> {
 
 type CursorProps<K extends record.Key> = Pick<
   UseCursorProps<K>,
-  "initialHover" | "enableTriggers" | "moveX"
+  "initialHover" | "keysActive" | "moveX"
 > & { cursor?: Cursor };
 
 type UseSingleInternalProps<K extends record.Key> =
@@ -191,7 +191,7 @@ export const useSingle = <K extends record.Key>({
   closeDialogOnSelect = false,
   initialHover,
   cursor,
-  enableTriggers,
+  keysActive,
   moveX,
   autoSelectOnNone = false,
   onReselect,
@@ -208,7 +208,7 @@ export const useSingle = <K extends record.Key>({
     select: (key) => setSelected([key]),
     initialHover,
     cursor,
-    enableTriggers,
+    keysActive,
     moveX,
   });
   useEffect(() => {
@@ -250,7 +250,7 @@ export const useMultiple = <K extends record.Key>({
   onChange,
   initialHover,
   cursor,
-  enableTriggers,
+  keysActive,
   moveX,
   allowNone = true,
   closeDialogOnSelect = false,
@@ -274,7 +274,7 @@ export const useMultiple = <K extends record.Key>({
     select,
     initialHover,
     cursor,
-    enableTriggers,
+    keysActive,
     moveX,
   });
   useEffect(() => {

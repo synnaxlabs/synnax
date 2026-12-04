@@ -18,7 +18,6 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id } from "@synnaxlabs/x";
@@ -293,9 +292,7 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
   const { wrapper: Console, store } = await createConsoleWrapper({ client });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      <Triggers.Provider>
-        <Haul.Provider>{children}</Haul.Provider>
-      </Triggers.Provider>
+      <Haul.Provider>{children}</Haul.Provider>
     </Console>
   );
   const items = { ...Project.TREE_ITEMS, ...Schematic.TREE_ITEMS };

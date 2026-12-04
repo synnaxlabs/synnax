@@ -13,7 +13,6 @@ import {
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -169,9 +168,7 @@ describe("project/Splash", () => {
       const proj = await client.projects.create({ name });
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(
-        <Triggers.Provider>
-          <Project.Splash />
-        </Triggers.Provider>,
+          <Project.Splash />,
         { wrapper },
       );
 
@@ -196,9 +193,7 @@ describe("project/Splash", () => {
       const b = await client.projects.create({ name: `${prefix}_b` });
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(
-        <Triggers.Provider>
-          <Project.Splash />
-        </Triggers.Provider>,
+          <Project.Splash />,
         { wrapper },
       );
 
@@ -227,11 +222,9 @@ describe("project/Splash", () => {
       await client.projects.create({ name });
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(
-        <Triggers.Provider>
           <Modals.Stack>
             <Project.Splash />
-          </Modals.Stack>
-        </Triggers.Provider>,
+          </Modals.Stack>,
         { wrapper },
       );
 

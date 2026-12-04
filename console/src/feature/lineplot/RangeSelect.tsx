@@ -205,7 +205,7 @@ const LiveRow = ({ span, onChange }: LiveRowProps): ReactElement => (
     </Text.Text>
     <Select.Buttons
       allowNone
-      enableTriggers={false}
+      keysActive={false}
       value={span == null ? OFF : Number(span.valueOf())}
       onChange={(key: number | null) =>
         onChange(key == null || key === OFF ? undefined : new TimeSpan(key))

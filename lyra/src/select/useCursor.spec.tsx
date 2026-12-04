@@ -37,14 +37,14 @@ describe("Select keyboard hover", () => {
 
   interface RenderHoverOptions {
     initialHover?: number;
-    enableTriggers?: Triggers.Condition;
+    keysActive?: Triggers.Condition;
     dialog?: boolean;
   }
 
   const renderHover = (
     data: string[],
     onSelect: (key: string) => void,
-    { initialHover, enableTriggers, dialog = true }: RenderHoverOptions = {},
+    { initialHover, keysActive, dialog = true }: RenderHoverOptions = {},
   ) => {
     const wrapper = ({ children }: PropsWithChildren): ReactElement => {
       const content = (
@@ -53,7 +53,7 @@ describe("Select keyboard hover", () => {
             data={data}
             onChange={(key: string) => onSelect(key)}
             initialHover={initialHover}
-            enableTriggers={enableTriggers}
+            keysActive={keysActive}
           >
             {children}
             <List.Scroll>
@@ -166,7 +166,7 @@ describe("Select keyboard hover", () => {
       let enabled = true;
       const { hover } = renderHover(DATA, vi.fn(), {
         dialog: false,
-        enableTriggers: () => enabled,
+        keysActive: () => enabled,
       });
       keyDown("ArrowDown");
       enabled = false;
@@ -232,7 +232,7 @@ describe("Select keyboard hover", () => {
     it("should not watch the pointer while the keyboard triggers are turned off", () => {
       const listen = vi.spyOn(window, "addEventListener");
       onTestFinished(() => listen.mockRestore());
-      renderHover(DATA, vi.fn(), { enableTriggers: false });
+      renderHover(DATA, vi.fn(), { keysActive: false });
       const events = listen.mock.calls.map(([type]) => type);
       expect(events).not.toContain("pointermove");
     });
@@ -252,7 +252,7 @@ describe("Select keyboard hover", () => {
     });
   });
 
-  describe("enableTriggers", () => {
+  describe("keysActive", () => {
     it("should ignore keyboard triggers outside a dialog by default", () => {
       const onSelect = vi.fn();
       const { hover } = renderHover(DATA, onSelect, {
@@ -270,7 +270,7 @@ describe("Select keyboard hover", () => {
       const { hover } = renderHover(DATA, onSelect, {
         initialHover: 0,
         dialog: false,
-        enableTriggers: true,
+        keysActive: true,
       });
       keyDown("ArrowDown");
       keyUp("ArrowDown");
@@ -284,7 +284,7 @@ describe("Select keyboard hover", () => {
       const { hover } = renderHover(DATA, vi.fn(), {
         initialHover: 0,
         dialog: false,
-        enableTriggers: () => enabled,
+        keysActive: () => enabled,
       });
       keyDown("ArrowDown");
       keyUp("ArrowDown");
@@ -481,7 +481,7 @@ describe("Select.useCursor", () => {
       () =>
         Select.useCursor({
           order: { getOrder, subscribe, scrollTo: vi.fn(), click },
-          enableTriggers: true,
+          keysActive: true,
         }),
       { wrapper: Triggers.Provider },
     );
