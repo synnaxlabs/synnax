@@ -552,6 +552,156 @@ var _ = Describe("Tombstone", func() {
 		})
 	})
 
+	Describe("A delete of a key with another delete in flight", func() {
+		// seq is the sequence of the last entry that the spec made durable. The log of
+		// the spec keeps each entry until the spec applies it.
+		var seq uint64
+		// clockCut returns a cut of segment 2 of clock 5 in sample() at sample index i,
+		// whose stamps are 10, 20, and 30 at offsets 0, 8, and 16, with stamp.
+		clockCut := func(i uint32, stamp int64) *log.Cut {
+			return &log.Cut{
+				Segment:   2,
+				Offset:    8 * i,
+				Alignment: uint64(telem.NewAlignment(1, i)),
+				Stamp:     stamp,
+			}
+		}
+		// begin begins a delete of keys from start to end on its own goroutine, and
+		// returns the channel that gets the delete once it begins.
+		begin := func(keys []uint32, start, end telem.TimeStamp) chan *state.Delete {
+			begun := make(chan *state.Delete, 1)
+			go func() {
+				defer GinkgoRecover()
+				begun <- MustSucceed(s.BeginDelete(keys, start, end))
+			}()
+			return begun
+		}
+		// apply makes the entry of ts durable, as the log does once it takes the entry.
+		apply := func(ts ...*log.Tombstone) {
+			GinkgoHelper()
+			records := make([]log.Record, len(ts))
+			for i, t := range ts {
+				records[i] = t
+			}
+			seq++
+			Expect(s.Durable(seq, records)).To(Succeed())
+		}
+		// logDurable logs ts for d and makes the entry durable once the log has it.
+		logDurable := func(d *state.Delete, entries int, ts ...*log.Tombstone) {
+			GinkgoHelper()
+			logged := make(chan error, 1)
+			go func() { logged <- d.Log(ts) }()
+			Eventually(a.tombstones).Should(HaveLen(entries))
+			Consistently(logged).
+				WithTimeout(100*time.Millisecond).
+				ShouldNot(Receive(), "the entry waits in the log")
+			apply(ts...)
+			Eventually(logged).Should(Receive(BeNil()))
+		}
+		BeforeEach(func() {
+			seq = sample().Sequence
+			run(s)
+		})
+
+		It("Should begin once the other delete ends, from the durable view that it "+
+			"leaves, and replay the two to the same state", func() {
+			first := MustSucceed(s.BeginDelete([]uint32{6}, 15, 25))
+			cutA := &log.Tombstone{
+				Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 30),
+			}
+			logged := make(chan error, 1)
+			go func() { logged <- first.Log([]*log.Tombstone{cutA}) }()
+			Eventually(a.tombstones).Should(HaveLen(1))
+			begun := begin([]uint32{6}, 25, 35)
+			Consistently(begun).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
+			apply(cutA)
+			Eventually(logged).Should(Receive(BeNil()))
+			var second *state.Delete
+			Eventually(begun).Should(Receive(&second))
+			Expect(second.Ends).To(
+				Equal([]state.Ends{{Key: 6}}),
+				"the pointer left lies inside the range",
+			)
+			cutB := &log.Tombstone{Key: 6, Start: 25, End: 35}
+			logDurable(second, 2, cutB)
+			Expect(s.Err()).To(Succeed())
+			live := MustSucceed(s.Snapshot())
+			replayed := MustSucceed(state.Open(config(&appended{}), sample()))
+			start := sample().Sequence
+			Expect(replayed.Replay(start+1, []log.Record{cutA})).To(Succeed())
+			Expect(replayed.Replay(start+2, []log.Record{cutB})).To(Succeed())
+			run(replayed)
+			Expect(MustSucceed(replayed.Snapshot()).Channels).To(Equal(live.Channels))
+		})
+
+		It("Should finish two deletes of two keys whose ranges meet on both keys, "+
+			"begun in opposite key orders", func() {
+			first := MustSucceed(s.BeginDelete([]uint32{6, 5}, 15, 25))
+			begun := begin([]uint32{5, 6}, 25, 35)
+			Consistently(begun).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
+			logDurable(
+				first,
+				1,
+				&log.Tombstone{
+					Key: 6, Start: 15, End: 25, Left: cutOf(1, 10), Right: cutOf(2, 30),
+				},
+				&log.Tombstone{
+					Key:   5,
+					Start: 15,
+					End:   25,
+					Left:  clockCut(1, 10),
+					Right: clockCut(2, 30),
+				},
+			)
+			var second *state.Delete
+			Eventually(begun).Should(Receive(&second))
+			Expect(second.Ends).To(Equal([]state.Ends{{Key: 5}, {Key: 6}}))
+			logDurable(
+				second,
+				2,
+				&log.Tombstone{Key: 6, Start: 25, End: 35},
+				&log.Tombstone{Key: 5, Start: 25, End: 35},
+			)
+			Expect(s.Err()).To(Succeed())
+		})
+
+		It("Should check again, when it begins, the claim of a writer that opened "+
+			"while it waited", func() {
+			first := MustSucceed(s.BeginDelete([]uint32{6}, 15, 25))
+			begun := make(chan error, 1)
+			go func() {
+				_, err := s.BeginDelete([]uint32{6}, 25, 35)
+				begun <- err
+			}()
+			Consistently(begun).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
+			MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 31,
+			}))
+			Expect(first.Release()).To(Succeed())
+			Eventually(begun).Should(Receive(MatchError(
+				ContainSubstring("reaches the claim of another writer from 31"),
+			)))
+		})
+
+		It("Should fail a delete that waits for another delete when the state closes",
+			func() {
+				MustSucceed(s.BeginDelete([]uint32{6}, 15, 25))
+				begun := make(chan error, 1)
+				go func() {
+					_, err := s.BeginDelete([]uint32{6}, 25, 35)
+					begun <- err
+				}()
+				Consistently(begun).
+					WithTimeout(200 * time.Millisecond).
+					ShouldNot(Receive())
+				Expect(s.Close()).To(Succeed())
+				Eventually(begun).
+					Should(Receive(MatchError(ContainSubstring("state is closed"))))
+			})
+	})
+
 	It("Should log no Seal of a segment that a writer sealed in view when a Tombstone "+
 		"cuts its durable pointers, and apply the writer's Seal after its commit",
 		func() {

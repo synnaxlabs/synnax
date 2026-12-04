@@ -96,8 +96,11 @@ func (s *Committed) seekBlock(
 			"before it")
 	}
 	fp, off, err := s.trailerAt(rd, r, buf, after-1)
-	if err != nil || off != noStart {
-		return (after-1)*BlockSize + int64(off), fp, err
+	if err != nil {
+		return 0, 0, err
+	}
+	if off != noStart {
+		return (after-1)*BlockSize + int64(off), fp, nil
 	}
 	// A sample spans the block, so start at the last start of the block before the run
 	// of blocks with no start.
@@ -108,12 +111,14 @@ func (s *Committed) seekBlock(
 	if run == 0 {
 		return 0, 0, errors.Wrap(place.ErrCorrupt, "segment block 0 starts no sample")
 	}
-	fp, off, err = s.trailerAt(rd, r, buf, run-1)
-	if err == nil && off == noStart {
-		err = errors.Wrapf(place.ErrCorrupt, "segment block %d starts no sample, but "+
-			"the block after it counts more", run-1)
+	if fp, off, err = s.trailerAt(rd, r, buf, run-1); err != nil {
+		return 0, 0, err
 	}
-	return (run-1)*BlockSize + int64(off), fp, err
+	if off == noStart {
+		return 0, 0, errors.Wrapf(place.ErrCorrupt, "segment block %d starts no "+
+			"sample, but the block after it counts more", run-1)
+	}
+	return (run-1)*BlockSize + int64(off), fp, nil
 }
 
 // trailerAt reads first_pos and first_off of the trailer of full block b. When rd is

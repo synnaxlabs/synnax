@@ -479,6 +479,10 @@ func (r *beginDeleteRequest) run(s *State) {
 		}
 		entries = append(entries, ch)
 	}
+	if deleting(entries) {
+		s.waiting = append(s.waiting, r)
+		return
+	}
 	for _, ch := range entries {
 		ch.claims = append(ch.claims, r.d.c)
 		if e, ok := ch.ends(r.start, r.end); ok {
@@ -493,7 +497,9 @@ func (r *beginDeleteRequest) run(s *State) {
 
 // BeginDelete claims the time range from start to end of each of keys for a delete, in
 // one step, and returns the durable pointers at the ends of the range of each key, from
-// which the caller builds the cuts of the Tombstones. keys holds no key twice. Until
+// which the caller builds the cuts of the Tombstones. keys holds no key twice. While
+// another delete of one of keys is in flight, BeginDelete claims nothing and waits for
+// it to end, then checks again and builds the ends from the durable view it left. Until
 // the delete ends, a commit that reaches the range of a claimed key gets an error that
 // wraps validate.ErrValidation, and a writer open whose claim reaches it waits, so the
 // durable view of the range does not change. It returns a claim.HeldError of the key,
@@ -563,8 +569,8 @@ func (s *State) checkDelete(d *Delete, ts []*log.Tombstone) error {
 	return nil
 }
 
-// endDelete drops the claims of d, wakes each writer open that waits for them, and
-// answers d with err.
+// endDelete drops the claims of d, wakes each writer open that waits for them, answers
+// d with err, and runs again each BeginDelete that waits for a delete to end.
 func (s *State) endDelete(d *Delete, err error) {
 	for _, ch := range d.claimed {
 		ch.claims = slices.DeleteFunc(
@@ -574,6 +580,29 @@ func (s *State) endDelete(d *Delete, err error) {
 	}
 	close(d.c.released)
 	d.done <- err
+	waiting := s.waiting
+	s.waiting = nil
+	for _, r := range waiting {
+		r.run(s)
+	}
+}
+
+// deleting reports whether a delete holds a claim of one of entries.
+func deleting(entries []*keyEntry) bool {
+	return slices.ContainsFunc(entries, func(ch *keyEntry) bool {
+		return slices.ContainsFunc(
+			ch.claims,
+			func(c *claim) bool { return c.w == nil },
+		)
+	})
+}
+
+// failWaiting fails each BeginDelete that waits for a delete to end, with err.
+func (s *State) failWaiting(err error) {
+	for _, r := range s.waiting {
+		r.fail(err)
+	}
+	s.waiting = nil
 }
 
 // endDeletes ends each delete whose entry holds records, with err.
