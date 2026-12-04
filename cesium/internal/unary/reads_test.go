@@ -40,7 +40,10 @@ type locatedSource struct {
 var _ domain.Source = (*locatedSource)(nil)
 
 func (s *locatedSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
-	return domain.NewCursor(&locatedRanges{Iterator: s.db.OpenIterator(cfg), src: s})
+	return domain.NewCursor(
+		&locatedRanges{Iterator: s.db.OpenIterator(cfg), src: s},
+		cfg.Bounds,
+	)
 }
 
 type locatedRanges struct {

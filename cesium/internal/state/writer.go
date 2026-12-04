@@ -539,7 +539,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	if err := s.core.checkCommit(c); err != nil {
 		return err
 	}
-	first, last := telem.TimeStamp(c.First), telem.TimeStamp(c.Last)
+	last := telem.TimeStamp(c.Last)
 	for i, slot := range c.Slots {
 		if err := checkOrder(c, i); err != nil {
 			return err
@@ -550,7 +550,8 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 				slot.Segment)
 		}
 		g := s.grownView(seg)
-		if err := checkGrow(c, slot, seg.key, g.ptrs, g.length); err != nil {
+		first, err := checkGrow(c, slot, seg.key, g.ptrs, g.length)
+		if err != nil {
 			return err
 		}
 		ch := s.core.channels[seg.key]
@@ -672,44 +673,65 @@ func (w *Writer) Seal(key uint32) (log.Seal, error) {
 	return r.seal, nil
 }
 
+// Taken is the time range of the samples of a key that a take back took out of the
+// visible view.
+type Taken struct {
+	// Key is the key whose samples the take back took.
+	Key uint32
+	// TimeRange holds every sample that the take back took.
+	TimeRange telem.TimeRange
+}
+
 type takeBackRequest struct {
 	w *Writer
 	// unknown is true when the log may hold the entry that the take back covers.
 	unknown bool
 	seals   []log.Seal
+	taken   []Taken
 }
 
 func (r *takeBackRequest) fail(err error) { r.w.done <- err }
 
 func (r *takeBackRequest) run(s *State) {
-	r.seals = s.takeBack(r.w, r.unknown)
+	r.seals, r.taken = s.takeBack(r.w, r.unknown)
 	r.w.done <- nil
 }
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
 // every segment that w holds, seals each at its durable length, and returns their
-// Seals, which the caller logs. A segment with no durable Create leaves the state for
-// OnDead instead. A writer calls it after a failed sync, with no entry of its own in
-// the log queue.
-func (w *Writer) TakeBack() ([]log.Seal, error) {
+// Seals, which the caller logs, and the samples it took, in key order. A segment with
+// no durable Create leaves the state for OnDead instead. A writer calls it after a
+// failed sync, with no entry of its own in the log queue.
+func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 	r := &takeBackRequest{w: w}
 	if err := w.call(r); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return r.seals, nil
+	return r.seals, r.taken, nil
 }
 
 // TakeBackUnknown takes back as TakeBack does after a failed log sync, which leaves
-// unknown until the next start whether the log holds the entry. A segment with no
-// durable Create keeps its file, sealed with no samples, so the replay at the next
-// start names it or the orphan pass removes it. No Seal goes to the log.
-func (w *Writer) TakeBackUnknown() error {
-	return w.call(&takeBackRequest{w: w, unknown: true})
+// unknown until the next start whether the log holds the entry, and returns the samples
+// it took. A segment with no durable Create keeps its file, sealed with no samples, so
+// the replay at the next start names it or the orphan pass removes it. No Seal goes to
+// the log.
+func (w *Writer) TakeBackUnknown() ([]Taken, error) {
+	r := &takeBackRequest{w: w, unknown: true}
+	if err := w.call(r); err != nil {
+		return nil, err
+	}
+	return r.taken, nil
 }
 
-func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
-	seals := make([]log.Seal, 0, len(w.held))
+func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
+	var (
+		seals = make([]log.Seal, 0, len(w.held))
+		taken []Taken
+	)
 	for _, seg := range w.held {
+		if tr, ok := undurable(seg); ok {
+			taken = append(taken, Taken{Key: seg.key, TimeRange: tr})
+		}
 		if !seg.dur.created && !unknown {
 			delete(w.held, seg.key)
 			s.discard(seg)
@@ -725,7 +747,27 @@ func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 		ch.publish()
 	}
 	sortSeals(seals)
-	return seals
+	slices.SortFunc(taken, func(a, b Taken) int { return cmp.Compare(a.Key, b.Key) })
+	return seals, taken
+}
+
+// undurable returns the time range of the visible samples of seg that no durable record
+// covers, and false when there are none. Only a commit can extend the last durable
+// pointer, with later stamps.
+func undurable(seg *segEntry) (telem.TimeRange, bool) {
+	sp, n := noSpan(), len(seg.dur.pointers)
+	for i, p := range seg.vis.Pointers {
+		switch {
+		case i >= n:
+			sp = sp.cover(p)
+		case p.Last != seg.dur.pointers[i].Last:
+			sp = sp.cover(Pointer{First: seg.dur.pointers[i].Last + 1, Last: p.Last})
+		}
+	}
+	if sp.first > sp.last {
+		return telem.TimeRange{}, false
+	}
+	return sp.first.Range(sp.last + 1), true
 }
 
 func sortSeals(seals []log.Seal) {
