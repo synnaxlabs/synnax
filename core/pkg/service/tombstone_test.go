@@ -22,7 +22,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -355,11 +357,13 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
 	})
 
-	// deleteInButton creates a channel in folder g that a schematic shows in a value
-	// node and commands from a button, and deletes it, so a tombstone keeps its path.
-	deleteInButton := func(
+	// deleteWith creates a channel in folder g that a schematic shows in a value node
+	// and commands from the node that command makes for the channel's key, and deletes
+	// it, so a tombstone keeps its path.
+	deleteWith := func(
 		ctx SpecContext,
 		g group.Group,
+		command func(channel.Key) schematic.NodeConfig,
 	) (channel.Channel, schematic.Schematic) {
 		GinkgoHelper()
 		dead := channel.Channel{
@@ -368,22 +372,17 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Virtual:  true,
 			Group:    &g.Key,
 		}
-		var (
-			value  schematic.ValueNodeConfig
-			button schematic.ButtonNodeConfig
-		)
+		var value schematic.ValueNodeConfig
 		value.SetDefaults()
-		button.SetDefaults()
 		sch := schematic.Schematic{Name: "pid", Project: &proj.Key}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := layer.Channel.NewWriter(tx).Create(ctx, &dead); err != nil {
 				return err
 			}
 			value.Channel = dead.Key()
-			button.CommandChannel = dead.Key()
 			sch.Nodes = []schematic.Node{
 				{Key: "value", Config: schematic.NodeConfig{Variant: value}},
-				{Key: "button", Config: schematic.NodeConfig{Variant: button}},
+				{Key: "command", Config: command(dead.Key())},
 			}
 			return layer.Schematic.NewWriter(tx).Create(ctx, &sch)
 		})).To(Succeed())
@@ -392,12 +391,47 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		})).To(Succeed())
 		return dead, sch
 	}
-	// expectNodes checks that sch shows the channel shown in its value node and
-	// commands the channel commanded in its button.
+	button := func(k channel.Key) schematic.NodeConfig {
+		var b schematic.ButtonNodeConfig
+		b.SetDefaults()
+		b.CommandChannel = k
+		return schematic.NodeConfig{Variant: b}
+	}
+	buttonCommand := func(c schematic.NodeConfig) channel.Key {
+		return c.Variant.(schematic.ButtonNodeConfig).CommandChannel
+	}
+	// createSymbol creates a custom symbol with the number state "level" and the
+	// command "vent".
+	createSymbol := func(ctx SpecContext) symbol.Symbol {
+		GinkgoHelper()
+		sym := defaults.Fill(symbol.Symbol{
+			Name: "Valve",
+			Data: symbol.Spec{
+				Drawing: symbol.Drawing{Variant: symbol.SVGDrawing{Markup: "<svg/>"}},
+				States: []symbol.State{{Variant: symbol.NumberState{
+					BaseState: symbol.BaseState{Key: "level", Name: "Level"},
+				}}},
+				Commands: []symbol.Command{{
+					Key:  "vent",
+					Name: "Vent",
+					Value: symbol.CommandValue{
+						Variant: symbol.FixedCommandValue{Value: 1},
+					},
+				}},
+			},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Schematic.Symbol.NewWriter(tx).Create(ctx, &sym)
+		})).To(Succeed())
+		return sym
+	}
+	// expectNodes checks that sch shows the channel shown in its value node and that
+	// commandOf reads the channel commanded in its command node.
 	expectNodes := func(
 		ctx SpecContext,
 		sch schematic.Schematic,
 		shown, commanded channel.Key,
+		commandOf func(schematic.NodeConfig) channel.Key,
 	) {
 		GinkgoHelper()
 		var stored schematic.Schematic
@@ -407,30 +441,84 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			Exec(ctx, db)).To(Succeed())
 		Expect(stored.Nodes).To(HaveLen(2))
 		Expect(stored.Nodes[0].Config.Variant).To(HaveField("Channel", shown))
-		Expect(stored.Nodes[1].Config.Variant).
-			To(HaveField("CommandChannel", commanded))
+		Expect(commandOf(stored.Nodes[1].Config)).To(Equal(commanded))
 	}
 
-	It("Should leave a button's command on a deleted channel when a create heals "+
-		"its path", func(ctx SpecContext) {
-		g := createFolder(ctx)
-		dead, sch := deleteInButton(ctx, g)
-		live := channel.Channel{
-			Name:     dead.Name,
-			DataType: telem.Float32T,
-			Virtual:  true,
-			Group:    &g.Key,
-		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return layer.Channel.NewWriter(tx).Create(ctx, &live)
-		})).To(Succeed())
-		expectNodes(ctx, sch, live.Key(), dead.Key())
-	})
+	DescribeTable(
+		"Should leave a command field on a deleted channel when a create heals its path",
+		func(
+			ctx SpecContext,
+			command func(SpecContext) (
+				func(channel.Key) schematic.NodeConfig,
+				func(schematic.NodeConfig) channel.Key,
+			),
+		) {
+			g := createFolder(ctx)
+			make, commandOf := command(ctx)
+			dead, sch := deleteWith(ctx, g, make)
+			live := channel.Channel{
+				Name:     dead.Name,
+				DataType: telem.Float32T,
+				Virtual:  true,
+				Group:    &g.Key,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return layer.Channel.NewWriter(tx).Create(ctx, &live)
+			})).To(Succeed())
+			expectNodes(ctx, sch, live.Key(), dead.Key(), commandOf)
+		},
+		Entry("a button's command channel", func(SpecContext) (
+			func(channel.Key) schematic.NodeConfig,
+			func(schematic.NodeConfig) channel.Key,
+		) {
+			return button, buttonCommand
+		}),
+		Entry("an equipment symbol's command", func(ctx SpecContext) (
+			func(channel.Key) schematic.NodeConfig,
+			func(schematic.NodeConfig) channel.Key,
+		) {
+			sym := createSymbol(ctx)
+			return func(k channel.Key) schematic.NodeConfig {
+					return defaults.Fill(schematic.NodeConfig{
+						Variant: schematic.SymbolNodeConfig{
+							Spec: symbol.Ref{Variant: symbol.CustomRef{Key: sym.Key}},
+							Commands: []schematic.CommandBinding{
+								{Key: "vent", Channel: k},
+							},
+						},
+					})
+				}, func(c schematic.NodeConfig) channel.Key {
+					return c.Variant.(schematic.SymbolNodeConfig).Commands[0].Channel
+				}
+		}),
+		Entry("an equipment symbol's state command", func(ctx SpecContext) (
+			func(channel.Key) schematic.NodeConfig,
+			func(schematic.NodeConfig) channel.Key,
+		) {
+			sym := createSymbol(ctx)
+			return func(k channel.Key) schematic.NodeConfig {
+					return defaults.Fill(schematic.NodeConfig{
+						Variant: schematic.SymbolNodeConfig{
+							Spec: symbol.Ref{Variant: symbol.CustomRef{Key: sym.Key}},
+							States: []schematic.StateBinding{{
+								Key: "level",
+								Source: &schematic.Source{
+									Variant: schematic.ChannelSource{Command: &k},
+								},
+							}},
+						},
+					})
+				}, func(c schematic.NodeConfig) channel.Key {
+					src := c.Variant.(schematic.SymbolNodeConfig).States[0].Source
+					return *src.Variant.(schematic.ChannelSource).Command
+				}
+		}),
+	)
 
 	It("Should plan a move's heal of a schematic as a retarget that leaves its "+
 		"button's command", func(ctx SpecContext) {
 		g := createFolder(ctx)
-		dead, sch := deleteInButton(ctx, g)
+		dead, sch := deleteWith(ctx, g, button)
 		live := channel.Channel{
 			Name:     dead.Name,
 			DataType: telem.Float32T,
@@ -451,6 +539,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			HaveField("Record", schematic.ResourceID(sch.Key)),
 			HaveField("Effect", impact.EffectRetarget),
 		)))
+		Expect(planned.Kept).To(BeZero())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			_, err := layer.Tree.ApplyMove(
 				ctx,
@@ -461,7 +550,7 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 			)
 			return err
 		})).To(Succeed())
-		expectNodes(ctx, sch, live.Key(), dead.Key())
+		expectNodes(ctx, sch, live.Key(), dead.Key(), buttonCommand)
 	})
 
 	It("Should count a schematic whose only link to a deleted channel is a "+
