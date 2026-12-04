@@ -461,7 +461,7 @@ func (r *stampReader) at(i int) (telem.TimeStamp, error) {
 		r.hSeg = sp.seg.ID
 	}
 	com := r.e.committed(r.clock, sp.seg)
-	stamp, err := r.rd.Stamp(r.h, com, sp.off, int(r.from-sp.start)+i)
+	stamp, err := r.rd.Stamp(r.h, com, sp.off, int(r.from+uint32(i)-sp.start))
 	return telem.TimeStamp(stamp), err
 }
 
