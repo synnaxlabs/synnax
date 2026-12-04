@@ -7,6 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -102,5 +106,84 @@ void StatusCache::drop(const synnax::task::Key &key) {
 void StatusCache::claim(const synnax::task::Key &key) {
     std::lock_guard lock{this->mu};
     this->released.erase(synnax::task::resource_id(key));
+}
+
+DeviceStatusCache::DeviceStatusCache(
+    synnax::status::Client statuses,
+    std::shared_ptr<const synnax::device::Client> devices,
+    const synnax::rack::Key rack
+):
+    statuses(std::move(statuses)), devices(std::move(devices)), rack(rack) {}
+
+DeviceStatusCache::DeviceStatusCache(
+    const std::shared_ptr<synnax::Synnax> &client,
+    const synnax::rack::Key rack
+):
+    DeviceStatusCache(
+        client->statuses,
+        // Keeps client, which holds the device client, alive with the cache.
+        std::shared_ptr<const synnax::device::Client>(client, &client->devices),
+        rack
+    ) {}
+
+void DeviceStatusCache::set(synnax::device::Status status) {
+    auto owner = status.owner.value();
+    std::lock_guard lock{this->mu};
+    this->entries[std::move(owner)] = Entry{
+        .status = std::move(status),
+        .version = ++this->versions,
+    };
+}
+
+x::errors::Error DeviceStatusCache::flush() {
+    std::lock_guard flushing{this->flush_mu};
+    std::vector<std::tuple<synnax::resource::ID, std::uint64_t, synnax::device::Status>>
+        pending;
+    std::vector<std::string> keys;
+    {
+        std::lock_guard lock{this->mu};
+        for (const auto &[owner, entry]: this->entries) {
+            if (!entry.pending) continue;
+            pending.emplace_back(owner, entry.version, entry.status);
+            keys.push_back(owner.key);
+        }
+    }
+    if (pending.empty()) return x::errors::NIL;
+    auto [found, retrieve_err] = this->devices->retrieve(keys);
+    if (retrieve_err) return retrieve_err;
+    const auto by_key = synnax::device::map_device_keys(found);
+    x::errors::Error first_err = x::errors::NIL;
+    for (auto &[owner, version, status]: pending) {
+        const auto dev = by_key.find(owner.key);
+        const bool here = dev != by_key.end() && dev->second.rack == this->rack;
+        x::errors::Error err = x::errors::NIL;
+        if (here) {
+            status.name = dev->second.name;
+            status.details.rack = this->rack;
+            err = this->statuses.set<synnax::device::StatusDetails>(status);
+            if (err && !first_err) first_err = err;
+        }
+        std::lock_guard lock{this->mu};
+        const auto it = this->entries.find(owner);
+        if (it == this->entries.end() || it->second.version != version) continue;
+        if (!here)
+            this->entries.erase(it);
+        else if (!err)
+            it->second.pending = false;
+    }
+    return first_err;
+}
+
+x::errors::Error DeviceStatusCache::resend() {
+    {
+        std::lock_guard lock{this->mu};
+        const auto now = x::telem::TimeStamp::now();
+        for (auto &[_, entry]: this->entries) {
+            entry.status.time = now;
+            entry.pending = true;
+            entry.version = ++this->versions;
+        }
+    }
+    return this->flush();
 }
 }

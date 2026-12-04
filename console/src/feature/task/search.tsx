@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type resource, type status, task } from "@synnaxlabs/client";
+import { type resource, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Task } from "@synnaxlabs/pluto";
 import { strings } from "@synnaxlabs/x";
@@ -21,17 +21,6 @@ import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
 import { Task as PlatformTask } from "@/platform/task";
-
-/** The full state of a task, for its pane. */
-const paneState = (tsk: task.Task): status.Status | null => {
-  const s = tsk.status;
-  if (s == null) return null;
-  if (s.variant === "error" || s.variant === "warning" || s.variant === "loading")
-    return s;
-  if (s.details.running) return { ...s, variant: "success", message: "Running" };
-  if (s.variant === "disabled") return s;
-  return { ...s, variant: "disabled", message: "Stopped", description: "" };
-};
 
 const dataSavingOf = (config: unknown): boolean | null =>
   config != null && typeof config === "object" && "dataSavingDisabled" in config
@@ -96,14 +85,21 @@ const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
 };
 
 const Fields = ({ tsk }: { tsk: task.Task }): ReactElement => {
-  const state = paneState(tsk);
   const dataSaving = dataSavingOf(tsk.config);
   const sampleRate = sampleRateOf(tsk.config);
   const channels = channelCountOf(tsk.config);
   return (
     <Search.Fields
       fields={[
-        { value: state == null ? null : <Search.State status={state} /> },
+        {
+          value:
+            tsk.status == null ? null : (
+              <Search.TaskState
+                status={tsk.status}
+                running={tsk.status.details.running}
+              />
+            ),
+        },
         { value: task.drifted(tsk.payload) ? <Search.Drifted /> : null },
         { value: tsk.rack === 0 ? null : <Search.RackName rackKey={tsk.rack} /> },
         {

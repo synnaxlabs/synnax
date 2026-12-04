@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { arc, resource, status } from "@synnaxlabs/client";
+import type { arc, resource } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Arc } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
@@ -56,15 +56,10 @@ interface AutomationFieldsProps {
 const AutomationFields = ({ arcKey, name }: AutomationFieldsProps): ReactElement => {
   const { taskStatus, taskRack, running } = Arc.useTaskControls(arcKey, name);
   const drifted = Arc.useDrifted({ arcKey });
-  const state: status.Status = running
-    ? { ...taskStatus, variant: "success", message: "Running" }
-    : taskStatus.variant === "success"
-      ? { ...taskStatus, variant: "disabled", message: "Stopped", description: "" }
-      : taskStatus;
   return (
     <Search.Fields
       fields={[
-        { value: <Search.State status={state} /> },
+        { value: <Search.TaskState status={taskStatus} running={running} /> },
         { value: drifted ? <Search.Drifted /> : null },
         { value: taskRack === 0 ? null : <Search.RackName rackKey={taskRack} /> },
       ]}

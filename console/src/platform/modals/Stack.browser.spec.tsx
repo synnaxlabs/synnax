@@ -187,11 +187,21 @@ describe("Stack", () => {
       return null;
     };
 
+    const KEYS: Record<string, string> = {
+      ControlLeft: "Control",
+      Enter: "Enter",
+      Escape: "Escape",
+      KeyT: "t",
+      KeyW: "w",
+    };
+
     // A browser sends a key to the focused element, which a modal holds while open.
     const press = (...codes: string[]): void => {
       const target = document.activeElement ?? document.body;
-      codes.forEach((code) => fireEvent.keyDown(target, { code }));
-      [...codes].reverse().forEach((code) => fireEvent.keyUp(target, { code }));
+      const ctrlKey = codes.includes("ControlLeft");
+      const init = (code: string) => ({ code, key: KEYS[code], ctrlKey });
+      codes.forEach((code) => fireEvent.keyDown(target, init(code)));
+      [...codes].reverse().forEach((code) => fireEvent.keyUp(target, init(code)));
     };
 
     /** Renders a page trigger inside the stack, as the window renders its page. */

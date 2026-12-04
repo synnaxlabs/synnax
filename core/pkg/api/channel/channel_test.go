@@ -1416,6 +1416,120 @@ var _ = Describe("Service", func() {
 				}),
 			)
 
+			float32Only := func() *filter.Set[telem.DataType] {
+				return &filter.Set[telem.DataType]{In: []telem.DataType{telem.Float32T}}
+			}
+
+			DescribeTable(
+				"Should deny a channel that a lookup names and other matches leave out",
+				func(
+					ctx SpecContext,
+					where func(other channel.Channel) *channel.Where,
+				) {
+					other := createNamedChannel(ctx, prefix+"_int", telem.Int64T)
+					Expect(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{Where: where(other)},
+					)).Error().To(MatchError(access.Denied(
+						reader.ResourceID(),
+						access.ActionRetrieve,
+						other.ResourceID(),
+					).Error()))
+				},
+				Entry(
+					"by a name and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name:     &filter.String{Eq: new(other.Name)},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a path and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Path:     &filter.Set[string]{Eq: new(other.Name)},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a name and another path",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Name: &filter.String{Eq: new(other.Name)},
+							Path: &filter.Set[string]{Eq: new(prefix + "_none")},
+						}
+					},
+				),
+				Entry(
+					"by an or of lookups and a data type",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{
+							Or: []channel.Where{
+								{Name: &filter.String{Eq: new(other.Name)}},
+							},
+							DataType: float32Only(),
+						}
+					},
+				),
+				Entry(
+					"by a key in a branch of an or that also names another channel",
+					func(other channel.Channel) *channel.Where {
+						return &channel.Where{Or: []channel.Where{{
+							Key:  &filter.Set[channel.Key]{Eq: new(other.Key())},
+							Name: &filter.String{Eq: new(prefix + "_none")},
+						}}}
+					},
+				),
+			)
+
+			DescribeTable(
+				"Should deny a channel named by name whatever the search term, "+
+					"cursor, or limit",
+				func(ctx SpecContext, narrow func(req *apichannel.RetrieveRequest)) {
+					req := apichannel.RetrieveRequest{Where: &channel.Where{
+						Name: &filter.String{Eq: new(blocked.Name)},
+					}}
+					narrow(&req)
+					Expect(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						req,
+					)).Error().To(MatchError(access.Denied(
+						reader.ResourceID(),
+						access.ActionRetrieve,
+						blocked.ResourceID(),
+					).Error()))
+				},
+				Entry("a search term", func(req *apichannel.RetrieveRequest) {
+					req.SearchTerm = "nomatch"
+				}),
+				Entry("a cursor past it", func(req *apichannel.RetrieveRequest) {
+					req.After = &apichannel.Cursor{Key: blocked.Key()}
+				}),
+				Entry("a limit of zero", func(req *apichannel.RetrieveRequest) {
+					req.Limit = new(uint32(0))
+				}),
+			)
+
+			It(
+				"Should apply the other matches to a channel named by name that the "+
+					"subject can retrieve",
+				func(ctx SpecContext) {
+					res := MustSucceed(retrieveChannels(
+						AuthedCtx(ctx, reader),
+						apichannel.RetrieveRequest{Where: &channel.Where{
+							Name: &filter.String{Eq: new(allowed.Name)},
+							DataType: &filter.Set[telem.DataType]{
+								In: []telem.DataType{telem.Int64T},
+							},
+						}},
+					))
+					Expect(res.Channels).To(BeEmpty())
+				},
+			)
+
 			It(
 				"Should return a channel named by name that the subject can retrieve",
 				func(

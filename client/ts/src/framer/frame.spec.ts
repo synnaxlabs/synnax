@@ -23,6 +23,22 @@ const createMany = (tr: TimeRange): framer.Frame => {
   return f;
 };
 
+/** Builds a frame with one Float32 series per `[key, data, [start, end]]` entry. */
+const frameOf = (entries: [number, number[], [number, number]][]): framer.Frame =>
+  new framer.Frame(
+    new Map(
+      entries.map(([key, data, [start, end]]) => [
+        key,
+        [
+          new Series({
+            data: new Float32Array(data),
+            timeRange: new TimeRange(start, end),
+          }),
+        ],
+      ]),
+    ),
+  );
+
 describe("framer.Frame", () => {
   describe("construction", () => {
     describe("valid", () => {
@@ -217,54 +233,18 @@ describe("framer.Frame", () => {
 
   describe("weaklyAligned", () => {
     it("should return true if all keys have the same time range", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(500, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(500, 50000),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [500, 50000]],
+        [13, [1, 2, 3], [500, 50000]],
+      ]);
       expect(f.isWeaklyAligned).toEqual(true);
     });
 
     it("should return false if any key has a different time range", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(500, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [500, 50000]],
+        [13, [1, 2, 3], [500, 50001]],
+      ]);
       expect(f.isWeaklyAligned).toEqual(false);
     });
   });
@@ -272,28 +252,10 @@ describe("framer.Frame", () => {
   describe("timeRange", () => {
     describe("no key provided", () => {
       it("should return the maximum time range of the frame", () => {
-        const f = new framer.Frame(
-          new Map([
-            [
-              12,
-              [
-                new Series({
-                  data: new Float32Array([1, 2, 3]),
-                  timeRange: new TimeRange(40, 50000),
-                }),
-              ],
-            ],
-            [
-              13,
-              [
-                new Series({
-                  data: new Float32Array([1, 2, 3]),
-                  timeRange: new TimeRange(500, 50001),
-                }),
-              ],
-            ],
-          ]),
-        );
+        const f = frameOf([
+          [12, [1, 2, 3], [40, 50000]],
+          [13, [1, 2, 3], [500, 50001]],
+        ]);
         expect(f.timeRange()).toEqual(new TimeRange(40, 50001));
       });
 
@@ -321,28 +283,10 @@ describe("framer.Frame", () => {
 
     describe("filter", () => {
       it("should return a frame filtered on a particular condition", () => {
-        const f = new framer.Frame(
-          new Map([
-            [
-              12,
-              [
-                new Series({
-                  data: new Float32Array([1, 2, 3]),
-                  timeRange: new TimeRange(40, 50000),
-                }),
-              ],
-            ],
-            [
-              13,
-              [
-                new Series({
-                  data: new Float32Array([1, 2, 3]),
-                  timeRange: new TimeRange(500, 50001),
-                }),
-              ],
-            ],
-          ]),
-        );
+        const f = frameOf([
+          [12, [1, 2, 3], [40, 50000]],
+          [13, [1, 2, 3], [500, 50001]],
+        ]);
         expect(f.filter((k) => k === 12).columns).toEqual([12]);
       });
     });
@@ -350,28 +294,10 @@ describe("framer.Frame", () => {
 
   describe("toPayload", () => {
     it("should return the frame as framer.FramePayload", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [1, 2, 3], [500, 50001]],
+      ]);
       const pld = f.toPayload();
       expect(pld.keys).toEqual([12, 13]);
       expect(pld.series?.[0].data.byteLength).toEqual(12);
@@ -396,28 +322,10 @@ describe("framer.Frame", () => {
 
   describe("latest", () => {
     it("should return the latest sample from each column in the frame", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [1, 2, 3], [500, 50001]],
+      ]);
       expect(f.latest()).toEqual({ 12: 3, 13: 3 });
     });
     it("should return the latest sample for each col in the frame - even with multiple series per col", () => {
@@ -484,106 +392,34 @@ describe("framer.Frame", () => {
 
   describe("sample access", () => {
     it("should return the sample at the given index", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [1, 2, 3], [500, 50001]],
+      ]);
       expect(f.get(12).at(0)).toEqual(1);
     });
   });
 
   describe("at", () => {
     it("should return the sample at the given index", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [1, 2, 3], [500, 50001]],
+      ]);
       expect(f.at(0)).toEqual({ 12: 1, 13: 1 });
     });
     it("should throw an error if required is true and the index is out of bounds", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [1, 2, 3], [500, 50001]],
+      ]);
       expect(() => f.at(3, true)).toThrow();
     });
     it("should return undefined if required is false and the index is out of bounds", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([1, 2]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [1, 2], [500, 50001]],
+      ]);
       expect(f.at(2)).toEqual({ 12: 3, 13: undefined });
     });
   });
@@ -620,37 +456,11 @@ describe("framer.Frame", () => {
 
   describe("forEachUnique", () => {
     it("should iterate over all unique columns in the frame", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(1, 2),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([4, 5, 6]),
-                timeRange: new TimeRange(4, 6),
-              }),
-            ],
-          ],
-          [
-            14,
-            [
-              new Series({
-                data: new Float32Array([7, 8, 9]),
-                timeRange: new TimeRange(7, 9),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [1, 2]],
+        [13, [4, 5, 6], [4, 6]],
+        [14, [7, 8, 9], [7, 9]],
+      ]);
       f.push(
         12,
         new Series({
@@ -751,65 +561,21 @@ describe("framer.Frame", () => {
   });
   describe("mapFilter", () => {
     it("should filter out items based on the keep boolean", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([4, 5, 6]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-          [
-            14,
-            [
-              new Series({
-                data: new Float32Array([7, 8, 9]),
-                timeRange: new TimeRange(600, 60000),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [4, 5, 6], [500, 50001]],
+        [14, [7, 8, 9], [600, 60000]],
+      ]);
       const filtered = f.mapFilter((k, arr) => [k, arr, k !== 13]);
       expect(filtered.columns).toEqual([12, 14]);
       expect(filtered.series.length).toEqual(2);
     });
 
     it("should map keys to new values", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([4, 5, 6]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [4, 5, 6], [500, 50001]],
+      ]);
       const mapped = f.mapFilter((k, arr) => {
         const newKey = typeof k === "number" ? k + 100 : k;
         return [newKey, arr, true];
@@ -847,37 +613,11 @@ describe("framer.Frame", () => {
     });
 
     it("should both map and filter simultaneously", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([4, 5, 6]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-          [
-            14,
-            [
-              new Series({
-                data: new Float32Array([7, 8, 9]),
-                timeRange: new TimeRange(600, 60000),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [4, 5, 6], [500, 50001]],
+        [14, [7, 8, 9], [600, 60000]],
+      ]);
       const result = f.mapFilter((k, arr) => {
         const keep = typeof k === "number" && k % 2 === 0;
         const newKey = typeof k === "number" ? k + 1 : k;
@@ -895,93 +635,31 @@ describe("framer.Frame", () => {
     });
 
     it("should handle filtering out all items", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([4, 5, 6]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [4, 5, 6], [500, 50001]],
+      ]);
       const result = f.mapFilter((k, arr) => [k, arr, false]);
       expect(result.columns).toEqual([]);
       expect(result.series.length).toEqual(0);
     });
 
     it("should keep all items when keep is always true", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([4, 5, 6]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [4, 5, 6], [500, 50001]],
+      ]);
       const result = f.mapFilter((k, arr) => [k, arr, true]);
       expect(result.columns).toEqual([12, 13]);
       expect(result.series.length).toEqual(2);
     });
 
     it("should use the index parameter correctly", () => {
-      const f = new framer.Frame(
-        new Map([
-          [
-            12,
-            [
-              new Series({
-                data: new Float32Array([1, 2, 3]),
-                timeRange: new TimeRange(40, 50000),
-              }),
-            ],
-          ],
-          [
-            13,
-            [
-              new Series({
-                data: new Float32Array([4, 5, 6]),
-                timeRange: new TimeRange(500, 50001),
-              }),
-            ],
-          ],
-          [
-            14,
-            [
-              new Series({
-                data: new Float32Array([7, 8, 9]),
-                timeRange: new TimeRange(600, 60000),
-              }),
-            ],
-          ],
-        ]),
-      );
+      const f = frameOf([
+        [12, [1, 2, 3], [40, 50000]],
+        [13, [4, 5, 6], [500, 50001]],
+        [14, [7, 8, 9], [600, 60000]],
+      ]);
       // Keep only items at even indices
       const result = f.mapFilter((k, arr, i) => [k, arr, i % 2 === 0]);
       expect(result.columns).toEqual([12, 14]);

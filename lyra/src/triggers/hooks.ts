@@ -42,6 +42,11 @@ export interface UseEvent {
    * priority that have not yet been notified still receive the event.
    */
   stopPropagation: () => void;
+  /**
+   * Stops the browser default of the press or release, such as the page zoom on Control
+   * and =. The repeats of a held key keep the default of their press stopped.
+   */
+  preventDefault: () => void;
 }
 
 /** Props for {@link use}. */
@@ -126,6 +131,7 @@ export const use = ({
         target: e.target,
         cursor: e.cursor,
         stopPropagation: e.stopPropagation,
+        preventDefault: e.preventDefault,
       };
       if (activeRef.current()) {
         added.forEach((t) => startedRef.current.add(t.join("+")));

@@ -8,10 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { id, type location, uuid, xy } from "@synnaxlabs/x";
+import { id, location, uuid, xy } from "@synnaxlabs/x";
 
 import { Edge } from "@/schematic/edge";
 import { Node } from "@/schematic/node";
+import type { Diagram } from "@/vis/diagram";
+import { snap } from "@/vis/diagram/snap";
 
 /** JUNCTION is the symbol a tee puts where a branch joins a pipe. Lines meet at its
  * center, and it draws nothing until selected. */
@@ -151,9 +153,9 @@ export const nearest = ({
   return best;
 };
 
-/** AWAY is how far out along its pipe, in schematic units, a tee joins a pipe at a
- * handle in use. */
-const AWAY = 24;
+/** AWAY is how far out along its pipe a tee joins a pipe at a handle in use: one major
+ * grid step. */
+const AWAY = snap.MAJOR_GRID;
 
 export interface AwayParams {
   pipe: schematic.Edge;
@@ -548,18 +550,11 @@ export const heal = (
   ];
 };
 
-/** Port is a handle of a symbol, where it sits now. */
-export interface Port {
-  param: string;
-  position: xy.XY;
-  orientation: location.Outer;
-}
-
 /** Inline is a symbol a pipe may run through, from one port to the port across. */
 export interface Inline {
   key: string;
   position: xy.XY;
-  ports: Port[];
+  ports: Diagram.Port[];
 }
 
 const ACROSS: Record<"x" | "y", [location.Outer, location.Outer]> = {
@@ -647,14 +642,11 @@ const byKind = (a: schematic.Edge, b: schematic.Edge): number => {
   return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
 };
 
-const axisOfSide = (side: location.Outer): "x" | "y" =>
-  side === "left" || side === "right" ? "x" : "y";
-
 export interface ConvertParams {
   nodes: schematic.Node[];
   edges: schematic.Edge[];
   /** portsOf returns where the handles of a symbol sit now. */
-  portsOf: (node: string) => Port[];
+  portsOf: (node: string) => Diagram.Port[];
   /** pathOf returns the drawn path of a pipe from its source to its target, or
    * undefined when the pipe does not draw. */
   pathOf: (key: string) => xy.XY[] | undefined;
@@ -736,7 +728,7 @@ export const convert = ({
   // each heads, or any free port. It returns the pipes no port is left for.
   const spread = (
     at: schematic.Handle,
-    port: Port,
+    port: Diagram.Port,
     owner: schematic.Node,
     extra: schematic.Edge[],
   ): schematic.Edge[] => {
@@ -745,7 +737,7 @@ export const convert = ({
     for (const e of pipes.values())
       for (const h of [e.source, e.target]) if (h.node === at.node) used.add(h.param);
     const free = portsOf(at.node).filter((p) => !used.has(p.param));
-    const axis = axisOfSide(port.orientation);
+    const axis = location.direction(port.orientation);
     const left: schematic.Edge[] = [];
     for (const pipe of extra) {
       const heads = fromAt(pipe, at)
@@ -766,7 +758,7 @@ export const convert = ({
   // the free ports of its junction, two to a junction.
   const chain = (
     at: schematic.Handle,
-    port: Port,
+    port: Diagram.Port,
     owner: schematic.Node,
     here: schematic.Edge[],
   ): void => {

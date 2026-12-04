@@ -219,6 +219,37 @@ cc_test(
 )
 
 cc_test(
+    name = "factory_test",
+    srcs = [
+        "factory_test.cpp",
+        "pty.h",
+    ],
+    tags = ["requires-core"],
+    # The test plays the device on a pseudo-terminal, which Windows lacks.
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":tasks",
+        "//client/cpp/bus",
+        "//client/cpp/channel",
+        "//client/cpp/device",
+        "//client/cpp/icd",
+        "//client/cpp/serial",
+        "//client/cpp/status",
+        "//client/cpp/task",
+        "//client/cpp/testutil",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "open_test",
     size = "small",
     srcs = ["open_test.cpp"] + select({
