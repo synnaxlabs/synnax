@@ -30,7 +30,7 @@ var _ = Describe(
 	Ordered,
 	ContinueOnFailure,
 	func() {
-		var free, low, sink, calc channel.Channel
+		var free, low, sink, calc, src channel.Channel
 		create := func(ctx SpecContext, t arc.Type, raw string) arc.Key {
 			GinkgoHelper()
 			a := newArc(t, arc.Base{
@@ -87,8 +87,7 @@ var _ = Describe(
 			return keys
 		}
 		// counter returns a text whose function writes through channel parameters with
-		// the
-		// slots 0 to slot, called when trigger passes 25 with each bound to target.
+		// the slots 0 to slot, called when trigger passes 25 with each bound to target.
 		counter := func(trigger, target string, slot int) string {
 			params := make([]string, slot+1)
 			args := make([]string, slot+1)
@@ -137,8 +136,13 @@ sequence main {
 				Virtual:    true,
 				Expression: "total $= 0.0\ntotal = total + sk_low\nreturn total",
 			}
+			src = channel.Channel{
+				Name:     "sk_src",
+				Virtual:  true,
+				DataType: telem.Float64T,
+			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				for _, ch := range []*channel.Channel{&free, &low, &sink, &calc} {
+				for _, ch := range []*channel.Channel{&free, &low, &sink, &calc, &src} {
 					if err := channelSvc.NewWriter(tx).Create(ctx, ch); err != nil {
 						return err
 					}
@@ -178,6 +182,95 @@ sequence main {
 			},
 		)
 
+		DescribeTable(
+			"Should list the channel bound to a parameter that a function reads",
+			func(ctx SpecContext, raw, fn string, reads, writes []*channel.Channel) {
+				key := create(ctx, arc.TypeAutomation, raw)
+				fns := MustSucceed(svc.CompileProgram(ctx, key)).Program.Functions
+				Expect(MustBeOk(fns.Find(fn))).
+					To(HaveField("Channels.Read", HaveKey(uint32(0))))
+				want := [2][]channel.Key{listed(reads...), listed(writes...)}
+				Eventually(lists(ctx, key)).Should(Equal(want))
+				deploy(ctx, key)
+				Eventually(deployed(ctx, key)).Should(Equal(want))
+			},
+			Entry(
+				"a parameter read beside a parameter written",
+				`func copy(src chan f64, dst chan f64) {
+	dst = src
+}
+sk_low => main
+sequence main {
+	stage first {
+		sk_low > 25.0 => copy(src=sk_src, dst=sk_sink)
+	}
+}`,
+				"copy",
+				[]*channel.Channel{&low, &src},
+				[]*channel.Channel{&sink},
+			),
+			Entry(
+				"a parameter both read and written",
+				`func bump(c chan f64) {
+	c = c + 1.0
+}
+sk_low => main
+sequence main {
+	stage first {
+		sk_low > 25.0 => bump(c=sk_sink)
+	}
+}`,
+				"bump",
+				[]*channel.Channel{&low, &sink},
+				[]*channel.Channel{&sink},
+			),
+			Entry(
+				"a parameter read in a function that writes a channel by name",
+				`func high(sensor chan f64) {
+	if sensor > 1.0 {
+		sk_sink = 1.0
+	}
+}
+sk_low => main
+sequence main {
+	stage first {
+		sk_low > 25.0 => high(sensor=sk_src)
+	}
+}`,
+				"high",
+				[]*channel.Channel{&low, &src},
+				[]*channel.Channel{&sink},
+			),
+			Entry(
+				"a parameter that a function passes to a function that reads it",
+				`func inner(c chan f64) f64 {
+	return c
+}
+func outer(d chan f64, e chan f64) {
+	e = inner(d)
+}
+sk_low => main
+sequence main {
+	stage first {
+		sk_low > 25.0 => outer(d=sk_src, e=sk_sink)
+	}
+}`,
+				"inner",
+				[]*channel.Channel{&low, &src},
+				[]*channel.Channel{&sink},
+			),
+			Entry(
+				"a parameter read in a function of a flow",
+				`func pass(src chan f64) {v f64} f64 {
+	return v + src
+}
+sk_low -> pass(src=sk_src) -> sk_sink`,
+				"pass",
+				[]*channel.Channel{&low, &src},
+				[]*channel.Channel{&sink},
+			),
+		)
+
 		It("Should list the calculated channel that an automation reads", func(
 			ctx SpecContext,
 		) {
@@ -198,8 +291,8 @@ sequence main {
 		})
 
 		It(
-			"Should fill the lists at a Core start of an Arc whose lists a compile with "+
-				"a slot left empty",
+			"Should fill the lists at a Core start of an Arc whose lists a compile "+
+				"with a slot left empty",
 			func(ctx SpecContext) {
 				key := create(ctx, arc.TypeAutomation, counter("sk_low", "sk_sink", 0))
 				want := [2][]channel.Key{listed(&low), listed(&sink)}
