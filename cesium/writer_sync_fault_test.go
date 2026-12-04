@@ -74,16 +74,7 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		return xerrors.Join(runErr, db.Close())
 	}
 	BeforeEach(func(ctx SpecContext) {
-		for _, b := range []*atomic.Bool{
-			&faults.dirs,
-			&faults.logSyncs,
-			&faults.segmentSyncs,
-			&faults.lose,
-			&faults.segmentsFull,
-			&faults.logFull,
-		} {
-			b.Store(false)
-		}
+		faults = syncFaults{}
 		mem = xfs.NewMem()
 		open(ctx)
 		DeferCleanup(func() { Expect(shut()).To(Succeed()) })
@@ -160,7 +151,10 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(write(ctx, 20, 21)).To(MatchError(errSyncFault))
 		Consistently(ran).ShouldNot(Receive())
 		faults.logSyncs.Store(false)
-		Expect(write(ctx, 30, 31)).To(MatchError(errSyncFault))
+		Expect(write(ctx, 30, 31)).To(SatisfyAll(
+			MatchError(errSyncFault),
+			MatchError(cesium.ErrLogSyncFailed),
+		))
 		Consistently(ran).ShouldNot(Receive())
 		Expect(shut()).To(MatchError(errSyncFault))
 		open(ctx)

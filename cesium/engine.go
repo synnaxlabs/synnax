@@ -273,8 +273,7 @@ func (e *engine) refused(records []log.Record, err error) {
 		e.logFailed.Do(func() {
 			e.errorHandler(errors.Wrap(
 				err,
-				"the log failed a sync, and no write is durable until the Core "+
-					"restarts once its storage is fixed",
+				"the log failed a sync, and no write is durable until the next Open",
 			))
 		})
 	}
@@ -307,7 +306,7 @@ func (e *engine) onHead(
 func (e *engine) reap() error {
 	dead, err := e.state.TakeDead()
 	if err != nil {
-		return err
+		return errors.Wrap(err, "state failed to give its dead segments")
 	}
 	return e.unlink(e.uncover(0, dead))
 }
@@ -319,7 +318,7 @@ func (e *engine) covered(sequence uint64) {
 	if free := e.uncover(sequence, nil); len(free) > 0 {
 		e.exec(func() {
 			if err := e.unlink(free); err != nil {
-				e.unlinkFailed(err)
+				e.errorHandler(err)
 			}
 		})
 	}
@@ -386,20 +385,15 @@ func (e *engine) waitCovered(ctx context.Context, sequence uint64) error {
 	}
 }
 
-// unlinkFailed hands a failed unlink of the file of a dead segment to the error
-// handler. The orphan pass of the next Open removes the file.
-func (e *engine) unlinkFailed(err error) {
-	e.errorHandler(errors.Wrap(err, "failed to unlink the file of a dead segment"))
-}
-
-// unlink closes the read handles of each segment of dead and removes its file.
+// unlink closes the read handles of each segment of dead and removes its file. The
+// orphan pass of the next Open removes a file that unlink fails to remove.
 func (e *engine) unlink(dead []state.Dead) error {
 	for _, d := range dead {
 		if err := errors.Join(
 			e.closeHandle(d.Key, d.Segment),
 			e.fs.Remove(segmentName(d.Key, d.Segment)),
 		); err != nil {
-			return err
+			return errors.Wrap(err, "failed to unlink the file of a dead segment")
 		}
 	}
 	return nil
@@ -551,7 +545,7 @@ func (e *engine) serve(
 			removeDeleted(ctx)
 		case <-e.reaps:
 			if err := e.reap(); err != nil {
-				e.unlinkFailed(err)
+				e.errorHandler(err)
 			}
 		}
 	}

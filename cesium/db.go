@@ -67,8 +67,9 @@ var (
 	// ErrTornDomains marks an error of the error handler: Open dropped the domains of a
 	// channel that a crash left torn, with their data.
 	ErrTornDomains = domain.ErrTorn
-	// ErrLogSyncFailed marks an error of the error handler: a sync of the pointer log
-	// failed, and no write is durable until the next Open.
+	// ErrLogSyncFailed marks an error of the error handler, and of each later Sync,
+	// Close, or Commit of a writer that syncs: a sync of the pointer log failed, and no
+	// write is durable until the next Open.
 	ErrLogSyncFailed = log.ErrSyncFailed
 )
 

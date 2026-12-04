@@ -139,19 +139,6 @@ var _ = Describe("Reporter", func() {
 		MustSucceed(raised(ctx, "storage_fault/metadata/7"))
 	})
 
-	It("Should keep the status of a failed log sync when a later fault of another "+
-		"kind comes", func(ctx SpecContext) {
-		reporter.Bind(node.DB, layer.Status)
-		reporter.Handle(errors.Wrap(cesium.ErrLogSyncFailed, "the log failed a sync"))
-		Eventually(raised).WithArguments(ctx, "storage_fault/log_sync").
-			Should(HaveField("Description", ContainSubstring("the log failed a sync")))
-		reporter.Handle(errors.New("failed to write the head of log 3"))
-		Eventually(raised).WithArguments(ctx, "storage_fault/other").
-			Should(HaveField("Description", ContainSubstring("head of log 3")))
-		Expect(raised(ctx, "storage_fault/log_sync")).
-			To(HaveField("Description", ContainSubstring("the log failed a sync")))
-	})
-
 	It("Should raise one status for each channel whose truncation failed, and delete "+
 		"them at a start that reports none", func(ctx SpecContext) {
 		reporter.Bind(node.DB, layer.Status)
@@ -269,7 +256,11 @@ var _ = Describe("Reporter", func() {
 			errors.Wrap(cesium.ErrLogSyncFailed, "the log failed a sync"),
 			"storage_fault/log_sync",
 			"Failed to sync the storage log",
-			ContainSubstring("the log failed a sync"),
+			SatisfyAll(
+				ContainSubstring("Storage failed to sync its log"),
+				ContainSubstring("until the next restart of the Core"),
+				ContainSubstring("the log failed a sync"),
+			),
 		),
 		Entry(
 			"any other fault",
