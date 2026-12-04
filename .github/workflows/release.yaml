@@ -365,18 +365,18 @@ jobs:
       # workflow files differ from main's, as on a release branch. So each job that
       # creates or publishes a release, or creates a tag, mints this token.
       - name: Mint the release token
-        id: app
+        id: mint
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
           permission-contents: write
           permission-workflows: write
 
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
-          token: ${{ steps.app.outputs.token }}
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.console_tag }}
           title: Console v${{ needs.resolve.outputs.console_version }}
           previous_tag: ${{ needs.resolve.outputs.console_previous_tag }}
@@ -462,18 +462,18 @@ jobs:
           persist-credentials: false
 
       - name: Mint the release token
-        id: app
+        id: mint
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
           permission-contents: write
           permission-workflows: write
 
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
-          token: ${{ steps.app.outputs.token }}
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.driver_tag }}
           title: Driver v${{ needs.resolve.outputs.driver_version }}
           previous_tag: ${{ needs.resolve.outputs.driver_previous_tag }}
@@ -730,11 +730,11 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Mint the release token
-        id: app
+        id: mint
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
           permission-contents: write
           permission-workflows: write
 
@@ -742,7 +742,7 @@ jobs:
         if: steps.claim.outputs.staged != 'true'
         env:
           TAG: ${{ needs.resolve.outputs.ts_tag }}
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run:
           gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
 
@@ -873,11 +873,11 @@ jobs:
 
       # The tag claims the version before anything publishes.
       - name: Mint the release token
-        id: app
+        id: mint
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
           permission-contents: write
           permission-workflows: write
 
@@ -885,7 +885,7 @@ jobs:
         if: steps.claim.outputs.claimed != 'true'
         env:
           TAG: ${{ needs.resolve.outputs.py_tag }}
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run:
           gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
 
@@ -943,18 +943,18 @@ jobs:
           persist-credentials: false
 
       - name: Mint the release token
-        id: app
+        id: mint
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
           permission-contents: write
           permission-workflows: write
 
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
-          token: ${{ steps.app.outputs.token }}
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.core_tag }}
           title: Core v${{ needs.resolve.outputs.core_version }}
           previous_tag: ${{ needs.resolve.outputs.core_previous_tag }}
@@ -1089,18 +1089,18 @@ jobs:
           persist-credentials: false
 
       - name: Mint the release token
-        id: app
+        id: mint
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
           permission-contents: write
           permission-workflows: write
 
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
-          token: ${{ steps.app.outputs.token }}
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.desktop_tag }}
           title: Synnax Desktop v${{ needs.resolve.outputs.desktop_version }}
           previous_tag: ${{ needs.resolve.outputs.desktop_previous_tag }}
@@ -1246,11 +1246,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Mint the release token
-        id: app
+        id: mint
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RELEASE_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
           permission-contents: write
           permission-workflows: write
 
@@ -1259,21 +1259,21 @@ jobs:
       - name: Publish Driver
         if: inputs.driver
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.driver_tag }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
       - name: Publish Console
         if: inputs.console
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.console_tag }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
       - name: Publish Desktop
         if: inputs.desktop
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.desktop_tag }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
@@ -1282,7 +1282,7 @@ jobs:
       - name: Publish Core
         if: inputs.core
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           TAG: ${{ needs.resolve.outputs.core_tag }}
           LATEST:
             ${{ inputs.prerelease && 'false' || needs.resolve.outputs.core_latest }}
