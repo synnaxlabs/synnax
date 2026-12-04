@@ -404,5 +404,39 @@ var _ = Describe("Running task deletes", Ordered, func() {
 				Expect(retrieveTask(ctx, t.Key).ConfigHash).To(Equal(before.ConfigHash))
 			},
 		)
+
+		It("Should stop nothing when the write refuses the task that a drop rewrites",
+			func(ctx SpecContext) {
+				ch := createChannel(ctx)
+				t := createRunningTask(ctx, ch)
+				before := retrieveTask(ctx, t.Key)
+				u := createUser(ctx)
+				grant(
+					ctx,
+					u,
+					access.ActionRetrieve,
+					channel.ResourceID(ch),
+					t.ResourceID(),
+				)
+				grant(ctx, u, access.ActionDelete, channel.ResourceID(ch))
+				commands := streamCommands(ctx)
+				Expect(svc.ApplyHandler(binder)(
+					AuthedCtx(ctx, u),
+					apiimpact.ApplyRequest{Change: deleteOf(ch), Picks: dropFrom(t)},
+				)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(
+						"cannot %s %s",
+						access.ActionUpdate,
+						t.ResourceID(),
+					)),
+				))
+				Consistently(commands).
+					WithTimeout(500 * time.Millisecond).
+					ShouldNot(Receive())
+				Expect(channelExists(ctx, ch)).To(BeTrue())
+				Expect(retrieveTask(ctx, t.Key).ConfigHash).To(Equal(before.ConfigHash))
+			},
+		)
 	})
 })
