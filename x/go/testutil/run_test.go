@@ -164,6 +164,27 @@ var _ = Describe("GoRun", func() {
 		Expect(stop()).To(Succeed())
 	})
 
+	It("waits until the run settles when its context has no deadline", func() {
+		var mu sync.Mutex
+		mu.Lock()
+		unlock := sync.OnceFunc(mu.Unlock)
+		DeferCleanup(unlock)
+		returned := make(chan func() error, 1)
+		go func() {
+			defer GinkgoRecover()
+			returned <- GoRun(context.Background(), func(context.Context) error {
+				mu.Lock()
+				defer mu.Unlock()
+				return nil
+			})
+		}()
+		Consistently(returned).WithTimeout(200 * time.Millisecond).ShouldNot(Receive())
+		unlock()
+		var stop func() error
+		Eventually(returned).Should(Receive(&stop))
+		Expect(stop()).To(Succeed())
+	})
+
 	It("panics with the states of a run that has not settled by its deadline", func(
 		ctx SpecContext,
 	) {
