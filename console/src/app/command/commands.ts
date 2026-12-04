@@ -81,7 +81,9 @@ export const GROUPS: Group[] = [
   },
   { name: "Editing", commands: Command.EDIT_COMMANDS, everywhere: true },
   { name: "Tabs", commands: Panel.COMMANDS, everywhere: true },
-  { name: "Toolbars", commands: [...Toolbars.COMMANDS, ...Tree.COMMANDS] },
+  // The nav menu provides each toggle for the whole window.
+  { name: "Toolbars", commands: Toolbars.COMMANDS, everywhere: true },
+  { name: "Toolbar items", commands: Tree.COMMANDS },
   { name: "Dialogs", commands: Modals.COMMANDS },
   { name: "Search", commands: Search.COMMANDS },
   { name: "Channels", commands: [...Channel.COMMANDS, ...Framer.COMMANDS] },
