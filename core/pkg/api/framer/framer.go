@@ -139,9 +139,11 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.Records = override.Nil(c.Records, other.Records)
-	if other.References.Key != 0 {
-		c.References = other.References
-	}
+	c.References = override.If(
+		c.References,
+		other.References,
+		other.References.Key != 0,
+	)
 	c.ReferenceQueue = override.Numeric(c.ReferenceQueue, other.ReferenceQueue)
 	c.Errors = override.Nil(c.Errors, other.Errors)
 	c.User = override.Nil(c.User, other.User)

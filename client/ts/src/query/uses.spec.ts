@@ -55,6 +55,26 @@ describe("Uses", () => {
     await cache.close();
   });
 
+  it("should return the records that strip returns and hold their uses", async () => {
+    const cache = new query.Cache({ openStreamer: null });
+    const stripped: Rec = { key: "a" };
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table: cache.createTable<string, Rec>({ name: "recs" }),
+      key: z.string(),
+      retrieve: async () => [{ key: "a", uses: ["b"] }],
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      type: "recs",
+      strip: () => stripped,
+    });
+    const [record] = await uses.fetch({ keys: ["a"], includeUses: true });
+    expect(record).toBe(stripped);
+    expect(uses.usesOf("a")).toEqual(["b"]);
+    expect(uses.usesOf("b")).toBeUndefined();
+    await cache.close();
+  });
+
   it("should hold no uses for a record that the table already holds", async () => {
     const cache = new query.Cache({ openStreamer: null });
     const table = cache.createTable<string, Rec>({ name: "recs" });
