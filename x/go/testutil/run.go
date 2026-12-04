@@ -56,10 +56,11 @@ func GoRun(
 }
 
 // StartRun calls run with GoRun under a child of GinkgoT().Context(), so the run
-// outlives the setup node that calls StartRun. The returned stop ends the run, waits
-// for it to return, and asserts that its error satisfies every matcher, or is nil when
-// there are no matchers. A DeferCleanup calls stop, and stop does nothing after its
-// first call.
+// outlives the setup node that calls StartRun. Ginkgo ends that context only at
+// cleanup, so StartRun waits as long as the run takes to settle. The returned stop ends
+// the run, waits for it to return, and asserts that its error satisfies every matcher,
+// or is nil when there are no matchers. A DeferCleanup calls stop, and stop does
+// nothing after its first call.
 func StartRun(
 	run func(ctx context.Context) error,
 	matchers ...types.GomegaMatcher,

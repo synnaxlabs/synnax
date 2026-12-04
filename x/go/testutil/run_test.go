@@ -164,7 +164,7 @@ var _ = Describe("GoRun", func() {
 		Expect(stop()).To(Succeed())
 	})
 
-	It("waits until the run settles when its context has no deadline", func() {
+	It("waits until the run settles while its context has not ended", func() {
 		var mu sync.Mutex
 		mu.Lock()
 		unlock := sync.OnceFunc(mu.Unlock)
