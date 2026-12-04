@@ -60,6 +60,9 @@ const CODE_GROUP = "Code editor";
 export const GROUPS: Group[] = [
   {
     name: "General",
+    // The window provides each one, the palette and the sheet included, so its keys
+    // run wherever no area takes them.
+    everywhere: true,
     commands: [
       ...Command.COMMANDS,
       ...Window.COMMANDS,
