@@ -391,8 +391,8 @@ describe("a group and its child selected in flat search results", () => {
     assertDefined(outerRow);
     fireEvent.click(innerRow);
     // A Shift-click selects without opening the group.
-    fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft" });
-    fireEvent.click(outerRow);
+    fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+    fireEvent.click(outerRow, { shiftKey: true });
     fireEvent.keyUp(window, { key: "Shift", code: "ShiftLeft" });
     await act(async () => {
       fireEvent.contextMenu(outerRow);
