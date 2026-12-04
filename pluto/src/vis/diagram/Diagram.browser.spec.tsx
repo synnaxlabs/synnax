@@ -513,6 +513,30 @@ describe("Diagram", () => {
       },
     );
 
+    const pressDuplicate = (): KeyboardEvent => {
+      const event = new KeyboardEvent("keydown", {
+        code: "KeyD",
+        key: "d",
+        metaKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      container().dispatchEvent(event);
+      return event;
+    };
+
+    it("should keep the browser from bookmarking the page on Command+D in edit mode", async () => {
+      await renderFocused();
+      expect(pressDuplicate().defaultPrevented).toBe(true);
+    });
+
+    it("should leave Command+D to the browser in view mode", async () => {
+      const { onViewportChange } = await renderDiagram(undefined, { editable: false });
+      await waitForFit(onViewportChange);
+      container().focus();
+      expect(pressDuplicate().defaultPrevented).toBe(false);
+    });
+
     it("should keep handles their size on screen up to 100% and grow them above it", async () => {
       const onViewportChange = await renderFocused();
       const scale = (): string =>
