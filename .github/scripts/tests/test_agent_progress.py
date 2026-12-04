@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,7 @@ import pytest
 
 from agent_progress import (
     Progress,
+    days,
     exists,
     latest_run,
     load,
@@ -269,6 +271,12 @@ class TestSlices:
     def test_should_return_no_units_for_no_files(self) -> None:
         assert slices({}, 100) == []
 
+    def test_should_not_name_a_directory_that_holds_other_files(self) -> None:
+        lines = {"arc/ts/a.ts": 10, "arc/ts/b/c.ts": 5, "arc/m.go": 1}
+        tracked = [*lines, "arc/go/x.go", "arc/ts/d.go"]
+        del lines["arc/m.go"]
+        assert slices(lines, 100, tracked) == [("arc/ts/a.ts", 10), ("arc/ts/b", 5)]
+
 
 class TestPack:
     """Tests for packing units into slices of at most a number of lines."""
@@ -348,7 +356,7 @@ class TestPlan:
     def test_should_run_the_carried_slices_first_then_the_day(self) -> None:
         slices_of_week = [_slice("a-1", 0, ["x"]), _slice("a-2", 1, ["y"])]
         carried = [_slice("b-1", 4, ["z"])]
-        assert plan(slices_of_week, 1, carried) == [
+        assert plan(slices_of_week, {1}, carried) == [
             _slice("b-1", 4, ["z"]),
             _slice("a-2", 1, ["y"]),
         ]
@@ -356,12 +364,34 @@ class TestPlan:
     def test_should_run_a_slice_of_the_day_whole_when_it_carried_over(self) -> None:
         slices_of_week = [_slice("a-1", 0, ["x", "y"])]
         carried = [_slice("a-1", 0, ["y"])]
-        assert plan(slices_of_week, 0, carried) == slices_of_week
+        assert plan(slices_of_week, {0}, carried) == slices_of_week
+
+    def test_should_run_the_slices_of_each_weekday(self) -> None:
+        slices_of_week = [_slice(f"a-{i}", i, ["x"]) for i in range(7)]
+        assert plan(slices_of_week, {2, 3}, []) == slices_of_week[2:4]
 
     def test_should_fail_above_the_matrix_limit(self) -> None:
         slices_of_week = [_slice(f"a-{i}", 0, ["x"]) for i in range(257)]
         with pytest.raises(ValueError, match="257 slices"):
-            plan(slices_of_week, 0, [])
+            plan(slices_of_week, {0}, [])
+
+
+class TestDays:
+    """Tests for the weekdays a run plans."""
+
+    def test_should_plan_the_weekday_of_the_date(self) -> None:
+        # 2026-12-04 is a Friday.
+        assert days(date(2026, 12, 4), None) == {5}
+        assert days(date(2026, 12, 6), date(2026, 12, 5)) == {0}
+
+    def test_should_plan_the_days_no_run_planned(self) -> None:
+        assert days(date(2026, 12, 4), date(2026, 12, 1)) == {3, 4, 5}
+
+    def test_should_plan_at_most_a_week(self) -> None:
+        assert days(date(2026, 12, 4), date(2026, 11, 1)) == set(range(7))
+
+    def test_should_plan_the_date_again_on_the_same_day(self) -> None:
+        assert days(date(2026, 12, 4), date(2026, 12, 4)) == {5}
 
 
 class TestMain:
@@ -402,13 +432,15 @@ class TestMain:
         tracked = ["core/pkg", "core/main.go", "core/tests", "x"]
         subprocess.run(["git", "add", *tracked], check=True, cwd=repo)
         out = repo / "plan/plan.json"
-        args = ["plan", "--areas", "areas.json", "--day", "0", "--max-lines", "3"]
-        printed = run(*args, "--run", "7", "--out", out, cwd=repo)
-        core = {"id": "core-1", "area": "core", "day": 0, "units": ["core"]}
-        assert json.loads(printed) == [{**core, "lines": [3]}]
+        args = ["plan", "--areas", "areas.json", "--date", "2026-12-06"]
+        printed = run(*args, "--max-lines", "3", "--run", "7", "--out", out, cwd=repo)
+        core = {"id": "core-1", "area": "core", "day": 0}
+        units = {"units": ["core/pkg", "core/tests"], "lines": [2, 1]}
+        assert json.loads(printed) == [{**core, **units}]
         assert json.loads(out.read_text()) == {
             "run": "7",
-            "slices": [{**core, "lines": [3]}],
+            "date": "2026-12-06",
+            "slices": [{**core, **units}],
         }
 
     def test_should_plan_the_unfinished_slices_of_the_last_run(
@@ -427,7 +459,8 @@ class TestMain:
         (last / "progress-bug-hunt-y-2/progress.json").write_text(
             json.dumps({"run": "7", "run_done": ["y/a"]})
         )
-        args: list[str | Path] = ["plan", "--areas", "areas.json", "--day", "1"]
+        args: list[str | Path] = ["plan", "--areas", "areas.json"]
+        args += ["--date", "2026-12-07"]
         args += ["--previous", last]
         assert json.loads(run(*args, cwd=repo)) == [
             {**old, "units": ["y/b"], "lines": [2]}
@@ -439,7 +472,8 @@ class TestMain:
         (repo / "areas.json").write_text(json.dumps({"x": ["x"]}))
         subprocess.run(["git", "init", "-q"], check=True, cwd=repo)
         subprocess.run(["git", "add", "x"], check=True, cwd=repo)
-        args = ["plan", "--areas", "areas.json", "--day", "0", "--max-lines", "1"]
+        args = ["plan", "--areas", "areas.json", "--date", "2026-12-06"]
+        args += ["--max-lines", "1"]
         result = subprocess.run(
             [sys.executable, SCRIPT, *args],
             capture_output=True,

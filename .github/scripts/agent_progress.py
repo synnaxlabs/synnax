@@ -15,8 +15,9 @@ Usage: agent_progress.py fetch <artifact> <dir>
        agent_progress.py merge --previous <progress.json> --current <progress.json>
        --out <progress.json> [--run <id>] [--root <dir>]
        git diff --numstat --no-renames <base> HEAD | agent_progress.py packages
-       agent_progress.py plan --areas <areas.json> --day <0-6> [--previous <dir>]
-       [--run <id>] [--out <plan.json>] [--max-lines <n>] [--root <dir>]
+       agent_progress.py plan --areas <areas.json> --date <YYYY-MM-DD>
+       [--previous <dir>] [--run <id>] [--out <plan.json>] [--max-lines <n>]
+       [--root <dir>]
 
 A progress file is the JSON object `{"done": [...], "not_reached": [...]}`. Each entry
 is a path from the repository root. An entry `<dir>/*` means the files directly in
@@ -41,15 +42,17 @@ counts as a first run.
 It skips generated files.
 
 `plan` splits the source files of each area, less test files and generated files,
-into units of at most `--max-lines` lines. A file whose first lines hold `DO NOT
-EDIT` is generated. A unit is a directory, `<dir>/*` for the
-files directly in a directory over the limit, or one of those files when together they
-are over the limit too. It packs the units of each area into slices of at most
-`--max-lines` lines, gives slice `i` of the week the day `i % 7`, and prints the slices
-of `--day` as a JSON matrix. With `--previous`, the directory of the last run's plan
+into units of at most `--max-lines` lines. A file whose first lines hold `DO NOT EDIT`
+is generated. A unit is a directory, `<dir>/*` for the files directly in a directory
+over the limit, or one of those files when together they are over the limit too. A
+directory that holds files of other areas is never a unit. It packs the units of each
+area into slices of at most `--max-lines` lines, gives slice `i` of the week the weekday
+`i % 7` (Sunday is 0), and prints the slices of the weekday of `--date` as a JSON
+matrix. With `--previous`, the directory of the last run's plan
 (`bug-hunt-plan/plan.json`) and progress (`progress-bug-hunt-<id>/progress.json`), it
-adds the units of each slice of the last run that its attempts did not finish. It
-writes the plan to `--out`, and fails when the matrix holds more than 256 slices.
+adds the units of each slice of the last run that its attempts did not finish, and the
+slices of the days after the last run's date that no run planned. It writes the plan to
+`--out`, and fails when the matrix holds more than 256 slices.
 """
 
 import argparse
@@ -57,8 +60,9 @@ import json
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
+from datetime import date, timedelta
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -267,9 +271,12 @@ def packages(numstat: str) -> list[str]:
     return [d for d, n in sorted(added.items(), key=lambda i: (-i[1], i[0])) if n > 0]
 
 
-def slices(lines: dict[str, int], max_lines: int) -> list[tuple[str, int]]:
+def slices(
+    lines: dict[str, int], max_lines: int, tracked: Iterable[str] = ()
+) -> list[tuple[str, int]]:
     """Returns the units of the files, given as paths to their line counts, with the
-    lines of each, in path order."""
+    lines of each, in path order. A directory or `<dir>/*` is a unit only when it holds
+    none of the tracked files outside the given ones."""
     total: Counter[str] = Counter()
     files: dict[str, list[str]] = {}
     children: dict[str, set[str]] = {}
@@ -280,13 +287,20 @@ def slices(lines: dict[str, int], max_lines: int) -> list[tuple[str, int]]:
             total[str(d)] += count
             if d != d.parent:
                 children.setdefault(str(d.parent), set()).add(str(d))
+    mixed: set[str] = set()
+    mixed_own: set[str] = set()
+    for path in tracked:
+        if path not in lines:
+            parent = PurePosixPath(path).parent
+            mixed_own.add(str(parent))
+            mixed.update(str(d) for d in (parent, *parent.parents))
 
     def split(d: str) -> list[tuple[str, int]]:
-        if d != "." and total[d] <= max_lines:
+        if d != "." and total[d] <= max_lines and d not in mixed:
             return [(d, total[d])]
         own = sorted(files.get(d, ()))
         held = sum(lines[f] for f in own)
-        if held > max_lines:
+        if held > max_lines or d in mixed_own:
             out = [(f, lines[f]) for f in own]
         else:
             out = [(f"{d}/*", held)] if own else []
@@ -297,14 +311,18 @@ def slices(lines: dict[str, int], max_lines: int) -> list[tuple[str, int]]:
     return split(".")
 
 
-def _count_lines(root: Path, pathspecs: list[str]) -> dict[str, int]:
+def _tracked(root: Path, pathspecs: list[str]) -> list[str]:
     listed = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-z", "--", *pathspecs],
         check=True,
         capture_output=True,
     ).stdout.decode()
+    return [p for p in listed.split("\0") if p]
+
+
+def _count_lines(root: Path, paths: list[str]) -> dict[str, int]:
     lines = {}
-    for path in filter(_source, listed.split("\0")):
+    for path in filter(_source, paths):
         if any(fnmatch(path, t) for t in TESTS):
             continue
         with (root / path).open("rb") as f:
@@ -371,12 +389,21 @@ def unfinished(
     return out
 
 
+def days(today: date, last: date | None) -> set[int]:
+    """Returns the weekdays to plan on `today`, when the last plan was on `last`: each
+    day after `last`, up to a week, and at least `today`."""
+    missed = 1 if last is None else min(max((today - last).days, 1), 7)
+    return {(today - timedelta(days=k)).isoweekday() % 7 for k in range(missed)}
+
+
 def plan(
-    slices_of_week: list[dict[str, Any]], day: int, carried: list[dict[str, Any]]
+    slices_of_week: list[dict[str, Any]],
+    weekdays: set[int],
+    carried: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Returns the slices that run on the day: the unfinished slices of the last run,
-    then the slices of the day."""
-    today = [s for s in slices_of_week if s["day"] == day]
+    """Returns the slices that run: the unfinished slices of the last run, then the
+    slices of the weekdays."""
+    today = [s for s in slices_of_week if s["day"] in weekdays]
     ids = {s["id"] for s in today}
     out = [s for s in carried if s["id"] not in ids] + today
     if len(out) > MAX_MATRIX:
@@ -413,7 +440,7 @@ def main() -> None:
     commands.add_parser("packages")
     plan_parser = commands.add_parser("plan")
     plan_parser.add_argument("--areas", type=Path, required=True)
-    plan_parser.add_argument("--day", type=int, choices=range(7), required=True)
+    plan_parser.add_argument("--date", type=date.fromisoformat, required=True)
     plan_parser.add_argument("--previous", type=Path)
     plan_parser.add_argument("--run", default="")
     plan_parser.add_argument("--out", type=Path)
@@ -421,10 +448,12 @@ def main() -> None:
     plan_parser.add_argument("--root", type=Path, default=Path("."))
     args = parser.parse_args()
     if args.command == "plan":
-        areas = {
-            area: slices(_count_lines(args.root, specs), args.max_lines)
-            for area, specs in json.loads(args.areas.read_text()).items()
-        }
+        tracked = _count_lines(args.root, _tracked(args.root, []))
+        areas = {}
+        for area, specs in json.loads(args.areas.read_text()).items():
+            paths = [p for p in _tracked(args.root, specs) if p in tracked]
+            lines = {p: tracked[p] for p in paths}
+            areas[area] = slices(lines, args.max_lines, tracked)
         previous, progress = None, {}
         if args.previous is not None:
             previous = _load_json(args.previous / "bug-hunt-plan/plan.json")
@@ -432,13 +461,21 @@ def main() -> None:
                 name = f"progress-bug-hunt-{s['id']}/progress.json"
                 progress[s["id"]] = load(args.previous / name)
         carried = unfinished(previous, progress)
+        last = None
+        if previous is not None:
+            try:
+                last = date.fromisoformat(previous.get("date", ""))
+            except (TypeError, ValueError):
+                last = None
+        weekdays = days(args.date, last)
         try:
-            matrix = plan(week(areas, args.max_lines), args.day, carried)
+            matrix = plan(week(areas, args.max_lines), weekdays, carried)
         except ValueError as e:
             sys.exit(str(e))
         if args.out is not None:
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            args.out.write_text(json.dumps({"run": args.run, "slices": matrix}))
+            saved = {"run": args.run, "date": args.date.isoformat(), "slices": matrix}
+            args.out.write_text(json.dumps(saved))
         print(json.dumps(matrix, separators=(",", ":")))
         return
     if args.command == "packages":

@@ -44,28 +44,35 @@ jobs:
         with:
           persist-credentials: false
 
-      # Without the last run's plan and progress, no slice carries over.
+      # The last run is the newest on main that saved a plan, so a run cancelled while
+      # it waited does not count. Without its plan, no slice carries over.
       - name: Read the last run
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow agent.bugs.yaml \
-            --branch main --status completed --limit 1 --json databaseId \
-            --jq '.[0].databaseId // empty')
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=bug-hunt-plan" \
+            --jq '[.artifacts[] | select((.expired | not)
+              and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
           if [ -n "$run" ]; then
             timeout 600 gh run download "$run" --repo "$GITHUB_REPOSITORY" \
               --dir "$RUNNER_TEMP/last" --pattern bug-hunt-plan \
               --pattern 'progress-bug-hunt-*'
           fi
 
-      # GitHub runs at most 256 jobs from one matrix, and the plan fails above that.
+      # A run plans the day it was created, and the days after the last run's plan,
+      # since it can wait behind a long run. GitHub runs at most 256 jobs from one
+      # matrix, and the plan fails above that.
       - name: Plan the slices
         id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --jq .created_at)
           python3 -I .github/scripts/agent_progress.py plan \
             --areas .github/agents/bug-hunt-areas.json \
-            --day "$(( $(date -u +%u) % 7 ))" --previous "$RUNNER_TEMP/last" \
+            --date "${created%%T*}" --previous "$RUNNER_TEMP/last" \
             --run "$GITHUB_RUN_ID" --out "$RUNNER_TEMP/plan/plan.json" \
             > "$RUNNER_TEMP/slices.json"
           slices=$(jq --compact-output 'map(. + {list: ([.units, .lines]
