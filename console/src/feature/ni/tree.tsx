@@ -15,12 +15,16 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
+import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
 import { Task } from "@/feature/ni/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Task as PlatformTask } from "@/platform/task";
 import { Tree } from "@/platform/tree";
+
+const NO_KEYS: ni.device.Key[] = [];
 
 const useDeleteDevice = Tree.createUseDelete({
   type: "NI device",
@@ -41,31 +45,85 @@ const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
   icon: "Logo.NI",
 });
 
+interface TaskItemConfig {
+  itemKey: string;
+  label: string;
+  useCreate: PlatformTask.UseCreate;
+  /** Whether the item creates one task for several devices on one rack. */
+  multiDevice: boolean;
+}
+
+interface TaskItemProps {
+  deviceKeys: ni.device.Key[];
+  /** Runs before the item creates a task for one device. */
+  beforeCreate: () => void;
+}
+
+interface TaskItem extends FC<TaskItemProps> {
+  itemKey: string;
+  multiDevice: boolean;
+}
+
+const createTaskItem = ({
+  itemKey,
+  label,
+  useCreate,
+  multiDevice,
+}: TaskItemConfig): TaskItem => {
+  const Item: TaskItem = ({ deviceKeys, beforeCreate }) => {
+    const createTask = useCreate();
+    const { updateAsync: configureMany } = Device.useConfigureMany();
+    const handleClick = () => {
+      if (deviceKeys.length === 1) {
+        beforeCreate();
+        createTask({ deviceKey: deviceKeys[0] });
+        return;
+      }
+      void (async () => {
+        if (await configureMany(deviceKeys)) createTask({ deviceKeys });
+      })();
+    };
+    return (
+      <PlatformTask.CreateMenuItem itemKey={itemKey} onClick={handleClick}>
+        {label}
+      </PlatformTask.CreateMenuItem>
+    );
+  };
+  Item.itemKey = itemKey;
+  Item.multiDevice = multiDevice;
+  return Item;
+};
+
 const TASK_ITEMS = [
-  PlatformDevice.createTaskContextMenuItem({
+  createTaskItem({
     itemKey: "ni.analogReadTask",
     label: "Create analog read task",
     useCreate: Task.useCreateAnalogRead,
+    multiDevice: true,
   }),
-  PlatformDevice.createTaskContextMenuItem({
+  createTaskItem({
     itemKey: "ni.analogWriteTask",
     label: "Create analog write task",
     useCreate: Task.useCreateAnalogWrite,
+    multiDevice: false,
   }),
-  PlatformDevice.createTaskContextMenuItem({
+  createTaskItem({
     itemKey: "ni.counterReadTask",
     label: "Create counter read task",
     useCreate: Task.useCreateCounterRead,
+    multiDevice: true,
   }),
-  PlatformDevice.createTaskContextMenuItem({
+  createTaskItem({
     itemKey: "ni.digitalReadTask",
     label: "Create digital read task",
     useCreate: Task.useCreateDigitalRead,
+    multiDevice: false,
   }),
-  PlatformDevice.createTaskContextMenuItem({
+  createTaskItem({
     itemKey: "ni.digitalWriteTask",
     label: "Create digital write task",
     useCreate: Task.useCreateDigitalWrite,
+    multiDevice: false,
   }),
 ];
 
@@ -81,8 +139,16 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const rename = useRenameDevice();
   const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const configure = PlatformDevice.useConfigureModal();
+  const deviceKeys = ids.map(({ key }) => key);
+  const several = deviceKeys.length > 1;
+  const devices = Device.useTypedByKeys(several ? deviceKeys : NO_KEYS);
   if (ids.length === 0) return null;
-  const deviceKeys = [ids[0].key];
+  // A task runs on one rack.
+  const oneRack =
+    devices?.length === deviceKeys.length &&
+    new Set(devices.map(({ rack }) => rack)).size === 1;
+  let taskItems = TASK_ITEMS;
+  if (several) taskItems = oneRack ? TASK_ITEMS.filter((i) => i.multiDevice) : [];
   const configureIfNeeded = () => {
     const dev = props.client.ni.devices.watch(ids[0].key).getCached();
     if (!query.isLive(dev) || dev.identifier == null)
@@ -100,18 +166,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           />
           <ChangeIdentifierMenuItem {...props} />
           <Menu.Divider />
-          {hasCreateTaskPermission && (
-            <>
-              {TASK_ITEMS.map((Item) => (
-                <Item
-                  key={Item.itemKey}
-                  deviceKeys={deviceKeys}
-                  beforeCreate={configureIfNeeded}
-                />
-              ))}
-              <Menu.Divider />
-            </>
-          )}
+        </>
+      )}
+      {hasCreateTaskPermission && taskItems.length > 0 && (
+        <>
+          {taskItems.map((Item) => (
+            <Item
+              key={Item.itemKey}
+              deviceKeys={deviceKeys}
+              beforeCreate={configureIfNeeded}
+            />
+          ))}
+          <Menu.Divider />
         </>
       )}
       {hasUpdatePermission && ids.length === 1 && (
