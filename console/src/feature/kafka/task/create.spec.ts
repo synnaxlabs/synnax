@@ -64,4 +64,12 @@ describe("Kafka.Task create", () => {
     );
     expect(tsk.config.autoStart).toBe(true);
   });
+
+  it("should leave the cluster empty when several clusters exist", async () => {
+    const rack = await createRack(client);
+    await createTypedCluster(client, rack.key);
+    await createTypedCluster(client, rack.key);
+    const tsk = await createWithHook(Kafka.Task.useCreateRead, Kafka.Task.READ_SCHEMAS);
+    expect(tsk.config.device).toBeUndefined();
+  });
 });

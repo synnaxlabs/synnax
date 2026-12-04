@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { kafka, Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import {
@@ -24,12 +25,28 @@ const DEFAULT_READ_NAME = "Kafka read task";
 
 const DEFAULT_WRITE_NAME = "Kafka write task";
 
-const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
+/**
+ * @returns the given cluster or, with no cluster and no config, the only cluster if
+ * exactly one exists.
+ */
+const clusterOf = async (
+  client: Synnax,
+  deviceKey: kafka.cluster.Key | undefined,
+  config: unknown,
+): Promise<kafka.cluster.Key | undefined> => {
+  if (deviceKey != null || config != null) return deviceKey;
+  const clusters = await client.kafka.clusters.retrieve({ limit: 2 });
+  return clusters.length === 1 ? clusters[0].key : undefined;
+};
+
+const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = async ({
+  client,
   deviceKey,
   config,
 }) => {
   const cfg = READ_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
+  const cluster = await clusterOf(client, deviceKey, config);
+  if (cluster != null) cfg.device = cluster;
   return { name: DEFAULT_READ_NAME, type: READ_TYPE, config: cfg };
 };
 
@@ -45,12 +62,14 @@ export const ReadSelectable: Selector.Selectable = {
   useOnSelect: useCreateRead,
 };
 
-const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({
+const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = async ({
+  client,
   deviceKey,
   config,
 }) => {
   const cfg = WRITE_SCHEMAS.config.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
+  const cluster = await clusterOf(client, deviceKey, config);
+  if (cluster != null) cfg.device = cluster;
   return { name: DEFAULT_WRITE_NAME, type: WRITE_TYPE, config: cfg };
 };
 
