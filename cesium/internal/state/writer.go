@@ -527,7 +527,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	if err := s.core.checkCommit(c); err != nil {
 		return err
 	}
-	first, last := telem.TimeStamp(c.First), telem.TimeStamp(c.Last)
+	last := telem.TimeStamp(c.Last)
 	for i, slot := range c.Slots {
 		if err := checkOrder(c, i); err != nil {
 			return err
@@ -538,7 +538,8 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 				slot.Segment)
 		}
 		g := s.grownView(seg)
-		if err := checkGrow(c, slot, seg.key, g.ptrs, g.length); err != nil {
+		first, err := checkGrow(c, slot, seg.key, g.ptrs, g.length)
+		if err != nil {
 			return err
 		}
 		ch := s.core.channels[seg.key]
