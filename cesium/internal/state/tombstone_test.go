@@ -668,37 +668,41 @@ var _ = Describe("Tombstone", func() {
 		It("Should check again, when it begins, the claim of a writer that opened "+
 			"while it waited", func() {
 			first := MustSucceed(s.BeginDelete([]uint32{6}, 15, 25))
-			begun := make(chan error, 1)
+			begun := make(chan struct{})
 			go func() {
-				_, err := s.BeginDelete([]uint32{6}, 25, 35)
-				begun <- err
+				defer GinkgoRecover()
+				defer close(begun)
+				Expect(s.BeginDelete([]uint32{6}, 25, 35)).Error().To(MatchError(
+					ContainSubstring("reaches the claim of another writer from 31"),
+				))
 			}()
-			Consistently(begun).WithTimeout(100 * time.Millisecond).ShouldNot(Receive())
+			Consistently(begun).
+				WithTimeout(100 * time.Millisecond).
+				ShouldNot(BeClosed())
 			MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
 				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
 				Clock: 5,
 				Start: 31,
 			}))
 			Expect(first.Release()).To(Succeed())
-			Eventually(begun).Should(Receive(MatchError(
-				ContainSubstring("reaches the claim of another writer from 31"),
-			)))
+			Eventually(begun).Should(BeClosed())
 		})
 
 		It("Should fail a delete that waits for another delete when the state closes",
 			func() {
 				MustSucceed(s.BeginDelete([]uint32{6}, 15, 25))
-				begun := make(chan error, 1)
+				begun := make(chan struct{})
 				go func() {
-					_, err := s.BeginDelete([]uint32{6}, 25, 35)
-					begun <- err
+					defer GinkgoRecover()
+					defer close(begun)
+					Expect(s.BeginDelete([]uint32{6}, 25, 35)).Error().
+						To(MatchError(ContainSubstring("state is closed")))
 				}()
 				Consistently(begun).
 					WithTimeout(200 * time.Millisecond).
-					ShouldNot(Receive())
+					ShouldNot(BeClosed())
 				Expect(s.Close()).To(Succeed())
-				Eventually(begun).
-					Should(Receive(MatchError(ContainSubstring("state is closed"))))
+				Eventually(begun).Should(BeClosed())
 			})
 	})
 

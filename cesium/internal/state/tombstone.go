@@ -424,8 +424,8 @@ type Delete struct {
 	// logged is the first Tombstone of the entry of the delete, which the owner matches
 	// to the entry once the log takes or refuses it.
 	logged log.Tombstone
-	// Ends holds the ends of the range of each key with durable data in it, in the
-	// order of the keys of BeginDelete.
+	// Ends holds the ends of the range of each key with a durable pointer whose span
+	// overlaps the range, in the order of the keys of BeginDelete.
 	Ends []Ends
 }
 
@@ -497,15 +497,15 @@ func (r *beginDeleteRequest) run(s *State) {
 
 // BeginDelete claims the time range from start to end of each of keys for a delete, in
 // one step, and returns the durable pointers at the ends of the range of each key, from
-// which the caller builds the cuts of the Tombstones. keys holds no key twice. While
-// another delete of one of keys is in flight, BeginDelete claims nothing and waits for
-// it to end, then checks again and builds the ends from the durable view it left. Until
+// which the caller builds the cuts of the Tombstones. keys holds no key twice. Until
 // the delete ends, a commit that reaches the range of a claimed key gets an error that
 // wraps validate.ErrValidation, and a writer open whose claim reaches it waits, so the
 // durable view of the range does not change. It returns a claim.HeldError of the key,
 // and claims nothing, when the claim of a writer or another delete reaches the range of
 // one of keys, or when the range of one of keys holds visible samples of a writer that
-// are not durable. A key that the state does not hold gets no claim.
+// are not durable. Otherwise, while another delete of one of keys is in flight, it
+// claims nothing and waits for that delete to end, then checks again on the durable
+// view that the delete leaves. A key that the state does not hold gets no claim.
 func (s *State) BeginDelete(
 	keys []uint32,
 	start, end telem.TimeStamp,
