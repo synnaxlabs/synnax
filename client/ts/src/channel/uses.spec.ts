@@ -70,7 +70,10 @@ describe("Uses", () => {
       group: folder.key,
     });
     const sch = await createSchematic(ch);
-    const [retrieved] = await client.channels.retrieve({
+    // A client that caches no folder reads the path only from the retrieve.
+    const later = createTestClient();
+    onTestFinished(async () => await later.close());
+    const [retrieved] = await later.channels.retrieve({
       where: { key: { eq: ch.key } },
       includeUses: true,
       includePath: true,
