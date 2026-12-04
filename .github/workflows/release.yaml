@@ -97,7 +97,8 @@ jobs:
           prerelease: ${{ inputs.prerelease }}
 
       # A release from another run must have its tag, since a draft that a failed run
-      # left has none.
+      # left has none, and every file the Core build downloads from it. A missing file
+      # then stops the run before anything is drafted.
       - name: Resolve embedded versions
         id: embed
         if: inputs.core
@@ -110,6 +111,14 @@ jobs:
           latest() { .github/scripts/latest_version.sh "$1" "$MINOR" "$PRERELEASE"; }
           CONSOLE=${CONSOLE:-$(latest console)}
           DRIVER=$(latest driver)
+          files() {
+            case "$1" in
+              console) echo "console-web-v$2.tar.gz" ;;
+              driver)
+                printf 'synnax-driver-v%s-%s\n' "$2" linux "$2" macos "$2" windows.exe
+                ;;
+            esac
+          }
           for row in "console $CONSOLE $RUN_CONSOLE" "driver $DRIVER"; do
             read -r product version run <<< "$row"
             if [ -z "$version" ]; then
@@ -123,11 +132,19 @@ jobs:
                 exit 1
                 ;;
             esac
-            tag="refs/tags/$product/v$version"
-            published() { git rev-parse -q --verify "$tag" > /dev/null; }
-            if [ "$version" != "$run" ] && ! published; then
-              echo "$product $version is not published" >&2
-              exit 1
+            tag="$product/v$version"
+            if [ "$version" != "$run" ]; then
+              if ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+                echo "$product $version is not published" >&2
+                exit 1
+              fi
+              assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+              for file in $(files "$product" "$version"); do
+                if ! grep -qxF "$file" <<< "$assets"; then
+                  echo "release $tag has no $file" >&2
+                  exit 1
+                fi
+              done
             fi
             echo "${product}_version=$version" >> "$GITHUB_OUTPUT"
           done
