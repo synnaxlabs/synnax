@@ -10,9 +10,7 @@
 package channel
 
 import (
-	"cmp"
 	"context"
-	"slices"
 	"strings"
 	"sync"
 
@@ -68,10 +66,9 @@ func (r *symbolResolver) retrieve(ctx context.Context) (Retrieve, error) {
 	})), nil
 }
 
-// Resolve resolves a single cluster channel by path when name holds a '.', or else by
-// name in NFC. Digits are a name, never a key. A resolved path is the name of its
-// symbol. Only names stored before the Core refused a repeated name can have several
-// holders. Of those, it resolves the one with the highest key, as a v0.62 Core did.
+// Resolve resolves a single cluster channel by path when name holds a '.', or else the
+// channel of that name at the top level. Names compare in NFC. Digits are a name, never
+// a key. A resolved path is the name of its symbol.
 func (r *symbolResolver) Resolve(
 	ctx context.Context,
 	name string,
@@ -81,20 +78,18 @@ func (r *symbolResolver) Resolve(
 		return nil, err
 	}
 	path := strings.IndexByte(name, pathSeparator) >= 0
-	match := MatchNames(normalizeName(name))
+	match := matchTopLevel(name)
 	if path {
 		match = MatchPaths(name)
 	}
-	var matches []Channel
-	if err = q.Where(match).Entries(&matches).Exec(ctx, r.snap); err != nil {
+	var ch Channel
+	if err = q.Where(match).Entry(&ch).Exec(ctx, r.snap); err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return nil, errors.Wrapf(query.ErrNotFound, "no channel at %q", name)
+		}
 		return nil, err
 	}
-	if len(matches) == 0 {
-		return nil, errors.Wrapf(query.ErrNotFound, "no channel named %q", name)
-	}
-	sym := r.toSymbol(slices.MaxFunc(matches, func(a, b Channel) int {
-		return cmp.Compare(a.Key(), b.Key())
-	}))
+	sym := r.toSymbol(ch)
 	if path {
 		sym.Name = name
 	}

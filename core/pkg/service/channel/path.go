@@ -76,6 +76,15 @@ func MatchPaths(paths ...string) Filter {
 	}
 }
 
+// matchTopLevel returns a filter for the channel named name, in any normal form, at the
+// top level.
+func matchTopLevel(name string) Filter {
+	s := group.Sibling{Name: normalizeName(name)}
+	return func(r Retrieve) gorp.Filter[Key, Channel] {
+		return r.indexes.sibling.Filter(s)
+	}
+}
+
 // pathKey returns the key that path names when path holds only digits.
 func pathKey(path string) (Key, bool) {
 	key, err := strconv.ParseUint(path, 10, 32)

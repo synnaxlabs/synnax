@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/google/uuid"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/parser"
@@ -20,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -261,15 +263,20 @@ var _ = Describe("Analyze", func() {
 		)
 
 		It(
-			"Should resolve deps from the temp cache for previously analyzed channels",
+			"Should resolve deps of a previously analyzed stored channel",
 			func(ctx SpecContext) {
-				a := channel.NewCalculationAnalyzer(StaticResolver{})
 				first := channel.Channel{
 					Name:        "first",
 					Expression:  "return 1.0",
 					Leaseholder: 1,
 					LocalKey:    5,
 				}
+				a := channel.NewCalculationAnalyzer(StaticResolver{{
+					Name: "first",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.I32()),
+					ID:   int(first.Key()),
+				}})
 				MustSucceed(a.Analyze(ctx, first))
 				second := channel.Channel{
 					Name:       "second",
@@ -283,15 +290,20 @@ var _ = Describe("Analyze", func() {
 
 	Describe("Channel Caching", func() {
 		It(
-			"Should resolve a previously analyzed channel by name",
+			"Should resolve an analyzed stored channel with its analyzed type",
 			func(ctx SpecContext) {
-				a := channel.NewCalculationAnalyzer(StaticResolver{})
 				sensor := channel.Channel{
 					Name:        "sensor",
 					Expression:  "return 1.0",
 					Leaseholder: 1,
 					LocalKey:    1,
 				}
+				a := channel.NewCalculationAnalyzer(StaticResolver{{
+					Name: "sensor",
+					Kind: symbol.KindChannel,
+					Type: types.Chan(types.I32()),
+					ID:   int(sensor.Key()),
+				}})
 				MustSucceed(a.Analyze(ctx, sensor))
 				calc := channel.Channel{
 					Name:        "calc",
@@ -307,20 +319,33 @@ var _ = Describe("Analyze", func() {
 		It(
 			"Should cache multiple channels and resolve a chain of dependencies",
 			func(ctx SpecContext) {
-				a := channel.NewCalculationAnalyzer(StaticResolver{})
 				first := channel.Channel{
 					Name:        "first",
 					Expression:  "return 1.0",
 					Leaseholder: 1,
 					LocalKey:    5,
 				}
-				MustSucceed(a.Analyze(ctx, first))
 				second := channel.Channel{
 					Name:        "second",
 					Expression:  "return first + 1.0",
 					Leaseholder: 1,
 					LocalKey:    6,
 				}
+				a := channel.NewCalculationAnalyzer(StaticResolver{
+					{
+						Name: "first",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I32()),
+						ID:   int(first.Key()),
+					},
+					{
+						Name: "second",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.I32()),
+						ID:   int(second.Key()),
+					},
+				})
+				MustSucceed(a.Analyze(ctx, first))
 				MustSucceed(a.Analyze(ctx, second))
 				third := channel.Channel{
 					Name:        "third",
@@ -372,6 +397,21 @@ var _ = Describe("Analyze", func() {
 				}
 				res := MustSucceed(a.Analyze(ctx, calc))
 				Expect(res.ChanDataType).To(Equal(telem.Float64T))
+			},
+		)
+
+		It(
+			"Should refuse a channel in a folder that is not stored yet",
+			func(ctx SpecContext) {
+				a := channel.NewCalculationAnalyzer(StaticResolver{})
+				Expect(a.Analyze(ctx, channel.Channel{
+					Name:       "calc",
+					Expression: "return 1.0",
+					Group:      new(group.Key(uuid.New())),
+				})).Error().To(MatchError(
+					`cannot analyze channel "calc": it is in a folder and not stored ` +
+						"yet",
+				))
 			},
 		)
 	})

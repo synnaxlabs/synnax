@@ -77,7 +77,7 @@ var _ = Describe("Arc paths", Ordered, func() {
 			To(HaveField("ID", int(first.Key())))
 		deleteChannel(ctx, first.Key())
 		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, path)).Error().
-			To(MatchError(ContainSubstring(`no channel named "` + path + `"`)))
+			To(MatchError(ContainSubstring(`no channel at "` + path + `"`)))
 		second := create(ctx, "pt_01")
 		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, second.Key()) })
 		Expect(second.Key()).ToNot(Equal(first.Key()))
@@ -157,6 +157,20 @@ var _ = Describe("Arc paths", Ordered, func() {
 		}).Should(Succeed())
 	})
 
+	It("Should suggest the path of a channel in a folder for its name", func(
+		ctx SpecContext,
+	) {
+		ch := create(ctx, "flow_21")
+		DeferCleanup(func(ctx SpecContext) { deleteChannel(ctx, ch.Key()) })
+		Eventually(func(g Gomega) {
+			g.Expect(analyze(ctx, svc.NewArcSymbolResolver(db), "return flow_21 * 2")).
+				To(MatchError(SatisfyAll(
+					ContainSubstring("undefined symbol: flow_21"),
+					ContainSubstring("did you mean: "+standDir+".flow_21"),
+				)))
+		}).Should(Succeed())
+	})
+
 	It("Should suggest no channel in a folder that the subject cannot see", func(
 		ctx SpecContext,
 	) {
@@ -176,6 +190,43 @@ var _ = Describe("Arc paths", Ordered, func() {
 			MatchError(ContainSubstring("undefined symbol: flow_12")),
 			Not(MatchError(ContainSubstring("flow_11"))),
 		))
+	})
+
+	Describe("Calculated channels made in one call", func() {
+		createMany := func(ctx SpecContext, reads func(first string) string) error {
+			GinkgoHelper()
+			first := channel.Channel{
+				Name:       UniqueChannelName(),
+				Virtual:    true,
+				Expression: "return 1.0",
+				Group:      &stand,
+			}
+			channels := []channel.Channel{first, {
+				Name:       UniqueChannelName(),
+				Virtual:    true,
+				Expression: "return " + reads(first.Name) + " * 2",
+				Group:      &stand,
+			}}
+			return db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).CreateMany(ctx, &channels)
+			})
+		}
+
+		It("Should resolve a channel in a folder at its path", func(ctx SpecContext) {
+			Expect(createMany(ctx, func(first string) string {
+				return standDir + "." + first
+			})).To(Succeed())
+		})
+
+		It("Should not resolve a channel in a folder by its name", func(
+			ctx SpecContext,
+		) {
+			var first string
+			Expect(createMany(ctx, func(name string) string {
+				first = name
+				return name
+			})).To(MatchError(ContainSubstring("undefined symbol: " + first)))
+		})
 	})
 
 	It("Should name a bare path that matches nothing", func(ctx SpecContext) {

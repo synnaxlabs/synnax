@@ -278,9 +278,10 @@ func (s *Service) NewArcSymbolResolver(snap gorp.Snapshot) arc.SymbolResolver {
 }
 
 // NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only the
-// channels that a subject can retrieve. A name or a key finds a channel in any folder,
-// and a path passes only folders that the subject can retrieve. access returns whether
-// the subject can retrieve a record, and the resolver calls it at each lookup.
+// channels that a subject can retrieve. A name finds the channel of that name at the
+// top level, and a path passes only folders that the subject can retrieve. access
+// returns whether the subject can retrieve a record, and the resolver calls it at each
+// lookup.
 func (s *Service) NewSubjectResolver(
 	snap gorp.Snapshot,
 	access func(context.Context) (func(resource.ID) bool, error),
@@ -298,9 +299,7 @@ func (s *Service) CalculationInputs(
 	snap gorp.Snapshot,
 	channels []Channel,
 ) (Keys, error) {
-	analyzer := NewCalculationAnalyzer(s.NewArcSymbolResolver(snap), parser.Config{
-		AllowDashedNames: !s.ShouldValidateNames(),
-	})
+	analyzer := s.newCalculationAnalyzer(snap)
 	var (
 		inputs  Keys
 		visited = set.New[Key]()
@@ -397,11 +396,9 @@ func (r distributionResolver) Resolve(
 // NewWriter returns a Writer scoped to tx.
 func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{
-		svc: s,
-		tx:  tx,
-		analyzer: NewCalculationAnalyzer(s.NewArcSymbolResolver(tx), parser.Config{
-			AllowDashedNames: !s.ShouldValidateNames(),
-		}),
+		svc:        s,
+		tx:         tx,
+		analyzer:   s.newCalculationAnalyzer(tx),
 		dispatcher: s.state.Dispatcher(),
 	}
 }

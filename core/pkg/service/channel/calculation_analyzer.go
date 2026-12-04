@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -31,37 +32,39 @@ import (
 type resolver struct {
 	arc.SymbolResolver
 	temp struct {
-		names map[string]*symbol.Symbol
-		// unstored holds analyzed channels that are not stored yet. A stored channel
-		// with the same name resolves first.
+		// stored holds the analyzed type of each stored channel by key.
+		stored map[Key]types.Type
+		// unstored holds analyzed channels that are not stored yet by path. A stored
+		// channel at the same path resolves first.
 		unstored map[string]*symbol.Symbol
 	}
 	unresolved set.Set[string]
 	readErr    error
 }
 
-// CalculationAnalyzer parses and type-checks calculated channel expressions. It caches
-// previously analyzed channels so that later expressions can reference them by name
-// without hitting the backing symbol resolver. A name that a stored channel holds
-// resolves to that channel before an analyzed channel that is not stored yet.
-// CalculationAnalyzer is not safe for concurrent use.
+// CalculationAnalyzer parses and type-checks calculated channel expressions. Later
+// expressions resolve the channels it analyzed with their analyzed types. A path that a
+// stored channel is at resolves to that channel before an analyzed channel that is not
+// stored yet. CalculationAnalyzer is not safe for concurrent use.
 type CalculationAnalyzer struct {
 	symbols  arc.SymbolResolver
 	resolver *resolver
 	cfg      parser.Config
+	// snap reads the folders of the analyzed channels that are not stored yet.
+	snap gorp.Snapshot
 	// stl holds the Arc standard library symbols, built on the first analysis.
 	// symbol.NewRoot copies them into each analysis, so later analyses reuse them.
 	stl []*symbol.Symbol
 }
 
-// NewCalculationAnalyzer returns an Analyzer that falls back to symbolResolver for
-// symbols not yet in the internal cache.
+// NewCalculationAnalyzer returns an Analyzer that resolves channels through
+// symbolResolver. It cannot analyze a channel that is in a folder and not stored yet.
 func NewCalculationAnalyzer(
 	symbolResolver arc.SymbolResolver,
 	cfgs ...parser.Config,
 ) *CalculationAnalyzer {
 	r := &resolver{}
-	r.temp.names = make(map[string]*symbol.Symbol)
+	r.temp.stored = make(map[Key]types.Type)
 	r.temp.unstored = make(map[string]*symbol.Symbol)
 	return &CalculationAnalyzer{
 		symbols:  symbolResolver,
@@ -70,10 +73,17 @@ func NewCalculationAnalyzer(
 	}
 }
 
+// newCalculationAnalyzer returns a CalculationAnalyzer that resolves channels and
+// reads folders through snap.
+func (s *Service) newCalculationAnalyzer(snap gorp.Snapshot) *CalculationAnalyzer {
+	a := NewCalculationAnalyzer(s.NewArcSymbolResolver(snap), parser.Config{
+		AllowDashedNames: !s.ShouldValidateNames(),
+	})
+	a.snap = snap
+	return a
+}
+
 func (r *resolver) Resolve(ctx context.Context, name string) (*symbol.Symbol, error) {
-	if s, ok := r.temp.names[name]; ok {
-		return s, nil
-	}
 	sym, resolveErr := r.SymbolResolver.Resolve(ctx, name)
 	if errors.Is(resolveErr, query.ErrNotFound) {
 		if s, ok := r.temp.unstored[name]; ok {
@@ -85,6 +95,11 @@ func (r *resolver) Resolve(ctx context.Context, name string) (*symbol.Symbol, er
 	}
 	if resolveErr != nil {
 		return nil, resolveErr
+	}
+	if t, ok := r.temp.stored[Key(sym.ID)]; ok {
+		analyzed := *sym
+		analyzed.Type = t
+		return &analyzed, nil
 	}
 	return sym, nil
 }
@@ -153,16 +168,11 @@ func (a *CalculationAnalyzer) Analyze(
 		))
 		return CalculationAnalysisResult{}, aCtx.Diagnostics
 	}
-	s := &symbol.Symbol{
-		Name: ch.Name,
-		Kind: symbol.KindChannel,
-		Type: types.Chan(dataType),
-	}
-	if ch.LocalKey == 0 {
-		a.resolver.temp.unstored[s.Name] = s
-	} else {
-		s.ID = int(ch.Key())
-		a.resolver.temp.names[s.Name] = s
+	chanType := types.Chan(dataType)
+	if ch.LocalKey != 0 {
+		a.resolver.temp.stored[ch.Key()] = chanType
+	} else if placeErr := a.placeUnstored(ctx, ch, chanType); placeErr != nil {
+		return CalculationAnalysisResult{}, placeErr
 	}
 	var deps Keys
 	funcScope, scopeErr := aCtx.Scope.GetChildByParserRule(t)
@@ -181,4 +191,32 @@ func (a *CalculationAnalyzer) Analyze(
 		Deps:                 deps,
 		ExpressionReturnType: dataType,
 	}, nil
+}
+
+// placeUnstored makes ch, which is not stored yet, resolve at its path with type t.
+func (a *CalculationAnalyzer) placeUnstored(
+	ctx context.Context,
+	ch Channel,
+	t types.Type,
+) error {
+	path := ch.Name
+	if ch.Group != nil {
+		if a.snap == nil {
+			return errors.Newf(
+				"cannot analyze channel %q: it is in a folder and not stored yet",
+				ch.Name,
+			)
+		}
+		paths, err := Paths(ctx, a.snap, []Channel{ch})
+		if err != nil {
+			return err
+		}
+		path = PathTexts(paths)[0]
+	}
+	a.resolver.temp.unstored[path] = &symbol.Symbol{
+		Name: path,
+		Kind: symbol.KindChannel,
+		Type: t,
+	}
+	return nil
 }

@@ -157,7 +157,9 @@ var _ = Describe("Metrics", func() {
 				).To(Succeed())
 				Expect(ch.Name).To(Equal(expectedName))
 				Expect(ch.DataType).To(Equal(telem.Float32T))
-				Expect(ch.IsCalculated()).To(BeTrue())
+				Expect(ch.Expression).To(Equal(
+					"return Metrics." + names[4] + " + Metrics." + names[5],
+				))
 			},
 		)
 		It("Should create ts size metric channel", func(ctx SpecContext) {

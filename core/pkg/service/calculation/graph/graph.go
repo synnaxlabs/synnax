@@ -641,8 +641,8 @@ func (g *Graph) reconcile(
 }
 
 // applyChanges applies each change in latest to the Graph. It returns the dependents to
-// reconcile, the names that a dependent may now resolve, and the calculations whose
-// definitions changed.
+// reconcile, the names of the top-level channels that a dependent may now resolve, and
+// the calculations whose definitions changed.
 func (g *Graph) applyChanges(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -663,7 +663,9 @@ func (g *Graph) applyChanges(
 			}
 			continue
 		}
-		unresolvedNames = append(unresolvedNames, ch.Name)
+		if ch.Group == nil {
+			unresolvedNames = append(unresolvedNames, ch.Name)
+		}
 		if ch.IsCalculated() {
 			if update, changed := g.applyCalculated(ctx, tx, chg, analyzer); changed {
 				updates = append(updates, update)

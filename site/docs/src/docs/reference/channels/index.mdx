@@ -158,7 +158,9 @@ gives each calculated channel an index named `<name>_time`. See
 A channel name contains only letters, digits, and underscores, and it cannot start with
 a digit. Each name is unique in its group, and names are case-sensitive. Arc automations
 and calculated channels use names to refer to channels, so a name must also be a valid
-Arc identifier.
+Arc identifier. A name alone refers to a channel that is not in a group. To refer to a
+channel in a group, use its path: the names of its groups from the top, then its name,
+joined by `.`, such as `stand_a.pt_01`.
 
 These rules give names that are easy to find:
 
@@ -206,8 +208,9 @@ click its icon or press **C**.
 - Double-click a channel to add it to the open line plot, or to a new line plot. A
   virtual channel opens in a log.
 - Drag a channel onto a Y axis of a line plot, or onto a schematic.
-- Right-click a channel to rename it, delete it, or move it into a group. Groups only
-  arrange the toolbar. They do not change the channel.
+- Right-click a channel to rename it, delete it, or move it into a group. A move changes
+  the path of the channel, and Arc automations and calculated channels must use the new
+  path.
 - A calculated channel with an error shows a status icon. Hover over the icon to see the
   error.
 

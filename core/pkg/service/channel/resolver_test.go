@@ -213,16 +213,21 @@ var _ = Describe("NewArcSymbolResolver", func() {
 			return ch
 		}
 
-		It("Should resolve a bare name whose one holder sits in a folder", func(
-			ctx SpecContext,
-		) {
-			ch := create(ctx, UniqueChannelName(), &folder.Key)
-			Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, ch.Name)).
-				To(HaveField("ID", int(ch.Key())))
-		})
+		It("Should resolve a channel in a folder by its path but not by its name",
+			func(ctx SpecContext) {
+				ch := create(ctx, UniqueChannelName(), &folder.Key)
+				r := svc.NewArcSymbolResolver(db)
+				Expect(r.Resolve(ctx, ch.Name)).Error().To(SatisfyAll(
+					MatchError(query.ErrNotFound),
+					MatchError(ContainSubstring(`no channel at "`+ch.Name+`"`)),
+				))
+				Expect(r.Resolve(ctx, folder.Name+"."+ch.Name)).
+					To(HaveField("ID", int(ch.Key())))
+			},
+		)
 
-		It("Should resolve a channel that the subject can see in a folder that it "+
-			"cannot", func(ctx SpecContext) {
+		It("Should resolve by key a channel that the subject can see in a folder "+
+			"that it cannot", func(ctx SpecContext) {
 			ch := create(ctx, UniqueChannelName(), &folder.Key)
 			r := svc.NewSubjectResolver(db, func(
 				context.Context,
@@ -231,22 +236,20 @@ var _ = Describe("NewArcSymbolResolver", func() {
 					return id != folder.ResourceID()
 				}, nil
 			})
-			Expect(r.Resolve(ctx, ch.Name)).To(HaveField("ID", int(ch.Key())))
+			Expect(r.Resolve(ctx, folder.Name+"."+ch.Name)).Error().
+				To(MatchError(query.ErrNotFound))
 			Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
 				To(HaveField("ID", int(ch.Key())))
 		})
 
-		It("Should resolve the highest key of a bare name in two folders", func(
+		It("Should resolve a name to the top-level channel of that name", func(
 			ctx SpecContext,
 		) {
-			lower := create(ctx, UniqueChannelName(), nil)
-			higher := create(ctx, UniqueChannelName(), &folder.Key)
-			// A v0.62 Core can store one name twice. The highest key wins, as there.
-			higher.Name = lower.Name
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
-				To(Succeed())
-			Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, lower.Name)).
-				To(HaveField("ID", int(higher.Key())))
+			name := UniqueChannelName()
+			top := create(ctx, name, nil)
+			create(ctx, name, &folder.Key)
+			Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, name)).
+				To(HaveField("ID", int(top.Key())))
 		})
 	})
 })

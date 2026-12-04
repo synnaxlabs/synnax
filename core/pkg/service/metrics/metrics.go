@@ -85,10 +85,10 @@ func createCalculatedMetrics(namePrefix string) []channel.Channel {
 			Name:     namePrefix + "total_size_gb",
 			DataType: telem.Float32T,
 			Expression: fmt.Sprintf(
-				"return %s%s + %s%s",
+				"return %[1]s.%[2]s%[3]s + %[1]s.%[2]s%[4]s",
+				folderName,
 				namePrefix,
 				tsSizeMetricName,
-				namePrefix,
 				kvSizeMetricName,
 			),
 		},
