@@ -52,7 +52,7 @@ type Renames struct {
 	paths map[Key]string
 }
 
-// binding is the channel that a v0.62 Core bound a name to.
+// binding is the channel that a name in v0.62 text reads after the upgrade.
 type binding struct {
 	key     Key
 	renamed bool
@@ -60,7 +60,7 @@ type binding struct {
 
 var _ symbol.Resolver = (*Renames)(nil)
 
-// Rename returns the new name of the channel that a v0.62 Core bound name to, and false
+// Rename returns the new name of the channel that name reads in v0.62 text, and false
 // when the upgrade did not rename that channel.
 func (r *Renames) Rename(name string) (string, bool) {
 	b, ok := r.bound[name]
@@ -70,8 +70,8 @@ func (r *Renames) Rename(name string) (string, bool) {
 	return r.channels[b.key].Name, true
 }
 
-// Resolve implements symbol.Resolver. A name resolves to the channel that a v0.62 Core
-// bound it to.
+// Resolve implements symbol.Resolver. A name resolves to the channel that it reads in
+// v0.62 text.
 func (r *Renames) Resolve(_ context.Context, name string) (*symbol.Symbol, error) {
 	b, ok := r.bound[name]
 	if !ok {
@@ -174,7 +174,7 @@ type Result struct {
 // Rewriter writes the new name of each renamed channel into text that a v0.62 Core
 // stored.
 type Rewriter struct {
-	// Renames binds each name as a v0.62 Core did.
+	// Renames binds each name of v0.62 text to one channel.
 	Renames *Renames
 	// Config lexes and parses text as the Core did.
 	Config parser.Config
@@ -592,8 +592,8 @@ func probeName(text string) string {
 }
 
 // names resolves the names of a text as the text passes read them: each v0.62 name to
-// the channel that a v0.62 Core bound it to, and the new name of each renamed channel
-// to that channel.
+// the channel that it reads (Renames), and the new name of each renamed channel to that
+// channel.
 type names struct {
 	renames *Renames
 	// probes stand in for references, by name.

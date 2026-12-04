@@ -507,7 +507,10 @@ func renameReason(r channelv1.StagedRename, noun string) (string, error) {
 		if noun == "folder" {
 			return "another folder beside it held the same name", nil
 		}
-		return "another channel in the same folder held the same name", nil
+		return "another channel in the same folder held the same name. Of those " +
+			"channels, the one with the highest key kept the name, and text in Synnax " +
+			"reads it. An older Core read any one of them by the name, in no fixed " +
+			"order", nil
 	case channelv1.ReasonClash:
 		if noun == "folder" {
 			return "a channel beside it held the same name", nil

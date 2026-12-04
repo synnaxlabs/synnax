@@ -317,8 +317,10 @@ var _ = Describe("Name upgrade", func() {
 			))
 			Expect(statuses["pressure_2"].Description).To(Equal(
 				`The upgrade renamed channel "pressure" to "pressure_2", because ` +
-					"another channel in the same folder held the same name. Update each " +
-					"reference to the old name outside Synnax.",
+					"another channel in the same folder held the same name. Of those " +
+					"channels, the one with the highest key kept the name, and text in " +
+					"Synnax reads it. An older Core read any one of them by the name, in " +
+					"no fixed order. Update each reference to the old name outside Synnax.",
 			))
 			Expect(statuses["pt�"].Description).To(ContainSubstring(
 				"because the old name held bytes that are not valid text.",
@@ -329,7 +331,8 @@ var _ = Describe("Name upgrade", func() {
 			Expect(MustSucceed(channelv1.StagedRenames(n.DB))).To(BeEmpty())
 		})
 
-	It("Should leave a repeated name on the channel that a v0.62 Core bound it to",
+	It("Should leave a repeated name on the channel with the highest key, and report "+
+		"the rename of the other",
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stored := storeV062(
@@ -338,13 +341,15 @@ var _ = Describe("Name upgrade", func() {
 				[]string{"pt", "pt", "calc", "out"},
 				func(cs []channelv1.Channel) { cs[2].Expression = "return pt" },
 			)
-			// A v0.62 Core binds a repeated name to its last channel in key order.
 			bound, other := stored[1].Key(), stored[0].Key()
 			Expect(bound).To(BeNumerically(">", other))
 			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
 			names := namesOf(ctx, n, stored)
 			Expect(names[bound]).To(Equal("pt"))
 			Expect(names[other]).To(Equal("pt_2"))
+			Expect(renameStatuses(ctx, n)["pt_2"].Description).To(ContainSubstring(
+				"the one with the highest key kept the name, and text in Synnax reads it",
+			))
 			var calc channel.Channel
 			Expect(gorp.NewRetrieve[channel.Key, channel.Channel]().
 				Where(gorp.MatchKeys[channel.Key, channel.Channel](stored[2].Key())).
