@@ -54,6 +54,7 @@ export interface Group {
   overlaps?: string[];
 }
 
+const TOOLBAR_ITEMS_GROUP = "Toolbar items";
 const SCHEMATIC_GROUP = "Schematic";
 const DIAGRAM_GROUP = "Schematic and Arc";
 const FILE_BROWSER_GROUP = "File browser";
@@ -85,7 +86,7 @@ export const GROUPS: Group[] = [
   { name: "Tabs", commands: Panel.COMMANDS, everywhere: true },
   // The nav menu provides each toggle for the whole window.
   { name: "Toolbars", commands: Toolbars.COMMANDS, everywhere: true },
-  { name: "Toolbar items", commands: Tree.COMMANDS },
+  { name: TOOLBAR_ITEMS_GROUP, commands: Tree.COMMANDS },
   {
     name: "Dialogs",
     commands: Modals.COMMANDS,
@@ -93,7 +94,8 @@ export const GROUPS: Group[] = [
     // and the symbol editor dialog holds its zoom keys and Group selection.
     overlaps: [CODE_GROUP, FILE_BROWSER_GROUP, SCHEMATIC_GROUP, DIAGRAM_GROUP],
   },
-  { name: "Search", commands: Search.COMMANDS },
+  // The search palette provides Rename for each result.
+  { name: "Search", commands: Search.COMMANDS, overlaps: [TOOLBAR_ITEMS_GROUP] },
   { name: "Channels", commands: [...Channel.COMMANDS, ...Framer.COMMANDS] },
   { name: "Devices", commands: Device.COMMANDS },
   { name: "Ranges", commands: Range.COMMANDS },
