@@ -11,11 +11,16 @@
 #include <string>
 #include <utility>
 
+#include "asio/io_context.hpp"
+#include "asio/ip/tcp.hpp"
 #include "gtest/gtest.h"
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/status/types.gen.h"
+#include "client/cpp/task/types.gen.h"
 #include "client/cpp/tcp/json.gen.h"
 #include "client/cpp/tcp/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
@@ -85,6 +90,40 @@ protected:
         return std::move(tsk);
     }
 
+    /// @returns the task of a commanded configure of a write task with target, or
+    /// nullptr when the configure fails.
+    std::unique_ptr<task::Task>
+    configure_write_task(const synnax::bus::WriteTarget &target) {
+        synnax::tcp::WriteConfig cfg;
+        cfg.device = this->dev.key;
+        cfg.targets = {target};
+        this->cancel.start();
+        auto [tsk, handled] = this->factory->configure_task(
+            this->ctx,
+            synnax::task::Task{
+                .key = x::uuid::create(),
+                .name = "tcp write",
+                .type = WRITE_TASK_TYPE,
+                .config = cfg.to_json(),
+            },
+            "start-cmd",
+            this->cancel
+        );
+        this->cancel.stop();
+        EXPECT_TRUE(handled);
+        return std::move(tsk);
+    }
+
+    /// @brief creates the device again with the address of server.
+    void serve(const asio::ip::tcp::acceptor &server) {
+        synnax::tcp::Properties props;
+        props.host = "127.0.0.1";
+        props.port = server.local_endpoint().port();
+        this->dev.key = make_unique_channel_name("tcp_device");
+        this->dev.properties = props.to_json();
+        ASSERT_NIL(this->client->devices.create(this->dev));
+    }
+
     /// @returns the status of a commanded configure of a read task with entry that
     /// fails.
     synnax::task::Status configure(const synnax::bus::ReadEntry &entry) {
@@ -119,6 +158,29 @@ protected:
         };
     }
 
+    /// @returns a target that sends lines such as "SET,12.5" of the channel with key,
+    /// on an ICD that it creates.
+    synnax::bus::WriteTarget setpoints(const synnax::channel::Key key) {
+        synnax::icd::DelimitedTextField v;
+        v.key = x::uuid::create();
+        v.name = "setpoint";
+        v.position = 1;
+        synnax::icd::Message m;
+        m.key = x::uuid::create();
+        m.name = "setpoint";
+        m.payload = synnax::icd::TextPayload{.prefix = "SET", .fields = {v}};
+        synnax::icd::ICD ic;
+        ic.key = x::uuid::create();
+        ic.name = "controller";
+        ic.framing = synnax::icd::DelimitedFraming{};
+        ic.messages = {m};
+        EXPECT_NIL(this->client->icds.create(ic));
+        synnax::icd::ChannelWriteBinding b;
+        b.field = v.key;
+        b.channel = key;
+        return {.icd = ic.key, .message = {.message = m.key, .bindings = {b}}};
+    }
+
     /// @returns a virtual float64 channel that it creates.
     synnax::channel::Channel channel() {
         synnax::channel::Channel ch{
@@ -129,7 +191,79 @@ protected:
         EXPECT_NIL(this->client->channels.create(ch));
         return ch;
     }
+
+    /// @returns the last status that the tasks set on the device.
+    synnax::device::Status status() {
+        const auto statuses = this->ctx->device_snapshot();
+        EXPECT_FALSE(statuses.empty());
+        if (statuses.empty()) return synnax::device::Status{};
+        EXPECT_EQ(statuses.back().owner, synnax::device::resource_id(this->dev.key));
+        return statuses.back();
+    }
 };
+}
+
+/// @brief it should mark the device connected while its read task reads, and not
+/// connected once the task stops.
+TEST_F(TCPConfigure, MarksDeviceConnectedWhileReadTaskReads) {
+    asio::io_context io;
+    asio::ip::tcp::acceptor server(
+        io,
+        asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)
+    );
+    this->serve(server);
+    const auto tsk = this->configure_task(this->lines(this->channel().key));
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    auto status = this->status();
+    EXPECT_TRUE(status.details.connected);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Device connected");
+    tsk->stop(false);
+    status = this->status();
+    EXPECT_FALSE(status.details.connected);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
+    EXPECT_EQ(status.message, "Device not connected");
+}
+
+/// @brief it should mark the device connected while its write task writes, and not
+/// connected once the task stops.
+TEST_F(TCPConfigure, MarksDeviceConnectedWhileWriteTaskWrites) {
+    asio::io_context io;
+    asio::ip::tcp::acceptor server(
+        io,
+        asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)
+    );
+    this->serve(server);
+    const auto tsk = this->configure_write_task(this->setpoints(this->channel().key));
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    auto status = this->status();
+    EXPECT_TRUE(status.details.connected);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Device connected");
+    tsk->stop(false);
+    status = this->status();
+    EXPECT_FALSE(status.details.connected);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
+    EXPECT_EQ(status.message, "Device not connected");
+}
+
+/// @brief it should warn that the device cannot be reached, with the error, while its
+/// read task cannot connect.
+TEST_F(TCPConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
+    const auto tsk = this->configure_task(this->lines(this->channel().key));
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    const auto status = this->status();
+    tsk->stop(false);
+    EXPECT_FALSE(status.details.connected);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to reach device");
+    EXPECT_FALSE(status.description.empty());
 }
 
 /// @brief it should refuse a second read task on a device and name the first, and

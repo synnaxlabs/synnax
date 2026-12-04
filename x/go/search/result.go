@@ -14,6 +14,7 @@ import (
 	"slices"
 
 	xmath "github.com/synnaxlabs/x/math"
+	"github.com/synnaxlabs/x/set"
 )
 
 // Result is the outcome of a search.
@@ -61,12 +62,23 @@ func Merge[K comparable](limit int, results ...Result[K]) Result[K] {
 // merge ranks the keys of every result together, or only the keys that match every word
 // when full is true, and keeps the closest limit of them.
 func merge[K comparable](limit int, results []Result[K], full bool) ([]K, []uint32) {
+	return unpack(pack(limit, results, full))
+}
+
+// pack returns the closest limit ranks of results, closest first, each packed with the
+// position of its key in all: the keys of results joined in order. Equal ranks keep the
+// order of results. When full is true, only the keys that match every word count.
+func pack[K comparable](
+	limit int,
+	results []Result[K],
+	full bool,
+) (packed []uint64, all []K) {
 	total := 0
 	for _, r := range results {
 		keys, _ := r.matches(full)
 		total += len(keys)
 	}
-	packed := make([]uint64, 0, total)
+	packed = make([]uint64, 0, total)
 	for _, r := range results {
 		_, ranks := r.matches(full)
 		for _, rank := range ranks {
@@ -75,11 +87,16 @@ func merge[K comparable](limit int, results []Result[K], full bool) ([]K, []uint
 	}
 	slices.Sort(packed)
 	packed = packed[:limited(len(packed), limit)]
-	all := make([]K, 0, total)
+	all = make([]K, 0, total)
 	for _, r := range results {
 		keys, _ := r.matches(full)
 		all = append(all, keys...)
 	}
+	return packed, all
+}
+
+// unpack returns the keys and ranks of packed, whose positions index all.
+func unpack[K comparable](packed []uint64, all []K) ([]K, []uint32) {
 	keys, ranks := make([]K, len(packed)), make([]uint32, len(packed))
 	for i, p := range packed {
 		keys[i] = all[uint32(p&math.MaxUint32)]
@@ -95,6 +112,131 @@ func (r Result[K]) matches(full bool) ([]K, []uint32) {
 		return r.fullKeys, r.fullRanks
 	}
 	return r.Keys, r.ranks
+}
+
+// without returns r without the keys in refused.
+func (r Result[K]) without(refused set.Set[K]) Result[K] {
+	if len(refused) == 0 {
+		return r
+	}
+	kept := Result[K]{
+		Keys:  make([]K, 0, len(r.Keys)),
+		ranks: make([]uint32, 0, len(r.ranks)),
+	}
+	for i, k := range r.Keys {
+		if !refused.Contains(k) {
+			kept.Keys = append(kept.Keys, k)
+			kept.ranks = append(kept.ranks, r.ranks[i])
+		}
+	}
+	return kept
+}
+
+// Tiers holds the matches of a search before the full-match check. The full tier holds
+// the entries that match every word of the term, closest match first.
+type Tiers[K comparable] struct {
+	full Result[K]
+	// primary marks the full matches whose primary text matches every word, in the
+	// order of full. A nil primary marks every full match.
+	primary []bool
+	// rest holds every match, closest first, when matchRest is nil.
+	rest Result[K]
+	// matchRest returns every match when it is called, closest first, except the keys
+	// in refused. It is nil when the tiers hold no full match whose primary text
+	// matches every word, since Gate then always reads the other matches.
+	matchRest func(refused set.Set[K]) Result[K]
+}
+
+// others returns every match, closest first, except the keys in refused.
+func (t Tiers[K]) others(refused set.Set[K]) Result[K] {
+	if t.matchRest != nil {
+		return t.matchRest(refused)
+	}
+	return t.rest.without(refused)
+}
+
+// MergeTiers combines the tiers of one term matched in several indexes, and returns the
+// tiers that one index holding every entry would. Equal matches keep the order of
+// tiers.
+func MergeTiers[K comparable](tiers ...Tiers[K]) Tiers[K] {
+	fulls := make([]Result[K], len(tiers))
+	weighted, lazy := false, false
+	for i, t := range tiers {
+		fulls[i] = t.full
+		weighted = weighted || t.primary != nil
+		lazy = lazy || t.matchRest != nil
+	}
+	packed, all := pack(0, fulls, false)
+	var merged Tiers[K]
+	merged.full.Keys, merged.full.ranks = unpack(packed, all)
+	if weighted {
+		marks := make([]bool, 0, len(all))
+		for _, t := range tiers {
+			if t.primary != nil {
+				marks = append(marks, t.primary...)
+				continue
+			}
+			for range t.full.Keys {
+				marks = append(marks, true)
+			}
+		}
+		merged.primary = make([]bool, len(packed))
+		for i, p := range packed {
+			merged.primary[i] = marks[uint32(p&math.MaxUint32)]
+		}
+	}
+	others := func(refused set.Set[K]) Result[K] {
+		parts := make([]Result[K], len(tiers))
+		for i, t := range tiers {
+			parts[i] = t.others(refused)
+		}
+		keys, ranks := merge(0, parts, false)
+		return Result[K]{Keys: keys, ranks: ranks}
+	}
+	if lazy {
+		merged.matchRest = others
+	} else {
+		merged.rest = others(nil)
+	}
+	return merged
+}
+
+// Gate returns the keys of the full matches when kept accepts one whose primary text
+// matches every word, and every match otherwise, closest match first. It returns at
+// most limit keys, or every key when limit is 0. Gate calls kept on the full matches in
+// rank order and stops at the first such match that kept accepts. It leaves out the
+// full matches that kept refuses, and keeps the full matches after the stop unchecked:
+// they count toward limit. With no stop, Gate returns what Search returns with the
+// refused full matches in Except. A nil kept accepts every key. Gate returns the error
+// of kept. It can take the read lock of each index, so a caller must not hold one.
+func (t Tiers[K]) Gate(limit int, kept func(K) (bool, error)) ([]K, error) {
+	var accepted []K
+	for i, k := range t.full.Keys {
+		if kept != nil {
+			ok, err := kept(k)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+		}
+		if t.primary != nil && !t.primary[i] {
+			accepted = append(accepted, k)
+			continue
+		}
+		keys := t.full.Keys[i:]
+		if len(accepted) > 0 {
+			keys = slices.Concat(accepted, keys)
+		}
+		return keys[:limited(len(keys), limit)], nil
+	}
+	var refused set.Set[K]
+	if len(accepted) < len(t.full.Keys) {
+		refused = set.New(t.full.Keys...).Remove(accepted...)
+	}
+	keys := t.others(refused).Keys
+	return keys[:limited(len(keys), limit)], nil
 }
 
 // limited returns n cut to limit, or n when limit is 0.

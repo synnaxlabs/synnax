@@ -947,6 +947,18 @@ describe("range/explorer/Explorer", () => {
       expect(screen.getByRole("button", { name: "Fit all" })).toBeTruthy();
     });
 
+    it("should keep the axis wide when no range matches the search", async () => {
+      await renderExplorer(client, { width: "200rem" });
+      await search(uniqueToken());
+      fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));
+      await waitFor(() => expect(screen.queryAllByRole("listitem")).toEqual([]));
+      const axis = await screen.findByRole("group", { name: "Time axis" });
+      expect(axis.getBoundingClientRect().width).toBeGreaterThan(0);
+      await waitFor(() =>
+        expect(treatment(within(axis).getAllByText(/\d/)[0])).toBe("numeric"),
+      );
+    });
+
     it("should pan the window on a sideways wheel", async () => {
       await renderExplorer();
       fireEvent.click(await screen.findByRole("button", { name: /Timeline/ }));

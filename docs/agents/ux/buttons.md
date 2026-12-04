@@ -15,8 +15,12 @@
 - Tooltips and buttons show a shortcut as one chip: 18 px tall, a faint fill, a faint
   hairline, 11 px glyphs at gray step 9, and 3 px between keys. Inside a tooltip, the
   fill is one step darker. On a filled button, the chip mixes the label color.
-- Menus and the palette show a shortcut as plain glyph text at gray step 8 ("⌘E"), with
-  no chip.
+- Menus and the list of the palette show a shortcut as plain glyph text at gray step 8
+  ("⌘E"), with no chip.
+- The pane of the search palette shows its actions as text buttons in one line, each
+  with its keys in the chip of a button. The labels are short and never name the result
+  ("Add to plot", "Open beside"). The Enter action is gray step 11, and the others are
+  step 9. An action that does not fit folds into More, which opens the full menu.
 - The label comes first, and the keys follow it. Word keys start with a capital (Esc,
   Tab). On macOS, modifiers follow Apple's order: ⌃ ⌥ ⇧ ⌘, and Backspace shows as ⌫.
   Windows and Linux spell them out: Ctrl, Alt, Shift.

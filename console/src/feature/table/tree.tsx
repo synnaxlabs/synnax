@@ -7,51 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { resource, table } from "@synnaxlabs/client";
+import { table } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Mosaic, Table as Base } from "@synnaxlabs/pluto";
+import { Table as Base } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/table/ContextMenu";
-import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { Group } from "@/platform/group";
-import { Panel } from "@/platform/panel";
-import { Tree } from "@/platform/tree";
+import type { Tree } from "@/platform/tree";
 
-const toResource = Tree.toResource("table");
-
-const useRename = Tree.createUseRename({
-  useUpdate: Base.useRename,
-  resourceID: table.resourceID,
-  convertKey: String,
-});
-
-const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const rename = useRename();
-  return (
-    <ContextMenu
-      keys={props.selection.ids.map(({ key }) => key)}
-      onRename={(record) => rename(toResource(record))}
-      renameTrigger={PlatformContextMenu.RENAME_TRIGGER}
-      editMenuItems={<Group.CreateFromSelectionItem {...props} />}
-    />
-  );
-};
-
-/** Lists the tables that sit in a group. */
-export const GROUP_MEMBER: Group.Member = {
+const tree = Group.createPanelTree({
   type: "table",
-  children: (client, key) =>
-    Tree.createSource(client.tables, { groups: [key] }, toResource),
-};
-
-const TreeItem = Tree.createItem({
-  linkable: true,
-  icon: <Icon.Table />,
   typeName: "Table",
-  useOnSelect: Panel.useOpenResource,
-  useRename,
-  haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(resource.idToString(id))],
-  ContextMenu: TreeContextMenu,
+  icon: <Icon.Table />,
+  resourceID: table.resourceID,
+  useUpdate: Base.useRename,
+  ContextMenu,
+  retriever: (client) => client.tables,
 });
 
-export const TREE_ITEMS = { table: TreeItem } satisfies Tree.Items;
+/** Lists the panels of the type that sit in a group. */
+export const GROUP_MEMBER = tree.GROUP_MEMBER;
+
+export const TREE_ITEMS = { table: tree.TreeItem } satisfies Tree.Items;

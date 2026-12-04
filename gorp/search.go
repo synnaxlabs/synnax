@@ -13,7 +13,6 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp/internal/index"
-	"github.com/synnaxlabs/gorp/internal/keyset"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/search"
 )
@@ -101,44 +100,72 @@ func (s *SearchIndex[K, E]) Search(
 		return search.Result[K]{}, err
 	}
 	if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
-		return s.scan(ctx, snap, q)
+		idx, err := s.scan(ctx, snap)
+		if err != nil {
+			return search.Result[K]{}, err
+		}
+		return idx.Search(q), nil
 	} else if err != nil {
 		return search.Result[K]{}, err
 	}
 	return s.store.Get(scopeOf(snap), q)
 }
 
-// Filter returns a Filter matching the entries that Search returns for term. A
+// tiers returns the tiers of the entries that match term, as Search reads them before
+// its full-match check.
+func (s *SearchIndex[K, E]) tiers(
+	ctx context.Context,
+	snap Snapshot,
+	term string,
+) (search.Tiers[K], error) {
+	checkForNilTx("SearchIndex.Filter", snap)
+	if err := checkOpen(snap); err != nil {
+		return search.Tiers[K]{}, err
+	}
+	if err := s.store.Wait(ctx); errors.Is(err, ErrIndexInvalid) {
+		idx, err := s.scan(ctx, snap)
+		if err != nil {
+			return search.Tiers[K]{}, err
+		}
+		return idx.Match(term, nil), nil
+	} else if err != nil {
+		return search.Tiers[K]{}, err
+	}
+	return s.store.Tiers(scopeOf(snap), term)
+}
+
+// Filter returns a Filter matching the entries that Search returns for term. Under And,
+// the entries match every word of term when the other filters of the And keep an entry
+// that matches every word in text, not secondary text, and match any word otherwise. A
 // Retrieve returns the entries closest match first, also when other filters narrow
 // them, so Limit keeps the closest matches.
 func (s *SearchIndex[K, E]) Filter(term string) Filter[K, E] {
+	tiers := func(ctx context.Context, snap Snapshot) (search.Tiers[K], error) {
+		return s.tiers(ctx, snap, term)
+	}
 	return Filter[K, E]{
 		resolve: func(ctx context.Context, snap Snapshot) (resolved[K, E], error) {
-			res, err := s.Search(ctx, snap, search.Query[K]{Term: term})
-			if err != nil {
-				return resolved[K, E]{}, err
-			}
-			return resolved[K, E]{keys: keyset.Ranked(res.Keys)}, nil
+			return gate[K, E](ctx, snap, tiers, nil)
 		},
+		tiers: tiers,
 	}
 }
 
-// scan searches every entry that snap reads.
+// scan returns an index of every entry that snap reads.
 func (s *SearchIndex[K, E]) scan(
 	ctx context.Context,
 	snap Snapshot,
-	q search.Query[K],
-) (search.Result[K], error) {
+) (*search.Index[K], error) {
 	entries, closer, err := wrapReader[K, E](snap, nil).OpenNexter(ctx)
 	if err != nil {
-		return search.Result[K]{}, err
+		return nil, err
 	}
 	idx := search.New[K]()
 	for e := range entries {
 		idx.SetText(e.GorpKey(), s.textOf(&e))
 	}
 	if err = closer.Close(); err != nil {
-		return search.Result[K]{}, err
+		return nil, err
 	}
-	return idx.Search(q), nil
+	return idx, nil
 }

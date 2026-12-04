@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	xmath "github.com/synnaxlabs/x/math"
+	"github.com/synnaxlabs/x/set"
 )
 
 // The match weights rank an exact word far above a prefix, and a prefix above a word
@@ -217,13 +218,7 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	if idx.secondary > 0 {
 		return idx.searchWeighted(q, words)
 	}
-	s := idx.scratch()
-	if n := len(idx.entries) - len(s.slots); n > 0 {
-		s.slots = append(s.slots, make([]uint32, n)...)
-	}
-	for i, word := range words {
-		s.match(&idx.trie, word, uint16(i+1))
-	}
+	s := idx.matchWords(words)
 	complete := false
 	for _, m := range s.matches {
 		if int(m.matched) == len(words) && idx.kept(m.id, q.Except) {
@@ -239,16 +234,113 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 		}
 	}
 	slices.Sort(s.ranked)
-	kept := s.ranked[:limited(len(s.ranked), q.Limit)]
-	res := Result[K]{
-		Keys:     make([]K, len(kept)),
-		ranks:    make([]uint32, len(kept)),
-		complete: complete,
+	res := idx.resultOf(s.ranked[:limited(len(s.ranked), q.Limit)])
+	res.complete = complete
+	idx.release(s)
+	return res
+}
+
+// Match returns the tiers of the entries that match term, leaving out the keys for
+// which except returns true. A nil except leaves out nothing. Gate applies a limit
+// after the full-match check. When the primary text of some entry matches every word,
+// Gate reads the other matches only if it needs them.
+func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
+	words := tokenize(firstWords(term, maxQueryWords))
+	if len(words) == 0 {
+		return Tiers[K]{}
 	}
-	for i, r := range kept {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	s := idx.matchWords(words)
+	defer idx.release(s)
+	n, weighted, complete := len(words), idx.secondary > 0, false
+	for _, m := range s.matches {
+		if int(m.matched) == n && idx.kept(m.id, except) {
+			s.ranked = append(s.ranked, idx.rankOf(m))
+			complete = complete || !weighted || int(m.primaryMatched) == n
+		}
+	}
+	slices.Sort(s.ranked)
+	t := Tiers[K]{full: idx.resultOf(s.ranked)}
+	if weighted {
+		t.primary = make([]bool, len(s.ranked))
+		for i, r := range s.ranked {
+			t.primary[i] = int(
+				s.matches[s.slots[uint32(r&math.MaxUint32)]-1].primaryMatched,
+			) == n
+		}
+	}
+	if complete {
+		t.matchRest = func(refused set.Set[K]) Result[K] {
+			return idx.matchRest(words, refused, except)
+		}
+		return t
+	}
+	s.ranked = s.ranked[:0]
+	t.rest = idx.restOf(s, nil, except)
+	return t
+}
+
+// matchRest returns the entries that match some word and whose keys are not in refused,
+// leaving out the keys that except refuses.
+func (idx *Index[K]) matchRest(
+	words []string,
+	refused set.Set[K],
+	except func(K) bool,
+) Result[K] {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	s := idx.matchWords(words)
+	defer idx.release(s)
+	return idx.restOf(s, refused, except)
+}
+
+// restOf returns the matches in s whose keys are not in refused, leaving out the keys
+// that except refuses. The caller holds idx.mu, and s holds no ranked matches.
+func (idx *Index[K]) restOf(
+	s *scratch,
+	refused set.Set[K],
+	except func(K) bool,
+) Result[K] {
+	for _, m := range s.matches {
+		if !refused.Contains(idx.entries[m.id].key) && idx.kept(m.id, except) {
+			s.ranked = append(s.ranked, idx.rankOf(m))
+		}
+	}
+	slices.Sort(s.ranked)
+	return idx.resultOf(s.ranked)
+}
+
+// matchWords returns a scratch that holds the matches of each word, weighted when the
+// index holds secondary text. The caller holds idx.mu and passes the scratch to
+// release.
+func (idx *Index[K]) matchWords(words []string) *scratch {
+	s := idx.scratch()
+	if n := len(idx.entries) - len(s.slots); n > 0 {
+		s.slots = append(s.slots, make([]uint32, n)...)
+	}
+	for i, word := range words {
+		if idx.secondary > 0 {
+			s.matchWeighted(&idx.trie, word, uint16(i+1))
+		} else {
+			s.match(&idx.trie, word, uint16(i+1))
+		}
+	}
+	return s
+}
+
+// resultOf returns the keys and ranks of the packed ranks of ranked, in order.
+func (idx *Index[K]) resultOf(ranked []uint64) Result[K] {
+	res := Result[K]{Keys: make([]K, len(ranked)), ranks: make([]uint32, len(ranked))}
+	for i, r := range ranked {
 		res.Keys[i] = idx.entries[uint32(r&math.MaxUint32)].key
 		res.ranks[i] = uint32(r >> 32)
 	}
+	return res
+}
+
+// release clears s and keeps it for a later search, unless enough scratches are idle.
+func (idx *Index[K]) release(s *scratch) {
 	for _, m := range s.matches {
 		s.slots[m.id] = 0
 	}
@@ -257,20 +349,14 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	case idx.scratches <- s:
 	default:
 	}
-	return res
 }
 
 // searchWeighted is Search for an index that holds secondary text, with words already
 // read and the read lock held. Search keeps the plain loop, so that an index with no
 // secondary text pays nothing for weighting.
 func (idx *Index[K]) searchWeighted(q Query[K], words []string) Result[K] {
-	s := idx.scratch()
-	if n := len(idx.entries) - len(s.slots); n > 0 {
-		s.slots = append(s.slots, make([]uint32, n)...)
-	}
-	for i, word := range words {
-		s.matchWeighted(&idx.trie, word, uint16(i+1))
-	}
+	s := idx.matchWords(words)
+	defer idx.release(s)
 	complete, full := false, 0
 	for _, m := range s.matches {
 		if !idx.kept(m.id, q.Except) {
@@ -303,14 +389,6 @@ func (idx *Index[K]) searchWeighted(q Query[K], words []string) Result[K] {
 			limited(full, q.Limit),
 			isFull,
 		)
-	}
-	for _, m := range s.matches {
-		s.slots[m.id] = 0
-	}
-	s.matches, s.ranked = s.matches[:0], s.ranked[:0]
-	select {
-	case idx.scratches <- s:
-	default:
 	}
 	return res
 }
@@ -364,6 +442,15 @@ func (idx *Index[K]) rankWeighted(id uint32, score int32) uint64 {
 		tokens = i
 	}
 	return uint64(newRank(score, tokens))<<32 | uint64(id)
+}
+
+// rankOf returns the packed rank of m: weighted when the index holds secondary text, as
+// Search ranks it.
+func (idx *Index[K]) rankOf(m match) uint64 {
+	if idx.secondary > 0 {
+		return idx.rankWeighted(m.id, m.score)
+	}
+	return idx.rank(m.id, m.score)
 }
 
 func isSecondary(t term) bool { return t.pos&secondaryBit != 0 }

@@ -26,6 +26,8 @@ export interface ContextValue {
   fitViewOptions: diagram.FitViewOptions;
   /** @returns whether the focus is on the diagram, outside a text field. */
   hasFocus: () => boolean;
+  /** @returns the key of the node under the pointer, or null. */
+  hoveredNode: () => string | null;
   /** Zooms the diagram. The keys and the menus share it, so a step goes on from the
    * last one. */
   zoom: (command: View.ZoomCommand) => void;
@@ -40,6 +42,7 @@ export const [Context, useContext] = context.create<ContextValue>({
     fitViewOnResize: false,
     fitViewOptions: diagram.FIT_VIEW_OPTIONS,
     hasFocus: () => false,
+    hoveredNode: () => null,
     onEditableChange: () => {},
     onSnapChange: () => {},
     onViewportModeChange: () => {},

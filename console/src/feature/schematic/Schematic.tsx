@@ -15,12 +15,12 @@ import {
 } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
+import { Keys } from "@/feature/schematic/Keys";
 import { Layers } from "@/feature/schematic/layers";
 import { Legend } from "@/feature/schematic/Legend";
-import { ContextMenu } from "@/feature/schematic/menu/ContextMenu";
+import { CanvasMenu } from "@/feature/schematic/menu/CanvasMenu";
 import { Navigate } from "@/feature/schematic/navigate";
 import { Empty } from "@/platform/empty";
 import type { Panel } from "@/platform/panel";
@@ -94,7 +94,7 @@ const Internal = (): ReactElement => {
     <Controller>
       <Base.Schematic
         enableTriggers={isCurrentlyEditable}
-        menu={<ContextMenu />}
+        menu={<CanvasMenu />}
         selected={selected}
         onSelectionChange={handleSelectionChange}
         viewportMode={viewport.mode}
@@ -116,7 +116,7 @@ const Internal = (): ReactElement => {
         emptyContent={isCurrentlyEditable ? undefined : <EmptyContent />}
       >
         {isCurrentlyEditable && <Diagram.Background />}
-        {isCurrentlyEditable && <ArrangeKeys />}
+        {isCurrentlyEditable && <Keys />}
         {isCurrentlyEditable && <Layers.Panel />}
         <Controls />
       </Base.Schematic>

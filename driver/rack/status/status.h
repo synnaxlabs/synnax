@@ -140,9 +140,15 @@ public:
             const auto now = x::telem::TimeStamp::now();
             if (now - last_beat > LATE_GAP) resend_pending = true;
             last_beat = now;
-            if (!resend_pending && !this->ctx->statuses_stale()) continue;
+            // A re-send also writes the device statuses that changed.
+            if (!resend_pending && !this->ctx->statuses_stale()) {
+                if (const auto flush_err = this->ctx->flush_device_statuses())
+                    LOG(ERROR) << "[rack_status] failed to write device statuses: "
+                               << flush_err;
+                continue;
+            }
             if (const auto resend_err = this->ctx->resend_statuses()) {
-                LOG(ERROR) << "[rack_status] failed to send task statuses again: "
+                LOG(ERROR) << "[rack_status] failed to send statuses again: "
                            << resend_err;
                 continue;
             }

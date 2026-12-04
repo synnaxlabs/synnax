@@ -17,15 +17,20 @@ import type { ReactElement, ReactNode } from "react";
 import { Channel } from "@/platform/channel";
 import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
+import { Impact } from "@/platform/impact";
 import { Link } from "@/platform/link";
-import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
+
+/** An item of the channel menu that a surface can replace with its own. */
+export type MenuItemKey = "openCalculated";
 
 export interface ContextMenuProps {
   /** The keys of the channels the menu acts on. */
   keys: channel.Key[];
   /** Items the surface puts first, such as the actions of a search result. */
   primaryMenuItems?: ReactNode;
+  /** Items the menu leaves out because the primary items of the surface do the same. */
+  replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the channel. Without it, Rename is absent. */
   onRename?: (record: channel.Channel) => void;
   /** The key that renames on this surface. Rename shows it and binds nothing. */
@@ -41,10 +46,13 @@ const toResource = Tree.toResource("channel");
 const retrieve: Tree.Retrieve = async (client, key) =>
   (await client.channels.retrieve(Number(key))).payload;
 
+const NO_ITEMS: readonly MenuItemKey[] = [];
+
 /** The menu for channels, wherever a channel shows. */
 export const ContextMenu = ({
   keys,
   primaryMenuItems,
+  replacedItems = NO_ITEMS,
   onRename,
   renameTrigger,
   editMenuItems,
@@ -57,10 +65,7 @@ export const ContextMenu = ({
   const canDelete = Access.useDeleteGranted(ids);
   const handleLink = Core.useCopyLinkToClipboard();
   const openCalculated = Channel.useCalculatedModal();
-  const confirm = Modals.useConfirmDelete({ type: "Channel" });
-  const { update: handleDelete } = PChannel.useDelete({
-    beforeUpdate: async () => await confirm(channels),
-  });
+  const openDelete = Impact.useDialog();
   // A click on empty space, or channels that still load, leave nothing to act on.
   if (channels.length === 0)
     return (
@@ -73,15 +78,18 @@ export const ContextMenu = ({
     <Base.Menu>
       {primaryMenuItems}
       <Menu.Divider />
-      {canUpdate && single != null && isCalculated(single.payload) && (
-        <Menu.Item
-          itemKey="openCalculated"
-          onClick={() => openCalculated({ channelKey: single.key })}
-        >
-          <Icon.Edit />
-          Edit calculation
-        </Menu.Item>
-      )}
+      {canUpdate &&
+        single != null &&
+        isCalculated(single.payload) &&
+        !replacedItems.includes("openCalculated") && (
+          <Menu.Item
+            itemKey="openCalculated"
+            onClick={() => openCalculated({ channelKey: single.key })}
+          >
+            <Icon.Edit />
+            Edit calculation
+          </Menu.Item>
+        )}
       <Menu.Divider />
       {canUpdate && (
         <>
@@ -106,7 +114,7 @@ export const ContextMenu = ({
               })
             }
           />
-          <Tree.CopyPropertiesContextMenuItem
+          <Tree.CopyJSONContextMenuItem
             resource={toResource(single)}
             retrieve={retrieve}
           />
@@ -114,7 +122,13 @@ export const ContextMenu = ({
       )}
       {extraMenuItems}
       <Menu.Divider />
-      {canDelete && <Base.DeleteItem onClick={() => handleDelete(keys)} />}
+      {canDelete && (
+        <Base.DeleteItem
+          onClick={() =>
+            openDelete({ channels: keys, names: channels.map((ch) => ch.name) })
+          }
+        />
+      )}
       <Menu.Divider />
       <Base.ReloadConsoleItem />
     </Base.Menu>

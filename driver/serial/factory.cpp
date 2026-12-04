@@ -29,7 +29,9 @@ std::unique_ptr<task::Factory> create_factory() {
         .read_type = READ_TASK_TYPE,
         .write_type = WRITE_TASK_TYPE,
         .kind = INTEGRATION_NAME,
-        .connect = [ports](const Device &dev) { return ports->acquire(dev); },
+        .connect = [ports](const Device &dev, const transport::Report &report) {
+            return ports->acquire(dev, report);
+        },
     });
 }
 }
