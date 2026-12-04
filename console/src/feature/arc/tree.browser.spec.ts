@@ -28,7 +28,6 @@ import {
   awaitTextEditingElement,
   commitTextEdit,
   resolveFocusedTab,
-  withControlHeld,
 } from "@/testutil";
 
 const client = createTestClient();
@@ -169,7 +168,7 @@ describe("arc/tree", () => {
       await client.arcs.directories.move(root, clientArc.resourceID(other.key));
       await renderLiveTree({ client, root, items: Arc.TREE_ITEMS });
       fireEvent.click(await findTreeRow(arc.name));
-      withControlHeld(() => fireEvent.click(getTreeRow(other.name)));
+      fireEvent.click(getTreeRow(other.name), { ctrlKey: true });
       await openTreeRowContextMenu(other.name);
       expect(await screen.findByText("Delete")).toBeTruthy();
       expect(screen.queryByText("Edit")).toBeNull();

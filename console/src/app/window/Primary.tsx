@@ -18,7 +18,6 @@ import { Link } from "@/app/link";
 import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
 import { Notifications } from "@/app/notifications";
-import { Triggers } from "@/app/triggers";
 import { Guard } from "@/app/window/guard";
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
@@ -52,7 +51,6 @@ const SideEffect = (): null => {
   Notifications.useForward();
   Link.useDeep();
   Persist.useStoreStatus();
-  Triggers.use();
   return null;
 };
 

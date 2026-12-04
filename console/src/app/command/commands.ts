@@ -92,3 +92,10 @@ export const BINDINGS = Command.createBindings(
   COMMANDS,
   Session.Runtime.ENGINE === "tauri" ? [] : BROWSER_RESERVED,
 );
+
+/**
+ * Keys whose browser default the Console never wants, even under a modal where no
+ * command runs them: print, and find next and previous. A Windows webview acts on
+ * them too.
+ */
+export const PREVENT_DEFAULT_ON = ["Mod+P", "Mod+Shift+P", "Mod+G", "Mod+Shift+G"];

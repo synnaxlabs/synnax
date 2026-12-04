@@ -60,16 +60,19 @@ const ResourceRename = (): ReactElement | null => {
 const Rename = (): ReactElement | null =>
   Panel.useTabVariant({}) === "resource" ? <ResourceRename /> : null;
 
-// The tab is already focused, so overlaying needs no selection.
-const OverlayHandler = (): null => {
+// The tab is already focused, so overlaying needs no selection. Escape ends the
+// overlay once the content inside the tab has no use for it.
+const OverlayHandler = (): ReactElement | null => {
   const isOverlaid = Session.Panel.useSelectIsTabOverlaid();
   const dispatch = Session.useDispatch();
+  const handleStop = (): void => {
+    dispatch(Session.Panel.stopOverlaying({}));
+  };
   Shortcut.useCommand(OVERLAY_COMMAND, () =>
-    dispatch(
-      isOverlaid ? Session.Panel.stopOverlaying({}) : Session.Panel.startOverlaying({}),
-    ),
+    isOverlaid ? handleStop() : dispatch(Session.Panel.startOverlaying({})),
   );
-  return null;
+  if (!isOverlaid) return null;
+  return <Shortcut.Handler command={Shortcut.CANCEL_COMMAND} onRun={handleStop} />;
 };
 
 /** Provides the commands of the focused tab. Mount it in the tab's area. */

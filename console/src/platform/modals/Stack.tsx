@@ -8,7 +8,6 @@
 // included in the file licenses/APL.txt.
 
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { memo, type PropsWithChildren, type ReactElement } from "react";
 
 import { CLOSE_COMMAND } from "@/platform/modals/commands";
@@ -29,12 +28,10 @@ interface LayerProps {
 const Layer = memo(({ entry, top }: LayerProps): ReactElement => {
   const { key, ...rest } = entry;
   return (
-    <Triggers.Scope active={top}>
-      <Shortcut.Area active={top}>
-        <CloseHandler />
-        <Modal key={key} {...rest} />
-      </Shortcut.Area>
-    </Triggers.Scope>
+    <Shortcut.Area active={top}>
+      <CloseHandler />
+      <Modal key={key} {...rest} />
+    </Shortcut.Area>
   );
 });
 Layer.displayName = "Layer";
@@ -51,9 +48,7 @@ export const Stack = ({ children }: PropsWithChildren): ReactElement => {
       {stack.map((entry, i) => (
         <Layer key={entry.key} entry={entry} top={i === stack.length - 1} />
       ))}
-      <Triggers.Scope active={empty}>
-        <Shortcut.Area active={empty}>{children}</Shortcut.Area>
-      </Triggers.Scope>
+      <Shortcut.Area active={empty}>{children}</Shortcut.Area>
     </>
   );
 };

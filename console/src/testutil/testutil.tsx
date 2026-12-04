@@ -22,7 +22,6 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 import { type aether, eraser } from "@synnaxlabs/pluto/ether";
 import { deep, id, type runtime, TimeSpan, uuid } from "@synnaxlabs/x";
@@ -250,15 +249,13 @@ const composeConsole = (
       <Portal.Provider client={portal}>
         <Theming.Provider theme={Theming.SYNNAX_LIGHT}>
           <FileBrowser.Provider>
-            <Triggers.Provider>
-              <Shortcut.Provider bindings={bindings} os={SHORTCUT_OS}>
-                <Provider store={store}>
-                  <Session.Modals.Context>
-                    <div style={WINDOW_STYLE}>{children}</div>
-                  </Session.Modals.Context>
-                </Provider>
-              </Shortcut.Provider>
-            </Triggers.Provider>
+            <Shortcut.Provider bindings={bindings} os={SHORTCUT_OS}>
+              <Provider store={store}>
+                <Session.Modals.Context>
+                  <div style={WINDOW_STYLE}>{children}</div>
+                </Session.Modals.Context>
+              </Provider>
+            </Shortcut.Provider>
           </FileBrowser.Provider>
         </Theming.Provider>
       </Portal.Provider>
