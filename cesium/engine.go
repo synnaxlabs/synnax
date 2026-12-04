@@ -53,9 +53,10 @@ type engine struct {
 	budget    *segment.Budget
 	// fileSize is the stream length at which a commit seals the segment of a key.
 	fileSize int64
-	// readers pools the segment readers, which check their reads when the options check
-	// reads. A reader that checks holds a block.
-	readers sync.Pool
+	// readers pools the segment readers, which check their reads when readsChecked is
+	// true. A reader that checks holds a block.
+	readers      sync.Pool
+	readsChecked bool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes.
 	handles struct {
@@ -111,6 +112,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		ready:        make(chan struct{}),
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
+		readsChecked: o.readsChecked,
 		readers: sync.Pool{
 			New: func() any { return segment.NewReader(o.readsChecked) },
 		},
