@@ -48,6 +48,8 @@ export interface ResourceGuardProps {
 export interface Guard extends FC<ResourceGuardProps> {}
 
 export interface Tab {
+  /** What the tab shows, such as "Schematic". It names the keys of the tab. */
+  title: string;
   Content: Content | LazyExoticComponent<Content>;
   Name: TabName;
   /** Represents the tab as a glyph alone, e.g. on the bottom toolbar button.

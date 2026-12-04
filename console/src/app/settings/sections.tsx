@@ -12,7 +12,8 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { LICENSE_SECTION } from "@/app/settings/tab";
+import { Command } from "@/app/command";
+import { KEYBOARD_SECTION, LICENSE_SECTION } from "@/app/settings/tab";
 import { Account } from "@/feature/account";
 import { Core } from "@/feature/core";
 import { License } from "@/feature/license";
@@ -83,6 +84,12 @@ const CONSOLE: Page.Section[] = [
     name: "Appearance",
     icon: <Icon.DarkMode />,
     Content: Theme.Settings,
+  },
+  {
+    key: KEYBOARD_SECTION,
+    name: "Keyboard shortcuts",
+    icon: <Icon.Keyboard.Command />,
+    Content: Command.Keyboard,
   },
   {
     key: "storage",

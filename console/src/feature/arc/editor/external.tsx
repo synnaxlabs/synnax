@@ -23,6 +23,7 @@ const TypeIcon: Panel.TabIcon = (props) => {
 };
 
 const TAB = {
+  title: "Arc",
   Content: Panel.lazyComponent(() => import("@/feature/arc/editor/Editor"), "Editor"),
   Toolbar: Panel.lazyComponent(
     () => import("@/feature/arc/editor/toolbar/Toolbar"),

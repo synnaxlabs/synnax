@@ -32,8 +32,9 @@ const ProbeContent: PlatformPanel.Content = () => <Text.Text>probe content</Text
 const ProbeToolbar = (): ReactElement => <Text.Text>probe toolbar</Text.Text>;
 
 const REGISTRY: PlatformPanel.Tabs = {
-  bare: { Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
+  bare: { title: "Bare", Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
   configurable: {
+    title: "Configurable",
     Content: ProbeContent,
     Name: ProbeName,
     Icon: ProbeIcon,

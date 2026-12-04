@@ -27,6 +27,7 @@ const TAB_TYPE = lineplot.TYPE_RESOURCE_ID.type;
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
 const TAB = {
+  title: "Line plot",
   Content: Panel.lazyComponent(() => import("@/feature/lineplot/LinePlot"), "LinePlot"),
   Toolbar: Panel.lazyComponent(() => import("@/feature/lineplot/toolbar"), "Toolbar"),
   Icon: Icon.LinePlot,
