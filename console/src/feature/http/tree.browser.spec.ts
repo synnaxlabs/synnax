@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { http } from "@synnaxlabs/client";
+import { http, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -25,6 +25,8 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
+import { Session } from "@/session";
+import { createTestStore, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
@@ -59,6 +61,37 @@ describe("HTTP server tree context menu", async () => {
       fireEvent.click(edit);
     });
     expect(await screen.findByDisplayValue("plc.local")).toBeTruthy();
+  });
+
+  it("should create read and write tasks bound to the server", async () => {
+    const server = await createServer();
+    const store = await createTestStore();
+    const proj = await client.projects.create({ name: uniqueName("proj") });
+    store.dispatch(Session.Project.select(proj.key));
+    const { ContextMenu } = HTTP.TREE_ITEMS.http_server;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      store,
+      resources: [createResource(http.server.resourceID(server.key), server.name)],
+    });
+    fireEvent.click(await screen.findByText("Create read task"));
+    const readTab = await resolveFocusedTab(store, client);
+    if (readTab.variant !== "resource") throw new Error("expected a resource tab");
+    expect(readTab.resource.type).toBe(task.TYPE_RESOURCE_ID.type);
+    const read = await client.tasks.retrieve({ key: readTab.resource.key });
+    expect(read.type).toBe(HTTP.Task.READ_TYPE);
+    expect(read.config).toMatchObject({ device: server.key });
+    fireEvent.click(screen.getByText("Create write task"));
+    const writeTab = await resolveFocusedTab(
+      store,
+      client,
+      (t) => t.variant === "resource" && t.resource.key !== readTab.resource.key,
+    );
+    if (writeTab.variant !== "resource") throw new Error("expected a resource tab");
+    const write = await client.tasks.retrieve({ key: writeTab.resource.key });
+    expect(write.type).toBe(HTTP.Task.WRITE_TYPE);
+    expect(write.config).toMatchObject({ device: server.key });
   });
 
   it("should not offer Edit connection for several servers", async () => {
