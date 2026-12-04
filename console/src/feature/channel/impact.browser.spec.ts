@@ -15,8 +15,11 @@ import {
   task as taskClient,
 } from "@synnaxlabs/client";
 import {
+  createEmptyRole,
   createTestClient,
+  createTestClientAs,
   createTestClientWithPolicy,
+  createTestUser,
 } from "@synnaxlabs/client/testutil";
 import { TimeStamp } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
@@ -37,9 +40,11 @@ import {
 import { CSS } from "@/platform/css";
 import { findLastButton, findSurface } from "@/platform/modals/testutil";
 import {
+  createResource,
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
+  renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -47,6 +52,8 @@ const client = createTestClient();
 const CHANGED = "These records changed. Check them again.";
 const UPDATE_FAILED = "Failed to update the records";
 const HIDDEN_CHECK = "1 record you cannot see Delete too";
+const STOPS = "A running task stops first.";
+const HIDDEN_STOPS = "If it is a running task, it stops first.";
 
 const createIndex = async (): Promise<channel.Channel> =>
   await client.channels.create({
@@ -354,6 +361,38 @@ describe("impact dialog", () => {
     });
   });
 
+  describe("task stops", () => {
+    it("names the stop of a task when Delete too picks it", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      const task = await createReadTask(client, [data.key]);
+      await openDelete(client, [data]);
+      const check = await findPickOf(task.name);
+      expect(screen.queryByText(STOPS)).toBeNull();
+      fireEvent.click(check);
+      await settle();
+      const note = await screen.findByText(STOPS);
+      expect(pickOf(task.name).getAttribute("aria-describedby")).toBe(note.id);
+    });
+
+    it("names the stop of a hidden task when the hidden Delete too picks it", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      await createReadTask(client, [data.key]);
+      const userClient = await createTestClientWithPolicy(client, {
+        name: uniqueName("impact"),
+        objects: [channel.resourceID(data.key)],
+        actions: ["retrieve", "delete"],
+      });
+      await openDelete(userClient, [data]);
+      const check = await screen.findByRole("checkbox", { name: HIDDEN_CHECK });
+      expect(screen.queryByText(HIDDEN_STOPS)).toBeNull();
+      fireEvent.click(check);
+      await settle();
+      await screen.findByText(HIDDEN_STOPS);
+    });
+  });
+
   describe("changed records", () => {
     it("shows the current name of a listed record after a later plan", async () => {
       const ch = await createVirtualChannel(client);
@@ -555,6 +594,40 @@ describe("impact dialog", () => {
       await userEvent.keyboard("{Control>}{Enter}{/Control}");
       await screen.findByText(`Cannot delete channel ${ch.name}`);
       expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
+    });
+  });
+
+  describe("failures", () => {
+    it("clears a failed first plan and Try again as soon as Try again plans", async () => {
+      const ch = await createVirtualChannel(client);
+      const role = await createEmptyRole(client);
+      const grant = async (action: "retrieve" | "delete") =>
+        await client.access.policies.create({
+          name: uniqueName("impact"),
+          role: role.key,
+          objects: [channel.resourceID(ch.key)],
+          actions: [action],
+        });
+      await grant("delete");
+      const retrieve = await grant("retrieve");
+      const { username, password } = await createTestUser(client, { role: role.key });
+      const menu = Channel.TREE_ITEMS.channel.ContextMenu;
+      assertDefined(menu);
+      await renderTreeContextMenu(menu, {
+        client: createTestClientAs(username, password),
+        resources: [createResource(channel.resourceID(ch.key), ch.name)],
+      });
+      const item = await screen.findByText("Delete");
+      // The plan needs retrieve on the channel, so losing it fails the plan.
+      await client.access.policies.delete(retrieve.key);
+      fireEvent.click(item);
+      const failed = "Failed to list the records that this delete touches";
+      await screen.findByText(failed);
+      await grant("retrieve");
+      fireEvent.click(findLastButton("Try again"));
+      expect(screen.queryByText(failed)).toBeNull();
+      expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+      await waitForDelete();
     });
   });
 });

@@ -11,11 +11,13 @@ import "@/platform/impact/Dialog.css";
 
 import {
   AccessDeniedError,
+  type channel,
   impact,
   isConnectionError,
   PlanChangedError,
   resource,
   type Synnax as Client,
+  ValidationError,
 } from "@synnaxlabs/client";
 import { Timeout, Unreachable } from "@synnaxlabs/freighter";
 import { Badge } from "@synnaxlabs/lyra/badge";
@@ -50,9 +52,9 @@ import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import { Triggers } from "@/platform/triggers";
 
-/** The inputs of the dialog: the change, and the names of the records it changes. */
+/** The inputs of the dialog: the channels to delete, and their names. */
 export interface DialogParams {
-  change: impact.Change;
+  channels: channel.Key[];
   names: string[];
 }
 
@@ -123,6 +125,15 @@ const deniedOf = (names: string[]): string =>
   names.length === 1
     ? `Cannot delete channel ${names[0]}`
     : `Cannot delete ${names.length} channels`;
+
+/** Returns the next step when a blocker that the user cannot see has no delete. */
+const hiddenBlocksOf = (plural: boolean): string => {
+  const channel = plural ? "the channels" : "the channel";
+  return (
+    `A record that you cannot see uses ${channel} and cannot be deleted with it. ` +
+    `Ask someone who can see it to remove ${channel} from it.`
+  );
+};
 
 /** Returns the line for count records that keep a display link to the channel. */
 const keptOf = (count: number, plural: boolean): string => {
@@ -295,6 +306,14 @@ const PICK_LABEL = "Delete too";
 
 /** The mark of a record that blocked a delete. */
 const USES = "Uses the channel";
+/** STOPS names the stop of a running task that a pick deletes, before the delete. */
+const STOPS = "A running task stops first.";
+
+/** Returns the stop note of the hidden check, which may delete count hidden tasks. */
+const hiddenStopsOf = (count: number): string =>
+  count === 1
+    ? "If it is a running task, it stops first."
+    : "A running task among them stops first.";
 
 interface CheckProps {
   label: string;
@@ -304,6 +323,8 @@ interface CheckProps {
   indeterminate?: boolean;
   /** mark says why the record blocks, after a delete that did not pick it. */
   mark?: string;
+  /** note names what the pick does besides the delete, such as a stop. */
+  note?: string;
   disabled: boolean;
   onChange: (picked: boolean) => void;
 }
@@ -314,6 +335,7 @@ const Check = ({
   picked,
   indeterminate,
   mark,
+  note,
   disabled,
   onChange,
 }: CheckProps): ReactElement => {
@@ -332,10 +354,17 @@ const Check = ({
           {mark}
         </Text.Text>
       )}
+      {note != null && (
+        <Text.Text id={`${id}-note`} level="small" color={9} aria-hidden>
+          {note}
+        </Text.Text>
+      )}
       <Input.Checkbox
         id={id}
         aria-labelledby={nameID == null ? `${id}-label` : `${nameID} ${id}-label`}
-        aria-describedby={mark == null ? undefined : `${id}-mark`}
+        aria-describedby={
+          mark != null ? `${id}-mark` : note != null ? `${id}-note` : undefined
+        }
         value={picked}
         indeterminate={indeterminate}
         disabled={disabled}
@@ -401,6 +430,7 @@ const Entry = ({
             nameID={`${id}-name`}
             picked={picked}
             mark={unpicked ? USES : undefined}
+            note={picked && entry.record.type === "task" ? STOPS : undefined}
             disabled={disabled}
             onChange={(v) => onPick([key], v)}
           />
@@ -581,6 +611,9 @@ const Group = ({
                                 ? USES
                                 : "Use the channel"
                               : undefined,
+                            note: hiddenCheck.picked
+                              ? hiddenStopsOf(hidden)
+                              : undefined,
                             disabled,
                             onChange: hiddenCheck.onChange,
                           }
@@ -740,11 +773,12 @@ const updateSelection = (s: Selection, action: SelectionAction): Selection => {
 };
 
 const Dialog = ({
-  change,
+  channels,
   names,
   close,
 }: Modals.ContentProps<DialogParams, void>): ReactElement => {
   const client = Synnax.use();
+  const [change] = useState(() => impact.deleteChannels(channels));
   const [selection, dispatch] = useReducer(updateSelection, INITIAL_SELECTION);
   const { picks, hiddenPicked, request } = selection;
   // shownPlan is the plan that the user saw when the Core refused a stale token, which
@@ -888,6 +922,20 @@ const Dialog = ({
     setApplying(false);
     if (applied != null) {
       close();
+      return;
+    }
+    // Every listed blocker is picked by now, so a refused apply that carries the hidden
+    // pick comes from a hidden blocker with no delete. The Core's text names its key.
+    if (
+      hiddenPicked &&
+      view.plan.hidden.restrict > 0 &&
+      ValidationError.matches(failure)
+    ) {
+      setFooter({
+        variant: "error",
+        message: deniedOf(names),
+        description: hiddenBlocksOf(plural),
+      });
       return;
     }
     if (!(failure instanceof PlanChangedError)) {
@@ -1053,7 +1101,7 @@ const Dialog = ({
 };
 
 /**
- * Opens a dialog that plans change, shows every record that it touches, takes the
- * user's picks, and applies it.
+ * Opens a dialog that plans the delete of channels, shows every record that it touches,
+ * takes the user's picks, and applies it.
  */
 export const useDialog = Modals.create<DialogParams>(Dialog);
