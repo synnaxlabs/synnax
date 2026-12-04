@@ -149,4 +149,14 @@ describe("Kafka.Task.bind", () => {
     const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
     expect(reads.map(({ pointer }) => pointer)).toEqual(["/w"]);
   });
+
+  it("should keep a read that another deploy stored after the form loaded", async () => {
+    const cluster = await createKafkaCluster(client);
+    const { data: other } = await createIndexed();
+    await Kafka.Task.bind(client, cluster, [binding(other.key, { pointer: "/w" })]);
+    const { data } = await createIndexed();
+    await Kafka.Task.bind(client, cluster, [binding(data.key)]);
+    const { reads } = await client.kafka.clusters.retrieve({ key: cluster.key });
+    expect(reads.map(({ channel }) => channel)).toEqual([other.key, data.key]);
+  });
 });

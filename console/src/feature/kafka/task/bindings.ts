@@ -64,11 +64,12 @@ const readValue = (read: kafka.cluster.Read): string =>
  * of its channel, and the stored read of its topic, record key, message, and pointer.
  * Only the first binding of a channel, or of a pointer, counts. The Core stores a read
  * only with an index, so a read of a channel that has none or no longer exists is
- * skipped.
+ * skipped. It reads the stored reads again first, so it keeps the reads that another
+ * deploy stored since the form loaded.
  */
 export const bind = async (
   client: Synnax,
-  cluster: Pick<kafka.cluster.Cluster, "key" | "reads">,
+  { key }: Pick<kafka.cluster.Cluster, "key">,
   bindings: ReadBinding[],
 ): Promise<void> => {
   const keys = bindings.map(({ channel }) => channel);
@@ -95,16 +96,17 @@ export const bind = async (
     ids.add(id);
     wanted.push(read);
   }
-  const kept = cluster.reads.filter(
+  const { reads } = await client.kafka.clusters.retrieve({ key });
+  const kept = reads.filter(
     (read) => !channels.has(read.channel) && !ids.has(readID(read)),
   );
   const next = [...kept, ...wanted];
   const same =
-    next.length === cluster.reads.length &&
-    next.every((read, i) => readValue(read) === readValue(cluster.reads[i]));
+    next.length === reads.length &&
+    next.every((read, i) => readValue(read) === readValue(reads[i]));
   if (same) return;
   await client.kafka.clusters.dispatch(
-    cluster.key,
+    key,
     kafka.cluster.set({ path: ["reads"], value: next }),
   );
 };
