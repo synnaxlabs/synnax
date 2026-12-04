@@ -43,6 +43,7 @@ var _ = Describe("Delete", func() {
 				ctx SpecContext,
 				dataFileSize telem.Size,
 			) (*unary.DB, *unary.DB) {
+				GinkgoHelper()
 				iKey := GenerateChannelKey()
 				dbKey := GenerateChannelKey()
 				indexDB := MustSucceed(unary.Open(ctx, unary.Config{
