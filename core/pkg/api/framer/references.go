@@ -39,6 +39,10 @@ type referenceStream struct {
 	queueSize int
 	// out holds the frames of the changes for the goroutine that sends the stream.
 	out chan StreamerResponse
+	// opened closes when the stream sends its first response, which clients read as
+	// the open ack. run sends nothing to out before it.
+	opened     chan struct{}
+	openedOnce sync.Once
 	// queue holds the changes of the commits that wait to be sent. It is nil until the
 	// stream first wants the channel, and never changes after. full closes when a
 	// commit finds queue full, and closed closes when the stream sends nothing more.
@@ -65,6 +69,7 @@ func (s *Service) newReferenceStream(
 		routines:     routines,
 		queueSize:    s.referenceQueue,
 		out:          make(chan StreamerResponse),
+		opened:       make(chan struct{}),
 		full:         make(chan struct{}),
 		closed:       make(chan struct{}),
 	}
@@ -109,15 +114,31 @@ func (r *referenceStream) enqueue(
 	}
 }
 
+// Send implements freighter.StreamSender.
+func (r *referenceStream) Send(res StreamerResponse) error {
+	if err := r.recordSender.Send(res); err != nil {
+		return err
+	}
+	r.openedOnce.Do(func() { close(r.opened) })
+	return nil
+}
+
 // CloseSend implements freighter.StreamSenderCloser. It stops run.
 func (r *referenceStream) CloseSend() error {
 	r.closeOnce.Do(func() { close(r.closed) })
 	return nil
 }
 
-// run hands the frames of the queued changes to out until the stream closes or ctx
-// ends. It fails when the queue overflows.
+// run hands the frames of the queued changes to out, after the open ack, until the
+// stream closes or ctx ends. It fails when the queue overflows.
 func (r *referenceStream) run(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-r.closed:
+		return nil
+	case <-r.opened:
+	}
 	for {
 		// An overflow fails the stream before it sends any later change.
 		select {
