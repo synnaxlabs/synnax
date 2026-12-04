@@ -74,6 +74,63 @@ var _ = Describe("StartRun", func() {
 		StartRun(func(context.Context) error { return errors.New("failed") })
 	})
 
+	It(
+		"adds the states of the goroutines of the run to each progress report while "+
+			"it waits",
+		func() {
+			added := func() []string {
+				var reports []string
+				for _, r := range CurrentSpecReport().ProgressReports {
+					reports = append(reports, r.AdditionalReports...)
+				}
+				return reports
+			}
+			var first, second sync.Mutex
+			first.Lock()
+			second.Lock()
+			unlockFirst := sync.OnceFunc(first.Unlock)
+			go func() {
+				defer GinkgoRecover()
+				defer second.Unlock()
+				defer unlockFirst()
+				Eventually(added).WithTimeout(10 * time.Second).Should(ContainElement(
+					SatisfyAll(
+						ContainSubstring("have not settled"),
+						ContainSubstring("[sync.Mutex.Lock]"),
+					),
+				))
+				unlockFirst()
+				// The run now waits for its end, and a goroutine it started waits
+				// for second.
+				Eventually(added).WithTimeout(10 * time.Second).Should(ContainElement(
+					SatisfyAll(
+						ContainSubstring("[chan receive]"),
+						ContainSubstring("[sync.Mutex.Lock]"),
+					),
+				))
+			}()
+			StartRun(func(ctx context.Context) error {
+				first.Lock()
+				defer first.Unlock()
+				locked := make(chan struct{})
+				go func() {
+					second.Lock()
+					defer second.Unlock()
+					close(locked)
+				}()
+				<-ctx.Done()
+				<-locked
+				return nil
+			})
+			Eventually(func() []string {
+				reports := CurrentSpecReport().ProgressReports
+				return reports[len(reports)-1].AdditionalReports
+			}).WithTimeout(10 * time.Second).Should(BeEmpty())
+		},
+		PollProgressAfter(100*time.Millisecond),
+		PollProgressInterval(100*time.Millisecond),
+	)
+
 	Describe("From a setup node", func() {
 		var runCtx context.Context
 		BeforeEach(func(ctx SpecContext) {

@@ -38,6 +38,16 @@ func GoRun(
 	ctx context.Context,
 	run func(ctx context.Context) error,
 ) (stop func() error) {
+	return goRun(ctx, run, func(func() string) func() { return func() {} })
+}
+
+// goRun is GoRun. While it waits for the run to settle, it attaches a reporter that
+// returns the states of the goroutines of the run, and detaches it when the wait ends.
+func goRun(
+	ctx context.Context,
+	run func(ctx context.Context) error,
+	attach func(reporter func() string) (detach func()),
+) (stop func() error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	errs := make(chan error, 1)
 	id := make(chan uint64, 1)
@@ -45,7 +55,14 @@ func GoRun(
 		id <- goroutine.Current().ID
 		errs <- run(runCtx)
 	}()
-	if err := waitUntilSettled(ctx, <-id); err != nil {
+	root := <-id
+	detach := attach(func() string {
+		return "the goroutines of the run have not settled:" +
+			goroutineStates(descendants(root))
+	})
+	err := waitUntilSettled(ctx, root)
+	detach()
+	if err != nil {
 		cancel()
 		panic(err)
 	}
@@ -57,16 +74,17 @@ func GoRun(
 
 // StartRun calls run with GoRun under a child of GinkgoT().Context(), so the run
 // outlives the setup node that calls StartRun. Ginkgo ends that context only at
-// cleanup, so StartRun waits as long as the run takes to settle. The returned stop ends
-// the run, waits for it to return, and asserts that its error satisfies every matcher,
-// or is nil when there are no matchers. A DeferCleanup calls stop, and stop does
-// nothing after its first call.
+// cleanup, so StartRun waits as long as the run takes to settle. While it waits, each
+// Ginkgo progress report, such as the report of a timeout, holds the states of the
+// goroutines of the run. The returned stop ends the run, waits for it to return, and
+// asserts that its error satisfies every matcher, or is nil when there are no matchers.
+// A DeferCleanup calls stop, and stop does nothing after its first call.
 func StartRun(
 	run func(ctx context.Context) error,
 	matchers ...types.GomegaMatcher,
 ) (stop func()) {
 	ginkgo.GinkgoHelper()
-	stopRun := GoRun(ginkgo.GinkgoT().Context(), run)
+	stopRun := goRun(ginkgo.GinkgoT().Context(), run, ginkgo.AttachProgressReporter)
 	matcher := gomega.Succeed()
 	if len(matchers) > 0 {
 		matcher = gomega.SatisfyAll(matchers...)
@@ -133,17 +151,23 @@ func parked(state string) bool {
 // unsettledError describes the goroutines of a run that did not settle before its
 // context ended with cause.
 func unsettledError(gs []goroutine.Goroutine, waited time.Duration, cause error) error {
-	var b strings.Builder
-	for _, g := range gs {
-		fmt.Fprintf(&b, "\n  goroutine %d [%s]: %s", g.ID, g.State, g.TopFunction)
-	}
 	return errors.Newf(
 		"the goroutines of the run did not settle within %s, when its context ended "+
 			"with %s:%s",
 		waited.Round(time.Millisecond),
 		cause.Error(),
-		b.String(),
+		goroutineStates(gs),
 	)
+}
+
+// goroutineStates lists the ID, state, and top function of each goroutine in gs, one
+// to a line.
+func goroutineStates(gs []goroutine.Goroutine) string {
+	var b strings.Builder
+	for _, g := range gs {
+		fmt.Fprintf(&b, "\n  goroutine %d [%s]: %s", g.ID, g.State, g.TopFunction)
+	}
+	return b.String()
 }
 
 // descendants returns root and the goroutines it started, directly or through others,
