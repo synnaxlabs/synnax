@@ -886,8 +886,9 @@ type Slave struct {
 	Rack uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
 	// name is a human-readable name for the slave.
 	Name string `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	// serial is the serial number of the slave. 0 when the slave reports none.
-	Serial uint32 `protobuf:"varint,4,opt,name=serial,proto3" json:"serial,omitempty"`
+	// serial is the serial number of the slave. 0 when the slave reports none. At most
+	// 2^53 - 1, so that TypeScript reads it exactly.
+	Serial uint64 `protobuf:"varint,4,opt,name=serial,proto3" json:"serial,omitempty"`
 	// vendor_id is the EtherCAT vendor ID of the slave.
 	VendorId uint32 `protobuf:"varint,5,opt,name=vendor_id,json=vendorId,proto3" json:"vendor_id,omitempty"`
 	// product_code is the product code of the slave.
@@ -979,7 +980,7 @@ func (x *Slave) GetName() string {
 	return ""
 }
 
-func (x *Slave) GetSerial() uint32 {
+func (x *Slave) GetSerial() uint64 {
 	if x != nil {
 		return x.Serial
 	}
@@ -1242,6 +1243,142 @@ func (x *UuidSet) GetIn() *UuidList {
 	return nil
 }
 
+type Uint64List struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []uint64               `protobuf:"varint,1,rep,packed,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Uint64List) Reset() {
+	*x = Uint64List{}
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Uint64List) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Uint64List) ProtoMessage() {}
+
+func (x *Uint64List) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Uint64List.ProtoReflect.Descriptor instead.
+func (*Uint64List) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *Uint64List) GetValues() []uint64 {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// Uint64Ordered selects numbers and times. A value must match every operator that is
+// set.
+type Uint64Ordered struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// eq matches a value equal to eq.
+	Eq *uint64 `protobuf:"varint,1,opt,name=eq,proto3,oneof" json:"eq,omitempty"`
+	// in matches a value equal to an element of in.
+	In *Uint64List `protobuf:"bytes,2,opt,name=in,proto3" json:"in,omitempty"`
+	// gt matches a value greater than gt.
+	Gt *uint64 `protobuf:"varint,3,opt,name=gt,proto3,oneof" json:"gt,omitempty"`
+	// gte matches a value greater than or equal to gte.
+	Gte *uint64 `protobuf:"varint,4,opt,name=gte,proto3,oneof" json:"gte,omitempty"`
+	// lt matches a value less than lt.
+	Lt *uint64 `protobuf:"varint,5,opt,name=lt,proto3,oneof" json:"lt,omitempty"`
+	// lte matches a value less than or equal to lte.
+	Lte           *uint64 `protobuf:"varint,6,opt,name=lte,proto3,oneof" json:"lte,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Uint64Ordered) Reset() {
+	*x = Uint64Ordered{}
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Uint64Ordered) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Uint64Ordered) ProtoMessage() {}
+
+func (x *Uint64Ordered) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Uint64Ordered.ProtoReflect.Descriptor instead.
+func (*Uint64Ordered) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *Uint64Ordered) GetEq() uint64 {
+	if x != nil && x.Eq != nil {
+		return *x.Eq
+	}
+	return 0
+}
+
+func (x *Uint64Ordered) GetIn() *Uint64List {
+	if x != nil {
+		return x.In
+	}
+	return nil
+}
+
+func (x *Uint64Ordered) GetGt() uint64 {
+	if x != nil && x.Gt != nil {
+		return *x.Gt
+	}
+	return 0
+}
+
+func (x *Uint64Ordered) GetGte() uint64 {
+	if x != nil && x.Gte != nil {
+		return *x.Gte
+	}
+	return 0
+}
+
+func (x *Uint64Ordered) GetLt() uint64 {
+	if x != nil && x.Lt != nil {
+		return *x.Lt
+	}
+	return 0
+}
+
+func (x *Uint64Ordered) GetLte() uint64 {
+	if x != nil && x.Lte != nil {
+		return *x.Lte
+	}
+	return 0
+}
+
 type Uint32List struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Values        []uint32               `protobuf:"varint,1,rep,packed,name=values,proto3" json:"values,omitempty"`
@@ -1251,7 +1388,7 @@ type Uint32List struct {
 
 func (x *Uint32List) Reset() {
 	*x = Uint32List{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[14]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1263,7 +1400,7 @@ func (x *Uint32List) String() string {
 func (*Uint32List) ProtoMessage() {}
 
 func (x *Uint32List) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[14]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1276,7 +1413,7 @@ func (x *Uint32List) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Uint32List.ProtoReflect.Descriptor instead.
 func (*Uint32List) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{14}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Uint32List) GetValues() []uint32 {
@@ -1308,7 +1445,7 @@ type Uint32Ordered struct {
 
 func (x *Uint32Ordered) Reset() {
 	*x = Uint32Ordered{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[15]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1320,7 +1457,7 @@ func (x *Uint32Ordered) String() string {
 func (*Uint32Ordered) ProtoMessage() {}
 
 func (x *Uint32Ordered) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[15]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1333,7 +1470,7 @@ func (x *Uint32Ordered) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Uint32Ordered.ProtoReflect.Descriptor instead.
 func (*Uint32Ordered) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{15}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *Uint32Ordered) GetEq() uint32 {
@@ -1387,7 +1524,7 @@ type RackKeyList struct {
 
 func (x *RackKeyList) Reset() {
 	*x = RackKeyList{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[16]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1399,7 +1536,7 @@ func (x *RackKeyList) String() string {
 func (*RackKeyList) ProtoMessage() {}
 
 func (x *RackKeyList) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[16]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1412,7 +1549,7 @@ func (x *RackKeyList) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeyList.ProtoReflect.Descriptor instead.
 func (*RackKeyList) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{16}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RackKeyList) GetValues() []uint32 {
@@ -1436,7 +1573,7 @@ type RackKeySet struct {
 
 func (x *RackKeySet) Reset() {
 	*x = RackKeySet{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[17]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1448,7 +1585,7 @@ func (x *RackKeySet) String() string {
 func (*RackKeySet) ProtoMessage() {}
 
 func (x *RackKeySet) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[17]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1461,7 +1598,7 @@ func (x *RackKeySet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RackKeySet.ProtoReflect.Descriptor instead.
 func (*RackKeySet) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{17}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RackKeySet) GetEq() uint32 {
@@ -1492,7 +1629,7 @@ type Where struct {
 	// name selects by name.
 	Name *pb1.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// serial selects by serial.
-	Serial *Uint32Ordered `protobuf:"bytes,6,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
+	Serial *Uint64Ordered `protobuf:"bytes,6,opt,name=serial,proto3,oneof" json:"serial,omitempty"`
 	// vendor_id selects by vendor_id.
 	VendorId *Uint32Ordered `protobuf:"bytes,7,opt,name=vendor_id,json=vendorId,proto3,oneof" json:"vendor_id,omitempty"`
 	// product_code selects by product_code.
@@ -1507,7 +1644,7 @@ type Where struct {
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[18]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1519,7 +1656,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[18]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1532,7 +1669,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{18}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -1570,7 +1707,7 @@ func (x *Where) GetName() *pb1.String {
 	return nil
 }
 
-func (x *Where) GetSerial() *Uint32Ordered {
+func (x *Where) GetSerial() *Uint64Ordered {
 	if x != nil {
 		return x.Serial
 	}
@@ -1611,7 +1748,7 @@ type Identity struct {
 	// rack is the key of the rack the slave is connected to.
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// serial is the serial number of the slave. 0 when the slave reports none.
-	Serial uint32 `protobuf:"varint,2,opt,name=serial,proto3" json:"serial,omitempty"`
+	Serial uint64 `protobuf:"varint,2,opt,name=serial,proto3" json:"serial,omitempty"`
 	// vendor_id is the EtherCAT vendor ID of the slave.
 	VendorId uint32 `protobuf:"varint,3,opt,name=vendor_id,json=vendorId,proto3" json:"vendor_id,omitempty"`
 	// product_code is the product code of the slave.
@@ -1633,7 +1770,7 @@ type Identity struct {
 
 func (x *Identity) Reset() {
 	*x = Identity{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[19]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1645,7 +1782,7 @@ func (x *Identity) String() string {
 func (*Identity) ProtoMessage() {}
 
 func (x *Identity) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[19]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1658,7 +1795,7 @@ func (x *Identity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Identity.ProtoReflect.Descriptor instead.
 func (*Identity) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{19}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *Identity) GetRack() uint32 {
@@ -1668,7 +1805,7 @@ func (x *Identity) GetRack() uint32 {
 	return 0
 }
 
-func (x *Identity) GetSerial() uint32 {
+func (x *Identity) GetSerial() uint64 {
 	if x != nil {
 		return x.Serial
 	}
@@ -1734,7 +1871,7 @@ type StartupParameterInt8Payload struct {
 
 func (x *StartupParameterInt8Payload) Reset() {
 	*x = StartupParameterInt8Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[20]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1746,7 +1883,7 @@ func (x *StartupParameterInt8Payload) String() string {
 func (*StartupParameterInt8Payload) ProtoMessage() {}
 
 func (x *StartupParameterInt8Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[20]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1759,7 +1896,7 @@ func (x *StartupParameterInt8Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterInt8Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterInt8Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{20}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *StartupParameterInt8Payload) GetValue() int32 {
@@ -1779,7 +1916,7 @@ type StartupParameterInt16Payload struct {
 
 func (x *StartupParameterInt16Payload) Reset() {
 	*x = StartupParameterInt16Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[21]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1791,7 +1928,7 @@ func (x *StartupParameterInt16Payload) String() string {
 func (*StartupParameterInt16Payload) ProtoMessage() {}
 
 func (x *StartupParameterInt16Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[21]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1804,7 +1941,7 @@ func (x *StartupParameterInt16Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterInt16Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterInt16Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{21}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *StartupParameterInt16Payload) GetValue() int32 {
@@ -1824,7 +1961,7 @@ type StartupParameterInt32Payload struct {
 
 func (x *StartupParameterInt32Payload) Reset() {
 	*x = StartupParameterInt32Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[22]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1836,7 +1973,7 @@ func (x *StartupParameterInt32Payload) String() string {
 func (*StartupParameterInt32Payload) ProtoMessage() {}
 
 func (x *StartupParameterInt32Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[22]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1849,7 +1986,7 @@ func (x *StartupParameterInt32Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterInt32Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterInt32Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{22}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *StartupParameterInt32Payload) GetValue() int32 {
@@ -1869,7 +2006,7 @@ type StartupParameterInt64Payload struct {
 
 func (x *StartupParameterInt64Payload) Reset() {
 	*x = StartupParameterInt64Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[23]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1881,7 +2018,7 @@ func (x *StartupParameterInt64Payload) String() string {
 func (*StartupParameterInt64Payload) ProtoMessage() {}
 
 func (x *StartupParameterInt64Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[23]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1894,7 +2031,7 @@ func (x *StartupParameterInt64Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterInt64Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterInt64Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{23}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *StartupParameterInt64Payload) GetValue() int64 {
@@ -1914,7 +2051,7 @@ type StartupParameterUint8Payload struct {
 
 func (x *StartupParameterUint8Payload) Reset() {
 	*x = StartupParameterUint8Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[24]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1926,7 +2063,7 @@ func (x *StartupParameterUint8Payload) String() string {
 func (*StartupParameterUint8Payload) ProtoMessage() {}
 
 func (x *StartupParameterUint8Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[24]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1939,7 +2076,7 @@ func (x *StartupParameterUint8Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterUint8Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterUint8Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{24}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *StartupParameterUint8Payload) GetValue() uint32 {
@@ -1959,7 +2096,7 @@ type StartupParameterUint16Payload struct {
 
 func (x *StartupParameterUint16Payload) Reset() {
 	*x = StartupParameterUint16Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[25]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1971,7 +2108,7 @@ func (x *StartupParameterUint16Payload) String() string {
 func (*StartupParameterUint16Payload) ProtoMessage() {}
 
 func (x *StartupParameterUint16Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[25]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1984,7 +2121,7 @@ func (x *StartupParameterUint16Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterUint16Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterUint16Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{25}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *StartupParameterUint16Payload) GetValue() uint32 {
@@ -2004,7 +2141,7 @@ type StartupParameterUint32Payload struct {
 
 func (x *StartupParameterUint32Payload) Reset() {
 	*x = StartupParameterUint32Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[26]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2016,7 +2153,7 @@ func (x *StartupParameterUint32Payload) String() string {
 func (*StartupParameterUint32Payload) ProtoMessage() {}
 
 func (x *StartupParameterUint32Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[26]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2029,7 +2166,7 @@ func (x *StartupParameterUint32Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterUint32Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterUint32Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{26}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *StartupParameterUint32Payload) GetValue() uint32 {
@@ -2049,7 +2186,7 @@ type StartupParameterUint64Payload struct {
 
 func (x *StartupParameterUint64Payload) Reset() {
 	*x = StartupParameterUint64Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[27]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2061,7 +2198,7 @@ func (x *StartupParameterUint64Payload) String() string {
 func (*StartupParameterUint64Payload) ProtoMessage() {}
 
 func (x *StartupParameterUint64Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[27]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2074,7 +2211,7 @@ func (x *StartupParameterUint64Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterUint64Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterUint64Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{27}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *StartupParameterUint64Payload) GetValue() uint64 {
@@ -2094,7 +2231,7 @@ type StartupParameterFloat32Payload struct {
 
 func (x *StartupParameterFloat32Payload) Reset() {
 	*x = StartupParameterFloat32Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[28]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2106,7 +2243,7 @@ func (x *StartupParameterFloat32Payload) String() string {
 func (*StartupParameterFloat32Payload) ProtoMessage() {}
 
 func (x *StartupParameterFloat32Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[28]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2119,7 +2256,7 @@ func (x *StartupParameterFloat32Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterFloat32Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterFloat32Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{28}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *StartupParameterFloat32Payload) GetValue() float32 {
@@ -2139,7 +2276,7 @@ type StartupParameterFloat64Payload struct {
 
 func (x *StartupParameterFloat64Payload) Reset() {
 	*x = StartupParameterFloat64Payload{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[29]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2151,7 +2288,7 @@ func (x *StartupParameterFloat64Payload) String() string {
 func (*StartupParameterFloat64Payload) ProtoMessage() {}
 
 func (x *StartupParameterFloat64Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[29]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2164,7 +2301,7 @@ func (x *StartupParameterFloat64Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameterFloat64Payload.ProtoReflect.Descriptor instead.
 func (*StartupParameterFloat64Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{29}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *StartupParameterFloat64Payload) GetValue() float64 {
@@ -2199,7 +2336,7 @@ type StartupParameter struct {
 
 func (x *StartupParameter) Reset() {
 	*x = StartupParameter{}
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[30]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2211,7 +2348,7 @@ func (x *StartupParameter) String() string {
 func (*StartupParameter) ProtoMessage() {}
 
 func (x *StartupParameter) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[30]
+	mi := &file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2224,7 +2361,7 @@ func (x *StartupParameter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartupParameter.ProtoReflect.Descriptor instead.
 func (*StartupParameter) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{30}
+	return file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *StartupParameter) GetStartupParameterBase() *StartupParameterBase {
@@ -2477,7 +2614,7 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12\x16\n" +
-	"\x06serial\x18\x04 \x01(\rR\x06serial\x12\x1b\n" +
+	"\x06serial\x18\x04 \x01(\x04R\x06serial\x12\x1b\n" +
 	"\tvendor_id\x18\x05 \x01(\rR\bvendorId\x12!\n" +
 	"\fproduct_code\x18\x06 \x01(\rR\vproductCode\x12\x1a\n" +
 	"\brevision\x18\a \x01(\rR\brevision\x12\x16\n" +
@@ -2514,6 +2651,21 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"\x02in\x18\x02 \x01(\v2#.service.ethercat_slave.pb.UuidListR\x02inB\x05\n" +
 	"\x03_eq\"$\n" +
 	"\n" +
+	"Uint64List\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\x04R\x06values\"\xd8\x01\n" +
+	"\rUint64Ordered\x12\x13\n" +
+	"\x02eq\x18\x01 \x01(\x04H\x00R\x02eq\x88\x01\x01\x125\n" +
+	"\x02in\x18\x02 \x01(\v2%.service.ethercat_slave.pb.Uint64ListR\x02in\x12\x13\n" +
+	"\x02gt\x18\x03 \x01(\x04H\x01R\x02gt\x88\x01\x01\x12\x15\n" +
+	"\x03gte\x18\x04 \x01(\x04H\x02R\x03gte\x88\x01\x01\x12\x13\n" +
+	"\x02lt\x18\x05 \x01(\x04H\x03R\x02lt\x88\x01\x01\x12\x15\n" +
+	"\x03lte\x18\x06 \x01(\x04H\x04R\x03lte\x88\x01\x01B\x05\n" +
+	"\x03_eqB\x05\n" +
+	"\x03_gtB\x06\n" +
+	"\x04_gteB\x05\n" +
+	"\x03_ltB\x06\n" +
+	"\x04_lte\"$\n" +
+	"\n" +
 	"Uint32List\x12\x16\n" +
 	"\x06values\x18\x01 \x03(\rR\x06values\"\xd8\x01\n" +
 	"\rUint32Ordered\x12\x13\n" +
@@ -2541,7 +2693,7 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"\x03not\x18\x03 \x01(\v2 .service.ethercat_slave.pb.WhereH\x00R\x03not\x88\x01\x01\x129\n" +
 	"\x03key\x18\x04 \x01(\v2\".service.ethercat_slave.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12E\n" +
-	"\x06serial\x18\x06 \x01(\v2(.service.ethercat_slave.pb.Uint32OrderedH\x03R\x06serial\x88\x01\x01\x12J\n" +
+	"\x06serial\x18\x06 \x01(\v2(.service.ethercat_slave.pb.Uint64OrderedH\x03R\x06serial\x88\x01\x01\x12J\n" +
 	"\tvendor_id\x18\a \x01(\v2(.service.ethercat_slave.pb.Uint32OrderedH\x04R\bvendorId\x88\x01\x01\x12P\n" +
 	"\fproduct_code\x18\b \x01(\v2(.service.ethercat_slave.pb.Uint32OrderedH\x05R\vproductCode\x88\x01\x01\x12?\n" +
 	"\x06master\x18\t \x01(\v2\".service.ethercat_slave.pb.UuidSetH\x06R\x06master\x88\x01\x01\x12>\n" +
@@ -2558,7 +2710,7 @@ const file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc = "" 
 	"\x05_rack\"\xd3\x02\n" +
 	"\bIdentity\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06serial\x18\x02 \x01(\rR\x06serial\x12\x1b\n" +
+	"\x06serial\x18\x02 \x01(\x04R\x06serial\x12\x1b\n" +
 	"\tvendor_id\x18\x03 \x01(\rR\bvendorId\x12!\n" +
 	"\fproduct_code\x18\x04 \x01(\rR\vproductCode\x12\x1a\n" +
 	"\brevision\x18\x05 \x01(\rR\brevision\x12\x16\n" +
@@ -2623,7 +2775,7 @@ func file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDescGZIP() 
 }
 
 var file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_goTypes = []any{
 	(Samples)(0),                           // 0: service.ethercat_slave.pb.Samples
 	(*StatusDetails)(nil),                  // 1: service.ethercat_slave.pb.StatusDetails
@@ -2640,25 +2792,27 @@ var file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_goTypes = []any
 	(*WhereList)(nil),                      // 12: service.ethercat_slave.pb.WhereList
 	(*UuidList)(nil),                       // 13: service.ethercat_slave.pb.UuidList
 	(*UuidSet)(nil),                        // 14: service.ethercat_slave.pb.UuidSet
-	(*Uint32List)(nil),                     // 15: service.ethercat_slave.pb.Uint32List
-	(*Uint32Ordered)(nil),                  // 16: service.ethercat_slave.pb.Uint32Ordered
-	(*RackKeyList)(nil),                    // 17: service.ethercat_slave.pb.RackKeyList
-	(*RackKeySet)(nil),                     // 18: service.ethercat_slave.pb.RackKeySet
-	(*Where)(nil),                          // 19: service.ethercat_slave.pb.Where
-	(*Identity)(nil),                       // 20: service.ethercat_slave.pb.Identity
-	(*StartupParameterInt8Payload)(nil),    // 21: service.ethercat_slave.pb.StartupParameterInt8Payload
-	(*StartupParameterInt16Payload)(nil),   // 22: service.ethercat_slave.pb.StartupParameterInt16Payload
-	(*StartupParameterInt32Payload)(nil),   // 23: service.ethercat_slave.pb.StartupParameterInt32Payload
-	(*StartupParameterInt64Payload)(nil),   // 24: service.ethercat_slave.pb.StartupParameterInt64Payload
-	(*StartupParameterUint8Payload)(nil),   // 25: service.ethercat_slave.pb.StartupParameterUint8Payload
-	(*StartupParameterUint16Payload)(nil),  // 26: service.ethercat_slave.pb.StartupParameterUint16Payload
-	(*StartupParameterUint32Payload)(nil),  // 27: service.ethercat_slave.pb.StartupParameterUint32Payload
-	(*StartupParameterUint64Payload)(nil),  // 28: service.ethercat_slave.pb.StartupParameterUint64Payload
-	(*StartupParameterFloat32Payload)(nil), // 29: service.ethercat_slave.pb.StartupParameterFloat32Payload
-	(*StartupParameterFloat64Payload)(nil), // 30: service.ethercat_slave.pb.StartupParameterFloat64Payload
-	(*StartupParameter)(nil),               // 31: service.ethercat_slave.pb.StartupParameter
-	(*pb.Status)(nil),                      // 32: service.status.pb.Status
-	(*pb1.String)(nil),                     // 33: x.filter.pb.String
+	(*Uint64List)(nil),                     // 15: service.ethercat_slave.pb.Uint64List
+	(*Uint64Ordered)(nil),                  // 16: service.ethercat_slave.pb.Uint64Ordered
+	(*Uint32List)(nil),                     // 17: service.ethercat_slave.pb.Uint32List
+	(*Uint32Ordered)(nil),                  // 18: service.ethercat_slave.pb.Uint32Ordered
+	(*RackKeyList)(nil),                    // 19: service.ethercat_slave.pb.RackKeyList
+	(*RackKeySet)(nil),                     // 20: service.ethercat_slave.pb.RackKeySet
+	(*Where)(nil),                          // 21: service.ethercat_slave.pb.Where
+	(*Identity)(nil),                       // 22: service.ethercat_slave.pb.Identity
+	(*StartupParameterInt8Payload)(nil),    // 23: service.ethercat_slave.pb.StartupParameterInt8Payload
+	(*StartupParameterInt16Payload)(nil),   // 24: service.ethercat_slave.pb.StartupParameterInt16Payload
+	(*StartupParameterInt32Payload)(nil),   // 25: service.ethercat_slave.pb.StartupParameterInt32Payload
+	(*StartupParameterInt64Payload)(nil),   // 26: service.ethercat_slave.pb.StartupParameterInt64Payload
+	(*StartupParameterUint8Payload)(nil),   // 27: service.ethercat_slave.pb.StartupParameterUint8Payload
+	(*StartupParameterUint16Payload)(nil),  // 28: service.ethercat_slave.pb.StartupParameterUint16Payload
+	(*StartupParameterUint32Payload)(nil),  // 29: service.ethercat_slave.pb.StartupParameterUint32Payload
+	(*StartupParameterUint64Payload)(nil),  // 30: service.ethercat_slave.pb.StartupParameterUint64Payload
+	(*StartupParameterFloat32Payload)(nil), // 31: service.ethercat_slave.pb.StartupParameterFloat32Payload
+	(*StartupParameterFloat64Payload)(nil), // 32: service.ethercat_slave.pb.StartupParameterFloat64Payload
+	(*StartupParameter)(nil),               // 33: service.ethercat_slave.pb.StartupParameter
+	(*pb.Status)(nil),                      // 34: service.status.pb.Status
+	(*pb1.String)(nil),                     // 35: x.filter.pb.String
 }
 var file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_depIdxs = []int32{
 	5,  // 0: service.ethercat_slave.pb.PDOs.inputs:type_name -> service.ethercat_slave.pb.InputEntry
@@ -2667,42 +2821,43 @@ var file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_depIdxs = []int
 	7,  // 3: service.ethercat_slave.pb.Slave.pdos:type_name -> service.ethercat_slave.pb.PDOs
 	2,  // 4: service.ethercat_slave.pb.Slave.op_modes:type_name -> service.ethercat_slave.pb.OpMode
 	3,  // 5: service.ethercat_slave.pb.Slave.op_mode:type_name -> service.ethercat_slave.pb.OpModeChoice
-	31, // 6: service.ethercat_slave.pb.Slave.startup_parameters:type_name -> service.ethercat_slave.pb.StartupParameter
+	33, // 6: service.ethercat_slave.pb.Slave.startup_parameters:type_name -> service.ethercat_slave.pb.StartupParameter
 	8,  // 7: service.ethercat_slave.pb.Slave.read_bindings:type_name -> service.ethercat_slave.pb.ReadBinding
 	10, // 8: service.ethercat_slave.pb.Slave.write_bindings:type_name -> service.ethercat_slave.pb.WriteBinding
-	32, // 9: service.ethercat_slave.pb.Slave.status:type_name -> service.status.pb.Status
-	19, // 10: service.ethercat_slave.pb.WhereList.values:type_name -> service.ethercat_slave.pb.Where
+	34, // 9: service.ethercat_slave.pb.Slave.status:type_name -> service.status.pb.Status
+	21, // 10: service.ethercat_slave.pb.WhereList.values:type_name -> service.ethercat_slave.pb.Where
 	13, // 11: service.ethercat_slave.pb.UuidSet.in:type_name -> service.ethercat_slave.pb.UuidList
-	15, // 12: service.ethercat_slave.pb.Uint32Ordered.in:type_name -> service.ethercat_slave.pb.Uint32List
-	17, // 13: service.ethercat_slave.pb.RackKeySet.in:type_name -> service.ethercat_slave.pb.RackKeyList
-	12, // 14: service.ethercat_slave.pb.Where.and:type_name -> service.ethercat_slave.pb.WhereList
-	12, // 15: service.ethercat_slave.pb.Where.or:type_name -> service.ethercat_slave.pb.WhereList
-	19, // 16: service.ethercat_slave.pb.Where.not:type_name -> service.ethercat_slave.pb.Where
-	14, // 17: service.ethercat_slave.pb.Where.key:type_name -> service.ethercat_slave.pb.UuidSet
-	33, // 18: service.ethercat_slave.pb.Where.name:type_name -> x.filter.pb.String
-	16, // 19: service.ethercat_slave.pb.Where.serial:type_name -> service.ethercat_slave.pb.Uint32Ordered
-	16, // 20: service.ethercat_slave.pb.Where.vendor_id:type_name -> service.ethercat_slave.pb.Uint32Ordered
-	16, // 21: service.ethercat_slave.pb.Where.product_code:type_name -> service.ethercat_slave.pb.Uint32Ordered
-	14, // 22: service.ethercat_slave.pb.Where.master:type_name -> service.ethercat_slave.pb.UuidSet
-	18, // 23: service.ethercat_slave.pb.Where.rack:type_name -> service.ethercat_slave.pb.RackKeySet
-	7,  // 24: service.ethercat_slave.pb.Identity.pdos:type_name -> service.ethercat_slave.pb.PDOs
-	2,  // 25: service.ethercat_slave.pb.Identity.op_modes:type_name -> service.ethercat_slave.pb.OpMode
-	9,  // 26: service.ethercat_slave.pb.StartupParameter.startup_parameter_base:type_name -> service.ethercat_slave.pb.StartupParameterBase
-	21, // 27: service.ethercat_slave.pb.StartupParameter.int8:type_name -> service.ethercat_slave.pb.StartupParameterInt8Payload
-	22, // 28: service.ethercat_slave.pb.StartupParameter.int16:type_name -> service.ethercat_slave.pb.StartupParameterInt16Payload
-	23, // 29: service.ethercat_slave.pb.StartupParameter.int32:type_name -> service.ethercat_slave.pb.StartupParameterInt32Payload
-	24, // 30: service.ethercat_slave.pb.StartupParameter.int64:type_name -> service.ethercat_slave.pb.StartupParameterInt64Payload
-	25, // 31: service.ethercat_slave.pb.StartupParameter.uint8:type_name -> service.ethercat_slave.pb.StartupParameterUint8Payload
-	26, // 32: service.ethercat_slave.pb.StartupParameter.uint16:type_name -> service.ethercat_slave.pb.StartupParameterUint16Payload
-	27, // 33: service.ethercat_slave.pb.StartupParameter.uint32:type_name -> service.ethercat_slave.pb.StartupParameterUint32Payload
-	28, // 34: service.ethercat_slave.pb.StartupParameter.uint64:type_name -> service.ethercat_slave.pb.StartupParameterUint64Payload
-	29, // 35: service.ethercat_slave.pb.StartupParameter.float32:type_name -> service.ethercat_slave.pb.StartupParameterFloat32Payload
-	30, // 36: service.ethercat_slave.pb.StartupParameter.float64:type_name -> service.ethercat_slave.pb.StartupParameterFloat64Payload
-	37, // [37:37] is the sub-list for method output_type
-	37, // [37:37] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	15, // 12: service.ethercat_slave.pb.Uint64Ordered.in:type_name -> service.ethercat_slave.pb.Uint64List
+	17, // 13: service.ethercat_slave.pb.Uint32Ordered.in:type_name -> service.ethercat_slave.pb.Uint32List
+	19, // 14: service.ethercat_slave.pb.RackKeySet.in:type_name -> service.ethercat_slave.pb.RackKeyList
+	12, // 15: service.ethercat_slave.pb.Where.and:type_name -> service.ethercat_slave.pb.WhereList
+	12, // 16: service.ethercat_slave.pb.Where.or:type_name -> service.ethercat_slave.pb.WhereList
+	21, // 17: service.ethercat_slave.pb.Where.not:type_name -> service.ethercat_slave.pb.Where
+	14, // 18: service.ethercat_slave.pb.Where.key:type_name -> service.ethercat_slave.pb.UuidSet
+	35, // 19: service.ethercat_slave.pb.Where.name:type_name -> x.filter.pb.String
+	16, // 20: service.ethercat_slave.pb.Where.serial:type_name -> service.ethercat_slave.pb.Uint64Ordered
+	18, // 21: service.ethercat_slave.pb.Where.vendor_id:type_name -> service.ethercat_slave.pb.Uint32Ordered
+	18, // 22: service.ethercat_slave.pb.Where.product_code:type_name -> service.ethercat_slave.pb.Uint32Ordered
+	14, // 23: service.ethercat_slave.pb.Where.master:type_name -> service.ethercat_slave.pb.UuidSet
+	20, // 24: service.ethercat_slave.pb.Where.rack:type_name -> service.ethercat_slave.pb.RackKeySet
+	7,  // 25: service.ethercat_slave.pb.Identity.pdos:type_name -> service.ethercat_slave.pb.PDOs
+	2,  // 26: service.ethercat_slave.pb.Identity.op_modes:type_name -> service.ethercat_slave.pb.OpMode
+	9,  // 27: service.ethercat_slave.pb.StartupParameter.startup_parameter_base:type_name -> service.ethercat_slave.pb.StartupParameterBase
+	23, // 28: service.ethercat_slave.pb.StartupParameter.int8:type_name -> service.ethercat_slave.pb.StartupParameterInt8Payload
+	24, // 29: service.ethercat_slave.pb.StartupParameter.int16:type_name -> service.ethercat_slave.pb.StartupParameterInt16Payload
+	25, // 30: service.ethercat_slave.pb.StartupParameter.int32:type_name -> service.ethercat_slave.pb.StartupParameterInt32Payload
+	26, // 31: service.ethercat_slave.pb.StartupParameter.int64:type_name -> service.ethercat_slave.pb.StartupParameterInt64Payload
+	27, // 32: service.ethercat_slave.pb.StartupParameter.uint8:type_name -> service.ethercat_slave.pb.StartupParameterUint8Payload
+	28, // 33: service.ethercat_slave.pb.StartupParameter.uint16:type_name -> service.ethercat_slave.pb.StartupParameterUint16Payload
+	29, // 34: service.ethercat_slave.pb.StartupParameter.uint32:type_name -> service.ethercat_slave.pb.StartupParameterUint32Payload
+	30, // 35: service.ethercat_slave.pb.StartupParameter.uint64:type_name -> service.ethercat_slave.pb.StartupParameterUint64Payload
+	31, // 36: service.ethercat_slave.pb.StartupParameter.float32:type_name -> service.ethercat_slave.pb.StartupParameterFloat32Payload
+	32, // 37: service.ethercat_slave.pb.StartupParameter.float64:type_name -> service.ethercat_slave.pb.StartupParameterFloat64Payload
+	38, // [38:38] is the sub-list for method output_type
+	38, // [38:38] is the sub-list for method input_type
+	38, // [38:38] is the sub-list for extension type_name
+	38, // [38:38] is the sub-list for extension extendee
+	0,  // [0:38] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_init() }
@@ -2720,9 +2875,10 @@ func file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_init() {
 	file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[13].OneofWrappers = []any{}
 	file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[15].OneofWrappers = []any{}
 	file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[17].OneofWrappers = []any{}
-	file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[18].OneofWrappers = []any{}
 	file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[19].OneofWrappers = []any{}
-	file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[30].OneofWrappers = []any{
+	file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[20].OneofWrappers = []any{}
+	file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[21].OneofWrappers = []any{}
+	file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_msgTypes[32].OneofWrappers = []any{
 		(*StartupParameter_Int8)(nil),
 		(*StartupParameter_Int16)(nil),
 		(*StartupParameter_Int32)(nil),
@@ -2740,7 +2896,7 @@ func file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc), len(file_core_pkg_service_ethercat_slave_pb_ethercat_slave_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   31,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
