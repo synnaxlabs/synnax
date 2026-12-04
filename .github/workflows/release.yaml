@@ -10,7 +10,8 @@
 # The Console and Core releases for the 0.58 train, whose branch predates the dispatched
 # release workflow on main. The Driver stays on 0.58.2. The Core embeds released
 # Console and Driver builds instead of building them, and stamps its version the way
-# the 0.58 source reads it.
+# the 0.58 source reads it. A newer minor outranks this train, so a release never moves
+# GitHub's latest release or a Docker channel tag.
 name: Release
 
 run-name:
@@ -63,7 +64,6 @@ jobs:
       core_version: ${{ steps.core.outputs.version }}
       core_tag: ${{ steps.core.outputs.tag }}
       core_previous_tag: ${{ steps.core.outputs.previous_tag }}
-      core_latest: ${{ steps.core.outputs.latest }}
       core_console_version: ${{ steps.embed.outputs.console_version }}
       core_driver_version: ${{ steps.embed.outputs.driver_version }}
     steps:
@@ -203,7 +203,7 @@ jobs:
           app: Synnax
 
       - name: Publish release
-        run: gh release edit "$TAG" --draft=false
+        run: gh release edit "$TAG" --draft=false --latest=false
 
   # The Core embeds the Console, so it waits for the one this run releases and never
   # runs after it fails.
@@ -378,16 +378,13 @@ jobs:
 
   build-core-image:
     name: Build Core Docker image
-    needs: [resolve, draft-core]
+    needs: [resolve, build-core, build-core-installer]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     env:
       VERSION: ${{ needs.resolve.outputs.core_version }}
-      CHANNEL:
-        ${{ inputs.prerelease && 'next' || needs.resolve.outputs.core_latest == 'true'
-        && 'latest' || '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -443,8 +440,6 @@ jobs:
           tags: |
             ghcr.io/synnaxlabs/synnax:${{ env.VERSION }}
             synnaxlabs/synnax:${{ env.VERSION }}
-            ${{ env.CHANNEL != '' && format('ghcr.io/synnaxlabs/synnax:{0}', env.CHANNEL) || '' }}
-            ${{ env.CHANNEL != '' && format('synnaxlabs/synnax:{0}', env.CHANNEL) || '' }}
           sbom: true
           provenance: mode=max
           build-args: |
@@ -515,4 +510,4 @@ jobs:
       TAG: ${{ needs.resolve.outputs.core_tag }}
     steps:
       - name: Publish release
-        run: gh release edit "$TAG" --draft=false
+        run: gh release edit "$TAG" --draft=false --latest=false
