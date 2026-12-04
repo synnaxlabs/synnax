@@ -71,8 +71,12 @@ class ChannelsAndClipboard(ConsoleCase):
             data_type=sy.DataType.UINT8,
             index=cmd_index.key,
         )
-        self.created = [state_index.key, self.state_ch.key, cmd_index.key]
-        self.created.append(self.cmd_ch.key)
+        self.created = [
+            state_index.key,
+            self.state_ch.key,
+            cmd_index.key,
+            self.cmd_ch.key,
+        ]
 
     def teardown(self) -> None:
         with self._try_to("delete the channels"):
