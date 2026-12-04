@@ -18,6 +18,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Location, Status } from "@synnaxlabs/pluto";
 
+import { useConnectModal } from "@/feature/sift/environment/Connect";
 import { useDelete, useRename, useRetrieve } from "@/feature/sift/environment/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
@@ -45,9 +46,19 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const handleDelete = useDeleteEnvironment(props);
   const resources = Tree.useResources(props.state, ids);
   const rename = useRenameEnvironment();
+  const connect = useConnectModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
+      {hasUpdatePermission && ids.length === 1 && (
+        <Menu.Item
+          itemKey="editConnection"
+          onClick={() => void connect({ deviceKey: ids[0].key })}
+        >
+          <Icon.Edit />
+          Edit connection
+        </Menu.Item>
+      )}
       {hasUpdatePermission && ids.length === 1 && (
         <ContextMenu.RenameItem
           onClick={() => rename(resources[0])}
