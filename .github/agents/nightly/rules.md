@@ -6,13 +6,15 @@ rules. Nobody watches this session, so do not ask questions.
 ## How to work
 
 `AGENT_DEADLINE` holds the Unix time at which this session is stopped, and a stopped
-session loses its report. Check the time (`date +%s`) before each candidate and before
-each long check. Start a candidate only when more than 40 minutes are left, and when 20
-minutes are left, stop work and write the report, even mid-candidate. Also write the
-report when the theme's candidate list is empty. For the slop, test-quality, and
-docs-drift themes, the list is empty only when the search below finds nothing more. Push
-and open each PR as soon as its checks pass. One PR is not a stopping point: open as
-many as the list gives. Name any work you could not push in the report.
+session loses its report. Work until 20 minutes before it. Check the time (`date +%s`)
+before each candidate and before each long check. Start a candidate only when more than
+40 minutes are left. Between 40 and 20 minutes, finish the open candidate, push it, and
+update the progress file. At 20 minutes, stop and write the report, even mid-candidate.
+A report that lists work not reached while more than 40 minutes were left is a failed
+run. Write the report earlier only when the candidate list is empty. For the slop,
+test-quality, and docs-drift themes, the list is empty only when the search below finds
+nothing more. Push and open each PR as soon as its checks pass. One PR is not a stopping
+point. Name any work you could not push in the report.
 
 For each candidate, open the code and read it with its callers and tests. Then decide:
 fix it, or skip it with a reason that names what you read. "Did not read" and "did not
@@ -33,6 +35,16 @@ range:
   gh pr list --limit 200 --json number,files \
     --jq '.[] | select(any(.files[]; .path == "<file>")) | .number'
   ```
+
+## Progress
+
+Keep your progress in the file that `AGENT_PROGRESS` names, as the JSON object
+`{"done": [...], "not_reached": [...]}`. Each entry is a path from the repository root:
+the file or directory of a candidate, or an entry of "Start here" when your theme lists
+them. Write the file before your first candidate, and again after each one, since a
+stopped session keeps only what it wrote. `done` lists what you finished in this run,
+and `not_reached` what you did not. The next run of your theme starts with
+`not_reached`, under "Start here".
 
 ## Rules for every theme
 
