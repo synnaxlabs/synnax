@@ -32,6 +32,8 @@ export interface Node {
   keysActive: RefObject<Condition>;
   /** Whether the area shows over the page, as a dialog or a menu does. */
   overlay: boolean;
+  /** The element the area needs the focus in, or null when it needs none. */
+  focus: RefObject<Element | null> | null;
   /** Rises with each mount, so the area mounted last holds the highest. */
   mounted: RefObject<number>;
 }
@@ -58,6 +60,7 @@ const INERT: AreaContextValue = {
     active: { current: false },
     keysActive: { current: false },
     overlay: false,
+    focus: null,
     mounted: { current: 0 },
   },
   provide: () => () => {},
@@ -73,6 +76,9 @@ export { AreaContext };
 const holds = ({ current }: RefObject<Condition>): boolean =>
   typeof current === "function" ? current() : current;
 
+const holdsFocus = ({ focus }: Node): boolean =>
+  focus?.current?.contains(document.activeElement) === true;
+
 /**
  * @param keys - Also requires that keys run the commands of each area.
  * @returns whether the node and every area around it are active.
@@ -80,8 +86,13 @@ const holds = ({ current }: RefObject<Condition>): boolean =>
 export const isActive = (node: Node | null, keys = false): boolean => {
   if (node == null) return true;
   if (!holds(node.active) || (keys && !holds(node.keysActive))) return false;
+  if (node.focus != null && !holdsFocus(node)) return false;
   return isActive(node.parent, keys);
 };
+
+/** @returns whether the node or an area around it holds the focus. */
+export const isFocused = (node: Node | null): boolean =>
+  node != null && (holdsFocus(node) || isFocused(node.parent));
 
 /** Props for {@link Area}. */
 export interface AreaProps extends PropsWithChildren {
@@ -99,18 +110,25 @@ export interface AreaProps extends PropsWithChildren {
    * opened last shows on top, so it wins a key whatever its depth. Defaults to false.
    */
   overlay?: boolean;
+  /**
+   * The element the area needs the focus in, such as a tree. The area provides its
+   * commands only while the focus is inside the element.
+   */
+  focus?: RefObject<Element | null>;
 }
 
 /**
  * Provides the commands of its subtree while active is true and every area around it
  * is active. A key runs the command of the deepest active area that provides one for
  * it. At equal depth, the area mounted last wins. An overlay wins over the page and
- * over each overlay opened before it.
+ * over each overlay opened before it. Then an area that holds the focus wins over the
+ * areas outside it.
  */
 export const Area = ({
   active,
   keysActive = true,
   overlay = false,
+  focus,
   children,
 }: AreaProps): ReactElement => {
   const parent = useAreaContext();
@@ -124,6 +142,7 @@ export const Area = ({
       active: activeRef,
       keysActive: keysActiveRef,
       overlay,
+      focus: focus ?? null,
       mounted,
     },
     provide: parent.provide,
