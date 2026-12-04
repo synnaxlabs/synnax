@@ -69,6 +69,7 @@ var (
 	// faultyFS holds the time-series data, so a spec can hold a write in progress.
 	faultyFS       *FaultyFS
 	db             *gorp.DB
+	groupSvc       *group.Service
 	statusSvc      *status.Service
 	rackSvc        *rack.Service
 	deviceSvc      *device.Service
@@ -104,6 +105,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: db,
+	}))
+	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: channeltestutil.NameRules(),
 	}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
