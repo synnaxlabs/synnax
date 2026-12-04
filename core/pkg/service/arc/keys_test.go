@@ -204,14 +204,25 @@ var _ = Describe("Compile keys", Ordered, func() {
 
 	DescribeTable(
 		"Should keep the keys of program variables and function parameters out of "+
-			"the lists of an Arc bound to a task",
+			"the lists of an Arc that an edit binds to a task",
 		func(ctx SpecContext, raw string, reads, writes []*channel.Channel) {
-			a := createArc(ctx, arc.TypeAutomation, textBase("ck_slots", raw))
+			stored := func(chs []*channel.Channel) []channel.Key {
+				if len(chs) == 0 {
+					return nil
+				}
+				return keys(lo.FromSlicePtr(chs)...)
+			}
+			a := createArc(
+				ctx,
+				arc.TypeAutomation,
+				textBase("ck_slots", "ck_in * 2.0 -> ck_out"),
+			)
+			Eventually(lists(ctx, a.Base().Key)).
+				Should(Equal([2][]channel.Key{keys(in), keys(out)}))
+			overwrite(ctx, a.Base().Key, raw)
 			deploy(ctx, a.Base().Key)
-			Eventually(lists(ctx, a.Base().Key)).Should(Equal([2][]channel.Key{
-				keys(lo.FromSlicePtr(reads)...),
-				keys(lo.FromSlicePtr(writes)...),
-			}))
+			Eventually(lists(ctx, a.Base().Key)).
+				Should(Equal([2][]channel.Key{stored(reads), stored(writes)}))
 		},
 		Entry(
 			"a function that writes through a channel parameter",
@@ -246,6 +257,16 @@ sequence main {
 }`,
 			[]*channel.Channel{&other},
 			[]*channel.Channel{&out},
+		),
+		Entry(
+			"a sequence that writes only to a variable of its own",
+			`ck_other => main
+sequence main {
+	v f64 := 0.0
+	ck_in -> v
+}`,
+			[]*channel.Channel{&in, &other},
+			nil,
 		),
 	)
 
