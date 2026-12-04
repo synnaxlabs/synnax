@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -209,7 +210,7 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(deviceSvc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
-				Exists(ctx, db)).To(BeTrue())
+				Exists(ctx, db)).To(BeFalse())
 			Expect(secretSvc.NewRetrieve().Count(ctx, db)).To(Equal(secrets))
 			Expect(certSvc.NewRetrieve().Count(ctx, db)).To(Equal(certs))
 		},
@@ -279,5 +280,72 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(retrieve(ctx, dev)).Error().To(MatchError(query.ErrNotFound))
 		Expect(db.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 			To(MatchError(query.ErrNotFound))
+		Expect(deviceSvc.NewRetrieve().
+			Where(device.MatchKeys(dev.Key)).
+			Exists(ctx, db)).To(BeTrue())
+	})
+
+	It("Should delete each moved device from the legacy table", func(ctx SpecContext) {
+		dev := create(ctx, "kafka", map[string]any{"brokers": []any{"a:9092"}})
+		run(ctx)
+		MustSucceed(retrieve(ctx, dev))
+		Expect(deviceSvc.NewRetrieve().
+			Where(device.MatchKeys(dev.Key)).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
+	Describe("Task configs", func() {
+		read := func(ctx SpecContext, key uuid.UUID) kafka.ReadConfig {
+			GinkgoHelper()
+			var cfg kafka.ReadConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, kafka.ReadConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, kafka.ReadConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			return cfg
+		}
+		write := func(ctx SpecContext, key uuid.UUID) kafka.WriteConfig {
+			GinkgoHelper()
+			var cfg kafka.WriteConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, kafka.WriteConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, kafka.WriteConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			return cfg
+		}
+		store := func(ctx SpecContext, dev device.Device) (uuid.UUID, uuid.UUID) {
+			GinkgoHelper()
+			key := device.TypedKey(dev.Key)
+			r := kafka.ReadConfig{Key: uuid.New(), Device: &key}
+			w := kafka.WriteConfig{Key: uuid.New(), Device: &key}
+			Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(ctx, r)).
+				To(Succeed())
+			Expect(gorp.WrapWriter[uuid.UUID, kafka.WriteConfig](db).Set(ctx, w)).
+				To(Succeed())
+			return r.Key, w.Key
+		}
+
+		It("Should keep the cluster of a config whose device moved",
+			func(ctx SpecContext) {
+				dev := create(
+					ctx, "kafka", map[string]any{"brokers": []any{"a:9092"}},
+				)
+				r, w := store(ctx, dev)
+				run(ctx)
+				key := device.TypedKey(dev.Key)
+				Expect(read(ctx, r).Device).To(Equal(&key))
+				Expect(write(ctx, w).Device).To(Equal(&key))
+			},
+		)
+
+		It("Should clear the cluster of a config whose device did not move",
+			func(ctx SpecContext) {
+				dev := create(ctx, "kafka", map[string]any{"brokers": []any{}})
+				r, w := store(ctx, dev)
+				run(ctx)
+				Expect(read(ctx, r).Device).To(BeNil())
+				Expect(write(ctx, w).Device).To(BeNil())
+			},
+		)
 	})
 })

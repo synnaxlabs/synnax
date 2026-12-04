@@ -13,6 +13,7 @@ import (
 	"context"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -49,8 +50,8 @@ type legacyProperties struct {
 // cluster table, under device.TypedKey of its key. Its SASL password becomes a secret,
 // its CA becomes a stored certificate, and it keeps its status. A device whose
 // properties do not decode, whose broker does not parse, or whose cluster is invalid is
-// quarantined. Legacy devices stay in legacy, as task configs still reference them. A
-// device that already has a cluster is skipped.
+// quarantined. A device that already has a cluster is skipped. Every Kafka device
+// leaves legacy, and a task config whose cluster did not move loses its cluster.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_kafka_typed_clusters",
@@ -68,13 +69,28 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
+			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				m := move{svc: s, tx: tx, ins: ins, d: d}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
+				if err := w.Delete(ctx, d.Key); err != nil {
+					return err
+				}
 			}
-			return nil
+			if err := clearMissingClusters(
+				ctx, tx, s.Clusters, ins, func(c *ReadConfig) **cluster.Key {
+					return &c.Device
+				},
+			); err != nil {
+				return err
+			}
+			return clearMissingClusters(
+				ctx, tx, s.Clusters, ins, func(c *WriteConfig) **cluster.Key {
+					return &c.Device
+				},
+			)
 		},
 	)
 }
@@ -235,4 +251,55 @@ func (m *move) auth(ctx context.Context, s legacySASL) (cluster.Auth, error) {
 		Username: s.Username,
 		Password: pw.Base().Key,
 	})}, nil
+}
+
+// clearMissingClusters clears the cluster of each stored config whose cluster does not
+// exist, such as the cluster of a quarantined device, with a warning.
+func clearMissingClusters[E gorp.Entry[uuid.UUID]](
+	ctx context.Context,
+	tx gorp.Tx,
+	clusters *cluster.Service,
+	ins alamos.Instrumentation,
+	clusterOf func(*E) **cluster.Key,
+) error {
+	var cfgs []E
+	if err := gorp.NewRetrieve[uuid.UUID, E]().Entries(&cfgs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	keys := make(set.Set[cluster.Key])
+	for i := range cfgs {
+		if k := *clusterOf(&cfgs[i]); k != nil {
+			keys.Add(*k)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	var found []cluster.Cluster
+	if err := clusters.NewRetrieve().
+		Where(cluster.MatchKeys(keys.Slice()...)).
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, c := range found {
+		keys.Remove(c.Key)
+	}
+	var cleared []E
+	for i := range cfgs {
+		k := clusterOf(&cfgs[i])
+		if *k == nil || !keys.Contains(**k) {
+			continue
+		}
+		ins.L.Warn(
+			"cleared the cluster of a Kafka task config, as its device did not move",
+			zap.Stringer("config", cfgs[i].GorpKey()),
+			zap.Stringer("cluster", **k),
+		)
+		*k = nil
+		cleared = append(cleared, cfgs[i])
+	}
+	return gorp.WrapWriter[uuid.UUID, E](tx).Set(ctx, cleared...)
 }
