@@ -15,6 +15,8 @@ discrete inputs 0 to 7 read DI1 to DI8. The normally open contact of each of rel
 4 connects its DI to DGND, so relay N on reads DI N on.
 """
 
+from typing import override
+
 import synnax as sy
 from framework import resources
 from framework.hardware_case import HardwareCase
@@ -24,6 +26,7 @@ from tests.driver.task import (
     create_index,
     delete_channels,
 )
+from x import net
 
 HOST = "10.1.10.233"
 PORT = 4196
@@ -47,35 +50,24 @@ class ModbusRelayLoopback(HardwareCase, ReadTaskCase[sy.modbus.ReadTask]):
     def resources(cls) -> frozenset[str]:
         return super().resources() | {resources.MODBUS_RELAY}
 
-    def retrieve_device(self) -> sy.Device:
-        [device] = self.create_test_devices(
-            [
-                sy.modbus.Device(
-                    host=HOST,
-                    port=PORT,
-                    unit_id=UNIT,
-                    name="HITL Modbus Relay",
-                    location=f"{HOST}:{PORT}",
-                    rack=self.client.racks.retrieve_embedded_rack().key,
-                )
-            ]
+    @override
+    def build(self) -> sy.modbus.ReadTask:
+        server = self.client.modbus.servers.create(
+            sy.modbus.server.Server(
+                name="HITL Modbus Relay",
+                rack=self.client.racks.retrieve_embedded_rack().key,
+                connection=sy.modbus.server.TCPConnection(
+                    address=net.Address(host=HOST, port=PORT), unit_id=UNIT
+                ),
+            )
         )
-        return device
-
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.modbus.ReadTask:
+        self.track_test_modbus_servers([server.key])
         idx = create_index(self.client, "hitl_modbus_di_time")
         return sy.modbus.ReadTask(
-            name=task_name,
-            device=device.key,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
+            name=self.task_name,
+            device=server.key,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
             channels=[
                 sy.modbus.DiscreteInputReadChannel(
                     address=n,
