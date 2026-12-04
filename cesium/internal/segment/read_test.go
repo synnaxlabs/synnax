@@ -94,7 +94,7 @@ var _ = Describe("Reader", func() {
 			)
 			BeforeEach(func() {
 				budget = MustSucceed(segment.NewBudget(4, 4, goExec))
-				rd = segment.NewReader()
+				rd = segment.NewReader(true)
 			})
 
 			// write writes stream to a new segment of c and returns its committed part.
@@ -337,22 +337,19 @@ var _ = Describe("Reader", func() {
 						stream = binary.LittleEndian.AppendUint64(stream, uint64(i)*10)
 					}
 					com := write(cfg, stream)
-					if checked {
-						rd = segment.NewReader()
-					} else {
-						rd = nil
-					}
+					rd = segment.NewReader(checked)
 					// The first and last stamps of each block.
 					n := int64(segment.BlockSize / 8)
 					for _, i := range []int64{0, n - 1, n, 2*n - 1} {
-						Expect(rd.Stamp(h, com, i*8)).To(Equal(i*10), "stamp %d", i)
+						Expect(rd.Stamp(h, com, 0, int(i))).
+							To(Equal(i*10), "stamp %d", i)
 					}
 					bad := &flipReader{ReaderAt: h, at: 80, left: -1}
 					if checked {
-						Expect(rd.Stamp(bad, com, 80)).Error().
+						Expect(rd.Stamp(bad, com, 0, 10)).Error().
 							To(MatchError(place.ErrCorrupt))
 					} else {
-						Expect(rd.Stamp(bad, com, 80)).To(Equal(int64(101)))
+						Expect(rd.Stamp(bad, com, 0, 10)).To(Equal(int64(101)))
 					}
 				},
 				Entry("checked", true),

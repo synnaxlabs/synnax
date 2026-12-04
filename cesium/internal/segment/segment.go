@@ -35,6 +35,8 @@ const (
 	version uint16 = 1
 	// lengthSize is the size of the length that starts each variable-density sample.
 	lengthSize = 4
+	// stampSize is the size of a stamp of a clock segment.
+	stampSize = 8
 )
 
 // Config is the identity of a segment, which every checksum of its blocks binds, and

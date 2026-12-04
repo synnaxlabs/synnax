@@ -10,6 +10,7 @@
 package state
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 
@@ -282,12 +283,21 @@ func cut(seg uint64, ptrs []Pointer, t *log.Tombstone) []Pointer {
 	return out
 }
 
-// Edge is the durable pointer that holds an end of a deleted range, and its segment.
-type Edge struct {
+// Ref is a durable pointer and its segment.
+type Ref struct {
 	// Segment is the segment of the pointer, as readers see it.
 	Segment Segment
 	// Pointer is the durable pointer.
 	Pointer Pointer
+}
+
+// Edge is the durable pointer that holds an end of a deleted range, with the durable
+// pointers of its clock that hold the stamps of its samples.
+type Edge struct {
+	Ref
+	// Stamps holds the pointers of the clock of Segment whose samples overlap those of
+	// Pointer, in rising order of their first sample.
+	Stamps []Ref
 }
 
 // Ends holds the durable pointers at the ends of the deleted range of one key.
@@ -310,10 +320,10 @@ func (c *keyEntry) ends(start, end telem.TimeStamp) (Ends, bool) {
 			}
 			found = true
 			if p.First < start {
-				e.Left = &Edge{Segment: seg.vis, Pointer: p}
+				e.Left = &Edge{Ref: Ref{Segment: seg.vis, Pointer: p}}
 			}
 			if p.Last >= end {
-				e.Right = &Edge{Segment: seg.vis, Pointer: p}
+				e.Right = &Edge{Ref: Ref{Segment: seg.vis, Pointer: p}}
 			}
 		}
 	}
@@ -350,6 +360,28 @@ func (s *State) pending(
 		}
 	}
 	return nil, span{}, false
+}
+
+// addStamps sets the Stamps of e, when e is not nil.
+func (s *State) addStamps(e *Edge) {
+	if e == nil {
+		return
+	}
+	p := e.Pointer
+	from := p.Alignment.SampleIndex()
+	to := from + p.Samples
+	for _, seg := range s.core.channels[e.Segment.Clock].segs {
+		for _, q := range seg.dur.pointers {
+			first := q.Alignment.SampleIndex()
+			if q.Alignment.DomainIndex() == p.Alignment.DomainIndex() &&
+				first < to && first+q.Samples > from {
+				e.Stamps = append(e.Stamps, Ref{Segment: seg.vis, Pointer: q})
+			}
+		}
+	}
+	slices.SortFunc(e.Stamps, func(a, b Ref) int {
+		return cmp.Compare(a.Pointer.Alignment, b.Pointer.Alignment)
+	})
 }
 
 // Delete is a delete of a time range of keys that the state holds a claim for. Its
@@ -421,6 +453,8 @@ func (r *beginDeleteRequest) run(s *State) {
 	for _, ch := range entries {
 		ch.claims = append(ch.claims, r.d.c)
 		if e, ok := ch.ends(r.start, r.end); ok {
+			s.addStamps(e.Left)
+			s.addStamps(e.Right)
 			r.d.Keys = append(r.d.Keys, e)
 		}
 	}

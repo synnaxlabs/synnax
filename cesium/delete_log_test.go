@@ -964,3 +964,48 @@ var _ = Describe("Delete on the pointer log", func() {
 			To(MatchError(cesium.ErrChannelNotFound))
 	})
 })
+
+var _ = Describe("Range deletes and channel deletes on the pointer log", func() {
+	It("Should keep the segment files of a key that a channel Delete drops while a "+
+		"range delete reads its cuts, until it ends", func(ctx SpecContext) {
+		fs := newReadGateFS(xfs.NewMem())
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.StringT},
+		)).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12, 13),
+			telem.NewSeriesV("a", "bb", "ccc", "dddd"),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		dir := strconv.FormatUint(uint64(data), 10)
+		fs.arm(strconv.FormatUint(uint64(idx), 10) + "/")
+		deleted := make(chan error, 1)
+		go func() {
+			deleted <- db.DeleteTimeRange(
+				ctx,
+				[]cesium.ChannelKey{data},
+				telem.TimeRange{Start: 11 * telem.SecondTS, End: 12 * telem.SecondTS},
+			)
+		}()
+		Eventually(fs.g.entered).Should(BeClosed())
+		deleteKeys(db, data)
+		Consistently(fs.Exists).
+			WithArguments(dir).
+			WithTimeout(300*time.Millisecond).
+			Should(BeTrue(), "the range delete reads the segments of the key")
+		close(fs.g.release)
+		Eventually(deleted).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
+		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+	})
+})
