@@ -139,9 +139,9 @@ var _ = Describe("API keys", func() {
 		bob = createUser(ctx, "bob-"+uuid.New().String(), "p")
 		eng = createUser(ctx, "eng-"+uuid.New().String(), "p")
 		setBuiltinRole(ctx, eng.Key, "Engineer")
-		bobToken = login(ctx, passwordProof(bob.Name, "p"))
-		engToken = login(ctx, passwordProof(eng.Name, "p"))
-		rootToken = login(ctx, passwordProof(creds.Username, creds.Password))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		engToken = logIn(ctx, passwordProof(eng.Name, "p"))
+		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 		r := rack.Rack{Name: "rack-" + uuid.New().String()}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackSvc.NewWriter(tx).Create(ctx, &r)
@@ -158,7 +158,7 @@ var _ = Describe("API keys", func() {
 			Expect(res.Key.Name).To(Equal("ci"))
 			session := MustSucceed(authSvc.Authenticate(
 				ctx,
-				login(ctx, keyProof(res.Token)),
+				logIn(ctx, keyProof(res.Token)),
 			))
 			Expect(session.Subject).To(Equal(bob.ResourceID()))
 			Expect(session.Credential).To(Equal(res.Key.Key))
@@ -196,7 +196,7 @@ var _ = Describe("API keys", func() {
 			res := MustSucceed(create(ctx, engToken, rackID))
 			session := MustSucceed(authSvc.Authenticate(
 				ctx,
-				login(ctx, keyProof(res.Token)),
+				logIn(ctx, keyProof(res.Token)),
 			))
 			Expect(session.Subject).To(Equal(rackID))
 		})
@@ -224,7 +224,7 @@ var _ = Describe("API keys", func() {
 		})
 		It("Should deny a rack a key for another rack", func(ctx SpecContext) {
 			own := MustSucceed(create(ctx, rootToken, rackID))
-			rackToken := login(ctx, keyProof(own.Token))
+			rackToken := logIn(ctx, keyProof(own.Token))
 			other := rack.Rack{Name: "rack-" + uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rackSvc.NewWriter(tx).Create(ctx, &other)
@@ -305,22 +305,22 @@ var _ = Describe("API keys", func() {
 			ctx SpecContext,
 		) {
 			res := MustSucceed(create(ctx, bobToken, resource.ID{}))
-			keyToken := login(ctx, keyProof(res.Token))
+			keyToken := logIn(ctx, keyProof(res.Token))
 			Expect(del(ctx, bobToken, res.Key.Key)).To(Succeed())
 			Expect(authSvc.Authenticate(ctx, keyToken)).Error().
 				To(MatchError(auth.ErrInvalidToken))
 			MustSucceed(authSvc.Authenticate(ctx, bobToken))
-			Expect(authSvc.Login(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should deny a user deleting another subject's key", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, rootToken, resource.ID{}))
 			Expect(del(ctx, bobToken, res.Key.Key)).To(MatchError(access.ErrDenied))
-			login(ctx, keyProof(res.Token))
+			logIn(ctx, keyProof(res.Token))
 		})
 		It("Should deny a rack deleting another rack's key", func(ctx SpecContext) {
 			own := MustSucceed(create(ctx, rootToken, rackID))
-			rackToken := login(ctx, keyProof(own.Token))
+			rackToken := logIn(ctx, keyProof(own.Token))
 			other := rack.Rack{Name: "rack-" + uuid.New().String()}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return rackSvc.NewWriter(tx).Create(ctx, &other)
@@ -334,13 +334,13 @@ var _ = Describe("API keys", func() {
 			res := MustSucceed(create(ctx, rootToken, eng.ResourceID()))
 			grant(ctx, bob.Key, access.ActionDelete, eng.ResourceID())
 			Expect(del(ctx, bobToken, res.Key.Key)).To(Succeed())
-			Expect(authSvc.Login(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should ignore unknown keys", func(ctx SpecContext) {
 			res := MustSucceed(create(ctx, bobToken, resource.ID{}))
 			Expect(del(ctx, bobToken, uuid.New(), res.Key.Key)).To(Succeed())
-			Expect(authSvc.Login(ctx, keyProof(res.Token))).Error().
+			Expect(authSvc.LogIn(ctx, keyProof(res.Token))).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 		})
 		It("Should not end the sessions of a password whose key is sent", func(

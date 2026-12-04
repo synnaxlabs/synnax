@@ -8,7 +8,7 @@
 # included in the file licenses/APL.txt.
 
 # Requeues the pull request of a merge group for which GitHub started no workflow, so
-# the queue does not wait 90 minutes for checks that never come. requeue_stalled.py
+# the queue does not wait 120 minutes for checks that never come. requeue_stalled.py
 # holds the rule. It runs apart from Relay - Sweep, which runs only every 15 minutes.
 
 name: Relay - Queue

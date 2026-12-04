@@ -89,14 +89,13 @@ cc_library(
         "//x/cpp/uuid",
     ] + select({
         ":nilinuxrt": [],
-        "//conditions:default": ["//driver/modbus"],
-    }) + select({
-        "@platforms//os:macos": ["//driver/labjack"],
-        "@platforms//os:linux": ["//driver/ni"],
-        "@platforms//os:windows": [
+        "//conditions:default": [
             "//driver/labjack",
-            "//driver/ni",
+            "//driver/modbus",
         ],
+    }) + select({
+        "@platforms//os:macos": [],
+        "//conditions:default": ["//driver/ni"],
     }),
 )
 
@@ -106,6 +105,7 @@ cc_test(
     deps = [
         "//driver/rack",
         "//x/cpp/args",
+        "//x/cpp/env",
         "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
@@ -139,20 +139,6 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/ni:names",
-        "//driver/rack",
-        "//x/cpp/testutil",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
-    name = "factories_linux_test",
-    srcs = ["factories_linux_test.cpp"],
-    tags = ["requires-core"],
-    target_compatible_with = ["@platforms//os:linux"],
-    deps = [
-        "//client/cpp/testutil",
-        "//driver/labjack:names",
         "//driver/rack",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

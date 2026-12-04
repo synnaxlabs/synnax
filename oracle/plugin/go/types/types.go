@@ -56,14 +56,14 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/types plugin.
 type Options struct {
-	// FileNamePattern is the filename pattern for generated type files.
-	FileNamePattern string
+	// FilenamePattern is the filename pattern for generated type files.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.go",
+		FilenamePattern: "types.gen.go",
 	}
 }
 
@@ -104,7 +104,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	g := generation{
 		req:       req,
 		versioned: &versionedReq,
-		pattern:   p.Options.FileNamePattern,
+		pattern:   p.Options.FilenamePattern,
 		pathMap:   pathMap,
 		members:   members,
 		closure:   PersistedClosure(rewritten),

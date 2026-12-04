@@ -69,6 +69,54 @@ describe("Client", () => {
       expect(Array.from(frame.get(time.key))).toEqual([start.valueOf()]);
       expect(Array.from(frame.get(data.key))).toEqual([1]);
     });
+    /** Creates an index at the top and a data channel on it in a new folder. */
+    const createInFolder = async (): Promise<{
+      time: channel.Channel;
+      data: channel.Channel;
+      path: string;
+    }> => {
+      const folder = await client.groups.create({
+        name: id.create(),
+        scope: "channel",
+      });
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: id.create(),
+        dataType: "float32",
+        index: time.key,
+        group: folder.key,
+      });
+      return { time, data, path: `${folder.name}.${data.name}` };
+    };
+
+    it("should key each column of a read by key when the first lookup is a key", async () => {
+      const { time, data } = await createInFolder();
+      const start = TimeStamp.now();
+      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+      const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
+        String(data.key),
+        time.name,
+      ]);
+      expect(Array.from(frame.get(data.key))).toEqual([1]);
+      expect(Array.from(frame.get(time.key))).toEqual([start.valueOf()]);
+    });
+
+    it("should label each column of a read by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
+      const { time, data, path } = await createInFolder();
+      const start = TimeStamp.now();
+      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+      const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
+        time.name,
+        String(data.key),
+      ]);
+      expect(Array.from(frame.get(path))).toEqual([1]);
+      expect(Array.from(frame.get(time.name))).toEqual([start.valueOf()]);
+    });
+
     it("should read under a reduction", async () => {
       const time = await client.channels.create({
         name: id.create(),
@@ -164,7 +212,7 @@ describe("Client", () => {
       const read = client.read(TimeRange.MAX, calc.key);
       await expect(read).rejects.toThrow(UnsupportedError);
       await expect(read).rejects.toThrow(
-        `channel "${source.name}": cannot open an iterator on a virtual channel`,
+        `channel "${source.name}": cannot open iterator on virtual channel`,
       );
     });
   });

@@ -449,8 +449,10 @@ describe("schematic reducer", () => {
       const state = empty({ nodes: [group("g1"), node("n1", 0, 0)] });
       const out = apply(
         state,
-        set(["nodes", "g1", "locked"], true),
-        set(["nodes", "n1", "zIndex"], -2),
+        ...encoded(state, [
+          set(["nodes", "g1", "locked"], true),
+          set(["nodes", "n1", "zIndex"], -2),
+        ]),
       );
       expect(out.nodes[0].locked).toBe(true);
       expect(out.nodes[1].zIndex).toBe(-2);
@@ -462,7 +464,8 @@ describe("schematic reducer", () => {
         nodes: [node("a", 0, 0), node("b", 1, 1)],
         edges: [edge("e1", "a", "o", "b", "i")],
       });
-      expect(apply(state, set(["edges", "e1", "zIndex"], 3)).edges[0].zIndex).toBe(3);
+      const actions = encoded(state, [set(["edges", "e1", "zIndex"], 3)]);
+      expect(apply(state, ...actions).edges[0].zIndex).toBe(3);
     });
 
     it("should set and remove the parent of a node", () => {

@@ -80,8 +80,10 @@ rule on as blocking. Update the prose rule to name the linter that now enforces 
 ## PR rules
 
 - One idea per PR. Branch from `main`. Stack only on an open PR the fix needs (root
-  `AGENTS.md`, Rule 3). Mechanical fixes ship alone. There is no limit on the number of
-  PRs.
+  `AGENTS.md`, "PR shape"), and link it at once with `gh stack link <parent> <child>`.
+  Auto-merge skips every PR in a stack, the parent included, so name each PR of a stack
+  in the report for a person to queue. Mechanical fixes ship alone. There is no limit on
+  the number of PRs.
 - Branch: `agent/lint-<rule>-<short-slug>`.
 - Title: `SY-####: Sentence case description` when a Linear issue covers the work, else
   `[<package>] Sentence case description`. Put code in backticks.

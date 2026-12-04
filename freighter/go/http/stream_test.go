@@ -147,6 +147,50 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 		})
 	})
 
+	Describe("Concurrent send and receive", func() {
+		It("Should not race a Send against a Receive", func(ctx SpecContext) {
+			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{
+				Errors:              errorCodec(),
+				StreamWriteDeadline: testutil.WriteDeadline,
+			}))
+			ownServer := router.NewStreamServer[testutil.Request, testutil.Response](
+				"/",
+			)
+			ownServer.BindHandler(func(
+				_ context.Context,
+				srv freighter.ServerStream[testutil.Request, testutil.Response],
+			) error {
+				for {
+					req, err := srv.Receive()
+					if err != nil {
+						return nil
+					}
+					if err = srv.Send(testutil.Response{ID: req.ID}); err != nil {
+						return err
+					}
+				}
+			})
+			ownApp, ownAddr := serveRouter(router)
+			DeferCleanup(func() { Expect(ownApp.Shutdown()).To(Succeed()) })
+			stream := MustSucceed(client.Stream(ctx, ownAddr))
+			const n = 200
+			sent := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(sent)
+				for i := range n {
+					Expect(stream.Send(testutil.Request{ID: i})).To(Succeed())
+				}
+			}()
+			for i := range n {
+				Expect(MustSucceed(stream.Receive()).ID).To(Equal(i))
+			}
+			Eventually(sent).Should(BeClosed())
+			Expect(stream.CloseSend()).To(Succeed())
+			Expect(stream.Receive()).Error().To(MatchError(io.EOF))
+		})
+	})
+
 	Describe("Receive after the stream ends", func() {
 		It("Should return the same error on every call", func(ctx SpecContext) {
 			router := MustSucceed(fhttp.NewRouter(ctx, fhttp.RouterConfig{

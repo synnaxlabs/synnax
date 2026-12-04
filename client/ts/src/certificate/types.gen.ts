@@ -39,7 +39,7 @@ export interface Details extends z.infer<typeof detailsZ> {}
 
 /** Order is a sort of certificates. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -167,7 +167,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the certificates that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the certificates. An absent order sorts them by key. */
+  /** order sorts the certificates. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the certificates strictly past this position in their order. */
   after: cursorZ.optional(),

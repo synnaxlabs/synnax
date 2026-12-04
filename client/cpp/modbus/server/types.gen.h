@@ -59,15 +59,15 @@ constexpr const char *PARITY_EVEN_ = "even";
 constexpr const char *PARITY_ODD_ = "odd";
 
 enum class BaudRate : std::uint32_t {
-    B1200 = 1200,
-    B2400 = 2400,
-    B4800 = 4800,
-    B9600 = 9600,
-    B19200 = 19200,
-    B38400 = 38400,
-    B57600 = 57600,
-    B115200 = 115200,
-    B230400 = 230400,
+    B1200_ = 1200,
+    B2400_ = 2400,
+    B4800_ = 4800,
+    B9600_ = 9600,
+    B19200_ = 19200,
+    B38400_ = 38400,
+    B57600_ = 57600,
+    B115200_ = 115200,
+    B230400_ = 230400,
 };
 
 enum class StopBits : std::uint8_t {
@@ -320,7 +320,7 @@ struct RtuConnection : public BaseConnection {
     /// @brief serial_port is the serial port of the line, such as /dev/ttyUSB0 or COM3.
     std::string serial_port;
     /// @brief baud_rate is the baud rate of the line.
-    BaudRate baud_rate = BaudRate::B19200;
+    BaudRate baud_rate = BaudRate::B19200_;
     /// @brief parity is the parity of the line.
     std::string parity = PARITY_EVEN_;
     /// @brief stop_bits is the number of stop bits of the line. Modbus asks for two
@@ -346,7 +346,8 @@ Connection parse_connection(x::json::Parser parser);
 
 /// @brief Order is a sort of servers.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -443,7 +444,7 @@ using Status = ::synnax::status::Status<StatusDetails>;
 struct RetrieveOptions {
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
@@ -460,7 +461,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;

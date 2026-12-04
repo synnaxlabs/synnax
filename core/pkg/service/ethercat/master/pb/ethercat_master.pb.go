@@ -608,135 +608,6 @@ func (x *Identity) GetSlaves() []string {
 	return nil
 }
 
-// Configuration holds the master fields that the user owns.
-type Configuration struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// name is a human-readable name for the master.
-	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Configuration) Reset() {
-	*x = Configuration{}
-	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[9]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Configuration) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Configuration) ProtoMessage() {}
-
-func (x *Configuration) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[9]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Configuration.ProtoReflect.Descriptor instead.
-func (*Configuration) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescGZIP(), []int{9}
-}
-
-func (x *Configuration) GetName() string {
-	if x != nil {
-		return x.Name
-	}
-	return ""
-}
-
-// Update is a write to one field group of a master.
-type Update struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// Types that are valid to be assigned to Variant:
-	//
-	//	*Update_Identity
-	//	*Update_Configuration
-	Variant       isUpdate_Variant `protobuf_oneof:"variant"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *Update) Reset() {
-	*x = Update{}
-	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[10]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *Update) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*Update) ProtoMessage() {}
-
-func (x *Update) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[10]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use Update.ProtoReflect.Descriptor instead.
-func (*Update) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescGZIP(), []int{10}
-}
-
-func (x *Update) GetVariant() isUpdate_Variant {
-	if x != nil {
-		return x.Variant
-	}
-	return nil
-}
-
-func (x *Update) GetIdentity() *Identity {
-	if x != nil {
-		if x, ok := x.Variant.(*Update_Identity); ok {
-			return x.Identity
-		}
-	}
-	return nil
-}
-
-func (x *Update) GetConfiguration() *Configuration {
-	if x != nil {
-		if x, ok := x.Variant.(*Update_Configuration); ok {
-			return x.Configuration
-		}
-	}
-	return nil
-}
-
-type isUpdate_Variant interface {
-	isUpdate_Variant()
-}
-
-type Update_Identity struct {
-	Identity *Identity `protobuf:"bytes,1,opt,name=identity,proto3,oneof"`
-}
-
-type Update_Configuration struct {
-	Configuration *Configuration `protobuf:"bytes,2,opt,name=configuration,proto3,oneof"`
-}
-
-func (*Update_Identity) isUpdate_Variant() {}
-
-func (*Update_Configuration) isUpdate_Variant() {}
-
 var File_core_pkg_service_ethercat_master_pb_ethercat_master_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "" +
@@ -787,13 +658,7 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x1c\n" +
 	"\tinterface\x18\x02 \x01(\tR\tinterface\x12!\n" +
 	"\fnetwork_name\x18\x03 \x01(\tR\vnetworkName\x12\x16\n" +
-	"\x06slaves\x18\x04 \x03(\tR\x06slaves\"#\n" +
-	"\rConfiguration\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\"\xaa\x01\n" +
-	"\x06Update\x12B\n" +
-	"\bidentity\x18\x01 \x01(\v2$.service.ethercat_master.pb.IdentityH\x00R\bidentity\x12Q\n" +
-	"\rconfiguration\x18\x02 \x01(\v2).service.ethercat_master.pb.ConfigurationH\x00R\rconfigurationB\t\n" +
-	"\avariantB\xf8\x01\n" +
+	"\x06slaves\x18\x04 \x03(\tR\x06slavesB\xf8\x01\n" +
 	"\x1ecom.service.ethercat_master.pbB\x13EthercatMasterProtoP\x01Z;github.com/synnaxlabs/synnax/pkg/service/ethercat/master/pb\xa2\x02\x03SEP\xaa\x02\x19Service.EthercatMaster.Pb\xca\x02\x19Service\\EthercatMaster\\Pb\xe2\x02%Service\\EthercatMaster\\Pb\\GPBMetadata\xea\x02\x1bService::EthercatMaster::Pbb\x06proto3"
 
 var (
@@ -808,7 +673,7 @@ func file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescGZIP(
 	return file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescData
 }
 
-var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_goTypes = []any{
 	(*StatusDetails)(nil), // 0: service.ethercat_master.pb.StatusDetails
 	(*Master)(nil),        // 1: service.ethercat_master.pb.Master
@@ -819,13 +684,11 @@ var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_goTypes = []a
 	(*RackKeySet)(nil),    // 6: service.ethercat_master.pb.RackKeySet
 	(*Where)(nil),         // 7: service.ethercat_master.pb.Where
 	(*Identity)(nil),      // 8: service.ethercat_master.pb.Identity
-	(*Configuration)(nil), // 9: service.ethercat_master.pb.Configuration
-	(*Update)(nil),        // 10: service.ethercat_master.pb.Update
-	(*pb.Status)(nil),     // 11: service.status.pb.Status
-	(*pb1.String)(nil),    // 12: x.filter.pb.String
+	(*pb.Status)(nil),     // 9: service.status.pb.Status
+	(*pb1.String)(nil),    // 10: x.filter.pb.String
 }
 var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_depIdxs = []int32{
-	11, // 0: service.ethercat_master.pb.Master.status:type_name -> service.status.pb.Status
+	9,  // 0: service.ethercat_master.pb.Master.status:type_name -> service.status.pb.Status
 	7,  // 1: service.ethercat_master.pb.WhereList.values:type_name -> service.ethercat_master.pb.Where
 	3,  // 2: service.ethercat_master.pb.UuidSet.in:type_name -> service.ethercat_master.pb.UuidList
 	5,  // 3: service.ethercat_master.pb.RackKeySet.in:type_name -> service.ethercat_master.pb.RackKeyList
@@ -833,16 +696,14 @@ var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_depIdxs = []i
 	2,  // 5: service.ethercat_master.pb.Where.or:type_name -> service.ethercat_master.pb.WhereList
 	7,  // 6: service.ethercat_master.pb.Where.not:type_name -> service.ethercat_master.pb.Where
 	4,  // 7: service.ethercat_master.pb.Where.key:type_name -> service.ethercat_master.pb.UuidSet
-	12, // 8: service.ethercat_master.pb.Where.name:type_name -> x.filter.pb.String
-	12, // 9: service.ethercat_master.pb.Where.interface:type_name -> x.filter.pb.String
+	10, // 8: service.ethercat_master.pb.Where.name:type_name -> x.filter.pb.String
+	10, // 9: service.ethercat_master.pb.Where.interface:type_name -> x.filter.pb.String
 	6,  // 10: service.ethercat_master.pb.Where.rack:type_name -> service.ethercat_master.pb.RackKeySet
-	8,  // 11: service.ethercat_master.pb.Update.identity:type_name -> service.ethercat_master.pb.Identity
-	9,  // 12: service.ethercat_master.pb.Update.configuration:type_name -> service.ethercat_master.pb.Configuration
-	13, // [13:13] is the sub-list for method output_type
-	13, // [13:13] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_init() }
@@ -854,17 +715,13 @@ func file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_init() {
 	file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[4].OneofWrappers = []any{}
 	file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[6].OneofWrappers = []any{}
 	file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[7].OneofWrappers = []any{}
-	file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[10].OneofWrappers = []any{
-		(*Update_Identity)(nil),
-		(*Update_Configuration)(nil),
-	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc), len(file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

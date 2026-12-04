@@ -109,7 +109,7 @@ struct ReadConfig : public ::synnax::task::ReadConfig {
     /// @brief device is the key of the device representing the OPC UA server.
     ::synnax::device::Key device = "";
     /// @brief sampling is how the task samples each node.
-    Sampling sampling = UnarySampling{};
+    Sampling sampling = Sampling{std::in_place_type<UnarySampling>};
     /// @brief channels are the OPC UA nodes the task acquires.
     std::vector<ReadChannel> channels;
     /// @brief nan_fill_enabled is true when a bad value of a float channel is written

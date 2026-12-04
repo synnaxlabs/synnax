@@ -26,7 +26,7 @@ const PREVENT_DEFAULT_ON: Triggers.Trigger[] = [
   Palette.COMMAND_TRIGGER,
   ["Control", "MouseLeft"],
   PPanel.CLOSE_TRIGGER,
-  // Browsers bind Ctrl+U to view-source and Ctrl+G to find-next.
+  // Browsers bind Ctrl+G to find next and Ctrl+Shift+G to find previous.
   Triggers.GROUP,
   Triggers.UNGROUP,
 ];
@@ -73,9 +73,11 @@ export const use = (): void => {
   const createTabEnabled = Vis.useSelectorVisible();
   const canEditPanel = PlatformPanel.useCanEditActive();
   const openSelector = Selector.useOpenTab();
+  // Double, not loose: a quick second press still toggles, and Shift+Control+L, which
+  // locks a schematic symbol, does not.
   Triggers.use({
     triggers: OVERLAY_TRIGGERS,
-    loose: true,
+    double: true,
     callback: ({ stage }: Triggers.UseEvent) => {
       if (stage !== "start") return;
       if (getIsOverlaid()) {

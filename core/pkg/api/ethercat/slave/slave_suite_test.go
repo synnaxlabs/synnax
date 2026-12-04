@@ -11,7 +11,6 @@ package slave_test
 
 import (
 	"testing"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,11 +21,7 @@ import (
 	apislave "github.com/synnaxlabs/synnax/pkg/api/ethercat/slave"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -45,7 +40,6 @@ var (
 	apiSvc *apislave.Service
 	// These handlers run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apislave.CreateRequest, apislave.CreateResponse]
-	update   freighter.UnaryHandler[apislave.UpdateRequest, struct{}]
 	dispatch freighter.UnaryHandler[apislave.DispatchRequest, apislave.DispatchResponse]
 	del      freighter.UnaryHandler[apislave.DeleteRequest, struct{}]
 	retrieve freighter.UnaryHandler[
@@ -69,29 +63,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Held: apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
-	update = bind.Write(binder, apiSvc.Update)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	del = bind.Write(binder, apiSvc.Delete)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
-
-// createUser creates a user that can do nothing.
-func createUser(ctx SpecContext) user.User {
-	GinkgoHelper()
-	return MustSucceed(rbactestutil.CreateUser(ctx, db, svc.RBAC, svc.User, user.User{
-		Name: "user-" + uuid.New().String(),
-	}))
-}
-
-// grant grants the actions on the objects to u.
-func grant(
-	ctx SpecContext,
-	u user.User,
-	actions []access.Action,
-	objects ...resource.ID,
-) {
-	GinkgoHelper()
-	MustSucceed(
-		rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, u.Key, actions, objects...),
-	)
-}

@@ -11,15 +11,17 @@ import { DataType, type schematic } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
 import { Errors } from "@/errors";
 import { Schematic } from "@/schematic";
+import { PartsMenu } from "@/schematic/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
@@ -89,25 +91,28 @@ const renderSchematic = async (
   });
   // A tooltip that shows again does so at once, so a spec sees it before it settles.
   const View = (): ReactElement => (
-    <Tooltip.Config skipDelay={TimeSpan.HOUR}>
-      <Errors.SuspenseBoundary loading={null}>
-        <Schematic.Suspended schematicKey={key}>
-          <Schematic.Schematic
-            editable={editable}
-            visible
-            viewport={{ position: xy.ZERO, zoom: 1 }}
-            onViewportChange={() => {}}
-            onEditableChange={() => {}}
-            fitViewOnResize={false}
-            setFitViewOnResize={() => {}}
-            viewportMode="zoom"
-            onViewportModeChange={() => {}}
-            selected={selected}
-            onSelectionChange={onSelectionChange}
-          />
-        </Schematic.Suspended>
-      </Errors.SuspenseBoundary>
-    </Tooltip.Config>
+    <Triggers.Provider>
+      <Tooltip.Config skipDelay={TimeSpan.HOUR}>
+        <Errors.SuspenseBoundary loading={null}>
+          <Schematic.Suspended schematicKey={key}>
+            <Schematic.Schematic
+              editable={editable}
+              visible
+              viewport={{ position: xy.ZERO, zoom: 1 }}
+              onViewportChange={() => {}}
+              onEditableChange={() => {}}
+              fitViewOnResize={false}
+              setFitViewOnResize={() => {}}
+              viewportMode="zoom"
+              onViewportModeChange={() => {}}
+              selected={selected}
+              onSelectionChange={onSelectionChange}
+              menu={<PartsMenu />}
+            />
+          </Schematic.Suspended>
+        </Errors.SuspenseBoundary>
+      </Tooltip.Config>
+    </Triggers.Provider>
   );
   let utils!: ReturnType<typeof render>;
   await act(async () => {
@@ -245,6 +250,150 @@ describe("Schematic", () => {
       expect(onSelectionChange).not.toHaveBeenCalled();
     });
 
+    // fireEvent returns false when a handler prevents the default, which keeps the
+    // webview from opening its own menu.
+    const pressMenuKey = async (target: Element): Promise<boolean> => {
+      let kept = true;
+      await act(async () => {
+        fireEvent.keyDown(target, { code: "ShiftLeft", shiftKey: true });
+        kept = fireEvent.keyDown(target, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(target, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(target, { code: "ShiftLeft" });
+      });
+      return kept;
+    };
+
+    it("should open the menu of the selection on Shift+F10 in the canvas", async () => {
+      const { utils } = await renderSchematic(PUMP, { selected: ["n1"] });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      expect(await pressMenuKey(container)).toBe(false);
+      expect(
+        await utils.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      ).toBeTruthy();
+    });
+
+    it("should open the menu on the Menu key in the canvas", async () => {
+      const { utils } = await renderSchematic(PUMP, { selected: ["n1"] });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      const kept: boolean[] = [];
+      await act(async () => {
+        kept.push(fireEvent.keyDown(container, { code: "ContextMenu" }));
+        kept.push(fireEvent.keyUp(container, { code: "ContextMenu" }));
+      });
+      expect(kept).toEqual([false, false]);
+      expect(
+        await utils.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      ).toBeTruthy();
+    });
+
+    it("should leave the menu closed on Shift+F10 outside the canvas", async () => {
+      const { utils } = await renderSchematic(PUMP, { selected: ["n1"] });
+      await utils.findByText("Pump");
+      const outside = document.createElement("button");
+      document.body.appendChild(outside);
+      outside.focus();
+      expect(await pressMenuKey(outside)).toBe(true);
+      outside.remove();
+      expect(utils.queryByRole("menuitem", { hidden: true })).toBeNull();
+    });
+
+    const TANKS: schematic.New["nodes"] = [
+      ...PUMP,
+      { key: "n2", position: { x: 200, y: 0 }, config: { variant: "tank" } },
+    ];
+
+    const pressSelectKind = async (target: Element): Promise<void> =>
+      await act(async () => {
+        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
+        fireEvent.keyDown(target, { code: "AltLeft", ctrlKey: true, altKey: true });
+        fireEvent.keyDown(target, { code: "KeyA", ctrlKey: true, altKey: true });
+        fireEvent.keyUp(target, { code: "KeyA", ctrlKey: true, altKey: true });
+        fireEvent.keyUp(target, { code: "AltLeft", ctrlKey: true });
+        fireEvent.keyUp(target, { code: "ControlLeft" });
+      });
+
+    it("should select the same kind on Control+Alt+A in the canvas", async () => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(TANKS, {
+        selected: ["n1"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      await pressSelectKind(container);
+      expect(onSelectionChange).toHaveBeenCalledWith(["n1", "n2"]);
+    });
+
+    it("should leave the selection on Control+Alt+A outside the canvas", async () => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(TANKS, {
+        selected: ["n1"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      const outside = document.createElement("button");
+      document.body.appendChild(outside);
+      outside.focus();
+      await pressSelectKind(outside);
+      outside.remove();
+      expect(onSelectionChange).not.toHaveBeenCalled();
+    });
+
+    it("should open the menu on Shift+F10 in view mode", async () => {
+      const { utils } = await renderSchematic(PUMP, { editable: false });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      await pressMenuKey(container);
+      expect(await utils.findByRole("menu", { hidden: true })).toBeTruthy();
+    });
+
+    it.each([
+      { editable: true, items: ["Zoom to fit", "Zoom to 100%"] },
+      { editable: false, items: ["Zoom to fit"] },
+    ])(
+      "should offer $items on the empty canvas when editable is $editable",
+      async ({ editable, items }) => {
+        const { utils } = await renderSchematic(PUMP, { editable });
+        await utils.findByText("Pump");
+        fireEvent.contextMenu(pane(utils));
+        await utils.findAllByRole("menuitem", { hidden: true });
+        expect(
+          utils.queryAllByRole("menuitem", { name: /^Zoom/, hidden: true }),
+        ).toHaveLength(items.length);
+        items.forEach((item) =>
+          expect(
+            utils.getByRole("menuitem", { name: new RegExp(`^${item}`), hidden: true }),
+          ).toBeTruthy(),
+        );
+      },
+    );
+
+    it("should offer no zoom items on a symbol", async () => {
+      const { utils } = await renderSchematic();
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(node(utils));
+      await utils.findAllByRole("menuitem", { hidden: true });
+      expect(utils.queryByRole("menuitem", { name: /^Zoom/, hidden: true })).toBeNull();
+    });
+
     it("should clear the selection on a right click of the empty canvas", async () => {
       const onSelectionChange = vi.fn();
       const { utils } = await renderSchematic(PUMP, {
@@ -330,6 +479,225 @@ describe("Schematic", () => {
         );
       },
     );
+  });
+
+  describe("lock", () => {
+    const TANKS: schematic.New["nodes"] = [
+      ...PUMP,
+      { key: "n2", position: { x: 200, y: 0 }, config: { variant: "tank" } },
+    ];
+    const lockedOf = (nodes: schematic.New["nodes"], ...keys: string[]) =>
+      nodes?.map((n) => (keys.includes(n.key) ? { ...n, locked: true } : n));
+    const node = (utils: ReturnType<typeof render>, key: string): HTMLElement => {
+      const el = utils.container.querySelector<HTMLElement>(
+        `.react-flow__node[data-id='${key}']`,
+      );
+      if (el == null) throw new Error(`the canvas drew no node ${key}`);
+      return el;
+    };
+    const pane = (utils: ReturnType<typeof render>): HTMLElement => {
+      const el = utils.container.querySelector<HTMLElement>(".react-flow__pane");
+      if (el == null) throw new Error("the canvas drew no pane");
+      return el;
+    };
+    const lockOf = async (key: string): Promise<Record<string, boolean>> =>
+      Object.fromEntries(
+        (await client.schematics.retrieve({ key })).nodes.map((n) => [n.key, n.locked]),
+      );
+    const container = (utils: ReturnType<typeof render>): HTMLElement => {
+      const el = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (el == null) throw new Error("the schematic drew no container");
+      return el;
+    };
+    const pressWith = async (target: Element, code: string, shift = false) =>
+      await act(async () => {
+        const mods = { ctrlKey: true, shiftKey: shift };
+        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
+        if (shift) fireEvent.keyDown(target, { code: "ShiftLeft", ...mods });
+        fireEvent.keyDown(target, { code, ...mods });
+        fireEvent.keyUp(target, { code, ...mods });
+        if (shift) fireEvent.keyUp(target, { code: "ShiftLeft", ctrlKey: true });
+        fireEvent.keyUp(target, { code: "ControlLeft" });
+      });
+
+    it("should lock a symbol from its menu", async () => {
+      const { key, utils } = await renderSchematic(TANKS);
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(node(utils, "n1"));
+      fireEvent.click(
+        await utils.findByRole("menuitem", { name: /^Lock/, hidden: true }),
+      );
+      await waitFor(async () =>
+        expect(await lockOf(key)).toEqual({ n1: true, n2: false }),
+      );
+    });
+
+    it("should offer Copy and Unlock alone of the edits on a locked symbol", async () => {
+      const { utils } = await renderSchematic(lockedOf(TANKS, "n1"));
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(node(utils, "n1"));
+      await utils.findByRole("menuitem", { name: /^Unlock/, hidden: true });
+      const names = utils
+        .getAllByRole("menuitem", { hidden: true })
+        .map((el) => el.textContent ?? "");
+      expect(names.some((n) => n.startsWith("Copy"))).toBe(true);
+      for (const edit of ["Cut", "Delete", "Lock", "Select connected"])
+        expect(names.some((n) => n.startsWith(edit))).toBe(false);
+    });
+
+    it("should unlock every locked item from the canvas menu", async () => {
+      const { key, utils } = await renderSchematic(lockedOf(TANKS, "n1", "n2"));
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(pane(utils));
+      fireEvent.click(
+        await utils.findByRole("menuitem", { name: /^Unlock all/, hidden: true }),
+      );
+      await waitFor(async () =>
+        expect(await lockOf(key)).toEqual({ n1: false, n2: false }),
+      );
+    });
+
+    it("should offer no Unlock all with nothing locked", async () => {
+      const { utils } = await renderSchematic(TANKS);
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(pane(utils));
+      await utils.findAllByRole("menuitem", { hidden: true });
+      expect(
+        utils.queryByRole("menuitem", { name: /^Unlock/, hidden: true }),
+      ).toBeNull();
+    });
+
+    it("should keep a locked symbol through a delete of the selection", async () => {
+      const { key, utils } = await renderSchematic(lockedOf(TANKS, "n1"), {
+        selected: ["n1", "n2"],
+      });
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(node(utils, "n2"));
+      fireEvent.click(
+        await utils.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      );
+      await waitFor(async () =>
+        expect(
+          (await client.schematics.retrieve({ key })).nodes.map((n) => n.key),
+        ).toEqual(["n1"]),
+      );
+    });
+
+    it("should leave a locked symbol out of select all", async () => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(lockedOf(TANKS, "n1"), {
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      container(utils).focus();
+      await pressWith(container(utils), "KeyA");
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["n2"]);
+    });
+
+    it("should lock the selection on Shift+Control+L, and unlock it on the next", async () => {
+      const { key, utils } = await renderSchematic(TANKS, { selected: ["n1"] });
+      await utils.findByText("Pump");
+      container(utils).focus();
+      await pressWith(container(utils), "KeyL", true);
+      await waitFor(async () => expect((await lockOf(key)).n1).toBe(true));
+      await pressWith(container(utils), "KeyL", true);
+      await waitFor(async () => expect((await lockOf(key)).n1).toBe(false));
+    });
+
+    const LINE: schematic.New["edges"] = [
+      {
+        key: "e",
+        source: { node: "n1", param: "1" },
+        target: { node: "n2", param: "1" },
+        config: { variant: "pipe" },
+      },
+    ];
+    const GROUPED: schematic.New["nodes"] = [
+      { key: "g", position: { x: -20, y: -20 }, config: { variant: "group_box" } },
+      ...(TANKS ?? []).map((n) => ({ ...n, parent: "g" })),
+    ];
+    type OnSelectionChange = Mock<(keys: string[]) => void>;
+    const lastSelected = (fn: OnSelectionChange): string[] =>
+      [...(fn.mock.lastCall?.[0] ?? [])].sort();
+    const parentsOf = async (
+      key: string,
+    ): Promise<Record<string, string | undefined>> =>
+      Object.fromEntries(
+        (await client.schematics.retrieve({ key })).nodes.map((n) => [n.key, n.parent]),
+      );
+
+    it("should group the selection and the lines it holds on Control+G", async () => {
+      const onSelectionChange: OnSelectionChange = vi.fn();
+      const { key, utils } = await renderSchematic(TANKS, {
+        edges: LINE,
+        selected: ["n1", "n2"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      container(utils).focus();
+      await pressWith(container(utils), "KeyG");
+      await waitFor(async () => {
+        const parents = await parentsOf(key);
+        expect(parents.n1).toBeDefined();
+        expect(parents.n2).toBe(parents.n1);
+      });
+      const group = (await parentsOf(key)).n1 ?? "";
+      expect(lastSelected(onSelectionChange)).toEqual([group, "n1", "n2", "e"].sort());
+    });
+
+    it("should not group a locked selection on Control+G", async () => {
+      const onSelectionChange = vi.fn();
+      const { key, utils } = await renderSchematic(lockedOf(TANKS, "n1", "n2"), {
+        selected: ["n1", "n2"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      container(utils).focus();
+      await pressWith(container(utils), "KeyG");
+      expect(onSelectionChange).not.toHaveBeenCalled();
+      expect(await parentsOf(key)).toEqual({ n1: undefined, n2: undefined });
+    });
+
+    it("should not ungroup a locked group on Shift+Control+G", async () => {
+      const onSelectionChange = vi.fn();
+      const { key, utils } = await renderSchematic(lockedOf(GROUPED, "g"), {
+        selected: ["g", "n1", "n2"],
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      container(utils).focus();
+      await pressWith(container(utils), "KeyG", true);
+      expect(onSelectionChange).not.toHaveBeenCalled();
+      expect(await parentsOf(key)).toEqual({ g: undefined, n1: "g", n2: "g" });
+    });
+
+    it("should select a locked member of a group alone on a right click and offer to unlock it", async () => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(lockedOf(GROUPED, "n1"), {
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(node(utils, "n1"));
+      await utils.findByRole("menuitem", { name: /^Unlock/, hidden: true });
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["n1"]);
+    });
+
+    it("should give a group and the line it holds the group menu", async () => {
+      const onSelectionChange: OnSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(GROUPED, {
+        edges: LINE,
+        onSelectionChange,
+      });
+      await utils.findByText("Pump");
+      fireEvent.contextMenu(node(utils, "n1"));
+      await utils.findByRole("menuitem", { name: /^Ungroup/, hidden: true });
+      expect(lastSelected(onSelectionChange)).toEqual(["e", "g", "n1", "n2"]);
+      expect(
+        utils.queryByRole("menuitem", { name: /^Select connected/, hidden: true }),
+      ).toBeNull();
+    });
   });
 
   it("should give a tee a grip that moves it", async () => {

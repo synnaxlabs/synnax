@@ -30,10 +30,29 @@
 #include "arc/cpp/runtime/errors/errors.h"
 #include "arc/cpp/runtime/testutil/compile.h"
 #include "arc/cpp/runtime/wasm/module.h"
+#include "arc/cpp/stl/series/state.h"
+#include "arc/cpp/stl/stateful/state.h"
+#include "arc/cpp/stl/stateful/stateful.h"
 #include "arc/cpp/stl/stl.h"
 #include "arc/cpp/stl/strings/strings.h"
 
 namespace arc::runtime::wasm {
+
+/// @brief compiles a program that doubles an f32 channel with a `double` function.
+program::Program compile_double() {
+    const auto client = new_test_client();
+    const auto ch = ASSERT_NIL_P(client.channels.create(
+        make_unique_channel_name("input"),
+        x::telem::FLOAT32_T,
+        true
+    ));
+    const std::string source = R"(
+func double() {val f32} f32 {
+    return val * 2
+}
+)" + ch.name + " -> double()";
+    return testutil::compile_text(client, source);
+}
 
 /// @brief Module::open returns error for empty WASM bytes.
 TEST(ModuleOpenTest, ReturnsErrorForEmptyWasmBytes) {
@@ -57,20 +76,7 @@ TEST(ModuleOpenTest, ReturnsErrorForInvalidWasmBytes) {
 
 /// @brief Module::open succeeds with valid compiled module.
 TEST(ModuleOpenTest, SucceedsWithValidModule) {
-    const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2
-}
-)" + ch.name + " -> double()";
-
-    const auto mod = testutil::compile_text(client, source);
+    const auto mod = compile_double();
     ASSERT_FALSE(mod.wasm.empty());
 
     const ModuleConfig cfg{.program = mod};
@@ -170,20 +176,7 @@ TEST(ModuleOpenTest, GrowsMemoryPastReservation) {
 
 /// @brief Module::func returns NOT_FOUND for non-existent export.
 TEST(ModuleFuncTest, ReturnsNotFoundForMissingExport) {
-    const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2
-}
-)" + ch.name + " -> double()";
-
-    const auto prog = testutil::compile_text(client, source);
+    const auto prog = compile_double();
     const ModuleConfig cfg{.program = prog};
     auto module = ASSERT_NIL_P(Module::open(cfg));
 
@@ -193,20 +186,7 @@ func double() {val f32} f32 {
 
 /// @brief Module::func returns valid function for existing export.
 TEST(ModuleFuncTest, ReturnsValidFunctionForExistingExport) {
-    const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2
-}
-)" + ch.name + " -> double()";
-
-    const auto program = testutil::compile_text(client, source);
+    const auto program = compile_double();
     const ModuleConfig cfg{.program = program};
     const auto mod = ASSERT_NIL_P(Module::open(cfg));
     ASSERT_NIL_P(mod->func("double"));
@@ -214,20 +194,7 @@ func double() {val f32} f32 {
 
 /// @brief Function::call executes and returns results.
 TEST(FunctionCallTest, ExecutesFunctionAndReturnsResults) {
-    const auto client = new_test_client();
-    const auto ch = ASSERT_NIL_P(client.channels.create(
-        make_unique_channel_name("input"),
-        x::telem::FLOAT32_T,
-        true
-    ));
-
-    const std::string source = R"(
-func double() {val f32} f32 {
-    return val * 2
-}
-)" + ch.name + " -> double()";
-
-    const auto program = testutil::compile_text(client, source);
+    const auto program = compile_double();
     const ModuleConfig cfg{.program = program};
     auto module = ASSERT_NIL_P(Module::open(cfg));
     auto func = ASSERT_NIL_P(module->func("double"));
@@ -863,5 +830,263 @@ TEST(BatchTest, StopsAtTheLoopBudget) {
     out.resize(100);
     mod->reset_loop_budget();
     ASSERT_OCCURRED_AS_P(func.batch()->call({&a, &b}, 100, out), errors::LOOP_BUDGET);
+}
+
+/// @brief an add function and a running sum, which keeps state across calls.
+constexpr auto SHARED_FUNCS = R"(
+func add() {a f64, b f64} f64 { return a + b }
+func sum() {a f64, b f64} f64 {
+    total f64 $= 0.0
+    total = total + a * b
+    return total
+}
+)";
+
+/// @brief a module of SHARED_FUNCS whose guest memory a test can grow and measure.
+struct Shared {
+    std::shared_ptr<MemoryCapture> capture;
+    std::shared_ptr<stl::stateful::Variables> vars;
+    std::shared_ptr<Module> mod;
+
+    [[nodiscard]] uint64_t memory_size() const {
+        return this->capture->memory->data(*this->capture->store).size();
+    }
+
+    /// @brief grows guest memory until it can grow by no more than free pages.
+    void fill(const uint64_t free) const {
+        auto &store = *this->capture->store;
+        auto &memory = *this->capture->memory;
+        const auto max = memory.type(store)->max().value();
+        ASSERT_TRUE(memory.grow(store, max - free - memory.size(store)));
+    }
+
+    /// @brief returns the samples of the node key over a and b, one call at a time.
+    std::vector<double> each(
+        Module::Function &func,
+        const std::string &key,
+        const x::telem::Series &a,
+        const x::telem::Series &b
+    ) const {
+        this->vars->set_current_node_key(key);
+        std::vector<double> out;
+        std::vector<Module::Function::Result> results;
+        for (size_t i = 0; i < std::max(a.size(), b.size()); i++) {
+            EXPECT_NIL(func.call(
+                {a.at(static_cast<int>(i % a.size())),
+                 b.at(static_cast<int>(i % b.size()))},
+                results
+            ));
+            out.push_back(std::get<double>(results[0].value));
+        }
+        return out;
+    }
+
+    /// @brief returns the samples of the node key over a and b in one batch, or one
+    /// sample at a time when the batch does not run, as a node does.
+    std::vector<double>
+    run(Module::Function &func,
+        const std::string &key,
+        const x::telem::Series &a,
+        const x::telem::Series &b) const {
+        this->vars->set_current_node_key(key);
+        const auto count = std::max(a.size(), b.size());
+        auto out = x::telem::Series(x::telem::FLOAT64_T, count);
+        out.resize(count);
+        if (ASSERT_NIL_P(func.batch()->call({&a, &b}, count, out)))
+            return out.values<double>();
+        return this->each(func, key, a, b);
+    }
+};
+
+Shared open_shared(const std::uint32_t batch_capacity = DEFAULT_BATCH_CAPACITY) {
+    const auto client = new_test_client();
+    auto capture = std::make_shared<MemoryCapture>();
+    auto vars = std::make_shared<stl::stateful::Variables>();
+    auto strings = std::make_shared<stl::strings::State>();
+    auto mod = ASSERT_NIL_P(
+        Module::open({
+            .program = testutil::compile_text(client, SHARED_FUNCS),
+            .modules =
+                {capture,
+                 std::make_shared<stl::stateful::Module>(
+                     vars,
+                     std::make_shared<stl::series::State>(),
+                     strings
+                 )},
+            .strings = strings,
+            .batch_capacity = batch_capacity,
+        })
+    );
+    return {std::move(capture), std::move(vars), std::move(mod)};
+}
+
+/// @brief returns count samples that start at offset and rise by step.
+x::telem::Series ramp(const size_t count, const double step, const double offset) {
+    std::vector<double> values(count);
+    for (size_t i = 0; i < count; i++)
+        values[i] = offset + (step * static_cast<double>(i));
+    return x::telem::Series(values);
+}
+
+/// @brief it should hold the growth of many nodes over large series to one capacity.
+TEST(BatchTest, SharesOneRegionAcrossNodes) {
+    auto shared = open_shared();
+    std::vector<Module::Function> funcs;
+    funcs.reserve(8);
+    for (int i = 0; i < 8; i++)
+        funcs.push_back(ASSERT_NIL_P(shared.mod->func("add")));
+    const auto a = ramp(100'000, 1, 0);
+    const auto b = x::telem::Series(0.5);
+    const auto before = shared.memory_size();
+    for (size_t i = 0; i < funcs.size(); i++)
+        EXPECT_EQ(
+            shared.run(funcs[i], "add" + std::to_string(i), a, b),
+            ramp(100'000, 1, 0.5).values<double>()
+        );
+    const auto grown = shared.memory_size() - before;
+    EXPECT_GT(grown, 0);
+    EXPECT_LE(grown, DEFAULT_BATCH_CAPACITY);
+}
+
+/// @brief it should reuse the region for a node that needs less than the last one.
+TEST(BatchTest, ReusesTheRegionForASmallerNode) {
+    auto shared = open_shared();
+    auto large = ASSERT_NIL_P(shared.mod->func("add"));
+    auto small = ASSERT_NIL_P(shared.mod->func("add"));
+    const auto b = x::telem::Series(0.5);
+    shared.run(large, "large", ramp(100'000, 1, 0), b);
+    const auto grown = shared.memory_size();
+    EXPECT_EQ(
+        shared.run(small, "small", ramp(5, 1, 0), b),
+        ramp(5, 1, 0.5).values<double>()
+    );
+    EXPECT_EQ(shared.memory_size(), grown);
+}
+
+/// @brief it should give each node that shares the region the samples of one call at a
+/// time, with a running sum carried across cycles.
+TEST(BatchTest, SharedRegionMatchesSampleBySample) {
+    auto shared = open_shared(200);
+    auto single = open_shared();
+    const std::vector<std::pair<std::string, std::string>> nodes{
+        {"sum", "sum"},
+        {"add", "add"},
+        {"sum2", "sum"},
+        {"add2", "add"},
+    };
+    std::vector<Module::Function> batched;
+    std::vector<Module::Function> each;
+    for (const auto &[key, fn]: nodes) {
+        batched.push_back(ASSERT_NIL_P(shared.mod->func(fn)));
+        each.push_back(ASSERT_NIL_P(single.mod->func(fn)));
+    }
+    size_t start = 0;
+    for (const size_t count: {10, 257}) {
+        const auto shift = static_cast<double>(start);
+        const auto a = ramp(count, 0.5, (0.5 * shift) - 3);
+        const auto b = ramp(count, 1, shift + 0.25);
+        for (size_t i = 0; i < nodes.size(); i++)
+            EXPECT_EQ(
+                shared.run(batched[i], nodes[i].first, a, b),
+                single.each(each[i], nodes[i].first, a, b)
+            ) << nodes[i].first;
+        start += count;
+    }
+}
+
+/// @brief it should grow the region in place as the series of a node grows.
+TEST(BatchTest, GrowsTheRegionInPlace) {
+    auto shared = open_shared();
+    auto func = ASSERT_NIL_P(shared.mod->func("add"));
+    const auto before = shared.memory_size();
+    for (const size_t count: {1'000, 100'000})
+        EXPECT_EQ(
+            shared.run(func, "add", ramp(count, 1, 0), x::telem::Series(0.5)),
+            ramp(count, 1, 0.5).values<double>()
+        );
+    EXPECT_LE(shared.memory_size() - before, DEFAULT_BATCH_CAPACITY);
+}
+
+/// @brief it should run one sample at a time when guest memory cannot hold the
+/// region, and give the same samples.
+TEST(BatchTest, FallsBackWhenGuestMemoryIsFull) {
+    const std::vector<std::pair<uint64_t, std::vector<size_t>>> cases{
+        {0, {1'000}},
+        {1, {1'000, 100'000}},
+    };
+    for (const auto &[free, counts]: cases) {
+        auto shared = open_shared();
+        auto func = ASSERT_NIL_P(shared.mod->func("add"));
+        shared.fill(free);
+        const auto full = shared.memory_size() + (free * 65536);
+        for (const auto count: counts)
+            EXPECT_EQ(
+                shared.run(func, "add", ramp(count, 1, 0), x::telem::Series(0.5)),
+                ramp(count, 1, 0.5).values<double>()
+            ) << free
+              << " " << count;
+        EXPECT_LE(shared.memory_size(), full);
+    }
+}
+
+/// @brief it should report an arg of the wrong kind as an error, as the checked call
+/// does.
+TEST(FunctionCallTest, ReportsAnArgOfTheWrongKind) {
+    auto [mod, func] = open_pair(
+        "func sum() {a i32, b i32} i32 { return a + b }",
+        "sum"
+    );
+    std::vector<Module::Function::Result> results;
+    ASSERT_OCCURRED_AS(
+        func.call({1.5F, static_cast<int32_t>(2)}, results),
+        errors::WASM_TRAP
+    );
+}
+
+/// @brief it should give every sample type the kind and bits that sample_to_wasm
+/// gives it.
+TEST(RawTest, SampleToRawMatchesSampleToWasm) {
+    const std::vector<x::telem::SampleValue> values = {
+        -2.5,
+        3.5F,
+        int64_t{-7},
+        int32_t{-5},
+        int16_t{-3},
+        int8_t{-1},
+        uint64_t{9},
+        uint32_t{200},
+        uint16_t{300},
+        uint8_t{255},
+        x::telem::TimeStamp(42),
+        std::string("a"),
+    };
+    for (const auto &value: values) {
+        const auto [raw, kind] = sample_to_raw(value);
+        const auto val = sample_to_wasm(value);
+        EXPECT_EQ(kind, val.kind());
+        EXPECT_EQ(raw_bits(raw, kind), wasm_bits(val));
+    }
+}
+
+/// @brief it should keep the bits of a guest value of every numeric kind.
+TEST(RawTest, WasmToRawKeepsTheBits) {
+    const std::vector<wasmtime::Val> values = {
+        wasmtime::Val(int32_t{-3}),
+        wasmtime::Val(int64_t{-4}),
+        wasmtime::Val(1.25F),
+        wasmtime::Val(-2.5),
+    };
+    for (const auto &val: values)
+        EXPECT_EQ(raw_bits(wasm_to_raw(val), val.kind()), wasm_bits(val));
+}
+
+/// @brief it should give the kind of each numeric guest type, and V128 for others.
+TEST(RawTest, KindOfNamesNumericTypes) {
+    EXPECT_EQ(kind_of(wasmtime::ValType::i32()), wasmtime::ValKind::I32);
+    EXPECT_EQ(kind_of(wasmtime::ValType::i64()), wasmtime::ValKind::I64);
+    EXPECT_EQ(kind_of(wasmtime::ValType::f32()), wasmtime::ValKind::F32);
+    EXPECT_EQ(kind_of(wasmtime::ValType::f64()), wasmtime::ValKind::F64);
+    EXPECT_EQ(kind_of(wasmtime::ValType::v128()), wasmtime::ValKind::V128);
+    EXPECT_EQ(raw_bits(wasmtime_val_raw_t{}, wasmtime::ValKind::V128), uint64_t{0});
 }
 }

@@ -9,7 +9,7 @@
 
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined } from "@synnaxlabs/x/testutil";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ValidationError } from "@/index";
 import { query } from "@/query";
@@ -230,6 +230,29 @@ describe("Lists", () => {
     it("should return undefined from getCached before a fetch", () => {
       const { lists } = setup([rec("1", "a")]);
       expect(lists.list({ order: byName }).getCached()).toBeUndefined();
+    });
+  });
+
+  describe("matches", () => {
+    it("should match a cached record against the query with no fetch", () => {
+      const { lists, table, fetch } = setup([]);
+      table.set("1", rec("1", "a", 2));
+      table.set("2", rec("2", "b", 0));
+      const list = lists.list({ min: 1 });
+      expect(list.matches("1")).toBe(true);
+      expect(list.matches("2")).toBe(false);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("should return null for a key that the cache does not hold", () => {
+      const { lists } = setup([rec("1", "a")]);
+      expect(lists.list({ min: 1 }).matches("1")).toBeNull();
+    });
+
+    it("should return null for a search, which only the Core can match", () => {
+      const { lists, table } = setup([]);
+      table.set("1", rec("1", "a"));
+      expect(lists.list({ searchTerm: "a" }).matches("1")).toBeNull();
     });
   });
 
@@ -1134,6 +1157,51 @@ describe("Lists", () => {
       expect(onError).toHaveBeenCalledWith(
         new Error("failed to notify thing list subscriber"),
       );
+    });
+  });
+
+  describe("close", () => {
+    it("should notify no subscriber of a fetch that ends after a close", async () => {
+      const { lists, fetch } = setup([rec("1", "a")]);
+      const handler = vi.fn();
+      const list = lists.list({ order: byName });
+      list.onChange(handler);
+      const page = Promise.withResolvers<Rec[]>();
+      fetch.mockImplementationOnce(async () => await page.promise);
+      const reading = list.retrieve();
+      await expect.poll(() => fetch.mock.calls.length).toBe(1);
+      lists.close();
+      page.resolve([rec("1", "a")]);
+      expect(names(await reading)).toEqual(["a"]);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("should fetch nothing after a close for a change during a search fetch", async () => {
+      const { lists, table, fetch } = setup([rec("1", "ab")]);
+      const list = lists.list({ searchTerm: "a" });
+      list.onChange(vi.fn());
+      const page = Promise.withResolvers<Rec[]>();
+      fetch.mockImplementationOnce(async () => await page.promise);
+      const reading = list.retrieve();
+      await expect.poll(() => fetch.mock.calls.length).toBe(1);
+      table.set("2", rec("2", "ac"));
+      lists.close();
+      page.resolve([rec("1", "ab")]);
+      await reading;
+      await sleep.sleep(TimeSpan.milliseconds(space.DEFAULT_DEBOUNCE.milliseconds * 2));
+      expect(fetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("should set no timer when a subscriber leaves after a close", () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const { lists } = setup([], { teardownGrace: TimeSpan.minutes(1) });
+      const release = lists.list({ order: byName }).onChange(vi.fn());
+      lists.close();
+      release();
+      expect(vi.getTimerCount()).toBe(0);
     });
   });
 });

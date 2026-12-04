@@ -20,6 +20,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/pkg/release"
@@ -59,7 +60,8 @@ func NewCmd(cfg release.Config) *cobra.Command {
 		RunE: runUpdate(cfg),
 	}
 	group.Flags().String(flagFile, "", "Path of the Core binary to update to")
-	group.Flags().Duration(
+	duration.AddFlag(
+		group.Flags(),
 		flagTimeout,
 		10*time.Minute,
 		"How long to wait for the new Core service to commit the update",
@@ -76,7 +78,7 @@ func runUpdate(cfg release.Config) func(*cobra.Command, []string) error {
 		if err != nil {
 			return err
 		}
-		timeout, err := cmd.Flags().GetDuration(flagTimeout)
+		timeout, err := duration.Parse(cmd.Flags().Lookup(flagTimeout).Value.String())
 		if err != nil {
 			return err
 		}

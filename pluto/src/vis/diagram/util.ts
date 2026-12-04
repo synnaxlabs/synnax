@@ -24,12 +24,19 @@ export const selectNode = (key: string): HTMLDivElement => {
 };
 
 const NODE_CONTENT_SELECTOR = ".react-flow__node, .react-flow__node *";
+const SELECTED_CONTENT_SELECTOR =
+  ".react-flow__node.selected, .react-flow__node.selected *, .react-flow__edge.selected path";
 
 /// @returns the screen bounds of every node under root and everything rendered inside
 /// it, or null when no node is rendered. React Flow only measures a node's own box,
-/// which misses content positioned outside it (a label).
-export const selectNodesScreenBounds = (root: HTMLElement): box.Box | null => {
-  const rects = Array.from(root.querySelectorAll(NODE_CONTENT_SELECTOR), (el) =>
+/// which misses content positioned outside it (a label). With selected, the bounds
+/// span only the selected nodes and edges.
+export const selectNodesScreenBounds = (
+  root: HTMLElement,
+  selected: boolean = false,
+): box.Box | null => {
+  const selector = selected ? SELECTED_CONTENT_SELECTOR : NODE_CONTENT_SELECTOR;
+  const rects = Array.from(root.querySelectorAll(selector), (el) =>
     el.getBoundingClientRect(),
   ).filter((r) => r.width !== 0 && r.height !== 0);
   return rects.length === 0 ? null : box.bound(rects);
@@ -46,6 +53,26 @@ export const internalNodeBox = (node: InternalNode | null): box.Box => {
   const { width, height } = node.measured;
   if (width == null || height == null) return box.ZERO;
   return box.construct(node.internals.positionAbsolute, { width, height });
+};
+
+/**
+ * nodeAt returns the key of the topmost node that holds a point in flow coordinates,
+ * among the nodes that keep accepts, or null when none does. A node holds a point
+ * within its measured box.
+ */
+export const nodeAt = (
+  nodes: Iterable<InternalNode>,
+  point: xy.XY,
+  keep: (key: string) => boolean,
+): string | null => {
+  let top: InternalNode | null = null;
+  for (const node of nodes) {
+    if (!keep(node.id)) continue;
+    const b = internalNodeBox(node);
+    if (box.areaIsZero(b) || !box.contains(b, point)) continue;
+    if (top == null || node.internals.z >= top.internals.z) top = node;
+  }
+  return top?.id ?? null;
 };
 
 interface HandleGeometry {

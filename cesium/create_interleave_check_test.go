@@ -139,7 +139,7 @@ var _ = Describe("Create interleavings", func() {
 		}()
 		Eventually(create.held).Should(BeClosed())
 		deleted := make(chan error, 1)
-		go func() { deleted <- db.DeleteChannels([]cesium.ChannelKey{index}) }()
+		go func() { deleted <- db.Delete([]cesium.ChannelKey{index}) }()
 		Eventually(deleted).Should(Receive(BeNil()))
 		create.release()
 		Eventually(created).Should(Receive(SatisfyAll(

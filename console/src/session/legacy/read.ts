@@ -32,7 +32,7 @@ const tauriReader = (): Reader => {
   return async (key) => (await store.get(key)) ?? null;
 };
 
-// The pre-IndexedDB browser build namespaced localStorage by the store's file name.
+// The pre-IndexedDB browser build namespaced localStorage by the store's filename.
 const localStorageReader = (): Reader => {
   const read = (key: string): unknown => {
     const item = localStorage.getItem(`${STORE_PATH}:${key}`);

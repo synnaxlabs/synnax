@@ -471,12 +471,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # On cancel, the runner signals only the step's shell, so the step execs Bazel.
       - name: Build Driver (macOS)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
-          bazel build "${flags[@]}" --config=opt-unix //driver
+          exec bazel build "${flags[@]}" --config=opt-unix //driver
 
       - name: Extract debug symbols (macOS)
         if:
@@ -752,6 +753,7 @@ jobs:
       - name: Set up pnpm and Node.js
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           # The Linux and macOS build bots keep their pnpm store on a persistent volume.
           # The Windows bots keep it on NVMe next to node_modules, which a stop wipes,

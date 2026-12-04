@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -77,9 +78,124 @@ var _ = Describe("Runner", func() {
 	}
 
 	Describe("Run", func() {
-		It("Should return nil at once", func(ctx SpecContext) {
-			Expect(open(waitRun).Run(ctx)).To(Succeed())
+		// openIdle returns a Runner whose Run the spec starts itself.
+		openIdle := func(run func(context.Context) error) *driver.Runner {
+			GinkgoHelper()
+			r := MustSucceed(driver.NewRunner(driver.RunnerConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Task:    t,
+				Open: func(context.Context) (func(context.Context) error, error) {
+					return run, nil
+				},
+			}))
+			DeferCleanup(func() { Expect(r.Stop()).To(Succeed()) })
+			return r
+		}
+
+		It(
+			"Should run a run that a start opened before Run started",
+			func(ctx SpecContext) {
+				started := make(chan struct{})
+				r := openIdle(func(ctx context.Context) error {
+					close(started)
+					return waitRun(ctx)
+				})
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				Consistently(started, 20*time.Millisecond).ShouldNot(BeClosed())
+				StartRun(r.Run)
+				Eventually(started).Should(BeClosed())
+			},
+		)
+
+		It(
+			"Should end the run with no status when its ctx ends",
+			func(ctx SpecContext) {
+				var (
+					started = make(chan struct{})
+					ended   = make(chan struct{})
+				)
+				r := openIdle(func(ctx context.Context) error {
+					close(started)
+					<-ctx.Done()
+					close(ended)
+					return ctx.Err()
+				})
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				stop := StartRun(r.Run)
+				Eventually(started).Should(BeClosed())
+				stop()
+				Expect(ended).To(BeClosed())
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Started task"))
+				Expect(stat.Details.Running).To(BeTrue())
+			},
+		)
+
+		It("Should run a run it did not reach on its ended ctx", func(ctx SpecContext) {
+			var released atomic.Bool
+			r := openIdle(func(ctx context.Context) error {
+				released.Store(ctx.Err() != nil)
+				return nil
+			})
+			Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+			runCtx, cancel := context.WithCancelCause(ctx)
+			cancel(errors.New("stopped"))
+			Expect(r.Run(runCtx)).To(Succeed())
+			Expect(released.Load()).To(BeTrue())
 		})
+
+		It(
+			"Should release the run of a start after Run returned",
+			func(ctx SpecContext) {
+				var released atomic.Bool
+				r := openIdle(func(ctx context.Context) error {
+					released.Store(ctx.Err() != nil)
+					return nil
+				})
+				runCtx, cancel := context.WithCancelCause(ctx)
+				cancel(errors.New("stopped"))
+				Expect(r.Run(runCtx)).To(Succeed())
+				Expect(r.Start(ctx, "cmd-1")).
+					To(MatchError(ContainSubstring("the task is stopping")))
+				Expect(released.Load()).To(BeTrue())
+				stat := retrieve(ctx)
+				Expect(stat.Message).To(Equal("Failed to start task"))
+				Expect(stat.Details.Running).To(BeFalse())
+				Expect(r.Stop()).To(Succeed())
+			},
+		)
+
+		DescribeTable(
+			"Should end a run that Run has not claimed",
+			func(ctx SpecContext, stop func(context.Context, *driver.Runner) error) {
+				var released atomic.Bool
+				r := openIdle(func(ctx context.Context) error {
+					released.Store(ctx.Err() != nil)
+					return nil
+				})
+				Expect(r.Start(ctx, "cmd-1")).To(Succeed())
+				stopped := make(chan error, 1)
+				go func() { stopped <- stop(ctx, r) }()
+				Consistently(stopped, 20*time.Millisecond).ShouldNot(Receive())
+				StartRun(r.Run)
+				Eventually(stopped).Should(Receive(Succeed()))
+				Expect(released.Load()).To(BeTrue())
+			},
+			Entry("with Stop", func(_ context.Context, r *driver.Runner) error {
+				return r.Stop()
+			}),
+			Entry(
+				"with a stop command",
+				func(ctx context.Context, r *driver.Runner) error {
+					return r.Exec(
+						ctx,
+						task.Command{Task: t.Key, Type: "stop", Key: "cmd-2"},
+					)
+				},
+			),
+		)
 	})
 
 	Describe("NewRunner", func() {

@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from synnax import resource
+from synnax import group, resource
 
 EFFECT_RESTRICT: Literal["restrict"] = "restrict"
 
@@ -60,17 +60,20 @@ class Entry(BaseModel):
         effect: Is what the change does to the record.
         choices: Are the picks the caller may make, empty when it has none.
         default: Is the pick that applies when the caller makes none.
+        path: Is the path of the deleted channel of a tombstone entry, with its segments
+            joined by a dot. Absent on other entries.
     """
 
     record: resource.ID
     effect: Effect
     choices: list[Effect] = Field(default_factory=list)
     default: Effect | None = None
+    path: str | None = None
 
 
 class Hidden(BaseModel):
-    """Counts the entries whose records the caller cannot see, by effect. Counts name no
-    record.
+    """Counts, by effect, the entries that the caller cannot see: their records, or a
+    folder on their paths. Counts name no record.
 
     Attributes:
         restrict: Is the number of hidden entries that stop the change.
@@ -102,9 +105,25 @@ class DeleteChange(BaseModel):
     records: list[resource.ID] = Field(default_factory=list)
 
 
+class DeleteGroupsChange(BaseModel):
+    """Deletes channel folders and the tombstones in them."""
+
+    type: Literal["delete_groups"] = "delete_groups"
+    groups: list[group.Key] = Field(default_factory=list)
+
+
+class UngroupGroupsChange(BaseModel):
+    """Moves the channels, folders, and tombstones in channel folders to their parents,
+    then deletes the folders.
+    """
+
+    type: Literal["ungroup_groups"] = "ungroup_groups"
+    groups: list[group.Key] = Field(default_factory=list)
+
+
 # Is a change that a plan covers.
 Change = Annotated[
-    DeleteChange,
+    DeleteChange | DeleteGroupsChange | UngroupGroupsChange,
     Field(discriminator="type"),
 ]
 
@@ -116,8 +135,8 @@ class Plan(BaseModel):
         entries: Are the records that the change touches, sorted by record.
         kept: Is the number of records that hold a deleted record and keep it with no
             change. They need no pick, so they are not entries.
-        hidden: Counts the entries whose records the caller cannot see. One pick covers
-            the ones that stop the change.
+        hidden: Counts the entries that the caller cannot see: their records, or a
+            folder on their paths. One pick covers the ones that stop the change.
         token: Is the hex form of a hash of the change, each visible entry, and the
             hidden counts, with the caller's picks. Apply refuses a token that no longer
             matches.
@@ -168,8 +187,22 @@ class DeleteResponse(BaseModel):
     plan: Plan
 
 
+class DeleteGroupsResponse(BaseModel):
+    """Answers a delete of channel folders."""
+
+    type: Literal["delete_groups"] = "delete_groups"
+    plan: Plan
+
+
+class UngroupGroupsResponse(BaseModel):
+    """Answers an ungroup of channel folders."""
+
+    type: Literal["ungroup_groups"] = "ungroup_groups"
+    plan: Plan
+
+
 # Is the plan of a change, under the type of the change.
 Response = Annotated[
-    DeleteResponse,
+    DeleteResponse | DeleteGroupsResponse | UngroupGroupsResponse,
     Field(discriminator="type"),
 ]

@@ -14,13 +14,13 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // OpenIterator opens an iterator over the channels of cfg. It returns an error for a
-// channel that db does not hold, and for a virtual channel, which stores no data.
+// channel that db does not hold.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
@@ -43,34 +43,28 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		}
 	}()
 	for _, key := range cfg.Channels {
-		if uDB, ok := db.mu.dbs.unary[key]; ok {
-			if ch := uDB.Channel(); !ch.IsIndex {
-				idx := db.mu.dbs.unary[ch.Index]
-				release, err := idx.Retain()
-				if err != nil {
-					return nil, err
-				}
-				releases = append(releases, release)
-			}
-			u, err := uDB.OpenIterator(unary.IteratorConfig{
-				Bounds:        cfg.Bounds,
-				AutoChunkSize: cfg.AutoChunkSize,
-				Reduction:     cfg.Reduction,
-				Cache:         cache,
-			})
+		uDB, ok := db.mu.dbs.unary[key]
+		if !ok {
+			return nil, channel.Wrap(key, channel.ErrNotFound)
+		}
+		if ch := uDB.Channel(); !ch.IsIndex {
+			idx := db.mu.dbs.unary[ch.Index]
+			release, err := idx.Retain()
 			if err != nil {
 				return nil, err
 			}
-			internal = append(internal, u)
-			continue
+			releases = append(releases, release)
 		}
-		if vdb, ok := db.mu.dbs.virtual[key]; ok {
-			return nil, channel.Wrap(vdb.Channel().Key, errors.Wrap(
-				query.ErrUnsupported,
-				"cannot open an iterator on a virtual channel",
-			))
+		u, err := uDB.OpenIterator(unary.IteratorConfig{
+			Bounds:        cfg.Bounds,
+			AutoChunkSize: cfg.AutoChunkSize,
+			Reduction:     cfg.Reduction,
+			Cache:         cache,
+		})
+		if err != nil {
+			return nil, err
 		}
-		return nil, channel.Wrap(key, channel.ErrNotFound)
+		internal = append(internal, u)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
 	return &Iterator{
@@ -80,5 +74,6 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		limited:   limited,
 		chunkSize: db.chunkSize,
 		ins:       db.Instrumentation,
+		guard:     &db.guard,
 	}, nil
 }

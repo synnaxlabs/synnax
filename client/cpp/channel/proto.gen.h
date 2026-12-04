@@ -232,6 +232,22 @@ Operation::from_proto(const ::service::channel::pb::Operation &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
+CommandStatePair::to_proto() const {
+    ::service::channel::pb::CommandStatePair pb;
+    pb.set_command(this->command);
+    if (this->state.has_value()) pb.set_state(*this->state);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<CommandStatePair, x::errors::Error>
+CommandStatePair::from_proto(const ::service::channel::pb::CommandStatePair &pb) {
+    CommandStatePair cpp;
+    cpp.command = pb.command();
+    if (pb.has_state()) cpp.state = pb.state();
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::api::channel::pb::Channel, x::errors::Error>
 Channel::to_proto() const {
     ::api::channel::pb::Channel pb;
