@@ -10,6 +10,7 @@
 import { DataType, type schematic } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -36,6 +37,7 @@ import { PartsMenu } from "@/schematic/testutil";
 import { controlTest } from "@/telem/control/aether/testutil";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 import { diagram } from "@/vis/diagram/aether";
+import { BINDINGS } from "@/vis/diagram/testutil";
 import { latestSample } from "@/vis/latestSample/aether";
 import { canvasTest } from "@/vis/render/testutil";
 import { setpoint } from "@/vis/setpoint/aether";
@@ -105,28 +107,30 @@ const renderSchematic = async (
   // A tooltip that shows again does so at once, so a spec sees it before it settles.
   const View = (): ReactElement => (
     <Triggers.Provider>
-      <Tooltip.Config skipDelay={TimeSpan.HOUR}>
-        <Errors.SuspenseBoundary loading={null}>
-          <Schematic.Suspended schematicKey={key}>
-            <Schematic.Schematic
-              editable={editable}
-              visible
-              viewport={{ position: xy.ZERO, zoom: 1 }}
-              onViewportChange={() => {}}
-              onEditableChange={() => {}}
-              fitViewOnResize={false}
-              setFitViewOnResize={() => {}}
-              viewportMode="zoom"
-              onViewportModeChange={() => {}}
-              selected={selected}
-              onSelectionChange={onSelectionChange}
-              menu={<PartsMenu />}
-            >
-              {children}
-            </Schematic.Schematic>
-          </Schematic.Suspended>
-        </Errors.SuspenseBoundary>
-      </Tooltip.Config>
+      <Shortcut.Provider bindings={BINDINGS} os="Windows">
+        <Tooltip.Config skipDelay={TimeSpan.HOUR}>
+          <Errors.SuspenseBoundary loading={null}>
+            <Schematic.Suspended schematicKey={key}>
+              <Schematic.Schematic
+                editable={editable}
+                visible
+                viewport={{ position: xy.ZERO, zoom: 1 }}
+                onViewportChange={() => {}}
+                onEditableChange={() => {}}
+                fitViewOnResize={false}
+                setFitViewOnResize={() => {}}
+                viewportMode="zoom"
+                onViewportModeChange={() => {}}
+                selected={selected}
+                onSelectionChange={onSelectionChange}
+                menu={<PartsMenu />}
+              >
+                {children}
+              </Schematic.Schematic>
+            </Schematic.Suspended>
+          </Errors.SuspenseBoundary>
+        </Tooltip.Config>
+      </Shortcut.Provider>
     </Triggers.Provider>
   );
   let utils!: ReturnType<typeof render>;
@@ -418,6 +422,43 @@ describe("Schematic", () => {
       await utils.findByText("Pump");
       fireEvent.contextMenu(pane(utils));
       expect(onSelectionChange).toHaveBeenCalledWith([]);
+    });
+  });
+
+  describe("escape", () => {
+    const renderFocused = async (selected: string[]) => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(PUMP, { selected, onSelectionChange });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      onSelectionChange.mockClear();
+      return { container, onSelectionChange };
+    };
+
+    // Returns false when a command took the key, since it then prevents its default.
+    const pressEscape = async (target: HTMLElement): Promise<boolean> => {
+      let free = true;
+      await act(async () => {
+        free = fireEvent.keyDown(target, { key: "Escape", code: "Escape" });
+        fireEvent.keyUp(target, { key: "Escape", code: "Escape" });
+      });
+      return free;
+    };
+
+    it("should clear the selection on Escape and take the key", async () => {
+      const { container, onSelectionChange } = await renderFocused(["n1"]);
+      expect(await pressEscape(container)).toBe(false);
+      expect(onSelectionChange).toHaveBeenCalledWith([]);
+    });
+
+    it("should leave Escape to the next area with nothing selected", async () => {
+      const { container, onSelectionChange } = await renderFocused([]);
+      expect(await pressEscape(container)).toBe(true);
+      expect(onSelectionChange).not.toHaveBeenCalled();
     });
   });
 

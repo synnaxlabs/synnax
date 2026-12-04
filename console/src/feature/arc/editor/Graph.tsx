@@ -52,7 +52,6 @@ export const Graph = (): ReactElement => {
     <>
       <Vis.GPUBoundary name="Arcs">
         <Base.Graph.Editor
-          enableTriggers={isCurrentlyEditable}
           extraMenuItems={renderExtraMenuItems}
           viewport={viewport}
           viewportMode={viewportMode}

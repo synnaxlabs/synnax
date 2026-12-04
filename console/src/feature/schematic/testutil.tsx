@@ -217,7 +217,10 @@ export interface RenderSchematicOptions {
   bindings?: Record<string, string[]>;
 }
 
-const BINDINGS = Command.createBindings(Schematic.COMMANDS);
+const BINDINGS = Command.createBindings([
+  ...Schematic.COMMANDS,
+  ...Vis.DIAGRAM_COMMANDS,
+]);
 
 /**
  * renderSchematic creates a schematic on the server, mounts Component inside the panel
