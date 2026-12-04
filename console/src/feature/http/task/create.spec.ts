@@ -37,7 +37,9 @@ describe("HTTP.Task create", () => {
     expect(tsk.config.device).toBe(httpServer.key);
   });
 
-  it("should leave the server empty when none is given", async () => {
+  it("should leave the server empty when several servers exist", async () => {
+    await createHTTPServer(client);
+    await createHTTPServer(client);
     const tsk = await createWithHook(HTTP.Task.useCreateRead, HTTP.Task.READ_SCHEMAS);
     expect(tsk.config.device).toBeUndefined();
   });
