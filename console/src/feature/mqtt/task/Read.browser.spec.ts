@@ -2936,6 +2936,8 @@ describe("MQTT read form", () => {
             createBinaryField("flow", 8, 16),
             // A big-endian start bit names the most significant bit of the field.
             createBinaryField("level", 7, 16, "big_endian"),
+            // Bits 1 and 0 of byte 2, then bits 7 and 6 of byte 3.
+            createBinaryField("tilt", 17, 4, "big_endian"),
           ],
         });
         await scanner.answer(sampled("binary", "0a1b2c3d"));
@@ -2949,6 +2951,8 @@ describe("MQTT read form", () => {
         await waitFor(() => expect(marked()).toEqual(["1B", "2C"]));
         fireEvent.click(screen.getByRole("treeitem", { name: /level/ }));
         await waitFor(() => expect(marked()).toEqual(["0A", "1B"]));
+        fireEvent.click(screen.getByRole("treeitem", { name: /tilt/ }));
+        await waitFor(() => expect(marked()).toEqual(["2C", "3D"]));
       });
 
       it("should say where a binary field reads past the bytes shown", async () => {
