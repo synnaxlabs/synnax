@@ -857,8 +857,8 @@ func (s *State) takeBackSegment(
 			ch.respan()
 			seals = append(seals, s.sealVisible(w, seg))
 		}
-		ch.checkViews()
 	}
+	ch.checkViews()
 	if gone {
 		ch.publishCut()
 	} else {
