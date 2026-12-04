@@ -10,7 +10,7 @@
 // @vitest-environment jsdom
 
 import { ResizeObserver } from "@juggle/resize-observer";
-import { uuid } from "@synnaxlabs/x";
+import { runtime, uuid } from "@synnaxlabs/x";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import {
   afterAll,
@@ -67,6 +67,7 @@ const MACHINE: Licenses.Machine = {
   seat: null,
 };
 const FILENAME = "Test-rig-Test-stand.lic";
+const MOD = runtime.getOS() === "macOS" ? { metaKey: true } : { ctrlKey: true };
 
 const renderActivate = (props: Partial<Licenses.ActivateProps> = {}): void => {
   render(
@@ -137,6 +138,14 @@ describe("Licenses.Activate", () => {
       fingerprint: [HASH_A],
       handoff: "code",
     });
+  });
+
+  it("should activate on Mod+Enter", async () => {
+    const fetch = stubActivate();
+    renderActivate();
+    fireEvent.keyDown(document.body, { key: "Enter", ...MOD });
+    expect(await screen.findByText("Test stand is activated")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("should let a machine try a license with every seat taken", async () => {
