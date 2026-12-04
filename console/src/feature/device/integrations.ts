@@ -52,7 +52,7 @@ export const NETWORK: Network[] = [
     ContextMenuItems: OPCUA.ContextMenuItems,
     RackMenuItems: OPCUA.Device.RackMenuItems,
   },
-  { ...Modbus.Device.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
+  { ...Modbus.Server.NETWORK, ContextMenuItems: Modbus.ContextMenuItems },
   { ...HTTP.Device.NETWORK, ContextMenuItems: HTTP.ContextMenuItems },
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
@@ -104,18 +104,3 @@ const typed = (h: Hardware): Hardware => {
  * the typed device table, and LabJack does too with `typedLabJackDevices` on.
  */
 export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
-
-const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
-  ...(FLAGS.typedModbusServers
-    ? { [Modbus.Device.INTEGRATION_KEY]: Modbus.Server.Connect }
-    : {}),
-};
-
-/**
- * The integrations that the connect picker connects by address. With
- * `typedModbusServers` on, a new Modbus server goes to its typed server table.
- */
-export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
-  const Connect = TYPED_CONNECTS[n.key];
-  return Connect == null ? n : { ...n, Connect };
-});
