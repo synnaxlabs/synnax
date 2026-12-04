@@ -84,7 +84,7 @@ const normalize = (text: string): string => Shortcut.format(Shortcut.parse(text)
 export const isSingleKey = (text: string): boolean => {
   const [first] = Shortcut.parse(text);
   if (first == null || first.mod || first.control || first.alt) return false;
-  return first.key.length === 1 || first.key === "Space";
+  return first.key.length === 1 || first.key === "Space" || first.key === "Plus";
 };
 
 export interface BindingsParams {
