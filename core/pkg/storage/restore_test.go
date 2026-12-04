@@ -272,6 +272,24 @@ var _ = Describe("Undo", func() {
 		MustSucceed(newBackups(dir).Restore(name))
 	})
 
+	DescribeTable(
+		"Should finish a restore that did not finish",
+		func(ctx SpecContext, backup int, version string) {
+			openAt(ctx, dir, "0.58.0")
+			openAt(ctx, dir, "0.59.0")
+			openAt(ctx, dir, "0.60.0")
+			MustSucceed(newBackups(dir).Undo())
+			name := MustSucceed(newBackups(dir).List())[backup].Name
+			writeFile(filepath.Join(dir, restoreMarkerFile), name)
+			res := MustSucceed(newBackups(dir).Undo())
+			Expect(res.Backup.Name).To(Equal(name))
+			Expect(recordedVersion(dir)).To(Equal(version))
+			Expect(filepath.Join(dir, restoreMarkerFile)).ToNot(BeAnExistingFile())
+		},
+		Entry("of the newest backup after it wrote the version", 1, "0.59.0"),
+		Entry("of an older backup", 0, "0.58.0"),
+	)
+
 	It("Should not undo twice when the backup has no version", func(ctx SpecContext) {
 		openAt(ctx, dir, "0.59.0")
 		Expect(os.Remove(filepath.Join(dir, "VERSION"))).To(Succeed())
