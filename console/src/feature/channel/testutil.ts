@@ -20,9 +20,11 @@ import {
 import { uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { expect } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { CSS } from "@/platform/css";
 import { findLastButton } from "@/platform/modals/testutil";
 import { Tree } from "@/platform/tree";
 import {
@@ -104,10 +106,14 @@ export const createSchematic = async (
   });
 };
 
-/** Opens the delete dialog of channels from the channel tree menu, as client. */
+/**
+ * Opens the delete dialog of channels from the channel tree menu, as client. extra
+ * renders beside the menu, such as a feed of the statuses that the dialog adds.
+ */
 export const openDelete = async (
   client: Synnax,
   channels: channel.Channel[],
+  extra?: ReactNode,
 ): Promise<void> => {
   const menu = Channel.TREE_ITEMS.channel.ContextMenu;
   assertDefined(menu);
@@ -116,8 +122,26 @@ export const openDelete = async (
     resources: channels.map((ch) =>
       createResource(channel.resourceID(ch.key), ch.name),
     ),
+    extra,
   });
   fireEvent.click(await screen.findByText("Delete"));
+};
+
+/** Returns the drawn box of a check, inside the larger area that takes its click. */
+export const boxOf = (check: HTMLElement): Element => {
+  const box = check.nextElementSibling;
+  assertDefined(box);
+  return box;
+};
+
+/** Returns the right edge of the content of the delete dialog entry that holds el. */
+export const entryEndOf = (el: Element): number => {
+  const entry = el.closest(`.${CSS.BE("impact", "entry")}`);
+  assertDefined(entry);
+  return (
+    entry.getBoundingClientRect().right -
+    parseFloat(getComputedStyle(entry).paddingRight)
+  );
 };
 
 /** Finds the selector of the pick for the record named name in the delete dialog. */
