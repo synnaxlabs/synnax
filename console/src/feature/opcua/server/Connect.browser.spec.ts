@@ -17,11 +17,7 @@ import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
 import type { Device } from "@/platform/device";
 import { createRunningRack } from "@/platform/device/testutil";
-import {
-  findButton,
-  pressSaveTrigger,
-  renderModalOpener,
-} from "@/platform/modals/testutil";
+import { findButton, pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import {
   answerCommand,
@@ -79,7 +75,7 @@ type Opened = Awaited<ReturnType<typeof openStored>>;
 /** Passes the next test, saves the server, and returns its stored security. */
 const saveSecurity = async ({ scan, result }: Opened) => {
   const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
-  pressSaveTrigger();
+  pressSubmit();
   await accepted.answered;
   const key = await result();
   if (key == null) throw new Error("the modal closed without a server");
@@ -101,7 +97,7 @@ const createPrivateCertificate = async () =>
 
 const testThroughGrant = async (scan: task.Task): Promise<void> => {
   const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-  pressSaveTrigger();
+  pressSubmit();
   expect((await answered).args).toEqual({ grant: expect.any(String) });
 };
 
@@ -132,7 +128,7 @@ const offerCertificate = async (scan: task.Task): Promise<void> => {
     message: "Server certificate not trusted",
     data: { serverCertificate: SERVER_CERTIFICATE },
   });
-  pressSaveTrigger();
+  pressSubmit();
   await offered.answered;
   await screen.findByText(SERVER_CERTIFICATE.subject);
 };
@@ -141,7 +137,7 @@ describe("OPCUA.Server.useConnectModal", () => {
   it("should create the server once the Driver connects to it", async () => {
     const { scan, result } = await openOnRunningRack();
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     const cmd = await answered;
     // The command goes out in snake case, and the reader turns it back to camel case.
     expect(cmd.args).toMatchObject({
@@ -164,7 +160,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       target: { value: "operator" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
@@ -181,7 +177,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       variant: "error",
       message: "Failed to connect to server",
     });
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await screen.findByText("Failed to connect to server");
     expect(
@@ -215,7 +211,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     const endpoint = await screen.findByDisplayValue("opc.tcp://plc:4840");
     fireEvent.change(endpoint, { target: { value: "opc.tcp://other:4840" } });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     const cmd = await answered;
     expect(cmd.args).toHaveProperty("grant");
     await waitFor(async () => {
@@ -235,7 +231,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.blur(field);
     await screen.findByDisplayValue("10s");
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
@@ -264,7 +260,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       target: { value: "opc.tcp://new:4840" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
@@ -279,7 +275,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
     const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
     try {
-      pressSaveTrigger();
+      pressSubmit();
       const cmd = await awaitCommand(
         streamer,
         scan.key,
@@ -354,7 +350,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     await findDialogTriggerByText("No secret");
     expect(screen.queryByText("Invalid UUID")).toBeNull();
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     expect((await answered).args).not.toHaveProperty("grant");
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
@@ -367,7 +363,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(screen.getByText("Sign"));
     await screen.findByText("Basic 256-bit with SHA-256");
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
@@ -388,7 +384,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       message: "Server certificate not trusted",
       data: { serverCertificate: SERVER_CERTIFICATE },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await rejected.answered;
     await screen.findByText(SERVER_CERTIFICATE.subject);
     const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
@@ -480,7 +476,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       message: "Server certificate not trusted",
       data: { serverCertificate: SERVER_CERTIFICATE },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await offered.answered;
     await screen.findByText(SERVER_CERTIFICATE.subject);
     fireEvent.change(screen.getByPlaceholderText(ENDPOINT_PLACEHOLDER), {
@@ -498,7 +494,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     });
     fireEvent.click(screen.getByText("Sign"));
     fireEvent.click(await screen.findByText("Saved certificate"));
-    pressSaveTrigger();
+    pressSubmit();
     await screen.findByText("Certificate is required");
     await screen.findByText("Endpoint is required");
   });
@@ -507,7 +503,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     await openOnRunningRack();
     fireEvent.click(screen.getByText("Sign"));
     fireEvent.click(await screen.findByText("Pinned certificate"));
-    pressSaveTrigger();
+    pressSubmit();
     await screen.findByText("Certificate is required");
     expect(screen.queryByText("Invalid UUID")).toBeNull();
   });
@@ -522,7 +518,7 @@ describe("OPCUA.Server.useConnectModal", () => {
       description: "The server does not trust the Driver certificate.",
       data: { clientCertificateRejected: true },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await rejected.answered;
     await screen.findByText("The server does not trust the Driver certificate.");
     fireEvent.click(screen.getByText("Saved certificate"));
@@ -546,7 +542,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(await findOption("certificate", pinned.name));
     await findDialogTriggerByText(pinned.name);
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");
@@ -561,7 +557,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(screen.getByText("Sign"));
     fireEvent.click(await screen.findByText("Any certificate"));
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     expect((await answered).args).toMatchObject({
       serverConnection: { security: { serverTrust: { type: "validation_disabled" } } },
     });
@@ -633,7 +629,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     fireEvent.click(await screen.findByText("AES 256-bit with SHA-256"));
     fireEvent.click(screen.getByText("Sign and encrypt"));
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a server");

@@ -18,7 +18,7 @@ import { Modbus } from "@/feature/modbus";
 import { createModbusDevice } from "@/feature/modbus/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import {
   answerNextCommand,
   commitFieldInput,
@@ -91,7 +91,7 @@ describe("Modbus.Device.useConnectModal", () => {
     await selectFromDropdown("Word swap", "Big-endian");
     fireEvent.click(screen.getByRole("checkbox"));
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     const cmd = await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -219,7 +219,7 @@ describe("Modbus.Device.useConnectModal", () => {
         target: { value: host },
       });
       const { answered } = await answerNextCommand(client, scan);
-      pressSaveTrigger();
+      pressSubmit();
       await answered;
       const key = await result();
       if (key == null) throw new Error("the modal closed without a device");
@@ -249,7 +249,7 @@ describe("Modbus.Device.useConnectModal", () => {
     fireEvent.click(screen.getByText("Even"));
     fireEvent.click(await screen.findByText("None"));
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -285,7 +285,7 @@ describe("Modbus.Device.useConnectModal", () => {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -308,7 +308,7 @@ describe("Modbus.Device.useConnectModal", () => {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -332,7 +332,7 @@ describe("Modbus.Device.useConnectModal", () => {
       target: { value: "localhost" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
@@ -358,7 +358,7 @@ describe("Modbus.Device.useConnectModal", () => {
       variant: "error",
       message: "Connection refused",
     });
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     expect(await screen.findByText("Connection refused")).toBeTruthy();
   });

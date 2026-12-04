@@ -43,7 +43,7 @@ import {
 import {
   findButton,
   findLastButton,
-  pressSaveTrigger,
+  pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import {
@@ -183,7 +183,10 @@ const pick = async (
   );
 };
 
-const closeSelect = (): void => pressKey("Escape");
+const closeSelect = (): void => {
+  fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
+  fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
+};
 
 // names returns the names of the options in an open select, in order.
 const names = (options: ReturnType<typeof within>): Array<string | null> =>
@@ -308,7 +311,7 @@ describe("Schematic.Symbol.Edit.useModal", () => {
       await loadSVG(picker);
       const name = uniqueName("triggered_symbol");
       fireEvent.change(findNameInput(), { target: { value: name } });
-      pressSaveTrigger();
+      pressSubmit();
       await waitFor(async () => expect(await symbolNames(grp.key)).toContain(name));
     });
 

@@ -250,15 +250,15 @@ export const openModal = async <P,>(
   });
 
 /**
- * Presses the Ctrl+Enter save shortcut through the triggers provider. The provider
- * identifies keys by KeyboardEvent.code and treats a modifier as a held key rather than
- * an event flag, and a button's trigger fires on release.
+ * Presses Ctrl+Enter, the submit key of the spec Shortcut provider, on the focused
+ * element, as a browser sends it.
  */
-export const pressSaveTrigger = (): void => {
-  fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
-  fireEvent.keyDown(window, { code: "Enter" });
-  fireEvent.keyUp(window, { code: "Enter" });
-  fireEvent.keyUp(window, { key: "Control", code: "ControlLeft" });
+export const pressSubmit = (): void => {
+  const target = document.activeElement ?? document.body;
+  fireEvent.keyDown(target, { key: "Control", code: "ControlLeft", ctrlKey: true });
+  fireEvent.keyDown(target, { key: "Enter", code: "Enter", ctrlKey: true });
+  fireEvent.keyUp(target, { key: "Enter", code: "Enter", ctrlKey: true });
+  fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
 };
 
 /**

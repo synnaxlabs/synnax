@@ -16,7 +16,7 @@ import { Kafka } from "@/feature/kafka";
 import { createKafkaDevice } from "@/feature/kafka/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, selectFromDropdown } from "@/platform/task/testutil";
 import { getSwitchInput } from "@/testutil";
 
@@ -111,7 +111,7 @@ describe("Kafka.Device.useConnectModal", () => {
       target: { value: "localhost:9092" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
@@ -139,7 +139,7 @@ describe("Kafka.Device.useConnectModal", () => {
       target: { value: "localhost:9092" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -168,7 +168,7 @@ describe("Kafka.Device.useConnectModal", () => {
       message: "Failed to connect",
       description: "dial tcp 127.0.0.1:9092: connection refused",
     });
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     expect(
       await screen.findByText(
@@ -185,7 +185,7 @@ describe("Kafka.Device.useConnectModal", () => {
     fireEvent.change(screen.getByPlaceholderText("Cluster name"), {
       target: { value: uniqueName("kafka_cluster") },
     });
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Broker address is required")).toBeTruthy();
   });
 
@@ -213,7 +213,7 @@ describe("Kafka.Device.useConnectModal", () => {
     await createRunningRack(client, "kafka");
     await renderModalOpener(Kafka.Device.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText(/rack is required/i)).toBeTruthy();
   });
 });

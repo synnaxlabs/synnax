@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { Kafka } from "@/feature/kafka";
 import { createTypedCluster } from "@/feature/kafka/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { createSecret } from "@/platform/secret/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
@@ -46,7 +46,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
       client,
     });
     await screen.findByRole("dialog");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Host is required")).toBeTruthy();
   });
 
@@ -63,7 +63,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     const hosts = await screen.findAllByPlaceholderText("broker.example.com");
     fireEvent.change(hosts[0], { target: { value: "a.example.com" } });
     fireEvent.change(hosts[1], { target: { value: "b.example.com" } });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () => {
       const [cluster] = await client.kafka.clusters.retrieve({
         where: { name: { eq: name } },
@@ -85,7 +85,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue(cluster.name), {
       target: { value: renamed },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.kafka.clusters.retrieve({ key: cluster.key })).toMatchObject({
         name: renamed,
@@ -101,7 +101,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     await openEdit(cluster.key);
     await screen.findByDisplayValue(cluster.name);
     await selectFromDropdown("Plaintext", "TLS");
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.kafka.clusters.retrieve({ key: cluster.key })).toMatchObject({
         name: cluster.name,
@@ -123,7 +123,7 @@ describe("Kafka.Cluster.useConnectModal", () => {
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
     fireEvent.click(await findOption("secret", password.name));
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.kafka.clusters.retrieve({ key: cluster.key })).toMatchObject({
         auth: {
