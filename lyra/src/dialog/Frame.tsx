@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 import type { Component } from "@/component";
 import { context } from "@/context";
@@ -323,10 +324,14 @@ export const Frame = ({
         box.height(dialog),
         box.height(windowBox),
       );
-      return setState((prev) => {
-        if (modalPosition === prev.modalPosition) return prev;
-        return { ...prev, modalPosition };
-      });
+      // A render here commits every pending update, which can resize the dialog inside
+      // its own resize callback and loop the observer, so it renders only to move it.
+      // The committed class holds the current position.
+      const position = CSS.BM("dialog", "modal", "position", modalPosition);
+      if (dialogRef.current.classList.contains(position)) return;
+      // The position changes in the frame of the new size, so it never lags the size by
+      // a frame. The CSS then eases the top to the new position.
+      return flushSync(() => setState((prev) => ({ ...prev, modalPosition })));
     }
     let prefer = PREFERENCES;
     if (prevLocationPreference.current != null)

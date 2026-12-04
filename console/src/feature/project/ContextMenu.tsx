@@ -81,6 +81,7 @@ export const ContextMenu = ({
   const handleLink = Core.useCopyLinkToClipboard();
   const handleExport = Export.use();
   const store = Session.useStore();
+  const openKey = Session.Project.useSelectOptionalSelected();
   const confirm = Modals.useConfirmDelete({ type: "Project" });
   const { update: handleDelete } = Project.useDelete({
     beforeUpdate: async () => await confirm(projects),
@@ -118,29 +119,34 @@ export const ContextMenu = ({
       <Menu.Divider />
       {single != null && (
         <>
-          {canCreateLinePlot && (
-            <Menu.Item itemKey="createPlot" onClick={() => createPlot()}>
-              <PLinePlot.CreateIcon />
-              Create line plot
-            </Menu.Item>
-          )}
-          {canCreateLog && (
-            <Menu.Item itemKey="createLog" onClick={() => createLog()}>
-              <PLog.CreateIcon />
-              Create log
-            </Menu.Item>
-          )}
-          {canCreateTable && (
-            <Menu.Item itemKey="createTable" onClick={() => createTable()}>
-              <PTable.CreateIcon />
-              Create table
-            </Menu.Item>
-          )}
-          {canCreateSchematic && (
-            <Menu.Item itemKey="createSchematic" onClick={() => createSchematic()}>
-              <PSchematic.CreateIcon />
-              Create schematic
-            </Menu.Item>
+          {/* A create opens its tab in the open project. */}
+          {single.key === openKey && (
+            <>
+              {canCreateLinePlot && (
+                <Menu.Item itemKey="createPlot" onClick={() => createPlot()}>
+                  <PLinePlot.CreateIcon />
+                  Create line plot
+                </Menu.Item>
+              )}
+              {canCreateLog && (
+                <Menu.Item itemKey="createLog" onClick={() => createLog()}>
+                  <PLog.CreateIcon />
+                  Create log
+                </Menu.Item>
+              )}
+              {canCreateTable && (
+                <Menu.Item itemKey="createTable" onClick={() => createTable()}>
+                  <PTable.CreateIcon />
+                  Create table
+                </Menu.Item>
+              )}
+              {canCreateSchematic && (
+                <Menu.Item itemKey="createSchematic" onClick={() => createSchematic()}>
+                  <PSchematic.CreateIcon />
+                  Create schematic
+                </Menu.Item>
+              )}
+            </>
           )}
           <Menu.Divider />
           {canUpdate && (
@@ -173,7 +179,7 @@ export const ContextMenu = ({
               })
             }
           />
-          <Tree.CopyPropertiesContextMenuItem
+          <Tree.CopyJSONContextMenuItem
             resource={toResource(single)}
             retrieve={retrieve}
           />

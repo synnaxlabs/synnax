@@ -17,6 +17,7 @@ import { useRef } from "react";
 import { Palette } from "@/app/palette";
 import { Vis } from "@/app/vis";
 import { Panel } from "@/feature/panel";
+import { Schematic } from "@/feature/schematic";
 import { ContextMenu } from "@/platform/context-menu";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Selector } from "@/platform/selector";
@@ -30,6 +31,8 @@ const PREVENT_DEFAULT_ON: Triggers.Trigger[] = [
   // Browsers bind Ctrl+G to find next and Ctrl+Shift+G to find previous.
   Triggers.GROUP,
   Triggers.UNGROUP,
+  // Chrome binds Cmd+Option+C to inspect elements.
+  ...Object.values(Schematic.PROPERTIES_TRIGGERS),
 ];
 
 // Browsers act on these before the page sees them, so no hint may advertise them.

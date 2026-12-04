@@ -316,6 +316,37 @@ def run_and_expect_rejection(
     return None
 
 
+def assert_duplicate_channel_rejected(
+    case: TestCase,
+    task_a: DriverTask[sy.task.StartConfig],
+    task_b: DriverTask[sy.task.StartConfig],
+) -> None:
+    """Run task A, then fail the case unless the Driver rejects starting task B, which
+    uses a channel that task A already holds. Both tasks are cleaned up."""
+    case.client.tasks.configure(task_a)
+    case.log("  Task A configured")
+
+    rejected = False
+    try:
+        with task_a.run():
+            case.log("  Task A running")
+            case.client.tasks.configure(task_b)
+            case.log("  Task B configured (attempting run)")
+            message = run_and_expect_rejection(case.client, task_b)
+            if message is not None:
+                case.log(f"  Correctly rejected on run: {message}")
+                rejected = True
+    finally:
+        cleanup_task(case.client, task_a)
+        cleanup_task(case.client, task_b)
+
+    if not rejected:
+        case.fail(
+            "Driver did not reject second task using the "
+            "same channel — both tasks ran simultaneously"
+        )
+
+
 def assert_configure_rejected(
     client: sy.Synnax, task: sy.task.Protocol, label: str
 ) -> str:
