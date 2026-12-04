@@ -28,7 +28,7 @@ import (
 )
 
 var _ = Describe("Sift cut", func() {
-	It("Should quarantine a legacy Sift device whose URI has another scheme", func(
+	It("Should quarantine a legacy Sift device with no API key on open", func(
 		ctx SpecContext,
 	) {
 		probe := testutil.NewNode(ctx)
@@ -65,7 +65,7 @@ var _ = Describe("Sift cut", func() {
 				Make:       "sift",
 				Model:      "Sift",
 				Name:       "Production",
-				Properties: map[string]any{"uri": "ftp://sift.local"},
+				Properties: map[string]any{"uri": "https://api.siftstack.com"},
 			},
 		)).To(Succeed())
 
