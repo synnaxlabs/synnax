@@ -218,6 +218,32 @@ describe("Tooltip.Dialog", () => {
       expect(getTooltip()).toBeNull();
     });
 
+    it("should close on an Escape that the cancel command also takes", () => {
+      const onCancel = vi.fn();
+      const Cancel = (): null => {
+        Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onCancel);
+        return null;
+      };
+      const res = render(
+        <>
+          <Cancel />
+          <Tooltip.Dialog>
+            Tip content
+            <button>Target</button>
+          </Tooltip.Dialog>
+        </>,
+        { wrapper: Wrapper },
+      );
+      const btn = res.getByText("Target");
+      mockRect(btn);
+      hover(btn);
+      advance(PAST_DELAY);
+      expect(getTooltip()).not.toBeNull();
+      fireEvent.keyDown(btn, { key: "Escape", code: "Escape" });
+      expect(onCancel).toHaveBeenCalledOnce();
+      expect(getTooltip()).toBeNull();
+    });
+
     it("should close when an ancestor of the trigger scrolls", () => {
       const { btn } = mountButton();
       hover(btn);
