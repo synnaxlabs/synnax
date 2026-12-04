@@ -25,7 +25,6 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/mqtt/broker/queries";
-import { Device } from "@/feature/mqtt/device";
 import { Address } from "@/platform/address";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
@@ -187,7 +186,7 @@ const SparkplugFields = (): ReactElement => {
   );
 };
 
-const Connect = ({
+export const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
@@ -241,8 +240,6 @@ const Connect = ({
   );
 };
 
-/** The connect form of a typed MQTT broker. */
-export const NETWORK: PlatformDevice.Network = { ...Device.NETWORK, Connect };
 
 export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
 
