@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"crypto/x509"
 	"encoding/pem"
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -37,7 +38,7 @@ var _ = Describe("cert ca", func() {
 	})
 
 	readCA := func() *x509.Certificate {
-		b := MustSucceed(os.ReadFile(filepath.Join(dir, "ca.crt")))
+		b := MustSucceed(fs.ReadFile(os.DirFS(dir), "ca.crt"))
 		block, _ := pem.Decode(b)
 		Expect(block).ToNot(BeNil())
 		return MustSucceed(x509.ParseCertificate(block.Bytes))

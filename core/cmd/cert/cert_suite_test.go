@@ -21,3 +21,5 @@ func TestCert(t *testing.T) {
 	RegisterFailHandler(Fail)
 	RunSpecs(t, "Cert Suite", SuiteConfig())
 }
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
