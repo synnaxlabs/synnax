@@ -203,8 +203,8 @@ var _ = Describe("Compile keys", Ordered, func() {
 	)
 
 	DescribeTable(
-		"Should keep the keys of program variables and function parameters out of "+
-			"the lists of an Arc that an edit binds to a task",
+		"Should keep the keys of channel parameters out of the lists of an Arc that "+
+			"an edit binds to a task",
 		func(ctx SpecContext, raw string, reads, writes []*channel.Channel) {
 			stored := func(chs []*channel.Channel) []channel.Key {
 				if len(chs) == 0 {
@@ -239,28 +239,23 @@ sequence main {
 			[]*channel.Channel{&out},
 		),
 		Entry(
-			"a function that reads a top-level variable",
-			`LIMIT f64 := 25.0
-func over() {p f64} f64 {
-	return p - LIMIT
+			"a function that reads through a channel parameter",
+			`func positional_read(src chan f64) f64 {
+	if src == 1.0 {
+		return 1.0
+	}
+	return 0.0
 }
-ck_in -> over() -> ck_out`,
-			[]*channel.Channel{&in},
+ck_other -> positional_read(ck_in) -> ck_out`,
+			[]*channel.Channel{&in, &other},
 			[]*channel.Channel{&out},
 		),
 		Entry(
-			"a sequence that writes a variable of its own to a channel",
-			`ck_other => main
-sequence main {
-	v f64 := 10.0
-	v -> ck_out
-}`,
-			[]*channel.Channel{&other},
-			[]*channel.Channel{&out},
-		),
-		Entry(
-			"a sequence that writes only to a variable of its own",
-			`ck_other => main
+			"a function that no flow calls and that writes through a channel parameter",
+			`func count(target chan f64) {
+	target = 1.0
+}
+ck_other => main
 sequence main {
 	v f64 := 0.0
 	ck_in -> v

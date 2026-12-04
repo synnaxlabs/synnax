@@ -593,9 +593,10 @@ func channelKeys(program ir.IR, graph bool) (reads, writes []channel.Key) {
 }
 
 // collectKeys returns the channel keys of the map that held picks from the channels of
-// each node and function of program, sorted with no repeats, in one allocation. The
-// maps also hold the slots of program variables and function parameters, under keys
-// with a zero lease that no channel has, and collectKeys leaves those out.
+// each node and function of program, sorted with no repeats, in one allocation. The map
+// of a function also holds the slot of each channel parameter that its body reads or
+// writes, under a key with a zero lease that no channel has. collectKeys leaves those
+// out.
 func collectKeys(
 	program ir.IR,
 	held func(types.Channels) map[uint32]string,
