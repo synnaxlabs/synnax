@@ -129,6 +129,22 @@ const Convert = (): null => {
   return null;
 };
 
+/** KeyListener presses the controls of a schematic's control keys in view mode. */
+const KeyListener = (): ReactElement => {
+  const key = useKey();
+  const name = useName();
+  const keys = useControlKeys();
+  const { status } = Control.useContext();
+  return (
+    <ControlKey.Listener
+      schematic={key}
+      name={name}
+      keys={keys}
+      acquired={status === "acquired"}
+    />
+  );
+};
+
 const AUTO_RENDER_INTERVAL = TimeSpan.seconds(1).milliseconds;
 const DRAG_HANDLE_SELECTOR = `.${Node.Grid.DRAG_HANDLE_CLASS}`;
 const CONTROL_STATE_SELECTOR = `.${Node.Control.STATE_CLASS}`;
@@ -152,9 +168,6 @@ export const Schematic = ({
   ...props
 }: SchematicProps): ReactElement => {
   const key = useKey();
-  const name = useName();
-  const controlKeys = useControlKeys();
-  const { status } = Control.useContext();
   const nodes = useAllNodes();
   const nodesRef = useSyncedRef(nodes);
   const edges = useAllEdges();
@@ -702,14 +715,7 @@ export const Schematic = ({
               </Flex.Box>
             )}
             <LyraMenu.ContextMenu {...contextMenu} menu={renderMenu} />
-            {!editable && (
-              <ControlKey.Listener
-                schematic={key}
-                name={name}
-                keys={controlKeys}
-                acquired={status === "acquired"}
-              />
-            )}
+            {!editable && <KeyListener />}
           </Diagram>
         </FocusContext>
       </Tooltip.HideProvider>
