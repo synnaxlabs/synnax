@@ -378,7 +378,7 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit(first())).To(Succeed())
 				durable(create(clk, 5, 5))
 				Expect(w.TakeBack()).To(Equal([]log.Seal{{Segment: clk}}))
-				Expect(s.Channel(6)).To(BeNil())
+				Expect(s.Channel(6)).To(emptyChannel())
 				Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(data, 6, 0)))
 				durable(&log.Seal{Segment: clk})
 				Expect(a.takeDead(s)).To(
@@ -831,7 +831,7 @@ var _ = Describe("Writer", func() {
 			Expect(s.Switch(4)).To(Succeed())
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(a.seals()).To(BeEmpty())
-			Expect(s.Channel(5)).To(BeNil())
+			Expect(s.Channel(5)).To(emptyChannel())
 			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(id, 5, 0)))
 			Expect(a.takeDead(s)).To(BeEmpty())
 		})

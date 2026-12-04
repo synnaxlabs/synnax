@@ -26,9 +26,9 @@ const (
 	BlockSize = 65_536
 	// fixedTrailer is the size of the trailer of a block of a fixed-density type.
 	fixedTrailer = 4
-	// VariableTrailer is the size of the trailer of a block of a variable-density type:
+	// variableTrailer is the size of the trailer of a block of a variable-density type:
 	// first_pos, first_off, crc, and tcrc.
-	VariableTrailer = 16
+	variableTrailer = 16
 	// noStart is the first_off of a block in which no sample starts.
 	noStart uint32 = 0xFFFFFFFF
 	// version is the segment format version that this package writes.
@@ -69,7 +69,7 @@ func (c Config) place(offset int64) place.Place {
 
 func (c Config) trailer() int64 {
 	if c.Variable {
-		return VariableTrailer
+		return variableTrailer
 	}
 	return fixedTrailer
 }
@@ -146,7 +146,7 @@ func (w *Writer) Write(p []byte) error {
 	for i := 0; i < len(p); {
 		inBlock := int(w.at.length % BlockSize)
 		n := min(BlockSize-inBlock, len(p)-i)
-		if len(w.buf)+n+int(w.cfg.trailer()) > BlockSize+VariableTrailer {
+		if len(w.buf)+n+int(w.cfg.trailer()) > BlockSize+variableTrailer {
 			if err := flush(); err != nil {
 				return err
 			}
@@ -195,7 +195,7 @@ func (w *Writer) appendTrailer(dst []byte) []byte {
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.blockPos)
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.blockOff)
 		dst = binary.LittleEndian.AppendUint32(dst, w.at.crc)
-		tcrc := w.cfg.place(next - VariableTrailer).Sum(dst[t:])
+		tcrc := w.cfg.place(next - variableTrailer).Sum(dst[t:])
 		dst = binary.LittleEndian.AppendUint32(dst, tcrc)
 		w.at.blockPos, w.at.blockOff = w.at.samples, noStart
 	} else {

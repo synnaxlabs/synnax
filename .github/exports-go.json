@@ -106,12 +106,6 @@
     },
     {
       "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium/internal/segment",
-      "name": "VariableTrailer",
-      "caller": "sy-6568-18b-tombstones"
-    },
-    {
-      "module": "cesium",
       "package": "github.com/synnaxlabs/cesium/internal/state",
       "receiver": "State",
       "name": "Err",

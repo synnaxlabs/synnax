@@ -187,7 +187,7 @@ var _ = Describe("Tombstone", func() {
 			})).To(Succeed())
 			run(s)
 			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(3, 6, 10)))
-			Expect(s.Channel(6)).To(BeNil())
+			Expect(s.Channel(6)).To(emptyChannel())
 		},
 		Entry("by its Seal", &log.Seal{Segment: 3, Length: 12, TailCRC: 3}),
 		Entry("by a Restart", &log.Restart{}),
@@ -373,7 +373,7 @@ var _ = Describe("Tombstone", func() {
 			Expect(a.seals()).To(BeEmpty())
 			Expect(a.durable([]log.Record{c, &seal})).To(Succeed())
 			MustSucceed(s.Snapshot())
-			Expect(s.Err()).ToNot(HaveOccurred())
+			Expect(s.Err()).To(Succeed())
 			Expect(segments(s.Channel(6))).To(HaveLen(1))
 			Expect(segments(s.Channel(6))[0].Pointers).
 				To(Equal([]state.Pointer{pointer(n, 0, 40, 40, 12, 4, 1)}))
@@ -410,6 +410,6 @@ var _ = Describe("Tombstone", func() {
 			func() []state.Pointer { return segments(s.Channel(6))[0].Pointers },
 		).
 			Should(Equal([]state.Pointer{pointer(1, 2, 30, 30, 8, 4, 1)}))
-		Expect(s.Err()).ToNot(HaveOccurred())
+		Expect(s.Err()).To(Succeed())
 	})
 })

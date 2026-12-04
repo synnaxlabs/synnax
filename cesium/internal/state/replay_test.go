@@ -256,7 +256,7 @@ var _ = Describe("Replay", func() {
 			Expect(replay(create(7, 9, 5), sealing)).To(Succeed())
 			run(s)
 			Expect(MustSucceed(s.Snapshot()).Channels).To(HaveLen(2))
-			Expect(s.Channel(9)).To(BeNil())
+			Expect(s.Channel(9)).To(emptyChannel())
 			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(7, 9, 10)))
 			Expect(a.takeDead(s)).To(BeEmpty())
 		},

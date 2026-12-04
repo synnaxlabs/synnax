@@ -307,9 +307,10 @@ func (s *State) storeKeys() {
 	s.keys.Store(&m)
 }
 
-// Channel returns the visible state of key, or nil when the state holds no segment of
-// it. Until Run ends replay, that is the state of the head that Open loaded. It takes
-// no lock, and the Channel never changes.
+// Channel returns the visible state of key, or nil for a key that the state does not
+// hold: one it has not published yet, or one that a Drop took out. The Channel of a
+// key with no segment holds no segment. Until Run ends replay, that is the state of the
+// head that Open loaded. It takes no lock, and the Channel never changes.
 func (s *State) Channel(key uint32) *Channel {
 	ch, ok := (*s.keys.Load())[key]
 	if !ok {
@@ -319,10 +320,10 @@ func (s *State) Channel(key uint32) *Channel {
 }
 
 // Load sets each of chs to the visible state of the key of keys at its index, from one
-// request of the owner, or to nil for a key that the state holds no segment of. It
-// loads them all again while the owner publishes between its loads. It returns the
-// publish count of the loads, which is at or past a Count read before the call. chs
-// must be as long as keys.
+// request of the owner, or to nil for a key that the state does not hold. It loads them
+// all again while the owner publishes between its loads. It returns the publish count
+// of the loads, which is at or past a Count read before the call. chs must be as long
+// as keys.
 func (s *State) Load(keys []uint32, chs []*Channel) uint64 {
 	for {
 		count := s.core.count.n.Load()
@@ -387,7 +388,8 @@ func (s *State) sealDeleted(records []log.Record) {
 					len(seg.dur.pointers) > 0 || len(seg.vis.Pointers) > 0 || inFlight {
 					continue
 				}
-				seg.vis.Sealed, sealed = true, true
+				ch.seal(seg)
+				sealed = true
 				s.sealing[seg.vis.ID] = nil
 				e.AddDeleteSeal(&log.Seal{
 					Segment: seg.vis.ID,

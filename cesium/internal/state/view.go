@@ -273,12 +273,9 @@ func sameSegment(a, b Segment) bool {
 		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers, b.Pointers)
 }
 
-// publish stores a new visible Channel of c for readers, or nil when c has no segment.
+// publish stores a new visible Channel of c for readers, which holds no segment when c
+// has none. Only a Drop stores nil, as the state then does not hold the key.
 func (c *keyEntry) publish() {
-	if len(c.segs) == 0 {
-		c.pub.Store(nil)
-		return
-	}
 	ch := &Channel{Key: c.key, Cuts: c.cuts, sealed: c.sealed}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {

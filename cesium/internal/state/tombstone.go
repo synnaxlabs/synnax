@@ -177,11 +177,17 @@ func (c *core) tombstone(t *log.Tombstone) error {
 	}
 	ch := c.channels[t.Key]
 	gone := false
-	for _, s := range slices.Clone(ch.segs) {
+	for _, s := range ch.segs {
 		vis := cut(s.vis.ID, s.vis.Pointers, t)
 		gone = gone || samples(vis) < samples(s.vis.Pointers)
-		s.vis.Pointers = vis
+		s.vis.Pointers, s.visSpan = vis, spanOf(vis)
 		s.dur.pointers = cut(s.vis.ID, s.dur.pointers, t)
+		s.dur.span = spanOf(s.dur.pointers)
+	}
+	// Published Channels share the sealed views, so the cut views go in new arrays.
+	ch.split()
+	ch.respan()
+	for _, s := range slices.Clone(ch.segs) {
 		c.bury(s)
 	}
 	if gone {
