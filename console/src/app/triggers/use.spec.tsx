@@ -93,6 +93,18 @@ describe("app/triggers", () => {
       release(CONTROL, "ShiftLeft", "KeyG");
     });
 
+    it("should prevent the print default of the palette keys", () => {
+      render(<PTriggers.Provider {...Triggers.PROVIDER_PROPS} />);
+      hold(CONTROL);
+      expect(fireEvent.keyDown(window, { code: "KeyP", ctrlKey: true })).toBe(false);
+      release("KeyP");
+      hold("ShiftLeft");
+      expect(
+        fireEvent.keyDown(window, { code: "KeyP", ctrlKey: true, shiftKey: true }),
+      ).toBe(false);
+      release(CONTROL, "ShiftLeft", "KeyP");
+    });
+
     it("should leave unlisted combinations alone", () => {
       render(<PTriggers.Provider {...Triggers.PROVIDER_PROPS} />);
       hold(CONTROL);

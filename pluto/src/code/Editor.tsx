@@ -395,6 +395,12 @@ const use = ({
     editorRef.current = editor;
     setEditor(editor);
 
+    // Mod+Enter submits the form around the editor, as it does from any field.
+    const submitDispose = monaco.editor.addKeybindingRule({
+      keybinding: monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter,
+      command: "-editor.action.insertLineAfter",
+    });
+
     const contentDispose = editor.onDidChangeModelContent((e) => {
       if (suppressChange.current) return;
       onValueChangeRef.current?.(editor.getValue());
@@ -419,6 +425,7 @@ const use = ({
     );
 
     return () => {
+      submitDispose.dispose();
       contentDispose.dispose();
       contextMenuDispose.dispose();
       extensionDisposables.forEach((d) => d.dispose());
