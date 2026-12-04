@@ -296,6 +296,14 @@ describe("Diagram.useTriggers", () => {
       expect(onMenuKey).toHaveBeenCalledOnce();
     });
 
+    it("should open the menu again on a quick second press of Shift+F10", () => {
+      const onMenuKey = vi.fn();
+      renderInDiagram({ onMenuKey }, focused);
+      pressShiftF10();
+      pressShiftF10();
+      expect(onMenuKey).toHaveBeenCalledTimes(2);
+    });
+
     // The Console turns the other keys off in view mode.
     it.each([
       { name: "a read-only diagram", props: { editable: false } },

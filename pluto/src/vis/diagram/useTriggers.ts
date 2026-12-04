@@ -41,8 +41,8 @@ const CONFIG: Triggers.ModeConfig<Mode> = {
   modes: {
     all: [SELECT_ALL_TRIGGER],
     kind: [SELECT_KIND_TRIGGER],
-    copy: [["Control", "C"]],
-    paste: [["Control", "V"]],
+    copy: [Triggers.COPY],
+    paste: [Triggers.PASTE],
     duplicate: [DUPLICATE_TRIGGER],
     clear: [Triggers.ESCAPE],
     undo: [Triggers.UNDO],

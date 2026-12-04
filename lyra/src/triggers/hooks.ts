@@ -43,8 +43,8 @@ export interface UseEvent {
    */
   stopPropagation: () => void;
   /**
-   * Stops the browser default of the press or release, such as the page zoom on
-   * Control and =. The repeats of a held key keep the default of their press stopped.
+   * Stops the browser default of the press or release, such as the page zoom on Control
+   * and =. The repeats of a held key keep the default of their press stopped.
    */
   preventDefault: () => void;
 }

@@ -214,9 +214,9 @@ export interface Event {
    */
   stopPropagation: () => void;
   /**
-   * Stops the browser default of the press or release, such as the page zoom on
-   * Control and =. The repeats of a held key keep the default of their press stopped.
-   * A release that has no event of its own ignores the call.
+   * Stops the browser default of the press or release, such as the page zoom on Control
+   * and =. The repeats of a held key keep the default of their press stopped. A release
+   * that has no event of its own ignores the call.
    */
   preventDefault: () => void;
 }
