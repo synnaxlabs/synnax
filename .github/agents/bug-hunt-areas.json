@@ -2,8 +2,11 @@
   "py-client": ["client/py", "x/py", "alamos/py", "freighter/py"],
   "py-integration": ["integration"],
   "go-core": ["core", ":(exclude)core/pkg/service"],
-  "go-core-service-a-l": ["core/pkg/service/[a-l]*"],
-  "go-core-service-m-z": ["core/pkg/service/[m-z]*"],
+  "go-core-service-a-l": [
+    ":(glob)core/pkg/service/*",
+    ":(glob)core/pkg/service/[a-l]*/**"
+  ],
+  "go-core-service-m-z": [":(glob)core/pkg/service/[m-z]*/**"],
   "go-storage": ["cesium", "gorp"],
   "go-arc": ["arc/go"],
   "go-oracle": ["oracle", ":(exclude)oracle/plugin"],
