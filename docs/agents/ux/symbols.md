@@ -56,8 +56,8 @@
   after a divider Bring to front, Bring forward, Send backward, and Send to back. A line
   shows only the order items. A locked symbol and the members of a locked group do not
   flip or move in the order.
-- Order: a symbol at level 0 or above draws over the lines, and one at -2 or below draws
-  under them. Group boxes stay at -1, under every symbol. Front and back go to the top
+- Order: a symbol at level 0 or above draws over the lines and the group boxes, and one
+  at -2 or below draws under them. Group boxes stay at -1. Front and back go to the top
   of the stack or under the lines. Forward and backward pass only the next symbol,
   group, or the lines that the selection overlaps. A group moves as one unit.
 - A line rank sets which line bridges over the other where two lines cross. A new symbol
