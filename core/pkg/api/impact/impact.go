@@ -40,7 +40,7 @@ type ServiceConfig struct {
 	// [REQUIRED]
 	Impact *impact.Service
 	// Tree plans and applies the delete, ungroup, rename, and move of channel folders,
-	// and the move of channels.
+	// and the rename and move of channels.
 	//
 	// [REQUIRED]
 	Tree *tree.Service

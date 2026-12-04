@@ -599,6 +599,93 @@ var _ = Describe("Move", func() {
 				tokenOf(UniqueChannelName()),
 			).ToNot(Equal(tokenOf(UniqueChannelName())))
 		})
+
+		It("Should count a healed tombstone behind a folder the caller cannot see",
+			func(ctx SpecContext) {
+				outer := createFolder(ctx, nil)
+				g := createFolder(ctx, &outer)
+				dead, p, _ := deletedAt(ctx, &g)
+				live := create(ctx, UniqueChannelName(), &g)
+				planned := MustSucceed(svc.PlanRename(
+					ctx,
+					db,
+					live.Key(),
+					dead.Name,
+					impact.PlanOptions{
+						Visible: func(id resource.ID) bool {
+							return id != outer.ResourceID()
+						},
+					},
+				))
+				Expect(planned.Entries).To(Equal([]impact.Entry{
+					retargetOf(p, impact.EffectRetarget),
+				}))
+				Expect(planned.Hidden.Delete).To(BeEquivalentTo(1))
+			},
+		)
+
+		It("Should refuse a pick that an entry does not offer", func(ctx SpecContext) {
+			g := createFolder(ctx, nil)
+			dead, p, _ := deletedAt(ctx, &g)
+			live := create(ctx, UniqueChannelName(), &g)
+			Expect(svc.PlanRename(
+				ctx,
+				db,
+				live.Key(),
+				dead.Name,
+				impact.PlanOptions{
+					Picks: map[resource.ID]impact.Effect{
+						panelID(p): impact.EffectDelete,
+					},
+				},
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("cannot take delete")),
+			))
+		})
+
+		It("Should list no heal for the index of a renamed calculated channel", func(
+			ctx SpecContext,
+		) {
+			dead := create(ctx, UniqueChannelName(), nil)
+			show(ctx, dead.Key())
+			del(ctx, dead.Key())
+			g := createFolder(ctx, nil)
+			idx := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.TimestampT,
+				IsIndex:  true,
+			}
+			data := channel.Channel{Name: UniqueChannelName(), DataType: telem.Float32T}
+			calc := channel.Channel{Name: UniqueChannelName()}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := channels.NewWriter(tx)
+				if err := w.Create(ctx, &idx); err != nil {
+					return err
+				}
+				data.LocalIndex = idx.LocalKey
+				if err := w.Create(ctx, &data); err != nil {
+					return err
+				}
+				calc.Expression = "return " + data.Name
+				if err := w.Create(ctx, &calc); err != nil {
+					return err
+				}
+				if err := w.SetGroup(ctx, &g.Key, calc.Key()); err != nil {
+					return err
+				}
+				return w.Rename(ctx, calc.Index(), dead.Name, false)
+			})).To(Succeed())
+			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
+			planned := MustSucceed(svc.PlanRename(
+				ctx,
+				db,
+				calc.Key(),
+				UniqueChannelName(),
+				impact.PlanOptions{},
+			))
+			Expect(planned.Entries).To(BeEmpty())
+		})
 	})
 
 	Describe("ApplyRename", func() {
