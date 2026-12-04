@@ -779,9 +779,9 @@ func BenchmarkDependents(b *testing.B) {
 	}
 }
 
-// searchFixture opens a Table with a SearchIndex over the names of size entries. The
-// caller closes the table.
-func searchFixture(b *testing.B, size int) (
+// searchFixture opens a Table with a SearchIndex over the names of size entries, with
+// their categories as secondary text when weighted. The caller closes the table.
+func searchFixture(b *testing.B, size int, weighted bool) (
 	*gorp.DB,
 	*gorp.Table[int32, indexBenchEntry],
 	*gorp.SearchIndex[int32, indexBenchEntry],
@@ -794,9 +794,15 @@ func searchFixture(b *testing.B, size int) (
 		Entries(&entries).Exec(ctx, db); err != nil {
 		b.Fatal(err)
 	}
-	idx := gorp.NewSearchIndex(
-		"name", func(e *indexBenchEntry) []string { return []string{e.Name} },
-	)
+	name := func(e *indexBenchEntry) []string { return []string{e.Name} }
+	idx := gorp.NewSearchIndex("name", name)
+	if weighted {
+		idx = gorp.NewWeightedSearchIndex(
+			"name",
+			name,
+			func(e *indexBenchEntry) []string { return []string{e.Category} },
+		)
+	}
 	table, err := gorp.OpenTable(
 		ctx,
 		gorp.TableConfig[int32, indexBenchEntry]{
@@ -811,11 +817,19 @@ func searchFixture(b *testing.B, size int) (
 }
 
 // BenchmarkSearchFilter measures a search filter alone and beside a filter that reads
-// each entry, against which the search checks its full matches.
+// each entry, against which the search checks its full matches, on a plain and a
+// weighted index.
 func BenchmarkSearchFilter(b *testing.B) {
-	for _, size := range []int{1_000, 10_000} {
-		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-			db, table, idx := searchFixture(b, size)
+	for _, bc := range []struct {
+		size     int
+		weighted bool
+	}{{1_000, false}, {1_000, true}, {10_000, false}, {10_000, true}} {
+		kind, size := "plain", bc.size
+		if bc.weighted {
+			kind = "weighted"
+		}
+		b.Run(fmt.Sprintf("n=%d/%s", size, kind), func(b *testing.B) {
+			db, table, idx := searchFixture(b, size, bc.weighted)
 			ctx := context.Background()
 			defer func() {
 				if err := table.Close(); err != nil {
