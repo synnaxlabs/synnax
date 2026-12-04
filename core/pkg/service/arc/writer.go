@@ -399,11 +399,12 @@ func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
 // syncKeys stores the channels that b found as the lists of the Arc with base. A build
 // that failed keeps the lists, and equal lists write nothing.
 func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
-	if b.err != nil ||
-		slices.Equal(base.Reads, b.reads) && slices.Equal(base.Writes, b.writes) {
-		return nil
+	changed := !slices.Equal(base.Reads, b.reads) ||
+		!slices.Equal(base.Writes, b.writes)
+	if b.err == nil && changed {
+		return w.setKeys(ctx, base.Key, b.reads, b.writes)
 	}
-	return w.setKeys(ctx, base.Key, b.reads, b.writes)
+	return nil
 }
 
 // setKeys stores reads and writes as the lists of the Arc with key.
