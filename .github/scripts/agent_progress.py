@@ -11,7 +11,7 @@
 
 Usage: agent_progress.py fetch <artifact> <dir>
        agent_progress.py start [--previous <progress.json>] [--units <file>]
-       [--root <dir>]
+       [--root <dir>] [--flat]
        agent_progress.py merge --previous <progress.json> --current <progress.json>
        --out <progress.json> [--root <dir>]
        git diff --numstat --no-renames <base> HEAD | agent_progress.py packages
@@ -151,25 +151,35 @@ def _key(unit: str) -> str:
     return unit.split("\t", 1)[0]
 
 
-def _unit_of(entry: str, keys: set[str]) -> str | None:
-    """Returns the unit that holds the entry: the entry itself, or the closest
-    directory above it that is a unit."""
+def _unit_of(entry: str, keys: set[str], root: Path, flat: bool) -> str | None:
+    """Returns the unit that holds the entry: the entry itself, or for a file, the
+    unit of its directory. A file in a unit's subdirectory counts for the unit unless
+    the units are flat. A directory counts only for itself."""
     for form in (entry, entry.rstrip("/"), entry.removesuffix("/*")):
         if form in keys:
             return form
     path = PurePosixPath(entry.removesuffix("/*").rstrip("/"))
-    if f"{path.parent}/*" in keys:
-        return f"{path.parent}/*"
-    for parent in path.parents:
-        if str(parent) in keys:
-            return str(parent)
+    if entry.endswith(("/", "/*")) or (root / path).is_dir():
+        return None
+    for unit in (f"{path.parent}/*", str(path.parent)):
+        if unit in keys:
+            return unit
+    if not flat:
+        for parent in path.parents:
+            if str(parent) in keys:
+                return str(parent)
     return None
 
 
 def start(
-    progress: Progress | None, root: Path, units: list[str] | None = None
+    progress: Progress | None,
+    root: Path,
+    units: list[str] | None = None,
+    *,
+    flat: bool = False,
 ) -> list[str]:
-    """Returns the entries the run starts with, in order."""
+    """Returns the entries the run starts with, in order. Flat units hold only the
+    files directly in them."""
     progress = progress or Progress()
     if units is None:
         return _unique([e for e in progress.not_reached if exists(root, e)])
@@ -177,7 +187,7 @@ def start(
     keys = set(by_key)
 
     def of(entries: list[str]) -> list[str]:
-        return _unique([u for e in entries if (u := _unit_of(e, keys))])
+        return _unique([u for e in entries if (u := _unit_of(e, keys, root, flat))])
 
     not_reached = of(progress.not_reached)
     done = [u for u in of(progress.done) if u not in set(not_reached)]
@@ -218,6 +228,7 @@ def main() -> None:
     start_parser.add_argument("--previous", type=Path)
     start_parser.add_argument("--units", type=Path)
     start_parser.add_argument("--root", type=Path, default=Path("."))
+    start_parser.add_argument("--flat", action="store_true")
     merge_parser = commands.add_parser("merge")
     merge_parser.add_argument("--previous", type=Path, required=True)
     merge_parser.add_argument("--current", type=Path, required=True)
@@ -243,7 +254,7 @@ def main() -> None:
     units = None
     if args.units is not None:
         units = [u.strip() for u in args.units.read_text().splitlines() if u.strip()]
-    for entry in start(load(args.previous), args.root, units):
+    for entry in start(load(args.previous), args.root, units, flat=args.flat):
         print(entry)
 
 

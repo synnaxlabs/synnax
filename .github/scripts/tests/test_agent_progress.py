@@ -179,6 +179,16 @@ class TestStart:
         progress = Progress(done=["core/pkg/a.go", "x/go/", "core/main.go", "y/*"])
         assert start(progress, repo, units) == ["core/pkg", "x/go", "core/*", "y"]
 
+    def test_should_not_count_a_subdirectory_for_its_parent(self, repo: Path) -> None:
+        progress = Progress(done=["core/pkg", "x/go/x.go"])
+        assert start(progress, repo, ["core", "x"]) == ["core", "x"]
+        assert start(progress, repo, ["core", "x"], flat=True) == ["core", "x"]
+
+    def test_should_count_a_nested_file_only_for_deep_units(self, repo: Path) -> None:
+        progress = Progress(done=["core/pkg/a.go"])
+        assert start(progress, repo, ["core", "x"]) == ["x", "core"]
+        assert start(progress, repo, ["core", "x"], flat=True) == ["core", "x"]
+
     def test_should_match_units_by_the_text_before_a_tab(self, repo: Path) -> None:
         progress = Progress(done=["a"], not_reached=["b"])
         assert start(progress, repo, ["a\t10", "b\t20"]) == ["b\t20", "a\t10"]
