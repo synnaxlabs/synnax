@@ -180,8 +180,8 @@ export const Dialog = ({
   };
   usePopover(surfaceRef, visible && !modal, portalTarget);
   const dialogStyle = { ...ctxStyle, ...style };
-  // The element with the dialog role carries the name: the native dialog of a modal,
-  // or the surface of any other dialog.
+  // The element with the dialog role carries the name: the native dialog of a modal, or
+  // the surface of any other dialog.
   const name: NameProps = {
     "aria-label": ariaLabel,
     "aria-labelledby": ariaLabelledBy,

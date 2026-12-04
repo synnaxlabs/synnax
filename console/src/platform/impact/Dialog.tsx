@@ -234,7 +234,7 @@ const createView = async (
   };
 };
 
-interface Row {
+interface ResolvedEntry {
   key: string;
   entry: impact.Entry;
   resource?: resource.Resource;
@@ -251,11 +251,11 @@ const TYPE_ICONS: Partial<Record<resource.Type, Icon.FC>> = {
 };
 
 /** Returns the name of the record of r, or the path of the deleted channel. */
-const nameOf = (r: Pick<Row, "entry" | "resource">): string =>
+const nameOf = (r: Pick<ResolvedEntry, "entry" | "resource">): string =>
   r.resource?.name ?? r.entry.path ?? r.entry.record.key;
 
-/** Orders rows by name, then by record, so equal names keep one order. */
-const ROW_ORDER = compare.chain<Row>(
+/** Orders entries by name, then by record, so equal names keep one order. */
+const ENTRY_ORDER = compare.chain<ResolvedEntry>(
   compare.by(nameOf),
   compare.by((r) => r.key),
 );
@@ -356,7 +356,7 @@ const Check = ({
 };
 
 interface EntryProps {
-  row: Row;
+  resolved: ResolvedEntry;
   index: number;
   translate?: number;
   picked: boolean;
@@ -366,7 +366,7 @@ interface EntryProps {
 }
 
 const Entry = ({
-  row: { key, entry, resource: res, fresh },
+  resolved: { key, entry, resource: res, fresh },
   index,
   translate,
   picked,
@@ -415,7 +415,7 @@ const Entry = ({
   );
 };
 
-/** The list key of the row for a group's records that the user cannot see. */
+/** The list key of the item for a group's records that the user cannot see. */
 const HIDDEN_KEY = "hidden";
 
 interface HiddenEntryProps {
@@ -428,7 +428,7 @@ interface HiddenEntryProps {
   pick?: Omit<CheckProps, "label" | "nameID" | "indeterminate">;
 }
 
-/** The row for the records of a group that the user cannot see. */
+/** The item for the records of a group that the user cannot see. */
 const HiddenEntry = ({
   index,
   translate,
@@ -461,7 +461,7 @@ const HiddenEntry = ({
 interface GroupProps {
   title: string;
   note?: string;
-  rows: Row[];
+  entries: ResolvedEntry[];
   picks: Picks;
   unpicked: Set<string>;
   initiallyOpen: boolean;
@@ -489,7 +489,7 @@ interface HiddenCheck {
 const Group = ({
   title,
   note,
-  rows,
+  entries,
   picks,
   unpicked,
   initiallyOpen,
@@ -501,27 +501,27 @@ const Group = ({
   disabled,
 }: GroupProps): ReactElement => {
   const [open, setOpen] = useState(initiallyOpen);
-  const byKey = new Map(rows.map((r) => [r.key, r]));
+  const byKey = new Map(entries.map((e) => [e.key, e]));
   const items: record.Keyed<string>[] =
-    hidden > 0 ? [...rows, { key: HIDDEN_KEY }] : rows;
+    hidden > 0 ? [...entries, { key: HIDDEN_KEY }] : entries;
   const { data, getItem } = List.useStaticData<string, record.Keyed<string>>({
     data: items,
   });
   // The hidden records share one check, so they count as one pick.
   const hiddenPicks = pickable && hidden > 0 ? 1 : 0;
-  const pickRows = pickable ? rows.filter((r) => deletable(r.entry)) : [];
-  const pickCount = pickRows.length + hiddenPicks;
+  const checkable = pickable ? entries.filter((e) => deletable(e.entry)) : [];
+  const pickCount = checkable.length + hiddenPicks;
   const pickedCount =
-    pickRows.filter((r) => picks[r.key] === "delete").length +
+    checkable.filter((e) => picks[e.key] === "delete").length +
     (hiddenPicks > 0 && hiddenCheck.picked ? 1 : 0);
   const scrolls = items.length > DISPLAY_ITEMS;
   const scrollsClass = scrolls && CSS.M("scrolls");
   return (
     <section className={CSS.BE("impact", "group")} aria-label={title}>
-      <Header.Group size="medium" open={open} onOpenChange={setOpen}>
+      <Header.Group size="large" open={open} onOpenChange={setOpen}>
         {title}
         <Text.Text level="tiny" color={9}>
-          {rows.length + hidden}
+          {entries.length + hidden}
         </Text.Text>
       </Header.Group>
       {open && pickable && pickCount > 1 && (
@@ -539,7 +539,7 @@ const Group = ({
             disabled={disabled}
             onChange={(v) => {
               onPick(
-                pickRows.map((r) => r.key),
+                checkable.map((e) => e.key),
                 v,
               );
               if (hiddenPicks > 0) hiddenCheck.onChange(v);
@@ -560,7 +560,7 @@ const Group = ({
             {...(scrolls && {
               tabIndex: 0,
               role: "region",
-              "aria-label": `${title}, ${rows.length + hidden} records`,
+              "aria-label": `${title}, ${entries.length + hidden} records`,
             })}
           >
             <List.Items<string>>
@@ -590,7 +590,7 @@ const Group = ({
                 ) : (
                   <Entry
                     key={key}
-                    row={byKey.get(key) as Row}
+                    resolved={byKey.get(key) as ResolvedEntry}
                     index={index}
                     translate={translate}
                     picked={picks[key] === "delete"}
@@ -632,7 +632,7 @@ const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
   return (
     <Flex.Box y gap="small" className={CSS.BE("impact", "entries")}>
       {groups.map(({ effect, title, note }) => {
-        const rows = view.plan.entries
+        const entries = view.plan.entries
           .filter((e) => e.effect === effect)
           .map((entry) => ({
             key: recordKey(entry),
@@ -640,16 +640,16 @@ const Entries = ({ view, plural, ...rest }: EntriesProps): ReactElement => {
             resource: view.resources.get(recordKey(entry)),
             fresh: view.fresh.has(recordKey(entry)),
           }))
-          .toSorted(ROW_ORDER);
+          .toSorted(ENTRY_ORDER);
         const hidden = view.plan.hidden[effect];
-        if (rows.length === 0 && hidden === 0) return null;
+        if (entries.length === 0 && hidden === 0) return null;
         const initiallyOpen = !many || effect === first?.effect;
         return (
           <Group
             key={effect}
             title={title}
             note={note}
-            rows={rows}
+            entries={entries}
             pickable={effect === "restrict"}
             hidden={hidden}
             hiddenFresh={view.freshHidden.has(effect)}
@@ -667,6 +667,12 @@ interface Request {
   picks: Picks;
   /** hiddenPick is the pick for the hidden records that block the delete. */
   hiddenPick?: impact.Effect;
+}
+
+/** Settled is the request that a plan answered, with why the plan failed. */
+interface Settled {
+  request: Request;
+  error: string | null;
 }
 
 /** Selection is what the user picked, and the plan request that the picks make. */
@@ -745,9 +751,12 @@ const Dialog = ({
   // the next plan marks its new entries against.
   const shownPlan = useRef<impact.Plan | null>(null);
   const [view, setView] = useState<View | null>(null);
-  const [planning, setPlanning] = useState(true);
-  /** planError is why the last plan failed. */
-  const [planError, setPlanError] = useState<string | null>(null);
+  const [settled, setSettled] = useState<Settled | null>(null);
+  // A plan runs until one answers the current request, which each pick, retry, and
+  // refused token replaces.
+  const answered = settled != null && settled.request === request;
+  const planning = !answered;
+  const planError = answered ? settled.error : null;
   const [changed, setChanged] = useState(false);
   const [unpicked, setUnpicked] = useState<Set<string>>(() => new Set());
   const [applying, setApplying] = useState(false);
@@ -757,8 +766,8 @@ const Dialog = ({
   const deleteRef = useRef<HTMLButtonElement>(null);
   const focused = useRef(false);
   const titleID = useId();
-  // The checks lock while an apply runs, which takes the focus from a focused check.
-  // It goes back once the apply ends.
+  // The checks lock while an apply runs, which takes the focus from a focused check. It
+  // goes back once the apply ends.
   const refocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (applying) return;
@@ -790,7 +799,6 @@ const Dialog = ({
   useAsyncEffect(
     async (signal) => {
       if (client == null) return;
-      setPlanning(true);
       let next: View | null = null;
       let failure: unknown = null;
       const shown = shownPlan.current;
@@ -804,14 +812,13 @@ const Dialog = ({
         failure = e;
       }
       if (signal.aborted) return;
-      setPlanning(false);
       if (next == null) {
-        setPlanError(reasonOf(failure, "plan"));
+        setSettled({ request, error: reasonOf(failure, "plan") });
         return;
       }
       shownPlan.current = null;
       const planned = next;
-      setPlanError(null);
+      setSettled({ request, error: null });
       dispatch({ type: "keep", plan: planned.plan });
       setView((prev) => {
         if (prev == null || shown != null) return planned;
@@ -825,14 +832,10 @@ const Dialog = ({
   // the page.
   const handleRetry = () => {
     frameRef.current?.closest("dialog")?.focus();
-    setPlanning(true);
-    setPlanError(null);
     dispatch({ type: "request" });
   };
 
-  // A pick plans again, so Delete waits for that plan.
   const handlePick = (keys: string[], picked: boolean) => {
-    setPlanning(true);
     setUnpicked((prev) => {
       const next = new Set(prev);
       for (const key of keys) next.delete(key);
@@ -843,7 +846,6 @@ const Dialog = ({
   };
 
   const handleHidden = (picked: boolean) => {
-    setPlanning(true);
     setHiddenUnpicked(false);
     setFooter(null);
     dispatch({ type: "pickHidden", picked });
@@ -905,7 +907,6 @@ const Dialog = ({
     // its own failure text and Try again, and marks what is new against this plan.
     shownPlan.current = view.plan;
     setChanged(true);
-    setPlanning(true);
     dispatch({ type: "keep", plan: impact.planOf(failure) });
     dispatch({ type: "request" });
   };
@@ -918,8 +919,8 @@ const Dialog = ({
   const shown = listing || listFailed ? null : view;
   const plan = shown?.plan;
   const status = updating ? UPDATING : footer;
-  // Once the first records show, focus goes to the first check, or to Delete when
-  // there is none.
+  // Once the first records show, focus goes to the first check, or to Delete when there
+  // is none.
   useEffect(() => {
     if (focused.current || !painted || shown == null) return;
     focused.current = true;

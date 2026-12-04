@@ -64,7 +64,7 @@
     }
 }
 
-/* a row is not a control: it keeps no hover or press tint */
+/* an entry is not a control: it keeps no hover or press tint */
 .console-impact__entry {
     padding-inline: 1.5rem;
     height: var(--pluto-height-large);
@@ -78,7 +78,7 @@
     color: var(--pluto-error-text);
 }
 
-/* lines up with the rows' content, as the all row does */
+/* lines up with the content of the entries, as the "Delete all too" bar does */
 .console-impact__note {
     padding: 1rem 2.5rem 0;
 }
@@ -87,7 +87,7 @@
     flex-shrink: 0;
 }
 
-/* the labels share a width, so the "Delete all too" check lines up with each row's */
+/* the labels share a width, so the "Delete all too" check lines up with each entry's */
 .console-impact__label {
     min-width: 14rem;
 
@@ -97,12 +97,12 @@
     }
 }
 
-/* the list's 1rem padding plus a row's own, so the checks line up with the list's */
+/* the list's 1rem padding plus an entry's own, so the checks line up with the list's */
 .console-impact__all {
     padding-inline: 2.5rem;
     height: var(--pluto-height-large);
 
-    /* a scrolling list's rows end 1rem sooner, at its scrollbar */
+    /* a scrolling list's entries end 1rem sooner, at its scrollbar */
     &.console--scrolls {
         padding-right: 3.5rem;
     }
