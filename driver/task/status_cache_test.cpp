@@ -24,7 +24,9 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/device/device.h"
 #include "client/cpp/device/types.gen.h"
+#include "client/cpp/rack/types.gen.h"
 #include "client/cpp/status/status.h"
 #include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
@@ -454,109 +456,197 @@ public:
     }
 };
 
+/// @brief a device read transport that answers each read with every device it holds,
+/// fails the next reads with the errors that fail queues, and counts the reads.
+class DeviceRetrieveClient final : public synnax::device::RetrieveClient {
+    std::mutex mu;
+    std::vector<synnax::device::Device> held;
+    std::deque<x::errors::Error> failures;
+
+public:
+    std::atomic<std::size_t> reads = 0;
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
+    send(const std::string &, grpc::device::RetrieveRequest &) override {
+        ++this->reads;
+        std::lock_guard lock{this->mu};
+        if (!this->failures.empty()) {
+            const auto err = this->failures.front();
+            this->failures.pop_front();
+            return {{}, err};
+        }
+        return synnax::device::RetrieveResponse{.devices = this->held}.to_proto();
+    }
+
+    /// @brief holds dev in place of the device with its key.
+    void put(const synnax::device::Device &dev) {
+        this->remove(dev.key);
+        std::lock_guard lock{this->mu};
+        this->held.push_back(dev);
+    }
+
+    void remove(const std::string &key) {
+        std::lock_guard lock{this->mu};
+        std::erase_if(this->held, [&](const auto &dev) { return dev.key == key; });
+    }
+
+    void fail(const x::errors::Error &err) {
+        std::lock_guard lock{this->mu};
+        this->failures.push_back(err);
+    }
+};
+
+/// @returns a device with key and name on rack.
+synnax::device::Device held_device(
+    const std::string &key,
+    const std::string &name = "boiler",
+    const synnax::rack::Key rack = 1
+) {
+    return synnax::device::Device{.key = key, .rack = rack, .name = name};
+}
+
 /// @returns a status of the device with key, with message.
 synnax::device::Status
 device_status(const std::string &key, const std::string &message) {
     return synnax::device::Status{
         .variant = synnax::status::VARIANT_SUCCESS,
         .message = message,
-        .details = {.rack = 1, .connected = true},
+        .details = {.connected = true},
         .owner = synnax::device::resource_id(key),
     };
 }
 
+/// @brief a device status cache over doubles of the Core that hold devices a and b.
+class DeviceStatusCacheTest : public ::testing::Test {
+protected:
+    std::shared_ptr<DeviceSetClient> transport = std::make_shared<DeviceSetClient>();
+    /// @brief owned by the device client of cache.
+    DeviceRetrieveClient *devices = nullptr;
+    std::unique_ptr<DeviceStatusCache> cache;
+
+    void SetUp() override {
+        auto retrieve = std::make_unique<DeviceRetrieveClient>();
+        this->devices = retrieve.get();
+        this->devices->put(held_device("a"));
+        this->devices->put(held_device("b"));
+        this->cache = std::make_unique<DeviceStatusCache>(
+            synnax::status::Client(nullptr, this->transport, nullptr, nullptr),
+            std::make_shared<const synnax::device::Client>(
+                nullptr,
+                std::move(retrieve),
+                nullptr,
+                nullptr
+            )
+        );
+    }
+};
+
 /// @brief it should keep a status while a flush waits for the Core to answer a write.
-TEST(DeviceStatusCacheTest, SetDoesNotWaitOnAFlush) {
-    const auto transport = std::make_shared<DeviceSetClient>();
-    DeviceStatusCache cache(
-        synnax::status::Client(nullptr, transport, nullptr, nullptr)
-    );
-    cache.set(device_status("a", "Device connected"));
-    transport->hold();
+TEST_F(DeviceStatusCacheTest, SetDoesNotWaitOnAFlush) {
+    this->cache->set(device_status("a", "Device connected"));
+    this->transport->hold();
     // Declared before the guard, so the guard releases the hung write before the future
     // waits for its task.
     std::future<void> set;
-    std::thread flushing([&] { ASSERT_NIL(cache.flush()); });
+    std::thread flushing([&] { ASSERT_NIL(this->cache->flush()); });
     x::defer::defer release([&] {
-        transport->release();
+        this->transport->release();
         flushing.join();
     });
-    ASSERT_EVENTUALLY_TRUE(transport->holding.load());
+    ASSERT_EVENTUALLY_TRUE(this->transport->holding.load());
     set = std::async(std::launch::async, [&] {
-        cache.set(device_status("a", "Failed to reach device"));
+        this->cache->set(device_status("a", "Failed to reach device"));
     });
     ASSERT_EQ(set.wait_for(std::chrono::seconds(2)), std::future_status::ready);
 }
 
 /// @brief it should write only the statuses that changed since their last write.
-TEST(DeviceStatusCacheTest, FlushWritesOnlyNewStatuses) {
-    const auto transport = std::make_shared<DeviceSetClient>();
-    DeviceStatusCache cache(
-        synnax::status::Client(nullptr, transport, nullptr, nullptr)
-    );
-    cache.set(device_status("a", "Device connected"));
-    cache.set(device_status("b", "Device connected"));
-    ASSERT_NIL(cache.flush());
-    cache.set(device_status("a", "Failed to reach device"));
-    ASSERT_NIL(cache.flush());
-    ASSERT_NIL(cache.flush());
-    const auto sent = transport->sent();
+TEST_F(DeviceStatusCacheTest, FlushWritesOnlyNewStatuses) {
+    this->cache->set(device_status("a", "Device connected"));
+    this->cache->set(device_status("b", "Device connected"));
+    ASSERT_NIL(this->cache->flush());
+    this->cache->set(device_status("a", "Failed to reach device"));
+    ASSERT_NIL(this->cache->flush());
+    ASSERT_NIL(this->cache->flush());
+    const auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 3);
     EXPECT_EQ(sent[2].owner, synnax::device::resource_id("a"));
     EXPECT_EQ(sent[2].message, "Failed to reach device");
 }
 
+/// @brief it should not call the Core on a flush with no new status.
+TEST_F(DeviceStatusCacheTest, FlushWithNoNewStatusCallsNothing) {
+    ASSERT_NIL(this->cache->flush());
+    EXPECT_EQ(this->devices->reads.load(), 0);
+    this->cache->set(device_status("a", "Device connected"));
+    ASSERT_NIL(this->cache->flush());
+    ASSERT_NIL(this->cache->flush());
+    EXPECT_EQ(this->devices->reads.load(), 1);
+    EXPECT_EQ(this->transport->sent().size(), 1);
+}
+
+/// @brief it should write each status with the current name and rack of its device.
+TEST_F(DeviceStatusCacheTest, WritesTheCurrentNameAndRack) {
+    this->devices->put(held_device("a", "kettle", 7));
+    auto status = device_status("a", "Device connected");
+    status.name = "boiler";
+    status.details.rack = 1;
+    this->cache->set(status);
+    ASSERT_NIL(this->cache->flush());
+    const auto sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 1);
+    EXPECT_EQ(sent[0].name, "kettle");
+    EXPECT_EQ(sent[0].details.rack, 7);
+}
+
 /// @brief it should write a status again on the next flush after its write fails.
-TEST(DeviceStatusCacheTest, FlushWritesAFailedStatusAgain) {
-    const auto transport = std::make_shared<DeviceSetClient>();
-    DeviceStatusCache cache(
-        synnax::status::Client(nullptr, transport, nullptr, nullptr)
-    );
-    cache.set(device_status("a", "Device connected"));
-    transport->fail(freighter::UNREACHABLE);
-    ASSERT_OCCURRED_AS(cache.flush(), freighter::UNREACHABLE);
-    ASSERT_NIL(cache.flush());
-    ASSERT_NIL(cache.flush());
-    const auto sent = transport->sent();
+TEST_F(DeviceStatusCacheTest, FlushWritesAFailedStatusAgain) {
+    this->cache->set(device_status("a", "Device connected"));
+    this->transport->fail(freighter::UNREACHABLE);
+    ASSERT_OCCURRED_AS(this->cache->flush(), freighter::UNREACHABLE);
+    ASSERT_NIL(this->cache->flush());
+    ASSERT_NIL(this->cache->flush());
+    const auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 2);
     EXPECT_EQ(sent[1].message, "Device connected");
 }
 
-/// @brief it should forget a device whose status the Core refuses, as for a device that
-/// the Core no longer holds.
-TEST(DeviceStatusCacheTest, ForgetsADeviceTheCoreRefuses) {
-    const auto transport = std::make_shared<DeviceSetClient>();
-    DeviceStatusCache cache(
-        synnax::status::Client(nullptr, transport, nullptr, nullptr)
-    );
-    cache.set(device_status("a", "Device connected"));
-    transport->fail(
-        x::errors::Error(
-            x::errors::VALIDATION.sub("path"),
-            "owner: device a does not exist"
-        )
-    );
-    ASSERT_OCCURRED_AS(cache.flush(), x::errors::VALIDATION);
-    ASSERT_NIL(cache.resend());
-    EXPECT_EQ(transport->sent().size(), 1);
+/// @brief it should write no status when it cannot read the devices, and write them all
+/// on the next flush.
+TEST_F(DeviceStatusCacheTest, FailedDeviceReadWritesNothing) {
+    this->cache->set(device_status("a", "Device connected"));
+    this->cache->set(device_status("b", "Device connected"));
+    this->devices->fail(freighter::UNREACHABLE);
+    ASSERT_OCCURRED_AS(this->cache->flush(), freighter::UNREACHABLE);
+    EXPECT_TRUE(this->transport->sent().empty());
+    ASSERT_NIL(this->cache->flush());
+    EXPECT_EQ(this->transport->sent().size(), 2);
+}
+
+/// @brief it should forget a device that the Core no longer holds.
+TEST_F(DeviceStatusCacheTest, ForgetsADeviceTheCoreDoesNotHold) {
+    this->devices->remove("a");
+    this->cache->set(device_status("a", "Device connected"));
+    ASSERT_NIL(this->cache->flush());
+    this->devices->put(held_device("a"));
+    ASSERT_NIL(this->cache->resend());
+    EXPECT_TRUE(this->transport->sent().empty());
 }
 
 /// @brief it should write the latest status of each device again, stamped now, a
 /// released device's included.
-TEST(DeviceStatusCacheTest, ResendWritesEveryDevice) {
-    const auto transport = std::make_shared<DeviceSetClient>();
-    DeviceStatusCache cache(
-        synnax::status::Client(nullptr, transport, nullptr, nullptr)
-    );
-    cache.set(device_status("a", "Device connected"));
+TEST_F(DeviceStatusCacheTest, ResendWritesEveryDevice) {
+    this->cache->set(device_status("a", "Device connected"));
     auto released = device_status("b", "Device not connected");
     released.variant = synnax::status::VARIANT_DISABLED;
     released.details.connected = false;
-    cache.set(released);
-    ASSERT_NIL(cache.flush());
+    this->cache->set(released);
+    ASSERT_NIL(this->cache->flush());
     const auto before = x::telem::TimeStamp::now();
-    ASSERT_NIL(cache.resend());
-    auto sent = transport->sent();
+    ASSERT_NIL(this->cache->resend());
+    auto sent = this->transport->sent();
     ASSERT_EQ(sent.size(), 4);
     std::vector<std::string> messages;
     for (std::size_t i = 2; i < sent.size(); i++) {

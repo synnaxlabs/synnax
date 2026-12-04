@@ -123,7 +123,8 @@ public:
     /// to write. Never waits for the Core.
     virtual void set_device_status(synnax::device::Status status) = 0;
 
-    /// @brief writes the device statuses that changed since their last write.
+    /// @brief writes the device statuses that changed since their last write, each with
+    /// the current name and rack of its device.
     /// @returns the first error of the writes. A failed write goes out on the next
     /// flush.
     [[nodiscard]] virtual x::errors::Error flush_device_statuses() = 0;
@@ -497,7 +498,7 @@ public:
         rack(std::move(rack)),
         control_states(std::make_shared<control::States>()),
         statuses(std::make_shared<StatusCache>(client->statuses)),
-        device_statuses(std::make_shared<DeviceStatusCache>(client->statuses)),
+        device_statuses(std::make_shared<DeviceStatusCache>(client)),
         ctx(std::make_shared<SynnaxContext>(
             client,
             this->statuses,

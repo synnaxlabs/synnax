@@ -8,6 +8,8 @@
 // included in the file licenses/APL.txt.
 
 #include <cstdint>
+#include <memory>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -106,8 +108,18 @@ void StatusCache::claim(const synnax::task::Key &key) {
     this->released.erase(synnax::task::resource_id(key));
 }
 
-DeviceStatusCache::DeviceStatusCache(synnax::status::Client client):
-    client(std::move(client)) {}
+DeviceStatusCache::DeviceStatusCache(
+    synnax::status::Client statuses,
+    std::shared_ptr<const synnax::device::Client> devices
+):
+    statuses(std::move(statuses)), devices(std::move(devices)) {}
+
+DeviceStatusCache::DeviceStatusCache(const std::shared_ptr<synnax::Synnax> &client):
+    DeviceStatusCache(
+        client->statuses,
+        // Keeps client, which holds the device client, alive with the cache.
+        std::shared_ptr<const synnax::device::Client>(client, &client->devices)
+    ) {}
 
 void DeviceStatusCache::set(synnax::device::Status status) {
     auto owner = status.owner.value();
@@ -122,22 +134,37 @@ x::errors::Error DeviceStatusCache::flush() {
     std::lock_guard flushing{this->flush_mu};
     std::vector<std::tuple<synnax::resource::ID, std::uint64_t, synnax::device::Status>>
         pending;
+    std::vector<std::string> keys;
     {
         std::lock_guard lock{this->mu};
-        for (const auto &[owner, entry]: this->entries)
-            if (entry.pending) pending.emplace_back(owner, entry.version, entry.status);
+        for (const auto &[owner, entry]: this->entries) {
+            if (!entry.pending) continue;
+            pending.emplace_back(owner, entry.version, entry.status);
+            keys.push_back(owner.key);
+        }
     }
+    if (pending.empty()) return x::errors::NIL;
+    auto [found, retrieve_err] = this->devices->retrieve(keys);
+    if (retrieve_err) return retrieve_err;
+    const auto by_key = synnax::device::map_device_keys(found);
     x::errors::Error first_err = x::errors::NIL;
     for (auto &[owner, version, status]: pending) {
-        const auto err = this->client.set<synnax::device::StatusDetails>(status);
-        if (err && !first_err) first_err = err;
+        const auto dev = by_key.find(owner.key);
+        const bool exists = dev != by_key.end();
+        x::errors::Error err = x::errors::NIL;
+        if (exists) {
+            status.name = dev->second.name;
+            status.details.rack = dev->second.rack;
+            err = this->statuses.set<synnax::device::StatusDetails>(status);
+            if (err && !first_err) first_err = err;
+        }
         std::lock_guard lock{this->mu};
         const auto it = this->entries.find(owner);
         if (it == this->entries.end() || it->second.version != version) continue;
-        if (!err)
-            it->second.pending = false;
-        else if (err.matches(x::errors::VALIDATION))
+        if (!exists)
             this->entries.erase(it);
+        else if (!err)
+            it->second.pending = false;
     }
     return first_err;
 }

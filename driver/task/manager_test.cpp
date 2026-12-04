@@ -25,6 +25,7 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/device/actions.gen.h"
 #include "client/cpp/device/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/status/status.h"
@@ -4791,7 +4792,7 @@ TEST_F(SynnaxContextTest, ResendsLatestStatuses) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
-        std::make_shared<DeviceStatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client),
         nullptr,
         nullptr,
         rack.key
@@ -4866,7 +4867,7 @@ TEST_F(SynnaxContextTest, ResendsDeviceStatuses) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
-        std::make_shared<DeviceStatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client),
         nullptr,
         nullptr,
         rack.key
@@ -4905,18 +4906,18 @@ TEST_F(SynnaxContextTest, ResendsDeviceStatuses) {
     }
 }
 
-/// @brief it should forget the status of a device that the Core no longer holds, and
-/// return the error of its refused write once.
+/// @brief it should forget the status of a device that the Core no longer holds, so a
+/// device created again with its key does not get the old status.
 TEST_F(SynnaxContextTest, ForgetsStatusOfDeletedDevice) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
-        std::make_shared<DeviceStatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client),
         nullptr,
         nullptr,
         rack.key
     );
-    synnax::device::Device dev{
+    const synnax::device::Device dev{
         .key = x::uuid::create().to_string(),
         .rack = rack.key,
         .location = "deleted",
@@ -4924,13 +4925,61 @@ TEST_F(SynnaxContextTest, ForgetsStatusOfDeletedDevice) {
         .model = "test_model",
         .name = "deleted",
     };
-    ASSERT_NIL(client->devices.create(dev));
+    auto created = dev;
+    ASSERT_NIL(client->devices.create(created));
     ctx->set_device_status(device_status(dev, "Device connected", true));
     ASSERT_NIL(ctx->flush_device_statuses());
     ASSERT_NIL(client->devices.del(dev.key));
     ctx->set_device_status(device_status(dev, "Failed to reach device", false));
-    ASSERT_OCCURRED_AS(ctx->flush_device_statuses(), x::errors::VALIDATION);
+    ASSERT_NIL(ctx->flush_device_statuses());
+    auto again = dev;
+    ASSERT_NIL(client->devices.create(again));
+    ASSERT_NIL(ctx->flush_device_statuses());
     ASSERT_NIL(ctx->resend_statuses());
+    const auto stored = ASSERT_NIL_P(client->devices.retrieve(
+        dev.key,
+        synnax::device::RetrieveOptions{.include_status = true}
+    ));
+    ASSERT_TRUE(stored.status.has_value());
+    EXPECT_EQ(stored.status.value().message, "Device status unknown");
+}
+
+/// @brief it should write the current name of a device renamed after its status was
+/// kept.
+TEST_F(SynnaxContextTest, WritesTheCurrentNameOfARenamedDevice) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client),
+        nullptr,
+        nullptr,
+        rack.key
+    );
+    synnax::device::Device dev{
+        .key = x::uuid::create().to_string(),
+        .rack = rack.key,
+        .location = "renamed",
+        .make = "test_make",
+        .model = "test_model",
+        .name = "boiler",
+    };
+    ASSERT_NIL(client->devices.create(dev));
+    ctx->set_device_status(device_status(dev, "Device connected", true));
+    ASSERT_NIL(ctx->flush_device_statuses());
+    ASSERT_NIL(client->devices.dispatch(
+        dev.key,
+        {synnax::device::set({.path = {"name"}, .value = "kettle"})}
+    ));
+    ctx->set_device_status(device_status(dev, "Failed to reach device", false));
+    ASSERT_NIL(ctx->flush_device_statuses());
+    const auto stored = ASSERT_NIL_P(client->devices.retrieve(
+        dev.key,
+        synnax::device::RetrieveOptions{.include_status = true}
+    ));
+    EXPECT_EQ(stored.name, "kettle");
+    ASSERT_TRUE(stored.status.has_value());
+    EXPECT_EQ(stored.status.value().message, "Failed to reach device");
+    EXPECT_EQ(stored.status.value().name, "kettle");
 }
 
 /// @brief it should not send the status of a task moved to another rack again.

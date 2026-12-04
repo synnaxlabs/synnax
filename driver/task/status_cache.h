@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "client/cpp/device/device.h"
 #include "client/cpp/device/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
@@ -102,9 +103,10 @@ class DeviceStatusCache {
         std::uint64_t version = 0;
     };
 
-    const synnax::status::Client client;
-    /// @brief guards entries and versions. Never held during a write, so set never
-    /// waits for the Core.
+    const synnax::status::Client statuses;
+    const std::shared_ptr<const synnax::device::Client> devices;
+    /// @brief guards entries and versions. Never held during a call to the Core, so set
+    /// never waits for the Core.
     std::mutex mu;
     /// @brief orders the flushes, so the writes of a device reach the Core in order.
     std::mutex flush_mu;
@@ -112,7 +114,16 @@ class DeviceStatusCache {
     std::uint64_t versions = 0;
 
 public:
-    explicit DeviceStatusCache(synnax::status::Client client);
+    /// @param statuses writes the device statuses.
+    /// @param devices reads the name and rack of each device before its status is
+    /// written.
+    DeviceStatusCache(
+        synnax::status::Client statuses,
+        std::shared_ptr<const synnax::device::Client> devices
+    );
+
+    /// @brief writes through the status and device clients of client.
+    explicit DeviceStatusCache(const std::shared_ptr<synnax::Synnax> &client);
 
     /// @brief keeps the status as the latest status of its device, for the next flush
     /// to write. Never waits for the Core.
@@ -121,10 +132,11 @@ public:
     void set(synnax::device::Status status);
 
     /// @brief writes the status of each device that changed since its last write, one
-    /// device at a time. A failed write is written again on the next flush. A device
-    /// whose status the Core refuses, as for a device the Core no longer holds, is
-    /// forgotten.
-    /// @returns the first error of the writes.
+    /// device at a time, with the current name and rack of the device. Calls the Core
+    /// only when a status changed. A failed write is written again on the next flush. A
+    /// device that the Core no longer holds is forgotten.
+    /// @returns the first error of the writes, or the error of the device read, in
+    /// which case no status is written.
     [[nodiscard]] x::errors::Error flush();
 
     /// @brief writes the latest status of each device again, stamped now.

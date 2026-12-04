@@ -29,6 +29,7 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/device/device.h"
 #include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/resource/id.h"
@@ -149,6 +150,21 @@ public:
             this->released = true;
         }
         this->cv.notify_all();
+    }
+};
+
+/// @brief a device read transport that answers each read with the device of the
+/// server.
+class KnownDevice final : public synnax::device::RetrieveClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
+    send(const std::string &, grpc::device::RetrieveRequest &) override {
+        return synnax::device::RetrieveResponse{
+            .devices = {synnax::device::Device{.key = "device", .name = "device"}},
+        }
+            .to_proto();
     }
 };
 
@@ -277,7 +293,15 @@ TEST_F(TCPTasks, ReadsWhileDeviceStatusWriteBlocks) {
     const auto ctx = std::make_shared<task::SynnaxContext>(
         nullptr,
         std::make_shared<task::StatusCache>(statuses),
-        std::make_shared<task::DeviceStatusCache>(statuses)
+        std::make_shared<task::DeviceStatusCache>(
+            statuses,
+            std::make_shared<const synnax::device::Client>(
+                nullptr,
+                std::make_unique<KnownDevice>(),
+                nullptr,
+                nullptr
+            )
+        )
     );
     this->create_read(ctx);
     // Flushes as the rack status loop does, at a faster rate.

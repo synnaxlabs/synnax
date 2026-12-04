@@ -19,6 +19,7 @@
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/rack/status/status.h"
 
@@ -228,7 +229,7 @@ TEST(stateTests, Nominal) {
     auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     auto task = synnax::task::Task{
         .name = "state",
@@ -272,7 +273,7 @@ TEST(stateTests, RenamedRack) {
     auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     ctx->set_rack_name(rack.name);
     auto task = synnax::task::Task{
@@ -321,7 +322,7 @@ TEST(stateTests, TaskRunningTransitions) {
     auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     auto task = synnax::task::Task{
         .name = "state",
@@ -365,7 +366,7 @@ TEST(stateTests, StartedBeforeConfigureReturns) {
     auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         statuses,
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     auto task = synnax::task::Task{
         .name = "state",
@@ -395,7 +396,7 @@ TEST(stateTests, ResendsTaskStatusesUntilTheyReachTheCore) {
     const auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     Task hb(
         rack,
@@ -426,7 +427,7 @@ TEST(stateTests, ResendsTaskStatusesAfterALateHeartbeat) {
     const auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     Task hb(
         rack,
@@ -457,7 +458,7 @@ TEST(stateTests, ResendsTaskStatusesAfterAFailedWrite) {
     const auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     Task hb(
         rack,
@@ -489,7 +490,7 @@ TEST(stateTests, RetriesAFailedResend) {
     const auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     Task hb(
         rack,
@@ -513,13 +514,23 @@ TEST(stateTests, RetriesAFailedResend) {
 TEST(stateTests, WritesDeviceStatusOnTheNextHeartbeat) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const synnax::rack::Rack rack{.key = 1, .name = "test_rack"};
-    const auto device = synnax::device::resource_id("device");
+    const auto device_rack = ASSERT_NIL_P(client->racks.create("device_status_rack"));
+    synnax::device::Device dev{
+        .key = x::uuid::create().to_string(),
+        .rack = device_rack.key,
+        .location = "heartbeat",
+        .make = "test_make",
+        .model = "test_model",
+        .name = "heartbeat",
+    };
+    ASSERT_NIL(client->devices.create(dev));
+    const auto device = synnax::device::resource_id(dev.key);
     const auto transport = std::make_shared<OwnerWriteCounter>(device);
     client->statuses = synnax::status::Client(nullptr, transport, nullptr, nullptr);
     const auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     ctx->set_device_status(
         synnax::device::Status{
@@ -557,7 +568,7 @@ TEST(stateTests, ReportsHealth) {
     const auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     Task hb(
         rack,
@@ -606,7 +617,7 @@ TEST(stateTests, WarnsOnClockSkew) {
     const auto ctx = std::make_shared<driver::task::SynnaxContext>(
         client,
         std::make_shared<driver::task::StatusCache>(client->statuses),
-        std::make_shared<driver::task::DeviceStatusCache>(client->statuses)
+        std::make_shared<driver::task::DeviceStatusCache>(client)
     );
     Task hb(
         rack,
