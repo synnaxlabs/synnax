@@ -813,6 +813,53 @@ class TestModbusBindings:
             (chs[1].key, 2)
         ]
 
+    def test_reads_of_one_value_at_two_indexes(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should keep the read of another index at the same value."""
+        _, fast = self._channels(client, 1)
+        _, slow = self._channels(client, 1)
+        for ch in (fast[0], slow[0]):
+            sy.modbus.ReadTask(
+                device=modbus_server,
+                channels=[
+                    sy.modbus.HoldingRegisterReadChannel(channel=ch.key, address=3)
+                ],
+            ).write_bindings(client._transport.unary)
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [r.channel for r in srv.reads] == [fast[0].key, slow[0].key]
+
+    def test_rebind_replaces_overlapping_writes(
+        self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
+    ) -> None:
+        """Should replace a write that sets an address of the new write, and keep a
+        write of another bit of the same register."""
+        _, chs = self._channels(client, 4, sy.DataType.FLOAT32)
+
+        def bind(channel: sy.modbus.WriteChannel) -> None:
+            sy.modbus.WriteTask(
+                device=modbus_server, channels=[channel]
+            ).write_bindings(client._transport.unary)
+
+        bind(
+            sy.modbus.HoldingRegisterWriteChannel(
+                channel=chs[0].key, address=20, data_type=sy.DataType.FLOAT32
+            )
+        )
+        bind(sy.modbus.HoldingRegisterWriteChannel(channel=chs[1].key, address=21))
+        bind(
+            sy.modbus.HoldingRegisterBitWriteChannel(
+                channel=chs[2].key, address=21, bit=0
+            )
+        )
+        bind(
+            sy.modbus.HoldingRegisterBitWriteChannel(
+                channel=chs[3].key, address=21, bit=1
+            )
+        )
+        srv = client.modbus.servers.retrieve(modbus_server)
+        assert [w.channel for w in srv.writes] == [chs[2].key, chs[3].key]
+
     def test_skips_unset_channels(
         self, client: sy.Synnax, modbus_server: sy.modbus.server.Key
     ) -> None:

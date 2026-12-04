@@ -76,13 +76,28 @@ def _write_location(ch: WriteChannel) -> server.WriteLocation:
             return server.HoldingRegisterWriteLocation(address=a, value=b)
 
 
-# One write sets each address, so writes of any data type share a slot.
-def _write_slot(loc: server.WriteLocation) -> tuple[str, int, int | None]:
-    if isinstance(loc, server.HoldingRegisterWriteLocation) and isinstance(
-        loc.value, server.BitWriteValue
-    ):
-        return loc.table, loc.address, loc.value.bit
-    return loc.table, loc.address, None
+# The addresses that a write sets, each with the bit it sets, or None for the whole
+# address.
+def _write_cells(loc: server.WriteLocation) -> dict[tuple[str, int], int | None]:
+    if not isinstance(loc, server.HoldingRegisterWriteLocation):
+        return {(loc.table, loc.address): None}
+    if isinstance(loc.value, server.BitWriteValue):
+        return {(loc.table, loc.address): loc.value.bit}
+    count = max(1, int(telem.DataType(loc.value.data_type).density) // 2)
+    return {(loc.table, loc.address + i): None for i in range(count)}
+
+
+# Mirrors the Core, which refuses two writes that set the same address, unless each
+# sets a different bit of it.
+def _overlaps(a: server.WriteLocation, b: server.WriteLocation) -> bool:
+    cells = _write_cells(b)
+    for cell, bit in _write_cells(a).items():
+        if cell not in cells:
+            continue
+        other = cells[cell]
+        if bit is None or other is None or bit == other:
+            return True
+    return False
 
 
 def write(
@@ -92,7 +107,8 @@ def write(
     writes: Sequence[WriteChannel] = (),
 ) -> None:
     """Binds the channels of a task to their values on the server. A binding replaces
-    the binding of the same channel and the binding of the same value.
+    the binding of the same channel, a read binding of the same value and index, and a
+    write binding that sets one of its addresses.
 
     :raises NotFoundError: If the server or a read channel does not exist.
     :raises ValidationError: If a binding overlaps another value on the server.
@@ -109,22 +125,22 @@ def write(
     next_reads = list(srv.reads)
     for r in reads:
         loc = _read_location(r)
+        index = indexes[r.channel]
         next_reads = [
-            b for b in next_reads if b.channel != r.channel and b.location != loc
+            b
+            for b in next_reads
+            if b.channel != r.channel and (b.location != loc or b.index != index)
         ]
-        next_reads.append(
-            server.Read(location=loc, index=indexes[r.channel], channel=r.channel)
-        )
+        next_reads.append(server.Read(location=loc, index=index, channel=r.channel))
     next_writes = list(srv.writes)
     for w in writes:
         if w.channel == 0:
             continue
         wloc = _write_location(w)
-        slot = _write_slot(wloc)
         next_writes = [
             b
             for b in next_writes
-            if b.channel != w.channel and _write_slot(b.location) != slot
+            if b.channel != w.channel and not _overlaps(b.location, wloc)
         ]
         next_writes.append(server.Write(location=wloc, channel=w.channel))
     actions: list[server.Action] = []
