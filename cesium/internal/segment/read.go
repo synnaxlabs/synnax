@@ -12,7 +12,6 @@ package segment
 import (
 	"encoding/binary"
 	"io"
-	"os"
 
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/x/errors"
@@ -53,7 +52,7 @@ func NewReader() *Reader {
 // reads a block that fails its check once more before it decides. A block that fails
 // twice returns an error that wraps place.ErrCorrupt and names the key, the segment,
 // and the stream offset of the block. The bytes must lie in s. A read of a file that is
-// missing or shorter than s.Length returns an error that wraps place.ErrCorrupt.
+// shorter than s.Length returns an error that wraps place.ErrCorrupt.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 	for len(p) > 0 {
 		start := off - off%BlockSize
@@ -122,11 +121,10 @@ func (s *Committed) ReadStored(r io.ReaderAt, p []byte, off int64) error {
 }
 
 // corruptIfShort replaces err with place.ErrCorrupt when it is the error of a file that
-// is missing or shorter than its segment. The result does not wrap err, since the
-// readers of a range take io.EOF as its end.
+// is shorter than its segment. The result does not wrap err, since the readers of a
+// range take io.EOF as its end.
 func corruptIfShort(err error) error {
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		return errors.Wrapf(place.ErrCorrupt, "%v", err)
 	}
 	return err

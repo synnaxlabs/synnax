@@ -317,16 +317,6 @@ var _ = Describe("Reader", func() {
 				},
 			)
 
-			It("Should refuse a missing file as corrupt", func() {
-				missing := budget.Open(makeFS(), "9.seg")
-				DeferCleanup(func() { Expect(missing.Close()).To(Succeed()) })
-				com := segment.Committed{Config: cfg, Key: 6, Length: 10}
-				Expect(rd.Read(missing, com, make([]byte, 10), 0)).
-					To(MatchError(place.ErrCorrupt))
-				Expect(com.ReadStored(missing, make([]byte, 10), 0)).
-					To(MatchError(place.ErrCorrupt))
-			})
-
 			It("Should return a read error that is not corruption as it is", func() {
 				fault := errors.New("device fault")
 				com := segment.Committed{Config: cfg, Key: 6, Length: 10}
