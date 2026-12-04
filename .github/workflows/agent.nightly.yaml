@@ -55,7 +55,9 @@ jobs:
       duplication-ts: ${{ steps.prompt.outputs.duplication-ts }}
       duplication-python: ${{ steps.prompt.outputs.duplication-python }}
       duplication-cpp: ${{ steps.prompt.outputs.duplication-cpp }}
-    timeout-minutes: 10
+    # The full history, jscpd, and up to 40 seconds a theme on a failed progress
+    # download.
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
