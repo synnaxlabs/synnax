@@ -40,6 +40,7 @@ const FAILED: channel.Payload = {
   expression: "",
   operations: [],
   concurrency: control.Concurrency.exclusive,
+  description: "",
 };
 const LATER: channel.Payload = { ...FAILED, key: 2, name: "later" };
 
