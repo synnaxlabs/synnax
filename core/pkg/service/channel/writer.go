@@ -86,7 +86,7 @@ func FreeIndex() CreateOption {
 // ErrIndexTaken is the error of a FreeIndex create when a channel that cannot serve as
 // an index holds the name of the free index that the create gives a channel. The error
 // also matches validate.ErrValidation.
-var ErrIndexTaken = errors.Wrap(validate.ErrValidation, "index name taken")
+var ErrIndexTaken = errors.New("index name taken")
 
 // needsFreeIndex reports whether a create with opts gives ch a free index.
 func needsFreeIndex(ch Channel, opts createOptions) bool {
@@ -701,11 +701,11 @@ func (w Writer) adoptIndexes(
 			indexChannels[idx] = ex
 			continue
 		}
-		return nil, errors.Wrapf(
-			ErrIndexTaken,
+		return nil, errors.Mark(errors.Wrapf(
+			validate.ErrValidation,
 			"channel %q already exists and cannot serve as the index for a calculated channel",
 			ex.Name,
-		)
+		), ErrIndexTaken)
 	}
 	adopted := set.New[Key]()
 	for idx := range regroup {
