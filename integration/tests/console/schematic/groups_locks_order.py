@@ -43,7 +43,10 @@ def _drawn_z(schematic: Schematic, key: str) -> int:
 
 
 def _name(stored: sy.Schematic, key: str) -> str | None:
-    return getattr(getattr(_node(stored, key), "config", None), "name", None)
+    node = _node(stored, key)
+    if node is None:
+        raise AssertionError(f"No node {key}")
+    return getattr(node.config, "name", None)
 
 
 def _mirrored(stored: sy.Schematic, key: str) -> bool:
