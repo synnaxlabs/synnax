@@ -9,32 +9,22 @@
 
 import { icd } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
-import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
-import { Menu } from "@synnaxlabs/lyra/menu";
+import type { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, ICD } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { useDeleteModal } from "@/feature/icd/Delete";
+import { ContextMenu } from "@/feature/icd/ContextMenu";
 import { useCreate } from "@/feature/icd/useCreate";
-import { useImport } from "@/feature/icd/useImport";
+import { useOpen } from "@/feature/icd/useOpen";
 import { Collection } from "@/platform/collection";
-import { ContextMenu } from "@/platform/context-menu";
-import { Core } from "@/platform/core";
-import { Link } from "@/platform/link";
-import { Panel } from "@/platform/panel";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 1fr)" },
   { name: "Messages", width: "12rem" },
 ];
-
-const useOpen = (): ((key: icd.Key) => void) => {
-  const openTab = Panel.useOpenTab();
-  return (key) => openTab({ variant: "resource", resource: icd.resourceID(key) });
-};
 
 const Item = (props: List.ItemProps<icd.Key>): ReactElement | null => {
   const { itemKey } = props;
@@ -73,57 +63,11 @@ const Item = (props: List.ItemProps<icd.Key>): ReactElement | null => {
   );
 };
 
-const ICDsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
-  const { getItem } = List.useUtilContext<icd.Key, icd.ICD>();
-  const icds = getItem?.(keys) ?? [];
-  const ids = icd.resourceID(keys);
-  const canUpdate = Access.useUpdateGranted(ids);
-  const canDelete = Access.useDeleteGranted(ids);
-  const open = useOpen();
-  const handleImport = useImport();
-  const handleLink = Core.useCopyLinkToClipboard();
-  const openDelete = useDeleteModal();
-  const single = icds.length === 1 ? icds[0] : undefined;
-  return (
-    <ContextMenu.Menu>
-      {single != null && (
-        <Menu.Item itemKey="open" onClick={() => open(single.key)}>
-          <Icon.Edit />
-          Open
-        </Menu.Item>
-      )}
-      {single != null && canUpdate && (
-        <>
-          <ContextMenu.RenameItem
-            onClick={() => Text.edit(List.itemNameID(single.key))}
-          />
-          <Menu.Item itemKey="import" onClick={() => handleImport(single.key)}>
-            <Icon.Import />
-            Import
-          </Menu.Item>
-        </>
-      )}
-      <Menu.Divider />
-      {single != null && (
-        <Link.CopyContextMenuItem
-          onClick={() =>
-            handleLink({ name: single.name, resourceID: icd.resourceID(single.key) })
-          }
-        />
-      )}
-      <Menu.Divider />
-      {icds.length > 0 && canDelete && (
-        <ContextMenu.DeleteItem
-          onClick={() =>
-            openDelete({ icds: icds.map(({ key, name }) => ({ key, name })) })
-          }
-        />
-      )}
-      <Menu.Divider />
-      <ContextMenu.ReloadConsoleItem />
-    </ContextMenu.Menu>
-  );
-};
+const handleRename = ({ key }: icd.ICD) => Text.edit(List.itemNameID(key));
+
+const ICDsMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => (
+  <ContextMenu keys={keys} onRename={handleRename} />
+);
 
 const menu = Component.renderProp(ICDsMenu);
 

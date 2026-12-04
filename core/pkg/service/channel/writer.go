@@ -141,9 +141,12 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 		return nil, nameTaken(err, []string{next.Name}, nil)
 	}
 	// Opening the service clears the index of a calculated channel when it is missing.
-	if next.IsCalculated() && next.LocalIndex != 0 &&
-		!sameGroup(prev.Group, next.Group) {
-		if err = w.regroupIndex(ctx, key, next); err != nil {
+	takes, err := w.svc.takesIndex(ctx, w.tx, key, prev.Group, next)
+	if err != nil {
+		return nil, err
+	}
+	if takes {
+		if err = w.SetGroup(ctx, next.Group, next.Index()); err != nil {
 			return nil, err
 		}
 	}
@@ -168,17 +171,24 @@ func (w Writer) checkGroup(ctx context.Context, prev, next Channel) error {
 	return group.CheckMember(ctx, w.tx, next.Group, resource.TypeChannel, nil)
 }
 
-// regroupIndex moves the index of ch, the calculated channel with key, to the group of
-// ch unless another channel uses the index.
-func (w Writer) regroupIndex(ctx context.Context, key Key, ch Channel) error {
-	used, err := w.svc.usedIndexes(ctx, w.tx, set.New(ch.Index()), set.New(key))
+// takesIndex reports whether a move of ch, the channel with key, from the folder from
+// to its own folder takes its index along, as snap sees it: ch is calculated, has an
+// index of its own, and no other channel uses that index.
+func (s *Service) takesIndex(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key Key,
+	from *group.Key,
+	ch Channel,
+) (bool, error) {
+	if !ch.IsCalculated() || ch.LocalIndex == 0 || sameGroup(from, ch.Group) {
+		return false, nil
+	}
+	used, err := s.usedIndexes(ctx, snap, set.New(ch.Index()), set.New(key))
 	if err != nil {
-		return err
+		return false, err
 	}
-	if used.Contains(ch.Index()) {
-		return nil
-	}
-	return w.SetGroup(ctx, ch.Group, ch.Index())
+	return !used.Contains(ch.Index()), nil
 }
 
 // dataTypeAction returns the action that sets the data type of a channel to dt.
@@ -463,7 +473,7 @@ func (w Writer) create(
 	if err != nil {
 		return err
 	}
-	if err = w.heal(ctx, created(channels, written)); err != nil {
+	if err = w.heal(ctx, created(channels, written), nil); err != nil {
 		return err
 	}
 	linked, err := w.linkStoredIndexes(ctx, channels, calcNeedingIndex)
