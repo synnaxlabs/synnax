@@ -87,15 +87,31 @@ var _ = Describe("Cursor", func() {
 				),
 			)
 
-			It("Should open a cursor in the bounds of its config", func(
-				ctx SpecContext,
-			) {
-				c := db.OpenCursor(domain.IterRange(second))
-				Expect(c.SeekFirst(ctx)).To(BeTrue())
-				Expect(c.TimeRange()).To(Equal(second))
-				Expect(c.Prev()).To(BeFalse())
-				Expect(c.Close()).To(Succeed())
-			})
+			DescribeTable(
+				"Should open a cursor in the bounds of its config",
+				func(ctx SpecContext, open func(domain.IteratorConfig) domain.Cursor) {
+					c := open(domain.IterRange(second))
+					Expect(c.SeekFirst(ctx)).To(BeTrue())
+					Expect(c.TimeRange()).To(Equal(second))
+					Expect(c.Prev()).To(BeFalse())
+					Expect(c.Close()).To(Succeed())
+				},
+				Entry(
+					"a cursor of the old layout",
+					func(cfg domain.IteratorConfig) domain.Cursor {
+						return db.OpenCursor(cfg)
+					},
+				),
+				Entry(
+					"a cursor of other ranges that open in wider bounds",
+					func(cfg domain.IteratorConfig) domain.Cursor {
+						return domain.NewCursor(
+							db.OpenIterator(domain.IterRange(telem.TimeRangeMax)),
+							cfg.Bounds,
+						)
+					},
+				),
+			)
 		})
 	}
 })
