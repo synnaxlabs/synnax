@@ -19,6 +19,7 @@ const item = (key: string, overrides: Partial<Nav.Toolbar> = {}): Nav.Toolbar =>
   content: <div />,
   icon: <Icon.Add aria-label={`icon-${key}`} />,
   tooltip: key,
+  name: key,
   keys: [],
   ...overrides,
 });

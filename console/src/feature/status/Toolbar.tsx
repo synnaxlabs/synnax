@@ -146,6 +146,7 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Status />,
   content: <Content />,
   tooltip: "Statuses",
+  name: "statuses",
   keys: ["S"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
