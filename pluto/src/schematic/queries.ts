@@ -14,12 +14,13 @@ import {
   query,
   schematic,
 } from "@synnaxlabs/client";
-import { array, map, verbs, xy } from "@synnaxlabs/x";
+import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { Layers } from "@/schematic/layers";
 import { Order } from "@/schematic/order";
 import { Scope } from "@/schematic/scope";
 import { tee } from "@/schematic/tee";
@@ -101,6 +102,14 @@ export const usePinned = Scope.bindHook(
     ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
     setsEqual,
   ),
+);
+
+/**
+ * useLayers returns the layers of the schematic: its tree and items. Value equality
+ * keeps the reference stable across edits that change no layer, such as a drag.
+ */
+export const useLayers = Scope.bindHook(
+  createSelector<Layers.Layers>((s) => Layers.build(s), deep.equal),
 );
 
 export interface ConfigParams extends KeyParams {
@@ -379,5 +388,27 @@ export const useUngroup = (): ((selected: readonly string[]) => string[] | null)
     if (result == null) return null;
     dispatch(result.actions);
     return result.freed;
+  };
+};
+
+/**
+ * useMoveLayers returns a callback that drops symbols and groups at a place in the
+ * layers, dispatched as a single undoable step. See {@link Layers.move}. Returns
+ * whether the drop changed the schematic.
+ */
+export const useMoveLayers = (): ((
+  params: Omit<Layers.MoveParams, "nodes">,
+) => boolean) => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch();
+  return (params) => {
+    if (client == null) return false;
+    const s = client.schematics.watch({ key }).getCached();
+    if (!query.isLive(s)) return false;
+    const actions = Layers.move({ ...params, nodes: s.nodes });
+    if (actions.length === 0) return false;
+    dispatch(actions);
+    return true;
   };
 };

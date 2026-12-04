@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { unique, uuid, xy } from "@synnaxlabs/x";
+import { patch, unique, uuid, xy } from "@synnaxlabs/x";
 
 import { Node } from "@/schematic/node";
 import type { Diagram } from "@/vis/diagram";
@@ -445,40 +445,75 @@ export const retargetMoves = ({
   });
 };
 
+// The key of the node whose parent the action sets or removes, or null when the action
+// changes no parent.
+const reparentedOf = (action: schematic.Action): string | null => {
+  if (action.type !== "set" && action.type !== "remove") return null;
+  const path = patch.pathOf(action);
+  return path.length === 3 && path[0] === "nodes" && path[2] === "parent"
+    ? path[1]
+    : null;
+};
+
 /**
  * refitBoxes moves each group box to the top left of its members after the batch moves
- * a member without its box. The box sizes itself from its members, so it then fits them
- * on all four sides. The boxes above it refit in turn. Every move of a member refits
- * its box, so each frame of a drag targets the same keys.
+ * a member without its box, or moves a node into or out of the group. The box sizes
+ * itself from its members, so it then fits them on all four sides. The boxes above it
+ * refit in turn, the innermost first. Every move of a member refits its box, so each
+ * frame of a drag targets the same keys. A box that the batch adds or removes does not
+ * refit.
  */
 export const refitBoxes = (
   current: schematic.Schematic,
   actions: schematic.Action[],
 ): schematic.Action[] => {
   const moved = new Map<string, xy.XY>();
-  for (const a of actions)
+  const reparented = new Map<string, string | null>();
+  const removed = new Set<string>();
+  for (const a of actions) {
     if (a.type === "set_node_position")
       moved.set(a.setNodePosition.key, a.setNodePosition.position);
-  if (moved.size === 0) return actions;
+    else if (a.type === "remove_node") removed.add(a.removeNode.key);
+    const key = reparentedOf(a);
+    if (key != null) reparented.set(key, a.type === "set" ? String(a.set.value) : null);
+  }
+  if (moved.size === 0 && reparented.size === 0) return actions;
   const parentOf = buildParentOf(current.nodes);
-  if (parentOf.size === 0) return actions;
-  const children = childrenOf(parentOf);
+  const nextParentOf = new Map(parentOf);
+  for (const [key, parent] of reparented)
+    if (parent == null) nextParentOf.delete(key);
+    else nextParentOf.set(key, parent);
+  if (nextParentOf.size === 0) return actions;
+  const existing = new Set(current.nodes.map((n) => n.key));
+  // Each box that a moved or regrouped node leaves or joins, and each box above it up
+  // to one that the batch moves.
+  const boxes = new Set<string>();
+  const climb = (start: string | undefined): void => {
+    for (let g = start; g != null; g = nextParentOf.get(g)) {
+      if (moved.has(g) || !existing.has(g)) return;
+      if (!removed.has(g)) boxes.add(g);
+    }
+  };
+  for (const key of moved.keys()) climb(nextParentOf.get(key));
+  for (const key of reparented.keys()) {
+    climb(parentOf.get(key));
+    climb(nextParentOf.get(key));
+  }
+  if (boxes.size === 0) return actions;
+  const depthOf = (key: string): number => {
+    let depth = 0;
+    for (let p = nextParentOf.get(key); p != null; p = nextParentOf.get(p)) depth++;
+    return depth;
+  };
+  const children = childrenOf(nextParentOf);
   const at = new Map(current.nodes.map((n) => [n.key, n.position]));
   for (const [key, position] of moved) at.set(key, position);
-  const queue: string[] = [];
-  for (const key of moved.keys()) {
-    const parent = parentOf.get(key);
-    if (parent != null && !moved.has(parent)) queue.push(parent);
-  }
   const out = [...actions];
-  const refit = new Set<string>();
-  for (let g = queue.shift(); g != null; g = queue.shift()) {
-    if (refit.has(g)) continue;
-    refit.add(g);
+  for (const g of [...boxes].sort((a, b) => depthOf(b) - depthOf(a))) {
     let minX = Infinity;
     let minY = Infinity;
     for (const m of children.get(g) ?? []) {
-      const p = at.get(m);
+      const p = removed.has(m) ? undefined : at.get(m);
       if (p == null) continue;
       minX = Math.min(minX, p.x);
       minY = Math.min(minY, p.y);
@@ -487,8 +522,6 @@ export const refitBoxes = (
     const position = { x: minX - PADDING, y: minY - TOP_PADDING };
     at.set(g, position);
     out.push(schematic.setNodePosition({ key: g, position }));
-    const parent = parentOf.get(g);
-    if (parent != null && !moved.has(parent)) queue.push(parent);
   }
   return out;
 };
