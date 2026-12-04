@@ -215,6 +215,19 @@ export const Connect = ({
   );
 };
 
+export const NETWORK: PlatformDevice.Network = {
+  key: Device.INTEGRATION_KEY,
+  name: "Modbus",
+  title: "Modbus server",
+  description: "Read and write registers and coils over Modbus TCP or Modbus RTU.",
+  icon: <Icon.Logo.Modbus />,
+  make: Device.MAKE,
+  scanType: Device.SCAN_TYPE,
+  location: { shape: "address" },
+  Connect,
+};
+
+/** Opens the connect form of a new Modbus server, or of the one with the key. */
 export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
   Device.INTEGRATION_KEY,
