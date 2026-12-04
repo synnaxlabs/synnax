@@ -16,14 +16,10 @@ import (
 )
 
 // Ranges moves over the committed ranges of one channel in time order. The pointer log
-// layout implements it, and a Cursor holds it.
+// layout implements it, and a Cursor holds it and is the only caller of SetBounds.
 type Ranges interface {
 	// SetBounds sets the bounds of the cursor and invalidates it.
 	SetBounds(bounds telem.TimeRange)
-	// SeekFirst moves to the first range in the bounds, and returns false when none is.
-	SeekFirst(ctx context.Context) bool
-	// SeekLast moves to the last range in the bounds, and returns false when none is.
-	SeekLast(ctx context.Context) bool
 	// SeekLE moves to the range that holds stamp, or else to the last range that ends
 	// before it.
 	SeekLE(ctx context.Context, stamp telem.TimeStamp) bool
@@ -83,10 +79,15 @@ type Source interface {
 type Cursor struct {
 	it     Iterator
 	ranges Ranges
+	// bounds are the bounds of ranges, from which SeekFirst and SeekLast seek.
+	bounds telem.TimeRange
 }
 
-// NewCursor returns the Cursor of r.
-func NewCursor(r Ranges) Cursor { return Cursor{ranges: r} }
+// NewCursor sets the bounds of r, and returns the Cursor of r.
+func NewCursor(r Ranges, bounds telem.TimeRange) Cursor {
+	r.SetBounds(bounds)
+	return Cursor{ranges: r, bounds: bounds}
+}
 
 var (
 	_ Ranges      = (*Iterator)(nil)
@@ -108,6 +109,7 @@ func (c *Cursor) SetBounds(bounds telem.TimeRange) {
 		c.it.SetBounds(bounds)
 		return
 	}
+	c.bounds = bounds
 	c.ranges.SetBounds(bounds)
 }
 
@@ -116,7 +118,7 @@ func (c *Cursor) SeekFirst(ctx context.Context) bool {
 	if c.ranges == nil {
 		return c.it.SeekFirst(ctx)
 	}
-	return c.ranges.SeekFirst(ctx)
+	return c.ranges.SeekGE(ctx, c.bounds.Start)
 }
 
 // SeekLast moves to the last range in the bounds.
@@ -124,7 +126,7 @@ func (c *Cursor) SeekLast(ctx context.Context) bool {
 	if c.ranges == nil {
 		return c.it.SeekLast(ctx)
 	}
-	return c.ranges.SeekLast(ctx)
+	return c.ranges.SeekLE(ctx, c.bounds.End-1)
 }
 
 // SeekLE moves to the range that holds stamp, or else to the last range before it.

@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -95,6 +96,9 @@ var _ = Describe("Cuts", func() {
 			return c
 		}
 
+		// taken100 is the Taken of the sample that commitOne commits.
+		taken100 := []state.Taken{{Key: 9, TimeRange: telem.TimeStamp(100).Range(101)}}
+
 		DescribeTable("Should count each take back of visible samples, and no other "+
 			"change",
 			func(change func(), cuts uint64) {
@@ -104,17 +108,21 @@ var _ = Describe("Cuts", func() {
 			Entry("a take back of a segment with a durable Create", func() {
 				commitOne()
 				Expect(a.durable([]log.Record{create(id, 9, 9)})).To(Succeed())
-				Expect(w.TakeBack()).To(HaveLen(1))
+				seals, taken := MustSucceed2(w.TakeBack())
+				Expect(seals).To(HaveLen(1))
+				Expect(taken).To(Equal(taken100))
 				Expect(segments(s.Channel(9))[0].Pointers).To(BeEmpty())
 			}, uint64(1)),
 			Entry("a take back of a segment with no durable Create", func() {
 				commitOne()
-				Expect(w.TakeBack()).To(BeEmpty())
+				seals, taken := MustSucceed2(w.TakeBack())
+				Expect(seals).To(BeEmpty())
+				Expect(taken).To(Equal(taken100))
 				Expect(s.Channel(9)).To(emptyChannel())
 			}, uint64(1)),
 			Entry("an unknown take back of a segment with no durable Create", func() {
 				commitOne()
-				Expect(w.TakeBackUnknown()).To(Succeed())
+				Expect(w.TakeBackUnknown()).To(Equal(taken100))
 				Expect(segments(s.Channel(9))[0].Pointers).To(BeEmpty())
 			}, uint64(1)),
 			Entry("a take back of a segment whose commits are all durable", func() {
@@ -129,7 +137,7 @@ var _ = Describe("Cuts", func() {
 					Expect(s.Channel(9)).To(emptyChannel())
 				}, uint64(0)),
 			Entry("an unknown take back of a segment with no sample", func() {
-				Expect(w.TakeBackUnknown()).To(Succeed())
+				Expect(w.TakeBackUnknown()).To(BeEmpty())
 				Expect(segments(s.Channel(9))[0].Sealed).To(BeTrue())
 			}, uint64(0)),
 			Entry("a commit", func() { commitOne() }, uint64(0)),
