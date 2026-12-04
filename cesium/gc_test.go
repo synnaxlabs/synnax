@@ -45,7 +45,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				fs    xfs.FS
 			)
 
-			seedChannels := func(ctx SpecContext) {
+			createIndexedData := func(ctx SpecContext) {
 				GinkgoHelper()
 				By("Creating channels")
 				Expect(db.CreateChannel(
@@ -106,7 +106,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				It(
 					"Should recycle properly for deletion on an indexed channel",
 					func(ctx SpecContext) {
-						seedChannels(ctx)
+						createIndexedData(ctx)
 
 						By("Deleting channel data")
 						Expect(
@@ -172,7 +172,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				It(
 					"Should only garbage collect after a certain amount garbage has accumulated",
 					func(ctx SpecContext) {
-						seedChannels(ctx)
+						createIndexedData(ctx)
 
 						By(
 							"Deleting channel data, this should not trigger GC since we only deleted 240 bytes",
@@ -257,7 +257,7 @@ var _ = Describe("Garbage collection", Ordered, func() {
 				It(
 					"Should only garbage collect after a certain amount garbage has accumulated",
 					func(ctx SpecContext) {
-						seedChannels(ctx)
+						createIndexedData(ctx)
 
 						By("Deleting channel data")
 						Expect(
