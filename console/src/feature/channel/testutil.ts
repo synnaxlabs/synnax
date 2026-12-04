@@ -120,6 +120,22 @@ export const openDelete = async (
   fireEvent.click(await screen.findByText("Delete"));
 };
 
+/** Finds the selector of the pick for the record named name in the delete dialog. */
+export const findChoiceOf = async (name: string): Promise<HTMLElement> =>
+  await screen.findByRole("button", {
+    name: (accessible) => accessible.startsWith(`${name} `),
+  });
+
+/** Picks option, by its name, in the selector of the record named name. */
+export const pickChoice = async (name: string, option: string): Promise<void> => {
+  fireEvent.click(await findChoiceOf(name));
+  fireEvent.click(
+    await screen.findByRole("option", {
+      name: (accessible) => accessible.startsWith(option),
+    }),
+  );
+};
+
 /** Waits until the dialog's Delete button takes a click. */
 export const waitForDelete = async (): Promise<void> =>
   await waitFor(() =>

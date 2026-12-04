@@ -87,14 +87,18 @@
     flex-shrink: 0;
 }
 
-/* the labels share a width, so the "Delete all too" check lines up with each entry's */
-.console-impact__label {
-    min-width: 14rem;
+/*
+ * every check and selector shares one width, so the controls of the entries and the
+ * "Delete all too" check start at one edge
+ */
+.console-impact__control {
+    flex-shrink: 0;
+    width: 25rem;
+}
 
-    /* a locked check dims its label as Lyra dims the box */
-    &.console--disabled {
-        color: var(--pluto-text-disabled);
-    }
+/* a locked check dims its label as Lyra dims the box */
+.console-impact__label.console--disabled {
+    color: var(--pluto-text-disabled);
 }
 
 /* the list's 1rem padding plus an entry's own, so the checks line up with the list's */
