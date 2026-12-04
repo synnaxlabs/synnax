@@ -22,6 +22,7 @@ import type z from "zod";
 import { Flux } from "@/flux";
 
 const RESOURCE_NAME = "project";
+const PLURAL_RESOURCE_NAME = "projects";
 
 export type RetrieveQuery = {
   key: project.Key;
@@ -33,6 +34,21 @@ export const { use, useResult } = Flux.createRetrieve<RetrieveQuery, project.Pro
   onChange: ({ client, query }, handler) =>
     client.projects.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.projects.watch(query).getCached(),
+});
+
+export type RetrieveMultipleQuery = {
+  keys: project.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  project.Project[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.projects.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.projects.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.projects.watch(keys).getCached(),
 });
 
 export type DeleteParams = project.Key | project.Key[];
