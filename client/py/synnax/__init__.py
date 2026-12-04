@@ -15,6 +15,7 @@ __lazy_modules__ = [
     "synnax.access.policy",
     "synnax.access.role",
     "synnax.arc",
+    "synnax.calculation",
     "synnax.channel",
     "synnax.control",
     "synnax.device",
@@ -46,6 +47,7 @@ __lazy_modules__ = [
 
 from synnax import (
     bus,
+    calculation,
     color,
     enumeration,
     ethercat,
@@ -267,6 +269,7 @@ __all__ = [
     "WriterClosed",
     "WriterMode",
     "bus",
+    "calculation",
     "color",
     "convert_time_units",
     "elapsed_seconds",
