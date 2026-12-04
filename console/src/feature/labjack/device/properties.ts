@@ -54,7 +54,7 @@ const writeGeneric = async (
 const toPair = ({
   command,
   state,
-}: labjack.device.CommandStatePair): PlatformDevice.CommandStatePair => ({
+}: channel.CommandStatePair): PlatformDevice.CommandStatePair => ({
   command,
   state: state ?? 0,
 });
@@ -62,7 +62,7 @@ const toPair = ({
 const fromPair = ({
   command,
   state,
-}: PlatformDevice.CommandStatePair): labjack.device.CommandStatePair => ({
+}: PlatformDevice.CommandStatePair): channel.CommandStatePair => ({
   command,
   state: primitive.isZero(state) ? undefined : state,
 });
@@ -100,7 +100,7 @@ const toProperties = ({
 // between the two leaves a pair with no command, which the typed table refuses.
 const commanded = (
   pairs: Record<string, PlatformDevice.CommandStatePair>,
-): Record<string, labjack.device.CommandStatePair> =>
+): Record<string, channel.CommandStatePair> =>
   mapValues(
     Object.fromEntries(
       Object.entries(pairs).filter(([, { command }]) => !primitive.isZero(command)),
