@@ -44,6 +44,7 @@ from agent.agent import (
     private_env,
     render_body,
     run_agent,
+    run_cli,
     skill_prompt,
     upload,
 )
@@ -404,6 +405,7 @@ class TestMain:
         calls = [
             {"type": "tool_use", "id": "t1", "name": "Read", "input": {"p": "secret"}},
             {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"c": "secret"}},
+            {"type": "tool_use", "id": "t3", "name": "secret", "input": {}},
         ]
         results = [
             {"type": "tool_result", "tool_use_id": "t1", "content": "secret"},
@@ -413,12 +415,20 @@ class TestMain:
                 "is_error": True,
                 "content": "secret",
             },
+            {
+                "type": "tool_result",
+                "tool_use_id": "t3",
+                "is_error": True,
+                "content": "No such tool available: secret",
+            },
         ]
         text = [{"type": "text", "text": "secret"}]
         events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Bash", "Read", "Write"]},
             {"type": "assistant", "message": {"content": calls}},
             {"type": "user", "message": {"content": results}},
             {"type": "assistant", "message": {"content": text}, "error": "unknown"},
+            {"type": "assistant", "message": {"content": text}, "error": "secret"},
             {
                 "type": "result",
                 "subtype": "success",
@@ -434,7 +444,38 @@ class TestMain:
         assert captured.out == f"{message}\n"
         assert captured.err == (
             "Claude Code ended with success after 3 turns and 21 s. Tools: Bash 1 (1"
-            " failed), Read 1. API errors: unknown. Final message: 14 characters.\n"
+            " failed), Read 1, other 1 (1 failed). API errors: unknown, other. Final"
+            " message: 14 characters.\n"
+        )
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_log_how_a_run_ended_at_its_time_limit(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Should print the summary of the events before the kill, without the line
+        the kill cut."""
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [{"type": "tool_use", "id": "t1", "name": "Read"}]
+                },
+            },
+        ]
+        fake = tmp_path / "slow-agent"
+        lines = "\n".join(json.dumps(e) for e in events)
+        fake.write_text(
+            f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\nprintf '{{\"type\"'\nsleep 30\n"
+        )
+        fake.chmod(0o755)
+        opts = Options(
+            prompt="p", agent="claude", output="report", timeout_minutes=0.02
+        )
+        with pytest.raises(subprocess.TimeoutExpired):
+            run_cli(opts, [str(fake)], env={"PATH": "/usr/bin:/bin"})
+        assert capsys.readouterr().err == (
+            "Claude Code ended with no result. Tools: Read 1. API errors: none.\n"
         )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")

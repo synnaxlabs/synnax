@@ -131,7 +131,7 @@ class Options:
     output: str
     model: str | None = None
     max_turns: int | None = None
-    timeout_minutes: int = 60
+    timeout_minutes: float = 60
     pr: int | None = None
     title: str | None = None
     labels: list[str] = field(default_factory=list)
@@ -374,7 +374,8 @@ def run_agent(
     quiet discards its stderr.
 
     On a timeout or an interrupt, kills the whole group, so no build or server it
-    started outlives it.
+    started outlives it. A TimeoutExpired holds the stdout up to the kill as its
+    output.
     """
     proc = subprocess.Popen(
         cmd,
@@ -386,12 +387,14 @@ def run_agent(
     )
     try:
         stdout, _ = proc.communicate(timeout=seconds)
-    except BaseException:
+    except BaseException as e:
         if sys.platform == "win32":
             proc.kill()
         else:
             os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
+        stdout, _ = proc.communicate()
+        if isinstance(e, subprocess.TimeoutExpired):
+            e.output = stdout
         raise
     return proc.returncode, stdout
 
@@ -443,35 +446,66 @@ def claude_result(events: list[dict[str, Any]]) -> tuple[str, bool, int | None, 
     return message, failed, *refusal(events)
 
 
+# The API error codes of a Claude Code assistant event, as of Claude Code 2.1.336.
+API_ERRORS = frozenset(
+    {
+        "authentication_failed",
+        "oauth_org_not_allowed",
+        "account_on_hold",
+        "verification_required",
+        "billing_error",
+        "rate_limit",
+        "overloaded",
+        "invalid_request",
+        "model_not_found",
+        "server_error",
+        "unknown",
+        "max_output_tokens",
+        "cloud_credential_error",
+    }
+)
+
+
 def run_summary(events: list[dict[str, Any]]) -> str:
     """Returns how a Claude Code stream-json run ended, in counts and names that quote
-    none of its text, so a private run can print it to a public log."""
+    none of its text, so a private run can print it to a public log. A tool that
+    Claude Code did not offer, or an unknown API error, shows as "other", because the
+    model writes the tool name."""
+    offered: set[str] = set()
     calls: Counter[str] = Counter()
     failures: Counter[str] = Counter()
     tools: dict[str, str] = {}
     errors: list[str] = []
     end: dict[str, Any] = {}
     for event in events:
-        if event["type"] == "result":
+        if event["type"] == "system" and event.get("subtype") == "init":
+            offered = set(event["tools"])
+        elif event["type"] == "result":
             end = event
         elif event["type"] == "assistant" and event.get("error"):
-            errors.append(event["error"])
+            errors.append(event["error"] if event["error"] in API_ERRORS else "other")
         content = event.get("message", {}).get("content")
         for block in content if isinstance(content, list) else []:
             if block.get("type") == "tool_use":
-                tools[block["id"]] = block["name"]
-                calls[block["name"]] += 1
+                name = block["name"] if block["name"] in offered else "other"
+                tools[block["id"]] = name
+                calls[name] += 1
             elif block.get("type") == "tool_result" and block.get("is_error"):
                 failures[tools[block["tool_use_id"]]] += 1
     used = ", ".join(
         f"{name} {n}" + (f" ({failures[name]} failed)" if failures[name] else "")
         for name, n in sorted(calls.items())
     )
+    ended = (
+        f"ended with {end.get('subtype', 'no subtype')} after"
+        f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s"
+        if end
+        else "ended with no result"
+    )
+    final = f" Final message: {len(end.get('result') or '')} characters." if end else ""
     return (
-        f"Claude Code ended with {end.get('subtype', 'no result')} after"
-        f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s."
-        f" Tools: {used or 'none'}. API errors: {', '.join(errors) or 'none'}."
-        f" Final message: {len(end.get('result') or '')} characters."
+        f"Claude Code {ended}. Tools: {used or 'none'}."
+        f" API errors: {', '.join(errors) or 'none'}.{final}"
     )
 
 
@@ -485,9 +519,16 @@ def run_cli(
     Claude rejects its token, and CalledProcessError on any other failure.
     """
     started = int(time.time())
-    code, stdout = run_agent(
-        cmd, env=env, seconds=opts.timeout_minutes * 60, quiet=quiet
-    )
+    try:
+        code, stdout = run_agent(
+            cmd, env=env, seconds=opts.timeout_minutes * 60, quiet=quiet
+        )
+    except subprocess.TimeoutExpired as e:
+        if opts.agent == "claude" and isinstance(e.output, str):
+            # The kill can cut the last line.
+            stream = e.output[: e.output.rfind("\n") + 1]
+            print(run_summary(stream_events(stream)), file=sys.stderr)
+        raise
     if opts.agent != "claude":
         if code != 0:
             raise subprocess.CalledProcessError(code, cmd[:1])
