@@ -177,8 +177,9 @@ func (s *Service) resync(ctx context.Context, k syncKey) {
 	})
 }
 
-// fillAll schedules a fill of every Arc's channel lists at a Core start.
-func (s *Service) fillAll(ctx context.Context) error {
+// FillLists schedules a fill of the channel lists of every stored Arc from its stored
+// text. Call it once the stored text is current, after the migrations that rewrite it.
+func (s *Service) FillLists(ctx context.Context) error {
 	var arcs []Arc
 	if err := s.table.NewRetrieve().Entries(&arcs).Exec(ctx, s.cfg.DB); err != nil {
 		return err

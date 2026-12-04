@@ -161,10 +161,11 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 			return gorp.WrapWriter[arc.Key, arc.Arc](tx).Set(ctx, a)
 		})).To(Succeed())
 	}
-	// startCore opens a second Arc service over the stored Arcs, as a Core start does.
+	// startCore opens a second Arc service over the stored Arcs and fills their lists,
+	// as a Core start does.
 	startCore := func(ctx SpecContext, debounce telem.TimeSpan) {
 		GinkgoHelper()
-		MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
+		started := MustOpen(arc.OpenService(ctx, arc.ServiceConfig{
 			DB:               db,
 			Table:            arcTable,
 			Channel:          channelSvc,
@@ -175,6 +176,7 @@ var _ = Describe("Compile keys breaker", Ordered, ContinueOnFailure, func() {
 			ImEx:             imex.NewService(),
 			TaskSyncDebounce: debounce,
 		}))
+		Expect(started.FillLists(ctx)).To(Succeed())
 	}
 	graphBase := func(name string, source, sink channel.Key) arc.Base {
 		return arc.Base{
