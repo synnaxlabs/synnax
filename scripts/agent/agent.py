@@ -484,14 +484,16 @@ def run_summary(events: list[dict[str, Any]]) -> str:
             end = event
         elif event["type"] == "assistant" and event.get("error"):
             errors.append(event["error"] if event["error"] in API_ERRORS else "other")
-        content = event.get("message", {}).get("content")
+        # Some system events hold their message as a string.
+        message = event.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
         for block in content if isinstance(content, list) else []:
             if block.get("type") == "tool_use":
                 name = block["name"] if block["name"] in offered else "other"
                 tools[block["id"]] = name
                 calls[name] += 1
             elif block.get("type") == "tool_result" and block.get("is_error"):
-                failures[tools[block["tool_use_id"]]] += 1
+                failures[tools.get(block["tool_use_id"], "other")] += 1
     used = ", ".join(
         f"{name} {n}" + (f" ({failures[name]} failed)" if failures[name] else "")
         for name, n in sorted(calls.items())
