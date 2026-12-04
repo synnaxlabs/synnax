@@ -1124,6 +1124,7 @@ var _ = Describe("WithExecutor", func() {
 		Expect(created).To(BeNumerically(">", 0))
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: []cesium.ChannelKey{idx, data},
+			Clock:    idx,
 			Start:    10 * telem.SecondTS,
 		}))
 		MustSucceed2(w.Write(ctx, telem.MultiFrame(

@@ -431,6 +431,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			}
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    seconds[0] * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -481,6 +482,7 @@ var _ = Describe("Reads on the pointer log", func() {
 			GinkgoHelper()
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: keys,
+				Clock:    idx,
 				Start:    10 * telem.SecondTS,
 			}))
 			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
@@ -531,6 +533,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		const commits = 1000
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    idx,
 			Start:    telem.SecondTS,
 		}))
 		var (
