@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from playwright.sync_api import expect
+
 import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import Schematic, Symbol, Valve
@@ -27,6 +29,23 @@ def _groups(stored: sy.Schematic) -> list[sy.schematic.Node]:
     return [n for n in stored.nodes if n.config.variant == "group_box"]
 
 
+def _z(stored: sy.Schematic, key: str) -> int:
+    node = _node(stored, key)
+    if node is None:
+        raise AssertionError(f"No node {key}")
+    return node.z_index
+
+
+def _drawn_z(schematic: Schematic, key: str) -> int:
+    """The z-index that the Console draws the node at."""
+    z: str = schematic.node(key).evaluate("(el) => el.style.zIndex")
+    return int(z)
+
+
+def _name(stored: sy.Schematic, key: str) -> str | None:
+    return getattr(getattr(_node(stored, key), "config", None), "name", None)
+
+
 def _mirrored(stored: sy.Schematic, key: str) -> bool:
     node = _node(stored, key)
     if node is None:
@@ -34,7 +53,9 @@ def _mirrored(stored: sy.Schematic, key: str) -> bool:
     return bool(getattr(node.config, "mirrored", False))
 
 
-def _saved(stored: sy.Schematic) -> dict[str, tuple[str | None, bool, int, bool]]:
+def _saved(
+    stored: sy.Schematic,
+) -> dict[str, tuple[str | None, bool, int, bool, str | None]]:
     """The fields of each node that this test edits, by node key."""
     return {
         n.key: (
@@ -42,14 +63,16 @@ def _saved(stored: sy.Schematic) -> dict[str, tuple[str | None, bool, int, bool]
             n.locked,
             n.z_index,
             getattr(n.config, "mirrored", False),
+            getattr(n.config, "name", None),
         )
         for n in stored.nodes
     }
 
 
 class GroupsLocksOrder(ConsoleCase):
-    """Group, lock, order, and flip symbols with their keys and menus, then reload the
-    Console and check that it reads each one back as it stored it.
+    """Group, lock, order, and flip symbols with their keys and menus, and name the
+    group. Then reload the Console and check that it reads each one back as it stored
+    it.
     """
 
     def run(self) -> None:
@@ -79,7 +102,7 @@ class GroupsLocksOrder(ConsoleCase):
         self.test_press_on_lock(schematic, locked=c, target=d)
         self.test_order(schematic, symbol=d, other=c)
         self.test_flip(schematic, symbol=d)
-        self.test_reload(schematic, name=name, member=a, locked=c, ordered=d)
+        self.test_reload(schematic, name=name, member=a, locked=c, ordered=d, behind=c)
 
     def test_group(
         self, schematic: Schematic, *, members: tuple[Symbol, Symbol]
@@ -177,27 +200,20 @@ class GroupsLocksOrder(ConsoleCase):
         self.log("Testing the order keys and menu")
         key = Schematic.node_key(symbol)
         other_key = Schematic.node_key(other)
-
-        def z(s: sy.Schematic, k: str) -> int:
-            node = _node(s, k)
-            if node is None:
-                raise AssertionError(f"No node {k}")
-            return node.z_index
-
         schematic.select([symbol])
         schematic.press("BracketRight")
         schematic.wait_for_stored(
-            lambda s: z(s, key) > z(s, other_key), what=f"{symbol.label} in front"
+            lambda s: _z(s, key) > _z(s, other_key), what=f"{symbol.label} in front"
         )
         schematic.press("BracketLeft")
         schematic.wait_for_stored(
-            lambda s: z(s, key) < z(s, other_key), what=f"{symbol.label} behind"
+            lambda s: _z(s, key) < _z(s, other_key), what=f"{symbol.label} behind"
         )
         schematic.ctx_menu.open_at(*_center(symbol)).click_sub_option(
             "Arrange", "Bring to front"
         )
         schematic.wait_for_stored(
-            lambda s: z(s, key) > z(s, other_key), what=f"{symbol.label} in front"
+            lambda s: _z(s, key) > _z(s, other_key), what=f"{symbol.label} in front"
         )
 
     def test_flip(self, schematic: Schematic, *, symbol: Symbol) -> None:
@@ -227,17 +243,43 @@ class GroupsLocksOrder(ConsoleCase):
         member: Symbol,
         locked: Symbol,
         ordered: Symbol,
+        behind: Symbol,
     ) -> None:
-        """Test that the Console reads the group, the lock, the order, and the flip back
-        after a reload, and writes none of them over.
+        """Name the group in the Layers panel, then test that the Console reads the
+        group, its name, the lock, the order, and the flip back after a reload, and
+        writes none of them over.
         """
         self.log("Testing the edits after a reload")
-        before = schematic.stored()
+        group = _groups(schematic.stored())[0].key
+        group_name = f"group_{random_name()}"
+        layers = schematic.layers
+        layers.show()
+        self.console.layout.rename_in_place(layers.item(group), group_name)
+        before = schematic.wait_for_stored(
+            lambda s: _name(s, group) == group_name, what="the group name"
+        )
+        front, back = Schematic.node_key(ordered), Schematic.node_key(behind)
+        assert _z(before, front) > _z(before, back), (
+            f"Expected {ordered.label} stored in front of {behind.label}"
+        )
         self.console.reload()
         schematic = self.console.pages.open(Schematic, name)
         schematic.enable_edit()
 
-        group = _groups(before)[0].key
+        def drawn_in_front() -> bool | None:
+            in_front = _drawn_z(schematic, front) > _drawn_z(schematic, back)
+            return True if in_front else None
+
+        if sy.poll(drawn_in_front, timeout=5, interval=0.1) is None:
+            raise AssertionError(
+                f"Expected {ordered.label} drawn in front of {behind.label} as stored, "
+                f"drawn at {_drawn_z(schematic, front)} and "
+                f"{_drawn_z(schematic, back)}"
+            )
+        layers = schematic.layers
+        layers.show()
+        expect(layers.item(group)).to_contain_text(group_name)
+
         members = {n.key for n in before.nodes if n.parent == group}
         member.click()
         schematic.wait_for_selection(members | {group})
