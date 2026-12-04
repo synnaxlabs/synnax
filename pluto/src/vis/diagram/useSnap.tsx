@@ -22,7 +22,7 @@ import { type KeyboardEvent, type ReactElement, useRef, useState } from "react";
 import { CSS } from "@/css";
 import type { diagram } from "@/vis/diagram/aether";
 import { snap } from "@/vis/diagram/snap";
-import { resolveEndpoint } from "@/vis/diagram/util";
+import { resolveEndpoint, snapHandlesOf } from "@/vis/diagram/util";
 
 // Held during a drag, inverts snapping for that drag.
 const INVERT_TRIGGERS: Triggers.Trigger[] = [["Control"]];
@@ -90,17 +90,8 @@ export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn =>
   const edgesRef = useSyncedRef(edges);
 
   const handlesOf = (key: string): snap.Handle[] => {
-    const handleBounds = nodesStore.getState().nodeLookup.get(key)
-      ?.internals.handleBounds;
-    if (handleBounds == null) return [];
-    const geometry = { positionAbsolute: xy.ZERO, handleBounds };
-    const all = [...(handleBounds.source ?? []), ...(handleBounds.target ?? [])];
-    return all.flatMap(({ id }) => {
-      if (id == null) return [];
-      const end = resolveEndpoint(geometry, id);
-      if (end == null) return [];
-      return [{ id, offset: end.position, side: end.orientation }];
-    });
+    const node = nodesStore.getState().nodeLookup.get(key);
+    return node == null ? [] : snapHandlesOf(node.internals);
   };
 
   const anchorOf = (key: string, grab: xy.XY): snap.Anchor => {

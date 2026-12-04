@@ -14,6 +14,7 @@ import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 import { Mirror } from "@/schematic/mirror";
 import { Node } from "@/schematic/node";
 import { Order } from "@/schematic/order";
+import { Placement } from "@/schematic/placement";
 import { useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Synnax } from "@/synnax";
@@ -24,21 +25,32 @@ import { Diagram } from "@/vis/diagram";
 
 export interface AddNodeProps<V extends Node.Variant = Node.Variant> {
   key: string;
+  /**
+   * Where the node goes. Without it, the canvas of the schematic lands the node in its
+   * view and selects it, or the node goes to the origin when no canvas shows the
+   * schematic.
+   */
   position?: xy.XY;
   config: Node.Input<V>;
 }
 
 export const useAddNode = () => {
+  const key = Scope.use();
   const dispatch = useSingleDispatch();
+  const placement = Placement.useRegistry();
 
   return <V extends Node.Variant>({
-    key,
+    key: nodeKey,
     position,
     config: input,
   }: AddNodeProps<V>) => {
     const config: Node.Config = Node.createConfig(input);
+    const land = position == null ? placement?.get(key) : undefined;
+    if (land != null) return land({ key: nodeKey, config });
     dispatch(
-      schematic.setNode({ node: { key, position: position ?? xy.ZERO, config } }),
+      schematic.setNode({
+        node: { key: nodeKey, position: position ?? xy.ZERO, config },
+      }),
     );
   };
 };
@@ -68,7 +80,8 @@ const defaultLabel = (client: Client, config: Node.Config): string | undefined =
  * useChangeSymbol returns a callback that changes the given symbols to the symbol the
  * input names, dispatched as a single undoable step. A label that still reads the old
  * symbol's name takes the new symbol's name. A symbol node drops the bindings that
- * spec, the spec of its new symbol, orphans.
+ * spec, the spec of its new symbol, orphans. Each node keeps the channels in its slots,
+ * as {@link Node.changeConfig} moves them.
  * @throws {Error} if the input names a symbol node and spec is unset.
  */
 export const useChangeSymbol = () => {
@@ -86,11 +99,9 @@ export const useChangeSymbol = () => {
       const config = s.nodes.find((n) => n.key === k)?.config;
       if (config == null || !Node.isConfig(config))
         throw new Error(`Element ${k} is not a symbol`);
-      let next: Node.Config = Node.changeConfig(config, input);
-      if (next.variant === "symbol") {
-        if (spec == null) throw new Error(`No spec to change ${k} to a symbol node`);
-        next = schematic.dropOrphans(next, spec.states, spec.commands);
-      }
+      if (input.variant === "symbol" && spec == null)
+        throw new Error(`No spec to change ${k} to a symbol node`);
+      const next: Node.Config = Node.changeConfig(config, input, spec);
       if (Node.symbolKey(next) === Node.symbolKey(config)) return [];
       if (
         "label" in config &&

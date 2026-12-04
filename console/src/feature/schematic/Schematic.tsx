@@ -56,8 +56,10 @@ const Internal = (): ReactElement => {
   const visible = Session.Panel.useSelectIsTabVisible();
   const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
 
-  const handleSelectionChange = (selected: string[]) =>
-    dispatch(Session.Schematic.setSelected({ key, selected }));
+  const handleSelectionChange = (
+    selected: string[],
+    { placed }: Base.SelectionOptions = {},
+  ) => dispatch(Session.Schematic.setSelected({ key, selected, placed }));
 
   const handleViewportChange = (viewport: Diagram.Viewport) =>
     dispatch(Session.Schematic.setViewport({ key, viewport }));

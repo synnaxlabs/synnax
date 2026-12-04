@@ -308,7 +308,7 @@ describe("Layers.Panel", () => {
       await openMenu(getLayer("g"));
       expect(readMenuLabels().slice(0, 2)).toEqual([
         ["Rename", "Zoom to selection", "Collapse all"],
-        ["Cut", "Copy", "Paste"],
+        ["Cut", "Copy", "Paste", "Duplicate"],
       ]);
       clickMenuItem("Collapse all");
       await waitFor(() => expect(isOpen("g")).toBe(false));

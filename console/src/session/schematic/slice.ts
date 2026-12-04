@@ -154,6 +154,9 @@ export interface CreatePayload extends KeyedPayload, NewState {}
 
 export interface SetSelectedPayload extends KeyedPayload {
   selected: string[];
+  /** Whether the selection is a symbol that a click in the symbol list placed. The
+   * toolbar keeps its tab, so the list stays open for the next click. */
+  placed?: boolean;
 }
 
 export interface SetControlStatusPayload extends KeyedPayload {
@@ -243,6 +246,7 @@ export const { actions, reducer } = createSlice({
       (state, { payload }) => {
         state.selected = payload.selected;
         state.toolbar.changing = false;
+        if (payload.placed === true) return;
         state.toolbar.selectedTab =
           payload.selected.length > 0 ? "properties" : "symbols";
       },

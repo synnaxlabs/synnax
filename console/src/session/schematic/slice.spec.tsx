@@ -115,6 +115,15 @@ describe("Schematic Slice", () => {
       expect(read(Schematic.useGet).toolbar.selectedTab).toBe("symbols");
     });
 
+    it("should keep the toolbar tab when the selection is a placed symbol", () => {
+      store.dispatch(Schematic.create({ key: KEY }));
+      store.dispatch(
+        Schematic.setSelected({ key: KEY, selected: ["a"], placed: true }),
+      );
+      expect(read(Schematic.useGet).selected).toEqual(["a"]);
+      expect(read(Schematic.useGet).toolbar.selectedTab).toBe("symbols");
+    });
+
     it("should lazily create the entry when the key does not exist", () => {
       store.dispatch(Schematic.setSelected({ key: KEY, selected: ["a"] }));
       expect(read(Schematic.useGet).selected).toEqual(["a"]);
