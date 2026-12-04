@@ -404,6 +404,7 @@ export const use = ({
   Cursor.useVirtualDrag({
     ref: canvasRef,
     buttons: buttonsOf(gestures),
+    targetMustBeElement: true,
     onStart: (start, _, e) => {
       setDragButton(e.button);
       handleDrag({
