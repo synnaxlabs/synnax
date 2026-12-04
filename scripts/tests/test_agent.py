@@ -377,8 +377,65 @@ def erring_agent(tmp_path: Path, *, error: str) -> list[str]:
     return ["--prompt", "Fix it", "--agent", "claude", "--bin", str(fake)]
 
 
+def stream_agent(tmp_path: Path, events: list[dict[str, Any]]) -> list[str]:
+    """A fake Claude Code that prints events as stream-json, with each character
+    outside ASCII as it is, as Claude Code prints it."""
+    fake = tmp_path / "stream-agent"
+    lines = "\n".join(json.dumps(e, ensure_ascii=False) for e in events)
+    fake.write_text(f"#!/bin/sh\ncat << 'EOF'\n{lines}\nEOF\n", encoding="utf-8")
+    fake.chmod(0o755)
+    return ["--prompt", "Audit", "--agent", "claude", "--bin", str(fake)]
+
+
 class TestMain:
     """Tests for whole runs against a fake agent."""
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_log_how_a_run_ended_and_quote_none_of_it(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should print counts that tell why a run ended, and keep the final message
+        whole when it holds characters that Python also reads as line breaks."""
+        message = "secret\x85\u2028report"
+        calls = [
+            {"type": "tool_use", "id": "t1", "name": "Read", "input": {"p": "secret"}},
+            {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"c": "secret"}},
+        ]
+        results = [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "secret"},
+            {
+                "type": "tool_result",
+                "tool_use_id": "t2",
+                "is_error": True,
+                "content": "secret",
+            },
+        ]
+        text = [{"type": "text", "text": "secret"}]
+        events: list[dict[str, Any]] = [
+            {"type": "assistant", "message": {"content": calls}},
+            {"type": "user", "message": {"content": results}},
+            {"type": "assistant", "message": {"content": text}, "error": "unknown"},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "num_turns": 3,
+                "duration_ms": 21500,
+                "result": message,
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == f"{message}\n"
+        assert captured.err == (
+            "Claude Code ended with success after 3 turns and 21 s. Tools: Bash 1 (1"
+            " failed), Read 1. API errors: unknown. Final message: 14 characters.\n"
+        )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_open_nothing_in_a_dry_run(

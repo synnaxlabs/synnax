@@ -425,15 +425,53 @@ def refusal(events: Iterable[dict[str, Any]]) -> tuple[int | None, bool]:
     return until, rejected
 
 
-def claude_result(stream: str) -> tuple[str, bool, int | None, bool]:
+def stream_events(stream: str) -> list[dict[str, Any]]:
+    """Returns the events of a Claude Code stream-json run."""
+    # Not splitlines: an event can quote a file that holds \x85 or \u2028.
+    return [json.loads(line) for line in stream.split("\n") if line.strip()]
+
+
+def claude_result(events: list[dict[str, Any]]) -> tuple[str, bool, int | None, bool]:
     """Returns the final message of a Claude Code stream-json run, whether the run
     failed, and its refusal."""
-    events = [json.loads(line) for line in stream.splitlines()]
     message, failed = "", True
     for event in events:
         if event["type"] == "result":
             message, failed = event.get("result", ""), event["is_error"]
     return message, failed, *refusal(events)
+
+
+def run_summary(events: list[dict[str, Any]]) -> str:
+    """Returns how a Claude Code stream-json run ended, in counts and names that quote
+    none of its text, so a private run can print it to a public log."""
+    calls: dict[str, int] = {}
+    failures: dict[str, int] = {}
+    tools: dict[str, str] = {}
+    errors: list[str] = []
+    end: dict[str, Any] = {}
+    for event in events:
+        if event["type"] == "result":
+            end = event
+        elif event["type"] == "assistant" and event.get("error"):
+            errors.append(str(event["error"]))
+        content = event.get("message", {}).get("content")
+        for block in content if isinstance(content, list) else []:
+            if block.get("type") == "tool_use":
+                tools[block["id"]] = block["name"]
+                calls[block["name"]] = calls.get(block["name"], 0) + 1
+            elif block.get("type") == "tool_result" and block.get("is_error"):
+                name = tools.get(block["tool_use_id"], "an unknown tool")
+                failures[name] = failures.get(name, 0) + 1
+    used = ", ".join(
+        f"{name} {n}" + (f" ({failures[name]} failed)" if name in failures else "")
+        for name, n in sorted(calls.items())
+    )
+    return (
+        f"Claude Code ended with {end.get('subtype', 'no result')} after"
+        f" {end.get('num_turns', 0)} turns and {end.get('duration_ms', 0) // 1000} s."
+        f" Tools: {used or 'none'}. API errors: {', '.join(errors) or 'none'}."
+        f" Final message: {len(end.get('result') or '')} characters."
+    )
 
 
 def run_cli(
@@ -452,7 +490,9 @@ def run_cli(
         if code != 0:
             raise subprocess.CalledProcessError(code, cmd[:1])
         return stdout
-    message, failed, until, rejected = claude_result(stdout)
+    events = stream_events(stdout)
+    print(run_summary(events), file=sys.stderr)
+    message, failed, until, rejected = claude_result(events)
     if failed and until is not None:
         raise UsageLimit(until)
     if failed and rejected:
