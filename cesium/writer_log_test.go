@@ -11,7 +11,9 @@ package cesium_test
 
 import (
 	"context"
+	"maps"
 	"math/rand/v2"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -632,13 +634,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
 			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
 		})
-		It("Should refuse a delete of a time range", func(ctx SpecContext) {
-			Expect(db.DeleteTimeRange(
-				ctx,
-				[]cesium.ChannelKey{data},
-				telem.TimeRangeMax,
-			)).To(MatchError(xerrors.ErrUnsupported))
-		})
 	})
 
 	It("Should refuse a stamp that does not rise", func(ctx SpecContext) {
@@ -777,6 +772,65 @@ func (f segmentSyncFile) Sync() error {
 	return f.File.Sync()
 }
 
+var _ = Describe("Delete on the pointer log", func() {
+	It("Should remove each segment file of a deleted key once, and then its "+
+		"directory", func(ctx SpecContext) {
+		fs := newRemoveCountFS(xfs.NewMem())
+		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
+		clock := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: clock, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{clock},
+			Clock:    clock,
+			Start:    10 * telem.SecondTS,
+		}))
+		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
+		Eventually(fs.Exists).WithArguments(strconv.Itoa(int(clock))).Should(BeFalse())
+		Expect(fs.counts()).To(HaveEach(1))
+	})
+
+	It("Should leave the directory of a deleted key when Run stops while the unlinks "+
+		"of its Drop are in flight, and list it in Keys at the next Open", func(
+		ctx SpecContext,
+	) {
+		fs := newRemoveCountFS(xfs.NewMem())
+		DeferCleanup(fs.freeRemoves)
+		db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+		runCtx, cancel := context.WithCancel(context.Background())
+		DeferCleanup(cancel)
+		ran := make(chan error, 1)
+		go func() { ran <- db.Run(runCtx) }()
+		clock := GenerateChannelKey()
+		Expect(db.CreateChannel(ctx, cesium.Channel{
+			Key: clock, IsIndex: true, DataType: telem.TimestampT,
+		})).To(Succeed())
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: []cesium.ChannelKey{clock},
+			Clock:    clock,
+			Start:    10 * telem.SecondTS,
+		}))
+		mustWrite(ctx, w, telem.UnaryFrame(clock, telem.NewSeriesSecondsTSV(10)))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		fs.arm()
+		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
+		Eventually(fs.c.entered).Should(BeClosed())
+		cancel()
+		fs.freeRemoves()
+		Eventually(ran).Should(Receive(Succeed()))
+		Expect(db.Close()).To(Succeed())
+		Expect(fs.counts()).To(HaveEach(1))
+		Expect(fs.Exists(strconv.Itoa(int(clock)))).To(BeTrue())
+		db = DeferClose(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
+		Expect(db.Keys()).To(ContainElement(HaveField("Key", clock)))
+	})
+})
+
 var _ = Describe("Delete on the pointer log, with the syncs of the log held", func() {
 	var (
 		gate    *logGate
@@ -842,6 +896,126 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Eventually(mem.Exists).WithArguments(dir).Should(BeFalse())
 	})
 })
+
+var _ = Describe("Close on the pointer log", func() {
+	It("Should end Run and Close only once the unlinks in flight end", func(
+		ctx SpecContext,
+	) {
+		fs := newRemoveCountFS(xfs.NewMem())
+		DeferCleanup(fs.freeRemoves)
+		db := openDBOnFS(ctx, fs, cesium.WithPointerLog())
+		runCtx, cancel := context.WithCancel(context.Background())
+		DeferCleanup(cancel)
+		ran := make(chan error, 1)
+		go func() { ran <- db.Run(runCtx) }()
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+		)).To(Succeed())
+		for _, start := range []telem.TimeStamp{10, 20} {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    start * telem.SecondTS,
+			}))
+			mustWrite(ctx, w, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(start, start+1),
+				telem.NewSeriesV[int64](1, 2),
+			}))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		fs.arm()
+		Expect(db.DeleteTimeRange(
+			ctx,
+			[]cesium.ChannelKey{data},
+			telem.TimeStamp(0).Range(15*telem.SecondTS),
+		)).To(Succeed())
+		Eventually(fs.c.entered).Should(BeClosed())
+		cancel()
+		closed := make(chan error, 1)
+		go func() {
+			runErr := <-ran
+			closed <- xerrors.Join(runErr, db.Close())
+		}()
+		Consistently(closed).ShouldNot(Receive(), "an unlink is in flight")
+		fs.freeRemoves()
+		Eventually(closed).Should(Receive(BeNil()))
+	})
+})
+
+// removeCountFS counts the removes of each segment file of its tree. Once armed, it
+// holds each remove of a segment file until freeRemoves.
+type removeCountFS struct {
+	xfs.FS
+	dir string
+	c   *removeCount
+}
+
+type removeCount struct {
+	mu      sync.Mutex
+	removes map[string]int
+	armed   bool
+	// entered closes at the first remove that the hold keeps, and release frees them.
+	entered, release chan struct{}
+	enter, free      sync.Once
+}
+
+func newRemoveCountFS(fs xfs.FS) *removeCountFS {
+	return &removeCountFS{FS: fs, c: &removeCount{
+		removes: map[string]int{},
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}}
+}
+
+func (f *removeCountFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return &removeCountFS{FS: sub, dir: path.Join(f.dir, name), c: f.c}, nil
+}
+
+func (f *removeCountFS) Remove(name string) error {
+	full := path.Join(f.dir, name)
+	if !strings.HasSuffix(full, ".seg") {
+		return f.FS.Remove(name)
+	}
+	f.c.mu.Lock()
+	f.c.removes[full]++
+	armed := f.c.armed
+	f.c.mu.Unlock()
+	if armed {
+		f.c.enter.Do(func() { close(f.c.entered) })
+		<-f.c.release
+	}
+	return f.FS.Remove(name)
+}
+
+// arm makes each later remove of a segment file wait for freeRemoves.
+func (f *removeCountFS) arm() {
+	f.c.mu.Lock()
+	defer f.c.mu.Unlock()
+	f.c.armed = true
+}
+
+// freeRemoves lets each held remove go on, and every later one pass.
+func (f *removeCountFS) freeRemoves() {
+	f.c.free.Do(func() { close(f.c.release) })
+}
+
+// counts returns the removes of each segment file.
+func (f *removeCountFS) counts() map[string]int {
+	f.c.mu.Lock()
+	defer f.c.mu.Unlock()
+	return maps.Clone(f.c.removes)
+}
 
 // logGate holds each log sync after the next n until release closes.
 type logGate struct {
