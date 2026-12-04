@@ -964,12 +964,11 @@ func (w Writer) allocateAndWrite(
 	return nil
 }
 
-// refuseTakenNames refuses a channel at newIndices in channels whose name another
-// channel holds in its folder, before any key is allocated, so that the create uses no
-// key. It also refuses a free index that the create makes when a folder holds its name,
-// and marks the error of a made index with ErrIndexTaken. A made index takes the
-// position in requested of its channel. It returns the error that the sibling index
-// returns at commit, which stays the rule for every write path.
+// refuseTakenNames refuses a channel at newIndices in channels whose name a channel or
+// a folder holds in its folder, before any key is allocated, so that the create uses no
+// key. It marks the error of a free index that the create makes with ErrIndexTaken. A
+// made index takes the position in requested of its channel. It returns the error that
+// the sibling index returns at commit, which stays the rule for every write path.
 func (w Writer) refuseTakenNames(
 	ctx context.Context,
 	channels []Channel,
@@ -978,8 +977,7 @@ func (w Writer) refuseTakenNames(
 ) error {
 	for _, i := range newIndices {
 		s := siblingOf(channels[i].Group, channels[i].Name)
-		made := requested[i] != i
-		holder, found, err := w.siblingHolder(ctx, s, made)
+		holder, found, err := w.svc.indexes.sibling.Taken(ctx, w.tx, s)
 		if err != nil {
 			return err
 		}
@@ -991,27 +989,12 @@ func (w Writer) refuseTakenNames(
 			Holder: holder,
 			Value:  s,
 		}, siblings(channels), requested)
-		if made {
+		if requested[i] != i {
 			return errors.Mark(clash, ErrIndexTaken)
 		}
 		return clash
 	}
 	return nil
-}
-
-// siblingHolder returns the holder of s in the transaction of w, and false when none
-// holds it. It looks in every table of the sibling space when folders is true, and in
-// the channel table alone otherwise, which reads only the index.
-func (w Writer) siblingHolder(
-	ctx context.Context,
-	s group.Sibling,
-	folders bool,
-) (gorp.Target, bool, error) {
-	if folders {
-		return w.svc.indexes.sibling.Holder(ctx, w.tx, s)
-	}
-	k, found, err := w.svc.indexes.sibling.Key(ctx, w.tx, s)
-	return gorp.NewTarget(tableName, k), found, err
 }
 
 // checkLimit checks that the channels at newIndices in channels that the limit counts

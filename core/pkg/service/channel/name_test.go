@@ -34,17 +34,19 @@ var _ = Describe("Unique names", Ordered, func() {
 		db     *gorp.DB
 		svc    *channel.Service
 		folder group.Group
+		groups *group.Service
 	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node := testutil.NewNode(ctx)
 		db = node.DB
-		cfg, groupSvc := serviceConfig(ctx, node, node.DB)
+		var cfg channel.ServiceConfig
+		cfg, groups = serviceConfig(ctx, node, node.DB)
 		// The index applies whatever the old name validation flag says.
 		cfg.ValidateNames = new(false)
 		svc = MustOpen(channel.OpenService(ctx, cfg))
 		folder = MustSucceed(
-			groupSvc.CreateOrRetrieve(ctx, "Names", resource.TypeChannel),
+			groups.CreateOrRetrieve(ctx, "Names", resource.TypeChannel),
 		)
 	})
 	create := func(ctx SpecContext, ch *channel.Channel) error {
@@ -192,6 +194,39 @@ var _ = Describe("Unique names", Ordered, func() {
 					first.Name,
 					where,
 				),
+			)))
+			next := virtual(UniqueChannelName())
+			Expect(create(ctx, &next)).To(Succeed())
+			Expect(next.LocalKey).To(Equal(first.LocalKey + 1))
+		},
+		Entry("at the top level", false, "at the top level"),
+		Entry("in a folder", true, "in the same group"),
+	)
+
+	DescribeTable(
+		"Should use no channel key on a create into a name that a folder holds",
+		func(ctx SpecContext, inFolder bool, where string) {
+			first := virtual(UniqueChannelName())
+			Expect(create(ctx, &first)).To(Succeed())
+			name := UniqueChannelName()
+			holder := group.Group{Name: name, Scope: resource.TypeChannel}
+			taken := virtual(name)
+			if inFolder {
+				holder.Parent = new(group.ResourceID(folder.Key))
+				taken.Group = &folder.Key
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return groups.NewWriter(tx).Create(ctx, &holder)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return groups.NewWriter(tx).Delete(ctx, holder.Key)
+				})).To(Succeed())
+			})
+			Expect(create(ctx, &taken)).To(MatchError(fmt.Sprintf(
+				"0.name: a group named '%s' already exists %s",
+				name,
+				where,
 			)))
 			next := virtual(UniqueChannelName())
 			Expect(create(ctx, &next)).To(Succeed())
