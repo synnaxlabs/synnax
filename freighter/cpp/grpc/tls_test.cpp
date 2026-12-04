@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include "grpc/grpc_security_constants.h"
+#include "grpcpp/security/auth_context.h"
 #include "gtest/gtest.h"
 
 #include "freighter/cpp/freighter.h"
@@ -68,6 +70,36 @@ TEST(testTLS, secureClientReachesTLSServer) {
     const testutil::Server server(testutil::tls_credentials(CERT_PATH, KEY_PATH));
     const auto res = ASSERT_NIL_P(send_trusting(CERT_PATH, server.target));
     ASSERT_EQ(res.payload(), EXPECTED);
+}
+
+/// @brief the auth context property that holds the TLS version. gRPC gives it no
+/// public name.
+const std::string TLS_VERSION_PROPERTY = "ssl_tls_version";
+
+/// @brief returns the first value of the property name in ctx, or an empty string.
+std::string auth_property(const ::grpc::AuthContext &ctx, const std::string &name) {
+    const auto values = ctx.FindPropertyValues(name);
+    if (values.empty()) return "";
+    return {values.front().data(), values.front().size()};
+}
+
+/// @brief a secure pool agrees on the hybrid post-quantum key exchange group
+/// X25519MLKEM768 with a TLS 1.3 server that supports it.
+TEST(testTLS, secureClientNegotiatesHybridPostQuantumKeyExchange) {
+    const testutil::Server server(testutil::tls_credentials(CERT_PATH, KEY_PATH));
+    const auto creds = ASSERT_NIL_P(ssl_credentials(CERT_PATH));
+    Pool pool(creds);
+    const auto channel = ASSERT_NIL_P(pool.get_channel(x::url::URL(server.target)));
+    const auto stub = UNARY_RPC::NewStub(channel);
+    ::grpc::ClientContext ctx;
+    RS res;
+    ASSERT_TRUE(stub->Exec(&ctx, message(), &res).ok());
+    const auto auth = ctx.auth_context();
+    ASSERT_EQ(auth_property(*auth, TLS_VERSION_PROPERTY), "TLSv1.3");
+    ASSERT_EQ(
+        auth_property(*auth, GRPC_SSL_NEGOTIATED_KEY_EXCHANGE_GROUP_PROPERTY_NAME),
+        "X25519MLKEM768"
+    );
 }
 
 /// @brief a secure pool trusts a leaf certificate directly, without its issuing CA.
