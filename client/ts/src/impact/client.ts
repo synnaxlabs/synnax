@@ -36,7 +36,7 @@ export interface Pick {
 export interface PlanOptions {
   /** picks has at most one pick for each record. */
   picks?: Pick[];
-  /** hidden is the pick for every hidden entry that stops the change. */
+  /** hidden is the pick for every hidden entry that offers it. */
   hidden?: Effect;
 }
 

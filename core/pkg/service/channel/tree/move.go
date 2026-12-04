@@ -128,7 +128,10 @@ func (s *Service) Dispatch(
 	if len(moved) == 0 {
 		return computed, nil
 	}
-	return computed, w.Heal(ctx, nil, moved...)
+	if err = w.Heal(ctx, nil, moved...); err != nil {
+		return nil, err
+	}
+	return computed, nil
 }
 
 // reach returns the channel with key and, when it is calculated and has an index of its

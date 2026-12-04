@@ -898,25 +898,27 @@ Tombstone struct {
   since the renamed channel takes its path in the same action.
 - **One per path**: A unique index on (folder, name) in its own space, so a tombstone
   never blocks a create. A folder delete removes its tombstones first, and an ungroup
-  moves them (§4.11). A plain rename or move runs no heal, so it can put a live channel
-  on a tombstone's path. That tombstone waits, since a heal needs a free path. So a
-  rewire onto that path leaves it waiting under the new holder. If the live channel's
-  delete writes a tombstone (Write), the new one replaces the waiting one, and from
-  Phase 40 the plan lists the old one with the effect `delete`, with the other tombstone
-  entries. Phase 17 replaces it with no entry. The old list's entries go ahead of the
-  new one, oldest first, while their `at` is before the new list's first `at`. The rest
-  drop. A dropped entry with a past holder (`from` not 0) is history that the path
-  loses. Past holders exist only from Phase 36's rewires, so before then only gap
+  moves them (§4.11). A rename or move through a writer that does not heal can put a
+  live channel on a tombstone's path: every caller but the API routes, until each one
+  writes through the channel tree. That tombstone waits, since a heal needs a free path.
+  So a rewire onto that path leaves it waiting under the new holder. If the live
+  channel's delete writes a tombstone (Write), the new one replaces the waiting one, and
+  from Phase 40 the plan lists the old one with the effect `delete`, with the other
+  tombstone entries. Phase 17 replaces it with no entry. The old list's entries go ahead
+  of the new one, oldest first, while their `at` is before the new list's first `at`.
+  The rest drop. A dropped entry with a past holder (`from` not 0) is history that the
+  path loses. Past holders exist only from Phase 36's rewires, so before then only gap
   entries drop. The old tombstone's display links keep the dead key, as on `main`. A
   delete that writes no tombstone leaves the waiting one, and a create can then heal it.
 - **Heal**: A rename or move through a plan route onto a free path that a tombstone
-  holds plans a heal, and a create or an ungroup heals with the defaults, with no picks.
-  Each link that holds the dead key gets `retarget` (default) or `keep`; the list moves
-  to the new channel. The tombstone then goes, whatever the picks, so a path holds at
-  most one. A `rewires` link is never a heal target. From Phase 18 every channel create
-  heals a tombstone at its path with the defaults, whatever its caller, such as a task
-  save or `Declare`, so no create shares a path with a tombstone. A plain rename or move
-  can (One per path). Text holders need no entry: the path binds at the next compile. A
+  holds plans a heal. A rename or move through `/channel/dispatch`, a create, and an
+  ungroup heal with the defaults, with no picks. Each link that holds the dead key gets
+  `retarget` (default) or `keep`; the list moves to the new channel. The tombstone then
+  goes, whatever the picks, so a path holds at most one. A `rewires` link is never a
+  heal target. From Phase 18 every channel create heals a tombstone at its path with the
+  defaults, whatever its caller, such as a task save or `Declare`, so no create shares a
+  path with a tombstone. A rename or move through a writer that does not heal can (One
+  per path). Text holders need no entry: the path binds at the next compile. A
   graph-mode Arc that holds the dead key in a node config is a key holder and gets an
   entry. A list of gap entries only covers no time, so in every heal it drops with no
   choice. An arriving channel's list that holds a past holder (`from` not 0) gets an
