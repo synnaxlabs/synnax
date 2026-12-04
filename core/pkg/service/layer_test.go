@@ -1484,10 +1484,13 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
+		Entry("SerialPort", resource.TypeSerialPort),
 		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
 		Entry("Task", resource.TypeTask),
+		Entry("TCPServer", resource.TypeTCPServer),
+		Entry("UDPSocket", resource.TypeUDPSocket),
 		Entry("User", resource.TypeUser),
 		Entry("View", resource.TypeView),
 	)

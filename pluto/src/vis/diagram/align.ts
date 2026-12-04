@@ -147,3 +147,21 @@ export const rotateNodesAroundCenter = (
 
   return layouts;
 };
+
+/**
+ * Mirrors the layouts across the center line of their bounds: the vertical line for
+ * "x", the horizontal line for "y". The bounds stay where they are.
+ */
+export const flipNodesAcrossCenter = (
+  layouts: NodeLayout[],
+  dir: direction.Direction,
+): NodeLayout[] => {
+  if (layouts.length === 0) return [];
+  const center = box.center(box.bound(layouts.map((l) => l.box)));
+  layouts.forEach((layout) => {
+    const c = box.center(layout.box);
+    const shift = xy.construct(dir, 2 * (center[dir] - c[dir]));
+    layout.box = box.translate(layout.box, shift);
+  });
+  return layouts;
+};
