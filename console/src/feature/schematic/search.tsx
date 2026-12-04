@@ -31,7 +31,9 @@ const useActions = (item: resource.Resource): Palette.Action[] => {
   return [enter, beside, rename].filter((a) => a != null);
 };
 
-const set = (key: channel.Key): channel.Key[] => (key === 0 ? [] : [key]);
+/** The channel as a list, empty when no channel is set. */
+const toList = (key: channel.Key | undefined): channel.Key[] =>
+  key == null || key === 0 ? [] : [key];
 
 /** The channels of a symbol node's states that read from channels. */
 const sourcesOf = (
@@ -39,20 +41,20 @@ const sourcesOf = (
   field: "key" | "command",
 ): channel.Key[] =>
   config.states.flatMap(({ source }) =>
-    source?.type === "channel" ? set(source[field]) : [],
+    source?.type === "channel" ? toList(source[field]) : [],
   );
 
 const controlsOf = (config: schematic.NodeConfig): channel.Key[] => {
   if (config.variant === "symbol")
     return [...sourcesOf(config, "command"), ...config.commands.map((c) => c.channel)];
-  return "commandChannel" in config ? set(config.commandChannel) : [];
+  return "commandChannel" in config ? toList(config.commandChannel) : [];
 };
 
 const readsOf = (config: schematic.NodeConfig): channel.Key[] => {
   if (config.variant === "symbol") return sourcesOf(config, "key");
-  if ("stateChannel" in config) return set(config.stateChannel);
+  if ("stateChannel" in config) return toList(config.stateChannel);
   return "channel" in config && typeof config.channel === "number"
-    ? set(config.channel)
+    ? toList(config.channel)
     : [];
 };
 

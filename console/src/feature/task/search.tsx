@@ -13,7 +13,10 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Rack, Task } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { ContextMenu as TaskContextMenu } from "@/feature/task/ContextMenu";
+import {
+  ContextMenu as TaskContextMenu,
+  type MenuItemKey,
+} from "@/feature/task/ContextMenu";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -169,7 +172,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS = ["configure"] as const;
+const REPLACED_ITEMS: MenuItemKey[] = ["edit", "plot"];
 
 /** Start and Stop live in the menu, never on a quick key. */
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {

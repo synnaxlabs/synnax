@@ -10,6 +10,7 @@
 import { type channel, DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Button } from "@synnaxlabs/lyra/button";
+import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -41,15 +42,18 @@ const Harness = ({
   children,
 }: HarnessProps): ReactElement => {
   const [value, setValue] = useState("");
+  // The select cursor listens only while its dialog is visible, as in the palette.
   return (
     <>
       {children}
-      <Search.List
-        items={items}
-        value={value}
-        inputPlaceholder={PLACEHOLDER}
-        onChange={setValue}
-      />
+      <Dialog.Frame visible>
+        <Search.List
+          items={items}
+          value={value}
+          inputPlaceholder={PLACEHOLDER}
+          onChange={setValue}
+        />
+      </Dialog.Frame>
     </>
   );
 };
@@ -62,7 +66,9 @@ const renderSearch = async (
   render(<Harness items={items}>{workspace}</Harness>, { wrapper });
 };
 
-// Presses the keys in the search field, which keeps the focus while the palette is open.
+const NoPart = (): null => null;
+
+// Presses keys in the search field, which keeps the focus while the palette is open.
 const press = (...codes: string[]): void => {
   const input = searchInput();
   const modifiers = {
@@ -77,7 +83,7 @@ const createChannels = async (count: number): Promise<channel.Channel[]> => {
   // One word: the Core matches each word of a term on its own.
   const token = uniqueName("ch").replace(/_/g, "");
   return await Promise.all(
-    Array.from({ length: count }, async (_, i) =>
+    Array.from({ length: count }, (_, i) =>
       client.channels.create({
         name: `${token}${i}`,
         dataType: DataType.FLOAT32,
@@ -155,6 +161,8 @@ describe("Search.List", () => {
     const TestItem = PlatformSearch.createListItem({
       icon: <Icon.Channel />,
       useOnSelect: () => onSelect,
+      Pane: NoPart,
+      ContextMenu: NoPart,
     });
     await renderSearch({ channel: TestItem });
     fireEvent.change(searchInput(), { target: { value: ch.name } });
@@ -229,10 +237,22 @@ describe("Search.List", () => {
       fireEvent.change(searchInput(), {
         target: { value: channels[0].name.slice(0, -1) },
       });
-      await Promise.all(channels.map(async ({ name }) => screen.findByText(name)));
+      // A row marks the term in its name, so the name spans more than one element.
+      await waitFor(() =>
+        expect(
+          document.querySelectorAll(".console-palette__list .lyra-list__item"),
+        ).toHaveLength(count),
+      );
       await screen.findByText("Open beside");
       return channels;
     };
+
+    it("runs the click action of the highlighted result on Enter", async () => {
+      const [ch] = await renderActions(1);
+      press("Enter");
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect.mock.calls[0][0].name).toEqual(ch.name);
+    });
 
     it("renames the result and not the focused tab on Cmd+E", async () => {
       await renderActions(1);

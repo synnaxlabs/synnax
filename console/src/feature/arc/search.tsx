@@ -134,7 +134,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS = ["edit"] as const;
+const REPLACED_ITEMS: PlatformArc.MenuItemKey[] = ["edit"];
 
 /** Start and Stop live in the menu, never on a quick key. */
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {

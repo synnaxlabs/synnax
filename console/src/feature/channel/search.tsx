@@ -13,7 +13,10 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Arc, Channel as PChannel } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { ContextMenu as ChannelContextMenu } from "@/feature/channel/ContextMenu";
+import {
+  ContextMenu as ChannelContextMenu,
+  type MenuItemKey,
+} from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
 import { Code } from "@/platform/code";
@@ -123,7 +126,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS = ["openCalculated"] as const;
+const REPLACED_ITEMS: MenuItemKey[] = ["openCalculated"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const actions = useActions(item);

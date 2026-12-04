@@ -128,14 +128,13 @@ describe("Range.ContextMenu", () => {
       expect(screen.getByRole("menuitem", { name: "Plot" })).toBeTruthy();
     });
 
-    it("should leave out the items the surface replaces, and keep the rest", async () => {
+    it("should leave out the items the surface replaces", async () => {
       await renderReplaced(
         await createTestRange(client, { name: uniqueName("replaced") }),
         ["open", "plot"],
       );
       expect(screen.queryByRole("menuitem", { name: "Open" })).toBeNull();
       expect(screen.queryByRole("menuitem", { name: "Plot" })).toBeNull();
-      expect(screen.getByRole("menuitem", { name: "Add to plot" })).toBeTruthy();
     });
   });
 

@@ -12,7 +12,10 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { ICD } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { ContextMenu as ICDContextMenu } from "@/feature/icd/ContextMenu";
+import {
+  ContextMenu as ICDContextMenu,
+  type MenuItemKey,
+} from "@/feature/icd/ContextMenu";
 import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
@@ -36,7 +39,7 @@ const Pane = ({ item }: Search.PartProps): ReactElement => {
   );
 };
 
-const REPLACED_ITEMS = ["open"] as const;
+const REPLACED_ITEMS: MenuItemKey[] = ["open"];
 
 const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
   const actions = useActions(item);

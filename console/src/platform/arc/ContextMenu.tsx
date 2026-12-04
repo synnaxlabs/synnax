@@ -27,11 +27,16 @@ import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 
+/** An item of the Arc menu that a surface can replace with its own. */
+export type MenuItemKey = "edit";
+
 export interface ContextMenuProps {
   /** The keys of the Arcs the menu acts on. */
   keys: arc.Key[];
   /** Items the surface puts first, such as New directory in a tree. */
   primaryMenuItems?: ReactNode;
+  /** Items the menu leaves out because the primary items of the surface do the same. */
+  replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the Arc. Without it, Rename is absent. */
   onRename?: (record: arc.Arc) => void;
   /** The key that renames on this surface. Rename shows it and binds nothing. */
@@ -44,10 +49,13 @@ export interface ContextMenuProps {
 
 const toResource = Tree.toResource("arc");
 
+const NO_ITEMS: readonly MenuItemKey[] = [];
+
 /** The menu for Arcs, wherever an Arc shows. */
 export const ContextMenu = ({
   keys,
   primaryMenuItems,
+  replacedItems = NO_ITEMS,
   onRename,
   renameTrigger,
   editMenuItems,
@@ -118,7 +126,7 @@ export const ContextMenu = ({
         </>
       )}
       <Menu.Divider />
-      {canUpdate && single != null && (
+      {canUpdate && single != null && !replacedItems.includes("edit") && (
         <Menu.Item
           itemKey="edit"
           onClick={() =>

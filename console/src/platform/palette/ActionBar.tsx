@@ -17,6 +17,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { type ReactElement, useLayoutEffect, useRef, useState } from "react";
 
+import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 
 /** The key that runs an action on the highlighted result. */
@@ -34,7 +35,7 @@ export const TRIGGERS: Record<Slot, Triggers.Trigger> = {
   enter: ["Enter"],
   beside: ["Control", "Enter"],
   alt: ["Alt", "Enter"],
-  rename: ["Control", "E"],
+  rename: ContextMenu.RENAME_TRIGGER,
 };
 
 /** Opens the full menu of the highlighted result. */

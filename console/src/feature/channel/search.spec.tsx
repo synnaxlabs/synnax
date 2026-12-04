@@ -38,6 +38,16 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
     ...overrides,
   });
 
+/** A stored channel with data, which plots. An index opens in a log. */
+const createDataChannel = async () => {
+  const index = await createChannel();
+  return await createChannel({
+    isIndex: false,
+    dataType: DataType.FLOAT32,
+    index: index.key,
+  });
+};
+
 const SearchListItem = Channel.SEARCH_LIST_ITEMS.channel;
 if (SearchListItem == null) throw new Error("channel SearchListItem is not defined");
 
@@ -63,7 +73,7 @@ const renderSearchItem = async (item: resource.Resource) => {
 
 describe("channel/search", () => {
   it("creates a line plot for the selection when no plot is focused", async () => {
-    const ch = await createChannel();
+    const ch = await createDataChannel();
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -81,7 +91,7 @@ describe("channel/search", () => {
   });
 
   it("adds the selection to the focused line plot", async () => {
-    const ch = await createChannel();
+    const ch = await createDataChannel();
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
