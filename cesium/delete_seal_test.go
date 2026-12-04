@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
@@ -166,7 +167,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		"sealed, after a take back, so a delete that empties it unlinks its file", func(
 		ctx SpecContext,
 		logFull bool,
-		failure any,
+		failure types.GomegaMatcher,
 	) {
 		var segmentsFull atomic.Bool
 		mem := xfs.NewMem()
@@ -215,16 +216,16 @@ var _ = Describe("Deletes on a full disk", func() {
 			for i := 1; err == nil; i++ {
 				err = write([]cesium.ChannelKey{other}, i, filler)
 			}
-			Expect(err).To(MatchError(failure))
-			Expect(filler.Close()).To(MatchError(failure))
+			Expect(err).To(failure)
+			Expect(filler.Close()).To(failure)
 		} else {
 			segmentsFull.Store(true)
 		}
 		// The next writer takes over the open segments of first and seals them in its
 		// own entry, which the failure loses.
 		next := open(keys, 2)
-		Expect(write(keys, 2, next)).To(MatchError(failure))
-		Expect(next.Close()).To(MatchError(failure))
+		Expect(write(keys, 2, next)).To(failure)
+		Expect(next.Close()).To(failure)
 		Expect(db.DeleteTimeRange(ctx, keys[1:], telem.TimeRangeMax)).To(Succeed())
 		Eventually(func() int {
 			segments := 0
@@ -237,7 +238,7 @@ var _ = Describe("Deletes on a full disk", func() {
 		}).WithTimeout(10 * time.Second).Should(BeZero())
 	},
 		Entry("when a full log refuses its entry", true,
-			ContainSubstring("log file is full")),
-		Entry("when its segment sync fails", false, syscall.ENOSPC),
+			MatchError(ContainSubstring("log file is full"))),
+		Entry("when its segment sync fails", false, MatchError(syscall.ENOSPC)),
 	)
 })

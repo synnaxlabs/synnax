@@ -498,7 +498,7 @@ var _ = Describe("Tombstone", func() {
 			Expect(d.Release()).To(Succeed())
 			var o opened
 			Eventually(ch).Should(Receive(&o))
-			Expect(o.Err).To(Succeed())
+			Expect(o.Err).ToNot(HaveOccurred())
 			return o.W
 		}
 

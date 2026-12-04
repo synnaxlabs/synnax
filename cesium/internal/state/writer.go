@@ -240,43 +240,8 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 			}
 		}
 	}
-	for _, k := range w.cfg.Keys {
-		key := k.Key
-		ch := s.core.channels[key]
-		if ch == nil {
-			continue
-		}
-		if p, ok := ch.overlaps(start, start, false); ok {
-			return nil, errors.Wrapf(
-				errConflict,
-				"writer of key %d starts at %d, inside its "+
-					"stored data from %d to %d",
-				key,
-				start,
-				p.First,
-				p.Last,
-			)
-		}
-		for _, o := range ch.claims {
-			refused := false
-			switch {
-			case o.pinned, o.w == nil:
-			case w.cfg.Bounded:
-				refused = o.reaches(start, start)
-			default:
-				refused = !o.bounded
-			}
-			if refused {
-				return nil, errors.Wrapf(
-					o.held(key, claimed(start, end), false),
-					"writer of key %d starting at %d reaches the claim of %s from %d",
-					key,
-					start,
-					o.owner(),
-					o.start,
-				)
-			}
-		}
+	if err := s.checkReach(w, start, end); err != nil {
+		return nil, err
 	}
 	for _, key := range keys {
 		if _, ok := w.claims[key]; ok {
@@ -297,6 +262,50 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 	s.takeOver(w)
 	s.storeKeysIfChanged()
 	return nil, nil
+}
+
+// checkReach returns an error when w, which claims from start to end, starts inside
+// the stored data of one of its keys or reaches the claim of another writer.
+func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
+	for _, k := range w.cfg.Keys {
+		key := k.Key
+		ch := s.core.channels[key]
+		if ch == nil {
+			continue
+		}
+		if p, ok := ch.overlaps(start, start, false); ok {
+			return errors.Wrapf(
+				errConflict,
+				"writer of key %d starts at %d, inside its "+
+					"stored data from %d to %d",
+				key,
+				start,
+				p.First,
+				p.Last,
+			)
+		}
+		for _, o := range ch.claims {
+			refused := false
+			switch {
+			case o.pinned, o.w == nil:
+			case w.cfg.Bounded:
+				refused = o.reaches(start, start)
+			default:
+				refused = !o.bounded
+			}
+			if refused {
+				return errors.Wrapf(
+					o.held(key, claimed(start, end), false),
+					"writer of key %d starting at %d reaches the claim of %s from %d",
+					key,
+					start,
+					o.owner(),
+					o.start,
+				)
+			}
+		}
+	}
+	return nil
 }
 
 // liveIntent returns an error that wraps channel.ErrNotFound for the first of keys with

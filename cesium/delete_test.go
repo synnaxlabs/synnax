@@ -655,6 +655,7 @@ var _ = Describe("Delete", func() {
 			DescribeTableSubtree("Delete chunks", Ordered, func(pointerLog bool) {
 				var db *cesium.DB
 				BeforeAll(func(ctx SpecContext) {
+					ShouldNotLeakGoroutines()
 					db = mustOpenDBOnFS(ctx, openFS(), layout(pointerLog)...)
 				})
 				// leftEnd is the end of the part of a series before a delete from
