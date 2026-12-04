@@ -1256,7 +1256,7 @@ var _ = Describe("Task", Ordered, func() {
 			func(ctx SpecContext) {
 				_, out := createIndexed(ctx, "lost_out")
 				src := createVirtualCh(ctx, "lost_src", telem.Uint8T)
-				Expect(storageTS.DeleteChannels([]cesium.ChannelKey{
+				Expect(storageTS.Delete([]cesium.ChannelKey{
 					uint32(out.Key()),
 				})).To(Succeed())
 				svcTask := task.Task{
