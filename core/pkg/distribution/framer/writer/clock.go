@@ -360,7 +360,7 @@ func (c *clockWriter) EndDomain(
 	if err != nil || w == nil {
 		return false, err
 	}
-	return w.EndDomain(ctx, skip, c.clock)
+	return w.EndDomain(ctx, skip)
 }
 
 // lockEntries locks the entries of ws in rising order of clock, and returns the

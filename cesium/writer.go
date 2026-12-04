@@ -11,7 +11,6 @@ package cesium
 
 import (
 	"context"
-	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/errors"
@@ -172,16 +171,15 @@ func (w *Writer) Write(
 }
 
 // Commit makes the written samples of the writer available to reads, except the
-// channels for which skip returns true, when indexes is empty or names the writer's
-// clock. It returns the end of the commit. The returned bool is true when it skipped a
-// channel of an index with samples to commit, and the end is then zero. The samples of
-// a skipped channel stay uncommitted. Commit calls skip as Write does. A nil skip skips
-// nothing. A group that a write skipped since its last commit, with no later write
-// landing in it, commits nothing.
+// channels for which skip returns true. It returns the end of the commit. The returned
+// bool is true when it skipped a channel of an index with samples to commit, and the
+// end
+// is then zero. The samples of a skipped channel stay uncommitted. Commit calls skip as
+// Write does. A nil skip skips nothing. A group that a write skipped since its last
+// commit, with no later write landing in it, commits nothing.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
-	indexes ...ChannelKey,
 ) (telem.TimeStamp, bool, error) {
 	w.guard.check()
 	if err := w.check(); err != nil {
@@ -195,9 +193,6 @@ func (w *Writer) Commit(
 		}
 		return end, skipped, nil
 	}
-	if len(indexes) > 0 && !slices.Contains(indexes, w.cfg.Clock) {
-		return telem.TimeStampMin, false, nil
-	}
 	end, skipped, err := w.idx.Commit(ctx, skip)
 	if err != nil {
 		return 0, false, w.fail(err)
@@ -208,21 +203,20 @@ func (w *Writer) Commit(
 	return end, false, nil
 }
 
-// EndDomain commits the given indexes and the data channels they index, except the
-// channels for which skip returns true, then ends their domains. The next write to an
-// index starts a new domain at its first timestamp, which frees the time before that
-// timestamp for another writer. Indexes the writer does not write are ignored, and an
-// index with no data keeps its domains.
+// EndDomain commits the clock of the writer and the data channels it indexes, except
+// the channels for which skip returns true, then ends their domains. The next write
+// starts a new domain at its first timestamp, which frees the time before that
+// timestamp for another writer. A clock that the writer does not write, or that has no
+// data, keeps its domains.
 //
-// An index group whose commit skips a channel ends nothing. EndDomain calls skip again
-// under the claim lock of each channel before it ends the channel's domain, and stops
-// the group at a skipped channel: the index keeps its domain, and some of its data
-// channels may end theirs. It returns true when an index keeps its domain for skip. A
-// nil skip skips nothing.
+// A commit that skips a channel ends nothing. EndDomain calls skip again under the
+// claim
+// lock of each channel before it ends the channel's domain, and stops at a skipped
+// channel: the clock keeps its domain, and some of its data channels may end theirs. It
+// returns true when the clock keeps its domain for skip. A nil skip skips nothing.
 func (w *Writer) EndDomain(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
-	indexes ...ChannelKey,
 ) (bool, error) {
 	w.guard.check()
 	if err := w.check(); err != nil {
@@ -230,16 +224,13 @@ func (w *Writer) EndDomain(
 	}
 	skip = w.guardSkip(skip)
 	if w.log != nil {
-		if !slices.Contains(indexes, w.log.clock) {
-			return false, nil
-		}
 		kept, err := w.log.endStretch(ctx, skip)
 		if err != nil {
 			return false, w.fail(err)
 		}
 		return kept, nil
 	}
-	if !w.idx.writingToIdx || !slices.Contains(indexes, w.cfg.Clock) {
+	if !w.idx.writingToIdx {
 		return false, nil
 	}
 	kept, err := w.idx.endDomain(ctx, skip)
