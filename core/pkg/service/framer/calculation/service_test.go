@@ -187,6 +187,7 @@ var _ = Describe("Calculation", Ordered, func() {
 				Framer:       dist.Framer,
 				Writer:       writerSvc,
 				Channel:      channelSvc,
+				Calculation:  calcSvc,
 				ChannelGraph: channelGraph,
 			}))
 		})
@@ -315,6 +316,7 @@ var _ = Describe("Calculation", Ordered, func() {
 						Framer:       dist.Framer,
 						Writer:       writerSvc,
 						Channel:      channelSvc,
+						Calculation:  calcSvc,
 						ChannelGraph: channelGraph,
 						Compile: func(
 							compileCtx context.Context,
@@ -2309,7 +2311,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			rm := changing.OpenRequestManager()
 			Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
 			Expect(changed).To(Receive())
-			Expect(hookErr).To(Succeed())
+			Expect(hookErr).ToNot(HaveOccurred())
 			// The change reads the calculations once it holds the lock, after the
 			// delete, so it requests nothing.
 			Consistently(changed, 3*retryDelay.Duration()).ShouldNot(Receive())
