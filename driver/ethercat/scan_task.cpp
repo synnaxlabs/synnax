@@ -408,6 +408,7 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
         synnax::ethercat::master::Where{.rack = rack}
     );
     if (masters_err) return fail(masters_err);
+    const auto since = this->slaves.signals();
     const auto [stored_slaves, slaves_err] = client.slaves.retrieve(
         synnax::ethercat::slave::Where{.rack = rack}
     );
@@ -571,7 +572,7 @@ Scanner::scan(const common::ScannerContext &scan_ctx) {
     scanned_disabled.reserve(all.size());
     for (const auto &s: all)
         scanned_disabled.emplace_back(this->slave_store.match_key(s), s.disabled);
-    if (const auto err = this->slaves.sync(std::move(all))) return fail(err);
+    if (const auto err = this->slaves.sync(std::move(all), since)) return fail(err);
     // A user can enable or disable a slave after the scan read it.
     for (const auto &[match, disabled]: scanned_disabled)
         if (const auto got = this->slaves.get(match);
