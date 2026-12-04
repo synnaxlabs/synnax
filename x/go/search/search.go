@@ -241,9 +241,9 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 }
 
 // Match returns the tiers of the entries that match term, leaving out the keys for
-// which except returns true. A nil except leaves out nothing. Each tier holds every
-// such match, and Gate applies a limit after the full-match check. When some entry
-// matches every word, Gate matches the partial tier only if it needs it.
+// which except returns true. A nil except leaves out nothing. Gate applies a limit
+// after the full-match check. When the primary text of some entry matches every word,
+// Gate reads the other matches only if it needs them.
 func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
 	words := tokenize(firstWords(term, maxQueryWords))
 	if len(words) == 0 {
@@ -253,48 +253,58 @@ func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
 	defer idx.mu.RUnlock()
 	s := idx.matchWords(words)
 	defer idx.release(s)
+	n, weighted, complete := len(words), idx.secondary > 0, false
 	for _, m := range s.matches {
-		if int(m.matched) == len(words) && idx.kept(m.id, except) {
-			s.ranked = append(s.ranked, idx.rank(m.id, m.score))
+		if int(m.matched) == n && idx.kept(m.id, except) {
+			s.ranked = append(s.ranked, idx.rankOf(m))
+			complete = complete || !weighted || int(m.primaryMatched) == n
 		}
 	}
-	if len(s.ranked) == 0 {
-		return Tiers[K]{partial: idx.partialOf(s, nil, except)}
-	}
 	slices.Sort(s.ranked)
-	full := idx.resultOf(s.ranked)
-	return Tiers[K]{
-		full: full,
-		matchPartial: func() Result[K] {
-			return idx.matchPartial(words, set.New(full.Keys...), except)
-		},
+	t := Tiers[K]{full: idx.resultOf(s.ranked)}
+	if weighted {
+		t.primary = make([]bool, len(s.ranked))
+		for i, r := range s.ranked {
+			t.primary[i] = int(
+				s.matches[s.slots[uint32(r&math.MaxUint32)]-1].primaryMatched,
+			) == n
+		}
 	}
+	if complete {
+		t.matchRest = func(refused set.Set[K]) Result[K] {
+			return idx.matchRest(words, refused, except)
+		}
+		return t
+	}
+	s.ranked = s.ranked[:0]
+	t.rest = idx.restOf(s, nil, except)
+	return t
 }
 
-// matchPartial returns the entries that match some word and whose keys are not in full,
+// matchRest returns the entries that match some word and whose keys are not in refused,
 // leaving out the keys that except refuses.
-func (idx *Index[K]) matchPartial(
+func (idx *Index[K]) matchRest(
 	words []string,
-	full set.Set[K],
+	refused set.Set[K],
 	except func(K) bool,
 ) Result[K] {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 	s := idx.matchWords(words)
 	defer idx.release(s)
-	return idx.partialOf(s, full, except)
+	return idx.restOf(s, refused, except)
 }
 
-// partialOf returns the matches in s whose keys are not in full, leaving out the keys
+// restOf returns the matches in s whose keys are not in refused, leaving out the keys
 // that except refuses. The caller holds idx.mu, and s holds no ranked matches.
-func (idx *Index[K]) partialOf(
+func (idx *Index[K]) restOf(
 	s *scratch,
-	full set.Set[K],
+	refused set.Set[K],
 	except func(K) bool,
 ) Result[K] {
 	for _, m := range s.matches {
-		if !full.Contains(idx.entries[m.id].key) && idx.kept(m.id, except) {
-			s.ranked = append(s.ranked, idx.rank(m.id, m.score))
+		if !refused.Contains(idx.entries[m.id].key) && idx.kept(m.id, except) {
+			s.ranked = append(s.ranked, idx.rankOf(m))
 		}
 	}
 	slices.Sort(s.ranked)
@@ -342,9 +352,8 @@ func (idx *Index[K]) release(s *scratch) {
 }
 
 // searchWeighted is Search for an index that holds secondary text, with words already
-// read and the read lock held. Search keeps its plain ranking loop, so that an index
-// with
-// no secondary text pays nothing for weighting.
+// read and the read lock held. Search keeps the plain loop, so that an index with no
+// secondary text pays nothing for weighting.
 func (idx *Index[K]) searchWeighted(q Query[K], words []string) Result[K] {
 	s := idx.matchWords(words)
 	defer idx.release(s)
@@ -433,6 +442,15 @@ func (idx *Index[K]) rankWeighted(id uint32, score int32) uint64 {
 		tokens = i
 	}
 	return uint64(newRank(score, tokens))<<32 | uint64(id)
+}
+
+// rankOf returns the packed rank of m: weighted when the index holds secondary text, as
+// Search ranks it.
+func (idx *Index[K]) rankOf(m match) uint64 {
+	if idx.secondary > 0 {
+		return idx.rankWeighted(m.id, m.score)
+	}
+	return idx.rank(m.id, m.score)
 }
 
 func isSecondary(t term) bool { return t.pos&secondaryBit != 0 }

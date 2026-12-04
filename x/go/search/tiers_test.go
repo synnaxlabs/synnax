@@ -345,9 +345,9 @@ var _ = Describe("Tiers", func() {
 				except := func(k int) bool { return k%5 == out }
 				q := search.Query[int]{Term: randomText(rng), Except: except}
 				q.Limit = rng.IntN(4)
-				// kept refuses a third of the keys, and records the ones it checked
-				// and refused. The full matches after the stop stay unchecked, so
-				// only those leave the result.
+				// kept refuses a third of the keys, and records the ones it checked and
+				// refused. The full matches after the stop stay unchecked, so only
+				// those leave the result.
 				checkedOut := set.New[int]()
 				kept := func(k int) (bool, error) {
 					if k%3 != refused {
