@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/sift"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/net"
@@ -139,7 +140,7 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(got.Message).To(Equal("Connected"))
 	})
 
-	DescribeTable("Should quarantine a device that cannot move",
+	DescribeTable("Should quarantine and delete a device that cannot move",
 		func(ctx SpecContext, props func() map[string]any) {
 			dev := create(ctx, "sift", props())
 			run(ctx)
@@ -149,7 +150,7 @@ var _ = Describe("DeviceMigration", func() {
 			Expect(string(b)).To(ContainSubstring(dev.Key))
 			Expect(deviceSvc.NewRetrieve().
 				Where(device.MatchKeys(dev.Key)).
-				Exists(ctx, db)).To(BeTrue())
+				Exists(ctx, db)).To(BeFalse())
 		},
 		Entry("undecodable properties", func() map[string]any {
 			return map[string]any{"uri": 42}
@@ -236,4 +237,85 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(db.Get([]byte("sy_device_quarantine/" + dev.Key))).Error().
 			To(MatchError(query.ErrNotFound))
 	})
+
+	It("Should delete a moved device from the legacy table", func(ctx SpecContext) {
+		dev := create(ctx, "sift", map[string]any{
+			"uri":     "api.siftstack.com:443",
+			"api_key": apiKey,
+		})
+		run(ctx)
+		Expect(deviceSvc.NewRetrieve().
+			Where(device.MatchKeys(dev.Key)).
+			Entry(&device.Device{}).
+			Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+	})
+
+	Describe("Stream configs", func() {
+		store := func(ctx SpecContext, dev device.Device) uuid.UUID {
+			GinkgoHelper()
+			key := device.TypedKey(dev.Key)
+			cfg := sift.StreamConfig{Device: &key}
+			cfg.Key = uuid.New()
+			Expect(gorp.WrapWriter[uuid.UUID, sift.StreamConfig](db).Set(ctx, cfg)).
+				To(Succeed())
+			return cfg.Key
+		}
+		stored := func(ctx SpecContext, key uuid.UUID) sift.StreamConfig {
+			GinkgoHelper()
+			var cfg sift.StreamConfig
+			Expect(gorp.NewRetrieve[uuid.UUID, sift.StreamConfig]().
+				Where(gorp.MatchKeys[uuid.UUID, sift.StreamConfig](key)).
+				Entry(&cfg).
+				Exec(ctx, db)).To(Succeed())
+			return cfg
+		}
+
+		It("Should keep the environment of a config whose device moved",
+			func(ctx SpecContext) {
+				dev := create(ctx, "sift", map[string]any{
+					"uri":     "api.siftstack.com:443",
+					"api_key": apiKey,
+				})
+				key := store(ctx, dev)
+				run(ctx)
+				Expect(stored(ctx, key).Device).
+					To(Equal(new(device.TypedKey(dev.Key))))
+			},
+		)
+
+		It("Should clear the environment of a config whose device did not move",
+			func(ctx SpecContext) {
+				dev := create(ctx, "sift", map[string]any{
+					"uri":     "ftp://api.siftstack.com/path",
+					"api_key": apiKey,
+				})
+				key := store(ctx, dev)
+				run(ctx)
+				Expect(stored(ctx, key).Device).To(BeNil())
+			},
+		)
+	})
+
+	It("Should point each upload status at the environment of its device",
+		func(ctx SpecContext) {
+			legacy := status.Status[map[string]any]{
+				Key:     "sift_upload:" + uuid.NewV7().String(),
+				Name:    "Upload",
+				Variant: status.VariantSuccess,
+				Time:    telem.Now(),
+				Details: map[string]any{"device": "legacy-sift", "asset": "vehicle"},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return statusSvc.NewWriter(tx).Set(ctx, &legacy)
+			})).To(Succeed())
+			run(ctx)
+			var s sift.UploadStatus
+			Expect(statusSvc.NewRetrieve[sift.UploadDetails]().
+				Where(status.MatchKeys[sift.UploadDetails](legacy.Key)).
+				Entry(&s).
+				Exec(ctx, db)).To(Succeed())
+			Expect(s.Details.Device).To(Equal(device.TypedKey("legacy-sift")))
+			Expect(s.Details.Asset).To(Equal("vehicle"))
+		},
+	)
 })
