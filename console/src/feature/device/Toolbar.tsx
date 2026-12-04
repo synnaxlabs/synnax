@@ -81,6 +81,7 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Device />,
   content: <Content />,
   tooltip: "Devices",
+  name: "devices",
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 600 },
   keys: ["D"],

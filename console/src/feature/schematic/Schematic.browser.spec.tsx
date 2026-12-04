@@ -583,6 +583,7 @@ describe("Schematic tab content", () => {
       content: <div />,
       icon: <Icon.Range />,
       tooltip: "Ranges",
+      name: "ranges",
       keys: ["R"],
     };
     const NAV_BINDINGS = { [Nav.toggleCommand(RANGES)]: RANGES.keys };

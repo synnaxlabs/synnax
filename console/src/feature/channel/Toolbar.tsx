@@ -116,6 +116,7 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Channel />,
   content: <Content />,
   tooltip: "Channels",
+  name: "channels",
   keys: ["C"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },

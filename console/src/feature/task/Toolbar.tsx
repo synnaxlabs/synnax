@@ -306,6 +306,7 @@ export const TOOLBAR: Nav.Toolbar = {
   content: <Content />,
   keys: ["T"],
   tooltip: "Tasks",
+  name: "tasks",
   initialSize: 300,
   sizeBounds: { lower: 225, upper: 400 },
   useVisible: () => Access.useRetrieveGranted(task.TYPE_RESOURCE_ID),
