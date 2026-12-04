@@ -250,7 +250,10 @@ describe("Select.Frame selectedFirst", () => {
     ["scrolls", () => window.dispatchEvent(new WheelEvent("wheel"))],
     [
       "moves the cursor",
-      () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" })),
+      () =>
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+        }),
     ],
     [
       "searches",

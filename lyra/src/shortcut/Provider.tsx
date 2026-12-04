@@ -237,7 +237,9 @@ export const Provider = ({
   children,
 }: ProviderProps): ReactElement => {
   const parsed = index({ ...DEFAULT_BINDINGS, ...bindings }, isMac(os));
-  const blocked = new Set(preventDefaultOn.map((text) => format(parseFor(text, isMac(os)))));
+  const blocked = new Set(
+    preventDefaultOn.map((text) => format(parseFor(text, isMac(os)))),
+  );
   const handlers = useRef(new Map<string, Handler[]>());
   const order = useRef(0);
   const [pending, setPending, pendingRef] = useCombinedStateAndRef<Binding>([]);

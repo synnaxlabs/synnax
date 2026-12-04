@@ -271,10 +271,10 @@ describe("Schematic", () => {
     const pressMenuKey = async (target: Element): Promise<boolean> => {
       let kept = true;
       await act(async () => {
-        fireEvent.keyDown(target, { code: "ShiftLeft", shiftKey: true });
-        kept = fireEvent.keyDown(target, { code: "F10", shiftKey: true });
-        fireEvent.keyUp(target, { code: "F10", shiftKey: true });
-        fireEvent.keyUp(target, { code: "ShiftLeft" });
+        fireEvent.keyDown(target, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+        kept = fireEvent.keyDown(target, { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(target, { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(target, { key: "Shift", code: "ShiftLeft" });
       });
       return kept;
     };
@@ -303,8 +303,12 @@ describe("Schematic", () => {
       container.focus();
       const kept: boolean[] = [];
       await act(async () => {
-        kept.push(fireEvent.keyDown(container, { code: "ContextMenu" }));
-        kept.push(fireEvent.keyUp(container, { code: "ContextMenu" }));
+        kept.push(
+          fireEvent.keyDown(container, { key: "ContextMenu", code: "ContextMenu" }),
+        );
+        kept.push(
+          fireEvent.keyUp(container, { key: "ContextMenu", code: "ContextMenu" }),
+        );
       });
       expect(kept).toEqual([false, false]);
       expect(
@@ -330,12 +334,31 @@ describe("Schematic", () => {
 
     const pressSelectKind = async (target: Element): Promise<void> =>
       await act(async () => {
-        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
-        fireEvent.keyDown(target, { code: "AltLeft", ctrlKey: true, altKey: true });
-        fireEvent.keyDown(target, { code: "KeyA", ctrlKey: true, altKey: true });
-        fireEvent.keyUp(target, { code: "KeyA", ctrlKey: true, altKey: true });
-        fireEvent.keyUp(target, { code: "AltLeft", ctrlKey: true });
-        fireEvent.keyUp(target, { code: "ControlLeft" });
+        fireEvent.keyDown(target, {
+          key: "Control",
+          code: "ControlLeft",
+          ctrlKey: true,
+        });
+        fireEvent.keyDown(target, {
+          key: "Alt",
+          code: "AltLeft",
+          ctrlKey: true,
+          altKey: true,
+        });
+        fireEvent.keyDown(target, {
+          key: "a",
+          code: "KeyA",
+          ctrlKey: true,
+          altKey: true,
+        });
+        fireEvent.keyUp(target, {
+          key: "a",
+          code: "KeyA",
+          ctrlKey: true,
+          altKey: true,
+        });
+        fireEvent.keyUp(target, { key: "Alt", code: "AltLeft", ctrlKey: true });
+        fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
       });
 
     it("should select the same kind on Control+Alt+A in the canvas", async () => {
@@ -681,12 +704,17 @@ describe("Schematic", () => {
     const pressWith = async (target: Element, code: string, shift = false) =>
       await act(async () => {
         const mods = { ctrlKey: true, shiftKey: shift };
-        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
+        fireEvent.keyDown(target, {
+          key: "Control",
+          code: "ControlLeft",
+          ctrlKey: true,
+        });
         if (shift) fireEvent.keyDown(target, { code: "ShiftLeft", ...mods });
         fireEvent.keyDown(target, { code, ...mods });
         fireEvent.keyUp(target, { code, ...mods });
-        if (shift) fireEvent.keyUp(target, { code: "ShiftLeft", ctrlKey: true });
-        fireEvent.keyUp(target, { code: "ControlLeft" });
+        if (shift)
+          fireEvent.keyUp(target, { key: "Shift", code: "ShiftLeft", ctrlKey: true });
+        fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
       });
 
     it("should lock a symbol from its menu", async () => {

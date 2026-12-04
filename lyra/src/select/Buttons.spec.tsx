@@ -151,8 +151,8 @@ describe("Select.Item", () => {
         </Dialog.Frame>,
       );
       act(() => {
-        fireEvent.keyDown(window, { code: "ArrowDown" });
-        fireEvent.keyDown(window, { code: "Enter" });
+        fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       });
       return onChange;
     };
@@ -190,8 +190,8 @@ describe("Select.Item", () => {
         </Dialog.Frame>,
       );
       act(() => {
-        fireEvent.keyDown(window, { code: "ArrowDown" });
-        fireEvent.keyDown(window, { code: "Enter" });
+        fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       });
       expect(onChange).not.toHaveBeenCalled();
     });

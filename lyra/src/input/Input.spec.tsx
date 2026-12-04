@@ -511,7 +511,7 @@ describe("Input", () => {
         const c = render(<Input.Numeric value={0} onChange={onChange} />);
         const input = c.getByRole("textbox");
         fireEvent.change(input, { target: { value: "10" } });
-        fireEvent.keyDown(input, { code: "Enter" });
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
         expect(onChange).toHaveBeenCalledWith(10);
       });
     });

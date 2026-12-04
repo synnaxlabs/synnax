@@ -80,12 +80,12 @@ const renderSelect = ({
 const hovered = (c: RenderResult): string | undefined =>
   c.baseElement.querySelector(".lyra-list__item.lyra--hovered")?.id;
 
-const keyDown = (code: string): void => {
+const keyDown = (key: string): void => {
   act(() => {
-    fireEvent.keyDown(window, { code });
+    fireEvent.keyDown(window, { key });
   });
   act(() => {
-    fireEvent.keyUp(window, { code });
+    fireEvent.keyUp(window, { key });
   });
 };
 
@@ -327,10 +327,10 @@ describe("Select render isolation", () => {
     );
     reset();
     act(() => {
-      fireEvent.keyDown(window, { code: "ArrowDown" });
+      fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
     });
     act(() => {
-      fireEvent.keyUp(window, { code: "ArrowDown" });
+      fireEvent.keyUp(window, { key: "ArrowDown", code: "ArrowDown" });
     });
     expect([...counts.entries()].sort()).toEqual([
       ["key-3", 1],
@@ -638,8 +638,8 @@ describe("Select.CreateItem", () => {
     const c = renderCreatable({ onCreate });
     type(c, "Kiwi");
     act(() => {
-      fireEvent.keyDown(window, { code: "ArrowDown" });
-      fireEvent.keyDown(window, { code: "Enter" });
+      fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
     });
     expect(onCreate).toHaveBeenCalledWith("Kiwi");
   });

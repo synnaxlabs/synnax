@@ -1051,10 +1051,10 @@ describe("Schematic editing", () => {
       if (!(canvas instanceof HTMLElement)) throw new Error("no canvas to focus");
       canvas.focus();
       await act(async () => {
-        fireEvent.keyDown(canvas, { code: "ShiftLeft", shiftKey: true });
-        fireEvent.keyDown(canvas, { code: "F10", shiftKey: true });
-        fireEvent.keyUp(canvas, { code: "F10", shiftKey: true });
-        fireEvent.keyUp(canvas, { code: "ShiftLeft" });
+        fireEvent.keyDown(canvas, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+        fireEvent.keyDown(canvas, { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { key: "Shift", code: "ShiftLeft" });
         await frame();
       });
     };
@@ -1482,10 +1482,10 @@ describe("Schematic editing", () => {
   const pressDuplicate = async (): Promise<void> =>
     await act(async () => {
       const target = document.activeElement ?? document.body;
-      fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
-      fireEvent.keyDown(target, { code: "KeyD", ctrlKey: true });
-      fireEvent.keyUp(target, { code: "KeyD", ctrlKey: true });
-      fireEvent.keyUp(target, { code: "ControlLeft" });
+      fireEvent.keyDown(target, { key: "Control", code: "ControlLeft", ctrlKey: true });
+      fireEvent.keyDown(target, { key: "d", code: "KeyD", ctrlKey: true });
+      fireEvent.keyUp(target, { key: "d", code: "KeyD", ctrlKey: true });
+      fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
       await frame();
     });
 

@@ -227,6 +227,49 @@ describe("Shortcut", () => {
     });
   });
 
+  describe("preventDefaultOn", () => {
+    const block = (os: runtime.OS = "Windows"): void => {
+      render(<Shortcut.Provider preventDefaultOn={["Mod+G", "Mod+Shift+G"]} os={os} />);
+    };
+
+    it("should prevent the default of a listed chord that runs no command", () => {
+      block();
+      expect(press({ key: "g", code: "KeyG", ctrlKey: true })).toBe(false);
+      expect(press({ key: "G", code: "KeyG", ctrlKey: true, shiftKey: true })).toBe(
+        false,
+      );
+    });
+
+    it("should leave the default of a chord it does not list", () => {
+      block();
+      expect(press({ key: "j", code: "KeyJ", ctrlKey: true })).toBe(true);
+      expect(press({ key: "g", code: "KeyG" })).toBe(true);
+    });
+
+    it("should let a listed chord reach the window", () => {
+      block();
+      const reached = vi.fn();
+      window.addEventListener("keydown", reached);
+      onTestFinished(() => window.removeEventListener("keydown", reached));
+      press({ key: "g", code: "KeyG", ctrlKey: true });
+      expect(reached).toHaveBeenCalledOnce();
+    });
+
+    it("should read Mod as Command on macOS", () => {
+      block("macOS");
+      expect(press({ key: "g", code: "KeyG", metaKey: true })).toBe(false);
+      expect(press({ key: "g", code: "KeyG", ctrlKey: true })).toBe(true);
+    });
+
+    it("should block a listed chord typed in a text field", () => {
+      block();
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      onTestFinished(() => input.remove());
+      expect(press({ key: "g", code: "KeyG", ctrlKey: true }, input)).toBe(false);
+    });
+  });
+
   describe("text fields", () => {
     let input: HTMLInputElement;
     beforeEach(() => {
@@ -854,6 +897,18 @@ describe("Shortcut", () => {
       expect(labeled.querySelector(".lyra-shortcut__keys")).toBeNull();
       const bare = renderText({}, <Shortcut.Text command="close" />);
       expect(bare.innerHTML).toBe("");
+    });
+
+    it("should print the keys of the platform it is given", () => {
+      const keys = { find: ["Mod+Shift+K"] };
+      const mac = renderText(keys, <Shortcut.Text command="find" os="macOS" />);
+      expect(capsOf(mac)).toEqual(["shift", "command", "K"]);
+      const windows = renderText(
+        keys,
+        <Shortcut.Text command="find" os="Windows" />,
+        "macOS",
+      );
+      expect(capsOf(windows)).toEqual(["Ctrl", "Shift", "K"]);
     });
 
     it("should print a given binding, with Click as a mouse glyph", () => {

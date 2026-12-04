@@ -156,7 +156,7 @@ describe("useSelect", () => {
         data = ["2", "3", "4"];
         rerender();
       });
-      fireEvent.keyDown(document.body, { code: "Shift" });
+      fireEvent.keyDown(document.body, { key: "Shift", shiftKey: true });
       act(() => result.current.onSelect("3"));
       expect(result.current.value).toEqual(["1", "3"]);
     });
@@ -173,7 +173,7 @@ describe("useSelect", () => {
         data = ["2", "3", "4"];
         rerender();
       });
-      fireEvent.keyDown(document.body, { code: "Shift" });
+      fireEvent.keyDown(document.body, { key: "Shift", shiftKey: true });
       act(() => result.current.onSelect("3"));
       expect(result.current.value).toEqual(["1", "3"]);
     });

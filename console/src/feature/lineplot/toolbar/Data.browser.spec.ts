@@ -298,8 +298,8 @@ describe("lineplot/toolbar/Data", () => {
       await renderData([]);
       search("banana");
       act(() => {
-        fireEvent.keyDown(window, { code: "ArrowDown" });
-        fireEvent.keyDown(window, { code: "Enter" });
+        fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       });
       const pressed = within(screen.getByRole("dialog"))
         .getAllByRole("button")

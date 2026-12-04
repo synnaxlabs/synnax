@@ -167,10 +167,7 @@ describe("project/Splash", () => {
       const name = uniqueName("kb_enter");
       const proj = await client.projects.create({ name });
       const { wrapper, store } = await createConsoleWrapper({ client });
-      render(
-          <Project.Splash />,
-        { wrapper },
-      );
+      render(<Project.Splash />, { wrapper });
 
       const search = await screen.findByPlaceholderText("Search projects...");
       fireEvent.change(search, { target: { value: name } });
@@ -178,9 +175,9 @@ describe("project/Splash", () => {
       await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
       screen.getByText(name);
 
-      fireEvent.keyDown(search, { code: "ArrowDown" });
-      fireEvent.keyUp(search, { code: "ArrowDown" });
-      fireEvent.keyDown(search, { code: "Enter" });
+      fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyDown(search, { key: "Enter", code: "Enter" });
       await waitFor(() => {
         const active = Session.Project.selectOptionalSelected(store.getState());
         expect(active).toEqual(proj.key);
@@ -192,10 +189,7 @@ describe("project/Splash", () => {
       const a = await client.projects.create({ name: `${prefix}_a` });
       const b = await client.projects.create({ name: `${prefix}_b` });
       const { wrapper, store } = await createConsoleWrapper({ client });
-      render(
-          <Project.Splash />,
-        { wrapper },
-      );
+      render(<Project.Splash />, { wrapper });
 
       const search = await screen.findByPlaceholderText("Search projects...");
       fireEvent.change(search, { target: { value: prefix } });
@@ -206,11 +200,11 @@ describe("project/Splash", () => {
         (elA.compareDocumentPosition(elB) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
       const second = aIsFirst ? b : a;
 
-      fireEvent.keyDown(search, { code: "ArrowDown" });
-      fireEvent.keyUp(search, { code: "ArrowDown" });
-      fireEvent.keyDown(search, { code: "ArrowDown" });
-      fireEvent.keyUp(search, { code: "ArrowDown" });
-      fireEvent.keyDown(search, { code: "Enter" });
+      fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyDown(search, { key: "Enter", code: "Enter" });
       await waitFor(() => {
         const active = Session.Project.selectOptionalSelected(store.getState());
         expect(active).toEqual(second.key);
@@ -222,21 +216,21 @@ describe("project/Splash", () => {
       await client.projects.create({ name });
       const { wrapper, store } = await createConsoleWrapper({ client });
       render(
-          <Modals.Stack>
-            <Project.Splash />
-          </Modals.Stack>,
+        <Modals.Stack>
+          <Project.Splash />
+        </Modals.Stack>,
         { wrapper },
       );
 
       const search = await screen.findByPlaceholderText("Search projects...");
       fireEvent.change(search, { target: { value: name } });
       await screen.findByText(name);
-      fireEvent.keyDown(search, { code: "ArrowDown" });
-      fireEvent.keyUp(search, { code: "ArrowDown" });
+      fireEvent.keyDown(search, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyUp(search, { key: "ArrowDown", code: "ArrowDown" });
 
       fireEvent.click(screen.getByText("New project"));
       await screen.findByPlaceholderText("Project name");
-      fireEvent.keyDown(document.body, { code: "Enter" });
+      fireEvent.keyDown(document.body, { key: "Enter", code: "Enter" });
       await act(async () => {});
       expect(Session.Project.selectOptionalSelected(store.getState())).toBeUndefined();
     });

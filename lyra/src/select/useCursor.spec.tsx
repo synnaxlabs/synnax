@@ -68,11 +68,11 @@ describe("Select keyboard hover", () => {
     return { hover: () => result.current.getState().hover, unmount };
   };
 
-  const keyDown = (code: string): void => {
-    fireEvent.keyDown(window, { code });
+  const keyDown = (key: string): void => {
+    fireEvent.keyDown(window, { key });
   };
-  const keyUp = (code: string): void => {
-    fireEvent.keyUp(window, { code });
+  const keyUp = (key: string): void => {
+    fireEvent.keyUp(window, { key });
   };
 
   it("should shift the hover position of the list when the down arrow is pressed", () => {
@@ -104,9 +104,9 @@ describe("Select keyboard hover", () => {
     expect(hover()).toBe("alpha");
   });
 
-  const tap = (code: string): void => {
-    keyDown(code);
-    keyUp(code);
+  const tap = (key: string): void => {
+    keyDown(key);
+    keyUp(key);
   };
 
   it("should move the hover to the ends on Home and End", () => {
@@ -122,7 +122,7 @@ describe("Select keyboard hover", () => {
     const input = document.createElement("input");
     document.body.appendChild(input);
     onTestFinished(() => input.remove());
-    fireEvent.keyDown(input, { code: "End" });
+    fireEvent.keyDown(input, { key: "End", code: "End" });
     expect(hover()).toBe("bravo");
   });
 
@@ -142,9 +142,15 @@ describe("Select keyboard hover", () => {
       });
     });
 
+    // The OS repeats a held key, and the cursor then repeats it at its own pace.
+    const hold = (key: string): void => {
+      keyDown(key);
+      fireEvent.keyDown(window, { key, repeat: true });
+    };
+
     it("should repeat until the last option, then stop", () => {
       const { hover } = renderHover(DATA, vi.fn());
-      keyDown("ArrowDown");
+      hold("ArrowDown");
       expect(hover()).toBe("alpha");
       act(() => {
         vi.advanceTimersByTime(300);
@@ -175,9 +181,18 @@ describe("Select keyboard hover", () => {
       expect(hover()).toBe("alpha");
     });
 
+    it("should move once on a press the OS does not repeat", () => {
+      const { hover } = renderHover(DATA, vi.fn());
+      keyDown("ArrowDown");
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(hover()).toBe("alpha");
+    });
+
     it("should stop repeating after it unmounts", () => {
       const { hover, unmount } = renderHover(DATA, vi.fn());
-      keyDown("ArrowDown");
+      hold("ArrowDown");
       act(() => {
         vi.advanceTimersByTime(300);
       });
@@ -320,10 +335,10 @@ describe("Select keyboard hover", () => {
 
     const pressEnter = (): void => {
       act(() => {
-        fireEvent.keyDown(window, { code: "Enter" });
+        fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
       });
       act(() => {
-        fireEvent.keyUp(window, { code: "Enter" });
+        fireEvent.keyUp(window, { key: "Enter", code: "Enter" });
       });
     };
 
@@ -473,10 +488,10 @@ describe("Select.useCursor", () => {
         keysActive: true,
       }),
     );
-    fireEvent.keyDown(window, { code: "ArrowDown" });
-    fireEvent.keyUp(window, { code: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+    fireEvent.keyUp(window, { key: "ArrowDown", code: "ArrowDown" });
     expect(result.current.hover).toBe("alpha");
-    fireEvent.keyDown(window, { code: "Enter" });
+    fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
     expect(click).toHaveBeenCalledExactlyOnceWith("alpha");
   });
 
@@ -565,9 +580,9 @@ describe("Select keyboard selection", () => {
   const renderList = (onDoubleClick: (key: string) => void = vi.fn()) => {
     const c = render(<Component onDoubleClick={onDoubleClick} />);
     const list = c.getByLabelText("options");
-    const press = (code: string): void => {
-      fireEvent.keyDown(list, { code });
-      fireEvent.keyUp(list, { code });
+    const press = (key: string): void => {
+      fireEvent.keyDown(list, { key });
+      fireEvent.keyUp(list, { key });
     };
     const selected = (): string[] =>
       c
@@ -588,7 +603,7 @@ describe("Select keyboard selection", () => {
 
   it("should leave the selection alone on keys pressed elsewhere in the window", () => {
     const { selected } = renderList();
-    fireEvent.keyDown(window, { code: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
     expect(selected()).toEqual([]);
   });
 

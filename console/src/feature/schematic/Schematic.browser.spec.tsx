@@ -440,10 +440,14 @@ describe("Schematic tab content", () => {
       await renderMenu([], { editable: false });
       getCanvas().focus();
       await act(async () => {
-        fireEvent.keyDown(getCanvas(), { code: "ShiftLeft", shiftKey: true });
-        fireEvent.keyDown(getCanvas(), { code: "F10", shiftKey: true });
-        fireEvent.keyUp(getCanvas(), { code: "F10", shiftKey: true });
-        fireEvent.keyUp(getCanvas(), { code: "ShiftLeft" });
+        fireEvent.keyDown(getCanvas(), {
+          key: "Shift",
+          code: "ShiftLeft",
+          shiftKey: true,
+        });
+        fireEvent.keyDown(getCanvas(), { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(getCanvas(), { key: "F10", code: "F10", shiftKey: true });
+        fireEvent.keyUp(getCanvas(), { key: "Shift", code: "ShiftLeft" });
       });
       await screen.findByRole("menuitem", { name: /Enable editing/, hidden: true });
       expect(readMenuLabels()).toEqual([
@@ -456,8 +460,8 @@ describe("Schematic tab content", () => {
       await renderMenu([], { editable: false });
       getCanvas().focus();
       await act(async () => {
-        fireEvent.keyDown(getCanvas(), { code: "ContextMenu" });
-        fireEvent.keyUp(getCanvas(), { code: "ContextMenu" });
+        fireEvent.keyDown(getCanvas(), { key: "ContextMenu", code: "ContextMenu" });
+        fireEvent.keyUp(getCanvas(), { key: "ContextMenu", code: "ContextMenu" });
       });
       await screen.findByRole("menuitem", { name: /Enable editing/, hidden: true });
       expect(readMenuLabels()).toEqual([
@@ -523,10 +527,14 @@ describe("Schematic tab content", () => {
       fireEvent.click(screen.getByRole("button", { name: "Snap mode" }));
       await waitFor(() => expect(isControlPinned(toggle)).toBe(true));
       await act(async () => {
-        fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
-        fireEvent.keyDown(document.body, { code: "Quote", ctrlKey: true });
-        fireEvent.keyUp(document.body, { code: "Quote", ctrlKey: true });
-        fireEvent.keyUp(document.body, { code: "ControlLeft" });
+        fireEvent.keyDown(document.body, {
+          key: "Control",
+          code: "ControlLeft",
+          ctrlKey: true,
+        });
+        fireEvent.keyDown(document.body, { key: "'", code: "Quote", ctrlKey: true });
+        fireEvent.keyUp(document.body, { key: "'", code: "Quote", ctrlKey: true });
+        fireEvent.keyUp(document.body, { key: "Control", code: "ControlLeft" });
       });
       await waitFor(() => expect(snapOf()?.disabled).toBe(true));
       expect(isControlPinned(toggle)).toBe(false);
@@ -563,8 +571,8 @@ describe("Schematic tab content", () => {
 
     const pressR = async (target: Element): Promise<void> =>
       await act(async () => {
-        fireEvent.keyDown(target, { code: "KeyR" });
-        fireEvent.keyUp(target, { code: "KeyR" });
+        fireEvent.keyDown(target, { key: "r", code: "KeyR" });
+        fireEvent.keyUp(target, { key: "r", code: "KeyR" });
       });
 
     it("should rotate the selection on R while the canvas has the focus", async () => {
@@ -636,10 +644,10 @@ describe("Schematic tab content", () => {
       await waitFor(() => getElement("b"));
       getCanvas().focus();
       await act(async () => {
-        fireEvent.keyDown(getCanvas(), { code: "AltLeft", altKey: true });
-        fireEvent.keyDown(getCanvas(), { code: "KeyA", altKey: true });
-        fireEvent.keyUp(getCanvas(), { code: "KeyA", altKey: true });
-        fireEvent.keyUp(getCanvas(), { code: "AltLeft" });
+        fireEvent.keyDown(getCanvas(), { key: "Alt", code: "AltLeft", altKey: true });
+        fireEvent.keyDown(getCanvas(), { key: "a", code: "KeyA", altKey: true });
+        fireEvent.keyUp(getCanvas(), { key: "a", code: "KeyA", altKey: true });
+        fireEvent.keyUp(getCanvas(), { key: "Alt", code: "AltLeft" });
       });
       await waitFor(async () => {
         const { nodes } = await client.schematics.retrieve(key);
@@ -687,10 +695,14 @@ describe("Schematic tab content", () => {
       await waitFor(() => getElement("a"));
       getCanvas().focus();
       await act(async () => {
-        fireEvent.keyDown(getCanvas(), { code: "ShiftLeft", shiftKey: true });
-        fireEvent.keyDown(getCanvas(), { code: "KeyR", shiftKey: true });
-        fireEvent.keyUp(getCanvas(), { code: "KeyR", shiftKey: true });
-        fireEvent.keyUp(getCanvas(), { code: "ShiftLeft" });
+        fireEvent.keyDown(getCanvas(), {
+          key: "Shift",
+          code: "ShiftLeft",
+          shiftKey: true,
+        });
+        fireEvent.keyDown(getCanvas(), { key: "R", code: "KeyR", shiftKey: true });
+        fireEvent.keyUp(getCanvas(), { key: "R", code: "KeyR", shiftKey: true });
+        fireEvent.keyUp(getCanvas(), { key: "Shift", code: "ShiftLeft" });
       });
       await waitFor(async () =>
         expect((await retrieveConfigs(key)).a).toMatchObject({
@@ -722,12 +734,16 @@ describe("Schematic tab content", () => {
         getCanvas().focus();
         await act(async () => {
           const held = { altKey: true, shiftKey: true };
-          fireEvent.keyDown(getCanvas(), { code: "AltLeft", altKey: true });
+          fireEvent.keyDown(getCanvas(), { key: "Alt", code: "AltLeft", altKey: true });
           fireEvent.keyDown(getCanvas(), { code: "ShiftLeft", ...held });
           fireEvent.keyDown(getCanvas(), { code, ...held });
           fireEvent.keyUp(getCanvas(), { code, ...held });
-          fireEvent.keyUp(getCanvas(), { code: "ShiftLeft", altKey: true });
-          fireEvent.keyUp(getCanvas(), { code: "AltLeft" });
+          fireEvent.keyUp(getCanvas(), {
+            key: "Shift",
+            code: "ShiftLeft",
+            altKey: true,
+          });
+          fireEvent.keyUp(getCanvas(), { key: "Alt", code: "AltLeft" });
         });
         await waitFor(async () => {
           const { nodes } = await client.schematics.retrieve(key);
@@ -938,10 +954,14 @@ describe("Schematic tab content", () => {
       );
       await act(async () => {
         const target = document.activeElement ?? document.body;
-        fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
-        fireEvent.keyDown(target, { code: "KeyD", ctrlKey: true });
-        fireEvent.keyUp(target, { code: "KeyD", ctrlKey: true });
-        fireEvent.keyUp(target, { code: "ControlLeft" });
+        fireEvent.keyDown(target, {
+          key: "Control",
+          code: "ControlLeft",
+          ctrlKey: true,
+        });
+        fireEvent.keyDown(target, { key: "d", code: "KeyD", ctrlKey: true });
+        fireEvent.keyUp(target, { key: "d", code: "KeyD", ctrlKey: true });
+        fireEvent.keyUp(target, { key: "Control", code: "ControlLeft" });
       });
       await waitFor(async () =>
         expect((await client.schematics.retrieve(key)).nodes).toHaveLength(3),

@@ -189,10 +189,10 @@ describe("Select.Multiple", () => {
     const { SelectMultiple, onChange } = createSelectMultiple();
     const c = render(<SelectMultiple replaceOnSingle />);
     fireEvent.click(c.getByText("Test Items"));
-    fireEvent.keyDown(c.container, { code: "Control" });
-    fireEvent.click(c.getByText("First Item Option"));
-    fireEvent.click(c.getByText("Second Item Option"));
-    fireEvent.keyUp(c.container, { code: "Control" });
+    fireEvent.keyDown(c.container, { key: "Control", ctrlKey: true });
+    fireEvent.click(c.getByText("First Item Option"), { ctrlKey: true });
+    fireEvent.click(c.getByText("Second Item Option"), { ctrlKey: true });
+    fireEvent.keyUp(c.container, { key: "Control" });
     expect(onChange).toHaveBeenLastCalledWith(["1", "2"]);
     fireEvent.click(c.getByLabelText("Remove First Item"));
     expect(onChange).toHaveBeenLastCalledWith(["2"]);
@@ -226,8 +226,8 @@ describe("Select.Multiple", () => {
     const c = render(<SelectMultiple />);
     fireEvent.click(c.getByText("Test Items"));
     fireEvent.click(c.getByText("First Item Option"));
-    fireEvent.keyDown(c.container, { code: "Shift" });
-    fireEvent.click(c.getByText("Third Item Option"));
+    fireEvent.keyDown(c.container, { key: "Shift", shiftKey: true });
+    fireEvent.click(c.getByText("Third Item Option"), { shiftKey: true });
     expect(onChange).toHaveBeenLastCalledWith(["1", "2", "3"]);
   });
 
@@ -267,9 +267,9 @@ describe("Select.Multiple", () => {
     const scroller = document.querySelector<HTMLElement>(".lyra-list__scroll");
     scroller!.scrollTop = 200 * 33;
     fireEvent.scroll(scroller!);
-    fireEvent.keyDown(c.container, { code: "Shift" });
+    fireEvent.keyDown(c.container, { key: "Shift", shiftKey: true });
     expect(c.queryByText("Row 0")).toBeNull();
-    fireEvent.click(c.getByText("Row 205"));
+    fireEvent.click(c.getByText("Row 205"), { shiftKey: true });
     expect(onChange).toHaveBeenLastCalledWith(
       Array.from({ length: 206 }, (_, i) => `${i}`),
     );
@@ -474,8 +474,8 @@ describe("Select.Multiple", () => {
       const c = render(<SelectMultiple replaceOnSingle />);
       fireEvent.click(c.getByText("Test Items"));
       fireEvent.click(c.getByText("First Item Option"));
-      fireEvent.keyDown(c.container, { code: "Control" });
-      fireEvent.click(c.getByText("Second Item Option"));
+      fireEvent.keyDown(c.container, { key: "Control", ctrlKey: true });
+      fireEvent.click(c.getByText("Second Item Option"), { ctrlKey: true });
       expect(onChange).toHaveBeenLastCalledWith(["1", "2"]);
     });
   });
