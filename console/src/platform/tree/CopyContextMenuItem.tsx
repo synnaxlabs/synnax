@@ -32,11 +32,7 @@ export const CopyContextMenuItem = ({
   const command = useCopyCommand();
   if (resources.length === 0) return null;
   return (
-    <Menu.Item
-      itemKey="copy"
-      shortcut={command}
-      onClick={() => toClipboard(resources)}
-    >
+    <Menu.Item itemKey="copy" shortcut={command} onClick={() => toClipboard(resources)}>
       <Icon.Copy />
       Copy
     </Menu.Item>
