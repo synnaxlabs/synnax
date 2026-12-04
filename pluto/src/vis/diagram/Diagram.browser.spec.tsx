@@ -290,7 +290,7 @@ describe("Diagram", () => {
         await waitFor(() => {
           const tip = document.querySelector(".lyra-tooltip");
           if (tip == null) throw new Error("tooltip did not open");
-          expect(tip.querySelectorAll(".lyra-triggers__keys > *")).toHaveLength(keys);
+          expect(tip.querySelectorAll(".lyra-shortcut__keys > *")).toHaveLength(keys);
         });
       },
     );
@@ -508,6 +508,13 @@ describe("Diagram", () => {
       "should keep the browser from zooming the page while the diagram has the focus (Shift: %s)",
       async (shiftKey) => {
         await renderFocused();
+        fireEvent.keyDown(container(), { code: "MetaLeft", metaKey: true });
+        if (shiftKey)
+          fireEvent.keyDown(container(), {
+            code: "ShiftLeft",
+            metaKey: true,
+            shiftKey,
+          });
         const event = new KeyboardEvent("keydown", {
           code: "Equal",
           key: shiftKey ? "+" : "=",
@@ -521,28 +528,26 @@ describe("Diagram", () => {
       },
     );
 
-    const pressDuplicate = (): KeyboardEvent => {
+    // macOS sends no key up for Equal while Cmd is held, and a Cmd held when the window
+    // gets the focus sends no key down.
+    it.each([
+      { name: "after Cmd+Equal", earlier: true },
+      { name: "when Cmd went down before the focus", earlier: false },
+    ])("should keep the browser from zooming the page $name", async ({ earlier }) => {
+      await renderFocused();
+      if (earlier) {
+        fireEvent.keyDown(container(), { code: "MetaLeft", metaKey: true });
+        fireEvent.keyDown(container(), { code: "Equal", metaKey: true });
+      }
       const event = new KeyboardEvent("keydown", {
-        code: "KeyD",
-        key: "d",
+        code: "Minus",
+        key: "-",
         metaKey: true,
         bubbles: true,
         cancelable: true,
       });
       container().dispatchEvent(event);
-      return event;
-    };
-
-    it("should keep the browser from bookmarking the page on Command+D in edit mode", async () => {
-      await renderFocused();
-      expect(pressDuplicate().defaultPrevented).toBe(true);
-    });
-
-    it("should leave Command+D to the browser in view mode", async () => {
-      const { onViewportChange } = await renderDiagram(undefined, { editable: false });
-      await waitForFit(onViewportChange);
-      container().focus();
-      expect(pressDuplicate().defaultPrevented).toBe(false);
+      expect(event.defaultPrevented).toBe(true);
     });
 
     it("should keep handles their size on screen up to 100% and grow them above it", async () => {

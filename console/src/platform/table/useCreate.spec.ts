@@ -10,37 +10,24 @@
 import { type project, type Synnax, table, UnexpectedError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { id, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Table } from "@/platform/table";
+import {
+  createProject,
+  createProjectHarness,
+  type ProjectHarness,
+} from "@/platform/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { createConsoleWrapper, resolveFocusedTab } from "@/testutil";
+import { resolveFocusedTab } from "@/testutil";
 
 const client: Synnax = createTestClient();
 
-interface BuildHarnessParams {
-  activeProject?: project.Project;
-}
-
-const buildHarness = async ({ activeProject }: BuildHarnessParams = {}) =>
-  await createConsoleWrapper({
-    client,
-    preloadedState: {
-      [Session.Project.SLICE_NAME]: {
-        ...Session.Project.ZERO_SLICE_STATE,
-        selected: activeProject?.key,
-      },
-    },
-  });
-
-const newProject = async (): Promise<project.Project> =>
-  await client.projects.create({ name: `proj-${id.create()}` });
-
 const renderCreate = (
-  harness: Awaited<ReturnType<typeof buildHarness>>,
+  harness: ProjectHarness,
   props: Parameters<typeof Table.useCreate>[0] = {},
 ) => renderHook(() => Table.useCreate(props), { wrapper: harness.wrapper });
 
@@ -49,13 +36,13 @@ describe("useCreate", () => {
   let projectB: project.Project;
 
   beforeEach(async () => {
-    projectA = await newProject();
-    projectB = await newProject();
+    projectA = await createProject(client);
+    projectB = await createProject(client);
   });
 
   describe("project resolution", () => {
     it("prefers the prop project over the active project", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness, { project: projectB.key });
       const key = uuid.create();
       await act(async () => {
@@ -70,7 +57,7 @@ describe("useCreate", () => {
     });
 
     it("falls back to the active project when no prop is given", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -87,7 +74,7 @@ describe("useCreate", () => {
 
   describe("session seeding", () => {
     it("seeds the table session state with editable=true", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -101,7 +88,7 @@ describe("useCreate", () => {
     });
 
     it("defaults the table name to 'Table' when init omits one", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -113,7 +100,7 @@ describe("useCreate", () => {
     });
 
     it("uses the caller-provided key for the server table", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const callerKey = uuid.create();
       await act(async () => {
@@ -129,7 +116,7 @@ describe("useCreate", () => {
 
   describe("without a project", () => {
     it("throws when neither a prop nor an active project is available", async () => {
-      const harness = await buildHarness();
+      const harness = await createProjectHarness(client);
       const { result } = renderCreate(harness);
       expect(() => result.current({ key: uuid.create() })).toThrow(UnexpectedError);
     });
@@ -137,7 +124,7 @@ describe("useCreate", () => {
 
   describe("project switching", () => {
     it("does not flip the active project when the table is created in the active one", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const beforeActive = Session.Project.selectSelected(harness.store.getState());
       const { result } = renderCreate(harness, { project: projectA.key });
       const key = uuid.create();
@@ -153,7 +140,7 @@ describe("useCreate", () => {
 
   describe("tab management", () => {
     it("opens a resource tab for the created table", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -169,7 +156,7 @@ describe("useCreate", () => {
     });
 
     it("places no tab when the Core refuses the create", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderHook(
         () => ({
           create: Table.useCreate({ project: uuid.create() }),

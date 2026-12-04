@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { access, type Synnax, user } from "@synnaxlabs/client";
+import { access, log, type Synnax, user } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithPolicy,
@@ -17,12 +17,19 @@ import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Project } from "@/feature/project";
 import { Modals } from "@/platform/modals";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
-import { createConsoleWrapper, pickOption, renderWithConsole } from "@/testutil";
+import {
+  createConsoleWrapper,
+  fakePickedFile,
+  interceptFilePicker,
+  pickOption,
+  renderWithConsole,
+} from "@/testutil";
 
 const client: Synnax = createTestClient();
 
@@ -119,6 +126,57 @@ describe("project/Splash", () => {
         const active = Session.Project.selectOptionalSelected(store.getState());
         expect(active).toEqual(proj.key);
       });
+    });
+  });
+
+  describe("the project menu", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** Opens the menu of the named project in the Splash's list. */
+    const openMenu = async (name: string) => {
+      const { wrapper, store } = await createConsoleWrapper({ client });
+      render(
+        <Tree.Provider items={{}}>
+          <Project.Splash />
+        </Tree.Provider>,
+        { wrapper },
+      );
+      const search = await screen.findByPlaceholderText("Search projects...");
+      fireEvent.change(search, { target: { value: name } });
+      fireEvent.contextMenu(await screen.findByText(name));
+      return store;
+    };
+
+    it("should leave out the create items, which need an open project", async () => {
+      const name = uniqueName("proj");
+      await client.projects.create({ name });
+      await openMenu(name);
+      expect(await screen.findByText("Import components")).toBeTruthy();
+      expect(screen.getByText("Rename")).toBeTruthy();
+      expect(screen.queryByText("Create line plot")).toBeNull();
+    });
+
+    it("should open the project and import into it from Import components", async () => {
+      const picker = interceptFilePicker();
+      const proj = await client.projects.create({ name: uniqueName("proj") });
+      const original = await client.logs.create({
+        project: proj.key,
+        name: uniqueName("log"),
+      });
+      const stream = await client.imex.export(log.resourceID(original.key), {
+        encoding: "JSON",
+      });
+      const data = await new Response(stream).text();
+      const store = await openMenu(proj.name);
+      fireEvent.click(await screen.findByText("Import components"));
+      await waitFor(() => expect(picker.lastInput()).toBeDefined());
+      picker.selectFiles([fakePickedFile("widget.json", data)]);
+      await waitFor(async () =>
+        expect(await client.logs.retrieve({ projects: [proj.key] })).toHaveLength(2),
+      );
+      expect(Session.Project.selectOptionalSelected(store.getState())).toBe(proj.key);
     });
   });
 

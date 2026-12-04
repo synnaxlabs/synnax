@@ -9,6 +9,7 @@
 
 export { Area, type AreaProps, useCommand } from "@/shortcut/Area";
 export { type Binding, type Chord, format, parse } from "@/shortcut/chord";
+export { Keys, type KeysProps } from "@/shortcut/Keys";
 export {
   type ContextValue,
   Provider,
@@ -17,3 +18,4 @@ export {
   useContext,
   usePending,
 } from "@/shortcut/Provider";
+export { Text, type TextProps } from "@/shortcut/Text";

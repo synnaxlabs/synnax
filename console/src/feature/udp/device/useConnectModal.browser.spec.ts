@@ -96,6 +96,26 @@ describe("UDP.Device.useConnectModal", () => {
     });
   });
 
+  it("should store a status that says nothing monitors the connection", async () => {
+    const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
+    const { result } = await renderModalOpener(
+      UDP.Device.useConnectModal,
+      [{ rack: rack.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
+      target: { value: uniqueName("udp") },
+    });
+    commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("0"), "5032");
+    const { key } = await saveAndRetrieve(result);
+    const dev = await client.devices.retrieve({ key, includeStatus: true });
+    expect(dev.status).toMatchObject({
+      variant: "disabled",
+      message: "Connection not monitored",
+      details: { rack: rack.key, connected: false },
+    });
+  });
+
   it("should save the trimmed remote that the checkbox turns on as the location", async () => {
     const rack = await createRunningRack(client, UDP.Device.INTEGRATION_KEY);
     const { result } = await renderModalOpener(

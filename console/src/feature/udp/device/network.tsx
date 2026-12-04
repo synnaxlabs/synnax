@@ -22,4 +22,5 @@ export const NETWORK: Device.Network = {
   make: MAKE,
   location: { shape: "address" },
   Connect,
+  connectionless: true,
 };

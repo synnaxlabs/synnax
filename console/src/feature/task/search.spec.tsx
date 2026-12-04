@@ -48,7 +48,9 @@ describe("task/search", () => {
           value={undefined}
           onChange={() => {}}
         >
-          <SearchListItem key={item.key} itemKey={item.key} index={0} />
+          <Task.RegistryProvider registry={Task.REGISTRY}>
+            <SearchListItem key={item.key} itemKey={item.key} index={0} />
+          </Task.RegistryProvider>
         </Select.Frame>
       );
     };

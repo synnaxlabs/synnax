@@ -68,7 +68,7 @@ export const createResourceTab = async (
 
 export interface PanelWrapperParams extends Pick<
   CreateConsoleWrapperParams,
-  "skipPermissionLoad"
+  "skipPermissionLoad" | "bindings"
 > {
   client: Synnax;
   store?: TestStore;
@@ -91,6 +91,7 @@ export const createPanelWrapper = async ({
   tabKey,
   project,
   skipPermissionLoad,
+  bindings,
 }: PanelWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -99,6 +100,7 @@ export const createPanelWrapper = async ({
     client,
     store,
     skipPermissionLoad,
+    bindings,
   });
   const projectKey =
     project ?? (await client.projects.create({ name: uniqueName("project") })).key;
@@ -125,6 +127,30 @@ export const createPanelWrapper = async ({
     return <Console>{inner}</Console>;
   };
   return { wrapper, store: resolvedStore };
+};
+
+/**
+ * Selects the panel in the session and focuses one of its tabs, as a click in the
+ * mosaic does, with no panel scope around the caller.
+ */
+export const focusTab = (
+  store: TestStore,
+  key: panel.Key,
+  tabKey: panel.TabKey,
+): void => {
+  store.dispatch(Session.Panel.select({ key }));
+  store.dispatch(Session.Panel.internalSelectTab({ key, tabKey, otherTabKeys: [] }));
+};
+
+/** Opens the resource in a tab of its own panel, then focuses the tab. */
+export const focusResource = async (
+  client: Synnax,
+  store: TestStore,
+  id: resource.ID,
+): Promise<ResourceTab> => {
+  const tab = await createResourceTab(client, id);
+  focusTab(store, tab.panelKey, tab.tabKey);
+  return tab;
 };
 
 /**

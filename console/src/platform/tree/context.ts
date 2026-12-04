@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { context } from "@synnaxlabs/lyra/context";
+import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { FC } from "react";
 
 import type { Items } from "@/platform/tree/item";
@@ -36,3 +37,10 @@ export const useItems = (): Items => useContext("Tree.useItems").items;
 
 export const useContextMenus = (): ContextMenus =>
   useContext("Tree.useContextMenus").contextMenus;
+
+// Only the tree copies its selection on a key, so only its menus show that key.
+const [CopyTriggerContext, useCopyTrigger] = context.create<
+  Triggers.Trigger | undefined
+>({ displayName: "Tree.CopyTriggerContext", defaultValue: undefined });
+
+export { CopyTriggerContext, useCopyTrigger };
