@@ -224,10 +224,17 @@ jobs:
           repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           what="${NAME:-Run $RUN}"
           next="To run it, rerun its failed jobs."
-          pr=${TITLE%% *}
+          read -r pr flags <<< "$TITLE"
           if [[ $WORKFLOW == */review.sedosaur.yaml && $pr =~ ^[0-9]+$ ]]; then
             what="The Sedosaur review of #$pr"
-            next="To run it, comment @sedosaur review on $repo/pull/$pr."
+            # A replay keeps its head, base, and policy only in a rerun of its jobs.
+            # repeat=true reviews a head that already has a review too.
+            if [[ " $flags " == *" replay "* ]]; then
+              what="The Sedosaur replay of #$pr"
+            else
+              next="To run it, run gh workflow run review.sedosaur.yaml -f pr=$pr"
+              next+=" -f repeat=true."
+            fi
           fi
           case $DRAINED in
             limit) why="at a usage limit" ;;
