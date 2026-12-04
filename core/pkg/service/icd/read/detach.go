@@ -103,8 +103,8 @@ func DetachEach[T any](
 
 // CheckBound returns a validation error at the path of the first message of reads that
 // binds no fields, since a task cannot start with one. It reads each ICD through snap,
-// and skips a read of a JSON message with no fields, which only a deploy refuses, and a
-// read of an ICD or a message that does not exist, which the check of the read reports.
+// and skips a read of an ICD or a message that does not exist, which the check of the
+// read reports.
 func (r Resolver) CheckBound(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -131,7 +131,7 @@ func (r Resolver) CheckBound(
 			continue
 		}
 		for j, rm := range rd.Messages {
-			if len(rm.Bindings) > 0 || !fielded(ic, rm.Message) {
+			if _, ok := ic.Message(rm.Message); !ok || len(rm.Bindings) > 0 {
 				continue
 			}
 			return validate.PathedError(
@@ -141,15 +141,4 @@ func (r Resolver) CheckBound(
 		}
 	}
 	return nil
-}
-
-// fielded reports whether ic holds the message with key m, and that message is not a
-// JSON message with no fields.
-func fielded(ic icd.ICD, m icd.MessageKey) bool {
-	msg, ok := lo.Find(ic.Messages, func(msg icd.Message) bool { return msg.Key == m })
-	if !ok {
-		return false
-	}
-	jp, isJSON := msg.Payload.Variant.(icd.JSONPayload)
-	return !isJSON || len(jp.Fields) > 0
 }

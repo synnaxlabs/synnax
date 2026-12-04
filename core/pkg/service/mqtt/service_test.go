@@ -125,6 +125,16 @@ var _ = Describe("Service", func() {
 		return st
 	}
 
+	// createPing creates an ICD whose one message, Ping, has no fields.
+	createPing := func(ctx context.Context) icd.ICD {
+		GinkgoHelper()
+		ic := icd.ICD{Name: "Plant", Messages: []icd.Message{jsonMessage("Ping", nil)}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icds.NewWriter(tx).Create(ctx, &ic)
+		})).To(Succeed())
+		return ic
+	}
+
 	Describe("OpenService", func() {
 		DescribeTable("Should reject a config missing a required field",
 			func(ctx SpecContext, field string) {
@@ -508,6 +518,20 @@ var _ = Describe("Service", func() {
 				})
 			}, "entries.0.messages.0.message: message "),
 		)
+
+		It("Should save an entry of a message with no fields and report it on the "+
+			"task status", func(ctx SpecContext) {
+			ic := createPing(ctx)
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(icdEntry(
+				"plant/ping", ic, readMessage(ic.Messages[0]),
+			))))
+			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).To(HaveLen(1))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).
+				To(ContainSubstring("entries.0.messages.0: binds no fields"))
+		})
 
 		DescribeTable(
 			"Should reject an entry with the path of the problem",
@@ -1291,6 +1315,21 @@ var _ = Describe("Service", func() {
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Description).To(ContainSubstring(
 				"targets.0.message: message " + m.Key.String() + " does not exist in ICD",
+			))
+		})
+
+		It("Should save a target of a message with no fields and report it on the "+
+			"task status", func(ctx SpecContext) {
+			ic := createPing(ctx)
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{messageTarget("plant/ping", ic, ic.Messages[0])},
+			}))
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).To(HaveLen(1))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"targets.0.message: message Ping binds no channels",
 			))
 		})
 	})

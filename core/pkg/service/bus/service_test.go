@@ -523,6 +523,36 @@ var _ = Describe("Service", func() {
 			return t
 		}
 
+		It("Should save a target of a message with no fields and report it on the "+
+			"task status", func(ctx SpecContext) {
+			ping := icd.Message{
+				Key:     uuid.New(),
+				Name:    "Ping",
+				Payload: icd.Payload{Variant: icd.BinaryPayload{}},
+			}
+			pings := icd.ICD{
+				Name:     "Pings",
+				Messages: []icd.Message{ping},
+				Framing:  &icd.Framing{Variant: icd.CobsFraming{}},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &pings)
+			})).To(Succeed())
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{map[string]any{
+					"icd":     pings.Key,
+					"message": map[string]any{"message": ping.Key, "bindings": []any{}},
+				}},
+			}))
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).To(HaveLen(1))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"targets.0.message: message Ping binds no channels",
+			))
+		})
+
 		It("Should save a target that sends a binary message on a period", func(
 			ctx SpecContext,
 		) {

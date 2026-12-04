@@ -191,7 +191,7 @@ func OpenService[
 		PatchEntry:       func(c *W, at patch.Cursor) error { return PW(c).Patch(at) },
 		HashEntry:        func(c *W, h *content.Hash) { PW(c).HashContent(h) },
 		HashReferences:   s.hashWrite,
-		CheckReferences:  s.checkWrite,
+		CheckReferences:  s.checkWriteStart,
 		DetachReferences: s.detachWrite,
 		HashedTables:     icd.HashedTables(),
 		ResolveEntry:     s.resolveWrite,
@@ -278,6 +278,19 @@ func (s *Service[R, W]) checkWrite(
 	cfg *W,
 ) error {
 	return s.writes.Check(ctx, snap, framedWrites(s.targets(cfg)), nil, nil)
+}
+
+// checkWriteStart checks cfg as checkWrite does, and that each target of a message with
+// no fields binds a channel, which the task needs to start.
+func (s *Service[R, W]) checkWriteStart(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *W,
+) error {
+	if err := s.checkWrite(ctx, snap, cfg); err != nil {
+		return err
+	}
+	return s.writes.CheckBound(ctx, snap, framedWrites(s.targets(cfg)))
 }
 
 // hashWrite writes to h the framing and the payload of the ICD message that each

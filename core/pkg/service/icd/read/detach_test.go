@@ -218,9 +218,6 @@ var _ = Describe("CheckBound", func() {
 		Entry("each message binds a field", func() []read.Read {
 			return reads(bound(ic.Messages[0]))
 		}),
-		Entry("a JSON message with no fields binds none", func() []read.Read {
-			return reads(icd.ReadMessage{Message: ic.Messages[1].Key})
-		}),
 		Entry("a message that the ICD lacks binds none", func() []read.Read {
 			return reads(icd.ReadMessage{Message: uuid.New()})
 		}),
@@ -231,15 +228,21 @@ var _ = Describe("CheckBound", func() {
 		}),
 	)
 
-	It("Should return an error at the path of a message with fields that binds none",
-		func(ctx SpecContext) {
+	DescribeTable("Should return an error at the path of the first message that binds "+
+		"no fields",
+		func(ctx SpecContext, m func() icd.Message) {
 			Expect(resolver.CheckBound(ctx, db, reads(
 				bound(ic.Messages[0]),
+				icd.ReadMessage{Message: m().Key},
 				icd.ReadMessage{Message: ic.Messages[0].Key},
 			))).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("entries.0.messages.1: binds no fields")),
 			))
 		},
+		Entry("a message with fields", func() icd.Message { return ic.Messages[0] }),
+		Entry("a JSON message with no fields", func() icd.Message {
+			return ic.Messages[1]
+		}),
 	)
 })

@@ -893,6 +893,25 @@ var _ = Describe("Service", func() {
 			return err
 		}
 
+		It("Should save a target of a message with no fields and report it on the "+
+			"task status", func(ctx SpecContext) {
+			ping := jsonMessage("Ping", nil)
+			pings := icd.ICD{Name: "Pings", Messages: []icd.Message{ping}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Create(ctx, &pings)
+			})).To(Succeed())
+			key := MustSucceed(tasks.Create(ctx, svc.Write, config(kafka.WriteConfig{
+				Targets: []kafka.WriteTarget{writeTarget("plant", pings, ping)},
+			})))
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).To(HaveLen(1))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"targets.0.message: message Ping binds no channels",
+			))
+		})
+
 		It("Should accept a target whose message builds from its ICD and channels",
 			func(ctx SpecContext) {
 				Expect(prepare(ctx, kafka.WriteConfig{Targets: []kafka.WriteTarget{
