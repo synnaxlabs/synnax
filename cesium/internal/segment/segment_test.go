@@ -451,6 +451,36 @@ var _ = Describe("Segment", func() {
 		Entry("variable, second block", varCfg, int64(65_536), int64(65_552)),
 		Entry("variable, third block", varCfg, int64(131_073), int64(131_105)),
 	)
+
+	DescribeTable(
+		"Should give the file offset of a stream range inside one block, and refuse one "+
+			"that crosses a block end",
+		func(c segment.Config, x int64, n int, want int64, inBlock bool) {
+			got, ok := c.BlockOffset(x, n)
+			Expect(ok).To(Equal(inBlock))
+			Expect(got).To(Equal(want))
+		},
+		Entry("start", cfg, int64(0), 8, int64(0), true),
+		Entry(
+			"to the end of the first block",
+			cfg,
+			int64(65_528),
+			8,
+			int64(65_528),
+			true,
+		),
+		Entry(
+			"over the end of the first block",
+			cfg,
+			int64(65_532),
+			8,
+			int64(0),
+			false,
+		),
+		Entry("start of the second block", cfg, int64(65_536), 8, int64(65_540), true),
+		Entry("variable, second block", varCfg, int64(65_536), 4, int64(65_552), true),
+		Entry("variable, over a block end", varCfg, int64(65_535), 4, int64(0), false),
+	)
 })
 
 func first[A, B any](a A, _ B) A { return a }

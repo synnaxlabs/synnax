@@ -29,11 +29,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	var (
 		internal []*unary.Iterator
 		cache    = index.NewCache()
-		clocks   map[ChannelKey]*index.Domain
 	)
-	if db.engine != nil {
-		clocks = make(map[ChannelKey]*index.Domain, 1)
-	}
 	defer func() {
 		if err == nil {
 			return
@@ -50,7 +46,7 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 			Cache:         cache,
 		}
 		if db.engine != nil {
-			iter, iterErr := db.openLogIterator(key, ucfg, clocks)
+			iter, iterErr := db.openLogIterator(key, ucfg)
 			if iterErr != nil {
 				return nil, iterErr
 			}
@@ -79,12 +75,10 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 }
 
 // openLogIterator opens the iterator of key on the pointer log layout, which takes the
-// stamps of a data channel from its clock. The keys on one clock share its index in
-// clocks, so they share the lookups of cfg.Cache. The caller holds db.mu.
+// stamps of a data channel from its clock. The caller holds db.mu.
 func (db *DB) openLogIterator(
 	key ChannelKey,
 	cfg unary.IteratorConfig,
-	clocks map[ChannelKey]*index.Domain,
 ) (*unary.Iterator, error) {
 	ch, ok := db.mu.channels[key]
 	if !ok {
@@ -94,20 +88,41 @@ func (db *DB) openLogIterator(
 	if ch.IsIndex {
 		clock = ch.Key
 	}
-	idx, ok := clocks[clock]
-	if !ok {
+	idx := db.mu.channels[clock].idx
+	if idx == nil {
+		// Open skipped the channel file of the clock, which keeps its segments.
 		idx = &index.Domain{
 			Instrumentation: db.Instrumentation,
 			DB:              &logSource{e: db.engine, key: clock},
-			Channel:         db.mu.channels[clock],
 		}
-		clocks[clock] = idx
 	}
-	return unary.NewIterator(
-		db.Instrumentation,
-		ch,
-		&logSource{e: db.engine, key: key},
-		idx,
-		cfg,
-	)
+	return ch.reads.OpenIterator(idx, cfg)
+}
+
+// logChannel is a channel of the pointer log layout, with the reads of its key, which
+// live as long as the channel.
+type logChannel struct {
+	Channel
+	src   *logSource
+	reads *unary.Reads
+	// idx reads the stamps of an index channel, and is nil for a data channel.
+	idx *index.Domain
+}
+
+// newLogChannel returns the logChannel of ch.
+func (db *DB) newLogChannel(ch Channel) logChannel {
+	src := &logSource{e: db.engine, key: ch.Key}
+	lc := logChannel{
+		Channel: ch,
+		src:     src,
+		reads:   unary.NewReads(db.Instrumentation, ch, src),
+	}
+	if ch.IsIndex {
+		lc.idx = &index.Domain{
+			Instrumentation: db.Instrumentation,
+			DB:              src,
+			Channel:         ch,
+		}
+	}
+	return lc
 }

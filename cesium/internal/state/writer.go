@@ -92,6 +92,8 @@ type Writer struct {
 	s    *State
 	cfg  WriterConfig
 	done chan error
+	// commit is the request of each Commit. The owner's answer is its last use of it.
+	commit commitRequest
 	// The fields below belong to the owner.
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
@@ -486,7 +488,10 @@ func (r *commitRequest) run(s *State) { r.w.done <- s.commitVisible(r.w, r.commi
 // of a key or reaches another writer's claim, and another error when a record breaks a
 // value rule.
 func (w *Writer) Commit(commits ...*log.Commit) error {
-	return w.call(&commitRequest{w: w, commits: commits})
+	w.commit = commitRequest{w: w, commits: commits}
+	err := w.call(&w.commit)
+	w.commit.commits = nil
+	return err
 }
 
 // grown is the visible view of a segment that the records of a commit in check leave.
@@ -589,9 +594,11 @@ func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
 	}
 	for _, g := range s.grown {
 		seg := g.seg
+		n := len(seg.vis.Pointers)
 		seg.vis.Pointers, seg.visSpan = g.ptrs, g.span
 		seg.vis.Length, seg.vis.TailCRC = g.length, g.tailCRC
 		ch := s.core.channels[seg.key]
+		ch.place(seg, n)
 		ch.visSpan = ch.visSpan.join(g.span)
 		ch.checkViews()
 		ch.publish()
@@ -688,9 +695,10 @@ func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 			s.discard(seg)
 			continue
 		}
+		ch := s.core.channels[seg.key]
+		ch.cut(seg, len(seg.dur.pointers))
 		seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
 		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
-		ch := s.core.channels[seg.key]
 		ch.respan()
 		seals = append(seals, s.sealVisible(w, seg))
 		ch.checkViews()

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -67,6 +68,10 @@ type logWriter struct {
 	batch   []*logKey
 	records []logRecord
 	commits []*log.Commit
+	// logged holds the Commits of entry. spent holds those of the entries since the
+	// last state call, which the state may still read: the log hands it the records of
+	// an entry before it answers the Append. free holds the Commits to fill again.
+	logged, spent, free []*log.Commit
 }
 
 // logRecord is a commit record in progress, with the keys of its slots.
@@ -570,9 +575,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		slices.SortFunc(rec.commit.Slots, func(a, b log.Slot) int {
 			return cmp.Compare(a.Segment, b.Segment)
 		})
-		c := new(log.Commit)
-		*c = rec.commit
-		c.Slots = slices.Clone(c.Slots)
+		c := w.commitOf(&rec.commit)
 		rec.backfilled = rec.backfilled[:0]
 		for _, key := range rec.keys {
 			if w.e.storedAfter(key, telem.TimeStamp(c.Last)) {
@@ -581,7 +584,10 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		}
 		w.commits = append(w.commits, c)
 	}
-	if err := w.st.Commit(w.commits...); err != nil {
+	err := w.st.Commit(w.commits...)
+	w.reclaim()
+	if err != nil {
+		w.free = append(w.free, w.commits...)
 		return err
 	}
 	for i, c := range w.commits {
@@ -598,8 +604,46 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 			})
 		}
 		w.entry.Add(c)
+		w.logged = append(w.logged, c)
 	}
 	return nil
+}
+
+// commitOf returns a Commit that holds the fields of rec, from free when it holds one.
+func (w *logWriter) commitOf(rec *log.Commit) *log.Commit {
+	var c *log.Commit
+	if n := len(w.free); n > 0 {
+		c, w.free = w.free[n-1], w.free[:n-1]
+	} else {
+		c = new(log.Commit)
+	}
+	slots := c.Slots[:0]
+	*c = *rec
+	c.Slots = append(slots, rec.Slots...)
+	return c
+}
+
+// reclaim frees the spent Commits once a state call returns. The state runs its calls
+// in order, so the call ran after each request that read the records of an entry that
+// the log answered before it. A build with invariants empties each freed Commit, so a
+// later read of it fails the state.
+func (w *logWriter) reclaim() {
+	if invariants.Enabled {
+		for _, c := range w.spent {
+			*c = log.Commit{Slots: c.Slots[:0]}
+		}
+	}
+	w.free = append(w.free, w.spent...)
+	clear(w.spent)
+	w.spent = w.spent[:0]
+}
+
+// resetEntry empties the entry, and makes its Commits spent.
+func (w *logWriter) resetEntry() {
+	w.entry.Reset()
+	w.spent = append(w.spent, w.logged...)
+	clear(w.logged)
+	w.logged = w.logged[:0]
 }
 
 // record returns the record in progress of r, which it starts when no record holds the
@@ -686,7 +730,7 @@ func (w *logWriter) sync() error {
 	err := w.e.budget.Sync(handles)
 	if err != nil {
 		seals, takeErr := w.st.TakeBack()
-		w.entry.Reset()
+		w.resetEntry()
 		for i := range seals {
 			w.entry.Add(&seals[i])
 		}
@@ -720,7 +764,7 @@ func (w *logWriter) flush() error {
 		return nil
 	}
 	ack := w.e.log.Append(&w.entry)
-	w.entry.Reset()
+	w.resetEntry()
 	_, err := ack.Wait()
 	return err
 }

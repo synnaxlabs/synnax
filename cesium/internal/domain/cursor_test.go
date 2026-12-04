@@ -48,6 +48,7 @@ var _ = Describe("Cursor", func() {
 					Expect(c.TimeRange()).To(Equal(first))
 					Expect(c.Size()).To(Equal(telem.Size(2)))
 					Expect(c.Alignment()).To(Equal(telem.NewAlignment(0, 0)))
+					Expect(c.Location()).To(BeZero())
 					r := MustSucceed(c.OpenReader(ctx))
 					b := make([]byte, 2)
 					Expect(r.ReadAt(b, 0)).To(Equal(2))
