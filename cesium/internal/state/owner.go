@@ -387,7 +387,8 @@ func (s *State) sealDeleted(records []log.Record) {
 					len(seg.dur.pointers) > 0 || len(seg.vis.Pointers) > 0 || inFlight {
 					continue
 				}
-				seg.vis.Sealed, sealed = true, true
+				ch.seal(seg)
+				sealed = true
 				s.sealing[seg.vis.ID] = nil
 				e.AddDeleteSeal(&log.Seal{
 					Segment: seg.vis.ID,
