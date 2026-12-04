@@ -1,5 +1,23 @@
 # Interaction details
 
+## Responses, focus, and keys
+
+- Respond to every input in less than 100 ms. Show a spinner only after 150 to 300 ms,
+  and keep it for at least 300 ms. A plot draws its axes at once and streams data in.
+- Every command that a key runs also has a button or a menu item.
+- Cmd+C on selected tree items copies their names, one per line. The HTML form makes
+  each name a link when a link opens its type, so a paste into chat or email opens the
+  resource. The tree menu has the same Copy item. A text selection, such as a name in a
+  rename, copies as text.
+- Hover can show rare actions, never the current state. A control that shows on hover
+  keeps its space, so the layout does not move.
+- Focus never gets lost. After an add, focus goes to the new item. When a dialog closes,
+  focus goes back to where it was.
+- In a field that commits on blur, Enter or a blur commits the typed text. Esc discards
+  it and puts back the stored value.
+- Dialogs, drawers, and dropdown lists set `overscroll-behavior: contain`.
+- An empty state has one primary action, named as a verb and a noun ("Create channel").
+
 ## Text selection
 
 - Selection is off by default. The Console's `body` turns it off. Selection inherits, so
