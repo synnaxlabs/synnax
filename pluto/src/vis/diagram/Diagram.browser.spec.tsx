@@ -118,7 +118,7 @@ const Harness = ({
                 setFitViewOnResize={noop}
                 viewportMode={viewportMode}
                 onViewportModeChange={noop}
-                triggers={Viewport.DEFAULT_TRIGGERS[viewportMode]}
+                gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
                 snap={snap}
                 onSnapChange={handleSnapChange}
                 visible

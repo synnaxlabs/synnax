@@ -99,8 +99,12 @@ describe("Cursor.useVirtualDrag", () => {
   it("should activate immediately on press with no threshold", () => {
     const onStart = vi.fn();
     const { el } = renderTarget({ onStart });
-    down(el, 10, 20);
-    expect(onStart).toHaveBeenCalledWith({ x: 10, y: 20 }, "MouseLeft", el);
+    down(el, 10, 20, { shiftKey: true });
+    expect(onStart).toHaveBeenCalledWith(
+      { x: 10, y: 20 },
+      el,
+      expect.objectContaining({ shiftKey: true }),
+    );
   });
 
   describe("activation guards", () => {
@@ -117,6 +121,16 @@ describe("Cursor.useVirtualDrag", () => {
       const { el } = renderTarget({ onStart });
       down(el, 0, 0, { isPrimary: false });
       expect(onStart).not.toHaveBeenCalled();
+    });
+
+    it("should start on each button listed in buttons", () => {
+      const onStart = vi.fn();
+      const { el } = renderTarget({ onStart, buttons: [1, 2] });
+      down(el, 0, 0, { button: 0 });
+      expect(onStart).not.toHaveBeenCalled();
+      down(el, 0, 0, { button: 2 });
+      expect(onStart).toHaveBeenCalledTimes(1);
+      expect(onStart.mock.lastCall?.[2]).toMatchObject({ button: 2 });
     });
   });
 
@@ -212,7 +226,6 @@ describe("Cursor.useVirtualDrag", () => {
     fireEvent.pointerCancel(el, pointerInit(0, 0));
     expect(onEnd).toHaveBeenCalledWith(
       box.construct({ x: 10, y: 5 }, { x: 30, y: 25 }),
-      "MouseLeft",
       expect.anything(),
     );
   });
@@ -224,7 +237,6 @@ describe("Cursor.useVirtualDrag", () => {
     fireEvent.pointerCancel(el, pointerInit(0, 0));
     expect(onEnd).toHaveBeenCalledWith(
       box.construct({ x: 10, y: 5 }, { x: 10, y: 5 }),
-      "MouseLeft",
       expect.anything(),
     );
   });

@@ -16,6 +16,7 @@ import {
 } from "@synnaxlabs/x";
 import { type KeyboardEvent, useEffect, useRef } from "react";
 
+import { Cursor as BaseCursor } from "@/cursor";
 import { Dialog } from "@/dialog";
 import { useSyncedRef } from "@/hooks";
 import { List } from "@/list";
@@ -28,7 +29,6 @@ import {
   type UseCursorProps,
   type UseCursorReturn,
 } from "@/select/useCursor";
-import { Triggers } from "@/triggers";
 
 /** Extra information passed as a second argument to a selection's `onChange`. */
 export interface UseOnChangeExtra<K extends record.Key = record.Key> {
@@ -257,8 +257,7 @@ export const useMultiple = <K extends record.Key>({
   autoSelectOnNone = false,
 }: UseMultipleProps<K>): UseReturn<K> => {
   const shiftValueRef = useRef<K | null>(null);
-  const shift = Triggers.useHeldRef({ triggers: [["Shift"]], loose: true });
-  const ctrl = Triggers.useHeldRef({ triggers: [["Control"]], loose: true });
+  const modifiers = BaseCursor.useModifiersRef();
   const { close } = Dialog.useContext();
   const valueRef = useSyncedRef(value);
   const order = useOrder<K>();
@@ -294,15 +293,16 @@ export const useMultiple = <K extends record.Key>({
     let nextSelected: K[];
     const value = array.toArray(valueRef.current).filter((v) => v != null);
     const order = getOrder();
+    const { shiftKey, ctrlKey, metaKey } = modifiers.current;
     // If the control key is held, we can still allow multiple selection.
-    if (ctrl.current.held && replaceOnSingle)
+    if ((ctrlKey || metaKey) && replaceOnSingle)
       if (value.includes(key)) nextSelected = array.remove(value, key);
       else nextSelected = [...value, key];
-    else if (shift.current.held && shiftValue !== null && !order.includes(shiftValue)) {
+    else if (shiftKey && shiftValue !== null && !order.includes(shiftValue)) {
       // The anchor left the order, so the click extends the selection by itself.
       nextSelected = [...value, key];
       shiftValueRef.current = key;
-    } else if (shift.current.held && shiftValue !== null) {
+    } else if (shiftKey && shiftValue !== null) {
       // We might select in reverse order, so we need to sort the indexes.
       const [start, end] = [order.indexOf(key), order.indexOf(shiftValue)].sort(
         (a, b) => a - b,

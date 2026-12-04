@@ -76,7 +76,7 @@ const Internal = (): ReactElement => {
   const handleSnapChange = (snap: Diagram.snap.State) =>
     dispatch(Session.Schematic.setSnap({ key, snap }));
 
-  const triggers = Viewport.DEFAULT_TRIGGERS[viewport.mode];
+  const gestures = Viewport.DEFAULT_GESTURES[viewport.mode];
 
   const handleDoubleClick = () => {
     if (isCurrentlyEditable) dispatch(Session.Nav.showBottom({}));
@@ -107,7 +107,7 @@ const Internal = (): ReactElement => {
         tooltipsDisabled={tooltipsDisabled}
         snap={snap}
         onSnapChange={handleSnapChange}
-        triggers={triggers}
+        gestures={gestures}
         onDoubleClick={handleDoubleClick}
         onNodeClick={handleNodeClick}
         onNodeDoubleClick={handleNodeDoubleClick}

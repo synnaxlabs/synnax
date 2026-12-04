@@ -855,6 +855,20 @@ describe("Shortcut", () => {
       const bare = renderText({}, <Shortcut.Text command="close" />);
       expect(bare.innerHTML).toBe("");
     });
+
+    it("should print a given binding, with Click as a mouse glyph", () => {
+      const click: Shortcut.Chord = {
+        key: "Click",
+        mod: true,
+        control: false,
+        alt: false,
+        shift: false,
+      };
+      const mac = renderText({}, <Shortcut.Text binding={[click]} />, "macOS");
+      expect(capsOf(mac)).toEqual(["command", "click"]);
+      const windows = renderText({}, <Shortcut.Text binding={[click]} />, "Windows");
+      expect(capsOf(windows)).toEqual(["Ctrl", "click"]);
+    });
   });
 
   describe("defaults", () => {

@@ -11,16 +11,28 @@ import { Fragment, type ReactElement } from "react";
 
 import type { Generic } from "@/generic";
 import { Icon } from "@/icon";
-import { type Chord, isMac } from "@/shortcut/chord";
+import { type Binding, type Chord, isMac } from "@/shortcut/chord";
 import { Keys } from "@/shortcut/Keys";
 import { useContext } from "@/shortcut/Provider";
 import { Text as Base } from "@/text";
 
 /** Props for {@link Text}. */
-export type TextProps<E extends Generic.ElementType = "p"> = Base.TextProps<E> & {
-  /** The command whose first binding prints. */
-  command: string;
-};
+export type TextProps<E extends Generic.ElementType = "p"> = Base.TextProps<E> &
+  (
+    | {
+        /** The command whose first binding prints. */
+        command: string;
+        binding?: never;
+      }
+    | {
+        /**
+         * A binding to print that no command owns, such as a mouse gesture. Its key
+         * may be Click.
+         */
+        binding: Binding;
+        command?: never;
+      }
+  );
 
 const KEY_TEXT: Record<string, ReactElement | string> = {
   Enter: <Icon.Keyboard.Return />,
@@ -32,6 +44,7 @@ const KEY_TEXT: Record<string, ReactElement | string> = {
   Plus: "+",
   PageUp: "Page Up",
   PageDown: "Page Down",
+  Click: <Icon.Click />,
 };
 
 // Apple menus show the backspace key as the delete glyph.
@@ -65,20 +78,22 @@ const symbols = (chord: Chord, mac: boolean): (ReactElement | string)[] => {
 };
 
 /**
- * Renders a label followed by the first binding of a command, one chip of keys for
- * each chord, with the modifier symbols of the provider's platform. A command with no
- * binding shows only its label, or nothing.
+ * Renders a label followed by the first binding of a command, or by a given binding,
+ * one chip of keys for each chord, with the modifier symbols of the provider's
+ * platform. A command with no binding shows only its label, or nothing.
  *
  * @example <Shortcut.Text command="palette_search">Search</Shortcut.Text>
  */
 export const Text = <E extends Generic.ElementType = "p">({
   command,
+  binding: given,
   children,
   level,
   ...rest
 }: TextProps<E>): ReactElement | null => {
   const { bindings, os } = useContext();
-  const [binding] = bindings(command);
+  let binding = given;
+  if (binding == null && command != null) [binding] = bindings(command);
   if (binding == null && children == null) return null;
   const mac = isMac(os);
   return (

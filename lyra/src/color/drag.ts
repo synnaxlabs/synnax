@@ -36,7 +36,7 @@ export const useNormalizedDrag = (
   Cursor.useVirtualDrag({
     ref,
     onStart: handlePoint,
-    onMove: (_: box.Box, __: unknown, e: PointerEvent) => handlePoint(xy.construct(e)),
+    onMove: (_: box.Box, e: PointerEvent) => handlePoint(xy.construct(e)),
   });
 };
 

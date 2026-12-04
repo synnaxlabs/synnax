@@ -23,12 +23,16 @@ import {
   Suspense,
 } from "react";
 
+import { COMMANDS } from "@/feature/lineplot/commands";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
 import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
 
 export const client = createTestClient();
+
+const BINDINGS = Command.createBindings(COMMANDS);
 
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>
@@ -110,6 +114,7 @@ export const createLinePlotWrapper = async ({
     client: as,
     preloadedState: preloadedState?.(created.key),
     additionalRegistry,
+    bindings: BINDINGS,
   });
   await loadLinePlot(wrapper, created.key);
   return { key: created.key, wrapper, store };

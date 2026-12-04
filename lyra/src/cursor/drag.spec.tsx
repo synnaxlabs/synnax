@@ -52,6 +52,7 @@ interface PointerInit {
   pointerId?: number;
   button?: number;
   isPrimary?: boolean;
+  shiftKey?: boolean;
   x: number;
   y: number;
 }
@@ -142,12 +143,16 @@ describe("Cursor.useDrag", () => {
       expect(onStart).toHaveBeenCalledTimes(1);
     });
 
-    it("should report the press location, mouse key, and element to onStart", () => {
+    it("should report the press location, element, and press event to onStart", () => {
       const onStart = vi.fn();
       const el = renderTarget({ onStart });
-      down(el, { x: 40, y: 60 });
+      down(el, { x: 40, y: 60, shiftKey: true });
       move({ x: 60, y: 60 });
-      expect(onStart).toHaveBeenCalledWith({ x: 40, y: 60 }, "MouseLeft", el);
+      expect(onStart).toHaveBeenCalledWith(
+        { x: 40, y: 60 },
+        el,
+        expect.objectContaining({ shiftKey: true }),
+      );
     });
   });
 
