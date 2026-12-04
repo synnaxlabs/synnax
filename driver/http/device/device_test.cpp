@@ -65,9 +65,20 @@ secret::Reader offline_reader() {
     return secret::Reader(nullptr, secret::Config{});
 }
 
-/// @returns a reader of the secrets of client.
-secret::Reader reader_of(const std::shared_ptr<synnax::Synnax> &client) {
-    return secret::Reader(client, secret::Config{});
+/// @brief stores server on a new rack, so that the rack may read the secrets and
+/// certificates of the server.
+/// @returns a reader that signs in as the rack.
+secret::Reader store_on_rack(synnax::Synnax &client, srv::Server server) {
+    auto rack = synnax::rack::Rack{
+        .name = "http device " + x::uuid::create().to_string()
+    };
+    EXPECT_NIL(client.racks.create(rack));
+    server.rack = rack.key;
+    EXPECT_NIL(client.http.servers.create(server));
+    return secret::Reader(
+        std::make_shared<synnax::Synnax>(rack_client_config(client, rack.key)),
+        secret::Config{.rack = rack.key}
+    );
 }
 }
 
@@ -117,11 +128,13 @@ TEST(ReadConnectionTest, ValidationDisabled) {
 TEST(ReadConnectionTest, ReadsAuthSecrets) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     const auto key = secret::testutil::create_secret(*client);
-    const auto value = ASSERT_NIL_P(reader_of(client).read({key})).at(key);
     auto server = plaintext_server("example.com");
+    server.auth = srv::BearerAuth{.token = key};
+    const auto reader = store_on_rack(*client, server);
+    const auto value = ASSERT_NIL_P(reader.read({key})).at(key);
     const auto read = [&](const srv::Auth &auth) {
         server.auth = auth;
-        return ASSERT_NIL_P(read_connection(server, reader_of(client)));
+        return ASSERT_NIL_P(read_connection(server, reader));
     };
     EXPECT_EQ(
         read(srv::BearerAuth{.token = key}).auth_headers.at("Authorization"),
@@ -147,12 +160,10 @@ TEST(ReadConnectionTest, ReadsAuthSecrets) {
 /// @brief it should return the error of a secret that does not exist.
 TEST(ReadConnectionTest, MissingSecret) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto reader = store_on_rack(*client, plaintext_server("example.com"));
     auto server = plaintext_server("example.com");
     server.auth = srv::BearerAuth{.token = x::uuid::create()};
-    ASSERT_OCCURRED_AS_P(
-        read_connection(server, reader_of(client)),
-        x::errors::NOT_FOUND
-    );
+    ASSERT_OCCURRED_AS_P(read_connection(server, reader), x::errors::NOT_FOUND);
 }
 
 /// @brief it should read the certificate authority and the client certificate of a
@@ -169,7 +180,9 @@ TEST(ReadConnectionTest, ReadsCertificates) {
     tls.server_trust = synnax::tls::CertificateAuthorityServerTrust{.certificate = ca};
     tls.client_certificate = identity.key;
     server.transport = tls;
-    const auto conn = ASSERT_NIL_P(read_connection(server, reader_of(client)));
+    const auto conn = ASSERT_NIL_P(
+        read_connection(server, store_on_rack(*client, server))
+    );
     EXPECT_FALSE(conn.tls.verification_disabled);
     const auto has = [](const std::string &pem, const std::string &label) {
         return pem.find("-----BEGIN " + label) != std::string::npos;
@@ -190,7 +203,7 @@ TEST(RetrieveConnectionTest, RetrievesServer) {
     server.name = make_unique_channel_name("http_device_test_server");
     ASSERT_NIL(client->http.servers.create(server));
     const auto conn = ASSERT_NIL_P(
-        retrieve_connection(*client, reader_of(client), server.key)
+        retrieve_connection(*client, offline_reader(), server.key)
     );
     EXPECT_EQ(conn.base_url, "http://10.0.0.1:9090");
 }
@@ -199,7 +212,7 @@ TEST(RetrieveConnectionTest, RetrievesServer) {
 TEST(RetrieveConnectionTest, ServerNotFound) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     ASSERT_OCCURRED_AS_P(
-        retrieve_connection(*client, reader_of(client), x::uuid::create()),
+        retrieve_connection(*client, offline_reader(), x::uuid::create()),
         x::errors::NOT_FOUND
     );
 }
