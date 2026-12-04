@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"io"
 	"os"
 	"sync"
 
@@ -70,31 +71,18 @@ func replayInto(s *state.State, image *fault.FS, next uint64) (uint64, error) {
 	f := MustSucceed(image.Open(log.Name(1), os.O_RDONLY))
 	defer func() { Expect(f.Close()).To(Succeed()) }()
 	size := MustSucceed(f.Stat()).Size()
-	// frame reads the frame at at, and reports whether it decodes. A frame that fails
-	// its decode ends the valid frames, unless the log wrote a mark there and goes on
-	// at the next block boundary.
-	frame := func(at int64) (log.Frame, bool) {
-		b := make([]byte, log.FrameHeaderSize)
-		MustSucceed(f.ReadAt(b, at))
-		n, ok := log.FrameSize(b)
-		if !ok || at+int64(n) > size {
-			return log.Frame{}, false
-		}
-		b = make([]byte, n)
-		MustSucceed(f.ReadAt(b, at))
-		fr, err := log.DecodeFrame(b, 7, 1, uint64(at))
-		return fr, err == nil
-	}
+	// A frame that fails its decode ends the valid frames, unless the log wrote a mark
+	// there and goes on at the next block boundary.
 	at := int64(log.FramesStart)
 	for at+log.FrameHeaderSize <= size {
-		fr, ok := frame(at)
+		fr, ok := readFrame(f, size, at)
 		if !ok {
 			aligned := (at + log.BlockSize - 1) &^ (log.BlockSize - 1)
 			if aligned == at || aligned+log.FrameHeaderSize > size {
 				return next, nil
 			}
 			at = aligned
-			if fr, ok = frame(at); !ok {
+			if fr, ok = readFrame(f, size, at); !ok {
 				return next, nil
 			}
 		}
@@ -118,6 +106,22 @@ func replayInto(s *state.State, image *fault.FS, next uint64) (uint64, error) {
 		at += int64(fr.Size())
 	}
 	return next, nil
+}
+
+// readFrame reads the frame at at from f, a log of size bytes, and reports whether it
+// decodes.
+func readFrame(f io.ReaderAt, size, at int64) (log.Frame, bool) {
+	GinkgoHelper()
+	b := make([]byte, log.FrameHeaderSize)
+	MustSucceed(f.ReadAt(b, at))
+	n, ok := log.FrameSize(b)
+	if !ok || at+int64(n) > size {
+		return log.Frame{}, false
+	}
+	b = make([]byte, n)
+	MustSucceed(f.ReadAt(b, at))
+	fr, err := log.DecodeFrame(b, 7, 1, uint64(at))
+	return fr, err == nil
 }
 
 var _ = Describe("Check: a Reserve at each crash point", func() {
