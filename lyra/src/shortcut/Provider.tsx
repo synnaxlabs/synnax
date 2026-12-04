@@ -121,22 +121,17 @@ export const UNDO_COMMAND = "undo";
 /** Redoes the last undone change. Its keys default to Mod+Shift+Z. */
 export const REDO_COMMAND = "redo";
 /**
- * Cuts, copies, or pastes the selection. Their keys default to Mod+X, Mod+C, and Mod+V.
- * Where no area provides one, its keys stay with the page, as a native cut, copy, or
- * paste.
+ * Copies the selection. Its keys default to Mod+C. Where no area provides it, Mod+C
+ * stays with the page, as a native copy.
  */
-export const CUT_COMMAND = "cut";
 export const COPY_COMMAND = "copy";
-export const PASTE_COMMAND = "paste";
 
 const DEFAULT_BINDINGS: Record<string, string[]> = {
   [CANCEL_COMMAND]: ["Escape"],
   [SUBMIT_COMMAND]: ["Mod+Enter"],
   [UNDO_COMMAND]: ["Mod+Z"],
   [REDO_COMMAND]: ["Mod+Shift+Z"],
-  [CUT_COMMAND]: ["Mod+X"],
   [COPY_COMMAND]: ["Mod+C"],
-  [PASTE_COMMAND]: ["Mod+V"],
 };
 
 const [PendingContext, usePending] = context.create<Binding>({
