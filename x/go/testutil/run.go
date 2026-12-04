@@ -38,7 +38,10 @@ func GoRun(
 	ctx context.Context,
 	run func(ctx context.Context) error,
 ) (stop func() error) {
-	deadline, _ := ctx.Deadline()
+	var deadline time.Time
+	if d, ok := ctx.Deadline(); ok {
+		deadline = d
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	errs := make(chan error, 1)
 	id := make(chan uint64, 1)
