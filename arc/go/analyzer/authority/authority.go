@@ -19,8 +19,9 @@ import (
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/x/diagnostics"
-	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/errors"
 )
 
 const removeTitle = "Remove authority"
@@ -39,7 +40,6 @@ func Analyze(
 		config          ir.Authorities
 		seenDeclaration bool
 		hasDefault      bool
-		seenChannels    = make(set.Set[string])
 	)
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		authBlock := item.AuthorityBlock()
@@ -78,7 +78,7 @@ func Analyze(
 
 		// Grouped form: authority ( ... )
 		for _, entry := range authBlock.AllAuthorityEntry() {
-			analyzeEntry(ctx, entry, &config, &hasDefault, seenChannels)
+			analyzeEntry(ctx, entry, &config, &hasDefault)
 		}
 	}
 	return config
@@ -89,10 +89,9 @@ func analyzeEntry(
 	entry parser.IAuthorityEntryContext,
 	config *ir.Authorities,
 	hasDefault *bool,
-	seenChannels set.Set[string],
 ) {
 	if n := parser.AuthorityEntryName(entry); n.Head != "" {
-		analyzeChannelEntry(ctx, entry, n, config, seenChannels)
+		analyzeChannelEntry(ctx, entry, n, config)
 		return
 	}
 	if *hasDefault {
@@ -119,24 +118,31 @@ func analyzeChannelEntry(
 	entry parser.IAuthorityEntryContext,
 	n parser.Name,
 	config *ir.Authorities,
-	seenChannels set.Set[string],
 ) {
 	name := n.String()
-	if seenChannels.Contains(name) {
-		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(
-			entry,
-			"duplicate authority: '%s'",
-			name,
-		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
-		return
-	}
 	sym, err := ctx.ResolveName(n)
-	if err != nil {
+	_, undefined := errors.AsType[*symbol.UndefinedSymbolError](err)
+	switch {
+	// A clash and a path that names nothing each report their own error.
+	case err != nil && (!undefined || n.Tail != ""):
+		ctx.Diagnostics.Add(diagnostics.Error(err, entry))
+		return
+	// A bare name binds any symbol, as v0.62 bound it. A path must name a channel.
+	case err != nil || (n.Tail != "" && sym.Kind != symbol.KindChannel):
 		ctx.Diagnostics.Add(codes.SymbolUndefined.Atf(
 			entry,
 			"channel '%s' not found",
 			name,
 		))
+		return
+	}
+	// A bare name and a path can name one channel, so entries compare by key.
+	if _, ok := config.Channels[uint32(sym.ID)]; ok {
+		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(
+			entry,
+			"duplicate authority: '%s'",
+			name,
+		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
 		return
 	}
 	v, ok := parseAuthorityValue(
@@ -147,7 +153,6 @@ func analyzeChannelEntry(
 	if !ok {
 		return
 	}
-	seenChannels.Add(name)
 	if config.Channels == nil {
 		config.Channels = make(map[uint32]uint8)
 	}

@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import gzip
 import hashlib
 import io
 import os
@@ -40,8 +41,13 @@ cp "$src" "$out"
 
 
 def archive() -> bytes:
+    """Returns the same bytes on every call, so the pinned checksum matches. gzip
+    would otherwise stamp the current second into its header."""
     buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+    with (
+        gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as gz,
+        tarfile.open(fileobj=gz, mode="w") as tar,
+    ):
         for name in ("uv", "uvx"):
             data = f"#!/bin/sh\necho {name}\n".encode()
             info = tarfile.TarInfo(f"uv-x86_64-unknown-linux-gnu/{name}")
