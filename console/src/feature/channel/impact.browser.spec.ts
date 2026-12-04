@@ -53,6 +53,7 @@ const CHANGED = "These records changed. Check them again.";
 const UPDATE_FAILED = "Failed to update the records";
 const HIDDEN_CHECK = "1 record you cannot see Delete too";
 const STOPS = "A running task stops first.";
+const HIDDEN_STOPS = "If it is a running task, it stops first.";
 
 const createIndex = async (): Promise<channel.Channel> =>
   await client.channels.create({
@@ -372,6 +373,23 @@ describe("impact dialog", () => {
       await settle();
       const note = await screen.findByText(STOPS);
       expect(pickOf(task.name).getAttribute("aria-describedby")).toBe(note.id);
+    });
+
+    it("names the stop of a hidden task when the hidden Delete too picks it", async () => {
+      const index = await createIndex();
+      const data = await createData(index);
+      await createReadTask(client, [data.key]);
+      const userClient = await createTestClientWithPolicy(client, {
+        name: uniqueName("impact"),
+        objects: [channel.resourceID(data.key)],
+        actions: ["retrieve", "delete"],
+      });
+      await openDelete(userClient, [data]);
+      const check = await screen.findByRole("checkbox", { name: HIDDEN_CHECK });
+      expect(screen.queryByText(HIDDEN_STOPS)).toBeNull();
+      fireEvent.click(check);
+      await settle();
+      await screen.findByText(HIDDEN_STOPS);
     });
   });
 

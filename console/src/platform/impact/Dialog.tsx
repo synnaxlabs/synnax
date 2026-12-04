@@ -309,6 +309,12 @@ const USES = "Uses the channel";
 /** STOPS names the stop of a running task that a pick deletes, before the delete. */
 const STOPS = "A running task stops first.";
 
+/** Returns the stop note of the hidden check, which may delete count hidden tasks. */
+const hiddenStopsOf = (count: number): string =>
+  count === 1
+    ? "If it is a running task, it stops first."
+    : "A running task among them stops first.";
+
 interface CheckProps {
   label: string;
   /** nameID is the id of the text that names the record, read before the label. */
@@ -604,6 +610,9 @@ const Group = ({
                               ? hidden === 1
                                 ? USES
                                 : "Use the channel"
+                              : undefined,
+                            note: hiddenCheck.picked
+                              ? hiddenStopsOf(hidden)
                               : undefined,
                             disabled,
                             onChange: hiddenCheck.onChange,
