@@ -736,31 +736,44 @@ func BenchmarkDependents(b *testing.B) {
 	}
 }
 
+// searchFixture opens a Table with a SearchIndex over the names of size entries. The
+// caller closes the table.
+func searchFixture(b *testing.B, size int) (
+	*gorp.DB,
+	*gorp.Table[int32, indexBenchEntry],
+	*gorp.SearchIndex[int32, indexBenchEntry],
+) {
+	b.Helper()
+	db := openBenchDB(b)
+	ctx := context.Background()
+	entries := makeIndexBenchEntries(size)
+	if err := gorp.NewCreate[int32, indexBenchEntry]().
+		Entries(&entries).Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	idx := gorp.NewSearchIndex(
+		"name", func(e *indexBenchEntry) []string { return []string{e.Name} },
+	)
+	table, err := gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[int32, indexBenchEntry]{
+			DB:      db,
+			Indexes: []gorp.Index[int32, indexBenchEntry]{idx},
+		},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return db, table, idx
+}
+
 // BenchmarkSearchFilter measures a search filter alone and beside a filter that reads
 // each entry, against which the search checks its full matches.
 func BenchmarkSearchFilter(b *testing.B) {
 	for _, size := range []int{1_000, 10_000} {
 		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
-			db := openBenchDB(b)
+			db, table, idx := searchFixture(b, size)
 			ctx := context.Background()
-			entries := makeIndexBenchEntries(size)
-			if err := gorp.NewCreate[int32, indexBenchEntry]().
-				Entries(&entries).Exec(ctx, db); err != nil {
-				b.Fatal(err)
-			}
-			idx := gorp.NewSearchIndex(
-				"name", func(e *indexBenchEntry) []string { return []string{e.Name} },
-			)
-			table, err := gorp.OpenTable(
-				ctx,
-				gorp.TableConfig[int32, indexBenchEntry]{
-					DB:      db,
-					Indexes: []gorp.Index[int32, indexBenchEntry]{idx},
-				},
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
 			defer func() {
 				if err := table.Close(); err != nil {
 					b.Error(err)
