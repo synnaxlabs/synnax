@@ -8,11 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import json
+import re
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -21,6 +23,7 @@ from dispatch_agents import agent_fields
 from linear_app import LINEAR_URL
 from replays_report import Invalid, main, parse
 
+PROMPT = Path(__file__).resolve().parents[2] / "agents" / "replays.md"
 GROUP = "0190a000-0000-7000-8000-000000000001"
 ERROR = "0190a000-0000-7000-8000-000000000002"
 SESSION = "0190a000-0000-7000-8000-000000000003"
@@ -93,6 +96,15 @@ class TestParse:
     def test_should_read_a_report_in_a_json_fence(self) -> None:
         """Should accept the fence a model often wraps JSON in."""
         parsed = parse(f"```json\n{report(problem())}\n```")
+        assert len(parsed.problems) == 1
+
+    def test_should_read_the_example_report_of_the_prompt(self) -> None:
+        """Should accept each field that the agent's prompt shows."""
+        text = PROMPT.read_text(encoding="utf-8")
+        example = re.search(r"^```json\n.*?^```$", text, re.MULTILINE | re.DOTALL)
+        assert example is not None
+        parsed = parse(example[0])
+        assert parsed.rejected == []
         assert len(parsed.problems) == 1
 
     @pytest.mark.parametrize(
@@ -320,8 +332,8 @@ class TestMain:
     def test_should_comment_on_the_open_issue_that_links_a_source(
         self, encrypt: Encrypt
     ) -> None:
-        """Should file no copy, change no label, and add this week's recordings to
-        the open issue."""
+        """Should file no copy, change no label, and add this week's recordings to the
+        open issue."""
         encrypt(report(problem()))
         linear = FakeLinear({ERROR_URL: [issue("SY-7", "started")]})
         assert main([], linear, open_token) == 0
