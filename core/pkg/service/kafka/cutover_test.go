@@ -18,7 +18,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	kcluster "github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -347,5 +349,86 @@ var _ = Describe("DeviceMigration", func() {
 				Expect(write(ctx, w).Device).To(BeNil())
 			},
 		)
+	})
+
+	Describe("Reads", func() {
+		storeRead := func(
+			ctx SpecContext,
+			dev device.Device,
+			topics []kafka.ReadTopic,
+		) {
+			GinkgoHelper()
+			cfg := kafka.ReadConfig{
+				Key:    uuid.New(),
+				Device: new(device.TypedKey(dev.Key)),
+				Topics: topics,
+			}
+			Expect(gorp.WrapWriter[uuid.UUID, kafka.ReadConfig](db).Set(ctx, cfg)).
+				To(Succeed())
+		}
+		props := map[string]any{"brokers": []any{"a:9092"}}
+		reading := func() icd.Message {
+			return jsonMessage(
+				"Reading", nil, jsonField("v", "/v", icd.FloatJSONField{}),
+			)
+		}
+
+		It("Should give the cluster a read for each bound field of its tasks",
+			func(ctx SpecContext) {
+				dev := create(ctx, "kafka", props)
+				index, data := createIndexed(ctx, telem.Float64T)
+				m := reading()
+				storeRead(ctx, dev, oneTopic("plant", single(ctx, m, data)))
+				run(ctx)
+				Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(Equal(
+					[]kcluster.Read{{
+						Topic:   "plant",
+						Message: m.Key,
+						Pointer: "/v",
+						Index:   index.Key(),
+						Channel: data.Key(),
+					}},
+				))
+			},
+		)
+
+		It("Should drop a read of a channel that another read has",
+			func(ctx SpecContext) {
+				dev := create(ctx, "kafka", props)
+				_, data := createIndexed(ctx, telem.Float64T)
+				m := reading()
+				storeRead(ctx, dev, oneTopic("plant", single(ctx, m, data)))
+				storeRead(ctx, dev, oneTopic("other", single(ctx, m, data)))
+				run(ctx)
+				Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(HaveLen(1))
+			},
+		)
+
+		It("Should drop a read of a channel with no index", func(ctx SpecContext) {
+			dev := create(ctx, "kafka", props)
+			virt := channel.Channel{
+				Name:     "virt_" + uuid.New().String()[:8],
+				DataType: telem.Float64T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &virt)
+			})).To(Succeed())
+			m := reading()
+			storeRead(ctx, dev, oneTopic("plant", single(ctx, m, virt)))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+		})
+
+		It("Should leave out the reads of a disabled record", func(ctx SpecContext) {
+			dev := create(ctx, "kafka", props)
+			_, data := createIndexed(ctx, telem.Float64T)
+			m := reading()
+			records := single(ctx, m, data)
+			records[0].Disabled = true
+			storeRead(ctx, dev, oneTopic("plant", records))
+			run(ctx)
+			Expect(MustSucceed(retrieve(ctx, dev)).Reads).To(BeEmpty())
+		})
 	})
 })

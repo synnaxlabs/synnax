@@ -48,10 +48,11 @@ type legacyProperties struct {
 
 // DeviceMigration returns the migration that moves each Kafka device of legacy into the
 // cluster table, under device.TypedKey of its key. Its SASL password becomes a secret,
-// its CA becomes a stored certificate, and it keeps its status. A device whose
-// properties do not decode, whose broker does not parse, or whose cluster is invalid is
-// quarantined. A device that already has a cluster is skipped. Every Kafka device
-// leaves legacy, and a task config whose cluster did not move loses its cluster.
+// its CA becomes a stored certificate, the reads of its tasks become reads of the
+// cluster, and it keeps its status. A device whose properties do not decode, whose
+// broker does not parse, or whose cluster is invalid is quarantined. A device that
+// already has a cluster is skipped. Every Kafka device leaves legacy, and a task config
+// whose cluster did not move loses its cluster.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_kafka_typed_clusters",
@@ -69,9 +70,13 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
+			reads, err := s.taskReads(ctx, tx)
+			if err != nil {
+				return err
+			}
 			w := legacy.NewWriter(tx)
 			for _, d := range rows {
-				m := move{svc: s, tx: tx, ins: ins, d: d}
+				m := move{svc: s, tx: tx, ins: ins, d: d, reads: reads}
 				if err := m.run(ctx); err != nil {
 					return err
 				}
@@ -100,6 +105,7 @@ type move struct {
 	tx      gorp.Tx
 	ins     alamos.Instrumentation
 	d       device.Device
+	reads   map[cluster.Key][]cluster.Read
 	secrets []secret.Key
 	certs   []certificate.Key
 }
@@ -120,6 +126,9 @@ func (m *move) run(ctx context.Context) error {
 	next.SetDefaults()
 	if next.Brokers, err = parseBrokers(p.Brokers); err != nil {
 		return m.quarantine(ctx, err)
+	}
+	if next.Reads, err = m.readsOf(ctx, key); err != nil {
+		return err
 	}
 	if next.Transport, err = m.transport(ctx, p); err == nil {
 		if next.Auth, err = m.auth(ctx, p.Sasl); err == nil {
