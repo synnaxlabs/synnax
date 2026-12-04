@@ -70,7 +70,7 @@ var _ = It(
 		write(w, 10, 11, 12)
 		// The new writer would start inside the data of the other writer, as an open of
 		// it refuses.
-		Expect(db.Handoff(ctx, w, open(30), nil)).Error().To(SatisfyAll(
+		Expect(db.Handoff(ctx, w, open(30))).Error().To(SatisfyAll(
 			MatchError(validate.ErrValidation),
 			MatchError(ContainSubstring("inside its stored data from 30000000000")),
 			MatchError(ContainSubstring("write conflict")),
