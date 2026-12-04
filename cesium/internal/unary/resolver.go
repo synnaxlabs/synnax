@@ -334,8 +334,8 @@ func (r *offsetResolver) tableFor(
 	return *table, nil
 }
 
-// tableAt returns the offsets of the samples of the range of iter, which starts at
-// loc, from the table of loc, which it first grows to the size of the range.
+// tableAt returns the offsets of the samples of the range of iter, which starts at loc,
+// from the table of loc, which it first grows to the size of the range.
 func (r *offsetResolver) tableAt(
 	ctx context.Context,
 	iter *domain.Cursor,
