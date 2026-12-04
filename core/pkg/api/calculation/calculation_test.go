@@ -34,15 +34,15 @@ var (
 )
 
 var _ = Describe("Calculation", func() {
-	// createCalculation creates a calculation of out with expression as the Core, with
-	// no subject.
+	// createCalculation creates a calculation of out that reads no channel, as the
+	// Core,
+	// with no subject.
 	createCalculation := func(
 		ctx SpecContext,
 		out channel.Channel,
-		expression string,
 	) calculation.Calculation {
 		GinkgoHelper()
-		c := calculation.Calculation{Output: out.Key(), Expression: expression}
+		c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Calculation.NewWriter(tx).Create(ctx, &c)
 		})).To(Succeed())
@@ -244,8 +244,8 @@ var _ = Describe("Calculation", func() {
 	) {
 		u := createUser(ctx)
 		readable, hidden := createVirtual(ctx), createVirtual(ctx)
-		shown := createCalculation(ctx, readable, "return 2")
-		createCalculation(ctx, hidden, "return 2")
+		shown := createCalculation(ctx, readable)
+		createCalculation(ctx, hidden)
 		retrieves := []access.Action{access.ActionRetrieve}
 		grant(ctx, retrieves, u.ResourceID(), anyCalculation)
 		grant(ctx, retrieves, u.ResourceID(), channel.ResourceID(readable.Key()))
@@ -259,7 +259,7 @@ var _ = Describe("Calculation", func() {
 		"cannot retrieve", func(ctx SpecContext) {
 		u := createUser(ctx)
 		out := createVirtual(ctx)
-		c := createCalculation(ctx, out, "return 2")
+		c := createCalculation(ctx, out)
 		grant(
 			ctx,
 			[]access.Action{access.ActionRetrieve},
@@ -282,7 +282,13 @@ var _ = Describe("Calculation", func() {
 		)
 		BeforeEach(func(ctx SpecContext) {
 			secret, middle = createVirtual(ctx), createVirtual(ctx)
-			createCalculation(ctx, middle, "return "+secret.Name)
+			reads := calculation.Calculation{
+				Output:     middle.Key(),
+				Expression: "return " + secret.Name,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Calculation.NewWriter(tx).Create(ctx, &reads)
+			})).To(Succeed())
 			u = createUser(ctx)
 			grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
 			grant(
@@ -316,7 +322,7 @@ var _ = Describe("Calculation", func() {
 			"calculation, a channel whose data the subject cannot retrieve", func(
 			ctx SpecContext,
 		) {
-			c := createCalculation(ctx, createVirtual(ctx), "return 2")
+			c := createCalculation(ctx, createVirtual(ctx))
 			Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 				Key: c.Key,
 				Actions: []calculation.Action{calculation.NewSetAction(
@@ -341,7 +347,7 @@ var _ = Describe("Calculation", func() {
 			u.ResourceID(),
 			framer.ResourceIDs(channel.Keys{input.Key()})...,
 		)
-		c := createCalculation(ctx, createVirtual(ctx), "return 2")
+		c := createCalculation(ctx, createVirtual(ctx))
 		res := MustSucceed(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key: c.Key,
 			Actions: []calculation.Action{calculation.NewSetAction(
@@ -362,7 +368,7 @@ var _ = Describe("Calculation", func() {
 	It("Should set the expression of a calculation", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
-		c := createCalculation(ctx, createVirtual(ctx), "return 2")
+		c := createCalculation(ctx, createVirtual(ctx))
 		Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key: c.Key,
 			Actions: []calculation.Action{calculation.NewSetAction(
@@ -376,7 +382,7 @@ var _ = Describe("Calculation", func() {
 	It("Should delete a calculation", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
-		c := createCalculation(ctx, createVirtual(ctx), "return 2")
+		c := createCalculation(ctx, createVirtual(ctx))
 		Expect(del(AuthedCtx(ctx, u), apicalculation.DeleteRequest{
 			Keys: []calculation.Key{c.Key},
 		})).Error().To(Succeed())
