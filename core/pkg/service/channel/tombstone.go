@@ -568,8 +568,8 @@ func (s *Service) Heals(
 // Displaced returns the keys of the free indexes that Writer.SetGroup deletes when it
 // moves each channel in moves to the folder that it maps to, or out of any folder for
 // nil, as snap sees them, sorted. A calculated channel that takes its index along
-// deletes each free index at the index's new path that no record holds and that moves
-// does not move.
+// deletes each free index at the index's new path that no record holds and that is not
+// a key of moves.
 func (s *Service) Displaced(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -609,12 +609,12 @@ func (s *Service) Displaced(
 
 // displaced returns the keys of the free indexes at the new path of the index that ch,
 // a calculated channel, takes along, as snap sees them: each that no record holds and
-// that moving does not hold.
+// that moved does not contain.
 func (s *Service) displaced(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	ch Channel,
-	moving set.Set[Key],
+	moved set.Set[Key],
 ) (Keys, error) {
 	var idx Channel
 	if err := s.table.NewRetrieve().
@@ -632,7 +632,7 @@ func (s *Service) displaced(
 	}
 	var gone Keys
 	for _, c := range atPath {
-		if c.Key() == idx.Key() || moving.Contains(c.Key()) || !isFreeIndex(c) {
+		if c.Key() == idx.Key() || moved.Contains(c.Key()) || !isFreeIndex(c) {
 			continue
 		}
 		deps, err := s.table.Dependents(ctx, snap, c.Key())

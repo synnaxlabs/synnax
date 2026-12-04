@@ -278,6 +278,15 @@ var _ = Describe("Heal", func() {
 			svc.NewRetrieve().Where(channel.MatchKeys(k)).Exists(ctx, db),
 		)
 	}
+	groupOf := func(ctx SpecContext, k channel.Key) *group.Key {
+		GinkgoHelper()
+		var ch channel.Channel
+		Expect(svc.NewRetrieve().
+			Where(channel.MatchKeys(k)).
+			Entry(&ch).
+			Exec(ctx, db)).To(Succeed())
+		return ch.Group
+	}
 	setGroup := func(ctx SpecContext, g group.Group, keys ...channel.Key) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).SetGroup(ctx, &g.Key, keys...)
@@ -307,7 +316,9 @@ var _ = Describe("Heal", func() {
 			})).To(BeEmpty())
 		})
 
-		It("Should return no free index that the move moves", func(ctx SpecContext) {
+		It("Should return no free index that is a key of the moves", func(
+			ctx SpecContext,
+		) {
 			g := createFolder(ctx)
 			name := UniqueChannelName()
 			free := createFree(ctx, name+"_time", g)
@@ -338,7 +349,7 @@ var _ = Describe("Heal", func() {
 			calc := createCalculated(ctx, name)
 			Expect(setGroup(ctx, g, calc.Index(), calc.Key())).To(Succeed())
 			Expect(exists(ctx, free.Key())).To(BeFalse())
-			Expect(nameOf(ctx, calc.Index())).To(Equal(free.Name))
+			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
 		})
 
 		It("Should let Writer.SetGroup keep a free index that the same move takes to "+
@@ -350,6 +361,27 @@ var _ = Describe("Heal", func() {
 			Expect(setGroup(ctx, g, free.Key(), calc.Key())).
 				To(MatchError(ContainSubstring(free.Name)))
 			Expect(exists(ctx, free.Key())).To(BeTrue())
+		})
+
+		It("Should let Writer.Apply delete the free index at the new path of a moved "+
+			"calculated channel's index", func(ctx SpecContext) {
+			g := createFolder(ctx)
+			name := UniqueChannelName()
+			free := createFree(ctx, name+"_time", g)
+			calc := createCalculated(ctx, name)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.NewWriter(tx).Apply(
+					ctx,
+					calc.Key(),
+					channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"group"},
+						Value: &g.Key,
+					}),
+				)
+				return err
+			})).To(Succeed())
+			Expect(exists(ctx, free.Key())).To(BeFalse())
+			Expect(groupOf(ctx, calc.Index())).To(Equal(&g.Key))
 		})
 	})
 
