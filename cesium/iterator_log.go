@@ -191,6 +191,7 @@ func (c *logCursor) Size() telem.Size { return telem.Size(c.cur.ptr.Length) }
 // OpenReader implements domain.Ranges.
 func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	r := c.cur
+	cfg := c.e.segmentConfig(*r.seg)
 	hs := c.e.readHandles(c.key, r.seg.ID)
 	h := hs.take(c.e.budget, c.e.fs)
 	file, err := h.Hold()
@@ -198,14 +199,24 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 		hs.give(h)
 		return nil, err
 	}
+	var rd *segment.Reader
+	if c.e.readsChecked {
+		rd = c.e.reader()
+	}
 	lr := c.src.spare
 	c.src.spare = nil
 	if lr == nil {
 		lr = &logReader{}
 	}
 	*lr = logReader{
-		src:    c.src,
-		cfg:    c.e.segmentConfig(*r.seg),
+		src: c.src,
+		rd:  rd,
+		seg: segment.Committed{
+			Config:  cfg,
+			Key:     c.key,
+			Length:  int64(r.seg.Length),
+			TailCRC: r.seg.TailCRC,
+		},
 		hs:     hs,
 		h:      h,
 		file:   file,
@@ -224,10 +235,12 @@ func (c *logCursor) Close() error {
 }
 
 // logReader reads the bytes of one pointer from its segment file, through a handle that
-// no other read holds, which it holds open until Close.
+// no other read holds, which it holds open until Close. With read checks on, it checks
+// each block that it reads.
 type logReader struct {
 	src    *logSource
-	cfg    segment.Config
+	rd     *segment.Reader
+	seg    segment.Committed
 	hs     *segmentHandles
 	h      *segment.Handle
 	file   io.ReaderAt
@@ -238,13 +251,21 @@ type logReader struct {
 var _ domain.RangeReader = (*logReader)(nil)
 
 // ReadAt implements domain.RangeReader. A read past the end of the pointer returns the
-// bytes before it with io.EOF.
+// bytes before it with io.EOF. A block that fails its check on two reads returns an
+// error that wraps place.ErrCorrupt.
 func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	if off >= int64(r.size) {
 		return 0, io.EOF
 	}
 	n := int(min(int64(len(p)), int64(r.size)-off))
-	if err := r.cfg.ReadAt(r.file, p[:n], int64(r.offset)+off); err != nil {
+	at := int64(r.offset) + off
+	var err error
+	if r.rd == nil {
+		err = r.seg.ReadStored(r.file, p[:n], at)
+	} else {
+		err = r.rd.Read(r.file, r.seg, p[:n], at)
+	}
+	if err != nil {
 		return 0, err
 	}
 	if n < len(p) {
@@ -259,6 +280,9 @@ func (r *logReader) Size() telem.Size { return telem.Size(r.size) }
 // Close implements domain.RangeReader. It gives r back to its source, so r must not be
 // used after it.
 func (r *logReader) Close() error {
+	if r.rd != nil {
+		r.src.e.readers.Put(r.rd)
+	}
 	r.h.Release()
 	r.hs.give(r.h)
 	r.src.spare = r
