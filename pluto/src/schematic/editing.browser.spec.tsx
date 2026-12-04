@@ -1850,6 +1850,36 @@ describe("Schematic editing", () => {
       });
     });
 
+    it("should take back a resize with a pause in one undo step", async () => {
+      const dimensions = { width: 100, height: 200 };
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: { x: 100, y: 100 },
+            config: { variant: "tank", dimensions },
+          },
+        ],
+        [],
+        ["t"],
+      );
+      const from = center(
+        query(
+          `.react-flow__node[data-id="t"] .react-flow__resize-control.bottom.right`,
+        ),
+      );
+      await pausedDrag(from, xy.translate(from, { x: 60, y: 60 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes[0].config).not.toMatchObject({ dimensions });
+      });
+      s.undo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes[0].config).toMatchObject({ dimensions });
+      });
+    });
+
     it("should take back a drag of a box selection with a pause in one undo step", async () => {
       const s = await renderSchematic(NODES);
       await boxSelect();

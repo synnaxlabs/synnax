@@ -10,6 +10,7 @@
 import "@/schematic/node/common/grid/grid.css";
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
@@ -307,6 +308,7 @@ export const Grid: FC<GridProps> = ({
   // A lock makes a symbol not draggable, so its rotate and resize controls hide too.
   const locked = useNodesStore((s) => s.nodeLookup.get(nodeKey)?.draggable === false);
   const [resizeCursor, setResizeCursor] = useState<string | null>(null);
+  const drags = Cursor.useDragListener();
   const resizeOverlayStyle: CSSProperties = { cursor: resizeCursor ?? undefined };
   const handleRotate = () =>
     onRotate?.({ orientation: location.rotate(orientation, "clockwise") });
@@ -325,9 +327,13 @@ export const Grid: FC<GridProps> = ({
           keepAspectRatio={keepAspectRatio || corner}
           onResizeStart={(_, { width, height }) => {
             setResizeCursor(cursor);
+            drags?.onStart();
             onResizeStart?.(roundDimensions(width, height));
           }}
-          onResizeEnd={() => setResizeCursor(null)}
+          onResizeEnd={() => {
+            setResizeCursor(null);
+            drags?.onEnd();
+          }}
           onResize={(_, { width, height }) => onResize(roundDimensions(width, height))}
         />
       ),

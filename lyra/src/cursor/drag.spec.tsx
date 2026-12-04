@@ -340,4 +340,62 @@ describe("Cursor.useDrag", () => {
       expect(onMove).not.toHaveBeenCalled();
     });
   });
+
+  describe("drag scope", () => {
+    const renderInScope = (
+      props: Cursor.UseDragProps,
+      scope: Cursor.DragListener,
+    ): HTMLElement => {
+      const c = render(
+        <Cursor.DragScope {...scope}>
+          <Harness {...props} />
+        </Cursor.DragScope>,
+      );
+      return c.getByTestId("target");
+    };
+
+    it("should tell the scope when a drag starts and when it ends", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const el = renderInScope({}, scope);
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      expect(scope.onStart).toHaveBeenCalledTimes(1);
+      expect(scope.onEnd).not.toHaveBeenCalled();
+      up({ x: 50, y: 0 });
+      expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it("should tell the scope when a drag cancels", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const el = renderInScope({}, scope);
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      cancel({ x: 50, y: 0 });
+      expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it("should tell the scope nothing about a click", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const el = renderInScope({}, scope);
+      down(el, { x: 0, y: 0 });
+      up({ x: 0, y: 0 });
+      expect(scope.onStart).not.toHaveBeenCalled();
+      expect(scope.onEnd).not.toHaveBeenCalled();
+    });
+
+    it("should hold the drag's own start and end inside the scope's", () => {
+      const calls: string[] = [];
+      const el = renderInScope(
+        { onStart: () => calls.push("start"), onEnd: () => calls.push("end") },
+        {
+          onStart: () => calls.push("scope start"),
+          onEnd: () => calls.push("scope end"),
+        },
+      );
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      up({ x: 50, y: 0 });
+      expect(calls).toEqual(["scope start", "start", "end", "scope end"]);
+    });
+  });
 });
