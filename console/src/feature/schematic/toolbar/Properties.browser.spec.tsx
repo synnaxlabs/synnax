@@ -1223,10 +1223,13 @@ describe("Schematic toolbar Properties", () => {
     });
     const pause = async (): Promise<void> =>
       await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
-    const undo = async (key: string): Promise<void> =>
+    // The form holds its last edit for 200 ms, and a person undoes after it sends.
+    const undo = async (key: string): Promise<void> => {
+      await pause();
       await act(async () => {
         await client.schematics.undo(key);
       });
+    };
 
     it("takes back a paused drag on a number field in one undo step", async () => {
       const { key, result } = await renderProperties({
