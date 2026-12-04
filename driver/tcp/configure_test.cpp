@@ -177,6 +177,21 @@ TEST_F(TCPConfigure, MarksDeviceConnectedWhileReadTaskReads) {
     EXPECT_EQ(status.message, "Device not connected");
 }
 
+/// @brief it should warn that the device cannot be reached, with the error, while its
+/// read task cannot connect.
+TEST_F(TCPConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
+    const auto tsk = this->configure_task(this->lines(this->channel().key));
+    ASSERT_NE(tsk, nullptr);
+    synnax::task::Command start{.type = "start", .key = "start"};
+    tsk->exec(start, this->cancel);
+    const auto status = this->status();
+    tsk->stop(false);
+    EXPECT_FALSE(status.details.connected);
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(status.message, "Failed to reach device");
+    EXPECT_FALSE(status.description.empty());
+}
+
 /// @brief it should refuse a second read task on a device and name the first, and
 /// configure the second once the first is gone.
 TEST_F(TCPConfigure, RefusesSecondReadTaskOnDevice) {
