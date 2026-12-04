@@ -80,7 +80,7 @@ const NAME_TYPES: Record<ReadChannelType, string> = {
   input_register_bit: "register_bit_input",
 };
 
-export const readMapKey = (channel: ReadChannel) => {
+const readMapKey = (channel: ReadChannel) => {
   let s = `${NAME_TYPES[channel.type]}-${channel.address.toString()}`;
   const dataType = readDataType(channel);
   if (dataType != null) s += `-${dataType}`;
