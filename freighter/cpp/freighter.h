@@ -10,9 +10,14 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <utility>
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/url/url.h"
@@ -49,6 +54,73 @@ inline const x::errors::Error INTERRUPTED = {"freighter.interrupted", "Interrupt
 
 enum TransportVariant { UNARY, STREAM };
 
+/// @brief lets one thread cancel the requests that another thread sends with it. Safe
+/// for concurrent use.
+class Canceler {
+    std::mutex mu;
+    bool cancelled = false;
+    std::uint64_t next_key = 0;
+    std::unordered_map<std::uint64_t, std::function<void()>> held;
+
+    void release(const std::uint64_t key) {
+        std::lock_guard lock(this->mu);
+        this->held.erase(key);
+    }
+
+public:
+    /// @brief keeps a function that hold added until the Hold is destroyed. Once
+    /// destroyed, cancel no longer calls the function.
+    class Hold {
+        Canceler *canceler;
+        std::uint64_t key;
+
+    public:
+        Hold(Canceler *canceler, const std::uint64_t key):
+            canceler(canceler), key(key) {}
+        Hold(const Hold &) = delete;
+        Hold &operator=(const Hold &) = delete;
+        Hold(Hold &&other) noexcept:
+            canceler(std::exchange(other.canceler, nullptr)), key(other.key) {}
+        Hold &operator=(Hold &&other) noexcept {
+            if (this == &other) return *this;
+            if (this->canceler != nullptr) this->canceler->release(this->key);
+            this->canceler = std::exchange(other.canceler, nullptr);
+            this->key = other.key;
+            return *this;
+        }
+        ~Hold() {
+            if (this->canceler != nullptr) this->canceler->release(this->key);
+        }
+    };
+
+    /// @brief ends every request in flight, and makes every later request with this
+    /// canceler fail at once with x::errors::CANCELLED.
+    void cancel() {
+        std::lock_guard lock(this->mu);
+        this->cancelled = true;
+        for (const auto &[_, on_cancel]: this->held)
+            on_cancel();
+    }
+
+    /// @brief returns true once cancel has run.
+    [[nodiscard]] bool is_cancelled() {
+        std::lock_guard lock(this->mu);
+        return this->cancelled;
+    }
+
+    /// @brief adds fn, which ends one request in flight. A transport calls it before
+    /// it sends, and keeps the Hold until the request ends. fn runs under the
+    /// canceler's lock, so it must not call cancel, hold, or destroy a Hold.
+    /// @returns no Hold if cancel already ran, and the transport must not send.
+    [[nodiscard]] std::optional<Hold> hold(std::function<void()> fn) {
+        std::lock_guard lock(this->mu);
+        if (this->cancelled) return std::nullopt;
+        const auto key = this->next_key++;
+        this->held.emplace(key, std::move(fn));
+        return std::optional<Hold>(std::in_place, this, key);
+    }
+};
+
 /// @brief A Context object that can be used to inject metadata into an outbound
 /// request or process metadata from an inbound response.
 class Context {
@@ -67,6 +139,9 @@ public:
     /// @brief The time after which the transport gives up on the request. Unset means
     /// the request waits as long as the transport allows.
     std::optional<std::chrono::system_clock::time_point> deadline;
+    /// @brief lets another thread end the request. Null means the request cannot be
+    /// cancelled.
+    std::shared_ptr<Canceler> canceler;
 
     /// @brief Constructs the context with an empty set of parameters.
     Context(std::string protocol, x::url::URL target, const TransportVariant variant):
@@ -80,7 +155,8 @@ public:
         protocol(other.protocol),
         target(other.target),
         variant(other.variant),
-        deadline(other.deadline) {
+        deadline(other.deadline),
+        canceler(other.canceler) {
         for (const auto &[k, v]: other.params)
             params[k] = v;
     }
@@ -273,6 +349,21 @@ public:
         RQ &request,
         std::chrono::system_clock::time_point /*deadline*/
     ) {
+        return this->send(target, request);
+    }
+
+    /// @brief sends the request as send does, and lets canceler end it. A cancelled
+    /// request returns x::errors::CANCELLED. A transport that cannot end a request in
+    /// flight fails it only when canceler cancelled before the send.
+    /// @param canceler ends the request from another thread. Null means the request
+    /// cannot be cancelled.
+    virtual std::pair<RS, x::errors::Error> send_cancellable(
+        const std::string &target,
+        RQ &request,
+        const std::shared_ptr<Canceler> &canceler
+    ) {
+        if (canceler != nullptr && canceler->is_cancelled())
+            return {RS(), x::errors::CANCELLED};
         return this->send(target, request);
     }
 
