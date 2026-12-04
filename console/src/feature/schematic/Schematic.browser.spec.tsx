@@ -1276,8 +1276,8 @@ describe("Schematic tab content", () => {
       schematic.nodeZ.parse({ key: "b", position: { x: 200, y: 0 }, config: TANK }),
     ];
 
-    // The tanks, two 200 apart across by default, with the Arrange tab open on all. Tanks
-    // with one shared gap wait for the tab to show it.
+    // The tanks, two 200 apart across by default, with the Arrange tab open on all.
+    // Tanks with one shared gap wait for the tab to show it.
     const renderArrange = async (
       nodes = ACROSS,
       field = "Gap across",
