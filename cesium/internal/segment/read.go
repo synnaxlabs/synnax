@@ -44,7 +44,7 @@ type Reader struct {
 
 // NewReader returns a reader that holds no checked block yet.
 func NewReader() *Reader {
-	return &Reader{block: make([]byte, BlockSize+VariableTrailer)}
+	return &Reader{block: make([]byte, BlockSize+variableTrailer)}
 }
 
 // Read reads len(p) stream bytes from stream offset off of the committed segment s in

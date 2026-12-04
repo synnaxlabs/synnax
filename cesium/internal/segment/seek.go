@@ -118,7 +118,7 @@ func (s *Committed) trailerAt(
 	buf []byte,
 	b int64,
 ) (firstPos, firstOff uint32, err error) {
-	at := s.FileOffset((b+1)*BlockSize) - VariableTrailer
+	at := s.FileOffset((b+1)*BlockSize) - variableTrailer
 	if _, err = r.ReadAt(buf[:8], at); err != nil {
 		return 0, 0, errors.Wrapf(err, "read of the trailer of segment block %d", b)
 	}

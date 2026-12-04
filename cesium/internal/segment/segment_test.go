@@ -78,7 +78,7 @@ func samples(sizes ...int) (stream []byte, starts []int64) {
 func expectVariableTrailers(b, stream []byte, starts []int64) {
 	GinkgoHelper()
 	full := len(stream) / segment.BlockSize
-	Expect(b).To(HaveLen(len(stream) + full*segment.VariableTrailer))
+	Expect(b).To(HaveLen(len(stream) + full*16))
 	for blk := range full {
 		lo, hi := int64(blk*segment.BlockSize), int64((blk+1)*segment.BlockSize)
 		var pos uint32
