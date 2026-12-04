@@ -61,7 +61,9 @@ export const Mask = ({
       {...rest}
     >
       <div style={selectionStyle} className={CSS.BE("viewport-mask", "selection")} />
-      {cancelable && <Shortcut.Handler command={Shortcut.CANCEL_COMMAND} onRun={cancel} />}
+      {cancelable && (
+        <Shortcut.Handler command={Shortcut.CANCEL_COMMAND} onRun={cancel} />
+      )}
       {children}
     </div>
   );

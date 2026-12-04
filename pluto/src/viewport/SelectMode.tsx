@@ -28,7 +28,9 @@ interface TooltipProps {
 export const TooltipText = ({ mode, gestures }: TooltipProps): ReactElement => (
   <Text.Text level="small">
     {strings.capitalize(mode)}
-    {gestures.length > 0 && <Shortcut.Text binding={bindingOf(gestures[0])} el="span" />}
+    {gestures.length > 0 && (
+      <Shortcut.Text binding={bindingOf(gestures[0])} el="span" />
+    )}
   </Text.Text>
 );
 

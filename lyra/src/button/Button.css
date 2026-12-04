@@ -105,7 +105,7 @@
 
     /* Cap content that outgrows the square sizes the row past the caps themselves, so
        pin them to the row's right edge and every hint ends on the same edge. */
-    .lyra-trigger-indicator > .lyra-text {
+    .lyra-btn__shortcut > .lyra-text {
         justify-content: flex-end;
     }
 
@@ -195,7 +195,7 @@
         }
     }
 
-    &:not(.lyra--square) .lyra-trigger-indicator {
+    &:not(.lyra--square) .lyra-btn__shortcut {
         margin-left: auto;
     }
 
@@ -212,7 +212,7 @@
             height: round(1.2em, 1px);
         }
 
-        .lyra-trigger-indicator {
+        .lyra-btn__shortcut {
             opacity: 0;
             display: block;
             position: absolute;
@@ -231,9 +231,9 @@
             }
         }
 
-        /* A disabled button's trigger is inert, so the hint stays hidden rather than
+        /* A disabled button ignores its keys, so the hint stays hidden rather than
            advertising a dead shortcut. */
-        &:hover:not(.lyra--disabled) .lyra-trigger-indicator {
+        &:hover:not(.lyra--disabled) .lyra-btn__shortcut {
             opacity: 1;
         }
     }

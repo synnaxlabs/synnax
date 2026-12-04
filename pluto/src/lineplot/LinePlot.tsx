@@ -105,7 +105,6 @@ interface UndoRedoProps {
   pKey: lineplot.Key;
 }
 
-// UndoRedo provides undo and redo for the edits of the plot.
 const UndoRedo = ({ pKey }: UndoRedoProps): ReactElement => {
   const { undo } = useUndo({ key: pKey });
   const { redo } = useRedo({ key: pKey });

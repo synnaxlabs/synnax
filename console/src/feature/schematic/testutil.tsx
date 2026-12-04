@@ -438,7 +438,7 @@ export const readMenu = (title?: string): MenuItem[][] => {
       : child.querySelector('[role="menuitem"]');
     if (item == null) continue;
     const label = item.cloneNode(true) as Element;
-    label.querySelector('[aria-label="trigger-indicator"]')?.remove();
+    label.querySelector('[aria-label="shortcut"]')?.remove();
     groups[groups.length - 1].push({
       label: (label.textContent ?? "").trim(),
       icon: item.querySelector(":scope > svg:first-child") != null,

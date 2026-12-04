@@ -128,8 +128,7 @@ export const useSnap = ({ state, nodes, edges }: UseSnapProps): UseSnapReturn =>
 
   const snapDrag = ({ disabled, mode }: snap.State, moves: Move[]): snap.DragResult => {
     const { ctrlKey, metaKey } = modifiers.current;
-    if (disabled !== (ctrlKey || metaKey))
-      return { delta: xy.ZERO, guides: NO_GUIDES };
+    if (disabled !== (ctrlKey || metaKey)) return { delta: xy.ZERO, guides: NO_GUIDES };
     const grab = grabRef.current;
     const grabbed = moves.find(({ id }) => id === grab?.node) ?? moves[0];
     const point = grab?.node === grabbed.id ? grab.point : xy.ZERO;

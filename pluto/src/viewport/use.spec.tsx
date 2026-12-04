@@ -570,6 +570,30 @@ describe("viewport/use", () => {
     });
   });
 
+  describe("cancelable", () => {
+    it("should be false with no drag and no mask", () => {
+      const h = setup();
+      expect(h.result.current.cancelable).toBe(false);
+    });
+
+    it("should be true while a drag is in progress", () => {
+      const h = setup({ gestures: Viewport.PAN_GESTURES });
+      press(h.canvas, { x: 20, y: 20 });
+      move(h.canvas, { x: 80, y: 80 });
+      expect(h.result.current.cancelable).toBe(true);
+      release(h.canvas, { x: 80, y: 80 });
+      expect(h.result.current.cancelable).toBe(false);
+    });
+
+    it("should stay true while a select mask shows, until a cancel", () => {
+      const h = setup();
+      drag(h.canvas, { x: 20, y: 20 }, { x: 80, y: 80 }, { held: ALT });
+      expect(h.result.current.cancelable).toBe(true);
+      act(() => h.result.current.cancel());
+      expect(h.result.current.cancelable).toBe(false);
+    });
+  });
+
   describe("sync", () => {
     const VIEW = box.construct(0.2, 0, 0.4, 1, location.TOP_LEFT);
 
@@ -770,6 +794,14 @@ describe("viewport/use", () => {
       expect(box.top(b)).toEqual(0);
       expect(box.bottom(b)).toEqual(1);
       expect(box.right(b)).toBeCloseTo(1.0175);
+    });
+
+    it("should zoom both axes for a pinch, whose wheel event carries Control", () => {
+      const h = setup();
+      fireEvent.wheel(h.canvas, { deltaY: 1, clientX: 50, clientY: 50, ...CONTROL });
+      const b = lastEvent(h.onChange).box;
+      expect(box.right(b)).toBeCloseTo(1.0175);
+      expect(box.bottom(b)).toBeCloseTo(1.0175);
     });
 
     it("should accumulate onto the current viewport", () => {

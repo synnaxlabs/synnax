@@ -130,7 +130,7 @@ describe("table ContextMenu.Default", () => {
       { wrapper },
     );
     const item = (await screen.findByText("Erase cell")).closest("button");
-    const hint = item?.querySelector('[aria-label="trigger-indicator"]');
+    const hint = item?.querySelector('[aria-label="shortcut"]');
     expect(hint?.textContent).toContain("Delete");
   });
 

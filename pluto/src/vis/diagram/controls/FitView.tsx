@@ -17,7 +17,9 @@ import { Viewport as BaseViewport } from "@/viewport";
 import { useContext } from "@/vis/diagram/Context";
 import { View } from "@/vis/diagram/view";
 
-const FIT_VIEW_BINDING = BaseViewport.bindingOf(BaseViewport.ZOOM_GESTURES.zoomReset[0]);
+const FIT_VIEW_BINDING = BaseViewport.bindingOf(
+  BaseViewport.ZOOM_GESTURES.zoomReset[0],
+);
 
 export interface FitViewProps extends Omit<
   Button.ToggleProps,

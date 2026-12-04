@@ -103,7 +103,8 @@ export const renderWithModals = (
   { connectionStatus }: RenderWithModalsOptions = {},
 ): RenderResult =>
   render(<Modals.Stack>{ui}</Modals.Stack>, {
-    wrapper: connectionStatus == null ? Wrapper : createModalWrapper({ connectionStatus }),
+    wrapper:
+      connectionStatus == null ? Wrapper : createModalWrapper({ connectionStatus }),
   });
 
 /** The value a modal hook yields, paired with the live store backing it. */

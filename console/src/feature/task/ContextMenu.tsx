@@ -184,10 +184,7 @@ const TaskMenu = ({
         </Menu.Item>
       )}
       {canUpdate && single != null && onRename != null && (
-        <Base.RenameItem
-          onClick={() => onRename(single)}
-          shortcut={renameShortcut}
-        />
+        <Base.RenameItem onClick={() => onRename(single)} shortcut={renameShortcut} />
       )}
       <Menu.Divider />
       {canUpdate && (

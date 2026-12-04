@@ -80,7 +80,6 @@ export interface UseReturn<K extends record.Key = string> {
   shape: Shape<K>;
 }
 
-
 export const use = <K extends record.Key = string>({
   onExpand,
   nodes,

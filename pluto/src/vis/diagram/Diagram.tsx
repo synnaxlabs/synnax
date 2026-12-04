@@ -152,8 +152,10 @@ const KEY_CODES: Record<BaseViewport.Modifier, string[]> = {
   Mod: ["Meta", "Control"],
 };
 
-// keyCodeOf returns the React Flow key code of the first gesture of a mode that holds a
-// key, or null when a plain drag starts the mode.
+/**
+ * @returns the React Flow key code of the first gesture of a mode that holds a key, or
+ * null when a plain drag starts the mode.
+ */
 const keyCodeOf = (gestures: BaseViewport.Gesture[]): string[] | null => {
   const modifier = gestures.find((g) => g.modifier != null)?.modifier;
   return modifier == null ? null : KEY_CODES[modifier];

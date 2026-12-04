@@ -224,7 +224,7 @@ describe("Panel.TabMenuItems", () => {
   describe("focus hints", () => {
     const hintOf = (label: string): string => {
       const item = screen.getByText(label).closest("button");
-      const hint = item?.querySelector('[aria-label="trigger-indicator"]');
+      const hint = item?.querySelector('[aria-label="shortcut"]');
       return hint?.textContent?.toLowerCase() ?? "";
     };
 

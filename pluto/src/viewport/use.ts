@@ -11,14 +11,7 @@ import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useCombinedStateAndRef, useStateRef } from "@synnaxlabs/lyra/hooks";
 import type { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { findParent } from "@synnaxlabs/lyra/util";
-import {
-  bounds,
-  box,
-  type dimensions,
-  location,
-  scale,
-  xy,
-} from "@synnaxlabs/x";
+import { bounds, box, type dimensions, location, scale, xy } from "@synnaxlabs/x";
 import {
   type ForwardedRef,
   type RefObject,
@@ -223,7 +216,7 @@ export const bindingOf = ({ button, modifier }: Gesture): Shortcut.Binding => [
   },
 ];
 
-// buttonsOf returns the PointerEvent.button numbers that start a gesture.
+/** @returns the PointerEvent.button numbers that start a gesture. */
 const buttonsOf = (gestures: Gestures): number[] =>
   MOUSE_BUTTONS.flatMap((button, i) =>
     GESTURE_MODES.some((mode) => gestures[mode].some((g) => g.button === button))
@@ -276,7 +269,7 @@ export const use = ({
   }, [initial]);
   useEffect(() => setPreviewMode(defaultMode), [defaultMode]);
 
-const handleZoomSelect = (
+  const handleZoomSelect = (
     selection: box.Box,
     prev: box.Box,
     canvas: box.Box,
@@ -400,7 +393,12 @@ const handleZoomSelect = (
     setDragButton(null);
     dragBoundRef.current = null;
     setMaskBox(box.ZERO);
-    onChange?.({ box: stateRef.current, mode: "cancel", stage: "end", cursor: xy.ZERO });
+    onChange?.({
+      box: stateRef.current,
+      mode: "cancel",
+      stage: "end",
+      cursor: xy.ZERO,
+    });
   };
 
   Cursor.useVirtualDrag({
@@ -419,7 +417,13 @@ const handleZoomSelect = (
     onMove: (b, e) => {
       const button = dragButtonRef.current;
       if (button == null) return;
-      handleDrag({ stage: "during", box: b, cursor: xy.construct(e), button, modifiers: e });
+      handleDrag({
+        stage: "during",
+        box: b,
+        cursor: xy.construct(e),
+        button,
+        modifiers: e,
+      });
     },
     onEnd: (b, e) => {
       const button = dragButtonRef.current;
@@ -427,7 +431,13 @@ const handleZoomSelect = (
       if (button == null) return;
       if (e.type === "pointercancel") return cancel();
       setDragButton(null);
-      handleDrag({ stage: "end", box: b, cursor: xy.construct(e), button, modifiers: e });
+      handleDrag({
+        stage: "end",
+        box: b,
+        cursor: xy.construct(e),
+        button,
+        modifiers: e,
+      });
     },
   });
 

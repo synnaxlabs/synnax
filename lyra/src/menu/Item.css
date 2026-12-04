@@ -16,7 +16,7 @@
 
     /* A menu prints its shortcuts as plain text, a step dimmer than the label. The
        widest item sets the menu width, so a gutter keeps its keys off its label. */
-    &:not(.lyra--square) .lyra-trigger-indicator {
+    &:not(.lyra--square) .lyra-btn__shortcut {
         --pluto-keycap-bg: none;
         --pluto-keycap-border-color: transparent;
         --pluto-keycap-color: var(--pluto-gray-l8);

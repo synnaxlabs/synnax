@@ -24,11 +24,7 @@ import {
 } from "@/platform/tree/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import {
-  awaitTextEditingElement,
-  commitTextEdit,
-  resolveFocusedTab,
-} from "@/testutil";
+import { awaitTextEditingElement, commitTextEdit, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 

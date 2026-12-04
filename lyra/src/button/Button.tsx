@@ -276,8 +276,8 @@ export const Button = <E extends ElementType = "button">(
       {isLoading && <Icon.Loading />}
       {shown != null && (
         <Shortcut.Text
-          className={CSS.B("trigger-indicator")}
-          aria-label="trigger-indicator"
+          className={CSS.BE(MODULE_CLASS, "shortcut")}
+          aria-label="shortcut"
           aria-hidden
           {...shown}
           color={9}

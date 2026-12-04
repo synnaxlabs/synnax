@@ -860,13 +860,13 @@ describe("Panel.Selector", () => {
     it("should show the shortcut on the selected pill", async () => {
       mocks.engine = "tauri";
       await openPillMenuBeside(true);
-      expect(screen.queryByLabelText("trigger-indicator")).not.toBeNull();
+      expect(screen.queryByLabelText("shortcut")).not.toBeNull();
     });
 
     it("should hide the shortcut on a pill that is not selected", async () => {
       mocks.engine = "tauri";
       await openPillMenuBeside(false);
-      expect(screen.queryByLabelText("trigger-indicator")).toBeNull();
+      expect(screen.queryByLabelText("shortcut")).toBeNull();
     });
   });
 });

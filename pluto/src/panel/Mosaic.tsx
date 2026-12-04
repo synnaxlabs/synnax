@@ -115,7 +115,9 @@ export const CREATE_TAB_COMMAND = "panel_create_tab";
 
 const CREATE_TAB_TOOLTIP = <Shortcut.Text command={CREATE_TAB_COMMAND} level="small" />;
 
-const EXIT_FOCUS_TOOLTIP = <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />;
+const EXIT_FOCUS_TOOLTIP = (
+  <Shortcut.Text command={Shortcut.CANCEL_COMMAND} level="small" />
+);
 
 interface CreateTabProps {
   /** The leaf's own selected tab, absent when the leaf holds none. */

@@ -269,7 +269,11 @@ export const Base = ({
           <Menu.Divider />
         </>
       )}
-      <Menu.Item itemKey="copy" shortcut={Shortcut.COPY_COMMAND} disabled={!hasSelection}>
+      <Menu.Item
+        itemKey="copy"
+        shortcut={Shortcut.COPY_COMMAND}
+        disabled={!hasSelection}
+      >
         <Icon.Copy />
         Copy
       </Menu.Item>
