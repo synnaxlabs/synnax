@@ -98,13 +98,14 @@ describe("Serial.Device.useConnectModal", () => {
   it("should keep the channels that deploys stored when it saves an existing device", async () => {
     const rack = await createRunningRack(client, Serial.Device.INTEGRATION_KEY);
     const read = { "entry_1#message": { index: 7, channels: { "/flow_rate": 8 } } };
+    const write = { "target_1#field_1": 9 };
     const dev = await createTestDevice(
       client,
       {
         make: Serial.Device.MAKE,
         model: Serial.Device.MAKE,
         rack: rack.key,
-        properties: { ...PROPERTIES, read },
+        properties: { ...PROPERTIES, read, write },
       },
       Serial.Device.SCHEMAS,
     );
@@ -123,7 +124,7 @@ describe("Serial.Device.useConnectModal", () => {
       key: dev.key,
       schemas: Serial.Device.SCHEMAS,
     });
-    expect(saved.properties).toMatchObject({ baudRate: 9600, read });
+    expect(saved.properties).toMatchObject({ baudRate: 9600, read, write });
   });
 
   it("should show the schema error of a blank port at its input", async () => {

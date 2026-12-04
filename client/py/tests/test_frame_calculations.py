@@ -19,6 +19,40 @@ from x.testutil import assert_eventually
 READ_TIMEOUT = 5
 
 
+def _write_two_domains(client: sy.Synnax, idx: sy.Channel, sensor: sy.Channel) -> None:
+    """Writes samples 1 to 10 as two separate domains."""
+    for first in (1, 6):
+        with client.open_writer(
+            first * sy.TimeSpan.SECOND,
+            [idx.key, sensor.key],
+            enable_auto_commit=True,
+        ) as w:
+            times = [t * sy.TimeSpan.SECOND for t in range(first, first + 5)]
+            w.write(
+                {
+                    idx.key: np.array(times, dtype=np.int64),
+                    sensor.key: np.arange(first, first + 5, dtype=np.float32),
+                }
+            )
+
+
+def _create_indexed_float32(client: sy.Synnax) -> tuple[sy.Channel, sy.Channel]:
+    """Creates an index channel and a float32 channel that uses it."""
+    index = client.channels.create(
+        name=random_name(),
+        is_index=True,
+        data_type=sy.DataType.TIMESTAMP,
+    )
+    data = client.channels.create(
+        sy.Channel(
+            name=random_name(),
+            index=index.key,
+            data_type=sy.DataType.FLOAT32,
+        ),
+    )
+    return index, data
+
+
 @pytest.mark.framer
 @pytest.mark.calculations
 class TestCalculatedChannelStreaming:
@@ -158,18 +192,7 @@ class TestCalculatedChannelIteration:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channel = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, src_channel = _create_indexed_float32(client)
         calc_channel = client.channels.create(
             name=random_name(),
             expression=f"return {src_channel.name}",
@@ -256,18 +279,7 @@ class TestCalculatedChannelIteration:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channel = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, src_channel = _create_indexed_float32(client)
         calc_channel = client.channels.create(
             name=random_name(),
             expression=f"""
@@ -308,18 +320,7 @@ class TestCalculatedChannelIteration:
         """Should correctly create and read from a basic calculated channel using
         iteration
         """
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        src_channel = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, src_channel = _create_indexed_float32(client)
         calc_channel = client.channels.create(
             name=random_name(),
             expression=f"""
@@ -367,18 +368,7 @@ class TestCalculatedChannelIteration:
     def test_nested_calculated_channels_2_level(self, client: sy.Synnax) -> None:
         """Should correctly handle 2-level nested calculated channels (C → B → A)"""
         # Create index and base concrete channel
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create B: calculated channel that depends on concrete channel A (sensor_1)
         calc_b = client.channels.create(
@@ -429,18 +419,7 @@ class TestCalculatedChannelIteration:
     def test_nested_calculated_channels_3_level(self, client: sy.Synnax) -> None:
         """Should correctly handle 3-level nested calculated channels (D → C → B → A)"""
         # Create index and base concrete channel
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create B: depends on sensor_1 (concrete)
         calc_b = client.channels.create(
@@ -496,18 +475,7 @@ class TestCalculatedChannelIteration:
     def test_nested_calculated_channels_diamond(self, client: sy.Synnax) -> None:
         """Should correctly handle diamond dependency pattern (E → C & D → A)"""
         # Create index and base concrete channel
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
 
         # Create C: depends on sensor_1 (concrete)
         calc_c = client.channels.create(
@@ -578,18 +546,7 @@ class TestCalculatedChannelIteration:
         together
         """
         # Create index and base concrete channels
-        timestamp_channel = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        sensor_1 = client.channels.create(
-            sy.Channel(
-                name=random_name(),
-                index=timestamp_channel.key,
-                data_type=sy.DataType.FLOAT32,
-            ),
-        )
+        timestamp_channel, sensor_1 = _create_indexed_float32(client)
         sensor_2 = client.channels.create(
             sy.Channel(
                 name=random_name(),
@@ -1538,45 +1495,7 @@ class TestCalculationsAcrossDomains:
             expression=f"return {calc_b.name} + 10",
         )
 
-        # First domain
-        with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, sensor.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            1 * sy.TimeSpan.SECOND,
-                            2 * sy.TimeSpan.SECOND,
-                            3 * sy.TimeSpan.SECOND,
-                            4 * sy.TimeSpan.SECOND,
-                            5 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    sensor.key: np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float32),
-                }
-            )
-
-        # Second domain
-        with client.open_writer(
-            6 * sy.TimeSpan.SECOND, [idx.key, sensor.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            6 * sy.TimeSpan.SECOND,
-                            7 * sy.TimeSpan.SECOND,
-                            8 * sy.TimeSpan.SECOND,
-                            9 * sy.TimeSpan.SECOND,
-                            10 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    sensor.key: np.array([6.0, 7.0, 8.0, 9.0, 10.0], dtype=np.float32),
-                }
-            )
+        _write_two_domains(client, idx, sensor)
 
         # Read the top-level calculated channel C
         res = client.read(sy.TimeRange.MAX, [calc_c.key, calc_c.index])
@@ -1638,45 +1557,7 @@ class TestCalculationsAcrossDomains:
             expression=f"return {calc_c.name} * 3",
         )
 
-        # First domain
-        with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, sensor.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            1 * sy.TimeSpan.SECOND,
-                            2 * sy.TimeSpan.SECOND,
-                            3 * sy.TimeSpan.SECOND,
-                            4 * sy.TimeSpan.SECOND,
-                            5 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    sensor.key: np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float32),
-                }
-            )
-
-        # Second domain
-        with client.open_writer(
-            6 * sy.TimeSpan.SECOND, [idx.key, sensor.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            6 * sy.TimeSpan.SECOND,
-                            7 * sy.TimeSpan.SECOND,
-                            8 * sy.TimeSpan.SECOND,
-                            9 * sy.TimeSpan.SECOND,
-                            10 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    sensor.key: np.array([6.0, 7.0, 8.0, 9.0, 10.0], dtype=np.float32),
-                }
-            )
+        _write_two_domains(client, idx, sensor)
 
         # Read the top-level calculated channel D
         res = client.read(sy.TimeRange.MAX, [calc_d.key, calc_d.index])
@@ -1750,45 +1631,7 @@ class TestCalculationsAcrossDomains:
             expression=f"return {calc_c.name} + {calc_d.name}",
         )
 
-        # First domain
-        with client.open_writer(
-            1 * sy.TimeSpan.SECOND, [idx.key, sensor.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            1 * sy.TimeSpan.SECOND,
-                            2 * sy.TimeSpan.SECOND,
-                            3 * sy.TimeSpan.SECOND,
-                            4 * sy.TimeSpan.SECOND,
-                            5 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    sensor.key: np.array([1.0, 2.0, 3.0, 4.0, 5.0], dtype=np.float32),
-                }
-            )
-
-        # Second domain
-        with client.open_writer(
-            6 * sy.TimeSpan.SECOND, [idx.key, sensor.key], enable_auto_commit=True
-        ) as w:
-            w.write(
-                {
-                    idx.key: np.array(
-                        [
-                            6 * sy.TimeSpan.SECOND,
-                            7 * sy.TimeSpan.SECOND,
-                            8 * sy.TimeSpan.SECOND,
-                            9 * sy.TimeSpan.SECOND,
-                            10 * sy.TimeSpan.SECOND,
-                        ],
-                        dtype=np.int64,
-                    ),
-                    sensor.key: np.array([6.0, 7.0, 8.0, 9.0, 10.0], dtype=np.float32),
-                }
-            )
+        _write_two_domains(client, idx, sensor)
 
         # Read the top-level calculated channel E
         res = client.read(sy.TimeRange.MAX, [calc_e.key, calc_e.index])

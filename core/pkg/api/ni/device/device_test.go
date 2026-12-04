@@ -41,17 +41,31 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	// grantWrites lets u write any NI device, its status, and the rack it sits on.
 	grantWrites := func(ctx SpecContext, r rack.Key) {
 		GinkgoHelper()
-		grant(ctx, u, allWrites, deviceType, statusType)
-		grant(ctx, u, []access.Action{access.ActionUpdate}, r.ResourceID())
+		testutil.Grant(ctx, db, svc, u, allWrites, deviceType, statusType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionUpdate},
+			r.ResourceID(),
+		)
 	}
 	grantRetrieve := func(ctx SpecContext) {
 		GinkgoHelper()
-		grant(ctx, u, []access.Action{access.ActionRetrieve}, deviceType)
+		testutil.Grant(
+			ctx,
+			db,
+			svc,
+			u,
+			[]access.Action{access.ActionRetrieve},
+			deviceType,
+		)
 	}
 	createDevice := func(ctx SpecContext, overrides ...func(*device.Device)) device.Device {
 		GinkgoHelper()
@@ -159,7 +173,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			deleteDevice(ctx, res.Devices[0].Key)
-			Expect(next()).To(Equal("dk-create"))
+			Expect(next(res.Devices[0].Key)).To(Equal("dk-create"))
 		})
 
 		It("Should not echo a status the client sent", func(ctx SpecContext) {
@@ -469,71 +483,6 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Devices).To(BeEmpty())
-		})
-	})
-
-	Describe("Update", func() {
-		rename := func(key device.Key) apidevice.UpdateRequest {
-			return apidevice.UpdateRequest{
-				Key: key,
-				Update: device.Update{Variant: device.ConfigurationUpdate{
-					Configuration: device.Configuration{
-						Name:       "Renamed",
-						Identifier: new("dev1"),
-					},
-				}},
-			}
-		}
-
-		It("Should write only the configuration group", func(ctx SpecContext) {
-			d := createDevice(ctx)
-			grantWrites(ctx, d.Rack)
-			res := MustSucceed(update(testutil.AuthedCtx(ctx, u), rename(d.Key)))
-			got := retrieveDevice(ctx, d.Key)
-			Expect(got.Name).To(Equal("Renamed"))
-			Expect(got.Serial).To(Equal(d.Serial))
-			Expect(res.Device).To(Equal(got))
-		})
-
-		It("Should write only the identity group", func(ctx SpecContext) {
-			d := createDevice(ctx)
-			grantWrites(ctx, d.Rack)
-			res := MustSucceed(update(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.UpdateRequest{
-					Key: d.Key,
-					Update: device.Update{Variant: device.IdentityUpdate{
-						Identity: device.Identity{
-							Rack:         d.Rack,
-							Serial:       new("02B"),
-							ResourceName: d.ResourceName,
-							Model:        d.Model,
-						},
-					}},
-				},
-			))
-			got := retrieveDevice(ctx, d.Key)
-			Expect(got.Serial).To(Equal(new("02B")))
-			Expect(got.Name).To(Equal(d.Name))
-			Expect(res.Device).To(Equal(got))
-		})
-
-		It("Should reject a request with no group", func(ctx SpecContext) {
-			d := createDevice(ctx)
-			grantWrites(ctx, d.Rack)
-			Expect(update(
-				testutil.AuthedCtx(ctx, u),
-				apidevice.UpdateRequest{Key: d.Key},
-			)).Error().To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should reject the request when update is not granted", func(
-			ctx SpecContext,
-		) {
-			d := createDevice(ctx)
-			Expect(update(testutil.AuthedCtx(ctx, u), rename(d.Key))).
-				Error().To(MatchError(access.ErrDenied))
-			Expect(retrieveDevice(ctx, d.Key).Name).To(Equal(d.Name))
 		})
 	})
 

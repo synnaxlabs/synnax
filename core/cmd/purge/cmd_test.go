@@ -13,13 +13,17 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/cmd/purge"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -49,6 +53,20 @@ func createKept(ctx SpecContext) string {
 	return dir
 }
 
+// holdInDrop writes a pending drop of key to the data directory dir, as a channel
+// delete whose storage delete has not finished leaves it.
+func holdInDrop(ctx SpecContext, dir string, key channel.Key) {
+	GinkgoHelper()
+	l := MustSucceed(storage.OpenLayer(
+		ctx,
+		storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+	))
+	Expect(gorp.NewCreate[uuid.UUID, channel.PendingDrop]().
+		Entry(&channel.PendingDrop{Key: uuid.New(), Keys: channel.Keys{key}}).
+		Exec(ctx, l.Gorp)).To(Succeed())
+	Expect(l.Close(ctx)).To(Succeed())
+}
+
 // runPurge runs synnax purge with args on the data directory dir, and returns its
 // output.
 func runPurge(dir string, args ...string) (string, error) {
@@ -59,6 +77,20 @@ func runPurge(dir string, args ...string) (string, error) {
 	cmd.SetArgs(append(args, "--data", dir))
 	err := cmd.Execute()
 	return out.String(), err
+}
+
+// entries returns the path of each file and directory in dir, relative to dir.
+func entries(dir string) []string {
+	GinkgoHelper()
+	var found []string
+	Expect(filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		found = append(found, MustSucceed(filepath.Rel(dir, path)))
+		return nil
+	})).To(Succeed())
+	return found
 }
 
 var _ = Describe("Purge", func() {
@@ -78,12 +110,30 @@ var _ = Describe("Purge", func() {
 			To(Equal("No channel holds data without a channel record.\n"))
 	})
 
-	It("Should refuse a key with no data and remove nothing", func() {
-		Expect(run("12", "13")).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("channel 13 holds no data")),
-		))
+	It("Should leave a key with no data as it is, and name it", func() {
+		Expect(MustSucceed(run("13"))).To(Equal("Channel 13 holds no data.\n"))
 		Expect(MustSucceed(run())).To(MatchRegexp(`(?m)^12 +\d+$`))
+	})
+
+	It("Should remove the data of the keys that hold it, and name the rest", func() {
+		Expect(MustSucceed(run("12", "13", "14"))).To(Equal(
+			"Removed the data of channel 12.\nChannels 13 and 14 hold no data.\n",
+		))
+		Expect(MustSucceed(run())).
+			To(Equal("No channel holds data without a channel record.\n"))
+	})
+
+	It("Should refuse a key whose data a pending drop holds, and remove nothing", func(
+		ctx SpecContext,
+	) {
+		holdInDrop(ctx, dir, 12)
+		Expect(run("12")).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"channel 12 has a delete in progress. Start the Core to finish it",
+			)),
+		))
+		Expect(filepath.Join(dir, "cesium", "12")).To(BeADirectory())
 	})
 
 	It("Should print a channel directory that the open skips with the list", func() {
@@ -103,14 +153,61 @@ var _ = Describe("Purge", func() {
 		))
 	})
 
-	It("Should print the reports of the open when it refuses a purge", func() {
+	It("Should print the reports of the open when it refuses a purge", func(
+		ctx SpecContext,
+	) {
+		holdInDrop(ctx, dir, 12)
 		Expect(os.Mkdir(filepath.Join(dir, "cesium", "77"), 0o700)).To(Succeed())
-		out, err := run("77")
+		out, err := run("12")
 		Expect(err).To(SatisfyAll(
 			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("channel 77 holds no data")),
+			MatchError(ContainSubstring("channel 12 has a delete in progress")),
 		))
 		Expect(out).To(ContainSubstring("Storage reported: channel <77>"))
+	})
+
+	It("Should remove the files of an index purged with its data channel", func(
+		ctx SpecContext,
+	) {
+		l := MustSucceed(storage.OpenLayer(
+			ctx,
+			storage.LayerConfig{Dirname: dir, Version: "0.0.0"},
+		))
+		Expect(l.TS.CreateChannel(ctx, cesium.Channel{
+			Key:      13,
+			Index:    12,
+			DataType: telem.Float64T,
+		})).To(Succeed())
+		Expect(l.TS.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{12, 13},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV(1.0, 2.0, 3.0),
+			},
+		))).To(Succeed())
+		Expect(l.Close(ctx)).To(Succeed())
+		Expect(MustSucceed(run("12", "13"))).
+			To(Equal("Removed the data of channels 12 and 13.\n"))
+		for _, key := range []string{"12", "13"} {
+			Expect(filepath.Join(dir, "cesium", key)).ToNot(BeAnExistingFile())
+		}
+	})
+
+	It("Should remove a channel whose torn domains the open drops, and print the "+
+		"drop", func() {
+		f := MustSucceed(os.OpenFile(
+			filepath.Clean(filepath.Join(dir, "cesium", "12", "index.domain")),
+			os.O_WRONLY,
+			0,
+		))
+		// The zero pointer that a torn truncate leaves after the written one.
+		MustSucceed(f.WriteAt(make([]byte, 26), 26))
+		Expect(f.Close()).To(Succeed())
+		Expect(MustSucceed(run("12"))).To(SatisfyAll(
+			HavePrefix("Removed the data of channel 12.\n"),
+			ContainSubstring("Storage reported: channel <12>: dropped 1 of 2 domain"),
+		))
+		Expect(filepath.Join(dir, "cesium", "12")).ToNot(BeAnExistingFile())
 	})
 
 	It("Should name a key given twice once", func() {
@@ -130,6 +227,34 @@ var _ = Describe("Purge", func() {
 			To(Succeed())
 		Expect(MustSucceed(run("12"))).To(Equal("Removed the data of channel 12.\n"))
 	})
+
+	It(
+		"Should refuse a data directory that does not exist, and create nothing",
+		func() {
+			missing := filepath.Join(dir, "missing")
+			Expect(runPurge(missing)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("found no data of a Core in "+missing)),
+			))
+			Expect(missing).ToNot(BeAnExistingFile())
+		},
+	)
+
+	DescribeTable(
+		"Should refuse an existing directory that holds no data of a Core, and "+
+			"change nothing in it",
+		func(pathOf func() string) {
+			path := pathOf()
+			before := entries(path)
+			Expect(runPurge(path)).Error().To(MatchError(validate.ErrValidation))
+			Expect(entries(path)).To(Equal(before))
+		},
+		Entry("an empty directory", func() string { return GinkgoT().TempDir() }),
+		Entry(
+			"the Cesium directory of a data directory",
+			func() string { return filepath.Join(dir, "cesium") },
+		),
+	)
 
 	It("Should refuse an argument that is not a channel key", func() {
 		Expect(run("pump")).Error().To(SatisfyAll(

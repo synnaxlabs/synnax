@@ -12,7 +12,6 @@ package server_test
 import (
 	"context"
 	"testing"
-	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -23,14 +22,10 @@ import (
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
-	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -61,8 +56,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
-	StartRun(svc.Run)
+	svc = svctestutil.StartLayer(ctx, node)
 	apiSvc = MustSucceed(apiserver.NewService(apiserver.ServiceConfig{
 		Server: svc.Modbus.Servers,
 		Status: svc.Status,
@@ -77,27 +71,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
-
-// createUser creates a user that can do nothing.
-func createUser(ctx SpecContext) user.User {
-	GinkgoHelper()
-	return MustSucceed(rbactestutil.CreateUser(ctx, db, svc.RBAC, svc.User, user.User{
-		Name: "user-" + uuid.New().String(),
-	}))
-}
-
-// grant grants the actions on the objects to u.
-func grant(
-	ctx SpecContext,
-	u user.User,
-	actions []access.Action,
-	objects ...resource.ID,
-) {
-	GinkgoHelper()
-	MustSucceed(
-		rbactestutil.Grant(ctx, db, svc.RBAC, svc.User, u.Key, actions, objects...),
-	)
-}
 
 // tcp returns a TCP connection to host on the Modbus port.
 func tcp(host string) server.Connection {

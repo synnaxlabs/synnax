@@ -165,24 +165,6 @@ Where filter Device {
     @go request_output "core/pkg/api/ni/device"
 }
 
-CommandStatePair struct {
-    command channel.Key? {
-        @doc value     "is the channel that commands the port."
-        @ref direction read
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    state   channel.Key? {
-        @doc value     "is the channel that holds the state of the port."
-        @ref direction write
-        @ref kind      use
-        @ref on_delete restrict
-    }
-
-    @doc value  "is the pair of channels that writes to one port."
-    @go marshal
-}
-
 AnalogInputPorts struct {
     index       channel.Key?             {
         @doc value     "is the index channel of the analog input channels."
@@ -270,13 +252,13 @@ DigitalInputChannels struct {
 }
 
 DigitalOutputChannels struct {
-    state_index channel.Key?                 {
+    state_index channel.Key?                         {
         @doc value     "is the index channel of the state channels."
         @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    lines       map<uint8, CommandStatePair> = {} {
+    lines       map<uint8, channel.CommandStatePair> = {} {
         @doc value "maps a line number to the channels that write to it."
     }
 
@@ -332,10 +314,7 @@ Identity struct {
         """
     }
     hardware      Hardware?       {
-        @doc value """
-            is what the Driver read from DAQmx about the device. An update without it
-            keeps the stored value.
-        """
+        @doc value "is what the Driver read from DAQmx about the device."
     }
 
     @doc value "holds the device fields that the scanner owns."
@@ -370,20 +349,6 @@ Configuration struct {
     }
 
     @doc value "holds the device fields that the user owns."
-}
-
-Update union on group {
-    identity      Identity {
-        @doc value "writes the fields that the scanner owns."
-    }
-    configuration Configuration {
-        @doc value """
-            replaces the fields that the user owns. A client sends the whole group,
-            because a field it leaves out is cleared.
-        """
-    }
-
-    @doc value "is a write to one field group of a device."
 }
 
 TerminalConfig enum {
@@ -568,7 +533,7 @@ Hardware struct {
         """
         @ts type         "number"
         @validate finite
-        @validate gt     0
+        @validate gt     0Hz
     }
     ai_max_single_channel_rate telem.Rate?            {
         @doc value """

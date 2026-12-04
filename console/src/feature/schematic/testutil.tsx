@@ -20,7 +20,7 @@ import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
-import type { aether } from "@synnaxlabs/pluto/ether";
+import { aether } from "@synnaxlabs/pluto/ether";
 import { color, id } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -39,12 +39,14 @@ import {
   Suspense,
 } from "react";
 import { beforeAll } from "vitest";
+import { z } from "zod";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
+import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
 import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
 
@@ -60,6 +62,79 @@ export const preloadTab = (): void =>
   beforeAll(async () => {
     await Promise.all([TAB.Content.preload(), TAB.Toolbar.preload()]);
   });
+
+const stubStateZ = z.looseObject({});
+
+// The real diagram worker needs a canvas, and the published ether entry does not export
+// the control workers.
+class DiagramStub extends aether.Composite<typeof stubStateZ> {
+  static readonly TYPE = "Diagram";
+  override schema = stubStateZ;
+}
+
+class ControllerStub extends aether.Composite<typeof stubStateZ> {
+  static readonly TYPE = "Controller";
+  override schema = stubStateZ;
+}
+
+class LegendStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "Legend";
+  override schema = stubStateZ;
+}
+
+// Symbols draw through workers that the published ether entry does not export.
+class SymbolNodeStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "SymbolNode";
+  override schema = stubStateZ;
+}
+
+class ValueStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "value";
+  override schema = stubStateZ;
+}
+
+class StringValueStub extends aether.Leaf<typeof stubStateZ> {
+  static readonly TYPE = "StringValue";
+  override schema = stubStateZ;
+}
+
+/**
+ * Stubs the Aether workers that a schematic on a visible canvas mounts, so its symbols
+ * and lines render with no GPU.
+ */
+export const STUB_REGISTRY: aether.ComponentRegistry = {
+  [DiagramStub.TYPE]: DiagramStub,
+  [ControllerStub.TYPE]: ControllerStub,
+  [LegendStub.TYPE]: LegendStub,
+  [SymbolNodeStub.TYPE]: SymbolNodeStub,
+  [ValueStub.TYPE]: ValueStub,
+  [StringValueStub.TYPE]: StringValueStub,
+};
+
+/**
+ * Mounts children inside the schematic of the tab in edit mode, with no toolbar and no
+ * session wiring, so a render count sees only what the children read.
+ */
+export const SchematicBench = ({ children }: PropsWithChildren): ReactElement => {
+  const { key } = PlutoPanel.useTabResource();
+  return (
+    <PSchematic.Suspended schematicKey={key}>
+      <PSchematic.Schematic
+        editable
+        visible
+        viewport={{ position: { x: 0, y: 0 }, zoom: 1 }}
+        onViewportChange={() => {}}
+        onEditableChange={() => {}}
+        fitViewOnResize={false}
+        setFitViewOnResize={() => {}}
+        viewportMode="select"
+        onViewportModeChange={() => {}}
+      >
+        {children}
+      </PSchematic.Schematic>
+    </PSchematic.Suspended>
+  );
+};
 
 let projectKey: string | undefined;
 
@@ -301,6 +376,74 @@ export const isShapeMarked = (shape: Element): boolean =>
 export const isShapeHovered = (shape: Element): boolean =>
   shape.classList.contains("console-schematic__svg-region--hovered");
 
+/** Returns the canvas of the rendered schematic, which takes the focus on a click. */
+export const getCanvas = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(".pluto-diagram__container");
+  assertDefined(el, "no schematic canvas");
+  return el;
+};
+
+/** Returns the node or line of the rendered schematic with the given key. */
+export const getElement = (key: string): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(
+    `.react-flow__node[data-id="${key}"], .react-flow__edge[data-id="${key}"]`,
+  );
+  assertDefined(el, `the schematic drew no element ${key}`);
+  return el;
+};
+
+/** Returns the empty area of the rendered schematic, behind every node and line. */
+export const getPane = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(".react-flow__pane");
+  assertDefined(el, "the schematic drew no pane");
+  return el;
+};
+
+/** Reports whether the canvas controls keep control shown, as they do while its menu
+ * is open. */
+export const isControlPinned = (control: Element): boolean =>
+  control.closest(`.${Vis.CONTROLS_PINNED_CLASS}`) != null;
+
+/** An item of an open menu: its label, and whether it leads with an icon. */
+export interface MenuItem {
+  label: string;
+  icon: boolean;
+}
+
+/**
+ * Reads the open context menu, or the open submenu named title, as its groups: the
+ * items between the dividers that show.
+ */
+export const readMenu = (title?: string): MenuItem[][] => {
+  const surface =
+    title == null
+      ? document.querySelector<HTMLElement>(".lyra-menu-context")
+      : screen.getByRole("dialog", { name: title, hidden: true });
+  assertDefined(surface, "no open menu");
+  const groups: MenuItem[][] = [[]];
+  for (const child of Array.from(surface.children)) {
+    if (child.classList.contains("lyra-menu__divider")) {
+      if (getComputedStyle(child).display !== "none") groups.push([]);
+      continue;
+    }
+    const item = child.matches('[role="menuitem"]')
+      ? child
+      : child.querySelector('[role="menuitem"]');
+    if (item == null) continue;
+    const label = item.cloneNode(true) as Element;
+    label.querySelector('[aria-label="trigger-indicator"]')?.remove();
+    groups[groups.length - 1].push({
+      label: (label.textContent ?? "").trim(),
+      icon: item.querySelector(":scope > svg:first-child") != null,
+    });
+  }
+  return groups;
+};
+
+/** Reads the labels of the open context menu or submenu, by group. */
+export const readMenuLabels = (title?: string): string[][] =>
+  readMenu(title).map((group) => group.map(({ label }) => label));
+
 /** Returns the symbol-edit preview overlay handles with the given orientation. */
 export const getOverlayHandles = (
   container: ParentNode,
@@ -437,3 +580,37 @@ export const createValveNode = (
 /** Returns the node configs of the schematic on the test Core, by node key. */
 export const retrieveConfigs = async (key: string) =>
   client.schematics.configsOf(await client.schematics.retrieve(key));
+
+/** Returns the layers panel of the rendered schematic, open or closed. */
+export const getLayers = (): HTMLElement => {
+  const el = document.querySelector<HTMLElement>(".console-schematic-layers");
+  assertDefined(el, "no layers panel");
+  return el;
+};
+
+/** Returns the item of the layers panel with the given key, or null. */
+export const queryLayer = (key: string): HTMLElement | null =>
+  getLayers().querySelector<HTMLElement>(`[role="treeitem"][id="${key}"]`);
+
+/** Returns the item of the layers panel with the given key. */
+export const getLayer = (key: string): HTMLElement => {
+  const item = queryLayer(key);
+  assertDefined(item, `the layers panel lists no item ${key}`);
+  return item;
+};
+
+/** Returns the caret that opens and closes the layers item with the given key. */
+export const getLayerCaret = (key: string): HTMLElement => {
+  const caret = getLayer(key).querySelector<HTMLElement>(
+    ".lyra-tree__expansion-indicator",
+  );
+  assertDefined(caret, `the layers item ${key} has no caret`);
+  return caret;
+};
+
+/** Returns the space of the layers panel that holds its items. */
+export const getLayersBody = (): HTMLElement => {
+  const el = getLayers().querySelector<HTMLElement>(".console-schematic-layers__body");
+  assertDefined(el, "the layers panel is closed");
+  return el;
+};

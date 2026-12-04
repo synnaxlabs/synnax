@@ -81,6 +81,7 @@ var _ = Describe("ConvertLiteralValue", func() {
 // testHarness encapsulates common test setup for wasm module tests.
 type testHarness struct {
 	factory      node.Factory
+	module       *wasm.Module
 	state        *node.ProgramState
 	wasmRT       wazero.Runtime
 	guest        api.Module
@@ -102,6 +103,20 @@ func newHarness(
 	channelDigests ...channels.Digest,
 ) *testHarness {
 	GinkgoHelper()
+	return newHarnessOn(
+		ctx, wazero.NewRuntimeConfigCompiler(), g, chans, channelDigests...,
+	)
+}
+
+// newHarnessOn creates a test harness whose guest runs on a runtime with cfg.
+func newHarnessOn(
+	ctx context.Context,
+	cfg wazero.RuntimeConfig,
+	g arc.Graph,
+	chans []symbol.Symbol,
+	channelDigests ...channels.Digest,
+) *testHarness {
+	GinkgoHelper()
 	prog := MustSucceed(arc.CompileGraph(ctx, g, NewRoot(nil, chans...)))
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil, chans...))
 	Expect(diagnostics.Ok()).To(BeTrue())
@@ -111,7 +126,7 @@ func newHarness(
 	seriesState := series.NewProgramState()
 	channelState := channels.NewProgramState(channelDigests)
 
-	wasmRT := wazero.NewRuntimeWithConfig(ctx, wazero.NewRuntimeConfigCompiler())
+	wasmRT := wazero.NewRuntimeWithConfig(ctx, cfg)
 	statefulMod := MustSucceed(stateful.NewHost(ctx, wasmRT, seriesState, stringsState))
 	MustSucceed(series.NewHost(ctx, wasmRT, seriesState))
 	stringsMod := MustSucceed(stlstrings.NewHost(ctx, wasmRT, stringsState, nil))
@@ -124,18 +139,17 @@ func newHarness(
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
 
-	factory := node.CompoundFactory{
-		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			Channels:      channelState,
-			NodeKeySetter: statefulMod,
-		},
-		channelMod,
-		mathMod,
+	module := &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       stringsState,
+		Channels:      channelState,
+		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
+	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
+		module:       module,
 		graph:        g,
 		prog:         prog,
 		analyzed:     analyzed,
@@ -255,18 +269,17 @@ func newTextHarness(
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
 
-	factory := node.CompoundFactory{
-		&wasm.Module{
-			Module:        guest,
-			Memory:        guest.Memory(),
-			Strings:       stringsState,
-			Channels:      channelState,
-			NodeKeySetter: statefulMod,
-		},
-		channelMod,
-		mathMod,
+	module := &wasm.Module{
+		Module:        guest,
+		Memory:        guest.Memory(),
+		Strings:       stringsState,
+		Channels:      channelState,
+		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}
+	factory := node.CompoundFactory{module, channelMod, mathMod}
 	return &testHarness{
+		module:       module,
 		prog:         prog,
 		analyzed:     analyzed,
 		state:        s,
@@ -3281,12 +3294,18 @@ sequence main {
 			},
 			Entry(
 				"strings",
-				&wasm.Module{Channels: channels.NewProgramState(nil)},
+				&wasm.Module{
+					Channels:      channels.NewProgramState(nil),
+					BatchCapacity: wasm.DefaultBatchCapacity,
+				},
 				"strings: must be non-nil",
 			),
 			Entry(
 				"channels",
-				&wasm.Module{Strings: stlstrings.NewProgramState()},
+				&wasm.Module{
+					Strings:       stlstrings.NewProgramState(),
+					BatchCapacity: wasm.DefaultBatchCapacity,
+				},
 				"channels: must be non-nil",
 			),
 		)

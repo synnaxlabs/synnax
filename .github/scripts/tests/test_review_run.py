@@ -240,6 +240,21 @@ class TestLoad:
         assert rule.paths == ("**/*.go",)
         assert rule.text == "\nNo panics.\n"
 
+    def test_should_read_a_document_on_demand(self, tmp_path: Path) -> None:
+        home = tmp_path / ".sedosaur"
+        (home / "rules").mkdir(parents=True)
+        (home / "config.toml").write_text(
+            'model = "m"\neffort = "low"\ntools = []\nexcluded = []\n'
+            "diff_chars = 1\ncaps = {}\n"
+            '[[context]]\npath = "a.md"\ndescription = "A"\non_demand = true\n'
+            '[[context]]\npath = "b.md"\ndescription = "B"\n'
+        )
+        (home / "prompt.md").write_text("Review it.\n")
+        (home / "judge.md").write_text("Judge it.\n")
+        (tmp_path / "a.md").write_text("A.\n")
+        (tmp_path / "b.md").write_text("B.\n")
+        assert [d.on_demand for d in load(tmp_path).docs] == [True, False]
+
     def test_should_read_the_lenses(self, tmp_path: Path) -> None:
         home = tmp_path / ".sedosaur"
         (home / "rules").mkdir(parents=True)
@@ -292,6 +307,42 @@ class TestDocs:
         assert "Go only." in claude.stdin
         assert "Py only." not in claude.stdin
         assert "Every rule." not in claude.system
+
+    def test_should_name_a_document_on_demand_and_write_it_to_the_workdir(
+        self, tmp_path: Path
+    ) -> None:
+        menus = Doc(
+            path="docs/ux/menus.md",
+            description="Menus",
+            text="Menu rules.\n",
+            paths=("web/**",),
+            on_demand=True,
+        )
+        plots = dataclasses.replace(menus, path="plots.md", paths=("**/*.py",))
+        claude = review(config(docs=[menus, plots]), workdir=tmp_path)
+        assert "Menu rules." not in claude.stdin
+        assert "# Rules to read when they apply" in claude.stdin
+        assert "- `docs/ux/menus.md`: Menus" in claude.stdin
+        assert (tmp_path / "docs/ux/menus.md").read_text() == "Menu rules.\n"
+        assert "plots.md" not in claude.stdin
+        assert not (tmp_path / "plots.md").exists()
+
+    def test_should_show_on_a_later_review_only_the_documents_of_its_changes(
+        self, tmp_path: Path
+    ) -> None:
+        ts = Doc(path="ts.md", description="TS", text="TS only.", paths=("**/*.ts",))
+        docs = [*config().docs, ts]
+        pr = pull(new=NEW_COMMITS, reviewed=True)
+        claude = review(config(docs=docs), pr, tmp_path)
+        assert "Every rule." in claude.stdin
+        assert "Go only." in claude.stdin
+        assert "TS only." not in claude.stdin
+        assert "- `ts.md`: TS" in claude.stdin
+        assert (tmp_path / "ts.md").read_text() == "TS only."
+        assert "py.md" not in claude.stdin
+
+    def test_should_show_no_list_when_every_document_is_shown(self) -> None:
+        assert "# Rules to read when they apply" not in review().stdin
 
 
 class TestPrompt:
@@ -380,8 +431,10 @@ class TestPrompt:
         assert "# Changes since your last review\n\nReview these" in stdin
         assert NEW_COMMITS in stdin
 
-    def test_should_say_when_nothing_changed_since_the_last_review(self) -> None:
-        stdin = review(pr=pull(reviewed=True)).system
+    def test_should_say_when_nothing_changed_since_the_last_review(
+        self, tmp_path: Path
+    ) -> None:
+        stdin = review(pr=pull(reviewed=True), workdir=tmp_path).system
         assert "# Changes since your last review\n\nNone: the changes" in stdin
 
     def test_should_show_the_replies_to_the_bot(self) -> None:
@@ -420,6 +473,7 @@ class TestCommand:
         assert claude.flag("--permission-mode") == "dontAsk"
         assert claude.flag("--add-dir") == "/head"
         assert "--strict-mcp-config" in claude.args
+        assert claude.flag("--allowedTools") == "mcp__actions"
         assert claude.flag("--model") == "claude-opus-5-5"
 
     def test_should_ask_for_no_partial_messages_without_lenses(self) -> None:
@@ -547,7 +601,7 @@ class TestLenses:
         assert all(c.system.startswith("Review the pull request.") for c in calls)
 
     def test_should_skip_the_lenses_on_a_later_review(self) -> None:
-        claude, _ = self.lenses(pr=pull(reviewed=True))
+        claude, _ = self.lenses(pr=pull(new=NEW_COMMITS, reviewed=True))
         assert list(claude.calls) == ["Rules"]
 
     def test_should_give_the_rules_only_to_the_pass_without_a_lens(self) -> None:
@@ -842,16 +896,21 @@ class TestLaunch:
             "#!/usr/bin/env python3\n"
             "import json, os, sys\n"
             "print(json.dumps({'args': sys.argv[1:], 'stdin': sys.stdin.read(),"
-            " 'cwd': os.getcwd(), 'env': dict(os.environ)}))\n"
+            " 'cwd': os.getcwd(), 'env': dict(os.environ),"
+            " 'mcp': open(sys.argv[3]).read()}))\n"
         )
         fake.chmod(0o755)
         monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setenv("GH_TOKEN", "app-token")
+        monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
         monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "claude-token")
         work = tmp_path / "work"
         work.mkdir()
         out = json.loads("".join(launch(["claude", "--print"], "Review it.", work)))
-        assert out["args"] == ["--print"]
+        assert out["args"][:2] == ["--print", "--mcp-config"]
+        mcp = json.loads(out["mcp"])["mcpServers"]["actions"]
+        assert mcp["args"] == ["-m", "review.actions"]
+        assert mcp["env"]["GH_TOKEN"] == "app-token"
         assert out["stdin"] == "Review it."
         assert Path(out["cwd"]).resolve() == work.resolve()
         env = out["env"]
@@ -868,6 +927,8 @@ class TestLaunch:
         executable(bindir / "claude", "sys.exit(3)\n")
         monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
         monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "claude-token")
+        monkeypatch.setenv("GH_TOKEN", "read-token")
+        monkeypatch.setenv("GITHUB_REPOSITORY", "synnaxlabs/synnax")
         with pytest.raises(subprocess.CalledProcessError) as e:
             list(launch(["claude"], "x" * 1_000_000, tmp_path))
         assert e.value.returncode == 3
@@ -950,6 +1011,7 @@ class TestMain:
             "POLICY_SHA": "policy",
             "HEAD_DIR": str(head),
             "CLAUDE_CODE_OAUTH_TOKEN": "claude-token",
+            "GH_TOKEN": "read-token",
         }
         for k, v in env.items():
             monkeypatch.setenv(k, v)

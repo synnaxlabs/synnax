@@ -14,6 +14,8 @@
 # keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
 # to the Console and client jobs. A merge group also skips the Windows C++ tests, which
 # the pull request already ran, because the Windows bots cannot keep up with the queue.
+# A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
+# pull request only when it targets a release branch, which has no merge queue.
 
 name: CI
 
@@ -131,6 +133,7 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
+      cpp_bench: ${{ steps.filter.outputs.cpp_bench }}
       dead_code_go: ${{ steps.filter.outputs.dead_code_go }}
       dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
       docs: ${{ steps.filter.outputs.docs }}
@@ -197,10 +200,7 @@ jobs:
           filters: .github/filters.yaml
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Find the jobs a CI edit selects
         id: ci
@@ -295,9 +295,9 @@ jobs:
   arc-cpp:
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.arc_cpp == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
+      inputs.full || needs.changes.outputs.arc_cpp == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
@@ -384,9 +384,9 @@ jobs:
   client-cpp:
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_cpp == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
+      inputs.full || needs.changes.outputs.client_cpp == 'true' || ((github.event_name
+      != 'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
@@ -533,6 +533,21 @@ jobs:
       runner:
         ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
 
+  # Pull requests only: a merge group's change already passed it, and a full run has no
+  # base to compare against. The bench/accepted label turns a regression into a warning.
+  cpp-bench:
+    needs: changes
+    if:
+      github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
+    # The job reads the labels of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.cpp.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
+
   # Fails on a Go function that no main package or test of any module reaches, unless
   # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
   dead-code-go:
@@ -565,10 +580,7 @@ jobs:
             freighter/integration gorp oracle x/go
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for new Go functions that nothing reaches
         run: uv run --project scripts scripts/check_dead_code_go.py
@@ -589,10 +601,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for new dead Python code
         run: uv run --project scripts scripts/check_dead_code_py.py
@@ -753,9 +762,9 @@ jobs:
   driver:
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.driver == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'driver')
+      inputs.full || needs.changes.outputs.driver == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'driver')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
@@ -920,10 +929,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check names that are public without need
         run: uv run --project scripts scripts/check_exports_py.py
@@ -944,10 +950,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py
@@ -1162,6 +1165,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build the Vite plugin
         # Knip loads each Vite configuration, and they import the built plugin.
@@ -1397,6 +1401,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Lint the styles of every package
         # The rules read the code of every package, so a change to one can break the
@@ -1649,6 +1654,7 @@ jobs:
       - copyright
       - core
       - core-image
+      - cpp-bench
       - dead-code-go
       - dead-code-py
       - dependency-review

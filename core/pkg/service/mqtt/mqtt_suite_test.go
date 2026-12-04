@@ -86,6 +86,22 @@ func TestMQTT(t *testing.T) {
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
 
+// brokers holds the brokers that the current spec started.
+var brokers []*testBroker
+
+// Each spec registers the cleanup that stops its brokers first, so it runs last: a
+// broker outlives every task of the spec, also a task configured before the broker
+// started. A broker that stops while a task stops can strand a Paho call of the task
+// for the write timeout of its client.
+var _ = BeforeEach(func() {
+	brokers = nil
+	DeferCleanup(func() {
+		for _, b := range slices.Backward(brokers) {
+			b.stop()
+		}
+	})
+})
+
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	core := testutil.NewNode(ctx)
@@ -199,6 +215,87 @@ type testBroker struct {
 	keepAlives []uint16
 	// refusing makes the broker refuse each new connection.
 	refusing atomic.Bool
+	// early is a message that the broker publishes as each client subscribes, before it
+	// sends the client its retained messages.
+	early atomic.Pointer[received]
+	// watching is true once a spec waits on subscribed. Until then the subscribe hook
+	// does nothing, so it adds no work to the subscribes of other specs.
+	watching atomic.Bool
+	// subscribed is closed once the broker has sent the first network client that
+	// subscribes each retained message of its filters.
+	subscribed chan struct{}
+	// subscriber is the ID of the first network client that subscribes.
+	subscriber string
+	// unsent is the number of retained messages that subscriber has yet to get.
+	unsent int
+}
+
+// publishEarly makes the broker publish payload to topic as each client subscribes,
+// before the broker sends the client its retained messages.
+func (b *testBroker) publishEarly(topic, payload string) {
+	b.early.Store(&received{topic: topic, payload: payload})
+}
+
+// subscribeHook publishes the early message of a test broker as a client subscribes,
+// and closes the subscribed channel of the broker once it has sent the first network
+// client that subscribes its retained messages. Mochi adds a subscription before it
+// sends the retained messages, so a message published between the two reaches the
+// client first.
+type subscribeHook struct {
+	mochi.HookBase
+	broker *testBroker
+}
+
+func (h *subscribeHook) ID() string { return "subscribe" }
+
+func (h *subscribeHook) Provides(b byte) bool {
+	return b == mochi.OnSubscribed || b == mochi.OnRetainPublished
+}
+
+func (h *subscribeHook) OnSubscribed(
+	cl *mochi.Client,
+	pk packets.Packet,
+	codes []byte,
+) {
+	defer GinkgoRecover()
+	b := h.broker
+	if early := b.early.Load(); early != nil {
+		Expect(b.server.Publish(early.topic, []byte(early.payload), false, 0)).
+			To(Succeed())
+	}
+	// Mochi sends the retained messages of an inline subscription without
+	// OnRetainPublished.
+	if !b.watching.Load() || cl.Net.Inline {
+		return
+	}
+	retained := 0
+	for i, sub := range pk.Filters {
+		if codes[i] < packets.ErrUnspecifiedError.Code {
+			retained += len(b.server.Topics.Messages(sub.Filter))
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.subscriber != "" {
+		return
+	}
+	b.subscriber, b.unsent = cl.ID, retained
+	if retained == 0 {
+		close(b.subscribed)
+	}
+}
+
+func (h *subscribeHook) OnRetainPublished(cl *mochi.Client, _ packets.Packet) {
+	b := h.broker
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if cl.ID != b.subscriber || b.unsent == 0 {
+		return
+	}
+	b.unsent--
+	if b.unsent == 0 {
+		close(b.subscribed)
+	}
 }
 
 // connectHook records the client ID and the keep-alive interval of each connection to a
@@ -426,7 +523,7 @@ func startSilentServer() int {
 }
 
 // startBroker starts an open broker on port, or on a free port when port is zero. It
-// stops the broker at the end of the spec.
+// stops the broker after the tasks of the spec.
 func startBroker(port int) *testBroker {
 	GinkgoHelper()
 	return startBrokerWith(brokerOptions{port: port})
@@ -434,7 +531,7 @@ func startBroker(port int) *testBroker {
 
 func startBrokerWith(opts brokerOptions) *testBroker {
 	GinkgoHelper()
-	b := &testBroker{}
+	b := &testBroker{subscribed: make(chan struct{})}
 	b.server = mochi.New(&mochi.Options{
 		InlineClient: true,
 		Logger:       slog.New(slog.DiscardHandler),
@@ -456,6 +553,7 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 		)).To(Succeed())
 	}
 	Expect(b.server.AddHook(&connectHook{broker: b}, nil)).To(Succeed())
+	Expect(b.server.AddHook(&subscribeHook{broker: b}, nil)).To(Succeed())
 	tcp := newTCPListener(listeners.Config{
 		ID:        "tcp",
 		Address:   net.JoinHostPort("127.0.0.1", strconv.Itoa(opts.port)),
@@ -466,7 +564,7 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 	Expect(b.server.Serve()).To(Succeed())
 	_, portText := MustSucceed2(net.SplitHostPort(tcp.Address()))
 	b.port = MustSucceed(strconv.Atoi(portText))
-	DeferCleanup(b.stop)
+	brokers = append(brokers, b)
 	return b
 }
 
@@ -540,6 +638,14 @@ var _ = Describe("Test broker", func() {
 			b.stop()
 		}()
 		Eventually(stopped).Should(BeClosed())
+	})
+
+	It("Should stop after every other cleanup of the spec", func() {
+		var addr string
+		DeferCleanup(func() {
+			Expect(MustSucceed(net.Dial("tcp", addr)).Close()).To(Succeed())
+		})
+		addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(startBroker(0).port))
 	})
 })
 

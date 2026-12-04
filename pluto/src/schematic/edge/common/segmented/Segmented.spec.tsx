@@ -9,15 +9,24 @@
 
 import { scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
-import { type Node, ReactFlowProvider, useReactFlowStoreApi } from "@xyflow/react";
-import { useLayoutEffect } from "react";
+import {
+  type Edge,
+  type Node,
+  ReactFlowProvider,
+  useReactFlowStoreApi,
+} from "@xyflow/react";
+import { type RefObject, useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Lines } from "@/schematic/edge/common/lines";
 import { Segmented } from "@/schematic/edge/common/segmented";
 import { diagram } from "@/vis/diagram/aether";
 
-const { CORNER_ATTRIBUTE: CORNER, PART_ATTRIBUTE: PART } = Segmented;
+const {
+  CORNER_ATTRIBUTE: CORNER,
+  END_ATTRIBUTE: END,
+  PART_ATTRIBUTE: PART,
+} = Segmented;
 
 const SIZE = { width: 40, height: 40 };
 
@@ -43,7 +52,20 @@ const LINE: Lines.Line = {
   labels: [],
 };
 
+const EDGES: Edge[] = [{ id: "edge", source: "a", target: "b" }];
+
 const spec = Segmented.createSpec("pipe", "Pipe", "tube", Lines.tubeWidth);
+
+type Flow = ReturnType<typeof useReactFlowStoreApi>;
+
+/** Probe hands the flow's stores to a spec. */
+const Probe = ({ flow }: { flow: RefObject<Flow | null> }): null => {
+  const store = useReactFlowStoreApi();
+  useLayoutEffect(() => {
+    flow.current = store;
+  }, [flow, store]);
+  return null;
+};
 
 /** LabelHost gives the edge's HTML layer a place to render, as a flow does. */
 const LabelHost = (): null => {
@@ -63,11 +85,14 @@ const renderEdge = (
   selected = false,
   onChange = vi.fn(),
   config = spec.defaultConfig(),
+  highlighted = false,
 ) => {
   const lines = Lines.createStore();
+  const flow: RefObject<Flow | null> = { current: null };
   const { container } = render(
-    <ReactFlowProvider defaultNodes={NODES}>
+    <ReactFlowProvider defaultNodes={NODES} defaultEdges={EDGES}>
       <LabelHost />
+      <Probe flow={flow} />
       <Lines.Context value={lines}>
         <svg>
           <spec.Edge
@@ -77,6 +102,7 @@ const renderEdge = (
             sourceNode="a"
             targetNode="b"
             selected={selected}
+            highlighted={highlighted}
             config={config}
             onChange={onChange}
           />
@@ -84,7 +110,24 @@ const renderEdge = (
       </Lines.Context>
     </ReactFlowProvider>,
   );
-  return { container, lines };
+  const isSelected = (): boolean | undefined =>
+    flow.current?.edgesStore.getState().edges.find((e) => e.id === "edge")?.selected;
+  return { container, lines, isSelected };
+};
+
+const POINTER = { pointerId: 1, button: 0, isPrimary: true };
+
+/** drag presses at from, moves to, and lets go there. */
+const drag = async (
+  el: Element,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  init: Partial<PointerEventInit> = {},
+): Promise<void> => {
+  fireEvent.pointerDown(el, { ...POINTER, ...init, clientX: from.x, clientY: from.y });
+  fireEvent.pointerMove(window, { ...POINTER, clientX: to.x, clientY: to.y });
+  await act(async () => await scheduler.nextFrame());
+  fireEvent.pointerUp(window, { ...POINTER, clientX: to.x, clientY: to.y });
 };
 
 describe("Segmented", () => {
@@ -215,6 +258,93 @@ describe("Segmented", () => {
     expect(onChange).toHaveBeenCalledWith({
       label: { ...label, positions: [{ along: expect.closeTo(0.3), below: true }] },
     });
+  });
+
+  describe("a drag on the body", () => {
+    const BODY = ".pluto-diagram-edge__body";
+
+    it("should slide the part under the pointer and select the line on release", async () => {
+      const onChange = vi.fn();
+      const { container, lines, isSelected } = renderEdge(false, onChange);
+      act(() => lines.commit([LINE]));
+      await drag(container.querySelector(BODY)!, { x: 198, y: 40 }, { x: 228, y: 40 });
+      expect(onChange).toHaveBeenCalledWith({
+        bends: [
+          { x: 230, y: 20 },
+          { x: 230, y: 60 },
+        ],
+        segments: [],
+      });
+      expect(isSelected()).toBe(true);
+    });
+
+    it("should leave a press that stays still as a click", async () => {
+      const onChange = vi.fn();
+      const { container, lines, isSelected } = renderEdge(false, onChange);
+      act(() => lines.commit([LINE]));
+      await drag(container.querySelector(BODY)!, { x: 198, y: 40 }, { x: 199, y: 41 });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(isSelected()).toBeFalsy();
+    });
+
+    it("should leave an ⌥-drag to the pen, which branches", async () => {
+      const onChange = vi.fn();
+      const { container, lines } = renderEdge(false, onChange);
+      act(() => lines.commit([LINE]));
+      await drag(
+        container.querySelector(BODY)!,
+        { x: 198, y: 40 },
+        { x: 228, y: 40 },
+        { altKey: true },
+      );
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("an end grip", () => {
+    const gripOf = (end: string): HTMLElement =>
+      document.querySelector<HTMLElement>(`[${END}="${end}"]`)!;
+
+    it("should sit back from a tee, so the tee's grip shows beside it", () => {
+      const { lines } = renderEdge(true);
+      act(() => lines.commit([LINE], new Map([["a", { x: 0, y: 0 }]])));
+      expect(gripOf("source").style).toMatchObject({ left: "54px", top: "20px" });
+      expect(gripOf("target").style).toMatchObject({ left: "402px", top: "60px" });
+    });
+
+    it("should sit back at most half of a short part", () => {
+      const { lines } = renderEdge(true);
+      const points = [{ x: 38, y: 20 }, { x: 58, y: 20 }, ...LINE.points.slice(2)];
+      act(() => lines.commit([{ ...LINE, points }], new Map([["a", { x: 0, y: 0 }]])));
+      expect(gripOf("source").style).toMatchObject({ left: "48px", top: "20px" });
+    });
+  });
+
+  it("should mark its band while a junction it follows is under the pointer", () => {
+    const { container, lines } = renderEdge();
+    act(() => lines.commit([LINE]));
+    const band = () => container.querySelector(".pluto-diagram-edge__band");
+    const FOLLOWS = "pluto-diagram-edge__band--follows";
+    act(() => lines.setHot("b"));
+    expect(band()?.classList).toContain(FOLLOWS);
+    act(() => lines.setHot("c"));
+    expect(band()?.classList).not.toContain(FOLLOWS);
+  });
+
+  it("should mark its band while the schematic outlines it", () => {
+    const HIGHLIGHTED = "pluto-diagram-edge__band--highlighted";
+    const band = (highlighted: boolean) => {
+      const { container, lines } = renderEdge(
+        false,
+        vi.fn(),
+        spec.defaultConfig(),
+        highlighted,
+      );
+      act(() => lines.commit([LINE]));
+      return container.querySelector(".pluto-diagram-edge__band");
+    };
+    expect(band(true)?.classList).toContain(HIGHLIGHTED);
+    expect(band(false)?.classList).not.toContain(HIGHLIGHTED);
   });
 
   it("should cut a corner to 45° on a double click", () => {

@@ -74,6 +74,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/task"
 	"github.com/synnaxlabs/synnax/pkg/api/user"
 	"github.com/synnaxlabs/synnax/pkg/api/view"
+	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -117,7 +118,7 @@ type Transport struct {
 	// CHANNEL
 	ChannelCreate   freighter.UnaryServer[channel.CreateRequest, channel.CreateResponse]
 	ChannelRetrieve freighter.UnaryServer[channel.RetrieveRequest, channel.RetrieveResponse]
-	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, struct{}]
+	ChannelDelete   freighter.UnaryServer[channel.DeleteRequest, channel.DeleteResponse]
 	// ImpactPlan returns what a delete of records would do.
 	ImpactPlan freighter.UnaryServer[apiimpact.PlanRequest, apiimpact.Response]
 	// ImpactApply carries out a delete of records with the caller's picks.
@@ -155,7 +156,7 @@ type Transport struct {
 	KVRetrieve freighter.UnaryServer[kv.RetrieveRequest, kv.RetrieveResponse]
 	KVDelete   freighter.UnaryServer[kv.DeleteRequest, struct{}]
 	// KVDispatch applies path actions to a range key-value pair.
-	KVDispatch freighter.UnaryServer[kv.DispatchRequest, struct{}]
+	KVDispatch freighter.UnaryServer[kv.DispatchRequest, kv.DispatchResponse]
 	// RESOURCE
 	ResourceSearch   freighter.UnaryServer[apiresource.SearchRequest, apiresource.SearchResponse]
 	ResourceRetrieve freighter.UnaryServer[apiresource.RetrieveRequest, apiresource.RetrieveResponse]
@@ -272,14 +273,12 @@ type Transport struct {
 	// NI DEVICE
 	NIDeviceCreate   freighter.UnaryServer[nidevice.CreateRequest, nidevice.CreateResponse]
 	NIDeviceRetrieve freighter.UnaryServer[nidevice.RetrieveRequest, nidevice.RetrieveResponse]
-	NIDeviceUpdate   freighter.UnaryServer[nidevice.UpdateRequest, nidevice.UpdateResponse]
 	NIDeviceDispatch freighter.UnaryServer[nidevice.DispatchRequest, nidevice.DispatchResponse]
 	NIDeviceDelete   freighter.UnaryServer[nidevice.DeleteRequest, struct{}]
 
 	// NI CHASSIS
 	NIChassisCreate   freighter.UnaryServer[nichassis.CreateRequest, nichassis.CreateResponse]
 	NIChassisRetrieve freighter.UnaryServer[nichassis.RetrieveRequest, nichassis.RetrieveResponse]
-	NIChassisUpdate   freighter.UnaryServer[nichassis.UpdateRequest, nichassis.UpdateResponse]
 	NIChassisDispatch freighter.UnaryServer[nichassis.DispatchRequest, nichassis.DispatchResponse]
 	NIChassisDelete   freighter.UnaryServer[nichassis.DeleteRequest, struct{}]
 
@@ -313,14 +312,12 @@ type Transport struct {
 	// ETHERCAT MASTER
 	EtherCATMasterCreate   freighter.UnaryServer[ethercatmaster.CreateRequest, ethercatmaster.CreateResponse]
 	EtherCATMasterRetrieve freighter.UnaryServer[ethercatmaster.RetrieveRequest, ethercatmaster.RetrieveResponse]
-	EtherCATMasterUpdate   freighter.UnaryServer[ethercatmaster.UpdateRequest, struct{}]
 	EtherCATMasterDispatch freighter.UnaryServer[ethercatmaster.DispatchRequest, ethercatmaster.DispatchResponse]
 	EtherCATMasterDelete   freighter.UnaryServer[ethercatmaster.DeleteRequest, struct{}]
 
 	// ETHERCAT SLAVE
 	EtherCATSlaveCreate   freighter.UnaryServer[ethercatslave.CreateRequest, ethercatslave.CreateResponse]
 	EtherCATSlaveRetrieve freighter.UnaryServer[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse]
-	EtherCATSlaveUpdate   freighter.UnaryServer[ethercatslave.UpdateRequest, struct{}]
 	EtherCATSlaveDispatch freighter.UnaryServer[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse]
 	EtherCATSlaveDelete   freighter.UnaryServer[ethercatslave.DeleteRequest, struct{}]
 
@@ -390,6 +387,7 @@ type Transport struct {
 	ArcCreate            freighter.UnaryServer[arc.CreateRequest, arc.CreateResponse]
 	ArcDelete            freighter.UnaryServer[arc.DeleteRequest, struct{}]
 	ArcRetrieve          freighter.UnaryServer[arc.RetrieveRequest, arc.RetrieveResponse]
+	ArcCalculations      freighter.UnaryServer[arc.CalculationsRequest, arc.CalculationsResponse]
 	ArcDispatch          freighter.UnaryServer[arc.DispatchRequest, arc.DispatchResponse]
 	ArcUpdateTask        freighter.UnaryServer[arc.UpdateTaskRequest, arc.UpdateTaskResponse]
 	ArcRetrieveDirectory freighter.UnaryServer[arcdirectory.RetrieveRequest, arcdirectory.RetrieveResponse]
@@ -701,14 +699,12 @@ func (l *Layer) BindTo(t Transport) {
 		// NI DEVICE
 		t.NIDeviceCreate,
 		t.NIDeviceRetrieve,
-		t.NIDeviceUpdate,
 		t.NIDeviceDispatch,
 		t.NIDeviceDelete,
 
 		// NI CHASSIS
 		t.NIChassisCreate,
 		t.NIChassisRetrieve,
-		t.NIChassisUpdate,
 		t.NIChassisDispatch,
 		t.NIChassisDelete,
 
@@ -749,13 +745,11 @@ func (l *Layer) BindTo(t Transport) {
 		// ETHERCAT MASTER
 		t.EtherCATMasterCreate,
 		t.EtherCATMasterRetrieve,
-		t.EtherCATMasterUpdate,
 		t.EtherCATMasterDispatch,
 		t.EtherCATMasterDelete,
 		// ETHERCAT SLAVE
 		t.EtherCATSlaveCreate,
 		t.EtherCATSlaveRetrieve,
-		t.EtherCATSlaveUpdate,
 		t.EtherCATSlaveDispatch,
 		t.EtherCATSlaveDelete,
 
@@ -805,6 +799,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ArcCreate,
 		t.ArcDelete,
 		t.ArcRetrieve,
+		t.ArcCalculations,
 		t.ArcDispatch,
 		t.ArcUpdateTask,
 		t.ArcRetrieveDirectory,
@@ -1043,14 +1038,12 @@ func (l *Layer) BindTo(t Transport) {
 	// NI DEVICE
 	t.NIDeviceCreate.BindHandler(bind.Write(l.binder, l.NIDevice.Create))
 	t.NIDeviceRetrieve.BindHandler(bind.Read(l.binder, l.NIDevice.Retrieve))
-	t.NIDeviceUpdate.BindHandler(bind.Write(l.binder, l.NIDevice.Update))
 	t.NIDeviceDispatch.BindHandler(bind.Write(l.binder, l.NIDevice.Dispatch))
 	t.NIDeviceDelete.BindHandler(bind.Write(l.binder, l.NIDevice.Delete))
 
 	// NI CHASSIS
 	t.NIChassisCreate.BindHandler(bind.Write(l.binder, l.NIChassis.Create))
 	t.NIChassisRetrieve.BindHandler(bind.Read(l.binder, l.NIChassis.Retrieve))
-	t.NIChassisUpdate.BindHandler(bind.Write(l.binder, l.NIChassis.Update))
 	t.NIChassisDispatch.BindHandler(bind.Write(l.binder, l.NIChassis.Dispatch))
 	t.NIChassisDelete.BindHandler(bind.Write(l.binder, l.NIChassis.Delete))
 
@@ -1093,7 +1086,6 @@ func (l *Layer) BindTo(t Transport) {
 	// ETHERCAT MASTER
 	t.EtherCATMasterCreate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Create))
 	t.EtherCATMasterRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATMaster.Retrieve))
-	t.EtherCATMasterUpdate.BindHandler(bind.Write(l.binder, l.EtherCATMaster.Update))
 	t.EtherCATMasterDispatch.BindHandler(
 		bind.Write(l.binder, l.EtherCATMaster.Dispatch),
 	)
@@ -1101,7 +1093,6 @@ func (l *Layer) BindTo(t Transport) {
 	// ETHERCAT SLAVE
 	t.EtherCATSlaveCreate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Create))
 	t.EtherCATSlaveRetrieve.BindHandler(bind.Read(l.binder, l.EtherCATSlave.Retrieve))
-	t.EtherCATSlaveUpdate.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Update))
 	t.EtherCATSlaveDispatch.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Dispatch))
 	t.EtherCATSlaveDelete.BindHandler(bind.Write(l.binder, l.EtherCATSlave.Delete))
 
@@ -1165,6 +1156,9 @@ func (l *Layer) BindTo(t Transport) {
 		bind.WritePrepared(l.binder, l.Arc.PrepareDelete, l.Arc.Delete),
 	)
 	t.ArcRetrieve.BindHandler(l.Arc.Compiled(bind.Read(l.binder, l.Arc.Retrieve)))
+	t.ArcCalculations.BindHandler(
+		l.Arc.Calculations(bind.Read(l.binder, l.Arc.CheckCalculations)),
+	)
 	t.ArcDispatch.BindHandler(bind.Write(l.binder, l.Arc.Dispatch))
 	t.ArcUpdateTask.BindHandler(
 		bind.WritePrepared(l.binder, l.Arc.PrepareUpdateTask, l.Arc.UpdateTask),
@@ -1194,7 +1188,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Held:        auth.HeldTables(),
 		Owned:       append(panel.OwnedTables(), certificate.OwnedTables()...),
 		OwnedPlaces: panel.OwnedPlaces(),
-		Implied:     channel.ImpliedTables(),
+		Mirrors:     svcchannel.MirrorTables(),
 		Vouched:     secret.Vouched(cfg.Service.Certificate),
 	}); err != nil {
 		return nil, err
@@ -1281,12 +1275,14 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 		Channel: cfg.Service.Channel,
 		Status:  cfg.Service.Status,
 		Impact:  cfg.Service.Impact,
+		Tree:    cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}
 	if l.Impact, err = apiimpact.NewService(apiimpact.ServiceConfig{
 		RBAC:   cfg.Service.RBAC,
 		Impact: cfg.Service.Impact,
+		Tree:   cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}

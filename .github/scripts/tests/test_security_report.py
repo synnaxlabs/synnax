@@ -11,7 +11,6 @@ import json
 import shutil
 import subprocess
 import sys
-import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -19,7 +18,8 @@ from typing import Any
 
 import pytest
 
-from security_report import LINEAR_URL, Finding, Send, main, read_findings
+from linear_app import LINEAR_URL, Send
+from security_report import Finding, main, read_findings
 
 
 def result(rule: str, level: str, uri: str, line: int) -> dict[str, Any]:
@@ -60,6 +60,13 @@ class TestReadFindings:
                 }
             ]
         }
+        assert read_findings(sarif) == [Finding("a", "error", "x.go:3", "a at x.go")]
+
+    def test_should_skip_suppressed_results(self) -> None:
+        """Should not count a result that a skip comment suppresses."""
+        suppressed = result("b", "warning", "main.tf", 9)
+        suppressed["suppressions"] = [{"kind": "inSource", "justification": "why"}]
+        sarif = {"runs": [{"results": [result("a", "error", "x.go", 3), suppressed]}]}
         assert read_findings(sarif) == [Finding("a", "error", "x.go:3", "a at x.go")]
 
 
@@ -210,20 +217,6 @@ class TestPublish:
         ]
 
 
-@pytest.fixture
-def key() -> Iterator[tuple[list[str], str]]:
-    """A gpg command with a fresh key pair, and the armored private key."""
-    # A short home, since the gpg-agent socket path has a length limit.
-    with tempfile.TemporaryDirectory(dir="/tmp") as home:
-        gpg = ["gpg", "--homedir", home, "--batch", "--quiet", "--passphrase", ""]
-        uid = "Report <report@example.com>"
-        generate = [*gpg, "--quick-gen-key", uid, "default", "default", "never"]
-        subprocess.run(generate, check=True, capture_output=True)
-        export = [*gpg, "--pinentry-mode", "loopback", "--armor"]
-        yield gpg, subprocess.check_output([*export, "--export-secret-keys"], text=True)
-        subprocess.run(["gpgconf", "--homedir", home, "--kill", "all"], check=True)
-
-
 @pytest.mark.skipif(shutil.which("gpg") is None, reason="needs gpg")
 @pytest.mark.skipif(sys.platform == "win32", reason="needs a POSIX /tmp")
 class TestAgents:
@@ -282,19 +275,26 @@ class TestAgents:
         assert main([str(tmp_path), "--agents"]) == 1
         assert "## agent-authn: failed" in (tmp_path / "report.md").read_text()
 
+    @pytest.mark.parametrize(
+        "report",
+        [
+            "No findings.\n\nI read every file.\n",
+            "I checked each entry point.\n\nNo findings.\n\nI read every file.\n",
+            "No findings. I read a.go.\n",
+        ],
+    )
     def test_should_keep_a_report_with_no_findings(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         key: tuple[list[str], str],
+        report: str,
     ) -> None:
-        """Should accept the documented response and the line that follows it."""
+        """Should accept a line that starts with `No findings.` anywhere."""
         gpg, private = key
         encrypt = [*gpg, "--armor", "--trust-model", "always", "--encrypt", "-r"]
         armor = subprocess.check_output(
-            [*encrypt, "report@example.com"],
-            input="No findings.\n\nI read every file.\n",
-            text=True,
+            [*encrypt, "report@example.com"], input=report, text=True
         )
         jobs = {"authn": {"result": "success", "outputs": {"report": armor}}}
         for area, job in jobs.items():

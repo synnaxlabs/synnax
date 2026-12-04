@@ -72,6 +72,18 @@ class Operation(BaseModel):
     )
 
 
+class CommandStatePair(BaseModel):
+    """Is the pair of channels that writes to one port.
+
+    Attributes:
+        command: Is the channel that commands the port.
+        state: Is the channel that holds the state of the port.
+    """
+
+    command: Key = Field(gt=0, le=4294967295)
+    state: Key | None = Field(default=None, ge=0, le=4294967295)
+
+
 class Use(BaseModel):
     """Is a record that reads or writes a channel.
 
@@ -165,7 +177,7 @@ class Order(BaseModel):
     """Is a sort of channels.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -220,6 +232,7 @@ class Payload(BaseModel):
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -237,6 +250,7 @@ class Payload(BaseModel):
     group: group_.Key | None = None
     uses: list[Use] | None = None
     path: str | None = None
+    description: str = Field(max_length=1024, default="")
 
     @_override
     def __hash__(self) -> int:
@@ -249,12 +263,17 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the channels to retrieve. An absent where selects all of them.
         search_term: Keeps the channels that match the term, closest match first.
-        order: Sorts the channels. An absent order sorts them by key.
+        order: Sorts the channels. An absent order returns them in no set order.
         after: Starts the channels strictly past this position in their order.
         limit: Is the most channels to return.
         include_status: Includes the status of each record.
         include_uses: Includes the uses of each record.
         include_path: Includes the path of each record.
+        strict: Looks up each key, name, and path of the where as the Core does: a name
+            is the channel of that name at the top level, and a missing one fails as not
+            found. A strict where holds only key, name, and path matches, at the top
+            level or as the branches of one or. A strict retrieve takes no search term,
+            order, cursor, or limit.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -267,6 +286,7 @@ class RetrieveRequest(BaseModel):
     include_status: bool = False
     include_uses: bool = False
     include_path: bool = False
+    strict: bool = False
 
 
 class New(BaseModel):
@@ -302,6 +322,7 @@ class New(BaseModel):
         path: Is the names of the channel's folders from the top, then its name, joined
             by '.'. It is filled only when a retrieve request asks for it, and only when
             the caller can retrieve every folder on it.
+        description: Is free text that says what the channel holds.
     """
 
     key: Key = Field(default=Key(0), ge=0, le=4294967295)
@@ -319,6 +340,7 @@ class New(BaseModel):
     group: group_.Key | None = None
     uses: list[Use] | None = Field(default=None, exclude=True)
     path: str | None = Field(default=None, exclude=True)
+    description: str = Field(max_length=1024, default="")
 
     @_override
     def __hash__(self) -> int:

@@ -161,6 +161,9 @@ var _ = Describe("AllIntegrations", func() {
 			"modbus",
 			"ni",
 			"opc",
+			"serial",
+			"tcp",
+			"udp",
 		))
 	})
 })

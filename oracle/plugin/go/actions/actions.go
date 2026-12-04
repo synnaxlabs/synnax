@@ -34,13 +34,13 @@ import (
 
 // Options configures the actions plugin output.
 type Options struct {
-	// FileNamePattern is the basename written for each output package.
-	FileNamePattern string
+	// FilenamePattern is the basename written for each output package.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the production defaults: actions.gen.go.
 func DefaultOptions() Options {
-	return Options{FileNamePattern: "actions.gen.go"}
+	return Options{FilenamePattern: "actions.gen.go"}
 }
 
 // Plugin emits the generated action codec.
@@ -72,7 +72,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.Options.FileNamePattern,
+			Path:    outputPath + "/" + p.Options.FilenamePattern,
 			Content: content,
 		})
 	}

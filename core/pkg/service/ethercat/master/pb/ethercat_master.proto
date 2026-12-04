@@ -102,17 +102,3 @@ message Identity {
   // its index.
   repeated string slaves = 4;
 }
-
-// Configuration holds the master fields that the user owns.
-message Configuration {
-  // name is a human-readable name for the master.
-  string name = 1;
-}
-
-// Update is a write to one field group of a master.
-message Update {
-  oneof variant {
-    Identity identity = 1;
-    Configuration configuration = 2;
-  }
-}

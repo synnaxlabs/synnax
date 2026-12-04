@@ -556,7 +556,7 @@ var _ = Describe("Delete", func() {
 				Create(ctx, r.ResourceID(), "driver", 0)
 			return err
 		})).To(Succeed())
-		_, token := MustSucceed2(svc.Auth.Login(ctx, auth.Proof{
+		_, token := MustSucceed2(svc.Auth.LogIn(ctx, auth.Proof{
 			Variant: auth.APIKeyProof{
 				APIKeyCredentials: auth.APIKeyCredentials{Key: key},
 			},
@@ -579,6 +579,7 @@ var _ = Describe("Delete", func() {
 			r, token := createLoggedIn(ctx)
 			needs := deleteNeeds(ctx, r)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, needs[1].object})
 			Expect(del(
 				AuthedCtx(ctx, u),
 				apirack.DeleteRequest{Keys: []rack.Key{r.Key}},

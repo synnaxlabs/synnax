@@ -43,6 +43,7 @@ PageType = (
         "kafka_read",
         "kafka_write",
         "tcp_read",
+        "tcp_write",
     ]
 )
 
@@ -68,6 +69,7 @@ _PAGE_LABELS: dict[PageType, str] = {
     "kafka_read": "Kafka read task",
     "kafka_write": "Kafka write task",
     "tcp_read": "TCP read task",
+    "tcp_write": "TCP write task",
 }
 
 

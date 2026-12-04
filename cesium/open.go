@@ -16,9 +16,11 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/meta"
 	"github.com/synnaxlabs/cesium/internal/unary"
+	"github.com/synnaxlabs/x/encoding"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/observe"
@@ -75,6 +77,8 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	db.mu.indexRetains = make(map[channel.Key]func())
 	db.drops.pending = make(set.Set[*unary.DB])
 	db.mu.virtualDirs = set.New[channel.Key]()
+	db.mu.creating = make(set.Set[channel.Key])
+	db.mu.skippedDirs = set.New[channel.Key]()
 	if err = db.openChannels(ctx, info); err != nil {
 		return nil, err
 	}
@@ -123,15 +127,75 @@ func (db *DB) openChannels(ctx context.Context, info []fs.FileInfo) error {
 			if !errors.Is(err, meta.ErrInvalid) {
 				return err
 			}
+			db.mu.skippedDirs.Add(key)
 			db.errorHandler(channel.Wrap(key, errors.Wrap(
 				err,
 				"skipped a channel whose metadata or index is invalid",
 			)))
 		}
 	}
+	if err := db.retainSkippedIndexes(ctx); err != nil {
+		return err
+	}
 	db.finishDrops(dirs)
 	db.removeDirs(detached...)
 	return nil
+}
+
+// retainSkippedIndexes takes a retain on the index that the metadata of each skipped
+// directory names, as an open data channel does, so the index of a deleted channel
+// stays while a skipped directory names it. A delete of the skipped directory, or
+// Close, releases the retain.
+func (db *DB) retainSkippedIndexes(ctx context.Context) error {
+	for _, key := range lo.Keys(db.mu.skippedDirs) {
+		dir, err := db.fs.Sub(keyToDirName(key))
+		if err != nil {
+			return err
+		}
+		idx, err := namedIndex(ctx, dir, db.metaCodec)
+		if err != nil {
+			return err
+		}
+		if idx == 0 {
+			continue
+		}
+		idxDB, err := db.openIndex(ctx, idx)
+		// An index that does not load has no files for the retain to keep.
+		if errors.Is(err, meta.ErrInvalid) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		release, err := idxDB.Retain()
+		if err != nil {
+			return err
+		}
+		db.mu.indexRetains[key] = release
+	}
+	return nil
+}
+
+// namedIndex returns the index that the metadata file in dir names, or zero when the
+// file is missing, does not decode, or names no index. It reads the file as stored, so
+// it finds the index of a channel whose metadata does not validate.
+func namedIndex(
+	ctx context.Context,
+	dir fs.FS,
+	codec encoding.Codec,
+) (ChannelKey, error) {
+	exists, err := dir.Exists(meta.File)
+	if err != nil || !exists {
+		return 0, err
+	}
+	ch, err := meta.Read(ctx, dir, codec)
+	if errors.Is(err, meta.ErrInvalid) {
+		return 0, nil
+	}
+	if err != nil || ch.IsIndex {
+		return 0, err
+	}
+	return ch.Index, nil
 }
 
 // finishDrops drops each channel with a live intent. dirs holds the keys of the channel
@@ -153,14 +217,9 @@ func (db *DB) openUnary(
 	ctx context.Context,
 	ch Channel,
 	fs fs.FS,
-	asIndex bool,
 ) (err error) {
-	if _, isOpen := db.mu.dbs.unary[ch.Key]; isOpen {
-		return nil
-	}
 	u, err := unary.Open(ctx, unary.Config{
 		FS:              fs,
-		MetaCodec:       db.metaCodec,
 		Channel:         ch,
 		Instrumentation: db.Instrumentation,
 		FileSize:        db.fileSize,
@@ -168,6 +227,7 @@ func (db *DB) openUnary(
 		OnHistoryChange: func(ctx context.Context, tr telem.TimeRange) {
 			db.historyChanges.Notify(ctx, HistoryChange{Key: ch.Key, TimeRange: tr})
 		},
+		ErrorHandler: func(err error) { db.errorHandler(channel.Wrap(ch.Key, err)) },
 	})
 	if err != nil {
 		return err
@@ -177,14 +237,6 @@ func (db *DB) openUnary(
 			err = errors.Combine(err, u.Close())
 		}
 	}()
-	// A damaged metadata file can name a data channel as an index. Refusing it before
-	// it opens its own index keeps a cycle of such names from recursing.
-	if asIndex && !u.Channel().IsIndex {
-		return errors.Mark(
-			errors.Wrap(validate.ErrValidation, "not an index"),
-			meta.ErrInvalid,
-		)
-	}
 	// For non-index channels, resolve the index DB. The index DB is always a
 	// fixed-density unary DB (index channels are TimestampT with IsIndex=true).
 	if u.Channel().Index != 0 && !u.Channel().IsIndex {
@@ -221,6 +273,8 @@ func (db *DB) openIndex(ctx context.Context, key ChannelKey) (unary.DB, error) {
 		if err := db.loadChannel(ctx, key, true); err != nil {
 			return unary.DB{}, errors.Wrap(channel.Wrap(key, err), "index")
 		}
+		// The second read of a skipped index can load it.
+		db.mu.skippedDirs.Remove(key)
 		if idxDB, ok = db.mu.dbs.unary[key]; !ok {
 			return unary.DB{}, errors.Mark(
 				validate.PathedError(indexChannelNotFoundError(key), "index"),
@@ -236,40 +290,60 @@ func (db *DB) openIndex(ctx context.Context, key ChannelKey) (unary.DB, error) {
 	return idxDB, nil
 }
 
-// loadChannel opens the channel of the directory of key, which must be an index when
-// asIndex is true. A read can get bytes that the disk does not hold, so loadChannel
-// reads the metadata again when the first open fails with meta.ErrInvalid. The error
-// wraps meta.ErrInvalid when the directory has no metadata file, or its metadata is
-// invalid on both reads.
+// loadChannel opens the channel of the directory of key, unless it is open. The channel
+// must be an index when asIndex is true. A read can get bytes that the disk does not
+// hold, so loadChannel reads the metadata again when the first read is invalid. The
+// error wraps meta.ErrInvalid when the directory has no metadata file, when its
+// metadata is invalid on both reads, or when it names a data channel and asIndex is
+// true.
 func (db *DB) loadChannel(ctx context.Context, key ChannelKey, asIndex bool) error {
-	exists, err := db.fs.Exists(path.Join(keyToDirName(key), meta.File))
+	if _, isOpen := db.mu.dbs.unary[key]; isOpen {
+		return nil
+	}
+	dir := keyToDirName(key)
+	exists, err := db.fs.Exists(path.Join(dir, meta.File))
 	if err != nil {
 		return err
 	}
 	if !exists {
 		return errors.Wrap(meta.ErrInvalid, "no metadata file")
 	}
-	ch := Channel{Key: key}
-	if err = db.openChannel(ctx, ch, asIndex); !errors.Is(err, meta.ErrInvalid) {
-		return err
-	}
-	return db.openChannel(ctx, ch, asIndex)
-}
-
-// openChannel opens the channel in the directory of ch.Key. A directory whose metadata
-// names a virtual channel holds no storage: openChannel records its key and leaves the
-// directory in place. A channel opened asIndex must be an index.
-func (db *DB) openChannel(ctx context.Context, ch Channel, asIndex bool) error {
-	fs, err := db.fs.Sub(keyToDirName(ch.Key))
+	fs, err := db.fs.Sub(dir)
 	if err != nil {
 		return err
 	}
-	err = db.openUnary(ctx, ch, fs, asIndex)
-	if errors.Is(err, unary.ErrVirtual) {
+	ch, err := meta.Load(ctx, fs, key, db.metaCodec)
+	if errors.Is(err, meta.ErrInvalid) {
+		ch, err = meta.Load(ctx, fs, key, db.metaCodec)
+	}
+	if err != nil {
+		return errors.Skip(err, meta.ErrIgnoreChannel)
+	}
+	return db.openChannel(ctx, ch, fs, asIndex)
+}
+
+// openChannel opens ch, whose directory is fs. A virtual channel holds no storage:
+// openChannel records its key and leaves the directory in place. A channel opened
+// asIndex must be an index.
+func (db *DB) openChannel(
+	ctx context.Context,
+	ch Channel,
+	fs fs.FS,
+	asIndex bool,
+) error {
+	if ch.Virtual {
 		db.mu.virtualDirs.Add(ch.Key)
 		return nil
 	}
-	return errors.Skip(err, meta.ErrIgnoreChannel)
+	// A damaged metadata file can name a data channel as an index. Refusing it before
+	// it opens its own index keeps a cycle of such names from recursing.
+	if asIndex && !ch.IsIndex {
+		return errors.Mark(
+			errors.Wrap(validate.ErrValidation, "not an index"),
+			meta.ErrInvalid,
+		)
+	}
+	return db.openUnary(ctx, ch, fs)
 }
 
 func openFS(opts *options) error {

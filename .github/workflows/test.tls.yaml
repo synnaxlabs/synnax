@@ -151,13 +151,11 @@ jobs:
           exit 1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: latest-known
-          cache-dependency-glob: uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Set up pnpm
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build the TypeScript client
         run: pnpm build:client

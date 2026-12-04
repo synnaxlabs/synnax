@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package meta reads and writes the metadata file that describes the channel in each
+// channel directory.
 package meta
 
 import (
@@ -31,54 +33,48 @@ var ErrInvalid = errors.New("invalid channel metadata")
 // ignored when opening a DB.
 var ErrIgnoreChannel = errors.New("channel should be ignored")
 
-// Open reads the metadata file for a database whose data is kept in fsys and is encoded
-// by the provided encoder. If the file does not exist, it will be created and synced
-// with its directory. If the file does exist, it will be read and migrated to the
-// current version in memory, and keeps its stored version. The provided channel should
-// have all fields required by the DB correctly set. The error wraps ErrInvalid when the
-// file does not decode or validate, or names a channel other than ch.Key.
-func Open(
+// Load reads the metadata file in fsys, which holds the channel key, and migrates it to
+// the current version in memory. The record keeps its stored version. It returns
+// ErrIgnoreChannel when the migration ignores the channel. The error wraps ErrInvalid
+// when the file does not decode or validate, or names a channel other than key.
+func Load(
 	ctx context.Context,
 	fsys fs.FS,
-	ch channel.Channel,
-	codec encoding.Codec,
+	key channel.Key,
+	codec encoding.Decoder,
 ) (channel.Channel, error) {
-	exists, err := fsys.Exists(File)
+	read, err := Read(ctx, fsys, codec)
 	if err != nil {
 		return channel.Channel{}, err
 	}
-	if exists {
-		read, err := Read(ctx, fsys, codec)
-		if err != nil {
-			return channel.Channel{}, err
-		}
-		state := migrate.Migrate(migrate.DBState{Channel: read, FS: fsys})
-		if state.ShouldIgnoreChannel {
-			return channel.Channel{}, ErrIgnoreChannel
-		}
-		if err := state.Channel.Validate(); err != nil {
-			return channel.Channel{}, errors.Mark(err, ErrInvalid)
-		}
-		if state.Channel.Key != ch.Key {
-			return channel.Channel{}, errors.Mark(errors.Newf(
-				"metadata names channel <%d> in the directory of channel <%d>",
-				state.Channel.Key,
-				ch.Key,
-			), ErrInvalid)
-		}
-		return state.Channel, nil
+	state := migrate.Migrate(migrate.DBState{Channel: read, FS: fsys})
+	if state.ShouldIgnoreChannel {
+		return channel.Channel{}, ErrIgnoreChannel
 	}
+	if err := state.Channel.Validate(); err != nil {
+		return channel.Channel{}, errors.Mark(err, ErrInvalid)
+	}
+	if state.Channel.Key != key {
+		return channel.Channel{}, errors.Mark(errors.Newf(
+			"metadata names channel <%d> in the directory of channel <%d>",
+			state.Channel.Key,
+			key,
+		), ErrInvalid)
+	}
+	return state.Channel, nil
+}
+
+// Write validates ch and writes it to the metadata file in fsys, in place of any file
+// there, then syncs the file with its directory.
+func Write(fsys fs.FS, ch channel.Channel, codec encoding.Codec) error {
 	if err := ch.Validate(); err != nil {
-		return channel.Channel{}, err
+		return err
 	}
 	data, err := codec.Encode(ch)
 	if err != nil {
-		return channel.Channel{}, err
+		return err
 	}
-	if err := fs.WriteFileSynced(fsys, File, data); err != nil {
-		return channel.Channel{}, err
-	}
-	return ch, nil
+	return fs.WriteFileSynced(fsys, File, data)
 }
 
 // Read reads the metadata file for a database whose data is kept in fs and is encoded

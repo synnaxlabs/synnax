@@ -10,17 +10,23 @@
 from pydantic import BaseModel
 
 from freighter import UnaryClient
-from synnax import resource
+from synnax import group, resource
 from synnax.channel import types_gen as channel
 from synnax.exceptions import ValidationError
 from synnax.impact.types_gen import (
     ApplyRequest,
     Change,
     DeleteChange,
+    DeleteGroupsChange,
+    DeleteGroupsResponse,
     DeleteResponse,
     Effect,
+    MoveChannelsChange,
+    MoveChannelsResponse,
     Plan,
     PlanRequest,
+    UngroupGroupsChange,
+    UngroupGroupsResponse,
 )
 
 
@@ -51,6 +57,47 @@ def delete_channels(keys: list[channel.Key]) -> DeleteChange:
     return DeleteChange(records=[channel.resource_id(key) for key in keys])
 
 
+def delete_groups(keys: list[group.Key]) -> DeleteGroupsChange:
+    """Returns the change that deletes the channel folders with keys and their
+    tombstones.
+    """
+    return DeleteGroupsChange(groups=keys)
+
+
+def ungroup_groups(keys: list[group.Key]) -> UngroupGroupsChange:
+    """Returns the change that moves the channels, folders, and tombstones in the
+    channel folders with keys to their parents, then deletes the folders.
+    """
+    return UngroupGroupsChange(groups=keys)
+
+
+def move_channels(
+    keys: list[channel.Key], to: group.Key | None = None
+) -> MoveChannelsChange:
+    """Returns the change that moves the channels with keys to the channel folder to, or
+    out of any folder for None, and heals each tombstone at a new path.
+    """
+    return MoveChannelsChange(channels=keys, group=to)
+
+
+def _response_type(
+    change: Change,
+) -> (
+    type[DeleteResponse]
+    | type[DeleteGroupsResponse]
+    | type[UngroupGroupsResponse]
+    | type[MoveChannelsResponse]
+):
+    """Returns the type of the response to change."""
+    if isinstance(change, DeleteGroupsChange):
+        return DeleteGroupsResponse
+    if isinstance(change, UngroupGroupsChange):
+        return UngroupGroupsResponse
+    if isinstance(change, MoveChannelsChange):
+        return MoveChannelsResponse
+    return DeleteResponse
+
+
 class Client:
     """Lists every record that a delete of records touches, and carries it out."""
 
@@ -72,7 +119,7 @@ class Client:
         it. Writes nothing. Raises ValidationError when two picks name one record.
         """
         req = PlanRequest(change=change, picks=_wire_picks(picks), hidden=hidden)
-        return self._client.send("/impact/plan", req, DeleteResponse).plan
+        return self._client.send("/impact/plan", req, _response_type(change)).plan
 
     def apply(
         self,
@@ -90,4 +137,4 @@ class Client:
         req = ApplyRequest(
             change=change, token=token, picks=_wire_picks(picks), hidden=hidden
         )
-        return self._client.send("/impact/apply", req, DeleteResponse).plan
+        return self._client.send("/impact/apply", req, _response_type(change)).plan

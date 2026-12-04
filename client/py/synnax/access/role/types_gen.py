@@ -31,7 +31,7 @@ class Order(BaseModel):
     """Is a sort of roles.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -128,7 +128,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the roles to retrieve. An absent where selects all of them.
         search_term: Keeps the roles that match the term, closest match first.
-        order: Sorts the roles. An absent order sorts them by key.
+        order: Sorts the roles. An absent order returns them in no set order.
         after: Starts the roles strictly past this position in their order.
         limit: Is the most roles to return.
     """

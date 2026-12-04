@@ -69,14 +69,30 @@ class Schematic(ConsolePage):
     def select(self, symbols: list[Symbol]) -> None:
         """Replace the selection with `symbols` and show the Properties tab."""
         # A click on a node that is already selected keeps the rest of the selection,
-        # so an empty corner of the canvas clears it first.
+        # so an empty spot of the canvas clears it first.
         if self.pane_locator is None:
             raise RuntimeError("Schematic pane locator not available")
-        self.pane_locator.click(position={"x": 10, "y": 10})
+        self.pane_locator.click(position={"x": self._empty_x(), "y": 10})
         for symbol in symbols:
-            symbol.meta_click()
+            symbol.shift_click()
         self.layout.show_visualization_toolbar()
         self.page.get_by_role("tab", name="Properties", exact=True).click()
+
+    def _empty_x(self) -> float:
+        """The x of an empty spot at the top of the canvas, relative to its pane. In
+        edit mode the layers panel covers the left of the canvas, so the spot is right
+        of the panel.
+        """
+        if self.pane_locator is None:
+            raise RuntimeError("Schematic pane locator not available")
+        layers = self.pane_locator.locator(
+            "xpath=ancestor::*[contains(@class, 'pluto-diagram__container')][1]"
+        ).locator(".console-schematic-layers")
+        pane = self.pane_locator.bounding_box()
+        box = layers.bounding_box() if layers.count() > 0 else None
+        if pane is None or box is None:
+            return 10
+        return box["x"] + box["width"] - pane["x"] + 10
 
     def create_symbol(self, symbol: _SymbolT) -> _SymbolT:
         """Add a symbol to the schematic and configure it.
@@ -163,7 +179,7 @@ class Schematic(ConsolePage):
 
         symbols[0].click()
         for symbol in symbols[1:]:
-            symbol.meta_click()
+            symbol.shift_click()
 
         alignment_button = self.page.get_by_role(
             "button", name=alignment_labels[alignment], exact=True
@@ -173,7 +189,7 @@ class Schematic(ConsolePage):
 
         # Deselect all symbols
         for symbol in symbols:
-            symbol.meta_click()
+            symbol.shift_click()
 
     def distribute(
         self,
@@ -205,13 +221,13 @@ class Schematic(ConsolePage):
 
         symbols[0].click()
         for symbol in symbols[1:]:
-            symbol.meta_click()
+            symbol.shift_click()
 
         distribution_button = self.page.get_by_role("button", name=label, exact=True)
         distribution_button.wait_for(state="visible", timeout=2000)
         distribution_button.click()
         for symbol in symbols:
-            symbol.meta_click()
+            symbol.shift_click()
 
     def rotate(
         self,
@@ -238,7 +254,7 @@ class Schematic(ConsolePage):
         # Select all symbols
         symbols[0].click()
         for symbol in symbols[1:]:
-            symbol.meta_click()
+            symbol.shift_click()
 
         rotation_button = self.page.get_by_role("button", name=label, exact=True)
         rotation_button.wait_for(state="visible", timeout=2000)
@@ -249,7 +265,7 @@ class Schematic(ConsolePage):
 
         # Deselect all symbols
         for symbol in symbols:
-            symbol.meta_click()
+            symbol.shift_click()
 
     def connect_symbols(
         self,
@@ -309,8 +325,8 @@ class Schematic(ConsolePage):
         """Select the edge between two symbol handles by clicking its midpoint.
 
         The orthogonal edge routed between two handles passes through the midpoint
-        of their coordinates, and the edge exposes a wide (30px) interaction path,
-        so a click at that midpoint reliably selects it.
+        of their coordinates. The press zone of an edge is 18 px wide, so a click at
+        that midpoint selects the edge when the route passes within 9 px of it.
         """
         source_x, source_y = self.find_symbol_handle(source_symbol, source_handle)
         target_x, target_y = self.find_symbol_handle(target_symbol, target_handle)

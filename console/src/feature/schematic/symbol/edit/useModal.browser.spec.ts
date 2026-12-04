@@ -101,20 +101,20 @@ const openCreateModal = async ({ createKey, extra }: OpenCreateModalParams = {})
 
 const pickFile = async (
   picker: ReturnType<typeof interceptFilePicker>,
-  fileName: string,
+  filename: string,
   contents: string,
 ) => {
   fireEvent.click(await screen.findByRole("button", { name: "Select file" }));
   await waitFor(() => expect(picker.lastInput()).toBeDefined());
-  picker.selectFiles([fakePickedFile(fileName, contents)]);
+  picker.selectFiles([fakePickedFile(filename, contents)]);
 };
 
 const loadSVG = async (
   picker: ReturnType<typeof interceptFilePicker>,
-  fileName = "flow_meter.svg",
+  filename = "flow_meter.svg",
   contents = SHAPELESS_SVG,
 ) => {
-  await pickFile(picker, fileName, contents);
+  await pickFile(picker, filename, contents);
   await screen.findByText("Parts");
 };
 

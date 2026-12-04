@@ -180,6 +180,24 @@ var _ = Describe("Meta backup", func() {
 		)
 
 		It(
+			"Should keep the data of a deleted index that a kept data channel names",
+			func(ctx SpecContext) {
+				db := openDBOnFS(ctx, fs)
+				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				writeSamples(ctx, db, 1, metaIndexCh.Key, metaDataCh.Key)
+				Expect(db.Delete([]cesium.ChannelKey{metaIndexCh.Key})).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				backUpMeta(fs, backup)
+
+				Expect(cesium.RestoreMeta(fs, backup, "orphans")).To(Succeed())
+				db = openDBOnFS(ctx, fs)
+				frame := MustSucceed(db.Read(ctx, telem.TimeRangeMax, metaDataCh.Key))
+				Expect(frame.Len()).To(BeEquivalentTo(3))
+				Expect(db.Close()).To(Succeed())
+			},
+		)
+
+		It(
 			"Should give back a channel whose delete has not finished with no data and "+
 				"no delete",
 			func(ctx SpecContext) {

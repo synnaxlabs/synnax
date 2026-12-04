@@ -27,28 +27,45 @@ import (
 // keptDataStatusKey is the key of the status that names data with no channel record.
 const keptDataStatusKey = "channel_kept_data"
 
+// dropStatusPrefix starts the key of the status of a pending drop whose storage delete
+// failed. The key of the drop ends it, so a retry updates the status in place.
+const dropStatusPrefix = "channel_drop_failed/"
+
 // deleteStorage deletes the storage of the channels of d, whose records a committed
-// delete removed, then clears d. A failed delete logs its error, raises an error
-// status, and keeps d for the next start. It commits, so it never runs in a commit
-// hook.
+// delete removed, then clears d and its status. A failed delete logs its error, raises
+// an error status that names the keys of d, and keeps d for the next start. It commits,
+// so it never runs in a commit hook.
 func (s *Service) deleteStorage(ctx context.Context, d PendingDrop) {
+	statusKey := dropStatusPrefix + d.Key.String()
 	if err := s.cfg.TS.Delete(Keys(d.Keys).Uint32()); err != nil {
 		s.cfg.L.Error(
 			"failed to delete the storage of deleted channels",
 			zap.Error(err),
 		)
+		keys := lo.Map(d.Keys, func(k Key, _ int) string {
+			return strconv.FormatUint(uint64(k), 10)
+		})
 		s.setStatus(ctx, status.Status[any]{
-			Variant:     status.VariantError,
-			Message:     "Failed to delete the data of deleted channels",
-			Description: err.Error(),
-			Time:        telem.Now(),
+			Key:     statusKey,
+			Variant: status.VariantError,
+			Message: "Failed to delete the data of deleted channels",
+			Description: fmt.Sprintf(
+				"Storage did not delete the data of channels %s. The Core tries again "+
+					"at its next start. %s",
+				strings.Join(keys, ", "),
+				err.Error(),
+			),
+			Time: telem.Now(),
 		})
 		return
 	}
 	if err := s.db.WithTx(ctx, func(tx gorp.Tx) error {
-		return s.pendingDrops.NewDelete().
+		if err := s.pendingDrops.NewDelete().
 			Where(gorp.MatchKeys[uuid.UUID, PendingDrop](d.Key)).
-			Exec(ctx, tx)
+			Exec(ctx, tx); err != nil {
+			return err
+		}
+		return s.cfg.Status.NewWriter(tx).Delete(ctx, statusKey)
 	}); err != nil {
 		s.cfg.L.Error("failed to clear a pending drop", zap.Error(err))
 	}

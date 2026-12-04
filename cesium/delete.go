@@ -84,9 +84,9 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // of the channel go in the background once no writer, iterator, or hold is open on it,
 // in the call or at the close of the last one. The files of an index go only after the
 // files of each channel that it indexes. Delete also removes the directory that an
-// older Core wrote for a virtual channel with one of the keys. Close waits for the
-// removals, and starts none. A removal that fails goes to the error handler, and the
-// next Open removes the files.
+// older Core wrote for a virtual channel with one of the keys, and the directory of a
+// key that Open skipped. Close waits for the removals. A removal that fails goes to the
+// error handler, and the next Open removes the files.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	db.mu.Lock()
@@ -96,7 +96,7 @@ func (db *DB) Delete(keys []ChannelKey) error {
 	}
 	keys = lo.Filter(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
 		_, ok := db.mu.dbs.unary[key]
-		return ok || db.mu.virtualDirs.Contains(key)
+		return ok || db.mu.virtualDirs.Contains(key) || db.mu.skippedDirs.Contains(key)
 	})
 	if len(keys) == 0 {
 		return nil
@@ -113,9 +113,12 @@ func (db *DB) Delete(keys []ChannelKey) error {
 // drop removes the channel key, which has a live intent, from db and drops its files.
 // The caller must hold db.mu.
 func (db *DB) drop(key ChannelKey) {
-	if db.mu.virtualDirs.Contains(key) {
+	if db.mu.virtualDirs.Contains(key) || db.mu.skippedDirs.Contains(key) {
 		db.mu.virtualDirs.Remove(key)
-		db.startRemoval(key, nil)
+		db.mu.skippedDirs.Remove(key)
+		releaseIndex := db.mu.indexRetains[key]
+		delete(db.mu.indexRetains, key)
+		db.startRemoval(key, releaseIndex)
 		return
 	}
 	u := db.mu.dbs.unary[key]
@@ -129,12 +132,13 @@ func (db *DB) drop(key ChannelKey) {
 }
 
 // free starts the removal of the files of the dropped channel u. Once Close starts,
-// free removes nothing, and the next Open removes the files.
+// free removes nothing, and the next Open removes the files, unless a removal that
+// Close waits for frees u as its index.
 func (db *DB) free(u *unary.DB, releaseIndex func()) {
 	db.drops.Lock()
 	defer db.drops.Unlock()
 	db.drops.pending.Remove(u)
-	if db.closed.Load() {
+	if db.closed.Load() && db.releasing.Load() == 0 {
 		if releaseIndex != nil {
 			db.drops.kept = append(db.drops.kept, releaseIndex)
 		}
@@ -170,7 +174,11 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			db.errorHandler(channel.Wrap(key, err))
 		}
 		if releaseIndex != nil {
+			// The free of the index runs in the release, and Close waits for this
+			// removal, so the index's removal can start after Close starts.
+			db.releasing.Add(1)
 			releaseIndex()
+			db.releasing.Add(-1)
 		}
 	})
 }

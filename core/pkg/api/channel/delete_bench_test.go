@@ -41,6 +41,7 @@ func BenchmarkDelete(b *testing.B) {
 		Channel: layer.Channel,
 		Status:  layer.Status,
 		Impact:  layer.Impact,
+		Tree:    layer.Tree,
 	})
 	if err != nil {
 		b.Fatalf("failed to open the API service: %v", err)

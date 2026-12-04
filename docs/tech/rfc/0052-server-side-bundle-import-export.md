@@ -157,7 +157,7 @@ Each bundle root gets its own typed endpoint pair:
 
 A unified `imex/import-bundle` endpoint with a bundle registry was rejected (§6.1). All
 four endpoints use the existing `FileTransport` upload/download machinery. Import params
-carry only `{file_name}`; the extension-stripped file name is the name fallback for
+carry only `{file_name}`; the extension-stripped filename is the name fallback for
 legacy bundles without a manifest. The endpoints are HTTP-only, like the existing imex
 pair.
 
@@ -341,7 +341,7 @@ Phases 3 and 4 are independent after Phase 2 and can land in either order.
 - **6.4 A reference is the target's path from the bundle root.** Keeping source
   `ontology.ID`s mapped through the manifest was rejected: it forces a foreign key space
   on the user and duplicates the directory. Bundle-local opaque IDs and bundle-global
-  bare file names were rejected too. The costs are one bundle encoding per
+  bare filenames were rejected too. The costs are one bundle encoding per
   reference-carrying type and renames that rewrite referring members; in exchange, a
   missed reference names an absent file and errors instead of dangling silently.
   _(Amended by RFC 0119 §4.6: a reference to a channel is the channel's full path on the
@@ -385,7 +385,7 @@ Phases 3 and 4 are independent after Phase 2 and can land in either order.
 
 ## 7 Open questions
 
-- **Reference fields that cannot hold a file name**: Lineplots and schematics bind
+- **Reference fields that cannot hold a filename**: Lineplots and schematics bind
   channels and ranges through raw key fields that cannot hold a path, so a bundle
   carries the source cluster's keys, which resolve correctly only there. This is a
   standing gap, not a regression; decide before strongly typed tasks or channels join a

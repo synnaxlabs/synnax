@@ -1161,7 +1161,7 @@ var _ = Describe("Layer", func() {
 				}))
 			}
 			first := open("p1")
-			_, token := MustSucceed2(first.Auth.Login(ctx, auth.Proof{
+			_, token := MustSucceed2(first.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "root", Password: "p1"},
 				},
@@ -1195,7 +1195,7 @@ var _ = Describe("Layer", func() {
 				authv0.SecureCredentials{Username: "alice", Password: hash},
 			)).To(Succeed())
 			layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
-			session, _ := MustSucceed2(layer.Auth.Login(ctx, auth.Proof{
+			session, _ := MustSucceed2(layer.Auth.LogIn(ctx, auth.Proof{
 				Variant: auth.PasswordProof{
 					Credentials: auth.Credentials{Username: "alice", Password: "p"},
 				},
@@ -1484,10 +1484,13 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Role", resource.TypeRole),
 		Entry("Schematic", resource.TypeSchematic),
 		Entry("SchematicSymbol", resource.TypeSchematicSymbol),
+		Entry("SerialPort", resource.TypeSerialPort),
 		Entry("SiftEnvironment", resource.TypeSiftEnvironment),
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
 		Entry("Task", resource.TypeTask),
+		Entry("TCPServer", resource.TypeTCPServer),
+		Entry("UDPSocket", resource.TypeUDPSocket),
 		Entry("User", resource.TypeUser),
 		Entry("View", resource.TypeView),
 	)

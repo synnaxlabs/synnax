@@ -46,6 +46,7 @@ func ChannelToPB(r channel.Channel) (*Channel, error) {
 		Virtual:     r.Virtual,
 		BuiltIn:     r.BuiltIn,
 		Expression:  r.Expression,
+		Description: r.Description,
 		Operations:  operationsVal,
 		Concurrency: concurrencyVal,
 	}
@@ -94,6 +95,7 @@ func ChannelFromPB(pb *Channel) (channel.Channel, error) {
 	r.Virtual = pb.Virtual
 	r.BuiltIn = pb.BuiltIn
 	r.Expression = pb.Expression
+	r.Description = pb.Description
 	if pb.Status != nil {
 		val, err := statuspb.StatusFromPB(pb.Status, xpb.NilFromPBAny)
 		if err != nil {
@@ -256,6 +258,7 @@ func RetrieveRequestToPB(r channel.RetrieveRequest) (*RetrieveRequest, error) {
 		SearchTerm:    r.SearchTerm,
 		IncludeStatus: r.IncludeStatus,
 		IncludePath:   r.IncludePath,
+		Strict:        r.Strict,
 	}
 	if r.Where != nil {
 		var err error
@@ -297,6 +300,7 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (channel.RetrieveRequest, error)
 	r.SearchTerm = pb.SearchTerm
 	r.IncludeStatus = pb.IncludeStatus
 	r.IncludePath = pb.IncludePath
+	r.Strict = pb.Strict
 	if pb.Where != nil {
 		val, err := channelpb.WhereFromPB(pb.Where)
 		if err != nil {

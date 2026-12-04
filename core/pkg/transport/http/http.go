@@ -170,7 +170,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/channel/retrieve",
 		),
-		ChannelDelete: unary[channel.DeleteRequest, struct{}](
+		ChannelDelete: unary[channel.DeleteRequest, channel.DeleteResponse](
 			router,
 			"/api/v1/channel/delete",
 		),
@@ -311,7 +311,7 @@ func Bind(layer *api.Layer, router *http.Router) {
 			"/api/v1/range/kv/retrieve",
 		),
 		KVDelete: unary[kv.DeleteRequest, struct{}](router, "/api/v1/range/kv/delete"),
-		KVDispatch: unary[kv.DispatchRequest, struct{}](
+		KVDispatch: unary[kv.DispatchRequest, kv.DispatchResponse](
 			router,
 			"/api/v1"+api.PathRangeKVDispatch,
 		),
@@ -619,10 +619,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ni/device/retrieve",
 		),
-		NIDeviceUpdate: unary[nidevice.UpdateRequest, nidevice.UpdateResponse](
-			router,
-			"/api/v1/ni/device/update",
-		),
 		NIDeviceDispatch: unary[nidevice.DispatchRequest, nidevice.DispatchResponse](
 			router,
 			"/api/v1"+api.PathNIDeviceDispatch,
@@ -640,10 +636,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		NIChassisRetrieve: unary[nichassis.RetrieveRequest, nichassis.RetrieveResponse](
 			router,
 			"/api/v1/ni/chassis/retrieve",
-		),
-		NIChassisUpdate: unary[nichassis.UpdateRequest, nichassis.UpdateResponse](
-			router,
-			"/api/v1/ni/chassis/update",
 		),
 		NIChassisDispatch: unary[nichassis.DispatchRequest, nichassis.DispatchResponse](
 			router,
@@ -768,10 +760,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/ethercat/master/retrieve",
 		),
-		EtherCATMasterUpdate: unary[ethercatmaster.UpdateRequest, struct{}](
-			router,
-			"/api/v1/ethercat/master/update",
-		),
 		EtherCATMasterDispatch: unary[ethercatmaster.DispatchRequest, ethercatmaster.DispatchResponse](
 			router,
 			"/api/v1/ethercat/master/dispatch",
@@ -789,10 +777,6 @@ func Bind(layer *api.Layer, router *http.Router) {
 		EtherCATSlaveRetrieve: unary[ethercatslave.RetrieveRequest, ethercatslave.RetrieveResponse](
 			router,
 			"/api/v1/ethercat/slave/retrieve",
-		),
-		EtherCATSlaveUpdate: unary[ethercatslave.UpdateRequest, struct{}](
-			router,
-			"/api/v1/ethercat/slave/update",
 		),
 		EtherCATSlaveDispatch: unary[ethercatslave.DispatchRequest, ethercatslave.DispatchResponse](
 			router,
@@ -855,6 +839,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ArcRetrieve: unary[arc.RetrieveRequest, arc.RetrieveResponse](
 			router,
 			"/api/v1/arc/retrieve",
+		),
+		ArcCalculations: unary[arc.CalculationsRequest, arc.CalculationsResponse](
+			router,
+			"/api/v1/arc/calculations",
 		),
 		ArcDispatch: unary[arc.DispatchRequest, arc.DispatchResponse](
 			router,

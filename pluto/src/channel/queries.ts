@@ -86,6 +86,7 @@ export const ZERO_FORM_VALUES: z.infer<
   expression: "",
   concurrency: control.Concurrency.exclusive,
   operations: [ZERO_OPERATION],
+  description: "",
 };
 
 export const { use, useResult, useEnsure, createSelector, createResultSelector } =
@@ -241,20 +242,46 @@ const normalizeListQuery = <Q extends ListQuery>(query: Q): Q => ({
   where: { builtIn: { eq: false }, ...query.where },
 });
 
+export interface UseListReturn extends Flux.UseListReturn<
+  channel.Key,
+  channel.Channel
+> {
+  /**
+   * Returns whether the list's query and filter take the channel, read from the cache
+   * with no network. Null when the cache holds no channel of key, or only the Core can
+   * match the query. The filter gets the cached channel without its status or path.
+   */
+  matches: (key: channel.Key) => boolean | null;
+}
+
 /** Lists the channels that are not built-in, unless the query sets `where.builtIn`. */
 export const useList = ({
-  query,
+  query: base,
+  filter,
   ...rest
 }: Omit<
   Flux.UseListParams<ListQuery, channel.Channel>,
   "itemQuery" | "name"
-> = {}): Flux.UseListReturn<channel.Key, channel.Channel> =>
-  Flux.useList((client) => client.channels, {
+> = {}): UseListReturn => {
+  const client = Synnax.use();
+  const listQuery = base === null ? null : normalizeListQuery(base ?? {});
+  const list = Flux.useList((c) => c.channels, {
     ...rest,
+    filter,
     name: PLURAL_RESOURCE_NAME,
-    query: query === null ? null : normalizeListQuery(query ?? {}),
+    query: listQuery,
     itemQuery: (key) => ({ key }),
   });
+  const matches = (key: channel.Key): boolean | null => {
+    if (listQuery == null) return false;
+    if (client == null) return null;
+    const ch = client.channels.store.get(key);
+    if (ch == null) return null;
+    if (filter != null && !filter(ch)) return false;
+    return client.channels.watch(listQuery).matches(key);
+  };
+  return { ...list, matches };
+};
 
 export const { useResult: useResultList } = Flux.createRetrieve<
   ListQuery,

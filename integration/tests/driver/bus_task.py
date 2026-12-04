@@ -7,13 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-"""Cases of the bus integrations, which ship dark."""
+"""Cases of the bus integrations: serial, TCP, and UDP."""
 
 from abc import abstractmethod
+from collections.abc import Callable
+from pathlib import Path
 from typing import Unpack
 
 import synnax as sy
 from framework import drivers
+from framework.hardware_case import HardwareCase
 from framework.test_case import Config
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
@@ -26,23 +29,58 @@ from tests.driver.task import (
 )
 
 INTEGRATIONS = ["serial", "tcp", "udp"]
-"""The bus integrations, which the Driver of a run leaves off."""
+"""The integrations that the standalone Driver of each case runs."""
 DRIVER_UP_TIMEOUT = 30 * sy.TimeSpan.SECOND
+SETPOINTS: list[list[float]] = [[12.5], [37.25]]
+"""The setpoint of each round of commands of a write case."""
+SETPOINT_LINES = ["SET,12.5", "SET,37.25"]
+"""The lines that the Driver sends for SETPOINTS: the prefix "SET" and the shortest
+decimal text of each value."""
 
 
-class BusCase(SimulatorCase):
-    """Base class for cases of the bus integrations. The Driver of the run leaves them
-    off, so each case runs a standalone Driver of its own that runs only them. The
-    devices of the simulators sit on the rack of that Driver."""
+def wait_for_lines(
+    received: Callable[[], list[str]],
+    lines: list[str],
+    *,
+    since: int,
+    timeout: sy.TimeSpan,
+) -> int:
+    """Wait until the lines that a simulator received after the first since end with
+    lines. A retried round sends its lines again before them.
+
+    :param received: Returns the lines that the simulator has received, oldest first.
+    :returns: The number of lines received after since.
+    :raises AssertionError: If the lines do not arrive within timeout.
+    """
+
+    def written() -> list[str] | None:
+        new = received()[since:]
+        return new if new[-len(lines) :] == lines else None
+
+    new = sy.poll(written, timeout=timeout, interval=0.1)
+    if new is None:
+        raise AssertionError(
+            f"the simulator got {received()[since:]}, not {lines} at the end"
+        )
+    return len(new)
+
+
+class BusDriverCase(HardwareCase):
+    """Base class for cases of the bus integrations. Each case runs a standalone Driver
+    of its own that runs only them."""
 
     def __init__(self, **kwargs: Unpack[Config]) -> None:
         super().__init__(**kwargs)
         self.driver: drivers.Process | None = None
         self._rack: sy.Rack | None = None
 
+    def driver_binary(self) -> Path | None:
+        """Returns the Driver that the case runs, or None to skip the case."""
+        return self.options.driver_binary
+
     def setup(self) -> None:
         """Start the Driver and wait until it runs, then delegate to next in MRO."""
-        binary = self.options.driver_binary
+        binary = self.driver_binary()
         if binary is None:
             self.skip("needs --driver-binary")
         self.driver = drivers.Process(
@@ -108,6 +146,11 @@ class BusCase(SimulatorCase):
             super().teardown()
 
 
+class BusCase(BusDriverCase, SimulatorCase):
+    """Base class for cases of the bus integrations on simulators. The devices of the
+    simulators sit on the rack of the Driver of the case."""
+
+
 class BusReadCase[ReadTaskT: ReadTask](BusCase, ReadTaskCase[ReadTaskT]):
     """Base class for cases that read the line of reading that a bus simulator sends at
     SAMPLE_RATE: a temperature and a pressure, such as "21.500,101.300", stamped when
@@ -125,7 +168,7 @@ class BusReadCase[ReadTaskT: ReadTask](BusCase, ReadTaskCase[ReadTaskT]):
 
     @abstractmethod
     def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.icd.ReadEntry]
+        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
     ) -> ReadTaskT:
         """Return the read task named name that reads entries from device."""
 
@@ -170,7 +213,7 @@ class BusReadCase[ReadTaskT: ReadTask](BusCase, ReadTaskCase[ReadTaskT]):
             name=task_name,
             device=device.key,
             entries=[
-                sy.icd.ReadEntry(
+                sy.bus.ReadEntry(
                     icd=ic.key,
                     messages=[
                         sy.icd.ReadMessage(message=message.key, bindings=bindings)
@@ -187,7 +230,7 @@ class BusWriteCase[TaskT: Task](BusCase, WriteTaskCase[TaskT]):
     """Base class for cases that send a setpoint line to a bus simulator for each
     command, such as "SET,37.25"."""
 
-    command_values: list[list[float]] | None = [[12.5], [37.25]]
+    command_values: list[list[float]] | None = SETPOINTS
     channel_prefix: str
     """The start of the names of the channels of the case."""
 
@@ -195,12 +238,12 @@ class BusWriteCase[TaskT: Task](BusCase, WriteTaskCase[TaskT]):
         super().__init__(**kwargs)
         self._channels: list[int] = []
         self._checked = 0
-        # The lines of command_values, as the Driver writes the shortest decimal text.
-        self._lines = ["SET,12.5", "SET,37.25"]
+        # The lines of command_values.
+        self._lines = SETPOINT_LINES
 
     @abstractmethod
     def task(
-        self, *, name: str, device: sy.device.Key, targets: list[sy.icd.WriteTarget]
+        self, *, name: str, device: sy.device.Key, targets: list[sy.bus.WriteTarget]
     ) -> TaskT:
         """Return the write task named name that sends targets to device."""
 
@@ -241,7 +284,7 @@ class BusWriteCase[TaskT: Task](BusCase, WriteTaskCase[TaskT]):
             name=task_name,
             device=device.key,
             targets=[
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,
@@ -258,17 +301,13 @@ class BusWriteCase[TaskT: Task](BusCase, WriteTaskCase[TaskT]):
 
     def assert_written(self) -> None:
         """Check that the lines since the last check end with the lines of
-        command_values. A retried round sends its lines again before them."""
-
-        def written() -> list[str] | None:
-            lines = self.received()[self._checked :]
-            return lines if lines[-len(self._lines) :] == self._lines else None
-
-        lines = sy.poll(written, timeout=self.COMMAND_TIMEOUT, interval=0.1)
-        if lines is None:
-            new = self.received()[self._checked :]
-            self.fail(f"the simulator got {new}, not {self._lines} at the end")
-        self._checked += len(lines)
+        command_values."""
+        self._checked += wait_for_lines(
+            self.received,
+            self._lines,
+            since=self._checked,
+            timeout=self.COMMAND_TIMEOUT,
+        )
 
     def test_reconfigure_name(self) -> None:
         # New values, so a line of the first round that comes late cannot pass.

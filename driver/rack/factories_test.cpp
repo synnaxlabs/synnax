@@ -60,6 +60,14 @@ TEST(RackFactoriesTest, BuildsFactoriesForBuiltIntegrations) {
     }
 }
 
+#ifndef SYNNAX_NILINUXRT
+/// @brief it should build LabJack into the Driver on Windows, macOS, and Linux.
+TEST(RackFactoriesTest, BuildsLabJack) {
+    const auto built = built_integrations();
+    EXPECT_NE(std::ranges::find(built, labjack::INTEGRATION_NAME), built.end());
+}
+#endif
+
 /// @brief it should answer the boot start of a disabled scanner with only a disabled
 /// status, so the scanner never shows as starting.
 TEST(RackFactoriesTest, DisabledScannerAtBootNeverShowsAsStarting) {
@@ -289,24 +297,6 @@ const std::vector<std::pair<std::string, std::string>> BUS = {
     {tcp::INTEGRATION_NAME, tcp::READ_TASK_TYPE},
     {udp::INTEGRATION_NAME, udp::READ_TASK_TYPE},
 };
-}
-
-/// @brief it should build the bus integrations but leave them off unless a config names
-/// them.
-TEST(RackFactoriesTest, BusIntegrationsAreOffByDefault) {
-    const auto built = built_integrations();
-    const auto defaults = default_integrations();
-    EXPECT_EQ(defaults.size(), built.size() - BUS.size());
-    for (const auto &[name, type]: BUS) {
-        EXPECT_NE(std::ranges::find(built, name), built.end());
-        EXPECT_EQ(std::ranges::find(defaults, name), defaults.end());
-        EXPECT_EQ(
-            read_status(type, defaults).description,
-            "The configuration of this Driver turns off the '" + name +
-                "' integration. Turn it on in the Driver configuration, then restart "
-                "the Driver."
-        );
-    }
 }
 
 /// @brief it should configure the tasks of a bus integration that a config names.

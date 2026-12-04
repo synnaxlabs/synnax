@@ -2,7 +2,11 @@ TypeScript development rules: @../docs/agents/toolchains/typescript.md
 
 CSS rules: @../docs/agents/toolchains/css.md
 
-UI and UX rules: @../docs/agents/ux.md
+UI and UX rules: @../docs/agents/ux/principles.md
+
+Stored data and link principles: @../docs/agents/stored-data.md
+
+Status text: @../docs/agents/status.md
 
 # Console application
 
@@ -89,9 +93,10 @@ and `createSlice` reducers. Side effects go in middleware.
 **A Core record's key is opaque** — `LOCAL`, `SERVED`, `EMBEDDED`, a UUID for the rest —
 so editing an address never moves an entry. Stored state is partitioned by the **cluster
 key** the record caches on connect, so two records reaching one cluster share its state.
-The record's key is machine-local, so deep links name the cluster instead
+The record's key is machine-local, so desktop deep links name the cluster instead
 (`synnax://cluster/<cluster-key>/<type>/<key>`) and resolve to whatever record this
-machine reaches it through.
+machine reaches it through. A browser link is the served Console's address with `type`
+and `key` query parameters. It names no cluster and opens on the page's Core.
 
 ### Persistence (`session/persist/`)
 
@@ -164,12 +169,3 @@ Window-keyed slice specs build their store with `createSliceStore` from
 `session/window/testutil.ts` — it adds the drift slice the selectors read the window
 from and runs the slice's middleware. `inWindow` and `documentIn` write and read one
 window's documents.
-
-## UI text
-
-- **Add** and **Remove**: an entry in something the user edits, such as a task's
-  channels. Remove leaves what the entry refers to in place.
-- **Create** (or **New**) and **Delete**: a resource that exists on its own, such as a
-  range.
-
-Never mix the pairs on one object.

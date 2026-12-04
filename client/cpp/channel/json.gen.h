@@ -43,8 +43,22 @@ inline x::json::json Operation::to_json() const {
     return j;
 }
 
+inline CommandStatePair CommandStatePair::parse(x::json::Parser parser) {
+    return CommandStatePair{
+        .command = parser.required_field<Key>("command"),
+        .state = parser.field<std::optional<Key>>("state"),
+    };
+}
+
+inline x::json::json CommandStatePair::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["command"] = this->command;
+    if (this->state.has_value()) j["state"] = *this->state;
+    return j;
+}
+
 inline Channel Channel::parse(x::json::Parser parser) {
-    return Channel{
+    Channel result{
         .key = parser.field<Key>("key", Key(0)),
         .name = parser.required_field<Name>("name"),
         .leaseholder = parser.field<::synnax::node::Key>(
@@ -67,7 +81,12 @@ inline Channel Channel::parse(x::json::Parser parser) {
         ),
         .status = parser.field<std::optional<Status>>("status"),
         .path = parser.field<std::optional<std::string>>("path"),
+        .description = parser.field<std::string>("description", ""),
     };
+    if (!parser.field_has_err("description") &&
+        x::json::code_points(result.description) > 1024)
+        parser.field_err("description", "must be at most 1024 characters long");
+    return result;
 }
 
 inline x::json::json Channel::to_json() const {
@@ -85,6 +104,7 @@ inline x::json::json Channel::to_json() const {
     j["concurrency"] = this->concurrency;
     if (this->status.has_value()) j["status"] = this->status->to_json();
     if (this->path.has_value()) j["path"] = *this->path;
+    j["description"] = this->description;
     return j;
 }
 
@@ -163,6 +183,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
         .include_path = parser.field<bool>("include_path", false),
+        .strict = parser.field<bool>("strict", false),
     };
 }
 
@@ -175,6 +196,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;
     j["include_path"] = this->include_path;
+    j["strict"] = this->strict;
     return j;
 }
 

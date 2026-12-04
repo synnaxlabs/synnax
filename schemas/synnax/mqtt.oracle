@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/device"
 import "schemas/synnax/icd"
 import "schemas/synnax/task"
+import "schemas/x/control"
 import "schemas/x/payload"
 import "schemas/x/telem"
 
@@ -393,13 +394,13 @@ EdgeConfig struct extends task.StartConfig {
     edge_node string = "" {
         @doc value "is the Sparkplug edge node ID."
     }
-    authority uint8 = 0 {
+    authority control.Authority = 0 {
         @doc value """
             is the control authority, from 0 to 255, of the writes that inbound tag
             commands make.
         """
     }
-    tags      EdgeTag[]  {
+    tags      EdgeTag[]         {
         @doc value "contains the tags the edge node publishes."
     }
 

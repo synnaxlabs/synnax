@@ -16,6 +16,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Status } from "@synnaxlabs/pluto";
 
+import { useConnectModal } from "@/feature/http/server/Connect";
 import { useDelete, useRetrieve } from "@/feature/http/server/queries";
 import { ContextMenu } from "@/platform/context-menu";
 import { Tree } from "@/platform/tree";
@@ -32,11 +33,23 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   } = props;
   const resourceIDs = ids.map((id) => http.server.resourceID(id.key));
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
+  const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const handleDelete = useDeleteServer(props);
+  const resources = Tree.useResources(props.state, ids);
+  const connect = useConnectModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
-      <Tree.CopyContextMenuItem {...props} />
+      {ids.length === 1 && hasUpdatePermission && (
+        <Menu.Item
+          itemKey="editConnection"
+          onClick={() => void connect({ deviceKey: ids[0].key })}
+        >
+          <Icon.Edit />
+          Edit connection
+        </Menu.Item>
+      )}
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />
@@ -71,6 +84,7 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
 const TreeItem = Tree.createItem({
   icon: <Icon.Logo.HTTP />,
   typeName: "HTTP server",
+  linkable: true,
   Content,
   ContextMenu: TreeContextMenu,
 });

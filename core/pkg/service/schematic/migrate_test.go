@@ -595,7 +595,9 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		}))
 		Expect(source("No channels")).To(Equal(schematic.ChannelSource{}))
 		Expect(nodes["Styled pump"].StalenessTimeout).To(Equal(10 * telem.Second))
-		Expect(nodes["Styled pump"].Control.Authority).To(HaveValue(Equal(uint8(200))))
+		Expect(
+			nodes["Styled pump"].Control.Authority,
+		).To(HaveValue(BeEquivalentTo(200)))
 		on := nodes["Manual enabled=True clickable=False"]
 		Expect(on.Disabled).To(BeTrue())
 		Expect(source("Manual enabled=True clickable=False")).
@@ -657,6 +659,27 @@ var _ = Describe("A store from core/v0.62.0", func() {
 		Expect(tankCopy.Data.Looks).To(HaveLen(1))
 		Expect(tankCopy.Data.Looks[0].Fill).To(Equal(paint))
 		Expect(tankCopy.Data.Looks[0].Stroke).To(Equal(paint))
+	})
+
+	It("Should move the lock of each group box onto its node", func(ctx SpecContext) {
+		db := openShipped(ctx)
+		stored := decodeReleased[v13.Schematic]("locked_groups.hex")
+		Expect(gorp.NewCreate[v13.Key, v13.Schematic]().
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		openService(ctx, db)
+		sc := retrieveSchematic(ctx, db, stored.Key)
+		locked := lo.FilterMap(sc.Nodes, func(n schematic.Node, _ int) (string, bool) {
+			return n.Key, n.Locked
+		})
+		Expect(locked).To(Equal([]string{"locked"}))
+		Expect(sc.Nodes[0].Config.Variant).To(Equal(schematic.GroupBoxNodeConfig{}))
+		parents := lo.Map(sc.Nodes, func(n schematic.Node, _ int) *string {
+			return n.Parent
+		})
+		Expect(parents).To(Equal([]*string{
+			nil, new("locked"), new("locked"), nil, new("open"),
+		}))
 	})
 })
 

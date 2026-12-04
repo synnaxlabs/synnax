@@ -13,7 +13,7 @@ import type { Drift } from "@synnaxlabs/drift";
 import {
   type Control,
   control,
-  type Diagram,
+  Diagram,
   Properties,
   Viewport,
 } from "@synnaxlabs/pluto";
@@ -58,6 +58,18 @@ const controlStateZ = z.object({
   status: control.statusZ.default("released"),
 });
 
+const snapStateZ = z.object({
+  disabled: z.boolean().default(false),
+  mode: Diagram.snap.modeZ.default("partner"),
+});
+export interface SnapState extends z.infer<typeof snapStateZ> {}
+
+const layersStateZ = z.object({
+  hidden: z.boolean().default(false),
+  width: z.number().default(240),
+});
+export interface LayersState extends z.infer<typeof layersStateZ> {}
+
 const stateZ = z.object({
   control: controlStateZ.prefault({}),
   selected: z.array(z.string()).default([]),
@@ -67,6 +79,8 @@ const stateZ = z.object({
   fitViewOnResize: z.boolean().default(false),
   tooltipsDisabled: z.boolean().default(false),
   viewport: viewportZ.prefault({}),
+  snap: snapStateZ.prefault({}),
+  layers: layersStateZ.prefault({}),
 });
 export interface State extends z.infer<typeof stateZ> {}
 export interface NewState extends z.input<typeof stateZ> {}
@@ -140,6 +154,9 @@ export interface CreatePayload extends KeyedPayload, NewState {}
 
 export interface SetSelectedPayload extends KeyedPayload {
   selected: string[];
+  /** Whether the selection is a symbol that a click in the symbol list placed. The
+   * toolbar keeps its tab, so the list stays open for the next click. */
+  placed?: boolean;
 }
 
 export interface SetControlStatusPayload extends KeyedPayload {
@@ -190,6 +207,14 @@ export interface SetTooltipsDisabledPayload extends KeyedPayload {
   tooltipsDisabled: boolean;
 }
 
+export interface SetSnapPayload extends KeyedPayload {
+  snap: SnapState;
+}
+
+export interface SetLayersPayload extends KeyedPayload {
+  layers: LayersState;
+}
+
 export interface SetViewportPayload extends KeyedPayload {
   viewport: Diagram.Viewport;
 }
@@ -221,6 +246,7 @@ export const { actions, reducer } = createSlice({
       (state, { payload }) => {
         state.selected = payload.selected;
         state.toolbar.changing = false;
+        if (payload.placed === true) return;
         state.toolbar.selectedTab =
           payload.selected.length > 0 ? "properties" : "symbols";
       },
@@ -292,6 +318,16 @@ export const { actions, reducer } = createSlice({
         state.tooltipsDisabled = tooltipsDisabled;
       },
     ),
+    setSnap: withSelectedState<SetSnapPayload, SliceState>(
+      (state, { payload: { snap } }) => {
+        state.snap = snap;
+      },
+    ),
+    setLayers: withSelectedState<SetLayersPayload, SliceState>(
+      (state, { payload: { layers } }) => {
+        state.layers = layers;
+      },
+    ),
     setViewport: withSelectedState<SetViewportPayload, SliceState>(
       (state, { payload: { viewport } }) => {
         state.viewport = { ...state.viewport, ...viewport };
@@ -324,6 +360,8 @@ export const {
   setEditable,
   setFitViewOnResize,
   setTooltipsDisabled,
+  setSnap,
+  setLayers,
   setViewport,
   setViewportMode,
   remove,
@@ -360,6 +398,8 @@ export const MIDDLEWARE = [
     setEditable,
     setFitViewOnResize,
     setTooltipsDisabled,
+    setSnap,
+    setLayers,
     setViewport,
     setViewportMode,
   ]),

@@ -10,6 +10,7 @@
 package cesium
 
 import (
+	"context"
 	"path"
 
 	"github.com/samber/lo"
@@ -44,16 +45,23 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
 // back into the database in fs, and keeps the telemetry. It first removes the files of
 // each channel whose delete has not finished, so a channel that backup knows comes back
-// with no data. It moves the directory of each channel that backup has no metadata for
-// into the directory orphans in fs, which it creates when needed. It then clears the
-// deletes. No DB may be open on fs.
+// with no data. As Open does, it keeps the files of such a channel that a kept channel
+// names as its index. It moves the directory of each channel that backup has no
+// metadata for into the directory orphans in fs, which it creates when needed. It then
+// clears the deletes. No DB may be open on fs.
 func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
 	in, _, err := openIntents(fs)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, in.Close()) }()
-	if err = finishIntents(fs, in.live()); err != nil {
+	kept, err := keptIndexes(fs, in)
+	if err != nil {
+		return err
+	}
+	if err = finishIntents(fs, lo.Reject(in.live(), func(key ChannelKey, _ int) bool {
+		return kept.Contains(key)
+	})); err != nil {
 		return err
 	}
 	live, err := channelKeys(fs)
@@ -99,6 +107,35 @@ func ClearDeletes(fs xfs.FS) (err error) {
 		return err
 	}
 	return errors.Join(in.reset(), in.Close())
+}
+
+// keptIndexes returns each key with a live intent in in that the metadata of a channel
+// in fs with no live intent names as its index. Open keeps the files of such an index
+// until those channels go, so a restore keeps them too.
+func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
+	keys, err := channelKeys(fs)
+	if err != nil {
+		return nil, err
+	}
+	codec := newMetaCodec()
+	kept := set.New[ChannelKey]()
+	for _, key := range keys {
+		if in.has(key) {
+			continue
+		}
+		dir, err := fs.Sub(keyToDirName(key))
+		if err != nil {
+			return nil, err
+		}
+		idx, err := namedIndex(context.Background(), dir, codec)
+		if err != nil {
+			return nil, err
+		}
+		if idx != 0 && in.has(idx) {
+			kept.Add(idx)
+		}
+	}
+	return kept, nil
 }
 
 // finishIntents removes the directory of each key in keys that fs holds, then syncs the

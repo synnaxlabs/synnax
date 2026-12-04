@@ -142,39 +142,6 @@ func (s *Service) Retrieve(
 	return res, nil
 }
 
-// UpdateRequest names a device and the one field group to write to it.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update device.Update `json:"update"`
-	// Key selects the device to update.
-	Key device.Key `json:"key"`
-}
-
-// UpdateResponse carries the device as stored after an update.
-type UpdateResponse struct {
-	// Device is the stored device, without its status.
-	Device device.Device `json:"device"`
-}
-
-// Update writes one field group to a device and keeps the other as stored. It returns
-// the stored device, or a validation error when the request carries no group.
-func (s *Service) Update(
-	ctx context.Context,
-	tx gorp.Tx,
-	req UpdateRequest,
-) (UpdateResponse, error) {
-	if err := s.cfg.Device.NewWriter(tx).
-		ApplyUpdate(ctx, req.Key, req.Update); err != nil {
-		return UpdateResponse{}, err
-	}
-	var res UpdateResponse
-	err := s.cfg.Device.NewRetrieve().
-		Where(device.MatchKeys(req.Key)).
-		Entry(&res.Device).
-		Exec(ctx, tx)
-	return res, err
-}
-
 // DispatchRequest carries an action sequence to apply to one device. DispatchKey is a
 // client-generated identifier for the batch, echoed on the broadcast so the sender
 // recognizes its own echo.

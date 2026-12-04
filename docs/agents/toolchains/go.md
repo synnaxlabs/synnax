@@ -118,6 +118,15 @@ This generalizes: wrap the best-fitting existing general-purpose error
 instead of a fresh one-off. Introduce a new error type only when none fits, and justify
 it in conversation, not a comment.
 
+<!-- R-809a7c ruled Q2149 -->
+
+- A check that finds validation problems SHOULD return them as path errors, which
+  clients already decode.
+
+<!-- R-e7f177 ruled Q2149 -->
+
+- A validation message SHOULD state the limit plainly, never with the word "legacy".
+
 ### Rule 5: No throwaway debug scripts
 
 Never create ad-hoc `main` packages or scratch files to explore behavior. Write a
@@ -195,8 +204,8 @@ structure: `Describe`/`Context`/`It`/`Specify`; `Ordered` for sequential executi
 `ShouldNotLeakGoroutines()`. Utilities from `github.com/synnaxlabs/x/testutil`:
 `MustSucceed`, `MustSucceed2`, `MustBeOk`, `MustOpen`, `DeferClose`.
 
-These rules are defaults (root `AGENTS.md`, "How rules work"). Break one only with a
-deviation record.
+These are SHOULD rules (root `AGENTS.md`, "How rules work"). When you break one, write
+the case in the plan or PR.
 
 ### Rule 1: Unwrap `(T, error)` with `MustSucceed` / `MustSucceed2`
 

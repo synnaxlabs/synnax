@@ -50,6 +50,8 @@ const customState: Schematic.State = {
   fitViewOnResize: true,
   tooltipsDisabled: true,
   viewport: { position: { x: 7, y: 8 }, zoom: 2, mode: "pan" },
+  snap: { disabled: true, mode: "handles" },
+  layers: { hidden: true, width: 320 },
 };
 
 const storeWith = (slice: Schematic.SliceState) =>
@@ -204,6 +206,20 @@ describe("schematic selector hooks", () => {
       wrapper: wrapperFor(store(), KEY),
     });
     expect(result.current).toBe(true);
+  });
+
+  it("should return the snap state", () => {
+    const { result } = renderHook(() => Schematic.useSelectSnap(), {
+      wrapper: wrapperFor(store(), KEY),
+    });
+    expect(result.current).toEqual(customState.snap);
+  });
+
+  it("should return the layers panel state", () => {
+    const { result } = renderHook(() => Schematic.useSelectLayers(), {
+      wrapper: wrapperFor(store(), KEY),
+    });
+    expect(result.current).toEqual(customState.layers);
   });
 
   it("should return the viewport", () => {

@@ -34,6 +34,7 @@
 
 namespace synnax::channel {
 
+struct CommandStatePair;
 struct Where;
 struct Cursor;
 struct Operation;
@@ -58,6 +59,23 @@ using Key = std::uint32_t;
 using Name = std::string;
 
 using Status = ::synnax::status::Status<std::monostate>;
+
+/// @brief CommandStatePair is the pair of channels that writes to one port.
+struct CommandStatePair {
+    /// @brief command is the channel that commands the port.
+    Key command = 0;
+    /// @brief state is the channel that holds the state of the port.
+    std::optional<Key> state;
+
+    static CommandStatePair parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::channel::pb::CommandStatePair;
+    [[nodiscard]] std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
+    to_proto() const;
+    static std::pair<CommandStatePair, x::errors::Error>
+    from_proto(const ::service::channel::pb::CommandStatePair &pb);
+};
 
 /// @brief Where is a filter that selects channels.
 struct Where {
@@ -167,7 +185,8 @@ struct Operation {
 
 /// @brief Order is a sort of channels.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -225,6 +244,8 @@ struct Channel {
     /// joined by '.'. It is filled only when a retrieve request asks for it, and only
     /// when the caller can retrieve every folder on it.
     std::optional<std::string> path;
+    /// @brief description is free text that says what the channel holds.
+    std::string description = "";
 
     static Channel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -240,7 +261,7 @@ struct Channel {
 struct RetrieveOptions {
     /// @brief search_term keeps the channels that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the channels. An absent order sorts them by key.
+    /// @brief order sorts the channels. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the channels strictly past this position in their order.
     std::optional<Cursor> after;
@@ -250,6 +271,12 @@ struct RetrieveOptions {
     bool include_status = false;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief strict looks up each key, name, and path of the where as the Core does: a
+    /// name is the channel of that name at the top level, and a missing one fails as
+    /// not found. A strict where holds only key, name, and path matches, at the top
+    /// level or as the branches of one or. A strict retrieve takes no search term,
+    /// order, cursor, or limit.
+    bool strict = false;
 };
 
 /// @brief RetrieveRequest is a request to retrieve channels.
@@ -259,7 +286,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the channels that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the channels. An absent order sorts them by key.
+    /// @brief order sorts the channels. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the channels strictly past this position in their order.
     std::optional<Cursor> after;
@@ -269,6 +296,12 @@ struct RetrieveRequest {
     bool include_status = false;
     /// @brief include_path includes the path of each record.
     bool include_path = false;
+    /// @brief strict looks up each key, name, and path of the where as the Core does: a
+    /// name is the channel of that name at the top level, and a missing one fails as
+    /// not found. A strict where holds only key, name, and path matches, at the top
+    /// level or as the branches of one or. A strict retrieve takes no search term,
+    /// order, cursor, or limit.
+    bool strict = false;
 
     /// @brief returns a request for the records that where selects.
     static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
@@ -280,6 +313,7 @@ struct RetrieveRequest {
             .limit = options.limit,
             .include_status = options.include_status,
             .include_path = options.include_path,
+            .strict = options.strict,
         };
     }
 

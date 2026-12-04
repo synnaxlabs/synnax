@@ -2,9 +2,6 @@
   "installCommand": "npx --yes pnpm@12.21.0 install --frozen-lockfile",
   "buildCommand": "npx --yes pnpm@12.21.0 --dir ../.. build:foundation",
   "git": {
-    "deploymentEnabled": {
-      "**": false,
-      "main": true
-    }
+    "deploymentEnabled": false
   }
 }

@@ -176,17 +176,17 @@ class Symbol(ABC):
         self.locator.wait_for(state="visible", timeout=5000)
         self.layout.click(self.locator)
 
-    def meta_click(self) -> None:
-        """Click the symbol with the platform-appropriate modifier key (Cmd/Ctrl) held
-        down.
-        """
-        self.layout.meta_click(self.locator)
+    def shift_click(self) -> None:
+        """Click the symbol with Shift held, to add it to the selection or remove it."""
+        self.layout.shift_click(self.locator)
 
     def set_label(self, label: str) -> None:
         self.click()
         selected_node = self.page.locator(".react-flow__node.selected")
         selected_node.wait_for(state="visible", timeout=5000)
         self.layout.show_visualization_toolbar()
+        # A symbol added from the Symbols tab keeps that tab open.
+        self.open_properties_tab()
         style_tab = self.page.get_by_text("Style", exact=True).first
         style_tab.wait_for(state="visible", timeout=5000)
         click_past(style_tab)

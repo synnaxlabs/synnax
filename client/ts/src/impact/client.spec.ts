@@ -11,8 +11,9 @@ import { DataType, id } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
+import { group } from "@/group";
 import { impact } from "@/impact";
-import { NotFoundError, PlanChangedError } from "@/index";
+import { NotFoundError, PlanChangedError, ValidationError } from "@/index";
 import { lineplot } from "@/lineplot";
 import { task } from "@/task";
 import { createTestClient, createTestClientWithPolicy } from "@/testutil";
@@ -163,5 +164,71 @@ describe("impact", () => {
     const plan = await userClient.impact.plan(deleteOf(ch.key));
     expect(plan.entries).toEqual([]);
     expect(plan.hidden).toEqual({ ...NO_HIDDEN, restrict: 1 });
+  });
+
+  describe("folder delete", () => {
+    const createFolder = async (): Promise<group.Group> =>
+      await client.groups.create({ name: id.create(), scope: "channel" });
+
+    it("should plan and apply the delete of an empty channel folder", async () => {
+      const g = await createFolder();
+      const change = impact.deleteGroups([g.key]);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([group.resourceID(g.key)]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect(client.impact.plan(change)).rejects.toThrow(NotFoundError);
+    });
+
+    it("should ungroup a channel folder, moving its channel out", async () => {
+      const g = await createFolder();
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+        group: g.key,
+      });
+      const change = impact.ungroupGroups([g.key]);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([group.resourceID(g.key)]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).group)
+        .toBeUndefined();
+      await expect(client.impact.plan(change)).rejects.toThrow(NotFoundError);
+    });
+
+    it("should move a channel into a channel folder", async () => {
+      const g = await createFolder();
+      const ch = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const change = impact.moveChannels([ch.key], g.key);
+      const planned = await client.impact.plan(change);
+      expect(planned.records).toEqual([
+        channel.resourceID(ch.key),
+        group.resourceID(g.key),
+      ]);
+      expect(planned.entries).toEqual([]);
+      const applied = await client.impact.apply(change, { token: planned.token });
+      expect(applied).toEqual(planned);
+      await expect
+        .poll(async () => (await client.channels.retrieve(ch.key)).group)
+        .toEqual(g.key);
+    });
+
+    it("should refuse a pick on a folder delete", async () => {
+      const g = await createFolder();
+      await expect(
+        client.impact.plan(impact.deleteGroups([g.key]), {
+          picks: [{ record: channel.resourceID(1), effect: "delete" }],
+        }),
+      ).rejects.toThrow(ValidationError);
+    });
   });
 });
