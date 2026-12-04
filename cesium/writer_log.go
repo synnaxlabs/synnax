@@ -775,7 +775,7 @@ func (w *logWriter) sync(ctx context.Context) error {
 // reportTaken reports to history each time range that a take back took out of view.
 func (w *logWriter) reportTaken(ctx context.Context, taken []state.Taken) {
 	for _, t := range taken {
-		w.history(ctx, HistoryChange{Key: ChannelKey(t.Key), TimeRange: t.TimeRange})
+		w.history(ctx, HistoryChange{Key: t.Key, TimeRange: t.TimeRange})
 	}
 }
 
