@@ -501,11 +501,11 @@ The example value is 86 B. The Pebble key is `gorp.Calculation` and the 16 key b
   `Resolve` stops reading digits as a key (`arc/go/symbol/symbol.go:745`).
 - **Key lists**: A calculation stores `reads`, and an Arc stores `reads` and `writes`,
   as `channel.Key[]`: the keys of the paths in its text, the function bodies of a graph
-  included (`arc/go/graph/analyze.go:103-124`). The lists join Arc v5, or v6 when a
-  stable release holds v5 (§4.9); each adds 1 byte, or 5 bytes and 4 per key. Graph
-  nodes hold keys and get no entries: the targets of the two references are the entry
-  keys plus the keys from a walk of the node configs, which reads the param types of
-  `graph.functions` too (precedent: `core/pkg/service/lineplot/reference.go:26-57`).
+  included (`arc/go/graph/analyze.go:103-124`). The lists join Arc v5, which Phase 26
+  mints (§4.9); each adds 1 byte, or 5 bytes and 4 per key. Graph nodes hold keys and
+  get no entries: the targets of the two references are the entry keys plus the keys
+  from a walk of the node configs, which reads the param types of `graph.functions` too
+  (precedent: `core/pkg/service/lineplot/reference.go:26-57`).
 - **Lookup**: Each compile, at a save, a deploy, an import, or a Core start, looks each
   path up in the channel table at that moment, through
   `core/pkg/service/channel/resolver` (NEW). A path that matches nothing fails compile
