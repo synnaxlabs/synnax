@@ -62,6 +62,7 @@ var (
 	siftSvc    *sift.Service
 	siftConfig sift.ServiceConfig
 	certSvc    *certificate.Service
+	groupSvc   *group.Service
 )
 
 func TestSift(t *testing.T) {
@@ -74,7 +75,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	groupSvc := MustOpen(
+	groupSvc = MustOpen(
 		group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
