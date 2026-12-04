@@ -38,6 +38,7 @@ export const Secondary = (): ReactElement => {
       <Command.Sheet />
       <Menu.Bar />
       <Guard.Guard>
+        <Command.WorkspaceHandlers menu={menu} />
         <ProjectSideEffect />
         <Nav.Bar.Top secondary />
         <Flex.Box gap="small" grow className={CSS.B("secondary")}>

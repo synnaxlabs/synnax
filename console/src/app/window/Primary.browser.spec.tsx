@@ -13,7 +13,7 @@ import { Drift } from "@synnaxlabs/drift";
 import { Project } from "@synnaxlabs/pluto";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 
 // The full-width top bar is macOS only, so the engine stays the sole variable
@@ -32,6 +32,9 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 
 import type { ReactNode } from "react";
 
+import { Command } from "@/app/command";
+import { item, mockMenus } from "@/app/menu/testutil";
+import { Panel } from "@/app/panel";
 import { Window } from "@/app/window";
 import { Session } from "@/session";
 import {
@@ -65,12 +68,15 @@ const TOP_BAR = ".console-nav__bar.lyra--location-top";
 
 const BASE_TITLE = "Synnax Console";
 
+// A dev build version skips the update check.
+const answerVersion = (cmd: string): unknown =>
+  cmd === "plugin:app|version" ? "0.0.0" : undefined;
+
 const setEngine = (engine: "web" | "tauri"): void => {
   mocks.engine = engine;
   if (engine !== "tauri") return;
-  // A dev build version skips the update check.
   mockWindows(Drift.MAIN_WINDOW);
-  mockIPC((cmd) => (cmd === "plugin:app|version" ? "0.0.0" : undefined));
+  mockIPC(answerVersion);
   onTestFinished(clearMocks);
 };
 
@@ -162,6 +168,92 @@ describe("Window in the main window", () => {
     it("should not change on desktop", async () => {
       await renderConnected("tauri");
       expect(document.title).toBe(BASE_TITLE);
+    });
+  });
+
+  describe("commands", () => {
+    // Keys a person gave in Settings to a command that needs the workspace and to one
+    // that does not.
+    const KEYS = { import: ["Mod+Shift+Y"], select_color_theme: ["Mod+Shift+U"] };
+
+    const press = (key: string): void => {
+      const init = { key, code: `Key${key}`, ctrlKey: true, shiftKey: true };
+      fireEvent.keyDown(document.body, init);
+      fireEvent.keyUp(document.body, init);
+    };
+
+    /** Renders a window on macOS desktop, where it builds a menu bar. */
+    const renderMenus = async (
+      as: Synnax | null,
+      preloadedState?: ConsolePreloadedState,
+      label: string = Drift.MAIN_WINDOW,
+    ) => {
+      mocks.engine = "tauri";
+      mockWindows(label);
+      const menus = mockMenus(answerVersion);
+      const { wrapper } = await createConsoleWrapper({
+        client: as,
+        preloadedState,
+        bindings: Command.resolveBindings({ keys: KEYS }),
+      });
+      // The Console provides the renderers of its tabs, Settings among them.
+      const { container } = await renderSuspended(
+        <Panel.Context>
+          <Window.Window />
+        </Panel.Context>,
+        { wrapper },
+      );
+      // The bar is ready once it names the shortcut sheet.
+      await waitFor(() => item(menus.created(), "Show keyboard shortcuts"));
+      const enabled = (text: string): boolean | undefined =>
+        item(menus.created(), text).enabled;
+      return { ...menus, container, enabled };
+    };
+
+    // Each other window shows the Secondary layout, which has a guard of its own.
+    it.each([Drift.MAIN_WINDOW, "second"])(
+      "should gray the commands that need a workspace on the login screen of %s",
+      async (label) => {
+        const { container, enabled } = await renderMenus(null, undefined, label);
+        await waitFor(() => expect(enabled("Change color theme")).toBe(true));
+        expect(container.querySelector(WORKSPACE)).toBeNull();
+        expect(enabled("Import components")).toBe(false);
+        expect(enabled("Open settings")).toBe(false);
+      },
+    );
+
+    it("should run only the keys of commands that need no workspace on the login screen", async () => {
+      await renderMenus(null);
+      act(() => press("Y"));
+      act(() => press("U"));
+      expect(await screen.findByText("Color theme")).toBeTruthy();
+      await act(async () => {});
+      expect(screen.queryByText("Failed to import files")).toBeNull();
+    });
+
+    it("should gray the commands that need a workspace on the project splash", async () => {
+      const { container, enabled } = await renderMenus(client, {
+        [Session.Core.SLICE_NAME]: {
+          ...Session.Core.ZERO_SLICE_STATE,
+          selected: CORE_KEY,
+        },
+      });
+      await waitFor(() => expect(enabled("Create project")).toBe(true));
+      expect(container.querySelector(WORKSPACE)).toBeNull();
+      expect(enabled("Import components")).toBe(false);
+      expect(enabled("Open settings")).toBe(false);
+    });
+
+    it("should run both kinds of command once a project is open", async () => {
+      const proj = await client.projects.create({ name: uniqueName("menu") });
+      const { created, enabled } = await renderMenus(client, withWorkspace(proj.key));
+      await waitFor(() => expect(enabled("Import components")).toBe(true));
+      expect(enabled("Open settings")).toBe(true);
+      expect(enabled("Change color theme")).toBe(true);
+      act(() => item(created(), "Open settings").click?.());
+      expect(await screen.findByRole("menuitem", { name: "Appearance" })).toBeTruthy();
+      act(() => press("U"));
+      expect(await screen.findByText("Color theme")).toBeTruthy();
     });
   });
 });

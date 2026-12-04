@@ -75,6 +75,7 @@ export const Primary = (): ReactElement => {
       <Command.Sheet />
       <Menu.Bar />
       <Guard.Guard>
+        <Command.WorkspaceHandlers menu={menu} />
         <ProjectSideEffect />
         <div
           className={CSS.cls(
