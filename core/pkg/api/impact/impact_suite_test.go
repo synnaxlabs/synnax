@@ -39,7 +39,7 @@ func planOf[RQ freighter.Payload](
 }
 
 // folderPlanOf returns a handler that answers as h does, with the plan of the folder
-// delete that the response of h carries.
+// delete or ungroup that the response of h carries.
 func folderPlanOf[RQ freighter.Payload](
 	h freighter.UnaryHandler[RQ, apiimpact.Response],
 ) freighter.UnaryHandler[RQ, impact.Plan] {
@@ -48,6 +48,9 @@ func folderPlanOf[RQ freighter.Payload](
 		res, err := h(ctx, req)
 		if err != nil {
 			return impact.Plan{}, err
+		}
+		if ungrouped, ok := res.Variant.(apiimpact.UngroupGroupsResponse); ok {
+			return ungrouped.Plan, nil
 		}
 		deleted, ok := res.Variant.(apiimpact.DeleteGroupsResponse)
 		Expect(ok).To(BeTrue())

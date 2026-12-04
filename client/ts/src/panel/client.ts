@@ -171,7 +171,8 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
 
   /**
    * Applies actions to the cached panel and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
    * @throws {NotCachedError} if the panel isn't cached, before any change.
    */
   async dispatch(

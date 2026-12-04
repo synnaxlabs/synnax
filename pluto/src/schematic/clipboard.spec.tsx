@@ -378,11 +378,95 @@ describe("schematic clipboard", () => {
         .sort();
       expect(newPositions).toEqual(["150,150", "250,250"]);
 
-      expect(result.current.edges.filter((e) => e.key !== "e1")).toHaveLength(1);
+      const pastedEdges = result.current.edges.filter((e) => e.key !== "e1");
+      expect(pastedEdges).toHaveLength(1);
 
       expect(onPaste).toHaveBeenCalledTimes(1);
-      expect(onPaste.mock.calls[0][0] as string[]).toHaveLength(2);
+      expect([...(onPaste.mock.calls[0][0] as string[])].sort()).toEqual(
+        [...newNodes.map((n) => n.key), pastedEdges[0].key].sort(),
+      );
       expect(pasteEvent.preventDefault).toHaveBeenCalled();
+    });
+
+    it("pastes a copy of a locked node unlocked", async () => {
+      const Wrapper = await createAsyncSynnaxWrapper({ client });
+      const proj = await client.projects.create({ name: `project_${uuid.create()}` });
+      const schem = await client.schematics.create({
+        project: proj.key,
+        name: `schem_${uuid.create()}`,
+        nodes: [
+          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump"), locked: true },
+        ],
+        edges: [],
+      });
+      await loadSchematic(Wrapper, schem.key);
+
+      const { result } = renderHook(
+        () => ({
+          clipboard: Schematic.useClipboard({ selected: ["n1"] }),
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+        }),
+        { wrapper: scoped(Wrapper, schem.key) },
+      );
+      await copyAndPaste(result.current.clipboard);
+      await waitFor(() => expect(result.current.nodes).toHaveLength(2));
+      expect(result.current.nodes.map((n) => n.locked)).toEqual([true, false]);
+    });
+
+    it("copies the items a lock holds on cut but leaves them in place", async () => {
+      const Wrapper = await createAsyncSynnaxWrapper({ client });
+      const proj = await client.projects.create({ name: `project_${uuid.create()}` });
+      const schem = await client.schematics.create({
+        project: proj.key,
+        name: `schem_${uuid.create()}`,
+        nodes: [
+          {
+            key: "g1",
+            position: { x: -20, y: -40 },
+            locked: true,
+            config: { variant: "group_box" },
+          },
+          { key: "n1", position: { x: 0, y: 0 }, config: tank("Pump"), parent: "g1" },
+          {
+            key: "n2",
+            position: { x: 100, y: 0 },
+            config: tank("Valve"),
+            parent: "g1",
+          },
+          { key: "n3", position: { x: 300, y: 0 }, config: tank("Tank") },
+        ],
+        edges: [
+          {
+            key: "e1",
+            source: { node: "n1", param: "out" },
+            target: { node: "n2", param: "in" },
+            config: { variant: "pipe" },
+          },
+        ],
+      });
+      await loadSchematic(Wrapper, schem.key);
+
+      const { result } = renderHook(
+        () => ({
+          clipboard: Schematic.useClipboard({
+            selected: ["g1", "n1", "n2", "e1", "n3"],
+          }),
+          nodes: Schematic.useAllNodes({ key: schem.key }),
+          edges: Schematic.useAllEdges({ key: schem.key }),
+        }),
+        { wrapper: scoped(Wrapper, schem.key) },
+      );
+
+      const data = createDataTransfer();
+      await act(async () => {
+        result.current.clipboard.onCut(createClipboardEvent(data), xy.ZERO);
+      });
+
+      expect(JSON.parse(data.getData(MIME)).nodes).toHaveLength(4);
+      await waitFor(() =>
+        expect(result.current.nodes.map((n) => n.key)).toEqual(["g1", "n1", "n2"]),
+      );
+      expect(result.current.edges.map((e) => e.key)).toEqual(["e1"]);
     });
 
     it("moves the corners of a pasted pipe by the paste offset", async () => {

@@ -194,6 +194,18 @@ class TestIterator:
         assert isinstance(frame, sy.Frame)
         assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
 
+    def test_read_latest_keys_and_names(
+        self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should return a Frame for a list that mixes keys and names"""
+        idx_ch, data_ch = indexed_pair
+        idx_ch.write(sy.TimeSpan.SECOND * 1, seconds_linspace(1, count=10))
+        data_ch.write(sy.TimeSpan.SECOND * 1, np.arange(1, 11))
+        frame = client.read_latest([idx_ch.key, data_ch.name], n=3)
+        assert isinstance(frame, sy.Frame)
+        assert frame.channels == [idx_ch.key, data_ch.name]
+        assert np.array_equal(frame[data_ch.name], np.array([8, 9, 10]))
+
     def test_read_latest_frame(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:

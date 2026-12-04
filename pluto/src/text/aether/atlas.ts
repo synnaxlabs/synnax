@@ -15,12 +15,14 @@ export interface AtlasProps {
   font: string;
   textColor: color.Crude;
   characters?: string;
+  /** The device pixels per glyph pixel of the atlas. Defaults to 2. */
+  scale?: number;
 }
 
 const PADDING = 2;
 // Room left around a glyph's ink for its anti-aliasing.
 const INK_MARGIN = 1;
-const SCALE_FACTOR = 2;
+const DEFAULT_SCALE = 2;
 
 interface Glyph {
   /** Index of the glyph's cell in the atlas. */
@@ -43,6 +45,7 @@ interface Glyph {
  */
 export class Atlas {
   private readonly atlas: OffscreenCanvas;
+  private readonly scale: number;
   private readonly glyphs: Map<string, Glyph>;
   /** The advance of a "0", which a glyph outside the set moves the cursor by. */
   private readonly digitAdvance: number;
@@ -61,7 +64,13 @@ export class Atlas {
     " 0123456789.:+-°μmsNa∞ᴇABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz%";
 
   constructor(props: AtlasProps) {
-    const { font, characters = Atlas.DEFAULT_CHARS, textColor } = props;
+    const {
+      font,
+      characters = Atlas.DEFAULT_CHARS,
+      textColor,
+      scale = DEFAULT_SCALE,
+    } = props;
+    this.scale = scale;
     this.glyphs = new Map();
 
     const uniqueChars = unique.unique(Array.from(characters));
@@ -116,12 +125,12 @@ export class Atlas {
     this.cols = cols;
 
     this.atlas = new OffscreenCanvas(
-      this.cellWidth * cols * SCALE_FACTOR,
-      this.cellHeight * rows * SCALE_FACTOR,
+      this.cellWidth * cols * scale,
+      this.cellHeight * rows * scale,
     );
 
     const atlasCtx = this.atlas.getContext("2d") as OffscreenCanvasRenderingContext2D;
-    atlasCtx.scale(SCALE_FACTOR, SCALE_FACTOR);
+    atlasCtx.scale(scale, scale);
     atlasCtx.font = font;
     atlasCtx.textBaseline = "alphabetic";
     atlasCtx.textAlign = "left";
@@ -143,7 +152,7 @@ export class Atlas {
     x: number,
     y: number,
   ): void {
-    const { cols, cellWidth, cellHeight } = this;
+    const { cols, cellWidth, cellHeight, scale } = this;
     const totalWidth = this.measureText(text).width;
     if (ctx.textAlign === "center") x -= totalWidth / 2;
     else if (ctx.textAlign === "right" || ctx.textAlign === "end") x -= totalWidth;
@@ -160,10 +169,10 @@ export class Atlas {
       const row = Math.floor(index / cols);
       ctx.drawImage(
         this.atlas,
-        col * cellWidth * SCALE_FACTOR,
-        row * cellHeight * SCALE_FACTOR,
-        width * SCALE_FACTOR,
-        cellHeight * SCALE_FACTOR,
+        col * cellWidth * scale,
+        row * cellHeight * scale,
+        width * scale,
+        cellHeight * scale,
         x - origin,
         top,
         width,
@@ -195,7 +204,8 @@ export class AtlasRegistry {
    * atlas does not exist in the registry, it is created and added to the registry.
    */
   get(props: AtlasProps): Atlas {
-    const key = `${props.font}-${color.hex(props.textColor)}-${props.characters}`;
+    const { font, textColor, characters, scale = DEFAULT_SCALE } = props;
+    const key = `${font}-${color.hex(textColor)}-${characters}-${scale}`;
     return map.getOrInsert(this.atlases, key, () => new Atlas(props));
   }
 

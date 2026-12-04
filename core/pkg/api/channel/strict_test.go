@@ -258,6 +258,37 @@ var _ = Describe("Strict retrieve", func() {
 			Expect(lookUp(ctx, channel.Where{Path: &filter.Set[string]{Eq: &path}})).
 				To(MatchError(query.ErrNotFound))
 		})
+
+		Describe("An or of lookups that is not strict", func() {
+			beside := func(key channel.Key) *channel.Where {
+				return &channel.Where{Or: []channel.Where{
+					{Key: &filter.Set[channel.Key]{In: []channel.Key{key}}},
+					{Path: &filter.Set[string]{In: []string{hidden.Name + "." + name}}},
+				}}
+			}
+
+			It("Should leave out a path through a folder that the subject cannot see",
+				func(ctx SpecContext) {
+					res := MustSucceed(retrieveChannels(
+						AuthedCtx(ctx, v),
+						apichannel.RetrieveRequest{Where: beside(alone.Key())},
+					))
+					Expect(keysOf(res)).To(Equal(channel.Keys{alone.Key()}))
+				})
+
+			It("Should deny a channel that it names by key beside that path", func(
+				ctx SpecContext,
+			) {
+				Expect(retrieveChannels(
+					AuthedCtx(ctx, v),
+					apichannel.RetrieveRequest{Where: beside(top.Key())},
+				)).Error().To(MatchError(access.Denied(
+					v.ResourceID(),
+					access.ActionRetrieve,
+					top.ResourceID(),
+				).Error()))
+			})
+		})
 	})
 
 	It("Should refuse a name in a branch of the or that no channel at the top level "+
