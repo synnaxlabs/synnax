@@ -27,9 +27,14 @@ TEST(ArcBlockedWrites, TrackerReportsEachChangeWhileStarted) {
     auto states = std::make_shared<control::States>();
     states->set({{.subject = first, .resource = 1, .authority = 100}});
     std::vector<std::vector<blocked::State>> changes;
-    blocked::Tracker tracker(states, arc, {1, 2}, [&changes](const auto &b) {
-        changes.push_back(b);
-    });
+    blocked::Tracker tracker(
+        states,
+        arc,
+        {1, 2},
+        {x::control::AUTHORITY_ABSOLUTE},
+        {},
+        [&changes](const auto &b) { changes.push_back(b); }
+    );
     const std::vector<blocked::State> both{
         {.subject = first, .resource = 1, .authority = 100},
         {.subject = second, .resource = 2, .authority = 50},
@@ -61,6 +66,36 @@ TEST(ArcBlockedWrites, TrackerReportsEachChangeWhileStarted) {
     EXPECT_TRUE(changes[3].empty());
     states->set({{.subject = second, .resource = 1, .authority = 1}});
     EXPECT_EQ(changes.size(), 4);
+}
+
+/// @brief it should block a shared channel only while its holder is above the authority
+/// of the writer, and follow the authorities that the writer sets.
+TEST(ArcBlockedWrites, TrackerFollowsTheGateRuleOnSharedChannels) {
+    const x::control::Subject arc{.key = "arc", .name = "Arc"};
+    const x::control::Subject holder{.key = "holder", .name = "Holder"};
+    auto states = std::make_shared<control::States>();
+    states->set(
+        {{.subject = holder, .resource = 1, .authority = 100},
+         {.subject = holder, .resource = 2, .authority = 100}}
+    );
+    std::vector<std::vector<blocked::State>> changes;
+    blocked::Tracker
+        tracker(states, arc, {1, 2}, {100}, {2}, [&changes](const auto &b) {
+            changes.push_back(b);
+        });
+    tracker.start();
+    ASSERT_EQ(changes.size(), 1);
+    ASSERT_EQ(changes[0].size(), 1);
+    EXPECT_EQ(changes[0][0].resource, 1);
+
+    tracker.set_authorities({.keys = {2}, .authorities = {50}});
+    ASSERT_EQ(changes.size(), 2);
+    EXPECT_EQ(changes[1].size(), 2);
+
+    tracker.set_authorities({.authorities = {100}});
+    ASSERT_EQ(changes.size(), 3);
+    ASSERT_EQ(changes[2].size(), 1);
+    EXPECT_EQ(changes[2][0].resource, 1);
 }
 
 /// @brief it should name each holder with its channels and their authorities, and fall
