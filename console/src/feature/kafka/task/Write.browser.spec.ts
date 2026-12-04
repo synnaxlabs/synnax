@@ -235,6 +235,17 @@ describe("Kafka Write form", () => {
     expect(screen.getByDisplayValue(TOPIC)).toBeTruthy();
   }, 30_000);
 
+  it("should offer to select a cluster when the task has none", async () => {
+    await createKafkaCluster(client);
+    const draft = await createDraft(client, Kafka.Task.WRITE_SCHEMAS.config.parse({}));
+    await renderTaskFormTab(Kafka.Task.FORMS[Kafka.Task.WRITE_TYPE], {
+      client,
+      taskKey: draft.key,
+    });
+    expect(await screen.findByText("No device selected")).toBeTruthy();
+    expect(screen.getByText("Select device")).toBeTruthy();
+  });
+
   it("should open Add targets from the empty details pane", async () => {
     await renderWrite();
     fireEvent.click(await findDetailsButton("Add targets"));
