@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { OPCUA } from "@/feature/opcua";
@@ -61,5 +62,28 @@ describe("OPCUA.Task create", () => {
       { config },
     );
     expect(tsk.config.autoStart).toBe(true);
+  });
+
+  it("should take the only server on the rack", async () => {
+    const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
+    const server = await createOPCServer(client, { rack: rack.key });
+    const tsk = await createWithHook(
+      OPCUA.Task.useCreateRead,
+      OPCUA.Task.READ_SCHEMAS,
+      { rackKey: rack.key },
+    );
+    expect(tsk.config.device).toBe(server.key);
+  });
+
+  it("should leave the server empty when the rack has several", async () => {
+    const rack = await client.racks.create({ name: uniqueName("opcua_rack") });
+    await createOPCServer(client, { rack: rack.key });
+    await createOPCServer(client, { rack: rack.key });
+    const tsk = await createWithHook(
+      OPCUA.Task.useCreateWrite,
+      OPCUA.Task.WRITE_SCHEMAS,
+      { rackKey: rack.key },
+    );
+    expect(tsk.config.device).toBe("");
   });
 });
