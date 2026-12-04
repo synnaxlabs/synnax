@@ -98,6 +98,33 @@ TEST(ArcBlockedWrites, TrackerFollowsTheGateRuleOnSharedChannels) {
     EXPECT_EQ(changes[2][0].resource, 1);
 }
 
+/// @brief it should check against the authorities that the writer opens with after a
+/// stop, and keep the authorities that the writer sets across a start without a stop.
+TEST(ArcBlockedWrites, TrackerRestoresTheOpenAuthoritiesOnStop) {
+    const x::control::Subject arc{.key = "arc", .name = "Arc"};
+    const x::control::Subject holder{.key = "holder", .name = "Holder"};
+    auto states = std::make_shared<control::States>();
+    states->set({{.subject = holder, .resource = 1, .authority = 150}});
+    std::vector<std::vector<blocked::State>> changes;
+    blocked::Tracker tracker(states, arc, {1}, {100}, {1}, [&changes](const auto &b) {
+        changes.push_back(b);
+    });
+    tracker.start();
+    ASSERT_EQ(changes.size(), 1);
+    EXPECT_EQ(changes[0].size(), 1);
+
+    tracker.set_authorities({.authorities = {200}});
+    ASSERT_EQ(changes.size(), 2);
+    EXPECT_TRUE(changes[1].empty());
+    tracker.start();
+    EXPECT_EQ(changes.size(), 2);
+
+    tracker.stop();
+    tracker.start();
+    ASSERT_EQ(changes.size(), 3);
+    EXPECT_EQ(changes[2].size(), 1);
+}
+
 /// @brief it should name each holder with its channels and their authorities, and fall
 /// back to "Another writer" for a holder with no name.
 TEST(ArcBlockedWrites, WarningNamesTheHolders) {

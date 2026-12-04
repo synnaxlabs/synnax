@@ -38,6 +38,8 @@ class Tracker {
     x::control::Subject subject;
     /// @brief the channels of the writer, and the authority of the writer on each.
     synnax::framer::WriterConfig writer;
+    /// @brief the authorities that the writer opens with on each start.
+    std::vector<x::control::Authority> initial_authorities;
     /// @brief the channels whose writers share control.
     std::unordered_set<synnax::channel::Key> shared;
     std::function<void(const std::vector<State> &)> on_change;
@@ -109,7 +111,8 @@ public:
     ):
         states(std::move(states)),
         subject(std::move(subject)),
-        writer{.channels = std::move(channels), .authorities = std::move(authorities)},
+        writer{.channels = std::move(channels), .authorities = authorities},
+        initial_authorities(std::move(authorities)),
         shared(std::move(shared)),
         on_change(std::move(on_change)),
         listener(this->states->watch([this] { this->refresh(); })) {}
@@ -137,10 +140,12 @@ public:
     }
 
     /// @brief stops checking the channels, and reports an empty set if any channel was
-    /// blocked.
+    /// blocked. The next start checks against the authorities that the writer opens
+    /// with, since a new run opens the writer at them.
     void stop() {
         std::lock_guard lock(this->mu);
         this->running = false;
+        this->writer.authorities = this->initial_authorities;
         this->update({});
     }
 
