@@ -93,6 +93,10 @@ var _ = Describe("Dead", func() {
 			durable(&seal)
 			return []uint64{3}
 		}),
+		Entry("the Seal of a segment with no durable pointer", func() []uint64 {
+			durable(create(7, 9, 9), &log.Seal{Segment: 7})
+			return []uint64{7}
+		}),
 		Entry("a take back of a segment with no durable Create", func() []uint64 {
 			w, id := newSegment()
 			Expect(w.TakeBack()).To(BeEmpty())
