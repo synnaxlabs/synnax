@@ -1488,6 +1488,7 @@ var _ = Describe("Resource search", Ordered, func() {
 		Entry("Status", resource.TypeStatus),
 		Entry("Table", resource.TypeTable),
 		Entry("Task", resource.TypeTask),
+		Entry("TCPServer", resource.TypeTCPServer),
 		Entry("User", resource.TypeUser),
 		Entry("View", resource.TypeView),
 	)
