@@ -20,6 +20,8 @@ export interface Native {
   accelerator?: string | null;
   items: (Native | string)[];
   click?: () => void;
+  /** Whether the Console closed it, which frees it in Tauri. */
+  closed: boolean;
 }
 
 interface Options {
@@ -68,6 +70,7 @@ export const mockMenus = (
               : String((item as { item: unknown }).item),
           ),
           click: () => handler.onmessage(String(rid)),
+          closed: false,
         });
         return [rid, String(rid)];
       }
@@ -79,6 +82,9 @@ export const mockMenus = (
         return null;
       case "plugin:menu|set_as_app_menu":
         app = args.rid as number;
+        return null;
+      case "plugin:resources|close":
+        if (target != null) target.closed = true;
         return null;
       default:
         return fallback(cmd);
