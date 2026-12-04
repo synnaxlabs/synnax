@@ -67,10 +67,7 @@ func (s *Service) PlanRenameGroup(
 	name string,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
-	if _, err := impact.NewPicks(opts); err != nil {
-		return impact.Plan{}, err
-	}
-	return s.planEdit(ctx, snap, renameEdit(key, name), opts.Visible)
+	return s.planEdit(ctx, snap, renameEdit(key, name), opts)
 }
 
 // ApplyRenameGroup renames the channel folder key to name in tx, as PlanRenameGroup
@@ -108,10 +105,7 @@ func (s *Service) PlanMoveGroups(
 	parent *group.Key,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
-	if _, err := impact.NewPicks(opts); err != nil {
-		return impact.Plan{}, err
-	}
-	return s.planEdit(ctx, snap, moveEdit(groups, parent), opts.Visible)
+	return s.planEdit(ctx, snap, moveEdit(groups, parent), opts)
 }
 
 // ApplyMoveGroups moves the channel folders groups into the channel folder parent in
@@ -159,15 +153,19 @@ func (s *Service) DispatchGroup(
 		Apply(ctx, key, acts...)
 }
 
-// planEdit returns the plan of e as snap sees it, with its token. Its records are the
-// folders of e and the parent of a move. A group or parent that is not a channel folder
-// fails with a validation error.
+// planEdit returns the plan of e as snap sees it with the picks of opts, and its token.
+// Its records are the folders of e and the parent of a move. A pick that is not a
+// choice, or a group or parent that is not a channel folder, fails with a validation
+// error.
 func (s *Service) planEdit(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	e folderEdit,
-	visible func(resource.ID) bool,
+	opts impact.PlanOptions,
 ) (impact.Plan, error) {
+	if _, err := impact.NewPicks(opts); err != nil {
+		return impact.Plan{}, err
+	}
 	_, records, err := s.channelFolders(ctx, snap, e.groups)
 	if err != nil {
 		return impact.Plan{}, err
@@ -180,7 +178,7 @@ func (s *Service) planEdit(
 		}
 		records = append(records, parent...)
 	}
-	p := impact.Seen(impact.Plan{}, records, visible)
+	p := impact.Seen(impact.Plan{}, records, opts.Visible)
 	p.Token = impact.Token(e.kind, p.Records, p, e.values...)
 	return p, nil
 }
@@ -195,14 +193,11 @@ func (s *Service) checkEdit(
 	e folderEdit,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
-	if _, err := impact.NewPicks(impact.PlanOptions{
+	p, err := s.planEdit(ctx, tx, e, impact.PlanOptions{
 		Picks:   opts.Picks,
 		Hidden:  opts.Hidden,
 		Visible: opts.Visible,
-	}); err != nil {
-		return impact.Plan{}, err
-	}
-	p, err := s.planEdit(ctx, tx, e, opts.Visible)
+	})
 	if err != nil {
 		return impact.Plan{}, err
 	}
