@@ -16,6 +16,7 @@ const RenameCommand = Command.create({
   key: ContextMenu.RENAME_COMMAND,
   name: "Rename",
   icon: <Icon.Rename />,
+  useVisible: Command.useHidden,
   keys: ["Mod+E"],
 });
 

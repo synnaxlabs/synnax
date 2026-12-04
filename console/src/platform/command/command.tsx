@@ -97,6 +97,13 @@ export const createBindings = (
 
 const useAlwaysVisible = (): boolean => true;
 
+/**
+ * Keeps a command that an area provides out of the palette, while its keys still run
+ * it. Use it for a command that acts on what has the focus, since the palette takes the
+ * focus when it opens.
+ */
+export const useHidden = (): boolean => false;
+
 export interface CreateParams {
   key: string;
   name: string;
@@ -111,6 +118,10 @@ export interface CreateParams {
    * to useOnSelect.
    */
   useOnKey?: () => () => void;
+  /**
+   * Returns whether the palette lists the command. For a command with useOnSelect, it
+   * also returns whether its keys run it.
+   */
   useVisible?: () => boolean;
   /** The keys that run the command, such as "Mod+Shift+P". */
   keys?: string[];
