@@ -293,15 +293,14 @@ export const renderCopyContextMenuItem = async ({
   preloadedState,
 }: RenderCopyContextMenuItemOptions): Promise<() => Status.NotificationSpec[]> => {
   const store = await createTestStore({ preloadedState });
-  const props: Tree.CopyContextMenuItemProps = {
-    selection: createSelection({ ids: selected ?? resources.map(({ id }) => id) }),
-    state: createState(resources),
-  };
+  const keys = new Set(selected?.map((id) => resource.idToString(id)));
+  const copied =
+    selected == null ? resources : resources.filter(({ key }) => keys.has(key));
   let statuses: Status.NotificationSpec[] = [];
   await renderWithConsole(
     <Tree.Provider items={items}>
       <Menu.Menu>
-        <Tree.CopyContextMenuItem {...props} />
+        <Tree.CopyContextMenuItem resources={copied} />
       </Menu.Menu>
       <CaptureStatuses onStatuses={(next) => (statuses = next)} />
     </Tree.Provider>,
@@ -610,6 +609,31 @@ export const renderTreeContextMenu = async (
     { wrapper, onCaughtError },
   );
   return { store: resolvedStore, props, wrapper };
+};
+
+export interface RenderResourceMenuOptions {
+  client: Synnax;
+  /** The tree items the app provides, which the copy item reads. */
+  items?: Tree.Items;
+}
+
+/**
+ * Renders the shared menu of a resource type outside any tree, as a surface that holds
+ * only keys, with a live modal stack. Returns the store.
+ */
+export const renderResourceMenu = async (
+  menu: ReactElement,
+  { client, items = {} }: RenderResourceMenuOptions,
+): Promise<{ store: TestStore }> => {
+  const { wrapper, store } = await createConsoleWrapper({ client });
+  await renderSuspended(
+    <Tree.Provider items={items}>
+      {menu}
+      <Modals.Stack />
+    </Tree.Provider>,
+    { wrapper },
+  );
+  return { store };
 };
 
 export interface RenderToolbarOptions extends Pick<RenderOptions, "onCaughtError"> {

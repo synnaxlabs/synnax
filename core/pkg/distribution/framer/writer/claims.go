@@ -18,9 +18,10 @@ import (
 	"github.com/synnaxlabs/x/errors"
 )
 
-// claims counts the writers that hold each leased virtual channel and holds the delete
-// claims on them. It is safe for concurrent use.
+// claims counts the writers that hold each stored or leased virtual channel and holds
+// the delete claims on them. It is safe for concurrent use.
 type claims struct {
+	// writers counts the writers that hold each channel.
 	writers  map[channel.Key]int
 	deleting map[channel.Key]*deleteClaims
 	mu       sync.Mutex
@@ -92,12 +93,11 @@ func (c *claims) claim(keys channel.Keys) (func(), error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, k := range keys {
-		if open := c.writers[k]; open > 0 {
+		if n := c.writers[k]; n > 0 {
 			return nil, channel.Error{Key: k, Err: errors.Wrapf(
 				cesium.ErrOpen,
-				"cannot close channel because there are %d unclosed writers "+
-					"accessing it",
-				open,
+				"there are %d unclosed writers/iterators accessing it",
+				n,
 			)}
 		}
 	}

@@ -13,9 +13,10 @@ An issue is ready when it is in Backlog or Todo, every blocker is Done, no open 
 request names it, and its project has fewer than the cap in flight. In flight means In
 Progress or In Review, or named by an open pull request in any state. Its `## Agent`
 section names an RFC and a Phase, or the Cause of a bug that the weekly recording triage
-filed. Only a bug may have no project; the issues with no project share one cap. Without
---dry-run, moves each selected issue to In Progress and writes the agent workflow matrix
-to --output.
+filed. The triage never adds the agent-ready label: a person adds it after checking that
+the title and the cause hold no customer data. Only a bug may have no project; the
+issues with no project share one cap. Without --dry-run, moves each selected issue to In
+Progress and writes the agent workflow matrix to --output.
 
 Needs LINEAR_CLIENT_ID and LINEAR_CLIENT_SECRET for a Linear OAuth app with client
 credentials on, and gh authenticated for the repository. Linear shows its changes as the

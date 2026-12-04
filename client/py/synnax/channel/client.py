@@ -73,6 +73,7 @@ class Channel(Payload):
         group: group_.Key | None = None,
         uses: list[Use] | None = None,
         path: str | None = None,
+        description: str = "",
         _frame_client: framer.Client | None = None,
         _client: Client | None = None,
     ) -> None:
@@ -101,6 +102,8 @@ class Channel(Payload):
             retrieve asks for them.
         :param path: The names of the channel's folders from the top, then its name,
             joined by '.', set only when a retrieve asks for it.
+        :param description: Free text that says what the channel holds, at most 1,024
+            characters.
         :returns: The created channel.
         :param _frame_client: The backing client for reading and writing data to and
         from the channel. This is provided by the Synnax py during calls to
@@ -125,6 +128,7 @@ class Channel(Payload):
             group=group,
             uses=uses,
             path=path,
+            description=description,
         )
         self._cached_frame_client = _frame_client
         self._client = _client
@@ -215,6 +219,7 @@ class Channel(Payload):
             operations=self.operations,
             concurrency=self.concurrency,
             group=self.group,
+            description=self.description,
         )
 
     def _to_new(self) -> New:
@@ -270,6 +275,7 @@ class Client:
         expression: str = "",
         operations: list[Operation] | None = None,
         group: group_.Key | None = None,
+        description: str = "",
         retrieve_if_name_exists: bool = False,
     ) -> Channel: ...
 
@@ -296,6 +302,7 @@ class Client:
         expression: str = "",
         operations: list[Operation] | None = None,
         group: group_.Key | None = None,
+        description: str = "",
         retrieve_if_name_exists: bool = False,
     ) -> Channel | list[Channel]:
         """Creates new channel(s) in the Synnax cluster.
@@ -318,6 +325,7 @@ class Client:
         set if expression is not an empty string. If expression is not an empty string,
         this should have at least one channel.
         :param group: The group to create the channel in, if any.
+        :param description: Free text that says what the channel holds.
         :param retrieve_if_name_exists: Boolean indicating whether to retrieve channels
         with the same name if they already exist in the cluster.
         :returns: The created channel.
@@ -354,6 +362,7 @@ class Client:
                     expression=expression,
                     operations=operations,
                     group=group,
+                    description=description,
                 )
             ]
         elif isinstance(channels, Channel):

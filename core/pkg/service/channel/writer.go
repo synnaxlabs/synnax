@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
@@ -36,11 +37,12 @@ import (
 const calculatedIndexNameSuffix = "_time"
 
 // Writer creates, deletes, and renames channels within a single transaction. It infers
-// DataTypes for calculated channels before persisting. It changes storage channels when
+// DataTypes for calculated channels before persisting. It creates storage channels when
 // the transaction commits, before the channel records reach the store, and a storage
-// error aborts the commit. A failed commit does not undo the storage changes that ran
-// before the failure. Obtain one from Service.NewWriter. A Writer is not safe for
-// concurrent use.
+// error aborts the commit. A failed commit does not undo the storage creates that ran
+// before the failure. It deletes the storage of deleted channels after the commit, and
+// a failed storage delete raises a status. Obtain one from Service.NewWriter. A Writer
+// is not safe for concurrent use.
 type Writer struct {
 	svc        *Service
 	tx         gorp.Tx
@@ -126,6 +128,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	// Validate after the analysis, so an expression edit can repair a stored channel
 	// with no data type.
 	if err = next.Validate(); err != nil {
+		return nil, err
+	}
+	if err = validateDescription(next); err != nil {
 		return nil, err
 	}
 	if next.Name != prev.Name {
@@ -499,11 +504,23 @@ func atOwner(err error, owner int) error {
 	return validate.PathedError(pe.Err, path...)
 }
 
+// validateDescription returns a validation error when the description of ch is not
+// valid UTF-8, which has no length in characters.
+func validateDescription(ch Channel) error {
+	if utf8.ValidString(ch.Description) {
+		return nil
+	}
+	return validate.PathedError(validate.Errorf("must be valid UTF-8"), "description")
+}
+
 // validateCreate validates each channel and its group. checkCreatedNames checks the
 // names once the create knows which channels exist.
 func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 	for i, ch := range channels {
 		if err := ch.Validate(); err != nil {
+			return validate.PathedError(err, strconv.Itoa(i))
+		}
+		if err := validateDescription(ch); err != nil {
 			return validate.PathedError(err, strconv.Itoa(i))
 		}
 		if err := validateConcurrency(ch); err != nil {
@@ -1172,37 +1189,51 @@ func (w Writer) delete(
 	if planned != nil {
 		del = del.Planned(*planned)
 	}
-	var leased Keys
+	var claimed Keys
 	if err := del.
 		Where(gorp.MatchKeys[Key, Channel](keys...)).
 		Guard(func(_ gorp.Context, c Channel) error {
-			if c.Distribution().LeasedVirtual() {
-				leased = append(leased, c.Key())
+			if !c.Key().Free() {
+				claimed = append(claimed, c.Key())
 			}
 			return nil
 		}).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	// The commit claims the leased virtual channels, so a refused delete holds nothing.
-	var release func()
-	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
-		var err error
-		if release, err = w.svc.cfg.Framer.ClaimDelete(leased); err != nil {
+	pending := PendingDrop{Key: uuid.New(), Keys: claimed}
+	if len(claimed) > 0 {
+		if err := w.svc.pendingDrops.NewCreate().
+			Entry(&pending).
+			Exec(ctx, w.tx); err != nil {
 			return err
 		}
-		if err = w.svc.deleteStorage(keys); err != nil {
-			return err
+	}
+	// The commit claims the stored and leased virtual channels, so a refused delete
+	// holds nothing.
+	var release func()
+	gorp.BeforeCommit(w.tx, func(context.Context) error {
+		if len(claimed) > 0 {
+			var err error
+			if release, err = w.svc.cfg.Framer.ClaimDelete(claimed); err != nil {
+				return err
+			}
 		}
 		w.svc.mu.Lock()
 		w.svc.mu.externalNonVirtualSet.Remove(keys...)
 		w.svc.mu.Unlock()
 		return nil
 	})
-	gorp.AfterEnd(w.tx, func(bool) {
-		if release != nil {
-			release()
+	// A hook must not commit, so the storage delete runs on the drops worker.
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if release == nil {
+			return
 		}
+		if !committed {
+			release()
+			return
+		}
+		w.svc.drops.push(ctx, pending, release)
 	})
 	return nil
 }
