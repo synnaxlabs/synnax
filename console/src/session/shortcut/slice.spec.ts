@@ -23,6 +23,14 @@ describe("Shortcut Slice", () => {
     );
   });
 
+  it("should drop the stored change to a command whose keys do not parse", () => {
+    const state = Shortcut.sliceStateZ.parse({
+      version: 0,
+      keys: { a: ["Mod+O", "Mod+NoSuchKey"], b: ["Alt+B"], c: [] },
+    });
+    expect(state.keys).toEqual({ b: ["Alt+B"], c: [] });
+  });
+
   it("should set the keys of a command", () => {
     const state = Shortcut.reducer(
       Shortcut.ZERO_SLICE_STATE,

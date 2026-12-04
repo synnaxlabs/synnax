@@ -110,6 +110,12 @@ describe("Command.Sheet", () => {
     expect(screen.queryByText("Undo")).toBeNull();
   });
 
+  it("should put the focus in the search field when it opens", async () => {
+    await renderSheet();
+    toggleSheet();
+    expect(document.activeElement).toBe(searchField());
+  });
+
   it("should find a shortcut by name", async () => {
     await renderSheet("Schematic");
     toggleSheet();
@@ -122,7 +128,7 @@ describe("Command.Sheet", () => {
     await renderSheet();
     toggleSheet();
     fireEvent.change(searchField(), { target: { value: "nosuchcommand" } });
-    expect(screen.getByText("No shortcut matches")).toBeTruthy();
+    expect(screen.getByText("No shortcuts match")).toBeTruthy();
   });
 
   it("should find a shortcut by the keys a person presses", async () => {
@@ -142,7 +148,7 @@ describe("Command.Sheet", () => {
     toggleSheet();
     fireEvent.change(searchField(), { target: { value: "nosuchcommand" } });
     toggleSheet();
-    expect(screen.queryByText("No shortcut matches")).toBeNull();
+    expect(screen.queryByText("No shortcuts match")).toBeNull();
     toggleSheet();
     expect((searchField() as HTMLInputElement).value).toEqual("");
     expect(screen.getByText("Show keyboard shortcuts")).toBeTruthy();

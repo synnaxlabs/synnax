@@ -17,7 +17,6 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
-  useEffect,
   useRef,
   useState,
 } from "react";
@@ -48,9 +47,6 @@ export const Search = ({
 }: SearchProps): ReactElement => {
   const { os } = Shortcut.useContext();
   const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (autoFocus) ref.current?.focus();
-  }, [autoFocus]);
   const handleKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>): void => {
     if (!recording) return;
     if (["Shift", "Control", "Alt", "Meta"].includes(e.key)) return;
@@ -89,6 +85,7 @@ export const Search = ({
         full="x"
         onKeyDown={handleKeyDown}
         autoComplete="off"
+        autoFocus={autoFocus}
       />
       <Button.Toggle
         value={recording}

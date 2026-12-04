@@ -164,7 +164,7 @@ export const Sheet = (): ReactElement => {
       >
         <Flex.Box y gap={0} full>
           <Flex.Box x align="center" className={CSS.BE("shortcut-sheet", "header")}>
-            <Search {...search.props} autoFocus={visible} size="huge" />
+            <Search {...search.props} autoFocus size="huge" />
           </Flex.Box>
           <div className={CSS.BE("shortcut-sheet", "body")}>
             {shown.map((section) => (
@@ -176,7 +176,7 @@ export const Sheet = (): ReactElement => {
                 color={8}
                 className={CSS.BE("shortcut-sheet", "empty")}
               >
-                No shortcut matches
+                No shortcuts match
               </Text.Text>
             )}
           </div>
