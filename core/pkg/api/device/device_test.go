@@ -350,6 +350,7 @@ var _ = Describe("Delete", func() {
 			d := createDevice(ctx, key)
 			needs := deleteNeeds(ctx, d)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, needs[1].object})
 			Expect(del(
 				AuthedCtx(ctx, u),
 				apidevice.DeleteRequest{Keys: []device.Key{d.Key}},

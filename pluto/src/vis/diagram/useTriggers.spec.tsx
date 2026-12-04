@@ -182,34 +182,67 @@ describe("Diagram.useTriggers", () => {
     });
   });
 
+  // Renders the hook inside a diagram context, which holds the focus and the snap.
+  const renderInDiagram = (
+    props: Partial<Diagram.UseTriggersProps>,
+    context: Partial<Diagram.ContextValue>,
+  ): void => {
+    const value: Diagram.ContextValue = {
+      editable: true,
+      visible: true,
+      onEditableChange: noop,
+      viewportMode: "select",
+      onViewportModeChange: noop,
+      triggers: Viewport.DEFAULT_TRIGGERS.select,
+      fitViewOnResize: false,
+      setFitViewOnResize: noop,
+      fitViewOptions: {},
+      hasFocus: () => false,
+      zoom: noop,
+      onSnapChange: noop,
+      ...context,
+    };
+    const DiagramWrapper = ({ children }: PropsWithChildren): ReactElement => (
+      <Triggers.Provider>
+        <Diagram.Context value={value}>{children}</Diagram.Context>
+      </Triggers.Provider>
+    );
+    renderHook(() => Diagram.useTriggers({ ...defaultProps, ...props }), {
+      wrapper: DiagramWrapper,
+    });
+  };
+
+  describe("duplicate", () => {
+    const focused = { hasFocus: () => true };
+
+    it("should call onDuplicate on Control+D while the diagram has the focus", () => {
+      const onDuplicate = vi.fn();
+      renderInDiagram({ onDuplicate }, focused);
+      press("ControlLeft", "KeyD");
+      expect(onDuplicate).toHaveBeenCalledOnce();
+    });
+
+    it("should not call onDuplicate without the focus", () => {
+      const onDuplicate = vi.fn();
+      renderInDiagram({ onDuplicate }, {});
+      press("ControlLeft", "KeyD");
+      expect(onDuplicate).not.toHaveBeenCalled();
+    });
+
+    it("should not call onDuplicate on a read-only diagram", () => {
+      const onDuplicate = vi.fn();
+      renderInDiagram({ onDuplicate, editable: false }, focused);
+      press("ControlLeft", "KeyD");
+      expect(onDuplicate).not.toHaveBeenCalled();
+    });
+  });
+
   describe("snap", () => {
     const SNAP: Diagram.snap.State = { disabled: false, mode: "partner" };
 
     const renderSnap = (props: Partial<Diagram.UseTriggersProps>) => {
       const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
-      const value: Diagram.ContextValue = {
-        editable: true,
-        visible: true,
-        onEditableChange: noop,
-        viewportMode: "select",
-        onViewportModeChange: noop,
-        triggers: Viewport.DEFAULT_TRIGGERS.select,
-        fitViewOnResize: false,
-        setFitViewOnResize: noop,
-        fitViewOptions: {},
-        hasFocus: () => false,
-        zoom: noop,
-        snap: SNAP,
-        onSnapChange,
-      };
-      const SnapWrapper = ({ children }: PropsWithChildren): ReactElement => (
-        <Triggers.Provider>
-          <Diagram.Context value={value}>{children}</Diagram.Context>
-        </Triggers.Provider>
-      );
-      renderHook(() => Diagram.useTriggers({ ...defaultProps, ...props }), {
-        wrapper: SnapWrapper,
-      });
+      renderInDiagram(props, { snap: SNAP, onSnapChange });
       return onSnapChange;
     };
 

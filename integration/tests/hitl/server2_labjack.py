@@ -41,16 +41,16 @@ _DIGITAL_VALUES = [0, 1, 0]
 _VALUE_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
 
-class _Server2LabJack(Server2):
+class Server2LabJack(Server2):
     """The Linux Driver on server-2, with only the LabJack integration."""
 
     start_args = "--enable-integrations labjack"
 
 
-class _T7(RemoteDriverCase[_Server2LabJack]):
+class _T7(RemoteDriverCase[Server2LabJack]):
     """Runs the Linux Driver of server-2 for a case on its T7."""
 
-    machine = _Server2LabJack
+    machine = Server2LabJack
     serial = T7_SERIAL
     prefix = "hitl_t7"
     # A floating input of the T7 can read any level, so the inputs other than AIN0 are

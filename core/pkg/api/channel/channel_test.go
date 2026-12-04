@@ -31,7 +31,9 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/control"
@@ -944,6 +946,125 @@ var _ = Describe("Service", func() {
 				Expect(retrieveChannel(ctx, ch.Key()).Group).To(Equal(&to.Key))
 			},
 		)
+		Describe("Heal", func() {
+			// healable creates a folder, a channel in it that a schematic shows and
+			// that is then deleted, and a channel out of any folder with the deleted
+			// channel's name. It grants the author retrieve, update, and delete on the
+			// folder and both channels, and returns them with the schematic.
+			healable := func(ctx SpecContext) (
+				g group.Group,
+				dead, live channel.Channel,
+				s schematic.Key,
+			) {
+				GinkgoHelper()
+				g = createChannelGroup(ctx, UniqueChannelName())
+				dead = createChannel(ctx, telem.Float32T)
+				proj := project.Project{Name: "heal"}
+				var value schematic.ValueNodeConfig
+				value.SetDefaults()
+				value.Channel = dead.Key()
+				sc := schematic.Schematic{
+					Name: "pid",
+					Nodes: []schematic.Node{{
+						Key:    "value",
+						Config: schematic.NodeConfig{Variant: value},
+					}},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					if err := w.SetGroup(ctx, &g.Key, dead.Key()); err != nil {
+						return err
+					}
+					if err := layer.Project.NewWriter(tx).
+						Create(ctx, &proj); err != nil {
+						return err
+					}
+					sc.Project = &proj.Key
+					if err := layer.Schematic.NewWriter(tx).
+						Create(ctx, &sc); err != nil {
+						return err
+					}
+					return w.Delete(ctx, dead.Key(), false)
+				})).To(Succeed())
+				live = createNamedChannel(ctx, dead.Name, telem.Float32T)
+				grantOn(
+					ctx,
+					author.ResourceID(),
+					[]access.Action{
+						access.ActionRetrieve,
+						access.ActionUpdate,
+						access.ActionDelete,
+					},
+					g.ResourceID(),
+					channel.ResourceID(dead.Key()),
+					channel.ResourceID(live.Key()),
+				)
+				return g, dead, live, sc.Key
+			}
+			shown := func(ctx SpecContext, k schematic.Key) channel.Key {
+				GinkgoHelper()
+				var sc schematic.Schematic
+				Expect(layer.Schematic.NewRetrieve().
+					Where(schematic.MatchKeys(k)).
+					Entry(&sc).
+					Exec(ctx, db)).To(Succeed())
+				value, ok := sc.Nodes[0].Config.Variant.(schematic.ValueNodeConfig)
+				Expect(ok).To(BeTrue())
+				return value.Channel
+			}
+			It(
+				"Should move a schematic onto a channel that takes a deleted path",
+				func(ctx SpecContext) {
+					g, dead, live, s := healable(ctx)
+					grantOn(
+						ctx,
+						author.ResourceID(),
+						[]access.Action{access.ActionUpdate},
+						schematic.ResourceID(s),
+					)
+					MustSucceed(move(ctx, g, live))
+					Expect(retrieveChannel(ctx, live.Key()).Group).To(Equal(&g.Key))
+					Expect(shown(ctx, s)).To(Equal(live.Key()))
+					Expect(MustSucceed(channelSvc.Tombstones(ctx, db, g.Key))).
+						ToNot(ContainElement(HaveField("Key", dead.Key())))
+				},
+			)
+			It(
+				"Should name a schematic that the author can retrieve but not update",
+				func(ctx SpecContext) {
+					g, dead, live, s := healable(ctx)
+					grantOn(
+						ctx,
+						author.ResourceID(),
+						[]access.Action{access.ActionRetrieve},
+						schematic.ResourceID(s),
+					)
+					Expect(move(ctx, g, live)).Error().To(denied(
+						author.ResourceID(),
+						access.ActionUpdate,
+						schematic.ResourceID(s),
+					))
+					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())
+					Expect(shown(ctx, s)).To(Equal(dead.Key()))
+				},
+			)
+			It(
+				"Should name no record when the heal changes a schematic the author cannot retrieve",
+				func(ctx SpecContext) {
+					g, dead, live, s := healable(ctx)
+					Expect(move(ctx, g, live)).Error().To(SatisfyAll(
+						MatchError(access.ErrDenied),
+						MatchError(fmt.Sprintf(
+							"%s cannot update a record that it cannot retrieve: %s",
+							author.ResourceID(),
+							access.ErrDenied,
+						)),
+					))
+					Expect(retrieveChannel(ctx, live.Key()).Group).To(BeNil())
+					Expect(shown(ctx, s)).To(Equal(dead.Key()))
+				},
+			)
+		})
 	})
 	Describe("CountLimited", func() {
 		var u user.User

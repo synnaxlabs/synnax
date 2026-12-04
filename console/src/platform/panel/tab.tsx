@@ -17,7 +17,6 @@ import {
 import { context } from "@synnaxlabs/lyra/context";
 import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, type Flux, Panel } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import { type FC, lazy, type LazyExoticComponent, type ReactElement } from "react";
@@ -189,9 +188,6 @@ export const editTabName = (tabKey: string): void => {
   if (document.getElementById(id) == null) return;
   Text.edit(id);
 };
-
-/** Starts an in-place name edit on the focused tab. Bound by the app shell. */
-export const RENAME_TRIGGER: Triggers.Trigger = ["Control", "E"];
 
 export interface EditableTabNameService {
   useEnsure: (args: { key: string }) => void;
