@@ -217,4 +217,43 @@ var _ = Describe("Path rename", func() {
 				To(MatchError(ContainSubstring("no channels of text form")))
 		})
 	})
+
+	Describe("Bare", func() {
+		w := pathRewriter(
+			map[v1.Key]v1.TextChannel{
+				1: f64("inf"),
+				2: f64("pt"),
+				3: f64("ox"),
+				4: f64("top"),
+			},
+			map[v1.Key]string{1: "math.inf", 2: "plant.pt", 3: "Stand A.ox"},
+		)
+		var res v1.Result
+		BeforeEach(func(ctx SpecContext) {
+			res = MustSucceed(w.Rewrite(ctx, program(
+				"import math\nfunc f() f64 { return inf + pt + ox + top }",
+			)))
+		})
+
+		DescribeTable(
+			"Should return a channel in a folder that the text still reads by a bare "+
+				"name",
+			func(key v1.Key) {
+				Expect(w.Bare(res, []v1.Key{key})).To(Equal([]v1.Key{key}))
+			},
+			Entry("a reference that the rewrite kept", v1.Key(1)),
+			Entry("a path that Arc cannot read", v1.Key(3)),
+		)
+
+		DescribeTable(
+			"Should leave out a channel that the text does not read by a bare name",
+			func(key v1.Key) { Expect(w.Bare(res, []v1.Key{key})).To(BeEmpty()) },
+			Entry("a path that the rewrite wrote", v1.Key(2)),
+			Entry("a channel that is not in a folder", v1.Key(4)),
+		)
+
+		It("Should keep the order of keys", func() {
+			Expect(w.Bare(res, []v1.Key{3, 2, 1})).To(Equal([]v1.Key{3, 1}))
+		})
+	})
 })

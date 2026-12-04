@@ -399,20 +399,28 @@ func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
 // syncKeys stores the channels that b found as the lists of the Arc with base. A build
 // that failed keeps the lists, and equal lists write nothing.
 func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
-	changed := !slices.Equal(base.Reads, b.reads) ||
-		!slices.Equal(base.Writes, b.writes)
-	if b.err == nil && changed {
-		return w.table.NewUpdate().
-			Where(gorp.MatchKeys[Key, Arc](base.Key)).
-			Change(func(_ gorp.Context, a Arc) Arc {
-				next := a.Base()
-				next.Reads, next.Writes = b.reads, b.writes
-				a.SetBase(next)
-				return a
-			}).
-			Exec(ctx, w.tx)
+	if b.err != nil ||
+		slices.Equal(base.Reads, b.reads) && slices.Equal(base.Writes, b.writes) {
+		return nil
 	}
-	return nil
+	return w.setKeys(ctx, base.Key, b.reads, b.writes)
+}
+
+// setKeys stores reads and writes as the lists of the Arc with key.
+func (w Writer) setKeys(
+	ctx context.Context,
+	key Key,
+	reads, writes []channel.Key,
+) error {
+	return w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Arc](key)).
+		Change(func(_ gorp.Context, a Arc) Arc {
+			next := a.Base()
+			next.Reads, next.Writes = reads, writes
+			a.SetBase(next)
+			return a
+		}).
+		Exec(ctx, w.tx)
 }
 
 // syncStatus stores the result of b, the module's analysis, as its status.

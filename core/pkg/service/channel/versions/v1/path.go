@@ -145,6 +145,30 @@ func (w Rewriter) Channels(ctx context.Context, src Source) ([]Key, []Key, error
 	return r, wr, nil
 }
 
+// Bare returns, of keys, each channel in a folder that the text that res rewrote still
+// reads by a bare name: Arc cannot read its path with w.Config, or res kept a reference
+// of it. It keeps the order of keys.
+func (w Rewriter) Bare(res Result, keys []Key) []Key {
+	kept := make(set.Set[Key])
+	for _, r := range res.References {
+		if k, ok := w.Renames.Bound(r.Name); ok && r.Kept {
+			kept.Add(k)
+		}
+	}
+	var bare []Key
+	for _, k := range keys {
+		path, ok := w.Renames.Path(k)
+		if !ok {
+			continue
+		}
+		if _, unreadable := parser.UnreadableHint(path, w.Config); unreadable ||
+			kept.Contains(k) {
+			bare = append(bare, k)
+		}
+	}
+	return bare
+}
+
 // channelsOf returns the channels of each node and function of program.
 func channelsOf(program ir.IR) []types.Channels {
 	held := make([]types.Channels, 0, len(program.Nodes)+len(program.Functions))

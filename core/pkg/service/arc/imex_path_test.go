@@ -31,7 +31,7 @@ import (
 
 var _ = Describe("ImEx paths", func() {
 	// createIn creates a channel named name in a new top-level folder named folder.
-	createIn := func(ctx context.Context, folder, name string) {
+	createIn := func(ctx context.Context, folder, name string) channel.Channel {
 		GinkgoHelper()
 		f := MustSucceed(groupSvc.CreateOrRetrieve(ctx, folder, resource.TypeChannel))
 		ch := channel.Channel{
@@ -44,10 +44,11 @@ var _ = Describe("ImEx paths", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return channelSvc.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
+		return ch
 	}
 	// importText imports a file of version that holds an automation with the text raw,
-	// and returns the text that the Core stored.
-	importText := func(ctx context.Context, version imex.Version, raw string) string {
+	// and returns the automation that the Core stored.
+	importText := func(ctx context.Context, version imex.Version, raw string) arc.Base {
 		GinkgoHelper()
 		file := MustSucceed(json.Marshal(map[string]any{
 			"version": version,
@@ -79,28 +80,37 @@ var _ = Describe("ImEx paths", func() {
 		var a arc.Arc
 		Expect(svc.NewRetrieve().Where(arc.MatchKeys(key)).Entry(&a).Exec(ctx, db)).
 			To(Succeed())
-		return a.Base().Source.Variant.(arc.TextSource).Text.Materialize().Raw
+		return a.Base()
+	}
+	rawOf := func(b arc.Base) string {
+		GinkgoHelper()
+		return textOf(b).Materialize().Raw
 	}
 
 	It("Should write the path of a channel in a folder that an older file reads by a "+
 		"bare name", func(ctx SpecContext) {
 		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
 		createIn(ctx, folder, name)
-		Expect(importText(ctx, 4, "func f() f32 { return "+name+" }")).
-			To(Equal("func f() f32 { return " + folder + "." + name + " }"))
+		expected := "func f() f32 { return " + folder + "." + name + " }"
+		b := importText(ctx, 4, "func f() f32 { return "+name+" }")
+		Expect(rawOf(b)).To(Equal(expected))
 	})
 
-	It("Should leave a bare name whose path Arc cannot read", func(ctx SpecContext) {
+	It("Should leave a bare name whose path Arc cannot read, and list its "+
+		"channel", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
-		createIn(ctx, "Stand "+rand.Text(), name)
+		ch := createIn(ctx, "Stand "+rand.Text(), name)
 		text := "func f() f32 { return " + name + " }"
-		Expect(importText(ctx, 4, text)).To(Equal(text))
+		b := importText(ctx, 4, text)
+		Expect(rawOf(b)).To(Equal(text))
+		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
+		Expect(b.Writes).To(BeEmpty())
 	})
 
 	It("Should keep the text of a file of the path version", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
 		createIn(ctx, "plant_"+rand.Text(), name)
 		text := "func f() f32 { return " + name + " }"
-		Expect(importText(ctx, versions.PathVersion, text)).To(Equal(text))
+		Expect(rawOf(importText(ctx, versions.PathVersion, text))).To(Equal(text))
 	})
 })

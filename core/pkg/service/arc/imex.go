@@ -11,6 +11,7 @@ package arc
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
@@ -54,13 +55,21 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		if _, err := s.table.DropDangling(ctx, tx, &a); err != nil {
 			return resource.ID{}, err
 		}
+		var reads, writes []channel.Key
 		if env.Version < versions.PathVersion {
-			if err := s.writePaths(ctx, tx, &a); err != nil {
+			var err error
+			if reads, writes, err = s.writePaths(ctx, tx, &a); err != nil {
 				return resource.ID{}, err
 			}
 		}
-		if err := s.NewWriter(tx).Create(ctx, &a); err != nil {
+		w := s.NewWriter(tx)
+		if err := w.Create(ctx, &a); err != nil {
 			return resource.ID{}, err
+		}
+		if len(reads) > 0 || len(writes) > 0 {
+			if err := w.setKeys(ctx, a.Base().Key, reads, writes); err != nil {
+				return resource.ID{}, err
+			}
 		}
 		return a.ResourceID(), nil
 	}, nil
@@ -68,22 +77,41 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 
 // writePaths writes, in each text of a, the path of each channel of tx in a folder that
 // a bare name reads, as a Core read the name while a bare name read a channel in any
-// folder (channel.PathRename).
-func (s *Service) writePaths(ctx context.Context, tx gorp.Tx, a *Arc) error {
+// folder (channel.PathRename). It returns the lists of a: the channels in folders that
+// the texts still read and write by a bare name (channelv1.Rewriter.Bare).
+func (s *Service) writePaths(
+	ctx context.Context,
+	tx gorp.Tx,
+	a *Arc,
+) (reads, writes []channel.Key, err error) {
 	var channels []channel.Channel
-	if err := s.cfg.Channel.NewRetrieve().Entries(&channels).Exec(ctx, tx); err != nil {
-		return err
+	if err = s.cfg.Channel.NewRetrieve().Entries(&channels).Exec(ctx, tx); err != nil {
+		return nil, nil, err
 	}
 	cfg := parser.Config{AllowDashedNames: s.allowDashedNames()}
 	renames, err := channel.PathRename(ctx, tx, channels, cfg)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	w := channelv1.Rewriter{Renames: renames, Config: cfg, Ambient: standardSymbols()}
+	done := func(src channelv1.Source, res channelv1.Result) error {
+		if !res.Parsed {
+			return nil
+		}
+		r, wr, err := w.Channels(ctx, src)
+		if err != nil {
+			return err
+		}
+		reads = append(reads, w.Bare(res, r)...)
+		writes = append(writes, w.Bare(res, wr)...)
+		return nil
+	}
 	b := a.Base()
-	if _, err = RewriteSource(ctx, w, &b.Source, nil); err != nil {
-		return err
+	if _, err = RewriteSource(ctx, w, &b.Source, done); err != nil {
+		return nil, nil, err
 	}
 	a.SetBase(b)
-	return nil
+	slices.Sort(reads)
+	slices.Sort(writes)
+	return slices.Compact(reads), slices.Compact(writes), nil
 }
