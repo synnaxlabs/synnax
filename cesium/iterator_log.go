@@ -237,8 +237,6 @@ func (s *logSource) OpenCursor(cfg domain.IteratorConfig) domain.Cursor {
 		e:      s.view.e,
 		key:    s.view.keys[s.nth],
 		src:    s,
-		view:   s.view,
-		nth:    s.nth,
 		bounds: cfg.Bounds,
 		ranges: c.ranges[:0],
 	}
@@ -267,20 +265,18 @@ func (r logRange) timeRange() telem.TimeRange {
 // logCursor moves over the pointers of one key in time order. Each seek loads the
 // visible pointers of the key, which never change once the state publishes them.
 type logCursor struct {
-	e    *engine
-	key  ChannelKey
-	view *logView
-	nth  int
-	src  *logSource
+	e     *engine
+	src   *logSource
+	key   ChannelKey
+	valid bool
 	// from is the registered count of the load that the ranges of a data cursor came
 	// from, while counted is true. The cursor uses that load until its next seek or
 	// Close, since another cursor can load the view again before then.
-	from    uint64
 	counted bool
+	from    uint64
 	bounds  telem.TimeRange
 	ranges  []logRange
 	pos     int
-	valid   bool
 	// cur is the range of the last valid move, which a failed Next or Prev keeps, as on
 	// the old layout. A seek loads again, so one that finds no range leaves none.
 	cur logRange
@@ -292,13 +288,14 @@ var _ domain.Ranges = (*logCursor)(nil)
 // cursor moves its use to the load that they came from.
 func (c *logCursor) load() {
 	c.ranges = c.ranges[:0]
-	ch, from, counted := c.view.channel(c.nth)
-	if c.nth != 0 && (counted != c.counted || from != c.from) {
+	v, nth := c.src.view, c.src.nth
+	ch, from, counted := v.channel(nth)
+	if nth != 0 && (counted != c.counted || from != c.from) {
 		if counted {
-			c.view.use(from, 1)
+			v.use(from, 1)
 		}
 		if c.counted {
-			c.view.release(c.from, 1)
+			v.release(c.from, 1)
 		}
 		c.from, c.counted = from, counted
 	}
@@ -448,14 +445,14 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 func (c *logCursor) Close() error {
 	c.valid = false
 	c.src.closed = c
-	if c.nth == 0 {
+	if c.src.nth == 0 {
 		return nil
 	}
 	if c.counted {
-		c.view.release(c.from, 1)
+		c.src.view.release(c.from, 1)
 		c.counted = false
 	}
-	c.view.close()
+	c.src.view.close()
 	return nil
 }
 
