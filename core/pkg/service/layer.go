@@ -1396,7 +1396,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	kafkaFactory, err := kafka.NewFactory(kafka.FactoryConfig{
 		Instrumentation: cfg.Child("kafka"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
 		Clusters:        l.Kafka.Clusters,
 		Secret:          l.Secret,
 		Certificate:     l.Certificate,

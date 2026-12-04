@@ -186,7 +186,7 @@ func writeBenchConfig(
 		}
 	}
 	return kafka.WriteConfig{
-		Device:  createDevice(ctx, clusterProperties()).Key,
+		Device:  new(createCluster(ctx, clusterProperties()).Key),
 		Targets: liftWrite(ctx, in),
 	}, byName
 }

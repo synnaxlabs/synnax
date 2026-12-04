@@ -36,7 +36,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
-var _ = Describe("Typed cluster scan", func() {
+var _ = Describe("Cluster scan", func() {
 	var (
 		f        driver.Factory
 		rackKey  rack.Key
@@ -52,7 +52,7 @@ var _ = Describe("Typed cluster scan", func() {
 		return r.Key
 	}
 	BeforeEach(func(ctx SpecContext) {
-		f = newFactory(kafka.FactoryConfig{Typed: true})
+		f = newFactory()
 		rackKey = createRack(ctx)
 		scanTask = task.Task{
 			Key:    uuid.New(),
