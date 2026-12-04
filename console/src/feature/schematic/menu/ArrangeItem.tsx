@@ -12,11 +12,8 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Schematic } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import {
-  arrangeableOf,
-  straightenableOf,
-  useCanvasArrange,
-} from "@/feature/schematic/arrange";
+import { useCanvasArrange } from "@/feature/schematic/arrange";
+import { arrangeableOf } from "@/feature/schematic/arrangeOperations";
 import { ARRANGE_COMMANDS } from "@/feature/schematic/commands";
 
 interface Entry {
@@ -87,7 +84,8 @@ export const ArrangeItem = (): ReactElement | null => {
     pinned,
   );
   const space = movable.length >= 3;
-  const straighten = straightenableOf(selected, edges, parentOf, pinned).length > 0;
+  const straighten =
+    Schematic.Group.straightenableOf(selected, edges, parentOf, pinned).length > 0;
   if (!alignable && !straighten && !rotatable && !flippable && !orderable) return null;
   const renderEntry = ({ command, icon, label }: Entry): ReactElement => (
     <Menu.Item
