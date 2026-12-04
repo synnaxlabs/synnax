@@ -294,7 +294,9 @@ names.
 <Field.Item name="outbox_size" default="67108864">
   The number of bytes of Arc status sets that wait for the Core while it is slow or
   unreachable. When it is full, the Driver keeps only the last set of each status, then
-  drops new sets and shows a warning. In the configuration file, it goes in `outage`.
+  refuses new sets and shows a warning. A `status.set` node tries its set again, and a
+  `status.set` call in a function drops it. In the configuration file, it goes in
+  `outage`.
 </Field.Item>
 
 <Field.Item name="outbox_max_calls" default="200000">
