@@ -25,9 +25,13 @@ var _ = Describe("NewServer", func() {
 		node := testutil.NewNode(ctx)
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 		s := modbustestutil.NewServer(layer.Rack.EmbeddedKey)
+		key := s.Key
+		Expect(key).ToNot(BeZero())
+		Expect(modbustestutil.NewServer(layer.Rack.EmbeddedKey).Key).ToNot(Equal(key))
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Modbus.Servers.NewWriter(tx).Create(ctx, &s)
 		})).To(Succeed())
+		Expect(s.Key).To(Equal(key))
 		Expect(layer.Modbus.Servers.NewRetrieve().
 			Where(server.MatchKeys(s.Key)).
 			Exists(ctx, node.DB)).To(BeTrue())
