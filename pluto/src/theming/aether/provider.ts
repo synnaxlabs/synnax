@@ -46,8 +46,8 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     if (typeof FontFace === "undefined") return;
     await Promise.all(
       this.state.fontURLs.map(async ({ name, url }) => {
-        const face = new FontFace(name, `url(${url})`);
         try {
+          const face = new FontFace(name, fontSource(url));
           await face.load();
           // @ts-expect-error - font loading
           self.fonts.add(face);
@@ -58,6 +58,14 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
     );
   }
 }
+
+// Edge 158 on Windows freezes a worker that loads a font from a data URL, then crashes
+// the tab. The library build inlines each font as one, so pass its bytes instead.
+const fontSource = (url: string): string | Uint8Array<ArrayBuffer> => {
+  const prefix = /^data:[^,]*;base64,/.exec(url);
+  if (prefix == null) return `url(${url})`;
+  return Uint8Array.from(atob(url.slice(prefix[0].length)), (c) => c.charCodeAt(0));
+};
 
 export const use = (ctx: aether.Context): Theme => ctx.get<Theme>(CONTEXT_KEY);
 
