@@ -14,7 +14,11 @@ import {
   NotFoundError,
   query,
 } from "@synnaxlabs/client";
-import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  newIndexedPair,
+  RoleClients,
+} from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary, uuid } from "@synnaxlabs/x";
@@ -149,7 +153,7 @@ describe("channel/tree", () => {
 
   describe("onSelect", () => {
     it("creates a line plot for the selection when no plot is focused", async () => {
-      const ch = await createChannel();
+      const [, ch] = await newIndexedPair(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -166,7 +170,7 @@ describe("channel/tree", () => {
     });
 
     it("adds the selection to the focused line plot", async () => {
-      const ch = await createChannel();
+      const [, ch] = await newIndexedPair(client);
       const proj = await client.projects.create({
         name: uniqueName("proj"),
       });
@@ -351,7 +355,7 @@ describe("copy properties", () => {
       client,
       resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
     });
-    fireEvent.click(await screen.findByText("Copy properties"));
+    fireEvent.click(await screen.findByText("Copy as JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(
         binary.JSON_CODEC.encodeString(ch.payload),
@@ -368,7 +372,7 @@ describe("permission to write the channel", () => {
       client: await roles.get("Viewer"),
       resources: [createResource(channelClient.resourceID(ch.key), ch.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

@@ -206,6 +206,11 @@ export interface DiagramProps
    */
   onPaste?: ClipboardHandler;
   /**
+   * Returns the node at the client point that React Flow does not report, such as one
+   * that lets the pointer through, or null to keep hit, the node that took the pointer.
+   */
+  pointedNode?: (client: xy.XY, hit: string | null) => string | null;
+  /**
    * Called when a person deletes the selection, in place of a remove change for each
    * item. It lists the removed nodes and the selected edges, but not the edges joined
    * to a removed node, which go with that node. One delete is then one change.
@@ -336,10 +341,12 @@ export const create = ({
     onCopy,
     onCut,
     onPaste,
+    pointedNode,
     onDelete,
     onMouseMove,
     onContextMenu,
     onNodeDragStart,
+    onNodeMouseLeave,
     snap: snapState,
     onSnapChange = NOOP,
     children,
@@ -468,6 +475,16 @@ export const create = ({
       onNodeDragStart?.(e, node, dragged);
     };
 
+    const hoveredNodeRef = useRef<string | null>(null);
+    const cursorRef = useRef<xy.XY>(xy.ZERO);
+    const handleNodeMouseEnter: ReactFlowProps["onNodeMouseEnter"] = (_, node) => {
+      hoveredNodeRef.current = node.id;
+    };
+    const handleNodeMouseLeave: typeof onNodeMouseLeave = (e, node) => {
+      if (hoveredNodeRef.current === node.id) hoveredNodeRef.current = null;
+      onNodeMouseLeave?.(e, node);
+    };
+
     const handleNodesChange = (changeset: NodeChangeset) => {
       const changes = snapping.apply(changeset);
       const { passthrough, sizes, removed } = partitionNodeChanges(changes);
@@ -569,6 +586,9 @@ export const create = ({
       onViewportModeChange,
       triggers,
       hasFocus: handleHasFocus,
+      hoveredNode: () =>
+        pointedNode?.(cursorRef.current, hoveredNodeRef.current) ??
+        hoveredNodeRef.current,
       zoom: applyZoom,
       snap: snapState,
       onSnapChange,
@@ -577,7 +597,6 @@ export const create = ({
     const defautlViewport = diagram.translateViewportForward(viewport);
 
     const viewportSyncRef = useSyncedRef(viewport);
-    const cursorRef = useRef<xy.XY>(xy.ZERO);
 
     const handleMouseMove = (e: ReactMouseEvent<HTMLDivElement>): void => {
       cursorRef.current = xy.construct(e.nativeEvent);
@@ -680,6 +699,8 @@ export const create = ({
                 {...editableProps}
                 nodesDraggable={editable}
                 onNodeDragStart={handleNodeDragStart}
+                onNodeMouseEnter={handleNodeMouseEnter}
+                onNodeMouseLeave={handleNodeMouseLeave}
               >
                 {children}
                 <Guides guides={snapping.guides} />

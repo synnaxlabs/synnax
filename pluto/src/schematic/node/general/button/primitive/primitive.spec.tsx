@@ -375,12 +375,12 @@ describe("ButtonForm", () => {
   });
 
   it("should render the wrap width and alignment fields", () => {
-    const { getByText } = render(
+    const { getByRole, getByText } = render(
       <FormWrapper>
         <Button.spec.Form />
       </FormWrapper>,
     );
-    fireEvent.click(getByText("Style"));
+    fireEvent.click(getByRole("tab", { name: "Label" }));
     expect(getByText("Wrap width")).toBeDefined();
     expect(getByText("Alignment")).toBeDefined();
   });

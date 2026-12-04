@@ -26,4 +26,14 @@ describe("ICD.ContextMenu", () => {
     for (const item of ["Open", "Import", "Copy link", "Delete"])
       expect(screen.getByText(item)).toBeTruthy();
   });
+
+  it("should leave out Open when the surface replaces it", async () => {
+    const ic = await createICD();
+    await renderResourceMenu(
+      <ICD.ContextMenu keys={[ic.key]} onRename={() => {}} replacedItems={["open"]} />,
+      { client },
+    );
+    expect(await screen.findByText("Rename")).toBeTruthy();
+    expect(screen.queryByText("Open")).toBeNull();
+  });
 });

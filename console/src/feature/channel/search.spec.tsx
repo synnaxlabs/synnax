@@ -14,19 +14,30 @@ import {
   log,
   type resource,
 } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createPanelProject,
+  createTestClient,
+  newIndexedPair,
+} from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Channel as PChannel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { focusResource } from "@/platform/panel/testutil";
+import { renderPane } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { createConsoleWrapper, resolveFocusedTab } from "@/testutil";
+import {
+  createConsoleWrapper,
+  createTestClientWithGrants,
+  resolveFocusedTab,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -63,7 +74,7 @@ const renderSearchItem = async (item: resource.Resource) => {
 
 describe("channel/search", () => {
   it("creates a line plot for the selection when no plot is focused", async () => {
-    const ch = await createChannel();
+    const [, ch] = await newIndexedPair(client);
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -81,7 +92,7 @@ describe("channel/search", () => {
   });
 
   it("adds the selection to the focused line plot", async () => {
-    const ch = await createChannel();
+    const [, ch] = await newIndexedPair(client);
     const proj = await client.projects.create({
       name: uniqueName("proj"),
     });
@@ -193,5 +204,63 @@ describe("channel/search", () => {
     expect(tab.resource.type).toBe("lineplot");
     const plot = await client.lineplots.retrieve(tab.resource.key);
     expect(plot.channels.y1).toContain(ch.key);
+  });
+});
+
+describe("channel/search pane", () => {
+  const renderChannelPane = async (ch: channelClient.Channel, as = client) =>
+    await renderPane({
+      client: as,
+      listItem: SearchListItem,
+      item: createResource(channelClient.resourceID(ch.key), ch.name),
+    });
+
+  it("should plot a channel that stores data against an index", async () => {
+    const [, ch] = await newIndexedPair(client);
+    await renderChannelPane(ch);
+    // The kind shows once the channel loads, and the labels depend on the channel.
+    expect(await screen.findByText("Data")).toBeTruthy();
+    expect(screen.getByText("Plot")).toBeTruthy();
+    expect(screen.getByText("New plot")).toBeTruthy();
+  });
+
+  it("should log a virtual channel with no expression", async () => {
+    await renderChannelPane(await createChannel({ isIndex: false, virtual: true }));
+    expect(await screen.findByText("Log")).toBeTruthy();
+    expect(screen.getByText("New log")).toBeTruthy();
+  });
+
+  it("should add the channel to the focused line plot", async () => {
+    const [, ch] = await newIndexedPair(client);
+    const plot = await client.lineplots.create({
+      project: await createPanelProject(client),
+      name: uniqueName("plot"),
+    });
+    const store = await renderChannelPane(ch);
+    await act(async () => {
+      await focusResource(client, store, lineplot.resourceID(plot.key));
+    });
+    fireEvent.click(await screen.findByText("Add to plot"));
+    await waitFor(async () =>
+      expect((await client.lineplots.retrieve(plot.key)).channels.y1).toContain(ch.key),
+    );
+  });
+
+  it("should not rename a built-in channel", async () => {
+    const [builtIn] = await client.channels.retrieve({ builtIn: true, limit: 1 });
+    await renderChannelPane(builtIn);
+    const kind = PChannel.resolveKindName(builtIn.payload) ?? "Data";
+    expect(await screen.findByText(kind)).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
+  });
+
+  it("should not rename a channel without update access", async () => {
+    const [, ch] = await newIndexedPair(client);
+    const restricted = await createTestClientWithGrants(client, {
+      retrieve: [channelClient.TYPE_RESOURCE_ID],
+    });
+    await renderChannelPane(ch, restricted);
+    expect(await screen.findByText("Data")).toBeTruthy();
+    expect(screen.queryByText("Rename")).toBeNull();
   });
 });

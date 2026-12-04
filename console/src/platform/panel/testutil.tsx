@@ -128,6 +128,30 @@ export const createPanelWrapper = async ({
 };
 
 /**
+ * Selects the panel in the session and focuses one of its tabs, as a click in the
+ * mosaic does, with no panel scope around the caller.
+ */
+export const focusTab = (
+  store: TestStore,
+  key: panel.Key,
+  tabKey: panel.TabKey,
+): void => {
+  store.dispatch(Session.Panel.select({ key }));
+  store.dispatch(Session.Panel.internalSelectTab({ key, tabKey, otherTabKeys: [] }));
+};
+
+/** Opens the resource in a tab of its own panel, then focuses the tab. */
+export const focusResource = async (
+  client: Synnax,
+  store: TestStore,
+  id: resource.ID,
+): Promise<ResourceTab> => {
+  const tab = await createResourceTab(client, id);
+  focusTab(store, tab.panelKey, tab.tabKey);
+  return tab;
+};
+
+/**
  * Retrieves the panel into the shared Flux cache through the production query path, so
  * scope-reading selectors resolve it without a cache miss on their first render. The
  * cached document outlives the prime mount, so callers may unmount and render the unit

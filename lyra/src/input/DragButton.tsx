@@ -46,6 +46,8 @@ export interface DragButtonProps
     >,
     Control<number>,
     DragButtonExtraProps {
+  /** Called when a press on the handle starts a drag. */
+  onDragStart?: () => void;
   onDragEnd?: (value: number) => void;
   onBlur?: () => void;
 }
@@ -84,6 +86,7 @@ export const DragButton = ({
   onChange,
   value,
   resetValue,
+  onDragStart,
   onDragEnd,
   disabled,
   ...rest
@@ -112,6 +115,9 @@ export const DragButton = ({
 
   Cursor.useVirtualDrag({
     ref: elRef,
+    onStart: () => {
+      if (!disabled) onDragStart?.();
+    },
     onMove: (b: box.Box) => {
       if (elRef.current == null || disabled) return;
       onChange(scrub(b, elRef.current));
@@ -127,7 +133,7 @@ export const DragButton = ({
   });
 
   const handleDoubleClick = () => {
-    if (!disabled) onChange(resetValue ?? value);
+    if (!disabled && resetValue != null) onChange(resetValue);
   };
 
   return (
