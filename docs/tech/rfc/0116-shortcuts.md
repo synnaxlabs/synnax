@@ -118,9 +118,10 @@ Settings, Console, Keyboard shortcuts lists every command with its keys. A perso
 searches by name or by pressing keys, clicks a command and presses new keys, and resets
 a command to its default. A key that another command in an overlapping area uses names
 that command and asks before it takes the key. F1 to F12 are refused (§4.5). A switch
-turns off every binding with no modifier. Only changes are saved, in a global-scope
-session slice beside the theme (`console/src/session/store.ts:62-68`), because a
-keyboard layout belongs to a computer.
+turns off each single key that types a character (WCAG 2.1.4). Escape, Enter, Delete,
+and the arrows stay on. Only changes are saved, in a global-scope session slice beside
+the theme (`console/src/session/store.ts:62-68`), because a keyboard layout belongs to a
+computer.
 
 ### 4.5 Control keys
 
@@ -163,8 +164,8 @@ releasing control is a schematic command.
 | 4     | Move toolbar, dialog, menu, and button keys onto commands | `console/src/platform/nav`, `console/src/feature`, `console/src/platform`, `lyra/src/button`, `lyra/src/menu`, `lyra/src/dialog`                                                                                         | 3          |
 | 5     | Move schematic, Arc, and code editor keys onto commands   | `pluto/src/vis/diagram`, `pluto/src/schematic`, `pluto/src/arc`, `pluto/src/code`, `console/src/feature/schematic`, `console/src/feature/arc`                                                                            | 3          |
 | 6     | Move plot, log, and table keys and remove `Triggers`      | `pluto/src/lineplot`, `pluto/src/log`, `pluto/src/table`, `pluto/src/viewport`, `console/src/feature/lineplot`, `lyra/src/triggers`                                                                                      | 4, 5       |
-| 7     | Add the shortcut sheet and the keyboard settings page     | `console/src/app/palette`, `console/src/app/settings`, `console/src/session`                                                                                                                                             | 6          |
-| 8     | Build the macOS menu bar from the command list            | `console/src/app`, `console/src-tauri`                                                                                                                                                                                   | 6          |
+| 7     | Add the shortcut sheet and the keyboard settings page     | `lyra/src/shortcut`, `console/src/app/command`, `console/src/app/settings`, `console/src/platform/panel`, `console/src/session`                                                                                          | 6          |
+| 8     | Build the macOS menu bar from the command list            | `console/src/app`, `console/src-tauri`                                                                                                                                                                                   | 7          |
 | 9     | Add control keys to schematics and run them in control    | `schemas/synnax`, `core/pkg/service/schematic`, `client/ts`, `client/py`, `pluto/src/schematic`, `pluto/src/vis/button`, `console/src/feature/schematic`                                                                 | 6          |
 | 10    | Set, show, and list control keys in schematics            | `pluto/src/schematic`, `console/src/feature/schematic`, `console/src/app/palette`                                                                                                                                        | 7, 9       |
 
@@ -175,9 +176,11 @@ whose synthetic events hide the focused field. Phase 6 deletes the held-key set 
 numeric priorities. It also replaces the prevent-default lists with four keys whose
 browser action the Console never wants: print (Mod+P, Mod+Shift+P) and find next and
 previous (Mod+G, Mod+Shift+G). The Provider blocks them even under a modal, where no
-command runs them. Phase 8 drops the plugin's Meta+W
-(`console/src-tauri/src/main.rs:37`). Phase 9 lands with no way to set a key, so phase
-10 ships the setting and the canvas badge together.
+command runs them. Phase 7 names each area, so the sheet groups keys by area, and gives
+each panel tab a title and its mouse gestures. Phase 8 comes after phase 7, so its Help
+menu opens the sheet and the keyboard settings, and its items show changed keys. It
+drops the plugin's Meta+W (`console/src-tauri/src/main.rs:37`). Phase 9 lands with no
+way to set a key, so phase 10 ships the setting and the canvas badge together.
 
 ## 6 Resolved decisions
 
