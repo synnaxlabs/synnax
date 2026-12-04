@@ -57,7 +57,7 @@ TEST_F(JSONTest, CreateNewFile) {
 }
 
 /// @brief it should open a file named without a directory.
-TEST_F(JSONTest, OpenBareFileName) {
+TEST_F(JSONTest, OpenBareFilename) {
     const auto dir = std::filesystem::path(temp_path).parent_path();
     std::filesystem::create_directories(dir);
     struct CwdGuard {

@@ -46,12 +46,12 @@ func (y *MemFS) Open(fullName string, flag int) (File, error) {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		if n := dir.children[frag]; n != nil {
 			// file exists
 			if flag&os.O_CREATE != 0 && flag&os.O_EXCL != 0 {
-				return errors.New("memfs: file already exists with O_EXCL")
+				return &os.PathError{Op: "open", Path: fullName, Err: syscall.EEXIST}
 			}
 			if n.isDir && flag&(os.O_WRONLY|os.O_RDWR) != 0 {
 				return &os.PathError{Op: "open", Path: fullName, Err: syscall.EISDIR}
@@ -100,7 +100,7 @@ func (y *MemFS) Sub(name string) (FS, error) {
 			if final {
 				return nil
 			}
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		child := dir.children[frag]
 		if child == nil {
@@ -147,7 +147,7 @@ func (y *MemFS) Remove(fullName string) error {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		if _, ok := dir.children[frag]; !ok {
 			return nil
@@ -186,7 +186,7 @@ func (y *MemFS) Rename(oldName, newName string) error {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		target, targetFrag = dir, frag
 		return nil
@@ -198,7 +198,7 @@ func (y *MemFS) Rename(oldName, newName string) error {
 			return nil
 		}
 		if frag == "" {
-			return errors.New("memfs: empty file name")
+			return errors.New("memfs: empty filename")
 		}
 		n := dir.children[frag]
 		if n == nil {
@@ -230,7 +230,7 @@ func (y *MemFS) SyncDir(name string) error {
 	return err
 }
 
-// List returns a list of files in the directory sorted by file name.
+// List returns a list of files in the directory sorted by filename.
 func (y *MemFS) List(dirname string) ([]os.FileInfo, error) {
 	if !strings.HasSuffix(dirname, sep) {
 		dirname += sep

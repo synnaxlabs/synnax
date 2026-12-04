@@ -12,6 +12,7 @@
 import {
   border,
   color as xcolor,
+  control,
   filter,
   notation,
   spatial,
@@ -99,7 +100,7 @@ export const controlStateConfigZ = z.object({
    * authority is the control authority requested when the symbol acquires its command
    * channel. Defaults to absolute authority when unset.
    */
-  authority: zod.uint8.optional(),
+  authority: control.authorityZ.optional(),
   /** hidden hides the control state widget. */
   hidden: z.boolean().default(false),
   /** chipHidden hides the authority chip. */

@@ -7,9 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Menu } from "@synnaxlabs/lyra/menu";
 import {
-  Control,
   Diagram,
   Panel as PlutoPanel,
   Schematic as Base,
@@ -17,14 +15,13 @@ import {
 } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
 import { Legend } from "@/feature/schematic/Legend";
+import { ContextMenu } from "@/feature/schematic/menu/ContextMenu";
 import { Navigate } from "@/feature/schematic/navigate";
-import { SymbolMenuItems } from "@/feature/schematic/toolbar/selection";
-import { ContextMenu } from "@/platform/context-menu";
 import { Empty } from "@/platform/empty";
-import { Framer } from "@/platform/framer";
 import type { Panel } from "@/platform/panel";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
@@ -54,9 +51,9 @@ const Internal = (): ReactElement => {
   const selected = Session.Schematic.useSelectSelected();
   const fitViewOnResize = Session.Schematic.useSelectFitViewOnResize();
   const tooltipsDisabled = Session.Schematic.useSelectTooltipsDisabled();
+  const snap = Session.Schematic.useSelectSnap();
   const visible = Session.Panel.useSelectIsTabVisible();
-  const { isCurrentlyEditable, canEdit } = Session.Schematic.useSelectEditable();
-  const canCommand = Framer.useCanCommand();
+  const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
 
   const handleSelectionChange = (selected: string[]) =>
     dispatch(Session.Schematic.setSelected({ key, selected }));
@@ -73,6 +70,9 @@ const Internal = (): ReactElement => {
   const handleViewportModeChange = (mode: Viewport.Mode) =>
     dispatch(Session.Schematic.setViewportMode({ key, mode }));
 
+  const handleSnapChange = (snap: Diagram.snap.State) =>
+    dispatch(Session.Schematic.setSnap({ key, snap }));
+
   const triggers = Viewport.DEFAULT_TRIGGERS[viewport.mode];
 
   const handleDoubleClick = () => {
@@ -87,21 +87,11 @@ const Internal = (): ReactElement => {
   const handleNodeDoubleClick = (_: React.MouseEvent, node: { id: string }) =>
     handleNodeClickAction(node.id, true);
 
-  const renderExtraMenuItems = (): ReactElement => (
-    <>
-      {isCurrentlyEditable && <SymbolMenuItems />}
-      {canEdit && <Diagram.Menu.ToggleEditItem />}
-      {canCommand && <Control.Menu.ToggleItem />}
-      <Menu.Divider />
-      <ContextMenu.ReloadConsoleItem />
-    </>
-  );
-
   return (
     <Controller>
       <Base.Schematic
         enableTriggers={isCurrentlyEditable}
-        extraMenuItems={renderExtraMenuItems}
+        menu={<ContextMenu />}
         selected={selected}
         onSelectionChange={handleSelectionChange}
         viewportMode={viewport.mode}
@@ -113,6 +103,8 @@ const Internal = (): ReactElement => {
         fitViewOnResize={fitViewOnResize}
         setFitViewOnResize={handleFitViewOnResizeChange}
         tooltipsDisabled={tooltipsDisabled}
+        snap={snap}
+        onSnapChange={handleSnapChange}
         triggers={triggers}
         onDoubleClick={handleDoubleClick}
         onNodeClick={handleNodeClick}
@@ -121,6 +113,7 @@ const Internal = (): ReactElement => {
         emptyContent={isCurrentlyEditable ? undefined : <EmptyContent />}
       >
         {isCurrentlyEditable && <Diagram.Background />}
+        {isCurrentlyEditable && <ArrangeKeys />}
         <Controls />
       </Base.Schematic>
       <Legend />

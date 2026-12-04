@@ -113,7 +113,7 @@ Window union on variant {
     @go marshal
     @pb omit
     @ts hand
-    @ts include "x/ts/src/telem/telem"
+    @ts include "x/ts/src/telem/window"
 }
 
 Rate float64 {

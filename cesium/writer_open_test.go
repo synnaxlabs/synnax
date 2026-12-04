@@ -21,7 +21,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
@@ -185,9 +184,9 @@ var _ = Describe("Writer open", func() {
 
 		It("Should fail to delete the channel", func() {
 			deleted := make(chan error, 1)
-			go func() { deleted <- db.DeleteChannel(idxKey) }()
+			go func() { deleted <- db.Delete([]cesium.ChannelKey{idxKey}) }()
 			Eventually(deleted, stallTimeout).Should(
-				Receive(MatchError(resource.ErrOpen)),
+				Receive(MatchError(cesium.ErrOpen)),
 			)
 		})
 
@@ -392,7 +391,9 @@ var _ = Describe("Writer open", func() {
 		})
 
 		It("Should fail to delete a channel it holds", func() {
-			Expect(db.DeleteChannel(dataKey)).To(MatchError(resource.ErrOpen))
+			Expect(
+				db.Delete([]cesium.ChannelKey{dataKey}),
+			).To(MatchError(cesium.ErrOpen))
 			finishDelete()
 		})
 

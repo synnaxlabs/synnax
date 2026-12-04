@@ -209,6 +209,13 @@ describe("app/triggers", () => {
       expect(result.current.isOverlaid()).toBe(false);
     });
 
+    it("should stay out of focus mode on Shift+Control+L", async () => {
+      const { result, store } = await renderTriggers();
+      focusTab(store);
+      act(() => press(CONTROL, "ShiftLeft", "KeyL"));
+      expect(result.current.isOverlaid()).toBe(false);
+    });
+
     it("should stay out of focus mode when no tab is focused", async () => {
       const { result } = await renderTriggers();
       act(() => press(CONTROL, "KeyL"));
@@ -388,10 +395,13 @@ describe("app/triggers", () => {
       render(<PTriggers.Provider {...Triggers.PROVIDER_PROPS} />);
       hold(CONTROL);
       // fireEvent returns false when a listener called preventDefault.
-      expect(fireEvent.keyDown(window, { code: "KeyU", ctrlKey: true })).toBe(false);
-      release("KeyU");
       expect(fireEvent.keyDown(window, { code: "KeyG", ctrlKey: true })).toBe(false);
-      release(CONTROL, "KeyG");
+      release("KeyG");
+      hold("ShiftLeft");
+      expect(
+        fireEvent.keyDown(window, { code: "KeyG", ctrlKey: true, shiftKey: true }),
+      ).toBe(false);
+      release(CONTROL, "ShiftLeft", "KeyG");
     });
 
     it("should leave unlisted combinations alone", () => {

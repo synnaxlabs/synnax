@@ -74,6 +74,7 @@ TEST(ConfigPersist, AllFields) {
     cfg.ca_cert = "/etc/synnax/ca.pem";
     cfg.max_retries = 9;
     cfg.api_key = "syk_key";
+    cfg.clock_skew_threshold = 250 * x::telem::MILLISECOND;
 
     const auto loaded = load(cfg.to_json().dump());
     EXPECT_EQ(loaded.host, "example.com");
@@ -84,6 +85,19 @@ TEST(ConfigPersist, AllFields) {
     EXPECT_EQ(loaded.ca_cert, "/etc/synnax/ca.pem");
     EXPECT_EQ(loaded.max_retries, 9);
     EXPECT_EQ(loaded.api_key, "syk_key");
+    EXPECT_EQ(loaded.clock_skew_threshold, 250 * x::telem::MILLISECOND);
+}
+
+/// @brief it should read the clock skew threshold as text or as nanoseconds.
+TEST(ConfigOverride, ClockSkewThresholdTextOrNanoseconds) {
+    EXPECT_EQ(
+        load(R"({"clock_skew_threshold":"2s"})").clock_skew_threshold,
+        2 * x::telem::SECOND
+    );
+    EXPECT_EQ(
+        load(R"({"clock_skew_threshold":500000000})").clock_skew_threshold,
+        500 * x::telem::MILLISECOND
+    );
 }
 
 /// @brief it should leave secure unset when the config has no secure flag.

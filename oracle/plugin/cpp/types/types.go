@@ -46,12 +46,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.h",
+		FilenamePattern: "types.gen.h",
 	}
 }
 
@@ -195,7 +195,7 @@ func (p *Plugin) generateTypeDefFiles(
 
 func (p *Plugin) file(outputPath string, content []byte) plugin.File {
 	return plugin.File{
-		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 		Content: content,
 	}
 }
@@ -389,7 +389,7 @@ func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 	values := make([]enumValueData, 0, len(form.Values))
 	for _, v := range form.Values {
 		// Use snake_case for string enum constants, PascalCase for int enums
-		name := lo.PascalCase(v.Name)
+		name := keywords.Escape(lo.PascalCase(v.Name))
 		if !form.IsIntEnum {
 			name = casing.FieldSnake(v.Name)
 		}

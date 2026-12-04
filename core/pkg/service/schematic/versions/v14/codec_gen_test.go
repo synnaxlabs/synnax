@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -326,7 +327,7 @@ var _ = Describe("Codec", func() {
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
 				}}),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(9)),
+					Authority:       new(control.Authority(9)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -375,7 +376,7 @@ var _ = Describe("Codec", func() {
 				InlineSize:   11,
 				OnClickDelay: telem.TimeSpan(12),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(14)),
+					Authority:       new(control.Authority(14)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -426,7 +427,7 @@ var _ = Describe("Codec", func() {
 				Disabled:     false,
 				OnClickDelay: telem.TimeSpan(10),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(12)),
+					Authority:       new(control.Authority(12)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
@@ -454,7 +455,7 @@ var _ = Describe("Codec", func() {
 				InlineSize:   12,
 				OnClickDelay: telem.TimeSpan(13),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(15)),
+					Authority:       new(control.Authority(15)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -614,7 +615,7 @@ var _ = Describe("Codec", func() {
 				},
 				Commands: []v14.CommandBinding{{Key: "test_23", Channel: channel.Key(25)}},
 				Control: new(v14.ControlStateConfig{
-					Authority:       new(uint8(27)),
+					Authority:       new(control.Authority(27)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -1606,7 +1607,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
 			}}),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(9)),
+				Authority:       new(control.Authority(9)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -1676,7 +1677,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:   11,
 			OnClickDelay: telem.TimeSpan(12),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(14)),
+				Authority:       new(control.Authority(14)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -1755,7 +1756,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Disabled:     false,
 			OnClickDelay: telem.TimeSpan(10),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(12)),
+				Authority:       new(control.Authority(12)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
@@ -1797,7 +1798,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:   12,
 			OnClickDelay: telem.TimeSpan(13),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(15)),
+				Authority:       new(control.Authority(15)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -2013,7 +2014,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			},
 			Commands: []v14.CommandBinding{{Key: "test_23", Channel: channel.Key(25)}},
 			Control: new(v14.ControlStateConfig{
-				Authority:       new(uint8(27)),
+				Authority:       new(control.Authority(27)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,

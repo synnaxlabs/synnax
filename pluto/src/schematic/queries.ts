@@ -94,6 +94,14 @@ export const useLocked = Scope.bindHook(
   createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
 );
 
+/** usePinned returns the keys of the nodes and lines that a lock holds in place. */
+export const usePinned = Scope.bindHook(
+  createSelector<ReadonlySet<string>>(
+    ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
+    setsEqual,
+  ),
+);
+
 export interface ConfigParams extends KeyParams {
   elKey: string;
 }
@@ -291,8 +299,8 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
   domain: (client) => client.schematics,
-  // Group fan-out runs first so member moves also get edge path updates, and heal runs
-  // last so it sees every pipe the batch removes.
+  // Group fan-out and box refits run first so member moves also get edge path updates,
+  // and heal runs last so it sees every pipe the batch removes.
   preprocess: (current, actions) =>
     tee.heal(
       current,
@@ -300,7 +308,10 @@ export const {
         current,
         augmentWithEdgePaths(
           current,
-          Group.fanOutMoves(current, dropStillMoves(current, actions)),
+          Group.refitBoxes(
+            current,
+            Group.fanOutMoves(current, dropStillMoves(current, actions)),
+          ),
         ),
       ),
     ),

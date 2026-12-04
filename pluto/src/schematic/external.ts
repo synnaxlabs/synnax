@@ -14,6 +14,7 @@ export * from "@/schematic/element";
 export * from "@/schematic/group";
 export * from "@/schematic/haul";
 export * from "@/schematic/Icons";
+export * from "@/schematic/menu";
 export * from "@/schematic/node";
 export * from "@/schematic/queries";
 export * from "@/schematic/Schematic";

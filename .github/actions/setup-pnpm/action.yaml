@@ -7,6 +7,8 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+# Set timeout-minutes on the step that uses this action. GitHub rejects it in here, and
+# a stalled Node.js download has no other limit.
 name: Set up pnpm
 description: Installs pnpm, Node.js, and the workspace dependencies
 
@@ -31,10 +33,10 @@ inputs:
 runs:
   using: composite
   steps:
-    # pnpm/setup installs the runtime with no time limit, and a download from nodejs.org
-    # can trickle for the whole job. A manifest with no runtime makes it install only
-    # pnpm, and a later step installs the runtime with a timeout. Perl and JSON::PP ship
-    # with Git for Windows, Linux, and macOS, so every runner has them.
+    # pnpm installs the runtime from nodejs.org on every run, and nodejs.org can be slow
+    # or down. A manifest with no runtime makes pnpm/setup install only pnpm, and
+    # actions/setup-node installs the runtime. Perl and JSON::PP ship with Git for
+    # Windows, Linux, and macOS, so every runner has them.
     - name: Write a manifest with no runtime
       id: manifest
       shell: bash
@@ -81,32 +83,21 @@ runs:
         node-version-file: false
         package-json-file: ${{ steps.manifest.outputs.path }}
 
+    # The runner tool cache and GitHub's node-versions mirror supply Node.js, so a job
+    # does not need nodejs.org.
     - name: Install Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: ${{ steps.manifest.outputs.node }}
+        package-manager-cache: false
+
+    # Later steps run this version, not one a project pins.
+    - name: Use the installed Node.js
       shell: bash
-      env:
-        NODE: ${{ steps.manifest.outputs.node }}
-        ATTEMPTS: 2
-        TIMEOUT_SECONDS: 240
       run: |
-        for attempt in $(seq "$ATTEMPTS"); do
-          pnpm runtime set node "$NODE" -g &
-          pid=$!
-          (sleep "$TIMEOUT_SECONDS" && kill "$pid") > /dev/null 2>&1 &
-          watchdog=$!
-          if wait "$pid"; then
-            kill "$watchdog" 2> /dev/null || true
-            # Later steps run this version, not one a project pins.
-            if [ -z "${PNPM_CONFIG_GLOBAL_SHIMS:-}${pnpm_config_global_shims:-}" ]; then
-              echo 'PNPM_CONFIG_GLOBAL_SHIMS={"node":false}' >> "$GITHUB_ENV"
-            fi
-            exit 0
-          fi
-          kill "$watchdog" 2> /dev/null || true
-          echo "::warning::Attempt $attempt of $ATTEMPTS to install Node.js failed."
-          [ "$attempt" -lt "$ATTEMPTS" ] && sleep 10
-        done
-        echo "::error::Failed to install Node.js $NODE in $ATTEMPTS attempts."
-        exit 1
+        if [ -z "${PNPM_CONFIG_GLOBAL_SHIMS:-}${pnpm_config_global_shims:-}" ]; then
+          echo 'PNPM_CONFIG_GLOBAL_SHIMS={"node":false}' >> "$GITHUB_ENV"
+        fi
 
     - name: Key the pnpm store
       id: key
@@ -139,7 +130,7 @@ runs:
         key: ${{ steps.key.outputs.key }}
         restore-keys: ${{ steps.key.outputs.prefix }}
 
-    # Install Node.js already installed the runtime.
+    # setup-node already installed the runtime.
     - name: Install dependencies
       if: inputs.install == 'true'
       shell: bash

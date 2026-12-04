@@ -135,7 +135,9 @@ func (e recordFirst) Commit(
 	}); err != nil {
 		return 0, err
 	}
-	if err := e.cesium.DeleteChannel(cesium.ChannelKey(scratch.Key())); err != nil {
+	if err := e.cesium.Delete(
+		[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},
+	); err != nil {
 		return 0, err
 	}
 	return crash.Visible, e.removed()

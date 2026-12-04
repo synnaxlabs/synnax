@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -233,12 +234,18 @@ func (e *crashEngine) openServices(ctx context.Context, store kv.DB) (err error)
 		return err
 	}
 	e.closers = append(e.closers, statuses.Close)
+	frames, err := framer.OpenService(framer.ServiceConfig{TS: e.cesium})
+	if err != nil {
+		return err
+	}
+	e.closers = append(e.closers, frames.Close)
 	if e.svc, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: dist,
 		TS:      e.cesium,
 		DB:      e.db,
 		HostKey: 1,
 		Status:  statuses,
+		Framer:  frames,
 	}); err != nil {
 		return err
 	}
@@ -588,7 +595,7 @@ var _ = Describe("Crash adapter on the channel services", func() {
 			))).To(Succeed())
 			image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(names(image, "cesium/99")).To(Equal(names(disk, "cesium/99")))
-			Expect(e.cesium.DeleteChannel(99)).To(Succeed())
+			Expect(e.cesium.Delete([]cesium.ChannelKey{99})).To(Succeed())
 			Expect(e.removed()).To(Succeed())
 			image = MustSucceed(disk.Crash(fault.CrashConfig{}))
 			Expect(MustSucceed(image.List("cesium"))).ToNot(ContainElement(
@@ -611,9 +618,9 @@ var _ = Describe("Crash adapter on the channel services", func() {
 		func(ctx SpecContext) {
 			_, scratch := write(ctx, []byte("taco"))
 			Expect(e.store.Set(ctx, written(scratch), nil)).To(Succeed())
-			Expect(
-				e.cesium.DeleteChannel(cesium.ChannelKey(scratch.Key())),
-			).To(Succeed())
+			Expect(e.cesium.Delete(
+				[]cesium.ChannelKey{cesium.ChannelKey(scratch.Key())},
+			)).To(Succeed())
 			Expect(e.removed()).To(Succeed())
 			MustSucceed(e.Recovered(ctx))
 			Expect(

@@ -12,6 +12,7 @@ import { fireEvent, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
+import { Viewport } from "@/viewport";
 import { Diagram } from "@/vis/diagram";
 
 const noop = () => {};
@@ -32,6 +33,11 @@ const wrapper = ({ children }: PropsWithChildren): ReactElement => (
 
 const renderTriggers = (props: Partial<Diagram.UseTriggersProps>): void => {
   renderHook(() => Diagram.useTriggers({ ...defaultProps, ...props }), { wrapper });
+};
+
+const press = (...codes: string[]): void => {
+  codes.forEach((code) => fireEvent.keyDown(document.body, { code }));
+  [...codes].reverse().forEach((code) => fireEvent.keyUp(document.body, { code }));
 };
 
 describe("Diagram.useTriggers", () => {
@@ -91,14 +97,33 @@ describe("Diagram.useTriggers", () => {
     fireEvent.keyUp(document.body, { code: "ControlLeft" });
   });
 
-  it("should call onUngroup when Control+U is pressed", () => {
+  it("should call onUngroup and not onGroup when Control+Shift+G is pressed", () => {
+    const onGroup = vi.fn();
     const onUngroup = vi.fn();
-    renderTriggers({ onUngroup });
-    fireEvent.keyDown(document.body, { code: "ControlLeft" });
-    fireEvent.keyDown(document.body, { code: "KeyU", ctrlKey: true });
+    renderTriggers({ onGroup, onUngroup });
+    fireEvent.keyDown(document.body, { code: "ShiftLeft", shiftKey: true });
+    fireEvent.keyDown(document.body, { code: "ControlLeft", shiftKey: true });
+    fireEvent.keyDown(document.body, { code: "KeyG", ctrlKey: true, shiftKey: true });
     expect(onUngroup).toHaveBeenCalledOnce();
-    fireEvent.keyUp(document.body, { code: "KeyU" });
+    expect(onGroup).not.toHaveBeenCalled();
+    fireEvent.keyUp(document.body, { code: "KeyG" });
     fireEvent.keyUp(document.body, { code: "ControlLeft" });
+    fireEvent.keyUp(document.body, { code: "ShiftLeft" });
+  });
+
+  // Outside a diagram, the focus is never on it.
+  it("should call neither onSelectKind nor onSelectAll on Control+Alt+A without the focus", () => {
+    const onSelectAll = vi.fn();
+    const onSelectKind = vi.fn();
+    renderTriggers({ onSelectAll, onSelectKind });
+    fireEvent.keyDown(document.body, { code: "AltLeft", altKey: true });
+    fireEvent.keyDown(document.body, { code: "ControlLeft", altKey: true });
+    fireEvent.keyDown(document.body, { code: "KeyA", ctrlKey: true, altKey: true });
+    expect(onSelectKind).not.toHaveBeenCalled();
+    expect(onSelectAll).not.toHaveBeenCalled();
+    fireEvent.keyUp(document.body, { code: "KeyA" });
+    fireEvent.keyUp(document.body, { code: "ControlLeft" });
+    fireEvent.keyUp(document.body, { code: "AltLeft" });
   });
 
   it("should call onClear when Escape is pressed", () => {
@@ -120,11 +145,6 @@ describe("Diagram.useTriggers", () => {
   });
 
   describe("read-only diagrams", () => {
-    const press = (...codes: string[]): void => {
-      codes.forEach((code) => fireEvent.keyDown(document.body, { code }));
-      [...codes].reverse().forEach((code) => fireEvent.keyUp(document.body, { code }));
-    };
-
     it("should withhold the shortcuts that change the diagram", () => {
       const onUndo = vi.fn();
       const onRedo = vi.fn();
@@ -138,7 +158,7 @@ describe("Diagram.useTriggers", () => {
       press("ControlLeft", "ShiftLeft", "KeyZ");
       press("ControlLeft", "KeyV");
       press("ControlLeft", "KeyG");
-      press("ControlLeft", "KeyU");
+      press("ControlLeft", "ShiftLeft", "KeyG");
       expect(onUndo).not.toHaveBeenCalled();
       expect(onRedo).not.toHaveBeenCalled();
       expect(onPaste).not.toHaveBeenCalled();
@@ -159,6 +179,50 @@ describe("Diagram.useTriggers", () => {
       expect(onCopy).toHaveBeenCalledOnce();
       expect(onSelectAll).toHaveBeenCalledOnce();
       expect(onClearSelection).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("snap", () => {
+    const SNAP: Diagram.snap.State = { disabled: false, mode: "partner" };
+
+    const renderSnap = (props: Partial<Diagram.UseTriggersProps>) => {
+      const onSnapChange = vi.fn<(state: Diagram.snap.State) => void>();
+      const value: Diagram.ContextValue = {
+        editable: true,
+        visible: true,
+        onEditableChange: noop,
+        viewportMode: "select",
+        onViewportModeChange: noop,
+        triggers: Viewport.DEFAULT_TRIGGERS.select,
+        fitViewOnResize: false,
+        setFitViewOnResize: noop,
+        fitViewOptions: {},
+        hasFocus: () => false,
+        zoom: noop,
+        snap: SNAP,
+        onSnapChange,
+      };
+      const SnapWrapper = ({ children }: PropsWithChildren): ReactElement => (
+        <Triggers.Provider>
+          <Diagram.Context value={value}>{children}</Diagram.Context>
+        </Triggers.Provider>
+      );
+      renderHook(() => Diagram.useTriggers({ ...defaultProps, ...props }), {
+        wrapper: SnapWrapper,
+      });
+      return onSnapChange;
+    };
+
+    it("should turn snapping off on Control+Quote", () => {
+      const onSnapChange = renderSnap({});
+      press("ControlLeft", "Quote");
+      expect(onSnapChange).toHaveBeenCalledExactlyOnceWith({ ...SNAP, disabled: true });
+    });
+
+    it("should leave snapping alone on a read-only diagram", () => {
+      const onSnapChange = renderSnap({ editable: false });
+      press("ControlLeft", "Quote");
+      expect(onSnapChange).not.toHaveBeenCalled();
     });
   });
 });

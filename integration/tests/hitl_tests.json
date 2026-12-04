@@ -30,6 +30,10 @@
       "tests": [{ "case": "hitl/modbus_relay" }]
     },
     {
+      "sequence_name": "Serial",
+      "tests": [{ "case": "hitl/nport_serial" }]
+    },
+    {
       "sequence_name": "cRIO",
       "tests": [
         { "case": "hitl/crio_driver" },
@@ -48,7 +52,12 @@
     },
     {
       "sequence_name": "Server-2",
-      "tests": [{ "case": "hitl/server2_driver" }, { "case": "hitl/server2_service" }]
+      "tests": [
+        { "case": "hitl/server2_driver" },
+        { "case": "hitl/server2_service" },
+        { "case": "hitl/server2_network" },
+        { "case": "hitl/server2_labjack" }
+      ]
     },
     {
       "sequence_name": "Several Drivers",

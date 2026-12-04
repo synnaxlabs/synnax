@@ -44,6 +44,9 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// tasks without an explicit timing source and for counter read tasks (which
     /// only support on-demand timing).
     const bool software_timed;
+    /// @brief whether the task reads counter channels. DAQmx allows one counter
+    /// channel per DAQmx task on most devices.
+    const bool counter;
     /// @brief the indexes of the channels in the task.
     /// Dynamically populated by querying the Core.
     std::set<synnax::channel::Key> indexes;
@@ -60,6 +63,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         timing_source(other.timing_source),
         samples_per_chan(other.samples_per_chan),
         software_timed(other.software_timed),
+        counter(other.counter),
         indexes(std::move(other.indexes)),
         channels(std::move(other.channels)),
         skew_warn_on_count(other.skew_warn_on_count) {}
@@ -84,6 +88,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
             (this->timing_source.empty() && task_type == "ni_digital_read") ||
             task_type == "ni_counter_read"
         ),
+        counter(task_type == "ni_counter_read"),
         channels(cfg.map<std::unique_ptr<channel::Input>>(
             "channels",
             [&task_type](x::json::Parser &ch_cfg)
@@ -184,10 +189,32 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         return chs;
     }
 
-    [[nodiscard]] x::errors::Error
-    apply(const std::shared_ptr<daqmx::SugaredAPI> &dmx, TaskHandle handle) const {
-        for (const auto &ch: this->channels)
-            if (auto err = ch->apply(dmx, handle)) return err;
+    /// @brief returns the positions of the channels of each DAQmx task the task runs
+    /// as. A hardware-timed task runs as one DAQmx task, so its channels share one
+    /// clock. Without a shared clock, the task runs one DAQmx task per counter
+    /// channel, or one per device.
+    [[nodiscard]] std::vector<std::vector<std::size_t>> daqmx_tasks() const {
+        std::vector<std::string> keys;
+        keys.reserve(this->channels.size());
+        for (std::size_t i = 0; i < this->channels.size(); i++)
+            if (this->counter)
+                keys.push_back(std::to_string(i));
+            else if (this->software_timed)
+                keys.push_back(this->channels[i]->dev_loc);
+            else
+                keys.emplace_back();
+        return group_by_key(keys);
+    }
+
+    /// @brief applies the channels at positions, and the timing of the task, to the
+    /// DAQmx task.
+    [[nodiscard]] x::errors::Error apply(
+        const std::shared_ptr<daqmx::SugaredAPI> &dmx,
+        TaskHandle handle,
+        const std::vector<std::size_t> &positions
+    ) const {
+        for (const auto i: positions)
+            if (auto err = this->channels[i]->apply(dmx, handle)) return err;
         // After an abort, a read fails at once instead of starting the task again.
         if (const auto err = dmx->SetReadAttributeBool(
                 handle,
@@ -198,8 +225,9 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
         if (this->software_timed) return x::errors::NIL;
 
         std::set<std::string> device_locations;
-        for (const auto &ch: this->channels)
-            if (!ch->dev_loc.empty()) device_locations.insert(ch->dev_loc);
+        for (const auto i: positions)
+            if (const auto &loc = this->channels[i]->dev_loc; !loc.empty())
+                device_locations.insert(loc);
 
         for (const auto &location: device_locations) {
             float64 min_rate = 0.0;
@@ -277,6 +305,8 @@ class ReadTaskSource final : public common::Source {
 public:
     /// @brief the hardware interface this source reads from.
     using Hardware = hardware::Reader<T>;
+    /// @brief the hardware of a task that runs as several DAQmx tasks.
+    using Split = hardware::SplitReader<T>;
     /// @brief builds the hardware for a run. Called on every start so each run
     /// claims a fresh DAQmx task instead of reusing a handle from a prior run.
     using MakeHardware = std::function<

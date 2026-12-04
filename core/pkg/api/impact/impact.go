@@ -17,7 +17,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
-	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -39,7 +38,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Impact *impact.Service
-	// Tree plans and applies the delete of channel folders.
+	// Tree plans and applies the delete and ungroup of channel folders.
 	//
 	// [REQUIRED]
 	Tree *tree.Service
@@ -89,23 +88,31 @@ func named(c Change) []resource.ID {
 		return v.Records
 	case DeleteGroupsChange:
 		return group.ResourceIDs(v.Groups)
+	case UngroupGroupsChange:
+		return group.ResourceIDs(v.Groups)
 	}
 	return nil
 }
 
-// noPicks fails with a validation error when the request of a folder delete holds a
-// pick, since the entries of a folder delete offer none.
+// noPicks fails with a validation error when the request of a folder delete or ungroup
+// holds a pick, since their entries offer none.
 func noPicks(picks map[string]impact.Effect, hidden *impact.Effect) error {
 	if len(picks) > 0 || hidden != nil {
-		return errors.Wrap(validate.ErrValidation, "a folder delete takes no picks")
+		return errors.Wrap(
+			validate.ErrValidation,
+			"a folder delete or ungroup takes no picks",
+		)
 	}
 	return nil
 }
 
 // respond returns plan under the type of c.
 func respond(c Change, plan impact.Plan) Response {
-	if _, ok := c.Variant.(DeleteGroupsChange); ok {
+	switch c.Variant.(type) {
+	case DeleteGroupsChange:
 		return Response{Variant: DeleteGroupsResponse{Plan: plan}}
+	case UngroupGroupsChange:
+		return Response{Variant: UngroupGroupsResponse{Plan: plan}}
 	}
 	return Response{Variant: DeleteResponse{Plan: plan}}
 }
@@ -154,11 +161,21 @@ func (s *Service) Plan(
 	snap bind.Snapshot,
 	req PlanRequest,
 ) (Response, error) {
-	if d, ok := req.Change.Variant.(DeleteGroupsChange); ok {
+	switch v := req.Change.Variant.(type) {
+	case DeleteGroupsChange:
 		if err := noPicks(req.Picks, req.Hidden); err != nil {
 			return Response{}, err
 		}
-		plan, err := s.cfg.Tree.PlanDelete(ctx, snap, d.Groups, snap.Allowed)
+		plan, err := s.cfg.Tree.PlanDelete(ctx, snap, v.Groups, snap.Allowed)
+		if err != nil {
+			return Response{}, err
+		}
+		return respond(req.Change, plan), nil
+	case UngroupGroupsChange:
+		if err := noPicks(req.Picks, req.Hidden); err != nil {
+			return Response{}, err
+		}
+		plan, err := s.cfg.Tree.PlanUngroup(ctx, snap, v.Groups, snap.Allowed)
 		if err != nil {
 			return Response{}, err
 		}
@@ -202,11 +219,23 @@ func (s *Service) ApplyHandler(
 			req ApplyRequest,
 		) (impact.Plan, error) {
 			visible = retrievable
-			if d, ok := req.Change.Variant.(DeleteGroupsChange); ok {
+			switch v := req.Change.Variant.(type) {
+			case DeleteGroupsChange:
 				if err := noPicks(req.Picks, req.Hidden); err != nil {
 					return impact.Plan{}, err
 				}
-				return s.cfg.Tree.ApplyDelete(ctx, tx, d.Groups, req.Token, retrievable)
+				return s.cfg.Tree.ApplyDelete(ctx, tx, v.Groups, req.Token, retrievable)
+			case UngroupGroupsChange:
+				if err := noPicks(req.Picks, req.Hidden); err != nil {
+					return impact.Plan{}, err
+				}
+				return s.cfg.Tree.ApplyUngroup(
+					ctx,
+					tx,
+					v.Groups,
+					req.Token,
+					retrievable,
+				)
 			}
 			records, err := deleted(req.Change)
 			if err != nil {
@@ -231,7 +260,7 @@ func (s *Service) ApplyHandler(
 			// A write that its checks refuse must stop nothing, so it runs once and
 			// rolls back before the stop.
 			if err = bind.RehearseRetrievable(binder, apply)(ctx, req); err != nil {
-				return Response{}, redact(err, visible)
+				return Response{}, bind.Redact(err, visible)
 			}
 			if err = s.cfg.Impact.Stop(ctx, ids); err != nil {
 				return Response{}, err
@@ -239,7 +268,7 @@ func (s *Service) ApplyHandler(
 		}
 		plan, err := bind.WriteRetrievable(binder, apply)(ctx, req)
 		if err != nil {
-			return Response{}, redact(err, visible)
+			return Response{}, bind.Redact(err, visible)
 		}
 		return respond(req.Change, plan), nil
 	}
@@ -252,7 +281,8 @@ func (s *Service) stopping(
 	snap bind.Snapshot,
 	req ApplyRequest,
 ) ([]resource.ID, error) {
-	if _, ok := req.Change.Variant.(DeleteGroupsChange); ok {
+	switch req.Change.Variant.(type) {
+	case DeleteGroupsChange, UngroupGroupsChange:
 		return nil, nil
 	}
 	records, err := deleted(req.Change)
@@ -269,19 +299,4 @@ func (s *Service) stopping(
 		Hidden:  req.Hidden,
 		Visible: snap.Allowed,
 	})
-}
-
-// redact returns err, or for a denial on a record that visible hides, a denial that
-// names no record.
-func redact(err error, visible func(resource.ID) bool) error {
-	denied, ok := errors.AsType[access.DeniedError](err)
-	if !ok || visible == nil || visible(denied.Object) {
-		return err
-	}
-	return errors.Wrapf(
-		access.ErrDenied,
-		"%s cannot %s a record that it cannot retrieve",
-		denied.Subject,
-		denied.Action,
-	)
 }
