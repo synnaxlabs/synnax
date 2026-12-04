@@ -13,6 +13,8 @@ import (
 	"context"
 	"fmt"
 	"math/rand/v2"
+	"strconv"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -27,11 +29,11 @@ import (
 var _ = Describe("Check: a delete at the ends of samples that a writer did not sync",
 	func() {
 		var (
-			fs        xfs.FS
-			db        *cesium.DB
-			stop      func()
-			idx, data cesium.ChannelKey
-			keys      []cesium.ChannelKey
+			fs             xfs.FS
+			db             *cesium.DB
+			stop           func()
+			idx, data, str cesium.ChannelKey
+			keys           []cesium.ChannelKey
 		)
 		open := func(ctx context.Context) {
 			GinkgoHelper()
@@ -48,31 +50,53 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 			fs = xfs.NewMem()
 			open(ctx)
 			idx, data = GenerateChannelKey(), GenerateChannelKey()
-			keys = []cesium.ChannelKey{idx, data}
+			str = GenerateChannelKey()
+			keys = []cesium.ChannelKey{idx, data, str}
 			Expect(db.CreateChannel(
 				ctx,
 				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
 				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+				cesium.Channel{Key: str, Index: idx, DataType: telem.StringT},
 			)).To(Succeed())
 		})
-		// frame holds the samples at seconds, each with its second as its value.
+		// text is the string of the sample at second n, whose length changes with n.
+		text := func(n int64) string {
+			return strings.Repeat("s", int(n%4)) + strconv.FormatInt(n, 10)
+		}
+		// frame holds the samples at seconds, each with its second as its value in data
+		// and its text in str.
 		frame := func(seconds ...telem.TimeStamp) cesium.Frame {
 			values := make([]int64, len(seconds))
+			texts := make([]string, len(seconds))
 			for i, s := range seconds {
-				values[i] = int64(s)
+				values[i], texts[i] = int64(s), text(int64(s))
 			}
 			return telem.MultiFrame(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(seconds...),
 				telem.NewSeries(values),
+				telem.NewSeries(texts),
 			})
 		}
+		// values returns the values of data, and fails when str does not hold the text
+		// of each of them.
 		values := func(ctx context.Context) []int64 {
 			GinkgoHelper()
-			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data, str))
 			vs := make([]int64, 0, fr.Get(data).Len())
 			for _, s := range fr.Get(data).Series {
 				vs = append(vs, s.Unmarshal[int64]()...)
 			}
+			want := make([]string, len(vs))
+			for i, v := range vs {
+				want[i] = text(v)
+			}
+			got := make([]string, 0, fr.Get(str).Len())
+			for _, s := range fr.Get(str).Series {
+				for j := range int(s.Len()) {
+					got = append(got, string(s.At(j)))
+				}
+			}
+			Expect(got).To(Equal(want))
 			return vs
 		}
 		at := func(sec, ns telem.TimeStamp) telem.TimeStamp {
@@ -117,11 +141,11 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 				MustSucceed2(w.Write(ctx, frame(20, 21), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 				if held.IsZero() {
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, tr)).
+					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
 						To(Succeed())
 					Expect(values(ctx)).To(Equal(want))
 				} else {
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, tr)).
+					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
 						To(SatisfyAll(
 							MatchError(func(err error) bool {
 								_, ok := errors.AsType[cesium.HeldError](err)
@@ -139,7 +163,7 @@ var _ = Describe("Check: a delete at the ends of samples that a writer did not s
 				}
 				Expect(w.Sync()).To(Succeed())
 				if !held.IsZero() {
-					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data}, tr)).
+					Expect(db.DeleteTimeRange(ctx, []cesium.ChannelKey{data, str}, tr)).
 						To(Succeed())
 				}
 				Expect(values(ctx)).To(Equal(want))
