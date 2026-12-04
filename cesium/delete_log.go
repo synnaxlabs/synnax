@@ -264,9 +264,9 @@ func (e *engine) deleteRange(chs []Channel, tr telem.TimeRange) ([]ChannelKey, e
 	}
 	rd := e.reader()
 	defer e.giveReader(rd)
-	ts := make([]*log.Tombstone, len(d.Keys))
-	deleted := make([]ChannelKey, len(d.Keys))
-	for i, ends := range d.Keys {
+	ts := make([]*log.Tombstone, len(d.Ends))
+	deleted := make([]ChannelKey, len(d.Ends))
+	for i, ends := range d.Ends {
 		if ts[i], err = e.tombstone(rd, buf, byKey[ends.Key], ends, tr); err != nil {
 			return nil, errors.Join(err, d.Release())
 		}

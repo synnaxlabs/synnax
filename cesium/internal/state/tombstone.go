@@ -231,7 +231,7 @@ func (c *core) tombstone(t *log.Tombstone) error {
 		c.bury(s)
 	}
 	if gone {
-		ch.cut()
+		ch.publishCut()
 	} else {
 		ch.publish()
 	}
@@ -395,9 +395,9 @@ type Delete struct {
 	// logged is the first Tombstone of the entry of the delete, which the owner matches
 	// to the entry once the log takes or refuses it.
 	logged log.Tombstone
-	// Keys holds the ends of the range of each key with durable data in it, in the
+	// Ends holds the ends of the range of each key with durable data in it, in the
 	// order of the keys of BeginDelete.
-	Keys []Ends
+	Ends []Ends
 }
 
 type beginDeleteRequest struct {
@@ -455,7 +455,7 @@ func (r *beginDeleteRequest) run(s *State) {
 		if e, ok := ch.ends(r.start, r.end); ok {
 			s.addStamps(e.Left)
 			s.addStamps(e.Right)
-			r.d.Keys = append(r.d.Keys, e)
+			r.d.Ends = append(r.d.Ends, e)
 		}
 	}
 	r.d.claimed = entries

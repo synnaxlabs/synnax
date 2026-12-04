@@ -234,8 +234,8 @@ func (c *keyEntry) checkViews() {
 	}
 }
 
-// cut counts a change that took visible samples out of c, and publishes c.
-func (c *keyEntry) cut() {
+// publishCut counts a change that took visible samples out of c, and publishes c.
+func (c *keyEntry) publishCut() {
 	c.cuts++
 	c.publish()
 }

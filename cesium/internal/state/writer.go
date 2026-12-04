@@ -788,57 +788,63 @@ func (w *Writer) TakeBackUnknown() error {
 func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 	seals := make([]log.Seal, 0, len(w.held))
 	for id, sealer := range s.sealing {
-		if sealer != w {
-			continue
+		if sealer == w {
+			seals = s.takeBackSegment(w, s.core.segments[id], unknown, seals)
 		}
-		seg := s.core.segments[id]
-		ch := s.core.channels[seg.key]
-		gone := seg.vis.Length > seg.dur.length
-		if !seg.dur.created && !unknown {
-			delete(s.sealing, id)
-			s.discard(seg)
+	}
+	for _, seg := range w.held {
+		seals = s.takeBackSegment(w, seg, unknown, seals)
+	}
+	sortSeals(seals)
+	return seals
+}
+
+// takeBackSegment takes seg, which w holds or sealed in view, back to its durable view,
+// and appends its Seal there to seals: a segment sealed in view keeps its Seal, and w
+// seals a held one in view. A segment with no durable Create leaves the state instead,
+// unless unknown is true, and gets no Seal.
+func (s *State) takeBackSegment(
+	w *Writer,
+	seg *segEntry,
+	unknown bool,
+	seals []log.Seal,
+) []log.Seal {
+	ch := s.core.channels[seg.key]
+	// Visible data that is not durable is a suffix of vis, so samples leave when vis
+	// runs past the durable length.
+	gone := seg.vis.Length > seg.dur.length
+	sealed := seg.vis.Sealed
+	if !seg.dur.created && !unknown {
+		if sealed {
+			delete(s.sealing, seg.vis.ID)
 		} else {
-			seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
-			seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
+			delete(w.held, seg.key)
+		}
+		s.discard(seg)
+	} else {
+		seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
+		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
+		if sealed {
 			// Published Channels share the sealed views, so the new view goes in a new
 			// array.
 			ch.split()
 			ch.respan()
 			seals = append(seals, log.Seal{
-				Segment: id,
+				Segment: seg.vis.ID,
 				Length:  seg.dur.length,
 				TailCRC: seg.dur.tailCRC,
 			})
-			ch.checkViews()
-		}
-		if gone {
-			ch.cut()
 		} else {
-			ch.publish()
-		}
-	}
-	for _, seg := range w.held {
-		ch := s.core.channels[seg.key]
-		// Visible data that is not durable is a suffix of vis, so samples leave when
-		// vis runs past the durable length.
-		gone := seg.vis.Length > seg.dur.length
-		if !seg.dur.created && !unknown {
-			delete(w.held, seg.key)
-			s.discard(seg)
-		} else {
-			seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
-			seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
 			ch.respan()
 			seals = append(seals, s.sealVisible(w, seg))
-			ch.checkViews()
 		}
-		if gone {
-			ch.cut()
-		} else {
-			ch.publish()
-		}
+		ch.checkViews()
 	}
-	sortSeals(seals)
+	if gone {
+		ch.publishCut()
+	} else {
+		ch.publish()
+	}
 	return seals
 }
 

@@ -357,6 +357,7 @@ func (r *durableRequest) run(s *State) {
 		s.fail(err)
 		return
 	}
+	s.forgetSeals(r.records)
 	s.sealDeleted(r.records)
 	s.endDeletes(r.records, nil)
 	if invariants.Enabled {
@@ -368,40 +369,49 @@ func (r *durableRequest) run(s *State) {
 	s.storeKeysIfChanged()
 }
 
+// forgetSeals takes each segment that a Seal of records seals out of sealing.
+func (s *State) forgetSeals(records []log.Record) {
+	for _, rec := range records {
+		if r, ok := rec.(*log.Seal); ok {
+			delete(s.sealing, r.Segment)
+		}
+	}
+}
+
 // sealDeleted logs the Seal of each open segment that no writer holds and that a
 // Tombstone of records left with no live pointer, so its file goes once the Seal is
 // durable. The entry may use the delete reserve, since on a full disk no switch comes
 // to seal the segment. A segment that is sealed in the visible view has its Seal logged
-// or in flight. It first forgets the Seals among records.
+// or in flight.
 func (s *State) sealDeleted(records []log.Record) {
 	var e log.Entry
 	for _, rec := range records {
-		switch r := rec.(type) {
-		case *log.Seal:
-			delete(s.sealing, r.Segment)
-		case *log.Tombstone:
-			ch := s.core.channels[r.Key]
-			if ch == nil {
+		r, ok := rec.(*log.Tombstone)
+		if !ok {
+			continue
+		}
+		ch := s.core.channels[r.Key]
+		if ch == nil {
+			continue
+		}
+		sealed := false
+		for _, seg := range ch.segs {
+			if seg.holder != nil || seg.vis.Sealed || !seg.dur.created ||
+				len(seg.dur.pointers) > 0 || len(seg.vis.Pointers) > 0 {
 				continue
 			}
-			sealed := false
-			for _, seg := range ch.segs {
-				if seg.holder != nil || seg.vis.Sealed || !seg.dur.created ||
-					len(seg.dur.pointers) > 0 || len(seg.vis.Pointers) > 0 {
-					continue
-				}
-				ch.seal(seg)
-				sealed = true
-				e.AddDeleteSeal(&log.Seal{
-					Segment: seg.vis.ID,
-					Length:  seg.dur.length,
-					TailCRC: seg.dur.tailCRC,
-				})
-			}
-			if sealed {
-				ch.publish()
-			}
+			ch.seal(seg)
+			sealed = true
+			e.AddDeleteSeal(&log.Seal{
+				Segment: seg.vis.ID,
+				Length:  seg.dur.length,
+				TailCRC: seg.dur.tailCRC,
+			})
 		}
+		if sealed {
+			ch.publish()
+		}
+
 	}
 	if e.Len() > 0 {
 		s.cfg.Append(&e)
