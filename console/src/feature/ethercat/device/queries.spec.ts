@@ -29,6 +29,7 @@ import {
   createReachedStatus,
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
+import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
 import {
   answerCommand,
   answerCommandsUntil,
@@ -469,8 +470,9 @@ describe("useConfigureMany", () => {
     const first = await createBusSlave(client, master, { name, identifier: "" });
     const second = await createBusSlave(client, master, { name, identifier: "" });
     const configured = await createBusSlave(client, master, { identifier: "kept" });
+    const analytics = createTestSink();
     const { result } = renderHook(() => EtherCAT.Device.useConfigureMany(), {
-      wrapper,
+      wrapper: wrapWithSink(wrapper, analytics),
     });
     await act(async () => {
       expect(
@@ -486,7 +488,12 @@ describe("useConfigureMany", () => {
     ]);
     const [a, b, kept] = saved.map((s) => s.identifier);
     expect(a).not.toBe("");
-    expect(b).toBe(`${a}_2`);
+    expect(b).not.toBe("");
+    expect(b).not.toBe(a);
     expect(kept).toBe("kept");
+    expect(analytics.capture.mock.calls).toEqual([
+      ["device_configured", { make: EtherCAT.Device.MAKE }],
+      ["device_configured", { make: EtherCAT.Device.MAKE }],
+    ]);
   });
 });

@@ -19,9 +19,10 @@ import { array, strings, TimeSpan, unique, verbs } from "@synnaxlabs/x";
 
 import { findClash, retrieveHolders } from "@/feature/ethercat/device/identifier";
 import { canReplace } from "@/feature/ethercat/device/replace";
-import { isConfigured } from "@/feature/ethercat/device/types";
+import { isConfigured, MAKE } from "@/feature/ethercat/device/types";
 import { useRetrieveMultiple } from "@/feature/ethercat/slave/queries";
 import { devicesOf, READ_TYPE, SCAN_TYPE, WRITE_TYPE } from "@/feature/ethercat/types";
+import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { identifierZ } from "@/platform/device/types";
 
@@ -343,39 +344,54 @@ export interface ConfigureManyParams {
   keys: ethercat.slave.Key[];
 }
 
+interface ConfigureManyUpdateParams extends ConfigureManyParams {
+  capture: Analytics.Sink["capture"];
+}
+
+const { useUpdate: useConfigureManyUpdate } =
+  Flux.createUpdate<ConfigureManyUpdateParams>({
+    name: "EtherCAT slaves",
+    verbs: verbs.UPDATE,
+    update: async ({ client, data }) => {
+      for (const key of data.keys) {
+        const slave = await client.ethercat.slaves.retrieve({ key });
+        if (isConfigured(slave)) continue;
+        // A fresh read sees the identifiers that earlier slaves of the loop took.
+        const holders = await retrieveHolders(client);
+        let identifier: string | undefined;
+        for (const idea of strings.createShortIdentifiers(slave.name)) {
+          for (let n = 1; identifier == null; n++) {
+            const candidate = n === 1 ? idea : `${idea}_${n}`;
+            if (!identifierZ.safeParse(candidate).success) break;
+            if (findClash({ key, identifier: candidate }, holders) == null)
+              identifier = candidate;
+          }
+          if (identifier != null) break;
+        }
+        if (identifier == null)
+          throw new Error(
+            `Synnax cannot suggest a free identifier for ${slave.name}. Configure the ` +
+              "module by hand.",
+          );
+        await client.ethercat.slaves.dispatch(
+          key,
+          ethercat.slave.set({ path: ["identifier"], value: identifier }),
+        );
+        data.capture("device_configured", { make: MAKE });
+      }
+      return data;
+    },
+  });
+
 /**
  * Gives each slave that is not configured the first identifier from its name that no
  * other device or slave holds, such as `iol` or `iol_2`.
  */
-export const { useUpdate: useConfigureMany } = Flux.createUpdate<ConfigureManyParams>({
-  name: "EtherCAT slaves",
-  verbs: verbs.UPDATE,
-  update: async ({ client, data }) => {
-    for (const key of data.keys) {
-      const slave = await client.ethercat.slaves.retrieve({ key });
-      if (isConfigured(slave)) continue;
-      // A fresh read sees the identifiers that earlier slaves of the loop took.
-      const holders = await retrieveHolders(client);
-      let identifier: string | undefined;
-      for (const idea of strings.createShortIdentifiers(slave.name)) {
-        for (let n = 1; identifier == null; n++) {
-          const candidate = n === 1 ? idea : `${idea}_${n}`;
-          if (!identifierZ.safeParse(candidate).success) break;
-          if (findClash({ key, identifier: candidate }, holders) == null)
-            identifier = candidate;
-        }
-        if (identifier != null) break;
-      }
-      if (identifier == null)
-        throw new Error(
-          `Synnax cannot suggest a free identifier for ${slave.name}. Configure the ` +
-            "module by hand.",
-        );
-      await client.ethercat.slaves.dispatch(
-        key,
-        ethercat.slave.set({ path: ["identifier"], value: identifier }),
-      );
-    }
-    return data;
-  },
-});
+export const useConfigureMany = () => {
+  const { capture } = Analytics.use();
+  const { updateAsync } = useConfigureManyUpdate();
+  return {
+    updateAsync: async (params: ConfigureManyParams) =>
+      await updateAsync({ ...params, capture }),
+  };
+};
