@@ -69,7 +69,7 @@ class ConsoleCase(TestCase):
     def setup(self) -> None:
         self._launch_browser()
         self._goto_console()
-        self._login()
+        self._log_in()
         self._bootstrap_project()
 
     def _launch_browser(self) -> None:
@@ -135,7 +135,7 @@ class ConsoleCase(TestCase):
             page=self.page, client=self.client, results_dir=self.results_dir
         )
 
-    def _login(self) -> None:
+    def _log_in(self) -> None:
         username = self.synnax_connection.username
         password = self.synnax_connection.password
 

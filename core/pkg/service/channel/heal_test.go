@@ -159,6 +159,29 @@ var _ = Describe("Heal", func() {
 		slices.Sort(keys)
 		return keys
 	}
+	// moveAndHeal moves the channel with key k into g with a plain move, then heals it
+	// with Writer.Heal, in one transaction.
+	moveAndHeal := func(ctx SpecContext, g group.Group, k channel.Key) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := svc.NewWriter(tx)
+			if err := w.SetGroup(ctx, &g.Key, k); err != nil {
+				return err
+			}
+			return w.Heal(ctx, k)
+		})).To(Succeed())
+	}
+
+	It("Should heal nothing on Writer.Heal before Heal runs", func(ctx SpecContext) {
+		g := createFolder(ctx)
+		dead := create(ctx, UniqueChannelName(), g)
+		display := hold(ctx, dead.Key())
+		del(ctx, dead.Key())
+		live := create(ctx, dead.Name, createFolder(ctx))
+		moveAndHeal(ctx, g, live.Key())
+		Expect(held(ctx, display)).To(Equal(dead.Key()))
+		Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+	})
 
 	DescribeTable(
 		"Should heal a built-in channel at a tombstone path when Heal runs",
@@ -240,6 +263,19 @@ var _ = Describe("Heal", func() {
 			})).To(Succeed())
 			Expect(held(ctx, display)).To(Equal(dead.Key()))
 			Expect(tombstoneKeys(ctx)).To(ContainElement(dead.Key()))
+		})
+
+		It("Should heal a moved channel at a tombstone path on Writer.Heal", func(
+			ctx SpecContext,
+		) {
+			g := createFolder(ctx)
+			dead := create(ctx, UniqueChannelName(), g)
+			display := hold(ctx, dead.Key())
+			del(ctx, dead.Key())
+			live := create(ctx, dead.Name, createFolder(ctx))
+			moveAndHeal(ctx, g, live.Key())
+			Expect(held(ctx, display)).To(Equal(live.Key()))
+			Expect(tombstoneKeys(ctx)).ToNot(ContainElement(dead.Key()))
 		})
 
 		It(

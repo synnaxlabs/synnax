@@ -292,6 +292,17 @@ describe("app/command handlers", () => {
       await screen.findByText(`${tab.key} in panel`);
     });
 
+    // Mod+Shift+L locks a schematic symbol.
+    it("should stay out of focus mode on Mod+Shift+L", async () => {
+      const tab = viewTab();
+      const pan = await createServerPanel(client, { variant: "leaf", tabs: [tab] });
+      const store = await renderWindow(pan);
+      focusTab(store, pan.key, tab.key);
+      await screen.findByText(`${tab.key} in panel`);
+      act(() => void fireEvent.keyDown(window, { ...keyEvent("L"), shiftKey: true }));
+      expect(screen.queryByText(`${tab.key} focused`)).toBeNull();
+    });
+
     it("should do nothing when no tab is focused", async () => {
       const tab = viewTab();
       const pan = await createServerPanel(client, { variant: "leaf", tabs: [tab] });

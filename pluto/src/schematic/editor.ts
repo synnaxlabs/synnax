@@ -8,12 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { query, schematic, type Synnax as Client } from "@synnaxlabs/client";
-import { xy } from "@synnaxlabs/x";
+import { type direction, xy } from "@synnaxlabs/x";
+import { type InternalNode, useReactFlowStoreApi } from "@xyflow/react";
 
+import { Mirror } from "@/schematic/mirror";
 import { Node } from "@/schematic/node";
+import { Order } from "@/schematic/order";
 import { useSingleDispatch } from "@/schematic/queries";
 import { Scope } from "@/schematic/scope";
 import { Synnax } from "@/synnax";
+import { Diagram } from "@/vis/diagram";
 
 // These hooks read the registry of every symbol, so they stay out of queries.ts, which
 // the Console loads at startup.
@@ -95,6 +99,73 @@ export const useChangeSymbol = () => {
       )
         next.label.label = defaultLabel(client, next) ?? next.label.label;
       return schematic.setChanged({ key: k, base: config, next });
+    });
+    if (actions.length > 0) dispatch(actions);
+  };
+};
+
+/**
+ * useOrder returns a callback that moves the given selection to the front, to the back,
+ * or one step, dispatched as one undoable step. Render it inside the schematic, where
+ * it reads the boxes the symbols draw in.
+ */
+export const useOrder = (): ((keys: readonly string[], step: Order.Step) => void) => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch();
+  const { nodesStore } = useReactFlowStoreApi();
+  return (keys, step) => {
+    const s = client?.schematics.watch({ key }).getCached();
+    if (!query.isLive(s)) return;
+    const { nodeLookup } = nodesStore.getState();
+    const actions = Order.actions({
+      doc: s,
+      keys,
+      step,
+      rectOf: (k) => Diagram.internalNodeBox(nodeLookup.get(k) ?? null),
+    });
+    if (actions.length > 0) dispatch(actions);
+  };
+};
+
+const drawnOf = (node: InternalNode | undefined): Mirror.Drawn => {
+  if (node == null) return { box: Diagram.internalNodeBox(null), ports: [] };
+  const { positionAbsolute, handleBounds } = node.internals;
+  const handles = [...(handleBounds?.source ?? []), ...(handleBounds?.target ?? [])];
+  return {
+    box: Diagram.internalNodeBox(node),
+    ports: handles.map((h) => ({
+      key: h.id ?? "",
+      at: xy.translate(positionAbsolute, {
+        x: h.x + h.width / 2,
+        y: h.y + h.height / 2,
+      }),
+    })),
+  };
+};
+
+/**
+ * useFlip returns a callback that flips the given selection along a direction,
+ * dispatched as one undoable step. Render it inside the schematic, where it reads the
+ * boxes the symbols draw in and where their ports sit.
+ */
+export const useFlip = (): ((
+  keys: readonly string[],
+  dir: direction.Direction,
+) => void) => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch();
+  const { nodesStore } = useReactFlowStoreApi();
+  return (keys, dir) => {
+    const s = client?.schematics.watch({ key }).getCached();
+    if (!query.isLive(s)) return;
+    const { nodeLookup } = nodesStore.getState();
+    const actions = Mirror.actions({
+      doc: s,
+      keys,
+      dir,
+      drawnOf: (k) => drawnOf(nodeLookup.get(k)),
     });
     if (actions.length > 0) dispatch(actions);
   };

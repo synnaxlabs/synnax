@@ -74,25 +74,14 @@ func dirNameToKey(name string) (ChannelKey, error) {
 	return ChannelKey(key), nil
 }
 
-// DeleteChannel deletes a channel by its key. It returns once the channel is detached
-// and removes its data in the background. Close waits for the removal to finish.
-//
-// This method returns an error if there are other channels depending on the current
-// channel, or if the current channel is being written to or read from.
-//
-// DeleteChannel is idempotent.
-func (db *DB) DeleteChannel(ch ChannelKey) error {
-	return db.DeleteChannels([]ChannelKey{ch})
-}
-
-// DeleteChannels deletes the channels with the given keys and skips keys with no
-// channel. It also removes the directory that an older Core wrote for a virtual channel
-// with one of the keys. It returns an error and deletes none of them if one is being
-// written to or read from, or is the index of a channel outside chs. A file system
-// error stops it and can leave some of them deleted. It deletes index channels last. It
-// returns once the channels are detached and removes their data in the background.
-// Close waits for the removal to finish.
-func (db *DB) DeleteChannels(chs []ChannelKey) error {
+// Delete deletes the channels with the given keys and skips keys with no channel. It
+// also removes the directory that an older Core wrote for a virtual channel with one
+// of the keys. It returns an error and deletes none of them if one is being written to
+// or read from, or is the index of a channel outside chs. A file system error stops it
+// and can leave some of them deleted. It deletes index channels last. It returns once
+// the channels are detached and removes their data in the background. Close waits for
+// the removal to finish.
+func (db *DB) Delete(chs []ChannelKey) error {
 	db.guard.check()
 	db.mu.Lock()
 	defer db.mu.Unlock()
