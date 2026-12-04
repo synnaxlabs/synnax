@@ -17,10 +17,10 @@
 #   scripts/fix.sh <file...>  the files given
 #
 # A missing Prettier fails the run for a file CI checks with it: one that is not Go,
-# Python, C++, or go.sum, and that .prettierignore does not list. Another missing
-# formatter is skipped with a warning. With --staged, a partially staged file has its
-# staged copy fixed and staged, and its working copy fixed but not staged. A fixer that
-# fails on the working copy does not fail the run.
+# Python, C++, or go.sum, and that no .prettierignore or .gitignore ignores. Another
+# missing formatter is skipped with a warning. With --staged, a partially staged file
+# has its staged copy fixed and staged, and its working copy fixed but not staged. A
+# fixer that fails on the working copy does not fail the run.
 
 set -euo pipefail
 
@@ -82,10 +82,10 @@ fix() {
         node_modules/.bin/prettier --write --ignore-unknown --log-level warn -- \
             "${files[@]}"
     elif [ ${#pretty[@]} -gt 0 ]; then
-        local source path
+        local source pattern path
         while IFS= read -r -d '' source && IFS= read -r -d '' _ \
-            && IFS= read -r -d '' _ && IFS= read -r -d '' path; do
-            [ -z "$source" ] || continue
+            && IFS= read -r -d '' pattern && IFS= read -r -d '' path; do
+            [ -z "$source" ] || [[ $pattern == '!'* ]] || continue
             echo "fix.sh: Prettier not found. Run pnpm install to format $path." >&2
             return 1
         done < <(printf '%s\0' "${pretty[@]}" \

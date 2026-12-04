@@ -263,6 +263,14 @@ class TestFix:
         assert result.returncode != 0
         assert f"Run pnpm install to format {name}" in result.stderr
 
+    def test_should_fail_when_prettier_is_missing_for_a_file_put_back_in(
+        self, repo: Repo
+    ) -> None:
+        repo.prettier.unlink()
+        repo.write(".gitignore", "a/*\n!a/b.md\n")
+        repo.write("a/b.md", "a\n")
+        assert repo.fix("a/b.md").returncode != 0
+
     def test_should_pass_when_no_file_needs_the_missing_prettier(
         self, repo: Repo
     ) -> None:
