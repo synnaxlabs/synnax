@@ -11,8 +11,13 @@
 
 package v2
 
+import "uuid"
+
 // CustomTypeName returns the name of the Gorp table that stores Tombstone.
 func (Tombstone) CustomTypeName() string { return "channel_tombstone" }
 
 // GorpKey implements gorp.Entry.
 func (t Tombstone) GorpKey() Key { return t.Key }
+
+// GorpKey implements gorp.Entry.
+func (p PendingDrop) GorpKey() uuid.UUID { return p.Key }

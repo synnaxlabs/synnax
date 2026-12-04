@@ -51,6 +51,8 @@ const SHARED_TEXT: Partial<Record<Key, ReactElement | string>> = {
   Minus: "-",
   Period: ".",
   Quote: "'",
+  BracketLeft: "[",
+  BracketRight: "]",
 };
 
 const MAC_TEXT: Partial<Record<Key, ReactElement | string>> = {

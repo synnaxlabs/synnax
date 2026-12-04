@@ -9,13 +9,24 @@
 
 import { DataType, type schematic } from "@synnaxlabs/client";
 import { createTestClient, spyOnSend } from "@synnaxlabs/client/testutil";
+import { Menu } from "@synnaxlabs/lyra/menu";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { id, TimeSpan, uuid, xy } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react";
-import type { ReactElement } from "react";
-import { afterAll, beforeAll, describe, expect, it, type Mock, vi } from "vitest";
+import { type ReactElement, type ReactNode, useState } from "react";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  type Mock,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -61,6 +72,7 @@ interface RenderOptions {
   edges?: schematic.New["edges"];
   selected?: string[];
   onSelectionChange?: (keys: string[]) => void;
+  children?: ReactNode;
 }
 
 const renderSchematic = async (
@@ -71,6 +83,7 @@ const renderSchematic = async (
     edges,
     selected = [],
     onSelectionChange = () => {},
+    children,
   }: RenderOptions = {},
 ): Promise<{
   key: string;
@@ -108,7 +121,9 @@ const renderSchematic = async (
               selected={selected}
               onSelectionChange={onSelectionChange}
               menu={<PartsMenu />}
-            />
+            >
+              {children}
+            </Schematic.Schematic>
           </Schematic.Suspended>
         </Errors.SuspenseBoundary>
       </Tooltip.Config>
@@ -403,6 +418,157 @@ describe("Schematic", () => {
       await utils.findByText("Pump");
       fireEvent.contextMenu(pane(utils));
       expect(onSelectionChange).toHaveBeenCalledWith([]);
+    });
+  });
+
+  describe("children", () => {
+    const Opener = (): ReactElement => {
+      const open = Schematic.Menu.useOpen();
+      const handleClick = () =>
+        open({
+          keys: [],
+          at: { x: 10, y: 10 },
+          items: <Menu.Item itemKey="extra">Extra</Menu.Item>,
+        });
+      return <button onClick={handleClick}>Open</button>;
+    };
+
+    it("should open the menu with the items of a child on top", async () => {
+      const { utils } = await renderSchematic(PUMP, { children: <Opener /> });
+      fireEvent.click(await utils.findByText("Open"));
+      const items = await utils.findAllByRole("menuitem", { hidden: true });
+      expect(items[0].textContent).toContain("Extra");
+      expect(items.length).toBeGreaterThan(1);
+    });
+
+    interface HighlighterProps {
+      keys: string[];
+    }
+
+    const Highlighter = ({ keys }: HighlighterProps): ReactElement => {
+      const highlight = Schematic.useHighlight();
+      return (
+        <>
+          <button onClick={() => highlight(keys)}>Outline</button>
+          <button onClick={() => highlight([])}>Clear</button>
+        </>
+      );
+    };
+
+    const RemovableHighlighter = (): ReactElement => {
+      const [shown, setShown] = useState(true);
+      return (
+        <>
+          {shown && <Highlighter keys={["n1"]} />}
+          <button onClick={() => setShown(false)}>Remove</button>
+        </>
+      );
+    };
+
+    const symbolMarked = (container: HTMLElement): Element | null =>
+      container.querySelector(
+        ".react-flow__node[data-id='n1'] > .pluto-schematic__node--highlighted",
+      );
+
+    it("should outline the symbol that a child highlights", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        children: <Highlighter keys={["n1"]} />,
+      });
+      await utils.findByText("Pump");
+      expect(symbolMarked(utils.container)).toBeNull();
+      fireEvent.click(utils.getByText("Outline"));
+      await waitFor(() => expect(symbolMarked(utils.container)).not.toBeNull());
+      fireEvent.click(utils.getByText("Clear"));
+      await waitFor(() => expect(symbolMarked(utils.container)).toBeNull());
+    });
+
+    it("should draw the hover outline over the selection ring", async () => {
+      // The spec has no theme, so it sets the two ring colors itself.
+      const HOVER = "rgb(1, 2, 3)";
+      const RING = "rgb(4, 5, 6)";
+      document.body.style.setProperty("--pluto-primary-z", HOVER);
+      document.body.style.setProperty("--pluto-primary-z-60", RING);
+      onTestFinished(() => {
+        document.body.style.removeProperty("--pluto-primary-z");
+        document.body.style.removeProperty("--pluto-primary-z-60");
+      });
+      const { utils } = await renderSchematic(
+        [
+          ...PUMP,
+          { key: "n2", position: { x: 200, y: 0 }, config: { variant: "tank" } },
+        ],
+        { selected: ["n1"], children: <Highlighter keys={["n1", "n2"]} /> },
+      );
+      await utils.findByText("Pump");
+      const outline = (key: string): string => {
+        const node = utils.container.querySelector(
+          `.react-flow__node[data-id='${key}']`,
+        );
+        assertDefined(node);
+        return getComputedStyle(node).outlineColor;
+      };
+      expect(outline("n1")).toBe(RING);
+      fireEvent.click(utils.getByText("Outline"));
+      await waitFor(() => expect(symbolMarked(utils.container)).not.toBeNull());
+      expect(outline("n1")).toBe(HOVER);
+      expect(outline("n2")).toBe(HOVER);
+    });
+
+    it("should clear the outline when the child that set it unmounts", async () => {
+      const { utils } = await renderSchematic(PUMP, {
+        children: <RemovableHighlighter />,
+      });
+      await utils.findByText("Pump");
+      fireEvent.click(utils.getByText("Outline"));
+      await waitFor(() => expect(symbolMarked(utils.container)).not.toBeNull());
+      fireEvent.click(utils.getByText("Remove"));
+      await waitFor(() => expect(symbolMarked(utils.container)).toBeNull());
+    });
+
+    const Selector = (): ReactElement => {
+      const select = Schematic.useSelect();
+      const [picked, setPicked] = useState<string[]>([]);
+      return (
+        <button onClick={() => setPicked(select(["g1", "n1", "n2"]))}>
+          Select {picked.join(" ")}
+        </button>
+      );
+    };
+
+    it("should select from a child with the lines that a selected group holds", async () => {
+      const onSelectionChange = vi.fn();
+      const { utils } = await renderSchematic(
+        [
+          { key: "g1", position: { x: -20, y: -40 }, config: { variant: "group_box" } },
+          {
+            key: "n1",
+            position: { x: 0, y: 0 },
+            config: { variant: "tank" },
+            parent: "g1",
+          },
+          {
+            key: "n2",
+            position: { x: 100, y: 0 },
+            config: { variant: "tank" },
+            parent: "g1",
+          },
+        ],
+        {
+          edges: [
+            {
+              key: "e1",
+              source: { node: "n1", param: "1" },
+              target: { node: "n2", param: "2" },
+              config: { variant: "pipe" },
+            },
+          ],
+          onSelectionChange,
+          children: <Selector />,
+        },
+      );
+      fireEvent.click(await utils.findByText("Select"));
+      expect(onSelectionChange).toHaveBeenLastCalledWith(["g1", "n1", "n2", "e1"]);
+      await utils.findByText("Select g1 n1 n2 e1");
     });
   });
 

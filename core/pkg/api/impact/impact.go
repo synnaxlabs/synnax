@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/impact"
@@ -38,7 +39,8 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Impact *impact.Service
-	// Tree plans and applies the delete and ungroup of channel folders.
+	// Tree plans and applies the delete and ungroup of channel folders, and the move of
+	// channels.
 	//
 	// [REQUIRED]
 	Tree *tree.Service
@@ -90,6 +92,12 @@ func named(c Change) []resource.ID {
 		return group.ResourceIDs(v.Groups)
 	case UngroupGroupsChange:
 		return group.ResourceIDs(v.Groups)
+	case MoveChannelsChange:
+		ids := channel.ResourceIDsFromKeys(v.Channels)
+		if v.Group != nil {
+			ids = append(ids, group.ResourceID(*v.Group))
+		}
+		return ids
 	}
 	return nil
 }
@@ -113,6 +121,8 @@ func respond(c Change, plan impact.Plan) Response {
 		return Response{Variant: DeleteGroupsResponse{Plan: plan}}
 	case UngroupGroupsChange:
 		return Response{Variant: UngroupGroupsResponse{Plan: plan}}
+	case MoveChannelsChange:
+		return Response{Variant: MoveChannelsResponse{Plan: plan}}
 	}
 	return Response{Variant: DeleteResponse{Plan: plan}}
 }
@@ -180,6 +190,26 @@ func (s *Service) Plan(
 			return Response{}, err
 		}
 		return respond(req.Change, plan), nil
+	case MoveChannelsChange:
+		picks, err := parsePicks(req.Picks)
+		if err != nil {
+			return Response{}, err
+		}
+		plan, err := s.cfg.Tree.PlanMove(
+			ctx,
+			snap,
+			v.Channels,
+			v.Group,
+			impact.PlanOptions{
+				Picks:   picks,
+				Hidden:  req.Hidden,
+				Visible: snap.Allowed,
+			},
+		)
+		if err != nil {
+			return Response{}, err
+		}
+		return respond(req.Change, plan), nil
 	}
 	records, err := deleted(req.Change)
 	if err != nil {
@@ -236,6 +266,23 @@ func (s *Service) ApplyHandler(
 					req.Token,
 					retrievable,
 				)
+			case MoveChannelsChange:
+				picks, err := parsePicks(req.Picks)
+				if err != nil {
+					return impact.Plan{}, err
+				}
+				return s.cfg.Tree.ApplyMove(
+					ctx,
+					tx,
+					v.Channels,
+					v.Group,
+					impact.ApplyOptions{
+						Token:   req.Token,
+						Picks:   picks,
+						Hidden:  req.Hidden,
+						Visible: retrievable,
+					},
+				)
 			}
 			records, err := deleted(req.Change)
 			if err != nil {
@@ -282,7 +329,7 @@ func (s *Service) stopping(
 	req ApplyRequest,
 ) ([]resource.ID, error) {
 	switch req.Change.Variant.(type) {
-	case DeleteGroupsChange, UngroupGroupsChange:
+	case DeleteGroupsChange, UngroupGroupsChange, MoveChannelsChange:
 		return nil, nil
 	}
 	records, err := deleted(req.Change)
