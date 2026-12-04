@@ -191,10 +191,10 @@ var _ = Describe("Tiers", func() {
 	})
 
 	DescribeTable("Agreeing with Search and Merge",
-		func(seed int64) {
+		func(sequence uint64) {
 			var (
 				refuseEvery = func(int) (bool, error) { return false, nil }
-				rng         = rand.New(rand.NewPCG(uint64(seed), 0))
+				rng         = rand.New(rand.NewPCG(sequence, 0))
 				one         = search.New[int]()
 				split       = [3]*search.Index[int]{
 					search.New[int](),
@@ -232,9 +232,9 @@ var _ = Describe("Tiers", func() {
 				))
 			}
 		},
-		Entry("seed 1", int64(1)),
-		Entry("seed 2", int64(2)),
-		Entry("seed 3", int64(3)),
-		Entry("seed 4", int64(4)),
+		Entry("sequence 1", uint64(1)),
+		Entry("sequence 2", uint64(2)),
+		Entry("sequence 3", uint64(3)),
+		Entry("sequence 4", uint64(4)),
 	)
 })
