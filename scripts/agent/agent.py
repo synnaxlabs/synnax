@@ -466,8 +466,8 @@ API_ERRORS = frozenset(
 )
 
 
-# The codes of a Claude Code permission denial that name no host or hook, as of Claude
-# Code 2.1.336.
+# The codes that Claude Code itself gives a permission denial outside auto mode, as of
+# Claude Code 2.1.336. Any other code comes from a host's hook.
 DENIALS = frozenset(
     {
         "outside_reads_blocked",
@@ -531,6 +531,16 @@ def run_summary(events: list[dict[str, Any]]) -> str:
     )
 
 
+def log_summary(events: list[dict[str, Any]]) -> None:
+    """Prints run_summary to stderr. An event that the summary cannot read prints only
+    the type of its error, so a change to Claude Code's stream never fails the agent."""
+    try:
+        summary = run_summary(events)
+    except (KeyError, TypeError, AttributeError) as e:
+        summary = f"Could not summarize how Claude Code ended: {type(e).__name__}."
+    print(summary, file=sys.stderr)
+
+
 def run_cli(
     opts: Options, cmd: list[str], *, env: dict[str, str], quiet: bool = False
 ) -> str:
@@ -549,14 +559,14 @@ def run_cli(
         if opts.agent == "claude" and isinstance(e.output, str):
             # The kill can cut the last line.
             stream = e.output[: e.output.rfind("\n") + 1]
-            print(run_summary(stream_events(stream)), file=sys.stderr)
+            log_summary(stream_events(stream))
         raise
     if opts.agent != "claude":
         if code != 0:
             raise subprocess.CalledProcessError(code, cmd[:1])
         return stdout
     events = stream_events(stdout)
-    print(run_summary(events), file=sys.stderr)
+    log_summary(events)
     message, failed, until, rejected = claude_result(events)
     if failed and until is not None:
         raise UsageLimit(until)

@@ -465,6 +465,32 @@ class TestMain:
         )
 
     @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
+    def test_should_deliver_when_the_summary_cannot_read_an_event(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """Should log only the type of the error and deliver the final message, so a
+        new event shape in Claude Code's stream never fails the agent."""
+        events: list[dict[str, Any]] = [
+            {"type": "system", "subtype": "init", "tools": ["Read"]},
+            {"type": "assistant", "message": "secret"},
+            {
+                "type": "result",
+                "subtype": "success",
+                "is_error": False,
+                "result": "report",
+            },
+        ]
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary"))
+        assert main([*stream_agent(tmp_path, events), "--output", "report"]) == 0
+        captured = capsys.readouterr()
+        assert captured.out == "report\n"
+        assert captured.err == "Could not summarize how Claude Code ended: TypeError.\n"
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
     def test_should_log_how_a_run_ended_at_its_time_limit(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
