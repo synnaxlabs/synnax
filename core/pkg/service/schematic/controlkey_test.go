@@ -10,10 +10,13 @@
 package schematic_test
 
 import (
+	"encoding/json/v2"
+	"os"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	. "github.com/synnaxlabs/synnax/pkg/service/imex/testutil"
@@ -23,6 +26,25 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// The vectors pin the symbol change of the TypeScript client to the control keys that a
+// symbol save removes.
+const keyVectorsPath = "../../../testdata/orphans/key_vectors.json"
+
+type keyCase struct {
+	Name string `json:"name"`
+	// After holds the interactions that the save sets, in their stored form.
+	After []any `json:"after"`
+	// Orphans holds the function keys of the control keys that the save removes.
+	Orphans []int `json:"orphans"`
+}
+
+type keyVectors struct {
+	Parts  []symbol.Part          `json:"parts"`
+	Before []symbol.Interaction   `json:"before"`
+	Keys   []schematic.ControlKey `json:"keys"`
+	Cases  []keyCase              `json:"cases"`
+}
 
 // pressable returns the heater with a part lid, an interaction press on the whole
 // drawing, and an interaction open on the lid.
@@ -381,4 +403,58 @@ var _ = Describe("Control keys", func() {
 			Expect(res.ControlKeys).To(Equal(every))
 		})
 	})
+})
+
+var _ = Describe("Control key orphan vectors", func() {
+	var v keyVectors
+	Expect(json.Unmarshal(
+		MustSucceed(os.ReadFile(keyVectorsPath)),
+		&v,
+		json.RejectUnknownMembers(true),
+	)).To(Succeed())
+	DescribeTable(
+		"Should remove the control keys that a save orphans",
+		func(ctx SpecContext, c keyCase) {
+			sym := heater()
+			sym.Data.Parts, sym.Data.Interactions = v.Parts, v.Before
+			createSymbol(ctx, &sym)
+			s := schematic.Schematic{
+				Project: &proj.Key,
+				Name:    "key orphans",
+				Nodes: []schematic.Node{
+					symbolNode("n", schematic.SymbolNodeConfig{Spec: customRef(sym)}),
+				},
+				ControlKeys: v.Keys,
+			}
+			createSchematic(ctx, &s)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Symbol.NewWriter(tx).Apply(
+					ctx,
+					sym.Key,
+					symbol.NewSetAction(symbol.SetPayload{
+						Path:  []string{"data", "interactions"},
+						Value: c.After,
+					}),
+				)
+			})).To(Succeed())
+			var stored schematic.Schematic
+			Expect(svc.NewRetrieve().
+				Where(schematic.MatchKeys(s.Key)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			removed := lo.FilterMap(
+				v.Keys,
+				func(k schematic.ControlKey, _ int) (int, bool) {
+					return int(k.Function), !lo.ContainsBy(
+						stored.ControlKeys,
+						func(o schematic.ControlKey) bool { return o.Function == k.Function },
+					)
+				},
+			)
+			Expect(removed).To(Equal(c.Orphans))
+		},
+		lo.Map(v.Cases, func(c keyCase, _ int) TableEntry {
+			return Entry(c.Name, c)
+		}),
+	)
 })

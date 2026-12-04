@@ -36,6 +36,7 @@ const ELEMENT_FIELDS: readonly string[] = ["nodes", "edges"] satisfies ElementFi
 const CONFIG_FIELD = "config";
 
 const PARENT_FIELD = "parent";
+const CONTROL_KEYS_FIELD = "control_keys";
 
 // The fields of a node or an edge that a path may name besides its config.
 const OWN_FIELDS: Record<ElementField, readonly string[]> = {
@@ -124,6 +125,17 @@ const handlers: Handlers = {
     state.edges = state.edges.filter(
       (e) => e.source.node !== payload.key && e.target.node !== payload.key,
     );
+    if (state.controlKeys.some((k) => k.node === payload.key)) {
+      inverse.push(
+        set({
+          path: [CONTROL_KEYS_FIELD],
+          // An earlier removal in the batch can leave a plain list of drafts.
+          value: state.controlKeys.map((k) => actions.snapshotDraft(k)),
+        }),
+      );
+      state.controlKeys = state.controlKeys.filter((k) => k.node !== payload.key);
+      targets.push(CONTROL_KEYS_FIELD);
+    }
     const { parent } = oldNode;
     for (const n of state.nodes) {
       if (n.parent !== payload.key) continue;

@@ -194,6 +194,32 @@ describe("schematic reducer", () => {
       expect(next.edges).toEqual([edge("e3", "n2", "out", "n3", "in", electric)]);
       expect(targets).toEqual(["n1", "e1", "e2"]);
     });
+    it("should remove the control keys of the node", () => {
+      const state = empty({
+        nodes: [node("n1", 0, 0), node("n2", 1, 1)],
+        controlKeys: [
+          { function: 1, shifted: false, node: "n1" },
+          { function: 2, shifted: false, node: "n2" },
+          { function: 3, shifted: true, node: "n1", interaction: "open" },
+        ],
+      });
+      const { next, targets } = schematic.reduceAll(state, [
+        schematic.removeNode({ key: "n1" }),
+      ]);
+      expect(next.controlKeys).toEqual([{ function: 2, shifted: false, node: "n2" }]);
+      expect(targets).toEqual(["n1", "control_keys"]);
+    });
+    it("should not target the control keys of a node that has none", () => {
+      const state = empty({
+        nodes: [node("n1", 0, 0), node("n2", 1, 1)],
+        controlKeys: [{ function: 2, shifted: false, node: "n2" }],
+      });
+      const { next, targets } = schematic.reduceAll(state, [
+        schematic.removeNode({ key: "n1" }),
+      ]);
+      expect(next.controlKeys).toEqual(state.controlKeys);
+      expect(targets).toEqual(["n1"]);
+    });
     it("should be a no-op when the key does not match any node", () => {
       const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
       const out = apply(state, schematic.removeNode({ key: "ghost" }));
@@ -330,6 +356,20 @@ describe("schematic reducer", () => {
   });
 
   describe("path actions", () => {
+    it("should set the control keys", () => {
+      const state = empty({ nodes: [node("n1", 0, 0)] });
+      const keys = [{ function: 4, shifted: true, node: "n1", interaction: "open" }];
+      const { next, targets } = schematic.reduceAll(state, [
+        set(["control_keys"], keys),
+      ]);
+      expect(next.controlKeys).toEqual(keys);
+      expect(targets).toEqual(["control_keys"]);
+    });
+    it("should fill the defaults of the control keys that a set places", () => {
+      const state = empty({ nodes: [node("n1", 0, 0)] });
+      const out = apply(state, set(["control_keys"], [{ function: 4, node: "n1" }]));
+      expect(out.controlKeys).toEqual([{ function: 4, shifted: false, node: "n1" }]);
+    });
     it("should set a field of a node config from its wire form", () => {
       const state = empty({ nodes: [node("n1", 0, 0, tank("Pump"))] });
       const { next, targets } = schematic.reduceAll(state, [
@@ -863,6 +903,37 @@ describe("schematic reducer inverses", () => {
         edges: [edge("e1", "n1", "out", "n2", "in", edgeCfg({ variant: "electric" }))],
       });
       expectRoundTrip(state, [schematic.removeNode({ key: "n1" })]);
+    });
+    it("should restore the node before its control keys", () => {
+      const state = empty({
+        nodes: [node("n1", 0, 0)],
+        controlKeys: [{ function: 1, shifted: false, node: "n1" }],
+      });
+      const { inverse } = schematic.reduceAll(state, [
+        schematic.removeNode({ key: "n1" }),
+      ]);
+      expect(inverse).toEqual([
+        schematic.setNode({ node: state.nodes[0] }),
+        schematic.set({ path: ["control_keys"], value: state.controlKeys }),
+      ]);
+      expectRoundTrip(state, [schematic.removeNode({ key: "n1" })]);
+    });
+    it("should restore the control keys of two nodes removed in one batch", () => {
+      const state = empty({
+        nodes: [node("n1", 0, 0), node("n2", 1, 1)],
+        controlKeys: [
+          { function: 1, shifted: false, node: "n1" },
+          { function: 2, shifted: false, node: "n2", interaction: "open" },
+        ],
+      });
+      const { next, inverse } = schematic.reduceAll(state, [
+        schematic.removeNode({ key: "n1" }),
+        schematic.removeNode({ key: "n2" }),
+      ]);
+      expect(next.controlKeys).toEqual([]);
+      expect(schematic.reduceAll(next, inverse).next.controlKeys).toEqual(
+        state.controlKeys,
+      );
     });
     it("should restore an edge between two nodes removed in one batch", () => {
       const state = empty({
