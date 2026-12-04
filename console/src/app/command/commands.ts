@@ -40,44 +40,64 @@ import { Code } from "@/platform/code";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
+import { Vis as PlatformVis } from "@/platform/vis";
 import { Window } from "@/platform/window";
 import { Session } from "@/session";
 
-export const COMMANDS: Command.Command[] = [
-  ...Command.COMMANDS,
-  ...Channel.COMMANDS,
-  ...(DESKTOP ? Embedded.COMMANDS : Core.COMMANDS),
-  ...(DESKTOP ? Account.COMMANDS : []),
-  ...Device.COMMANDS,
-  ...Docs.COMMANDS,
-  ...Framer.COMMANDS,
-  ...ICD.COMMANDS,
-  ...Import.COMMANDS,
-  ...LinePlot.COMMANDS,
-  ...Log.COMMANDS,
-  ...Panel.COMMANDS,
-  ...Persist.COMMANDS,
-  ...Range.COMMANDS,
-  ...Schematic.COMMANDS,
-  ...Search.COMMANDS,
-  ...Table.COMMANDS,
-  ...Task.COMMANDS,
-  ...(DESKTOP ? [] : User.COMMANDS),
-  ...Version.COMMANDS,
-  ...Project.COMMANDS,
-  ...Arc.COMMANDS,
-  ...Status.COMMANDS,
-  ...Theme.COMMANDS,
-  ...Settings.COMMANDS,
-  ...Library.COMMANDS,
-  ...Vis.COMMANDS,
-  ...Window.COMMANDS,
-  ...Modals.COMMANDS,
-  ...FileBrowser.COMMANDS,
-  ...Code.COMMANDS,
-  ...Toolbars.COMMANDS,
-  ...Tree.COMMANDS,
+/** Commands that work in the same places, as the keyboard settings list them. */
+export interface Group {
+  name: string;
+  commands: Command.Command[];
+  /** Whether the commands run in every place, as undo and copy do. */
+  everywhere?: boolean;
+  /** The names of other groups whose commands run in the same places. */
+  overlaps?: string[];
+}
+
+const DIAGRAM_GROUP = "Schematic and Arc";
+const CODE_GROUP = "Code editor";
+
+export const GROUPS: Group[] = [
+  {
+    name: "General",
+    commands: [
+      ...Command.COMMANDS,
+      ...Window.COMMANDS,
+      ...Vis.COMMANDS,
+      ...Settings.COMMANDS,
+      ...Theme.COMMANDS,
+      ...(DESKTOP ? Embedded.COMMANDS : Core.COMMANDS),
+      ...(DESKTOP ? Account.COMMANDS : User.COMMANDS),
+      ...Project.COMMANDS,
+      ...Import.COMMANDS,
+      ...Library.COMMANDS,
+      ...Persist.COMMANDS,
+      ...Docs.COMMANDS,
+      ...Version.COMMANDS,
+    ],
+  },
+  { name: "Editing", commands: Command.EDIT_COMMANDS, everywhere: true },
+  { name: "Tabs", commands: Panel.COMMANDS, everywhere: true },
+  { name: "Toolbars", commands: [...Toolbars.COMMANDS, ...Tree.COMMANDS] },
+  { name: "Dialogs", commands: Modals.COMMANDS },
+  { name: "Search", commands: Search.COMMANDS },
+  { name: "Channels", commands: [...Channel.COMMANDS, ...Framer.COMMANDS] },
+  { name: "Devices", commands: Device.COMMANDS },
+  { name: "Ranges", commands: Range.COMMANDS },
+  { name: "Tasks", commands: Task.COMMANDS },
+  { name: "Statuses", commands: Status.COMMANDS },
+  { name: "ICDs", commands: ICD.COMMANDS },
+  { name: "Schematic", commands: Schematic.COMMANDS, overlaps: [DIAGRAM_GROUP] },
+  { name: DIAGRAM_GROUP, commands: PlatformVis.DIAGRAM_COMMANDS },
+  { name: "Arc", commands: Arc.COMMANDS, overlaps: [DIAGRAM_GROUP, CODE_GROUP] },
+  { name: "Line plot", commands: LinePlot.COMMANDS },
+  { name: "Log", commands: Log.COMMANDS },
+  { name: "Table", commands: Table.COMMANDS },
+  { name: "File browser", commands: FileBrowser.COMMANDS },
+  { name: CODE_GROUP, commands: Code.COMMANDS },
 ];
+
+export const COMMANDS: Command.Command[] = GROUPS.flatMap(({ commands }) => commands);
 
 // Browsers act on these before the page sees them, so the page binds none of them.
 const BROWSER_RESERVED = [
@@ -91,11 +111,25 @@ const BROWSER_RESERVED = [
   "Mod+Shift+Tab",
 ];
 
-/** The keys of every command, less those the runtime keeps for itself. */
-export const BINDINGS = Command.createBindings(
-  COMMANDS,
-  Session.Runtime.ENGINE === "tauri" ? [] : BROWSER_RESERVED,
-);
+const RESERVED = Session.Runtime.ENGINE === "tauri" ? [] : BROWSER_RESERVED;
+
+/**
+ * @returns the keys of every command with the changes a person made, less those the
+ * runtime keeps for itself.
+ */
+export const resolveBindings = (
+  params: Omit<Command.BindingsParams, "reserved"> = {},
+): Record<string, string[]> =>
+  Command.createBindings(COMMANDS, { ...params, reserved: RESERVED });
+
+/** The default keys of every command, less those the runtime keeps for itself. */
+export const BINDINGS = resolveBindings();
+
+/** @returns the keys of every command with the changes a person made in Settings. */
+export const useBindings = (): Record<string, string[]> => {
+  const { keys, singleKeysDisabled } = Session.Shortcut.useSelect();
+  return resolveBindings({ keys, singleKeysDisabled });
+};
 
 /**
  * Keys whose browser default the Console never wants, even under a modal where no

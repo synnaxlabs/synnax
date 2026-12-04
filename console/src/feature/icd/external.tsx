@@ -20,6 +20,7 @@ export * from "@/feature/icd/search";
 export * from "@/feature/icd/Settings";
 
 const TAB = {
+  title: "ICD",
   Content: Panel.lazyComponent(() => import("@/feature/icd/editor/Editor"), "Editor"),
   Icon: Icon.Library,
   iconKey: "library",

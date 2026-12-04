@@ -125,10 +125,25 @@ const CancelProbeContent: PlatformPanel.Content = () => {
 };
 
 const REGISTRY: PlatformPanel.Tabs = {
-  probe: { Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
-  tabProbe: { Content: TabProbeContent, Name: ProbeName, Icon: ProbeIcon },
-  keyProbe: { Content: KeyProbeContent, Name: ProbeName, Icon: ProbeIcon },
-  cancelProbe: { Content: CancelProbeContent, Name: ProbeName, Icon: ProbeIcon },
+  probe: { title: "Probe", Content: ProbeContent, Name: ProbeName, Icon: ProbeIcon },
+  tabProbe: {
+    title: "Probe",
+    Content: TabProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
+  keyProbe: {
+    title: "Probe",
+    Content: KeyProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
+  cancelProbe: {
+    title: "Probe",
+    Content: CancelProbeContent,
+    Name: ProbeName,
+    Icon: ProbeIcon,
+  },
 };
 
 const noopFileDrop = vi.fn();

@@ -32,6 +32,7 @@ const ProjectSideEffect = (): null => {
 export const Secondary = (): ReactElement => (
   <>
     <Command.Handlers />
+    <Command.Sheet />
     <Guard.Guard>
       <ProjectSideEffect />
       <Nav.Bar.Top secondary />

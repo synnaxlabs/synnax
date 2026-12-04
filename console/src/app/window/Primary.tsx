@@ -74,6 +74,7 @@ export const Primary = (): ReactElement => {
     <>
       <SideEffect />
       <Command.Handlers />
+      <Command.Sheet />
       <Guard.Guard>
         <ProjectSideEffect />
         <div

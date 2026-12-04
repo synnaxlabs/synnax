@@ -28,6 +28,7 @@ const TAB_TYPE = log.TYPE_RESOURCE_ID.type;
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
 const TAB = {
+  title: "Log",
   Content: Panel.lazyComponent(() => import("@/feature/log/Log"), "Log"),
   Toolbar: Panel.lazyComponent(() => import("@/feature/log/toolbar"), "Toolbar"),
   Icon: Icon.Log,

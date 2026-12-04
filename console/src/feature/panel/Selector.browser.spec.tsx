@@ -316,7 +316,13 @@ describe("Panel.Selector", () => {
   // window, so a pill has to accept a tab and the create button has to mint one.
   describe("tab drop", () => {
     const TABS: PlatformPanel.Tabs = {
-      t: { Content: () => null, Name: () => null, Icon: () => null, iconKey: "valve" },
+      t: {
+        title: "Probe",
+        Content: () => null,
+        Name: () => null,
+        Icon: () => null,
+        iconKey: "valve",
+      },
     };
 
     interface Harness {

@@ -13,6 +13,7 @@ import { Panel } from "@/platform/panel";
 import { View } from "@/platform/view";
 
 export const TAB: Panel.Tab = {
+  title: "Ranges",
   Icon: Ranger.ExplorerIcon,
   Name: Panel.createStaticTabName({
     name: "Range explorer",

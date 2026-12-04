@@ -99,6 +99,7 @@ const ProbeName: PlatformPanel.TabName = () => {
 };
 
 const PROBE: PlatformPanel.Tab = {
+  title: "Probe",
   Content: ProbeContent,
   Name: ProbeName,
   Icon: () => <Icon.Visualize />,

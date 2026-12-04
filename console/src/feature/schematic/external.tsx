@@ -28,6 +28,7 @@ const TAB_TYPE = schematic.TYPE_RESOURCE_ID.type;
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
 const TAB = {
+  title: "Schematic",
   Content: Panel.lazyComponent(
     () => import("@/feature/schematic/Schematic"),
     "Schematic",

@@ -27,6 +27,7 @@ const TAB_TYPE = table.TYPE_RESOURCE_ID.type;
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
 const TAB = {
+  title: "Table",
   Content: Panel.lazyComponent(() => import("@/feature/table/Table"), "Table"),
   Toolbar: Panel.lazyComponent(() => import("@/feature/table/Toolbar"), "Toolbar"),
   Icon: Icon.Table,
