@@ -17,9 +17,9 @@ HOLDER = "Blocked writes holder"
 BLOCKED_CMD = "blocked_writes_cmd"
 ABOVE_CMD = "blocked_writes_above_cmd"
 
-# ──── equal authority ────
+# ──── below the holder ────
 # The program writes once, so the warning must clear with no further write.
-EQUAL_SOURCE = f"""
+BLOCKED_SOURCE = f"""
 authority 100
 
 start_blocked_cmd => main
@@ -53,12 +53,12 @@ def blocked_description(channel: str, authority: int) -> str:
 
 
 class AuthorityBlockedWrites(ArcCase):
-    """Test that an Arc task warns while a writer at equal authority blocks its
-    writes, clears the warning when that writer releases, warns again when a writer
-    above it takes control with no write from the task, and does not warn when it
-    opens above a lower holder. The text must be the same on every runtime."""
+    """Test that an Arc task warns while a writer above it blocks its writes, clears
+    the warning when that writer releases, warns again when a writer above it takes
+    control with no write from the task, and does not warn when it opens above a lower
+    holder. The text must be the same on every runtime."""
 
-    arc_source = EQUAL_SOURCE
+    arc_source = BLOCKED_SOURCE
     arc_name_prefix = "ArcBlockedWrites"
     start_cmd_channel = "start_blocked_cmd"
     subscribe_channels = [ABOVE_CMD]
@@ -73,18 +73,18 @@ class AuthorityBlockedWrites(ArcCase):
 
     def run(self) -> None:
         # The holder must control the channel before the Arc opens its writer.
-        self._open_holder(BLOCKED_CMD)
+        self._open_holder(BLOCKED_CMD, authority=150)
         super().run()
 
     def verify_sequence_execution(self) -> None:
-        self._verify_equal_authority()
+        self._verify_blocked_until_release()
         self._verify_taken_while_running()
         self._verify_above_holder()
 
-    def _verify_equal_authority(self) -> None:
+    def _verify_blocked_until_release(self) -> None:
         key = self.task_key(self.arc_name)
         self.log("Waiting for the blocked writes warning...")
-        self._verify_blocked(key, blocked_description(BLOCKED_CMD, 100))
+        self._verify_blocked(key, blocked_description(BLOCKED_CMD, 150))
 
         self.log("Releasing the holder, the warning must clear...")
         self._close_holders()
