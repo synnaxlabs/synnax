@@ -138,7 +138,7 @@ var _ = Describe("Control", func() {
 					Expect(t.Occurred()).To(BeTrue())
 					Expect(g).ToNot(BeNil())
 					g, t, err := c.OpenGate(cfg)
-					Expect(err).To(MatchError(validate.ErrValidation))
+					Expect(err).To(MatchError(control.ErrSubjectTaken))
 					Expect(
 						err,
 					).To(MatchError(ContainSubstring("control subject [test]<test> is already registered in the region")))
