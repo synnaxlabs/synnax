@@ -122,18 +122,22 @@ func openLayerEngine(ctx context.Context, fs xfs.FS, w *writes) (*layerEngine, e
 	e := &layerEngine{fs: fs, layer: layer, close: func() error {
 		return errors.Join(stop(), layer.Close(ctx))
 	}}
-	if _, err = layer.TS.RetrieveChannel(ctx, layerData); err == nil {
-		return e, nil
+	// A crash in the first create can keep the index without the data channel, so the
+	// open creates each channel that the disk lacks.
+	var missing []cesium.Channel
+	for _, ch := range []cesium.Channel{
+		{Key: layerIndex, IsIndex: true, DataType: telem.TimestampT},
+		{Key: layerData, Index: layerIndex, DataType: telem.Uint8T},
+	} {
+		_, err = layer.TS.RetrieveChannel(ctx, ch.Key)
+		switch {
+		case errors.Is(err, cesium.ErrChannelNotFound):
+			missing = append(missing, ch)
+		case err != nil:
+			return nil, errors.Join(err, e.Close())
+		}
 	}
-	if err = layer.TS.CreateChannel(
-		ctx,
-		cesium.Channel{
-			Key: layerIndex, IsIndex: true, DataType: telem.TimestampT,
-		},
-		cesium.Channel{
-			Key: layerData, Index: layerIndex, DataType: telem.Uint8T,
-		},
-	); err != nil {
+	if err = layer.TS.CreateChannel(ctx, missing...); err != nil {
 		return nil, errors.Join(err, e.Close())
 	}
 	return e, nil
