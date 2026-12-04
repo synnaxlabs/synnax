@@ -79,6 +79,10 @@ class Client:
     def create(self, *, name: str, filename: str, rack: RackKey) -> Secret: ...
 
     @overload
+    @warnings.deprecated("The file_name argument is deprecated. Use filename.")
+    def create(self, *, name: str, file_name: str, rack: RackKey) -> Secret: ...
+
+    @overload
     def create(self, secrets: New) -> Secret: ...
 
     @overload
