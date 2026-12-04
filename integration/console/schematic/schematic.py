@@ -18,6 +18,7 @@ from console.layout import LayoutClient
 from console.multiedit import Colors
 from console.notifications import click_past
 from console.page import ConsolePage, PageType
+from console.schematic.layers_panel import LayersPanel
 from console.schematic.symbol import (
     Properties,
     Symbol,
@@ -129,6 +130,19 @@ class Schematic(ConsolePage):
         if pane is None:
             raise RuntimeError("Could not get schematic pane bounding box")
         return pane["x"] + self._empty_x(), pane["y"] + 10
+
+    @property
+    def layers(self) -> LayersPanel:
+        """The Layers panel, which shows in edit mode."""
+        return LayersPanel(page=self.page, container=self._container)
+
+    @property
+    def zoom(self) -> float:
+        """The scale of the canvas, where 1 is actual size."""
+        scale: float = self._container.locator(".react-flow__viewport").evaluate(
+            "(el) => new DOMMatrix(getComputedStyle(el).transform).a"
+        )
+        return scale
 
     @property
     def selection_box(self) -> Locator:
