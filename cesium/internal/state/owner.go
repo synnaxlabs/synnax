@@ -309,8 +309,8 @@ func (s *State) storeKeys() {
 }
 
 // Channel returns the visible state of key, or nil for a key that the state does not
-// hold: one it has not published yet, or one that a Drop took out. The Channel of a
-// key with no segment holds no segment. Until Run ends replay, that is the state of the
+// hold: one it has not published yet, or one that a Drop took out. The Channel of a key
+// with no segment holds no segment. Until Run ends replay, that is the state of the
 // head that Open loaded. It takes no lock, and the Channel never changes.
 func (s *State) Channel(key uint32) *Channel {
 	ch, ok := (*s.keys.Load())[key]

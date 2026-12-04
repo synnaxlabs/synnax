@@ -822,8 +822,8 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(fs.counts()).To(HaveEach(1))
 	})
 
-	It("Should leave the directory of a deleted key when Run stops while the unlinks "+
-		"of its Drop are in flight, and list it in Keys at the next Open", func(
+	It("Should remove the directory of a deleted key before Close returns when Run "+
+		"stops while the unlinks of its Drop are in flight", func(
 		ctx SpecContext,
 	) {
 		fs := newRemoveCountFS(xfs.NewMem())
@@ -853,9 +853,9 @@ var _ = Describe("Delete on the pointer log", func() {
 		Eventually(ran).Should(Receive(Succeed()))
 		Expect(db.Close()).To(Succeed())
 		Expect(fs.counts()).To(HaveEach(1))
-		Expect(fs.Exists(strconv.Itoa(int(clock)))).To(BeTrue())
+		Expect(fs.Exists(strconv.Itoa(int(clock)))).To(BeFalse())
 		db = DeferClose(openDBOnFS(ctx, fs, cesium.WithPointerLog()))
-		Expect(db.Keys()).To(ContainElement(HaveField("Key", clock)))
+		Expect(db.Keys()).ToNot(ContainElement(HaveField("Key", clock)))
 	})
 })
 

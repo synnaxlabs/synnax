@@ -10,13 +10,15 @@
 package cesium
 
 import (
-	"cmp"
 	"context"
+	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 )
 
 // pushDead takes dead, which the owner of the state pushes from its step, into cover,
@@ -62,68 +64,95 @@ func (e *engine) waitCovered(ctx context.Context, sequence uint64) error {
 	}
 }
 
-// readCount is a publish count that reads registered, with the number of them.
-type readCount struct {
-	count uint64
-	reads int
+// noRead is the count of a slot whose view uses no load.
+const noRead uint64 = math.MaxUint64
+
+// lineCount is a count alone on its cache line. Its 128 bytes are a size class whose
+// objects start on 128-byte boundaries, so stores to memory near it do not slow its
+// loads.
+type lineCount struct {
+	atomic.Uint64
+	_ [120]byte
 }
 
-// register registers the publish count of the state for a read, which then loads with
-// State.Load, and returns it. Until unregister, cover keeps each dead segment whose
-// Count is past the count. A segment that free took before the call has a Count at most
-// one past it, and Load waits out that request.
-func (e *engine) register() uint64 {
+// addSlot adds the slot of a view of a read, with noRead in it, and returns it. The
+// view stores in it the oldest publish count that it uses, and free keeps each dead
+// segment whose Count is past a count in a slot. Before its first State.Load, a view
+// stores the count of the state in its slot. A segment that free took before that store
+// has a Count at most one past the count, and Load waits out that request.
+func (e *engine) addSlot() *lineCount {
+	s := &lineCount{}
+	s.Store(noRead)
 	e.cover.Lock()
 	defer e.cover.Unlock()
-	count := e.state.Count()
-	if n := len(e.cover.reads); n > 0 && e.cover.reads[n-1].count == count {
-		e.cover.reads[n-1].reads++
-	} else {
-		e.cover.reads = append(e.cover.reads, readCount{count: count, reads: 1})
-	}
-	return count
+	e.cover.slots = append(e.cover.slots, s)
+	return s
 }
 
-// unregister drops a read of count, which register returned, and unlinks on the
-// executor each dead segment that the log covers and that no read may use after it.
-func (e *engine) unregister(count uint64) {
+// dropSlot drops s, which addSlot returned, and unlinks on the executor each dead
+// segment that the log covers and that no read may use after it.
+func (e *engine) dropSlot(s *lineCount) {
 	e.cover.Lock()
-	i, found := slices.BinarySearchFunc(
-		e.cover.reads,
-		count,
-		func(r readCount, c uint64) int { return cmp.Compare(r.count, c) },
-	)
-	if !found {
+	i := slices.Index(e.cover.slots, s)
+	if i < 0 {
 		e.cover.Unlock()
-		panic(errors.Newf("cesium: unregister of count %d, which no read holds", count))
+		panic(errors.New("cesium: drop of a slot that the cover does not hold"))
 	}
-	var free []state.Dead
-	if e.cover.reads[i].reads--; e.cover.reads[i].reads == 0 {
-		e.cover.reads = slices.Delete(e.cover.reads, i, i+1)
-		if i == 0 {
-			free = e.free()
-		}
+	e.cover.slots = slices.Delete(e.cover.slots, i, i+1)
+	free := e.free()
+	e.cover.Unlock()
+	e.unlinkLater(free)
+}
+
+// moved unlinks on the executor each dead segment that a slot kept, after the slot
+// moved from old to a later count. It takes the lock only when old was below the Count
+// of a dead segment that only slots keep.
+func (e *engine) moved(old uint64) {
+	if old >= e.cover.blocked.Load() {
+		return
 	}
+	e.cover.Lock()
+	free := e.free()
 	e.cover.Unlock()
 	e.unlinkLater(free)
 }
 
 // free takes out of cover and returns each dead segment that the log covers and that no
-// read may use: no read holds it or a count below that of the segment. The caller holds
-// e.cover, and passes the result to unlink.
+// read may use: no read holds it, and no slot holds a count below its Count. The caller
+// holds e.cover, and passes the result to unlink.
 func (e *engine) free() []state.Dead {
+	// blocked is already 0 while no segment is dead.
+	if len(e.cover.dead) == 0 {
+		return nil
+	}
+	// blocked rises before the scan, so a view that moves its slot after the scan read
+	// it then loads a blocked past its old count, and calls free itself.
+	var top uint64
+	for _, d := range e.cover.dead {
+		top = max(top, d.Count)
+	}
+	e.cover.blocked.Store(top)
+	oldest := noRead
+	for _, s := range e.cover.slots {
+		oldest = min(oldest, s.Load())
+	}
 	var free []state.Dead
 	waiting := e.cover.dead[:0]
+	top = 0
 	for _, d := range e.cover.dead {
-		if d.Sequence < e.cover.covered && e.cover.held[d.Segment] == 0 &&
-			(len(e.cover.reads) == 0 || e.cover.reads[0].count >= d.Count) {
+		switch {
+		case d.Sequence >= e.cover.covered || e.cover.held[d.Segment] > 0:
+			waiting = append(waiting, d)
+		case oldest < d.Count:
+			waiting = append(waiting, d)
+			top = max(top, d.Count)
+		default:
 			free = append(free, d)
 			e.cover.unlinking[d.Key]++
-		} else {
-			waiting = append(waiting, d)
 		}
 	}
 	e.cover.dead = waiting
+	e.cover.blocked.Store(top)
 	return free
 }
 
@@ -139,20 +168,50 @@ type cover struct {
 	dead    []state.Dead
 	// advanced is closed and replaced each time covered rises.
 	advanced chan struct{}
-	// reads holds the publish counts that reads registered, in rising order, and
-	// held counts the reads that froze each segment.
-	reads []readCount
+	// slots holds the slot of each view of a read, and held counts the reads that froze
+	// each segment.
+	slots []*lineCount
 	held  map[uint64]int
-	// unlinking counts the segments of each key that free took and whose unlink has
-	// not ended. unlinked is closed and replaced each time an unlink ends.
+	// blocked is the highest Count of a dead segment that only slots keep, or 0. Reads
+	// load it without the lock.
+	blocked *lineCount
+	// unlinking counts the unlinks of each key that have not ended: its segments that
+	// free took, and the removal of its directory. unlinked is closed and replaced each
+	// time an unlink ends.
 	unlinking map[ChannelKey]int
 	unlinked  chan struct{}
+	// dropped holds the keys that a Drop took out of the state and whose directory has
+	// not gone.
+	dropped set.Set[ChannelKey]
 }
 
-// waitKey returns once no unlink of a segment of key is in flight, or with the error of
-// ctx once ctx ends, also when no unlink is in flight.
-func (c *cover) waitKey(ctx context.Context, key ChannelKey) error {
-	return c.wait(ctx, func() bool { return c.unlinking[key] > 0 })
+func newCover() cover {
+	return cover{
+		advanced:  make(chan struct{}),
+		held:      map[uint64]int{},
+		blocked:   &lineCount{},
+		unlinking: map[ChannelKey]int{},
+		unlinked:  make(chan struct{}),
+		dropped:   make(set.Set[ChannelKey]),
+	}
+}
+
+// takeDir reports whether the directory of key is due: a Drop took key out of the
+// state, and no segment of key is dead or in an unlink. When it is due, takeDir counts
+// its removal as an unlink of key. The caller holds the lock.
+func (c *cover) takeDir(key ChannelKey) bool {
+	if !c.dropped.Contains(key) || c.unlinking[key] > 0 ||
+		slices.ContainsFunc(c.dead, func(d state.Dead) bool { return d.Key == key }) {
+		return false
+	}
+	c.unlinking[key] = 1
+	return true
+}
+
+// ended wakes each wait after an unlink ends. The caller holds the lock.
+func (c *cover) ended() {
+	close(c.unlinked)
+	c.unlinked = make(chan struct{})
 }
 
 // waitAll returns once no unlink is in flight, or with the error of ctx once ctx ends,
@@ -206,24 +265,31 @@ func (e *engine) unhold(ch *state.Channel) {
 	e.unlinkLater(free)
 }
 
-// unlinkLater unlinks dead, which free took, on the executor, and sends a failure to
-// the error handler.
+// unlinkLater unlinks dead, which free took, on the executor, then removes each
+// directory that is due, and sends each failure to the error handler.
 func (e *engine) unlinkLater(dead []state.Dead) {
 	if len(dead) == 0 {
 		return
 	}
 	e.exec(func() {
-		if err := e.unlink(dead); err != nil {
+		dirs, err := e.unlink(dead)
+		if err != nil {
 			e.errorHandler(
 				errors.Wrap(err, "failed to unlink the file of a dead segment"),
 			)
+		}
+		for _, key := range dirs {
+			if err = e.removeDir(key); err != nil {
+				e.errorHandler(removeFailedError(key, err))
+			}
 		}
 	})
 }
 
 // unlink closes the read handles of each segment of dead, which free took, and removes
-// its file. It tries every removal, and then ends the unlink of each segment.
-func (e *engine) unlink(dead []state.Dead) error {
+// its file. It tries every removal, then ends the unlink of each segment, and returns
+// the keys whose directory is due.
+func (e *engine) unlink(dead []state.Dead) ([]ChannelKey, error) {
 	errs := make([]error, 0, 2*len(dead))
 	for _, d := range dead {
 		errs = append(
@@ -232,14 +298,58 @@ func (e *engine) unlink(dead []state.Dead) error {
 			e.fs.Remove(segmentName(d.Key, d.Segment)),
 		)
 	}
+	var dirs []ChannelKey
 	e.cover.Lock()
 	for _, d := range dead {
-		if e.cover.unlinking[d.Key]--; e.cover.unlinking[d.Key] == 0 {
-			delete(e.cover.unlinking, d.Key)
+		if e.cover.unlinking[d.Key]--; e.cover.unlinking[d.Key] > 0 {
+			continue
+		}
+		delete(e.cover.unlinking, d.Key)
+		if e.cover.takeDir(d.Key) {
+			dirs = append(dirs, d.Key)
 		}
 	}
-	close(e.cover.unlinked)
-	e.cover.unlinked = make(chan struct{})
+	e.cover.ended()
 	e.cover.Unlock()
-	return errors.Join(errs...)
+	return dirs, errors.Join(errs...)
+}
+
+// dropDir removes the directory of key, which a Drop that the log covers took out of
+// the state, once no segment of key is dead or in an unlink: at once, or after the last
+// unlink. Until the directory goes, dropping reports true for key.
+func (e *engine) dropDir(key ChannelKey) error {
+	e.cover.Lock()
+	e.cover.dropped.Add(key)
+	due := e.cover.takeDir(key)
+	e.cover.Unlock()
+	if !due {
+		return nil
+	}
+	return e.removeDir(key)
+}
+
+// removeDir removes the directory of key with the files in it, and ends its unlink,
+// which takeDir counted. A key whose directory fails to go stays dropped until the next
+// Open.
+func (e *engine) removeDir(key ChannelKey) error {
+	err := e.fs.Remove(keyToDirName(key))
+	if err == nil {
+		err = e.fs.SyncDir("")
+	}
+	e.cover.Lock()
+	delete(e.cover.unlinking, key)
+	if err == nil {
+		e.cover.dropped.Remove(key)
+	}
+	e.cover.ended()
+	e.cover.Unlock()
+	return err
+}
+
+// dropping reports whether a Drop took key out of the state and its directory has not
+// gone.
+func (e *engine) dropping(key ChannelKey) bool {
+	e.cover.Lock()
+	defer e.cover.Unlock()
+	return e.cover.dropped.Contains(key)
 }

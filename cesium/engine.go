@@ -112,11 +112,8 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 			New: func() any { return segment.NewReader() },
 		},
 		readsChecked: o.readsChecked,
+		cover:        newCover(),
 	}
-	e.cover.advanced = make(chan struct{})
-	e.cover.unlinking = map[ChannelKey]int{}
-	e.cover.held = map[uint64]int{}
-	e.cover.unlinked = make(chan struct{})
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
 		if snapshot, err = e.create(o, r); err != nil {

@@ -21,6 +21,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Check: a read across the Delete of its key and its index", func() {
@@ -119,5 +120,85 @@ var _ = Describe("Check: a read across the Delete of its key and its index", fun
 	},
 		Entry("in a Delete of the key alone", false),
 		Entry("in a Delete of the key and its index", true),
+	)
+})
+
+var _ = Describe("Check: the directory of a key a read holds at its Delete", func() {
+	open := func(ctx context.Context, fs xfs.FS) (*cesium.DB, func()) {
+		GinkgoHelper()
+		db := MustSucceed(cesium.Open(
+			ctx,
+			"",
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithRandom(rand.NewPCG(1, 2)),
+		))
+		return db, StartRun(db.Run)
+	}
+	stored := func(db *cesium.DB) []cesium.ChannelKey {
+		GinkgoHelper()
+		keys := MustSucceed(db.Keys())
+		out := make([]cesium.ChannelKey, len(keys))
+		for i, k := range keys {
+			out[i] = k.Key
+		}
+		return out
+	}
+	ch := cesium.Channel{Key: breakData, Index: breakIdx, DataType: telem.Int64T}
+	dir := strconv.Itoa(int(breakData))
+
+	// Files go while Run runs, so a read that ends after Run stops leaves its segment
+	// file for the next Open to remove.
+	DescribeTable("Should remove the directory with its last segment file, refuse a "+
+		"channel of the key until then, and leave no key for the next Open", func(
+		ctx SpecContext,
+		stopFirst bool,
+	) {
+		fs := xfs.NewMem()
+		db, stop := open(ctx, fs)
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: breakIdx, IsIndex: true, DataType: telem.TimestampT},
+			ch,
+		)).To(Succeed())
+		breakWrite(ctx, db, 10, 11, 12)
+		iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
+			Bounds:   telem.TimeRangeMax,
+			Channels: []cesium.ChannelKey{breakData},
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(db.Delete([]cesium.ChannelKey{breakData})).To(Succeed())
+		Eventually(func() []cesium.ChannelKey { return stored(db) }).
+			Should(Equal([]cesium.ChannelKey{breakIdx}))
+		Expect(fs.Exists(dir)).To(BeTrue(), "the directory of a segment a read holds")
+		Expect(db.CreateChannel(ctx, ch)).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(
+				"cannot create the channel because its delete has not finished",
+			)),
+		))
+		if stopFirst {
+			stop()
+			Expect(iter.Close()).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+		} else {
+			Expect(iter.Close()).To(Succeed())
+			Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+			stop()
+			Expect(db.Close()).To(Succeed())
+		}
+		re, stopRe := open(ctx, fs)
+		DeferCleanup(func() {
+			stopRe()
+			Expect(re.Close()).To(Succeed())
+		})
+		Expect(stored(re)).To(Equal([]cesium.ChannelKey{breakIdx}))
+		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Expect(re.CreateChannel(ctx, ch)).To(Succeed())
+		fr := MustSucceed(re.Read(ctx, telem.TimeRangeMax, breakData))
+		Expect(fr.Get(breakData).Len()).To(BeZero())
+	},
+		Entry("when the read ends while Run runs", false),
+		Entry("when the read ends after Run stops", true),
 	)
 })
