@@ -256,13 +256,22 @@ func (c *keyEntry) overlaps(
 		if durableView {
 			ptrs, sp = s.dur.pointers, s.dur.span
 		}
-		if !sp.overlaps(first, last) {
-			continue
+		if p, ok := overlapping(ptrs, sp, first, last); ok {
+			return p, true
 		}
-		for _, p := range ptrs {
-			if p.First <= last && first <= p.Last {
-				return p, true
-			}
+	}
+	return Pointer{}, false
+}
+
+// overlapping returns the first pointer of ptrs, whose span is sp, that shares a stamp
+// with [first, last], and false when there is none.
+func overlapping(ptrs []Pointer, sp span, first, last telem.TimeStamp) (Pointer, bool) {
+	if !sp.overlaps(first, last) {
+		return Pointer{}, false
+	}
+	for _, p := range ptrs {
+		if p.First <= last && first <= p.Last {
+			return p, true
 		}
 	}
 	return Pointer{}, false

@@ -57,14 +57,24 @@ type logWriter struct {
 	samples    uint32
 	lastCommit telem.TimeStamp
 	// since is the end of the last commit of the stretch, or zero before its first.
-	since       telem.TimeStamp
-	frames      int
-	entry       log.Entry
-	excluded    []ChannelKey
-	sealed      []*segment.Handle
-	keySegments []log.Slot
-	// backfilled holds the keys of the commit in progress that readers see data of
-	// after it.
+	since    telem.TimeStamp
+	frames   int
+	entry    log.Entry
+	excluded []ChannelKey
+	sealed   []*segment.Handle
+	// batch holds the keys of the commit in progress, records its records, and
+	// commits the copies of the records that the state commits and the entry logs.
+	batch   []*logKey
+	records []logRecord
+	commits []*log.Commit
+}
+
+// logRecord is a commit record in progress, with the keys of its slots.
+type logRecord struct {
+	frame  int
+	commit log.Commit
+	keys   []ChannelKey
+	// backfilled holds the keys of the record that readers see data of after it.
 	backfilled []ChannelKey
 }
 
@@ -79,10 +89,23 @@ type logKey struct {
 	// last sync are unsynced.
 	committed int64
 	dirty     bool
-	// frame is the last frame that held a series of the key, and skipped is true when a
-	// write of the uncommitted run skipped the key.
-	frame   int
-	skipped bool
+	// frame is the last frame that held a series of the key.
+	frame int
+	// ranges holds the uncommitted samples of the key, oldest first. Only the last one
+	// can be open.
+	ranges []keyRange
+}
+
+// keyRange is a run of uncommitted samples of one key with consecutive alignments.
+type keyRange struct {
+	// frame is the write that started the range, which orders the commit records.
+	frame       int
+	alignment   telem.Alignment
+	samples     uint32
+	first, last telem.TimeStamp
+	// slot is the end of the range in the segment of the key, once closed.
+	slot   log.Slot
+	closed bool
 }
 
 // openLogWriter opens a writer of cfg on the pointer log layout. The writer writes its
@@ -207,8 +230,7 @@ func boolOrder(b bool) int {
 }
 
 // write writes the series of fr for the keys of w, except the keys for which skip
-// returns true. A skipped clock skips every key, and a key skipped in a write stays
-// skipped until the next commit.
+// returns true. A skipped clock skips every key.
 func (w *logWriter) write(
 	ctx context.Context,
 	fr Frame,
@@ -242,11 +264,12 @@ func (w *logWriter) write(
 		if !ok || fr.ShouldExcludeRaw(i) {
 			continue
 		}
-		if lk.skipped || (k != w.clock && skip != nil && skip(k)) {
-			lk.skipped = true
+		if k != w.clock && skip != nil && skip(k) {
+			lk.closeRange()
 			w.excluded = append(w.excluded, k)
 			continue
 		}
+		w.track(lk, alignment, uint32(n), first, last)
 		s := fr.RawSeriesAt(i)
 		if !w.unstored {
 			if err = w.append(ctx, lk, s.Data); err != nil {
@@ -425,28 +448,42 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 	return nil
 }
 
-// collectSlots sets keySegments to a slot for each segment with uncommitted samples, in
-// rising order of segment, and backfilled to the keys of those segments that readers
-// see data of after the uncommitted run.
-func (w *logWriter) collectSlots() {
-	w.keySegments, w.backfilled = w.keySegments[:0], w.backfilled[:0]
-	for _, lk := range w.keys {
-		if lk.w == nil || lk.w.Len() == lk.committed {
-			continue
-		}
-		if w.e.storedAfter(lk.ch.Key, w.end) {
-			w.backfilled = append(w.backfilled, lk.ch.Key)
-		}
-		length, crc := lk.w.Pending()
-		w.keySegments = append(w.keySegments, log.Slot{
-			Segment: lk.id,
-			Length:  length,
-			TailCRC: crc,
-		})
+// track adds n samples at alignment a, stamped from first to last, to the ranges of lk.
+// It runs before their bytes reach the segment of lk.
+func (w *logWriter) track(
+	lk *logKey,
+	a telem.Alignment,
+	n uint32,
+	first, last telem.TimeStamp,
+) {
+	if i := len(lk.ranges) - 1; i >= 0 && !lk.ranges[i].closed &&
+		lk.ranges[i].alignment.AddSamples(lk.ranges[i].samples) == a {
+		lk.ranges[i].samples += n
+		lk.ranges[i].last = last
+		return
 	}
-	slices.SortFunc(w.keySegments, func(a, b log.Slot) int {
-		return cmp.Compare(a.Segment, b.Segment)
+	lk.closeRange()
+	lk.ranges = append(lk.ranges, keyRange{
+		frame:     w.frames,
+		alignment: a,
+		samples:   n,
+		first:     first,
+		last:      last,
 	})
+}
+
+// closeRange closes the open range of lk at the end of the bytes in its segment.
+func (lk *logKey) closeRange() {
+	i := len(lk.ranges) - 1
+	if i < 0 || lk.ranges[i].closed {
+		return
+	}
+	r := &lk.ranges[i]
+	r.closed = true
+	if lk.w != nil {
+		r.slot.Segment = lk.id
+		r.slot.Length, r.slot.TailCRC = lk.w.Pending()
+	}
 }
 
 // putBack puts every segment back to its last commit, and ends the stretch.
@@ -455,75 +492,158 @@ func (w *logWriter) putBack() {
 		if lk.w != nil {
 			lk.w.PutBack()
 		}
-		lk.skipped = false
+		lk.ranges = lk.ranges[:0]
 	}
 	w.samples, w.number = 0, 0
 }
 
-// commit makes the uncommitted run visible and returns its end. It commits nothing and
-// returns true when skip holds a key with samples to commit. It reports to history each
-// key whose committed samples lie before data that readers see.
+// commit makes uncommitted samples visible, and returns the end of the samples of the
+// clock. When skip holds the clock with samples, it commits nothing. Otherwise it
+// commits the samples of each key that skip does not hold, and keeps the samples of a
+// held key for a later commit. It returns true when skip holds a key with samples. It
+// reports to history each key whose committed samples lie before data that readers see.
 func (w *logWriter) commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
-	if w.samples == 0 {
+	clock := w.keys[0]
+	if skip != nil && len(clock.ranges) > 0 && skip(w.clock) {
+		return 0, true, nil
+	}
+	held := false
+	w.batch = w.batch[:0]
+	for _, lk := range w.keys {
+		if len(lk.ranges) == 0 {
+			continue
+		}
+		if lk != clock && skip != nil && skip(lk.ch.Key) {
+			held = true
+			continue
+		}
+		lk.closeRange()
+		w.batch = append(w.batch, lk)
+	}
+	if len(w.batch) == 0 {
+		if held {
+			return 0, true, nil
+		}
 		return w.lastCommit, false, nil
 	}
-	if skip != nil {
-		for _, lk := range w.keys {
-			if !lk.skipped && skip(lk.ch.Key) {
-				return 0, true, nil
-			}
-		}
-	}
-	end := w.end + 1
 	if !w.unstored {
-		c := &log.Commit{
-			Samples:   w.samples,
-			Alignment: uint64(telem.NewAlignment(w.number, w.from)),
-			First:     int64(w.first),
-			Last:      int64(w.end),
-		}
-		w.collectSlots()
-		c.Slots = slices.Clone(w.keySegments)
-		if err := w.st.Commit(c); err != nil {
+		if err := w.commitRanges(ctx); err != nil {
 			w.putBack()
 			return 0, false, err
 		}
-		for _, lk := range w.keys {
-			if lk.w != nil && lk.w.Len() != lk.committed {
-				length, _ := lk.w.Commit()
-				lk.committed = int64(length)
-			}
-		}
-		// A commit that goes on in a stretch changes the time from the end of the
-		// commit before it, as the domain of the old layout does.
-		start := w.first
-		if w.since != 0 {
-			start = w.since
-		}
-		for _, key := range w.backfilled {
-			w.history(ctx, HistoryChange{Key: key, TimeRange: start.Range(end)})
-		}
-		w.entry.Add(c)
 	}
-	w.samples, w.lastCommit, w.since = 0, end, end
-	for _, lk := range w.keys {
-		lk.skipped = false
+	for _, lk := range w.batch {
+		if lk.w != nil && lk.w.Len() != lk.committed {
+			length, _ := lk.w.Commit()
+			lk.committed = int64(length)
+		}
+		lk.ranges = lk.ranges[:0]
+	}
+	if w.samples > 0 {
+		end := w.end + 1
+		w.samples, w.lastCommit, w.since = 0, end, end
 	}
 	err := w.sealFull()
 	if err == nil && len(w.entry.Bytes()) > entryLimit {
 		err = w.sync()
 	}
-	return end, false, err
+	if held {
+		return 0, true, err
+	}
+	return w.lastCommit, false, err
+}
+
+// commitRanges commits the ranges of the keys of batch, with one record for each range
+// that keys share, in the order of the writes that started them. The state makes all of
+// the records visible or none, and the entry takes them only once it does.
+func (w *logWriter) commitRanges(ctx context.Context) error {
+	w.records = w.records[:0]
+	for _, lk := range w.batch {
+		for i := range lk.ranges {
+			rec := w.record(&lk.ranges[i])
+			rec.commit.Slots = append(rec.commit.Slots, lk.ranges[i].slot)
+			rec.keys = append(rec.keys, lk.ch.Key)
+		}
+	}
+	slices.SortStableFunc(w.records, func(a, b logRecord) int {
+		return cmp.Compare(a.frame, b.frame)
+	})
+	w.commits = w.commits[:0]
+	for i := range w.records {
+		rec := &w.records[i]
+		slices.SortFunc(rec.commit.Slots, func(a, b log.Slot) int {
+			return cmp.Compare(a.Segment, b.Segment)
+		})
+		c := new(log.Commit)
+		*c = rec.commit
+		c.Slots = slices.Clone(c.Slots)
+		rec.backfilled = rec.backfilled[:0]
+		for _, key := range rec.keys {
+			if w.e.storedAfter(key, telem.TimeStamp(c.Last)) {
+				rec.backfilled = append(rec.backfilled, key)
+			}
+		}
+		w.commits = append(w.commits, c)
+	}
+	if err := w.st.Commit(w.commits...); err != nil {
+		return err
+	}
+	for i, c := range w.commits {
+		// A commit that goes on in a stretch changes the time from the end of the
+		// commit before it, as the domain of the old layout does.
+		start := telem.TimeStamp(c.First)
+		if w.samples > 0 && start == w.first && w.since != 0 {
+			start = w.since
+		}
+		for _, key := range w.records[i].backfilled {
+			w.history(ctx, HistoryChange{
+				Key:       key,
+				TimeRange: start.Range(telem.TimeStamp(c.Last) + 1),
+			})
+		}
+		w.entry.Add(c)
+	}
+	return nil
+}
+
+// record returns the record in progress of r, which it starts when no record holds the
+// range of r.
+func (w *logWriter) record(r *keyRange) *logRecord {
+	for i := range w.records {
+		rec := &w.records[i]
+		if rec.frame == r.frame && rec.commit.Alignment == uint64(r.alignment) &&
+			rec.commit.Samples == r.samples {
+			return rec
+		}
+	}
+	if len(w.records) < cap(w.records) {
+		w.records = w.records[:len(w.records)+1]
+	} else {
+		w.records = append(w.records, logRecord{})
+	}
+	rec := &w.records[len(w.records)-1]
+	rec.frame = r.frame
+	rec.commit = log.Commit{
+		Samples:   r.samples,
+		Alignment: uint64(r.alignment),
+		First:     int64(r.first),
+		Last:      int64(r.last),
+		Slots:     rec.commit.Slots[:0],
+	}
+	rec.keys = rec.keys[:0]
+	return rec
 }
 
 // sealFull seals each segment that reached segmentLimit, so the next write creates
 // another.
 func (w *logWriter) sealFull() error {
 	for _, lk := range w.keys {
-		if lk.w == nil || lk.w.Len() < segmentLimit {
+		// A seal ends the segment at its committed length, so a key with uncommitted
+		// samples keeps its segment.
+		if lk.w == nil || len(lk.ranges) > 0 || lk.w.Len() < segmentLimit {
 			continue
 		}
 		if err := w.seal(lk); err != nil {

@@ -271,10 +271,11 @@ func (db *DB) openUnary(
 		// untruncated, as a crash leaves it, or cut in memory when only the save of
 		// the cut failed.
 		if truncErr := u.TruncateToIndex(ctx); truncErr != nil {
-			db.L.Error(
-				"failed to truncate a channel to the samples its index has timestamps for",
-				zap.Error(truncErr),
-			)
+			db.errorHandler(errors.Wrapf(
+				truncErr,
+				"failed to truncate channel %d to the samples its index has stamps for",
+				ch.Key,
+			))
 		}
 		var release func()
 		if release, err = idxDB.Retain(); err != nil {

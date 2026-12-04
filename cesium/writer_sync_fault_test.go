@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -178,16 +179,23 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 	It("Should log a failed log sync once, and a full log disk not at all", func(
 		ctx SpecContext,
 	) {
-		const failed = "the log failed a sync"
+		failedSyncs := func() int {
+			return logs.Filter(func(e observer.LoggedEntry) bool {
+				return strings.Contains(
+					fmt.Sprint(e.ContextMap()["error"]),
+					"the log failed a sync",
+				)
+			}).Len()
+		}
 		Expect(write(ctx, 10, 11, 12)).To(Succeed())
 		faults.logFull.Store(true)
 		Expect(write(ctx, 20, 21)).To(MatchError(syscall.ENOSPC))
 		faults.logFull.Store(false)
-		Expect(logs.FilterMessageSnippet(failed).Len()).To(BeZero())
+		Expect(failedSyncs()).To(BeZero())
 		faults.logSyncs.Store(true)
 		Expect(write(ctx, 30, 31)).To(MatchError(errSyncFault))
 		Expect(write(ctx, 40, 41)).To(MatchError(errSyncFault))
-		Expect(logs.FilterMessageSnippet(failed).Len()).To(Equal(1))
+		Expect(failedSyncs()).To(Equal(1))
 		faults.logSyncs.Store(false)
 		Expect(shut()).To(MatchError(errSyncFault))
 		open(ctx)

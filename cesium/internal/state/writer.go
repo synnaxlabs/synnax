@@ -473,22 +473,53 @@ func (w *Writer) NewAlignment() (uint32, error) {
 }
 
 type commitRequest struct {
-	w *Writer
-	c *log.Commit
+	w       *Writer
+	commits []*log.Commit
 }
 
 func (r *commitRequest) fail(err error) { r.w.done <- err }
 
-func (r *commitRequest) run(s *State) { r.w.done <- s.commitVisible(r.w, r.c) }
+func (r *commitRequest) run(s *State) { r.w.done <- s.commitVisible(r.w, r.commits) }
 
-// Commit checks c against the claims and the stored data of its keys, and makes its
-// samples visible. The caller logs c at its next sync. It returns an error that wraps
-// validate.ErrValidation when c overlaps stored data of a key or reaches another
-// writer's claim, and another error when c breaks a value rule.
-func (w *Writer) Commit(c *log.Commit) error {
-	return w.call(&commitRequest{w: w, c: c})
+// Commit checks the records of one commit against the claims and the stored data of
+// their keys, each against the view that the records before it leave, and makes the
+// samples of all of them visible, or of none. The caller logs them at its next sync. It
+// returns an error that wraps validate.ErrValidation when a record overlaps stored data
+// of a key or reaches another writer's claim, and another error when a record breaks a
+// value rule.
+func (w *Writer) Commit(commits ...*log.Commit) error {
+	return w.call(&commitRequest{w: w, commits: commits})
 }
 
+// grown is the visible view of a segment that the records of a commit in check leave.
+// changed is true once a record grows it, and the view then owns its pointers.
+type grown struct {
+	seg             *segEntry
+	ptrs            []Pointer
+	span            span
+	length, tailCRC uint32
+	changed         bool
+}
+
+// grownView returns the view of seg that the records of the commit in check leave.
+func (s *State) grownView(seg *segEntry) *grown {
+	for i := range s.grown {
+		if s.grown[i].seg == seg {
+			return &s.grown[i]
+		}
+	}
+	s.grown = append(s.grown, grown{
+		seg:     seg,
+		ptrs:    seg.vis.Pointers,
+		span:    seg.visSpan,
+		length:  seg.vis.Length,
+		tailCRC: seg.vis.TailCRC,
+	})
+	return &s.grown[len(s.grown)-1]
+}
+
+// checkVisible checks c against the views that the records before it leave, and grows
+// those views by c.
 func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 	if err := s.core.checkCommit(c); err != nil {
 		return err
@@ -503,8 +534,8 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			return refuse("commit names segment %d, which the writer does not hold",
 				slot.Segment)
 		}
-		err := checkGrow(c, slot, seg.key, seg.vis.Pointers, seg.vis.Length)
-		if err != nil {
+		g := s.grownView(seg)
+		if err := checkGrow(c, slot, seg.key, g.ptrs, g.length); err != nil {
 			return err
 		}
 		ch := s.core.channels[seg.key]
@@ -527,18 +558,34 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			return errors.Wrapf(errConflict, "commit of key %d from %d to %d overlaps "+
 				"its stored data from %d to %d", seg.key, first, last, p.First, p.Last)
 		}
+		if g.changed {
+			if p, ok := overlapping(g.ptrs, g.span, first, last); ok {
+				return errors.Wrapf(errConflict, "commit of key %d from %d to %d "+
+					"overlaps an earlier record of its commit from %d to %d", seg.key,
+					first, last, p.First, p.Last)
+			}
+		}
+		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot, g.changed)
+		g.length, g.tailCRC, g.changed = slot.Length, slot.TailCRC, true
 	}
 	return nil
 }
 
-func (s *State) commitVisible(w *Writer, c *log.Commit) error {
-	if err := s.checkVisible(w, c); err != nil {
-		return err
+// commitVisible makes the records of one commit visible when each passes its check, and
+// changes nothing when one fails.
+func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
+	s.grown = s.grown[:0]
+	first, last := telem.TimeStampMax, telem.TimeStampMin
+	for _, c := range commits {
+		if err := s.checkVisible(w, c); err != nil {
+			return err
+		}
+		first = min(first, telem.TimeStamp(c.First))
+		last = max(last, telem.TimeStamp(c.Last))
 	}
-	first, last := telem.TimeStamp(c.First), telem.TimeStamp(c.Last)
 	// The first commit of a new stretch frees the time before it for another writer, as
-	// a new domain of the old layout does.
-	number := telem.Alignment(c.Alignment).DomainIndex()
+	// a new domain of the old layout does. The records of one commit share a stretch.
+	number := telem.Alignment(commits[len(commits)-1].Alignment).DomainIndex()
 	moved := w.stretch != 0 && number != w.stretch
 	w.stretch = number
 	for _, cl := range w.claims {
@@ -550,14 +597,12 @@ func (s *State) commitVisible(w *Writer, c *log.Commit) error {
 			cl.end = max(cl.end, last)
 		}
 	}
-	for _, slot := range c.Slots {
-		seg := s.core.segments[slot.Segment]
-		var p Pointer
-		seg.vis.Pointers, seg.visSpan, p = growView(seg.vis.Pointers, seg.visSpan,
-			seg.vis.Length, c, slot, false)
-		seg.vis.Length, seg.vis.TailCRC = slot.Length, slot.TailCRC
+	for _, g := range s.grown {
+		seg := g.seg
+		seg.vis.Pointers, seg.visSpan = g.ptrs, g.span
+		seg.vis.Length, seg.vis.TailCRC = g.length, g.tailCRC
 		ch := s.core.channels[seg.key]
-		ch.visSpan = ch.visSpan.cover(p)
+		ch.visSpan = ch.visSpan.join(g.span)
 		ch.checkViews()
 		ch.publish()
 	}

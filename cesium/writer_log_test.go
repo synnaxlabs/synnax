@@ -361,13 +361,14 @@ var _ = Describe("Writer on the pointer log", func() {
 					cesium.HistoryChange{Key: data, TimeRange: tr},
 				))
 			})
-		It("Should commit nothing and keep the stretch when skip holds a data key",
+		It("Should commit the index and end nothing when skip holds a data channel",
 			func(ctx SpecContext) {
 				w := openWriter(ctx, 10*telem.SecondTS)
 				MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 				skipData := func(k cesium.ChannelKey) bool { return k == data }
 				Expect(w.EndDomain(ctx, skipData, idx)).To(BeTrue())
-				Expect(read(ctx, idx).Series).To(BeEmpty())
+				Expect(read(ctx, idx).Len()).To(Equal(int64(2)))
+				Expect(read(ctx, data).Len()).To(BeZero())
 				MustSucceed2(w.Write(ctx, frame(12), nil))
 				MustSucceed2(w.Commit(ctx, nil))
 				Expect(w.Close()).To(Succeed())
@@ -377,6 +378,113 @@ var _ = Describe("Writer on the pointer log", func() {
 					Expect(series[0].Len()).To(Equal(int64(3)))
 				}
 			})
+		It("Should commit every data channel that skip does not name, then the held "+
+			"channel on a commit that does not hold it", func(ctx SpecContext) {
+			second := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: second, Index: idx, DataType: telem.Int64T,
+			})).To(Succeed())
+			all := []cesium.ChannelKey{idx, data, second}
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: all,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(all, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11),
+				telem.NewSeriesV[int64](1, 2),
+				telem.NewSeriesV[int64](3, 4),
+			}), nil))
+			skipData := func(k cesium.ChannelKey) bool { return k == data }
+			end, held := MustSucceed2(w.Commit(ctx, skipData))
+			Expect(held).To(BeTrue())
+			Expect(end).To(BeZero())
+			Expect(read(ctx, idx).Len()).To(Equal(int64(2)))
+			Expect(read(ctx, data).Len()).To(BeZero())
+			Expect(read(ctx, second).Series[0]).To(MatchSeriesDataV[int64](3, 4))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+			Expect(w.Close()).To(Succeed())
+			reopen(ctx)
+			Expect(read(ctx, data).Series[0]).To(MatchSeriesDataV[int64](1, 2))
+		})
+		It("Should make no sample of a commit visible when a later record of it "+
+			"reaches the claim of another writer", func(ctx SpecContext) {
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
+				Bounded:  true,
+			}))
+			MustSucceed2(w.Write(ctx, frame(10), nil))
+			skipData := func(k cesium.ChannelKey) bool { return k == data }
+			_, held := MustSucceed2(w.Commit(ctx, skipData))
+			Expect(held).To(BeTrue())
+			other := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: []cesium.ChannelKey{idx},
+				Start:    12 * telem.SecondTS,
+				Bounded:  true,
+			}))
+			MustSucceed2(w.Write(ctx, frame(12), nil))
+			conflict := SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("reaches the claim of another writer")),
+			)
+			Expect(w.Commit(ctx, nil)).Error().To(conflict)
+			Expect(read(ctx, data).Len()).To(BeZero())
+			Expect(read(ctx, idx).Series[0]).To(
+				MatchSeriesData(telem.NewSeriesSecondsTSV(10)),
+			)
+			Expect(w.Write(ctx, frame(13), nil)).Error().To(conflict)
+			Expect(w.Close()).To(conflict)
+			Expect(other.Close()).To(Succeed())
+			reopen(ctx)
+			Expect(read(ctx, data).Len()).To(BeZero())
+			Expect(read(ctx, idx).Len()).To(Equal(int64(1)))
+		})
+		It("Should read the catch-up of a held channel alone after a crash before the "+
+			"commit after it", func(ctx SpecContext) {
+			w := openWriter(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+			skipData := func(k cesium.ChannelKey) bool { return k == data }
+			_, held := MustSucceed2(w.Commit(ctx, skipData))
+			Expect(held).To(BeTrue())
+			Expect(w.Sync()).To(Succeed())
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
+			Expect(w.Sync()).To(Succeed())
+			MustSucceed2(w.Write(ctx, frame(12), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(12*telem.SecondTS + 1))
+			image := xfs.NewMem()
+			Expect(xfs.CopyDir(fs, image, "")).To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			stop()
+			Expect(db.Close()).To(Succeed())
+			fs = image
+			open(ctx)
+			Expect(read(ctx, idx).Len()).To(Equal(int64(2)))
+			values := read(ctx, data)
+			Expect(values.Series).To(HaveLen(1))
+			Expect(values.Series[0]).To(MatchSeriesDataV[int64](10, 11))
+		})
+		It("Should commit a data channel that a write skips with its own samples, and "+
+			"take its next write", func(ctx SpecContext) {
+			w := openWriter(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+			skipData := func(k cesium.ChannelKey) bool { return k == data }
+			_, skipped := MustSucceed2(w.Write(ctx, frame(12), skipData))
+			Expect(skipped).To(BeTrue())
+			MustSucceed2(w.Write(ctx, frame(13), nil))
+			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(13*telem.SecondTS + 1))
+			Expect(w.Close()).To(Succeed())
+			Expect(read(ctx, idx).Len()).To(Equal(int64(4)))
+			values := read(ctx, data)
+			Expect(values.Series).To(HaveLen(2))
+			Expect(values.Series[0]).To(MatchSeriesDataV[int64](10, 11))
+			Expect(values.Series[0].TimeRange).To(
+				Equal((10 * telem.SecondTS).Range(11*telem.SecondTS + 1)),
+			)
+			Expect(values.Series[1]).To(MatchSeriesDataV[int64](13))
+		})
 
 		It("Should not read samples that are not committed", func(ctx SpecContext) {
 			w := openWriter(ctx, 10*telem.SecondTS)
