@@ -52,12 +52,9 @@ func NewReader() *Reader {
 // unfinished last block against s.TailCRC. It reads each block with one ReadAt, and
 // reads a block that fails its check once more before it decides. A block that fails
 // twice returns an error that wraps place.ErrCorrupt and names the key, the segment,
-// and the stream offset of the block. A read past s.Length, or of a file that is
-// missing or shorter than s.Length, returns an error that wraps place.ErrCorrupt.
+// and the stream offset of the block. The bytes must lie in s. A read of a file that is
+// missing or shorter than s.Length returns an error that wraps place.ErrCorrupt.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
-	if err := s.covers(p, off); err != nil {
-		return err
-	}
 	for len(p) > 0 {
 		start := off - off%BlockSize
 		end := min(start+BlockSize, s.Length)
@@ -110,12 +107,9 @@ func (rd *Reader) holds(s Committed, start, size int64) bool {
 
 // ReadStored reads the stream bytes of p at stream offset off of s from r as stored,
 // with no check, in one ReadAt for each block that they cross, past the trailers
-// between blocks. Its errors are those of Reader.Read for a file or a read that does
-// not fit s.
+// between blocks. The bytes must lie in s. Its errors are those of Reader.Read for a
+// file that does not fit s.
 func (s *Committed) ReadStored(r io.ReaderAt, p []byte, off int64) error {
-	if err := s.covers(p, off); err != nil {
-		return err
-	}
 	for len(p) > 0 {
 		n := min(int(BlockSize-off%BlockSize), len(p))
 		if _, err := r.ReadAt(p[:n], s.FileOffset(off)); err != nil {
@@ -127,26 +121,9 @@ func (s *Committed) ReadStored(r io.ReaderAt, p []byte, off int64) error {
 	return nil
 }
 
-// covers returns an error that wraps place.ErrCorrupt when the len(p) bytes at stream
-// offset off are not all in s, since only a corrupt pointer names such bytes.
-func (s *Committed) covers(p []byte, off int64) error {
-	if off >= 0 && off+int64(len(p)) <= s.Length {
-		return nil
-	}
-	return errors.Wrapf(
-		place.ErrCorrupt,
-		"read of %d bytes at stream offset %d is past the committed length %d of "+
-			"segment %d of key %d",
-		len(p),
-		off,
-		s.Length,
-		s.ID,
-		s.Key,
-	)
-}
-
-// corruptIfShort marks err with place.ErrCorrupt when it is the error of a file that is
-// missing or shorter than its segment.
+// corruptIfShort replaces err with place.ErrCorrupt when it is the error of a file that
+// is missing or shorter than its segment. The result does not wrap err, since the
+// readers of a range take io.EOF as its end.
 func corruptIfShort(err error) error {
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
 		errors.Is(err, os.ErrNotExist) {

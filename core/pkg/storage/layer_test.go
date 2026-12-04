@@ -212,6 +212,54 @@ var _ = Describe("storage", func() {
 		})).Error().To(MatchError(ContainSubstring("log file size 1048576")))
 	})
 
+	It("Should check the blocks of each data read of the pointer log when read checks "+
+		"are on", func(ctx SpecContext) {
+		tsFS := xfs.NewMem()
+		l := MustOpenContext(storage.OpenLayer(ctx, storage.LayerConfig{
+			Dirname:           "data",
+			Version:           "0.0.0",
+			KVFS:              vfs.NewMem(),
+			TSFS:              tsFS,
+			Random:            rand.NewPCG(1, 2),
+			PointerLogEnabled: new(true),
+			ReadsChecked:      new(true),
+		}))
+		StartRun(l.Run)
+		keys := []cesium.ChannelKey{1, 2}
+		Expect(l.TS.CreateChannel(
+			ctx,
+			cesium.Channel{Key: 1, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: 2, Index: 1, DataType: telem.Int64T},
+		)).To(Succeed())
+		w := MustSucceed(l.TS.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    1,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[int64](1, 2, 3),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		dir := path.Join("data", "cesium", "2")
+		var segs []string
+		for _, e := range MustSucceed(tsFS.List(dir)) {
+			if strings.HasSuffix(e.Name(), ".seg") {
+				segs = append(segs, e.Name())
+			}
+		}
+		Expect(segs).To(HaveLen(1))
+		f := MustSucceed(tsFS.Open(path.Join(dir, segs[0]), os.O_RDWR))
+		b := make([]byte, 1)
+		MustSucceed(f.ReadAt(b, 8))
+		b[0] ^= 1
+		MustSucceed(f.WriteAt(b, 8))
+		Expect(f.Close()).To(Succeed())
+		Expect(l.TS.Read(ctx, telem.TimeRangeMax, 2)).Error().
+			To(MatchError(ContainSubstring("of key 2 fails two reads")))
+	})
+
 	Describe("Run", func() {
 		It("Should run the time-series engine until its context ends", func(
 			ctx SpecContext,

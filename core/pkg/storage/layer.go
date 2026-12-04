@@ -139,6 +139,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	PointerLogEnabled *bool
+	// ReadsChecked makes each data read of the time-series engine check the checksum of
+	// each block that it reads. It needs PointerLogEnabled.
+	//
+	// [OPTIONAL] - Defaults to false.
+	ReadsChecked *bool
 	// Version is the semantic version of the Core, without a "v" prefix. Open checks it
 	// against the version recorded in the data directory, unless it is a 0.0 version.
 	//
@@ -173,6 +178,7 @@ func defaultLayerConfig() LayerConfig {
 		UpdateBackupDisabled: new(false),
 		UpdateDisabled:       new(false),
 		PointerLogEnabled:    new(false),
+		ReadsChecked:         new(false),
 	}
 }
 
@@ -190,6 +196,7 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.Random = override.Nil(cfg.Random, other.Random)
 	cfg.Executor = override.Nil(cfg.Executor, other.Executor)
 	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
+	cfg.ReadsChecked = override.Nil(cfg.ReadsChecked, other.ReadsChecked)
 	cfg.LogFileSize = override.Numeric(cfg.LogFileSize, other.LogFileSize)
 	cfg.Version = override.String(cfg.Version, other.Version)
 	cfg.UpdateBackupDisabled = override.Nil(
@@ -675,6 +682,9 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 	}
 	if *cfg.PointerLogEnabled {
 		opts = append(opts, cesium.WithPointerLog())
+	}
+	if *cfg.ReadsChecked {
+		opts = append(opts, cesium.WithReadsChecked())
 	}
 	if cfg.LogFileSize != 0 {
 		opts = append(opts, cesium.WithLogFileSize(cfg.LogFileSize))

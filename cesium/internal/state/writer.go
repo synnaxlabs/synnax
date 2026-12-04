@@ -718,26 +718,15 @@ func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 		// Visible data that is not durable is a suffix of vis, so samples leave when
 		// vis runs past the durable length.
 		gone := seg.vis.Length > seg.dur.length
-		switch {
-		case !seg.dur.created && unknown:
-			seg.vis = Segment{
-				ID:       seg.vis.ID,
-				Clock:    seg.vis.Clock,
-				Version:  seg.vis.Version,
-				DataType: seg.vis.DataType,
-				Sealed:   true,
-			}
-			seg.holder = nil
-			delete(w.held, seg.key)
-		case !seg.dur.created:
+		if !seg.dur.created && !unknown {
 			delete(w.held, seg.key)
 			s.discard(seg)
-		default:
+		} else {
 			seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
 			seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
 			ch.respan()
-			ch.checkViews()
 			seals = append(seals, s.sealVisible(w, seg))
+			ch.checkViews()
 		}
 		if gone {
 			ch.cut()
