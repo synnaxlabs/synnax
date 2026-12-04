@@ -7,10 +7,11 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from typing import Annotated, Literal
+import warnings
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from synnax import rack as rack_
 from synnax.secret.types_gen import Key
@@ -39,8 +40,23 @@ class NewFile(BaseModel):
     key: Key = Field(default_factory=uuid4)
     name: str
     source: Literal["file"] = "file"
-    file_name: str
+    filename: str
     rack: rack_.Key
+
+    @model_validator(mode="before")
+    @classmethod
+    def _read_legacy_file_name(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or "file_name" not in data:
+            return data
+        warnings.warn(
+            "The file_name field of NewFile is deprecated. Use filename.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        data = dict(data)
+        legacy = data.pop("file_name")
+        data.setdefault("filename", legacy)
+        return data
 
 
 New = Annotated[NewStored | NewFile, Field(discriminator="source")]
