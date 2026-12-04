@@ -121,16 +121,6 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 			Expect(lastRename()).To(Equal(quoted("\u00F1_brk_apply")))
 		})
 
-	It("Should refuse a name that a stored channel holds in another normal form",
-		func(ctx SpecContext) {
-			ch := virtual(UniqueChannelName())
-			Expect(create(ctx, &ch)).To(Succeed())
-			storeName(ctx, ch.Key(), "o\u0308_brk_clash")
-			other := virtual("\u00F6_brk_clash")
-			Expect(create(ctx, &other)).
-				To(MatchError(ContainSubstring("already exists")))
-		})
-
 	It("Should find a created channel by the name the create sent",
 		func(ctx SpecContext) {
 			ch := virtual("n\u0303_brk_lookup")
@@ -189,7 +179,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 				}
 				return w.Create(ctx, &b)
 			})).To(MatchError(ContainSubstring(
-				"channel with name 'brk_staged_tx' already exists",
+				"a channel named 'brk_staged_tx' already exists at the top level",
 			)))
 			c := virtual("brk_staged_tx")
 			Expect(create(ctx, &c)).To(Succeed())
@@ -319,7 +309,7 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 		})
 		Expect(err).To(MatchError(validate.ErrValidation))
 		Expect(err).To(MatchError(ContainSubstring(
-			"channel with name '" + a.Name + "' already exists",
+			"a channel named '" + a.Name + "' already exists at the top level",
 		)))
 	})
 

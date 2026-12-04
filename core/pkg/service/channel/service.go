@@ -130,7 +130,6 @@ type Service struct {
 	closer  io.MultiCloser
 	table   *gorp.Table[Key, Channel]
 	indexes indexes
-	names   *gorp.UniqueIndex[Key, Channel, string]
 	index   *gorp.KeyReference[Key, Channel, Key]
 	state   *actions.State[Key, Action]
 	// builtIns holds the keys that Writer.Declare declared. A commit replaces the set
@@ -165,7 +164,6 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		cfg:     cfg,
 		db:      cfg.DB,
 		indexes: newIndexes(),
-		names:   newNameIndex(),
 		index:   indexReference(),
 		state:   actions.NewState[Key, Action](cfg.DB),
 	}
@@ -183,12 +181,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 			),
 			gorp.DanglingMigration("v61_dangling_references"),
 		),
-		// The name index runs first, so a clash of two channels names the rule that
-		// holds across the Core.
-		Indexes: append(
-			[]gorp.Index[Key, Channel]{s.names},
-			s.indexes.all()...,
-		),
+		Indexes:         s.indexes.all(),
 		References:      append(s.indexes.references(), s.index),
 		Issued:          cfg.Channel.Issued,
 		Instrumentation: cfg.Instrumentation,

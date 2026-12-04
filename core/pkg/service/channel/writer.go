@@ -135,7 +135,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	}
 	// One write of the name and the group checks the name in the new group.
 	if err = w.svc.table.NewCreate().Entry(&next).Exec(ctx, w.tx); err != nil {
-		return nil, nameTaken(err, []string{next.Name}, nil)
+		return nil, nameTaken(err, siblings([]Channel{next}), nil)
 	}
 	// Opening the service clears the index of a calculated channel when it is missing.
 	if next.IsCalculated() && next.LocalIndex != 0 &&
@@ -530,9 +530,8 @@ func checkCreatedNames(
 			return validate.PathedError(err, strconv.Itoa(i), "name")
 		}
 	}
-	// A repeat fails here on every Core, so a clash of the name index names one
-	// position.
-	return validateRepeatedNames(Names(channels))
+	// A repeat fails here, so a clash of sibling names names one position.
+	return validateRepeatedNames(siblings(channels))
 }
 
 // validateLeasedVirtual refuses a leased virtual channel that the create writes and
@@ -947,9 +946,9 @@ func (w Writer) allocateAndWrite(
 		Exclusive().
 		Entries(&toCreate).
 		Exec(ctx, w.tx); err != nil {
-		// A request repeats no name (validateRepeatedNames), so the name of a clash
+		// A request repeats no name in a folder (validateRepeatedNames), so a clash
 		// sits at one position.
-		return nameTaken(err, Names(channels), requested)
+		return nameTaken(err, siblings(channels), requested)
 	}
 	gorp.BeforeCommit(w.tx, func(ctx context.Context) error {
 		stored := channel.ToStorage(allocated)
@@ -965,40 +964,27 @@ func (w Writer) allocateAndWrite(
 }
 
 // refuseTakenNames refuses a channel at newIndices in channels whose name another
-// channel holds, before any key is allocated, so that the create uses no key. It
-// returns the error that the name index returns at commit, which stays the rule for
-// every write path.
+// channel holds in its folder, before any key is allocated, so that the create uses no
+// key. It returns the error that the sibling index returns at commit, which stays the
+// rule for every write path.
 func (w Writer) refuseTakenNames(
 	ctx context.Context,
 	channels []Channel,
 	requested []int,
 	newIndices []int,
 ) error {
-	if len(newIndices) == 0 {
-		return nil
-	}
-	names := make([]string, len(newIndices))
-	for j, i := range newIndices {
-		names[j] = channels[i].Name
-	}
-	var holders []Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(w.svc.names.Filter(names...)).
-		Entries(&holders).
-		Exec(ctx, w.tx); err != nil || len(holders) == 0 {
-		return err
-	}
-	taken := make(map[string]Key, len(holders))
-	for _, h := range holders {
-		taken[normalizeName(h.Name)] = h.Key()
-	}
 	for _, i := range newIndices {
-		if k, ok := taken[channels[i].Name]; ok {
+		s := siblingOf(channels[i].Group, channels[i].Name)
+		k, found, err := w.svc.indexes.sibling.Key(ctx, w.tx, s)
+		if err != nil {
+			return err
+		}
+		if found {
 			return nameTaken(gorp.UniqueError{
-				Space:  nameSpace,
+				Space:  group.SiblingSpace(resource.TypeChannel),
 				Holder: gorp.NewTarget(tableName, k),
-				Value:  channels[i].Name,
-			}, Names(channels), requested)
+				Value:  s,
+			}, siblings(channels), requested)
 		}
 	}
 	return nil
@@ -1084,73 +1070,67 @@ func checkNameRule(name string, identifiers bool) error {
 	return nil
 }
 
-// validateRepeatedNames rejects a request that names one channel name twice.
-func validateRepeatedNames(names []string) error {
-	namesSeen := make(set.Set[string], len(names))
-	for i, name := range names {
-		if namesSeen.Contains(name) {
+// validateRepeatedNames rejects a request that names one channel name twice in one
+// folder.
+func validateRepeatedNames(places []group.Sibling) error {
+	seen := make(set.Set[group.Sibling], len(places))
+	for i, s := range places {
+		if seen.Contains(s) {
 			return validate.PathedError(
 				errors.Wrapf(
 					validate.ErrValidation,
 					"duplicate channel name '%s' in request",
-					name,
+					s.Name,
 				),
 				fmt.Sprintf("[%d].name", i),
 			)
 		}
-		namesSeen.Add(name)
+		seen.Add(s)
 	}
 	return nil
 }
 
-// nameTaken returns err as a validation error at the request position of the name that
-// clashes when err is a clash of the name index or of sibling names, and returns err
-// unchanged otherwise. requested holds the request position of each name in names, or
-// is nil when they match. errors.As finds the gorp.UniqueError of the clash in the
-// error.
-func nameTaken(err error, names []string, requested []int) error {
+// siblingOf returns the place of a channel named name in the folder g, or at the top
+// level when g is nil.
+func siblingOf(g *group.Key, name string) group.Sibling {
+	s := group.Sibling{Name: name}
+	if g != nil {
+		s.Parent = *g
+	}
+	return s
+}
+
+// siblings returns the place of each of channels.
+func siblings(channels []Channel) []group.Sibling {
+	out := make([]group.Sibling, len(channels))
+	for i, ch := range channels {
+		out[i] = siblingOf(ch.Group, ch.Name)
+	}
+	return out
+}
+
+// nameTaken returns err as a validation error at the request position of the channel
+// whose name clashes when err is a clash of sibling names, and returns err unchanged
+// otherwise. places holds the place of each channel of the request, and requested
+// holds the request position of each, or is nil when they match. errors.As finds the
+// gorp.UniqueError of the clash in the error.
+func nameTaken(err error, places []group.Sibling, requested []int) error {
 	var clash gorp.UniqueError
 	if !errors.As(err, &clash) {
 		return err
 	}
-	var name string
-	switch v := clash.Value.(type) {
-	case string:
-		name = v
-	case group.Sibling:
-		name = v.Name
-	default:
+	s, ok := clash.Value.(group.Sibling)
+	if !ok {
 		return err
 	}
-	i := slices.Index(names, name)
+	i := slices.Index(places, s)
 	if i < 0 {
 		return err
 	}
 	if requested != nil {
 		i = requested[i]
 	}
-	at := strconv.Itoa(i)
-	if clash.Space != nameSpace {
-		return validate.PathedError(group.SiblingError(err), at)
-	}
-	return validate.PathedError(
-		validate.WithCause(err, "channel with name '%v' already exists", name),
-		at, "name",
-	)
-}
-
-// nameExists returns the validation error of a request that gives the channel at
-// position i a name that another channel holds.
-func nameExists(name string, i int) error {
-	return validate.PathedError(
-		errors.Wrapf(
-			validate.ErrValidation,
-			"channel with name '%v' already exists",
-			name,
-		),
-		strconv.Itoa(i),
-		"name",
-	)
+	return validate.PathedError(group.SiblingError(err), strconv.Itoa(i))
 }
 
 func (w Writer) delete(
@@ -1210,11 +1190,26 @@ func (w Writer) rename(
 			"keys and names must be the same length",
 		)
 	}
-	if err := validateRepeatedNames(names); err != nil {
+	var renamed []Channel
+	if err := w.svc.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Channel](keys...)).
+		Entries(&renamed).
+		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	if err := w.checkChainedRenames(ctx, keys, names); err != nil {
+	folders := make(map[Key]*group.Key, len(renamed))
+	for _, c := range renamed {
+		folders[c.Key()] = c.Group
+	}
+	places := make([]group.Sibling, len(keys))
+	for i, key := range keys {
+		places[i] = siblingOf(folders[key], names[i])
+	}
+	if err := validateRepeatedNames(places); err != nil {
 		return err
+	}
+	if err := checkChainedRenames(renamed, keys, places); err != nil {
+		return nameTaken(err, places, nil)
 	}
 	at := make(map[Key]int, len(keys))
 	for i, key := range keys {
@@ -1235,7 +1230,7 @@ func (w Writer) rename(
 			return c, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return nameTaken(err, names, nil)
+		return nameTaken(err, places, nil)
 	}
 	return nil
 }
@@ -1257,28 +1252,23 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
 	return validate.PathedError(checkNameRule(next, *w.svc.cfg.ValidateNames), "name")
 }
 
-// checkChainedRenames refuses a rename of a channel to the name that another channel of
-// the same request holds now. The rename writes one channel at a time, so without it
+// checkChainedRenames returns the clash of a rename of a channel to the name that
+// another
+// channel of the same request, renamed, holds now in the same folder. places holds the
+// place that each of keys takes. The rename writes one channel at a time, so without it
 // the outcome would depend on which channel has the lower key.
-func (w Writer) checkChainedRenames(
-	ctx context.Context,
-	keys Keys,
-	names []string,
-) error {
-	var renamed []Channel
-	if err := w.svc.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Channel](keys...)).
-		Entries(&renamed).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	held := make(map[string]Key, len(renamed))
+func checkChainedRenames(renamed []Channel, keys Keys, places []group.Sibling) error {
+	held := make(map[group.Sibling]Key, len(renamed))
 	for _, c := range renamed {
-		held[normalizeName(c.Name)] = c.Key()
+		held[siblingOf(c.Group, c.Name)] = c.Key()
 	}
-	for i, name := range names {
-		if k, ok := held[name]; ok && k != keys[i] {
-			return nameExists(name, i)
+	for i, s := range places {
+		if k, ok := held[s]; ok && k != keys[i] {
+			return gorp.UniqueError{
+				Space:  group.SiblingSpace(resource.TypeChannel),
+				Holder: gorp.NewTarget(tableName, k),
+				Value:  s,
+			}
 		}
 	}
 	return nil
