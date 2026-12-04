@@ -601,6 +601,11 @@ func (s *Service) buildIn(
 			b.err = guard.Check(ctx, held)
 		}
 		if b.err == nil {
+			if err = s.buildModules(ctx, snap, &b); err != nil {
+				return Build{}, err
+			}
+		}
+		if b.err == nil {
 			b.program = program
 			b.reads, b.writes = channelKeys(held)
 		}
@@ -614,6 +619,44 @@ func (s *Service) buildIn(
 		}
 	}
 	return b, nil
+}
+
+// buildModules builds each module that the compile of b loaded, as buildIn does, since
+// the compile reads a module through the loader with no guard of the lists of the
+// module. b.err becomes the failure of the first module that does not build, named by
+// its path. buildModules reads through snap and records each lookup in b.
+func (s *Service) buildModules(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	b *Build,
+) error {
+	moduleKey := channel.CheckedRead(
+		snap,
+		b.lookups,
+		func(ctx context.Context, snap gorp.Snapshot, path string) (Key, error) {
+			m, err := s.retrieveModule(ctx, snap, path)
+			if err != nil {
+				return Key{}, err
+			}
+			return m.Base().Key, nil
+		},
+		func(a, b Key) bool { return a == b },
+	)
+	for _, path := range b.loaded {
+		key, err := moduleKey(ctx, path)
+		if err != nil {
+			return err
+		}
+		m, err := s.buildIn(ctx, snap, b.lookups, key)
+		if err != nil {
+			return err
+		}
+		if m.err != nil {
+			b.err = errors.Wrapf(m.err, "module %q", path)
+			break
+		}
+	}
+	return nil
 }
 
 // programChannels returns the channels of each node and function of program. For a

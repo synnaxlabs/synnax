@@ -13,10 +13,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json/v2"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
@@ -51,14 +53,18 @@ var _ = Describe("ImEx paths", func() {
 		})).To(Succeed())
 		return ch
 	}
-	// importText imports a file of version that holds an automation with the text raw,
-	// and returns the automation that the Core stored.
-	importText := func(ctx context.Context, version imex.Version, raw string) arc.Base {
+	// importText imports a file of version, with the file type fileType, that holds an
+	// Arc named name with the text raw, and returns the Arc that the Core stored.
+	importText := func(
+		ctx context.Context,
+		version imex.Version,
+		fileType, name, raw string,
+	) arc.Base {
 		GinkgoHelper()
 		file := MustSucceed(json.Marshal(map[string]any{
 			"version": version,
-			"type":    "arc",
-			"name":    "paths",
+			"type":    fileType,
+			"name":    name,
 			"source": map[string]any{
 				"mode": "text",
 				"text": map[string]any{"raw": raw},
@@ -97,7 +103,7 @@ var _ = Describe("ImEx paths", func() {
 		folder, name := "plant_"+rand.Text(), channeltestutil.UniqueChannelName()
 		createIn(ctx, folder, name)
 		expected := "func f() f32 { return " + folder + "." + name + " }"
-		b := importText(ctx, 4, "func f() f32 { return "+name+" }")
+		b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
 		Expect(rawOf(b)).To(Equal(expected))
 	})
 
@@ -106,7 +112,7 @@ var _ = Describe("ImEx paths", func() {
 		name := channeltestutil.UniqueChannelName()
 		ch := createIn(ctx, "Stand "+rand.Text(), name)
 		text := "func f() f32 { return " + name + " }"
-		b := importText(ctx, 4, text)
+		b := importText(ctx, 4, "arc", "paths", text)
 		Expect(rawOf(b)).To(Equal(text))
 		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
 		Expect(b.Writes).To(BeEmpty())
@@ -121,7 +127,7 @@ var _ = Describe("ImEx paths", func() {
 				createIn(ctx, "", name)
 			}
 			createIn(ctx, place, name)
-			b := importText(ctx, 4, "func f() f32 { return "+name+" }")
+			b := importText(ctx, 4, "arc", "paths", "func f() f32 { return "+name+" }")
 			Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
 				ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
 			))
@@ -130,10 +136,49 @@ var _ = Describe("ImEx paths", func() {
 		Entry("with no top-level channel of the name", false),
 	)
 
+	It("Should refuse to build an automation that imports a module that reads by a "+
+		"bare name a listed channel in a folder that Arc cannot read", func(
+		ctx SpecContext,
+	) {
+		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+		createIn(ctx, "", name)
+		kept := createIn(ctx, place, name)
+		module := "m_" + strings.ToLower(rand.Text())
+		m := importText(
+			ctx,
+			4,
+			"arc-module",
+			module,
+			"export func f() f32 { return "+name+" }",
+		)
+		Expect(m.Reads).To(Equal([]channel.Key{kept.Key()}))
+		a := newAutomation(arc.Base{
+			Name: "uses_" + module,
+			Source: arc.Source{Variant: arc.TextSource{Text: text.Text{
+				Raw: "import " + module + "\n\nfunc g() f32 { return " + module +
+					".f() }",
+			}}},
+		})
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Delete(ctx, a.Base().Key)
+			})).To(Succeed())
+		})
+		Expect(svc.CompileProgram(ctx, a.Base().Key)).Error().To(MatchError(SatisfyAll(
+			ContainSubstring(`module "`+module+`"`),
+			ContainSubstring(`"`+name+`" reads channel "`+place+"."+name),
+		)))
+	})
+
 	It("Should keep the text of a file of the path version", func(ctx SpecContext) {
 		name := channeltestutil.UniqueChannelName()
 		createIn(ctx, "plant_"+rand.Text(), name)
 		text := "func f() f32 { return " + name + " }"
-		Expect(rawOf(importText(ctx, versions.PathVersion, text))).To(Equal(text))
+		Expect(
+			rawOf(importText(ctx, versions.PathVersion, "arc", "paths", text)),
+		).To(Equal(text))
 	})
 })
