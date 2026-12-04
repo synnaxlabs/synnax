@@ -17,7 +17,12 @@ import {
 import { deep, patch, primitive } from "@synnaxlabs/x";
 
 import { useByKey, useRetrieve } from "@/feature/labjack/device/queries";
-import { type Properties, SCHEMAS } from "@/feature/labjack/device/types";
+import {
+  isMux80Port,
+  MUX80_ADDRESS_LINES,
+  type Properties,
+  SCHEMAS,
+} from "@/feature/labjack/device/types";
 import { FLAGS } from "@/flags";
 import { Device as PlatformDevice } from "@/platform/device";
 
@@ -108,16 +113,8 @@ const commanded = (
     fromPair,
   );
 
-const FIRST_MUX80_PORT = 48;
-
-const isMux80Port = (port: string): boolean =>
-  Number(port.replace("AIN", "")) >= FIRST_MUX80_PORT;
-
 const mapsMux80Port = (analogInput: Record<string, channel.Key>): boolean =>
   Object.keys(analogInput).some(isMux80Port);
-
-// The T7 pins that address an attached Mux80.
-const MUX80_ADDRESS_LINES = ["DIO20", "DIO21", "DIO22"];
 
 const mapsAddressLine = ({ DI, DO }: Properties): boolean =>
   MUX80_ADDRESS_LINES.some((line) => line in DI.channels || line in DO.channels);

@@ -14,7 +14,11 @@ import { deep, errors, id, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/labjack/device";
-import { thermocoupleRateZ, uniqueTerminalsZ } from "@/feature/labjack/task/checks";
+import {
+  mux80AddressLinesZ,
+  thermocoupleRateZ,
+  uniqueTerminalsZ,
+} from "@/feature/labjack/task/checks";
 import {
   convertPortTypeToReadChannelType,
   convertReadChannelTypeToPortType,
@@ -224,6 +228,7 @@ const ChannelsForm = ({ device }: ChannelsFormProps) => {
   const properties = Device.useProperties(device.key);
   PForm.useCheck(root.config, uniqueTerminalsZ(model));
   PForm.useCheck(root.config, thermocoupleRateZ(model));
+  PForm.useCheck(root.config, mux80AddressLinesZ(model));
   const createChannel = (channels: ReadChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
   const listItem = ({ key, ...p }: Task.ChannelListItemProps) => (
