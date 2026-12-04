@@ -154,4 +154,30 @@ var _ = Describe("Calculation records upgrade checks", func() {
 				Exists(ctx, n.DB)).To(BeTrue())
 		},
 	)
+
+	It(
+		"Should start when a folder beside a calculated channel holds the name of a "+
+			"free index that the upgrade adopts",
+		func(ctx SpecContext) {
+			n := testutil.NewNode(ctx)
+			other := folder("other")
+			stored := storeV062(
+				ctx,
+				n,
+				[]string{"plain", "doubled", "doubled_time"},
+				func(cs []channelv1.Channel) {
+					cs[1].Expression = "return plain * 2"
+					cs[2].IsIndex = true
+					cs[2].DataType = telem.TimestampT
+					cs[2].Group = &other.Key
+				},
+				other,
+				folder("doubled_time"),
+			)
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			Expect(l.Calculation.NewRetrieve().
+				Where(calculation.MatchOutputs(stored[1].Key())).
+				Exists(ctx, n.DB)).To(BeTrue())
+		},
+	)
 })
