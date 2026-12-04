@@ -58,12 +58,6 @@ const controlStateZ = z.object({
   status: control.statusZ.default("released"),
 });
 
-const snapStateZ = z.object({
-  disabled: z.boolean().default(false),
-  mode: Diagram.snap.modeZ.default("partner"),
-});
-export interface SnapState extends z.infer<typeof snapStateZ> {}
-
 const layersStateZ = z.object({
   hidden: z.boolean().default(false),
   width: z.number().default(240),
@@ -79,7 +73,7 @@ const stateZ = z.object({
   fitViewOnResize: z.boolean().default(false),
   tooltipsDisabled: z.boolean().default(false),
   viewport: viewportZ.prefault({}),
-  snap: snapStateZ.prefault({}),
+  snap: Diagram.snap.stateZ.prefault({}),
   layers: layersStateZ.prefault({}),
 });
 export interface State extends z.infer<typeof stateZ> {}
@@ -210,7 +204,7 @@ export interface SetTooltipsDisabledPayload extends KeyedPayload {
 }
 
 export interface SetSnapPayload extends KeyedPayload {
-  snap: SnapState;
+  snap: Diagram.snap.State;
 }
 
 export interface SetLayersPayload extends KeyedPayload {

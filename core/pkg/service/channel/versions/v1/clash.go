@@ -213,7 +213,7 @@ func (c *clash) moveChannel(
 	reason Reason,
 ) error {
 	first := c.base(ch.ResourceID(), ch.Name, "channel_"+ch.Key().String())
-	name := freeName(first, func(name string) bool {
+	name := FreeName(first, func(name string) bool {
 		return c.names.Contains(name) ||
 			c.siblings.Contains(sibling{group: parent, name: name})
 	})
@@ -234,7 +234,7 @@ func (c *clash) moveChannel(
 
 func (c *clash) moveFolder(ctx context.Context, i int, reason Reason) error {
 	f, parent := c.folders[i], c.at[i].group
-	name := freeName(
+	name := FreeName(
 		c.base(f.ResourceID(), f.Name, "folder"),
 		func(name string) bool {
 			return c.siblings.Contains(sibling{group: parent, name: name})

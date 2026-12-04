@@ -120,12 +120,13 @@ jobs:
     # A lookup that failed set no output, so CI runs.
     if: ${{ !cancelled() && needs.green-run.outputs.green != 'true' }}
     # A called workflow gets no more than its caller grants. In CI, the fail-fast job
-    # asks for actions: write and checks: read, and the paths filter asks for
-    # pull-requests: read.
+    # asks for actions: write and checks: read, the shepherd job asks for issues: read,
+    # and the paths filter asks for pull-requests: read.
     permissions:
       actions: write
       checks: read
       contents: write
+      issues: read
       packages: write
       pull-requests: read
     uses: ./.github/workflows/ci.yaml

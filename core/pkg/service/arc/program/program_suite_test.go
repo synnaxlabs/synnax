@@ -7,12 +7,19 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-/** Every stored color field, role or not, that Selection lists. */
-export const COLOR_FIELDS = [
-  "strokeColor",
-  "fillColor",
-  "textColor",
-  "levelColor",
-  "axisColor",
-  "color",
-] as const;
+package program_test
+
+import (
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestProgram(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "Service Arc Program Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
