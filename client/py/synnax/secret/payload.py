@@ -51,7 +51,7 @@ class NewFile(BaseModel):
         warnings.warn(
             "The file_name field of NewFile is deprecated. Use filename.",
             DeprecationWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
         data = dict(data)
         legacy = data.pop("file_name")

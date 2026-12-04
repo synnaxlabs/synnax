@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -50,15 +51,18 @@ class TestSecret:
     def test_create_deprecated_file_name(self, client: sy.Synnax) -> None:
         """Should create a file secret from the deprecated file_name argument."""
         r = client.racks.create(name="Deprecated file secret")
+        legacy: dict[str, Any] = {"name": "Old", "file_name": "old.pem", "rack": r.key}
         with pytest.deprecated_call():
-            file = client.secrets.create(name="Old", file_name="old.pem", rack=r.key)
+            file = client.secrets.create(**legacy)
         assert isinstance(file, secret.FileSecret)
         assert file.filename == "old.pem"
 
     def test_new_file_deprecated_file_name(self) -> None:
         """Should read the deprecated file_name field of NewFile as filename."""
         with pytest.deprecated_call():
-            new = secret.NewFile(name="Old", file_name="old.pem", rack=1)
+            new = secret.NewFile.model_validate(
+                {"name": "Old", "file_name": "old.pem", "rack": 1}
+            )
         assert new.filename == "old.pem"
 
     @pytest.mark.parametrize(
