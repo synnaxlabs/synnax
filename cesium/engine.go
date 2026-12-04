@@ -53,8 +53,7 @@ type engine struct {
 	budget    *segment.Budget
 	// fileSize is the stream length at which a commit seals the segment of a key.
 	fileSize int64
-	// readers pools the segment readers, which check their reads when readsChecked is
-	// true. A reader that checks holds a block.
+	// readers pools the checked segment readers, each of which holds a block.
 	readers      sync.Pool
 	readsChecked bool
 	// handles holds the read handles of each segment file that reads opened, by key and
@@ -114,7 +113,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
 		readsChecked: o.readsChecked,
 		readers: sync.Pool{
-			New: func() any { return segment.NewReader(o.readsChecked) },
+			New: func() any { return segment.NewReader() },
 		},
 		cover: newCover(),
 	}
@@ -561,8 +560,11 @@ func (e *engine) cut(name string, size int64) error {
 }
 
 // reader returns a segment reader from the pool, with no block held from an earlier
-// read.
+// read, or nil when reads are not checked.
 func (e *engine) reader() *segment.Reader {
+	if !e.readsChecked {
+		return nil
+	}
 	rd, ok := e.readers.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
@@ -572,7 +574,11 @@ func (e *engine) reader() *segment.Reader {
 }
 
 // giveReader gives rd, a reader that reader returned, back to the pool.
-func (e *engine) giveReader(rd *segment.Reader) { e.readers.Put(rd) }
+func (e *engine) giveReader(rd *segment.Reader) {
+	if rd != nil {
+		e.readers.Put(rd)
+	}
+}
 
 // committed returns the identity, block layout, and committed part of seg, a segment of
 // key.

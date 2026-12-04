@@ -406,10 +406,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 		hs.give(h)
 		return nil, err
 	}
-	var rd *segment.Reader
-	if c.e.readsChecked {
-		rd = c.e.reader()
-	}
+	rd := c.e.reader()
 	lr := c.src.spare
 	c.src.spare = nil
 	if lr == nil {
@@ -492,9 +489,7 @@ func (r *logReader) Size() telem.Size { return telem.Size(r.size) }
 // Close implements domain.RangeReader. It gives r back to its source, so r must not be
 // used after it.
 func (r *logReader) Close() error {
-	if r.rd != nil {
-		r.src.view.e.giveReader(r.rd)
-	}
+	r.src.view.e.giveReader(r.rd)
 	r.h.Release()
 	r.hs.give(r.h)
 	r.src.spare = r
