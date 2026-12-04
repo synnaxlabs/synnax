@@ -9,6 +9,7 @@
 
 import { Library } from "@/app/library";
 import { Settings } from "@/app/settings";
+import { Toolbars } from "@/app/toolbars";
 import { Vis } from "@/app/vis";
 import { Account } from "@/feature/account";
 import { Arc } from "@/feature/arc";
@@ -34,6 +35,7 @@ import { Task } from "@/feature/task";
 import { Theme } from "@/feature/theme";
 import { User } from "@/feature/user";
 import { Version } from "@/feature/version";
+import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 import { Tree } from "@/platform/tree";
 import { Window } from "@/platform/window";
@@ -68,6 +70,8 @@ export const COMMANDS: Command.Command[] = [
   ...Vis.COMMANDS,
   ...Window.COMMANDS,
   ...Modals.COMMANDS,
+  ...FileBrowser.COMMANDS,
+  ...Toolbars.COMMANDS,
   ...Tree.COMMANDS,
 ];
 

@@ -15,13 +15,16 @@ import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Input } from "@/input";
+import { Shortcut } from "@/shortcut";
 import { Theming } from "@/theming";
 import { Triggers } from "@/triggers";
 
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
-    <Theming.Provider>{children}</Theming.Provider>
-  </Triggers.Provider>
+  <Shortcut.Provider>
+    <Triggers.Provider>
+      <Theming.Provider>{children}</Theming.Provider>
+    </Triggers.Provider>
+  </Shortcut.Provider>
 );
 
 const renderPicker = (props: Partial<Input.IconPickerProps> = {}): RenderResult =>

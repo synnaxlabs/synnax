@@ -9,6 +9,7 @@
 
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { ReactElement } from "react";
 
 import { Form } from "@/components/feedback/Form";
@@ -18,18 +19,20 @@ import { Form } from "@/components/feedback/Form";
  * the form's styles in the page, and the island hydrates on its first click.
  */
 export const Button = (): ReactElement => (
-  <Dialog.Frame className="feedback-modal" variant="modal">
-    <Dialog.Trigger
-      className="feedback-button"
-      size="medium"
-      gap="small"
-      variant="outlined"
-    >
-      <Icon.Feedback />
-      Stuck? Let us know!
-    </Dialog.Trigger>
-    <Dialog.Dialog>
-      <Form />
-    </Dialog.Dialog>
-  </Dialog.Frame>
+  <Shortcut.Provider>
+    <Dialog.Frame className="feedback-modal" variant="modal">
+      <Dialog.Trigger
+        className="feedback-button"
+        size="medium"
+        gap="small"
+        variant="outlined"
+      >
+        <Icon.Feedback />
+        Stuck? Let us know!
+      </Dialog.Trigger>
+      <Dialog.Dialog>
+        <Form />
+      </Dialog.Dialog>
+    </Dialog.Frame>
+  </Shortcut.Provider>
 );

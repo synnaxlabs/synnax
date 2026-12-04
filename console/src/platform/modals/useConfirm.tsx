@@ -16,13 +16,12 @@ import type { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
 import { type PropsWithChildren, useId, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { createPrompt } from "@/platform/modals/factory";
-import { Triggers } from "@/platform/triggers";
 import type { Session } from "@/session";
 
 interface ButtonProps {
@@ -55,8 +54,8 @@ const ConfirmButton = ({
   <Button.Button
     variant="filled"
     status={variant}
-    trigger={Triggers.SAVE}
-    triggerIndicator
+    command={Shortcut.SUBMIT_COMMAND}
+    shortcut
     onClickDelay={delay}
     {...rest}
   >
@@ -74,7 +73,7 @@ const CancelButton = ({
     variant="outlined"
     status={variant}
     onClickDelay={delay}
-    triggerIndicator={PTriggers.ESCAPE}
+    shortcut={Shortcut.CANCEL_COMMAND}
     {...rest}
   >
     {label}

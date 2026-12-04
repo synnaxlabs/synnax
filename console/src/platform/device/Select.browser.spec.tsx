@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device } from "@synnaxlabs/client";
+import { channel, device, type Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
@@ -18,9 +18,13 @@ import type { ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Device } from "@/platform/device";
-import { createTestDevice, renderWithDeviceForm } from "@/platform/device/testutil";
+import {
+  CreateGrantProbe,
+  createTestDevice,
+  renderWithDeviceForm,
+} from "@/platform/device/testutil";
 import { Modals } from "@/platform/modals";
-import { findDialogTrigger } from "@/testutil";
+import { createTestClientWithGrants, findDialogTrigger } from "@/testutil";
 
 const path = deep.path<{ rack: number }>();
 
@@ -34,18 +38,25 @@ RackProbe.displayName = "RackProbe";
 
 const DEVICE_ICON = <Icon.Device />;
 
+interface RenderSelectOptions
+  extends Omit<Device.SelectProps, "icon">, Partial<Pick<Device.SelectProps, "icon">> {
+  /** The client that renders the form. The test client when absent. */
+  as?: Synnax;
+}
+
 const renderSelect = async ({
   icon = DEVICE_ICON,
+  as = client,
   ...props
-}: Omit<Device.SelectProps, "icon"> &
-  Partial<Pick<Device.SelectProps, "icon">>): ReturnType<typeof renderWithDeviceForm> =>
+}: RenderSelectOptions): ReturnType<typeof renderWithDeviceForm> =>
   await renderWithDeviceForm(
     <>
       <Device.Select icon={icon} {...props} />
       <RackProbe />
+      <CreateGrantProbe resource={props.connect?.resource ?? device.TYPE_RESOURCE_ID} />
       <Modals.Stack />
     </>,
-    { deviceKey: "", client },
+    { deviceKey: "", client: as },
   );
 
 const openAndClick = async (name: string): Promise<void> => {
@@ -120,6 +131,42 @@ describe("Device.Select", () => {
     await waitFor(() => expect(screen.getByText(`rack:${dev.rack}`)).toBeTruthy());
     const trigger = await findDialogTrigger();
     await waitFor(() => expect(trigger.textContent).toContain(dev.name));
+  });
+
+  it("should offer to connect when the client may create the connect resource", async () => {
+    await renderSelect({
+      make: uniqueName("make"),
+      onConfigure: vi.fn(),
+      connect: {
+        title: "test hardware",
+        open: vi.fn(),
+        resource: channel.TYPE_RESOURCE_ID,
+      },
+      as: await createTestClientWithGrants(client, {
+        create: [channel.TYPE_RESOURCE_ID],
+      }),
+    });
+    fireEvent.click(await findDialogTrigger());
+    expect(await screen.findByText("Connect test hardware")).toBeTruthy();
+  });
+
+  it("should not offer to connect when the client may not create the connect resource", async () => {
+    await renderSelect({
+      make: uniqueName("make"),
+      onConfigure: vi.fn(),
+      connect: {
+        title: "test hardware",
+        open: vi.fn(),
+        resource: channel.TYPE_RESOURCE_ID,
+      },
+      as: await createTestClientWithGrants(client, {
+        create: [device.TYPE_RESOURCE_ID],
+      }),
+    });
+    await screen.findByText("create granted:false");
+    fireEvent.click(await findDialogTrigger());
+    await screen.findByText("No devices connected");
+    expect(screen.queryByText("Connect test hardware")).toBeNull();
   });
 
   it("should show its icon in the trigger", async () => {

@@ -530,7 +530,7 @@ describe("task/Toolbar Arc rows", () => {
       await renderToolbar({ as: await createTaskDeleter() });
       // The client sees Delete on the task alone, so its grants have loaded.
       await openContextMenuUntil(t.name, "Delete");
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(() =>
         expect(document.querySelector(".lyra-menu-context")).toBeNull(),
       );

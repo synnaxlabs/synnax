@@ -379,7 +379,7 @@ public:
         if (this->connectivity) this->connectivity->stop();
         // The destructor is the client's close, so the session ends here. It cannot
         // report a failure, and a session it cannot reach idles out on its own.
-        if (this->auth) this->auth->logout();
+        if (this->auth) this->auth->log_out();
     }
 };
 }

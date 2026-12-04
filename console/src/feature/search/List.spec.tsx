@@ -27,7 +27,6 @@ import { Command } from "@/platform/command";
 import { Palette } from "@/platform/palette";
 import { Search as PlatformSearch } from "@/platform/search";
 import { Tree } from "@/platform/tree";
-import { Triggers as PlatformTriggers } from "@/platform/triggers";
 import { createConsoleWrapper } from "@/testutil";
 
 const client = createTestClient();
@@ -245,7 +244,7 @@ describe("Search.List", () => {
             <RenameTab />
           </Shortcut.Area>
         </Shortcut.Area>
-        <Button.Button trigger={PlatformTriggers.SAVE} onClick={save}>
+        <Button.Button command={Shortcut.SUBMIT_COMMAND} onClick={save}>
           Save
         </Button.Button>
       </>
