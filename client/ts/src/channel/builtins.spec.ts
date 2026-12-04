@@ -12,13 +12,13 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import { DisconnectedError, type Synnax } from "@/index";
 import {
-  builtInsFetches,
+  builtinsFetches,
   createProxiedTestClient,
   createTestClient,
   FAST_RETRY,
   holdRequests,
   holdResponses,
-  isBuiltInsFetch,
+  isBuiltinsFetch,
   rejectRequests,
   spyOnSend,
   waitForStreamLive,
@@ -78,15 +78,15 @@ describe("Lists with a built-in line", () => {
     const send = spyOnSend(client);
     await client.connect();
     await waitForStreamLive(client.connection);
-    await expect.poll(() => builtInsFetches(send).length).toBeGreaterThan(0);
-    await builtInsFetches(send)[0];
+    await expect.poll(() => builtinsFetches(send).length).toBeGreaterThan(0);
+    await builtinsFetches(send)[0];
     expect(await pageToEnd(client, prefix)).toBe(PAGE_COUNT);
   }, 60000);
 
   it("should page to the end before the built-in keys arrive", async () => {
     const prefix = await createPagedChannels();
     const client = createTestClient();
-    holdResponses(client, isBuiltInsFetch);
+    holdResponses(client, isBuiltinsFetch);
     await client.connect();
     await waitForStreamLive(client.connection);
     expect(await pageToEnd(client, prefix)).toBe(PAGE_COUNT);
@@ -108,7 +108,7 @@ const reconnectWithList = async (after: AfterReconnect): Promise<void> => {
   // Only the fetches of a later connection answer late or fail.
   let later = false;
   const fetchesLater = (target: string, req: unknown): boolean =>
-    later && isBuiltInsFetch(target, req);
+    later && isBuiltinsFetch(target, req);
   const held = after === "answers-late" ? holdResponses(local, fetchesLater) : null;
   let failed = false;
   // A link that drops once can fail the first request after it returns.
@@ -127,8 +127,8 @@ const reconnectWithList = async (after: AfterReconnect): Promise<void> => {
   const send = spyOnSend(local);
   await local.connect();
   await waitForStreamLive(local.connection);
-  await expect.poll(() => builtInsFetches(send).length).toBeGreaterThan(0);
-  await builtInsFetches(send)[0];
+  await expect.poll(() => builtinsFetches(send).length).toBeGreaterThan(0);
+  await builtinsFetches(send)[0];
   const first = await remote.channels.create({
     name: `builtin_${id.create()}`,
     dataType: "float32",
@@ -185,7 +185,7 @@ describe("Losing the session with the built-in key fetch in flight", () => {
   const loseSession = async (end: (client: Synnax) => Promise<void>) => {
     const internal: Error[] = [];
     const client = createTestClient({ onInternalError: (e) => internal.push(e) });
-    const held = holdRequests(client, isBuiltInsFetch);
+    const held = holdRequests(client, isBuiltinsFetch);
     await client.connect();
     await expect.poll(() => held.sent()).toBeGreaterThan(0);
     await end(client);
