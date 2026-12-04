@@ -160,6 +160,27 @@ var _ = Describe("Entries", func() {
 				ToNot(Equal(impact.Token("delete", records, withPath(new("")))))
 		})
 
+		DescribeTable(
+			"Should change when only the notes of an entry change",
+			func(a, b []impact.Note) {
+				withNotes := func(notes []impact.Note) impact.Plan {
+					return impact.Plan{Entries: []impact.Entry{{
+						Record: rangeOf("1"),
+						Effect: impact.EffectKeep,
+						Notes:  notes,
+					}}}
+				}
+				Expect(impact.Token("rename_group", records, withNotes(a))).
+					ToNot(Equal(impact.Token("rename_group", records, withNotes(b))))
+			},
+			Entry("none and one", nil, []impact.Note{impact.NoteUnparsed}),
+			Entry(
+				"two kinds",
+				[]impact.Note{impact.NoteUnparsed},
+				[]impact.Note{impact.NoteBareRebind},
+			),
+		)
+
 		It("Should give each kind of change its own token", func() {
 			Expect(impact.Token("delete_groups", records, impact.Plan{})).
 				ToNot(Equal(impact.Token("ungroup_groups", records, impact.Plan{})))
