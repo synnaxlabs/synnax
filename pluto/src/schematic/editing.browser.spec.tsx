@@ -1455,6 +1455,7 @@ describe("Schematic editing", () => {
   describe("snap", () => {
     const HANDLES: Diagram.snap.State = { disabled: false, mode: "handles" };
     const PARTNER: Diagram.snap.State = { disabled: false, mode: "partner" };
+    const BOX: Diagram.snap.State = { disabled: false, mode: "box" };
 
     const onGrid = (v: number): boolean => {
       const cells = v / Diagram.snap.GRID;
@@ -1539,6 +1540,29 @@ describe("Schematic editing", () => {
       expect(document.querySelector(".pluto-diagram__snap-guide--x")).toBeNull();
       expect(toFlow(port("b", "1")).y).toBeCloseTo(target);
       await waitFor(async () => expect((await positionOf(s, "b")).y).not.toBe(300));
+    });
+
+    it("should leave a box resized from the top left where the pointer puts it", async () => {
+      const s = await renderSchematic(
+        [{ key: "b", position: { x: 100, y: 100 }, config: { variant: "box" } }],
+        [],
+        ["b"],
+        { snap: BOX },
+      );
+      const corner = center(
+        query('.react-flow__node[data-id="b"] .react-flow__resize-control.top.left'),
+      );
+      // A mouse event takes whole pixels, so the pointer travels exactly 13 px, and the
+      // view is at zoom 1. The corner keeps the aspect, so the top moves too.
+      const from = { x: Math.round(corner.x), y: Math.round(corner.y) };
+      await drag(from, xy.translate(from, { x: -13, y: 0 }));
+      await waitFor(async () => {
+        const { x, y } = await positionOf(s, "b");
+        expect(x).toBe(87);
+        expect(onGrid(x)).toBe(false);
+        expect(y).toBeLessThan(100);
+        expect(onGrid(y)).toBe(false);
+      });
     });
 
     describe("arrow keys", () => {
