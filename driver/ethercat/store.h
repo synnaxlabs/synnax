@@ -338,7 +338,7 @@ public:
 
     std::pair<std::optional<SlaveResource>, x::errors::Error>
     find(const SlaveResource &found) override {
-        using Where = synnax::ethercat::slave::Where;
+        using synnax::ethercat::slave::Where;
         const auto where = !found.key.is_nil() ? Where{.key = found.key}
                                                : Where{
                                                      .serial = found.serial,
