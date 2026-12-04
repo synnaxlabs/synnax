@@ -30,7 +30,9 @@ var _ = Describe("Purge check", func() {
 	nodeOn := func(ctx SpecContext) testutil.Node {
 		GinkgoHelper()
 		base := DeferClose(storagetestutil.OpenLayer(ctx))
-		tsDB := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(xfs.NewMem()))))
+		tsDB := DeferClose(
+			MustSucceed(cesium.Open(ctx, "", cesium.WithFS(xfs.NewMem()))),
+		)
 		StartRun(tsDB.Run)
 		return testutil.NewNode(ctx, distribution.LayerConfig{
 			Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
@@ -64,7 +66,8 @@ var _ = Describe("Purge check", func() {
 	) {
 		node := nodeOn(ctx)
 		idx, _ := orphans(ctx, node.Storage.TS)
-		// The data channel names idx, so Cesium keeps its files and lists it as deleted.
+		// The data channel names idx, so Cesium keeps its files and lists it as
+		// deleted.
 		Expect(node.Storage.TS.Delete([]cesium.ChannelKey{idx})).To(Succeed())
 		cfg, _ := serviceConfig(ctx, node, node.DB)
 		svc := DeferClose(MustSucceed(channel.OpenService(ctx, cfg)))

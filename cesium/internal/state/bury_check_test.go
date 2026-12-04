@@ -24,10 +24,14 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// emptySealed returns the identities of the sealed segments with no pointer in s.
-func emptySealed(s *state.Snapshot) []uint64 {
+// emptySealed returns the identities of the sealed segments with no pointer in chs. A
+// nil Channel holds none.
+func emptySealed(chs ...*state.Channel) []uint64 {
 	var ids []uint64
-	for _, ch := range s.Channels {
+	for _, ch := range chs {
+		if ch == nil {
+			continue
+		}
 		for seg := range ch.All() {
 			if seg.Sealed && len(seg.Pointers) == 0 {
 				ids = append(ids, seg.ID)
@@ -97,6 +101,10 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 			var wg sync.WaitGroup
 			wg.Go(func() { fail(st.Run(ctx)) })
 			wg.Go(func() { fail(l.Run(ctx)) })
+			DeferCleanup(func() {
+				cancel()
+				wg.Wait()
+			})
 			add := func(r log.Record) log.Ack {
 				var e log.Entry
 				e.Add(r)
@@ -110,14 +118,18 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 				}
 				pending = pending[:0]
 			}
+			// The readers' view drops a buried segment once the state applies the
+			// durable Seal, which is after its append returns.
 			expectNone := func(event string) {
 				GinkgoHelper()
-				Expect(emptySealed(MustSucceed(st.Snapshot()))).To(
+				Expect(emptySealed(MustSucceed(st.Snapshot()).Channels...)).To(
 					BeEmpty(),
 					"run key %d, after %s",
 					runKey,
 					event,
 				)
+				Eventually(func() []uint64 { return emptySealed(st.Channel(5)) }).
+					Should(BeEmpty(), "run key %d, readers after %s", runKey, event)
 			}
 			// Each writer creates a segment and commits zero to two samples, of which
 			// the last may not be durable. It then seals the segment, leaves it open
@@ -189,8 +201,8 @@ var _ = Describe("Check: a sealed segment with no pointer", func() {
 				snapshot := MustSucceed(s.Snapshot())
 				Expect(s.Close()).To(Succeed())
 				stop()
-				Expect(<-ran).To(Succeed())
-				Expect(emptySealed(snapshot)).To(
+				Eventually(ran).Should(Receive(Not(HaveOccurred())))
+				Expect(emptySealed(snapshot.Channels...)).To(
 					BeEmpty(),
 					"run key %d, crash image %d of %d",
 					runKey,

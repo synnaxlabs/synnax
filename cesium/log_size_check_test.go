@@ -55,9 +55,9 @@ func (f noNextLogFS) Open(name string, flag int) (xfs.File, error) {
 	return f.FS.Open(name, flag)
 }
 
-// fillLog creates the index clock and commits one synced sample of it at a time until
-// a write to log 1 ends past past, or, when past is 0, until the log refuses a commit.
-// It returns the error of the refused commit.
+// fillLog creates the index clock and commits one synced sample of it at a time until a
+// write to log 1 ends past past, or, when past is 0, until the log refuses a commit. It
+// returns the error of the refused commit.
 func fillLog(
 	ctx context.Context,
 	db *cesium.DB,
@@ -169,7 +169,9 @@ var _ = Describe("Check: the next log of a recovery past three quarters of a sma
 		It("Should switch to a whole new log of the log file size",
 			func(ctx SpecContext) {
 				disk, db, end, stop := opened(ctx)
-				Expect(fillLog(ctx, db, 1, end, size/4*3+32*log.BlockSize)).To(Succeed())
+				Expect(
+					fillLog(ctx, db, 1, end, size/4*3+32*log.BlockSize),
+				).To(Succeed())
 				image := MustSucceed(disk.Crash(fault.CrashConfig{}))
 				Expect(errors.Join(stop(), db.Close())).To(Succeed())
 				Expect(log.Prepare(image, 2, size)).To(Succeed())

@@ -177,8 +177,8 @@ var _ = Describe("Pointer log recovery breaker", func() {
 			cycle(ctx, disk, func(db *cesium.DB) {
 				Expect(db.CreateChannel(ctx, chs...)).To(Succeed())
 			})
-			// Each first read of a block gets one flipped bit, and a second read of
-			// the same bytes is good, as fault 5a reads.
+			// Each first read of a block gets one flipped bit, and a second read of the
+			// same bytes is good, as fault 5a reads.
 			image := MustSucceed(disk.Crash(fault.CrashConfig{
 				Image: fault.Config{RunKey: runKey, ReadCorruptionRate: 1},
 			}))

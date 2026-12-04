@@ -626,8 +626,8 @@ func asEngine(e *crashEngine) crash.Engine { return e }
 func withRefusedDelete(e *crashEngine) crash.Engine { return refusedDelete{e} }
 
 // refusedDelete is a crashEngine whose every commit then runs a transaction that
-// creates the channel x<k> and tries to delete the clock, which d<k> uses as its
-// index. The delete is refused, and the transaction commits the create.
+// creates the channel x<k> and tries to delete the clock, which d<k> uses as its index.
+// The delete is refused, and the transaction commits the create.
 type refusedDelete struct{ *crashEngine }
 
 func (e refusedDelete) Commit(
@@ -644,7 +644,10 @@ func (e refusedDelete) Commit(
 		w := e.svc.NewWriter(tx)
 		var restricted gorp.RestrictError
 		if err := w.Delete(ctx, e.clock.Key(), false); !errors.As(err, &restricted) {
-			return errors.Newf("the delete of the clock was not refused: %v", err)
+			return errors.Join(
+				errors.New("the delete of the clock was not refused"),
+				err,
+			)
 		}
 		return w.Create(ctx, &other)
 	})

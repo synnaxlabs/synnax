@@ -31,8 +31,8 @@ import (
 
 // deleteCases counts the crash images that a recovery finds in each state of a delete.
 type deleteCases struct {
-	// recorded is an intent whose record survived. The channel service writes an
-	// intent only after the delete of the record commits, so no image holds one.
+	// recorded is an intent whose record survived. The channel service writes an intent
+	// only after the delete of the record commits, so no image holds one.
 	recorded int
 	// committed is an intent whose record is gone.
 	committed int

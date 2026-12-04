@@ -226,8 +226,8 @@ var _ = Describe("Delete crash check, intents", func() {
 				}
 			}
 			Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
-			// The iterator holds the removals, so no clear goes in the file. The
-			// first batch ends 24 bytes before a block, so the second crosses it.
+			// The iterator holds the removals, so no clear goes in the file. The first
+			// batch ends 24 bytes before a block, so the second crosses it.
 			iter := MustSucceed(db.OpenIterator(cesium.IteratorConfig{
 				Bounds:   telem.TimeRangeMax,
 				Channels: keys,
@@ -263,8 +263,8 @@ var _ = Describe("Delete crash check, intents", func() {
 	})
 })
 
-// fileNames returns the names of the files and directories of the root of image and
-// of each directory in it.
+// fileNames returns the names of the files and directories of the root of image and of
+// each directory in it.
 func fileNames(image *fault.FS) []string {
 	GinkgoHelper()
 	var names []string

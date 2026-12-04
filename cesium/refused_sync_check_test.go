@@ -187,8 +187,8 @@ var _ = Describe("Check: a Sync that the full log refuses", func() {
 			Expect(write(ctx, b, keysB, 10, 11, 12)).To(Succeed())
 			Expect(write(ctx, a, keysA, 20, 21)).To(Succeed())
 			// Log 2 is not ready, so the log takes commits past three quarters, up to
-			// the delete reserve, then deletes into the reserve, where a Commit does not
-			// fit.
+			// the delete reserve, then deletes into the reserve, where a Commit does
+			// not fit.
 			const fence = log.MinFileSize - log.DeleteReserve
 			Expect(fillLog(ctx, db, filler, end, fence-4*log.BlockSize)).To(Succeed())
 			for key := cesium.ChannelKey(100); end.Load() <= fence; key++ {

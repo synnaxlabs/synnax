@@ -231,8 +231,8 @@ var _ = Describe("Pointer log open check", func() {
 		syncAll(disk, "")
 		var failures []string
 		for runKey := range uint64(8) {
-			// The first read of each block of the image flips one bit. A second read
-			// is good.
+			// The first read of each block of the image flips one bit. A second read is
+			// good.
 			image := MustSucceed(disk.Crash(fault.CrashConfig{
 				Image: fault.Config{RunKey: runKey, ReadCorruptionRate: 1},
 			}))
@@ -258,7 +258,9 @@ var _ = Describe("Pointer log open check", func() {
 		small := cesium.WithLogFileSize(telem.Size(size))
 		disk := MustSucceed(fault.New(fault.Config{}))
 		end := &atomic.Int64{}
-		db, closeDB := MustSucceed2(openLog(ctx, noNextLogFS{FS: disk, end: end}, small))
+		db, closeDB := MustSucceed2(
+			openLog(ctx, noNextLogFS{FS: disk, end: end}, small),
+		)
 		// The open fills log 1 with zeros.
 		end.Store(0)
 		Expect(fillLog(ctx, db, 1, end, size/4*3+32*log.BlockSize)).To(Succeed())
