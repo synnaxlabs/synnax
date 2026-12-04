@@ -744,6 +744,35 @@ describe("Shortcut", () => {
         expect(overlay).toHaveBeenCalledOnce();
         expect(item).not.toHaveBeenCalled();
       });
+
+      it("should give a key to an overlay that took the focus from its area", () => {
+        const palette = vi.fn();
+        const menu = vi.fn();
+        // A menu opened from a palette whose keys need the focus in its field.
+        const PaletteMenu = (): ReactElement => {
+          const ref = useRef<HTMLInputElement>(null);
+          return (
+            <Shortcut.Area active overlay>
+              <Provides command="palette.close" handler={palette} />
+              <Shortcut.Area active focus={ref}>
+                <input ref={ref} />
+                <Shortcut.Area active overlay>
+                  <Provides command="menu.close" handler={menu} />
+                  <button type="button">menu</button>
+                </Shortcut.Area>
+              </Shortcut.Area>
+            </Shortcut.Area>
+          );
+        };
+        renderAreas(<PaletteMenu />, {
+          "palette.close": ["Escape"],
+          "menu.close": ["Escape"],
+        });
+        focus("menu");
+        escape();
+        expect(menu).toHaveBeenCalledOnce();
+        expect(palette).not.toHaveBeenCalled();
+      });
     });
 
     it("should leave a press that no active area provides to the page", () => {
