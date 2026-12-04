@@ -288,7 +288,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				data: seconds(13, 20),
 				more: seconds(13, 30),
 			}))
-			Expect(iter.Error()).ToNot(HaveOccurred())
+			Expect(iter.Error()).To(Succeed())
 		})
 
 		It("Should keep the stamps of a key that a Delete took once a delete cuts "+
@@ -308,7 +308,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				data: seconds(15, 20),
 				more: seconds(15, 30),
 			}))
-			Expect(iter.Error()).ToNot(HaveOccurred())
+			Expect(iter.Error()).To(Succeed())
 		})
 
 		It("Should read every key from its last load once a delete cuts stamps of the "+
@@ -320,7 +320,7 @@ var _ = Describe("Delete on the pointer log", func() {
 			Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
 			Expect(step(17 * telem.Second)).To(Equal(both(seconds(13, 20)...)))
 			Expect(iter.SeekGE(20 * telem.SecondTS)).To(BeFalse())
-			Expect(iter.Error()).ToNot(HaveOccurred())
+			Expect(iter.Error()).To(Succeed())
 		})
 
 		It("Should keep reading every key of a clock that a Delete takes with them",
@@ -330,7 +330,7 @@ var _ = Describe("Delete on the pointer log", func() {
 				deleteKeys(db, all...)
 				Expect(iter.SeekGE(13 * telem.SecondTS)).To(BeTrue())
 				Expect(step(7 * telem.Second)).To(Equal(both(seconds(13, 20)...)))
-				Expect(iter.Error()).ToNot(HaveOccurred())
+				Expect(iter.Error()).To(Succeed())
 			})
 
 		It("Should leave out the samples that a delete of one key takes between two "+
@@ -369,7 +369,7 @@ var _ = Describe("Delete on the pointer log", func() {
 		Expect(iter.SeekGE(12 * telem.SecondTS)).To(BeFalse())
 		iter.Next(cesium.AutoSpan)
 		Expect(iter.Value().Get(data).Series).To(BeEmpty())
-		Expect(iter.Error()).ToNot(HaveOccurred())
+		Expect(iter.Error()).To(Succeed())
 	})
 
 	It("Should delete a range from the middle of the data of a key", func(
@@ -663,7 +663,7 @@ var _ = Describe("Delete on the pointer log", func() {
 					}
 				}
 			}
-			Expect(iter.Error()).ToNot(HaveOccurred())
+			Expect(iter.Error()).To(Succeed())
 			Expect(got).To(Equal([]int64{10, 11, 20, 21}))
 			Expect(iter.Close()).To(Succeed())
 			dir := strconv.FormatUint(uint64(data), 10)

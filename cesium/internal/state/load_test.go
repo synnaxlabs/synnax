@@ -65,7 +65,7 @@ var _ = Describe("Cuts", func() {
 			&log.Tombstone{Key: 6, Start: 1000, End: 2000},
 		})).To(Succeed())
 		Expect(s.Settle()).To(Succeed())
-		Expect(s.Err()).ToNot(HaveOccurred())
+		Expect(s.Err()).To(Succeed())
 		Expect(s.Channel(6).Cuts).To(BeZero())
 	})
 
