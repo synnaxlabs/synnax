@@ -279,9 +279,10 @@ func (s *Service) NewArcSymbolResolver(snap gorp.Snapshot) arc.SymbolResolver {
 
 // NewSubjectResolver returns a resolver like NewArcSymbolResolver that sees only the
 // channels that a subject can retrieve. A name finds the channel of that name at the
-// top level, and a path passes only folders that the subject can retrieve. access
-// returns whether the subject can retrieve a record, and the resolver calls it at each
-// lookup.
+// top level, and a path passes only folders that the subject can retrieve. The symbol
+// of a name holds, as Namesakes, the path of each channel in a folder of that name that
+// the subject can retrieve, so that an editor can warn. access returns whether the
+// subject can retrieve a record, and the resolver calls it at each lookup.
 func (s *Service) NewSubjectResolver(
 	snap gorp.Snapshot,
 	access func(context.Context) (func(resource.ID) bool, error),

@@ -187,16 +187,18 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		var (
 			db     *gorp.DB
 			svc    *channel.Service
+			groups *group.Service
 			folder group.Group
 		)
 		BeforeAll(func(ctx SpecContext) {
 			ShouldNotLeakGoroutines()
 			node := testutil.NewNode(ctx)
 			db = node.DB
-			cfg, groupSvc := serviceConfig(ctx, node, node.DB)
+			var cfg channel.ServiceConfig
+			cfg, groups = serviceConfig(ctx, node, node.DB)
 			svc = MustOpen(channel.OpenService(ctx, cfg))
 			folder = MustSucceed(
-				groupSvc.CreateOrRetrieve(ctx, "Stand A", resource.TypeChannel),
+				groups.CreateOrRetrieve(ctx, "Stand A", resource.TypeChannel),
 			)
 		})
 		create := func(ctx SpecContext, name string, g *group.Key) channel.Channel {
@@ -250,6 +252,32 @@ var _ = Describe("NewArcSymbolResolver", func() {
 			create(ctx, name, &folder.Key)
 			Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, name)).
 				To(HaveField("ID", int(top.Key())))
+		})
+
+		It("Should give a name, through a subject, the paths of the channels of that "+
+			"name in folders that the subject can see", func(ctx SpecContext) {
+			hidden := MustSucceed(
+				groups.CreateOrRetrieve(ctx, "Stand B", resource.TypeChannel),
+			)
+			name := UniqueChannelName()
+			top := create(ctx, name, nil)
+			create(ctx, name, &folder.Key)
+			create(ctx, name, &hidden.Key)
+			r := svc.NewSubjectResolver(db, func(
+				context.Context,
+			) (func(resource.ID) bool, error) {
+				return func(id resource.ID) bool {
+					return id != hidden.ResourceID()
+				}, nil
+			})
+			Expect(r.Resolve(ctx, name)).To(SatisfyAll(
+				HaveField("ID", int(top.Key())),
+				HaveField("Namesakes", ConsistOf(folder.Name+"."+name)),
+			))
+			Expect(r.Resolve(ctx, folder.Name+"."+name)).
+				To(HaveField("Namesakes", BeEmpty()))
+			Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, name)).
+				To(HaveField("Namesakes", BeEmpty()))
 		})
 	})
 })

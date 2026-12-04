@@ -93,8 +93,33 @@ func (r *symbolResolver) Resolve(
 	sym := r.toSymbol(ch)
 	if path {
 		sym.Name = name
+		return sym, nil
+	}
+	if r.access != nil {
+		if sym.Namesakes, err = r.namesakes(ctx, ch.Name); err != nil {
+			return nil, err
+		}
 	}
 	return sym, nil
+}
+
+// namesakes returns the path of each channel in a folder with name that the subject of
+// r can retrieve, leaving out a channel in a folder that the subject cannot retrieve.
+func (r *symbolResolver) namesakes(ctx context.Context, name string) ([]string, error) {
+	q, err := r.retrieve(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var channels []Channel
+	if err = q.
+		Where(MatchNames(name)).
+		Where(MatchHasGroup(true)).
+		Entries(&channels).
+		Exec(ctx, r.snap); err != nil {
+		return nil, err
+	}
+	_, paths, err := r.visiblePaths(ctx, channels)
+	return paths, err
 }
 
 // ResolveKey resolves the cluster channel with key.
@@ -131,27 +156,47 @@ func (r *symbolResolver) Search(
 		Entries(&results).Exec(ctx, r.snap); err != nil {
 		return nil, err
 	}
-	paths, err := Paths(ctx, r.snap, results)
+	results, paths, err := r.visiblePaths(ctx, results)
 	if err != nil {
 		return nil, err
 	}
-	var allowed func(resource.ID) bool
-	if r.access != nil {
-		if allowed, err = r.access(ctx); err != nil {
-			return nil, err
-		}
-	}
-	texts := PathTexts(paths)
-	symbols := make([]*symbol.Symbol, 0, len(results))
+	symbols := make([]*symbol.Symbol, len(results))
 	for i, ch := range results {
-		if allowed != nil && !paths[i].visible(allowed) {
-			continue
-		}
-		sym := r.toSymbol(ch)
-		sym.Name = texts[i]
-		symbols = append(symbols, sym)
+		symbols[i] = r.toSymbol(ch)
+		symbols[i].Name = paths[i]
 	}
 	return symbols, nil
+}
+
+// visiblePaths returns each of channels whose folders the subject of r can retrieve,
+// and the path of each.
+func (r *symbolResolver) visiblePaths(
+	ctx context.Context,
+	channels []Channel,
+) ([]Channel, []string, error) {
+	paths, err := Paths(ctx, r.snap, channels)
+	if err != nil {
+		return nil, nil, err
+	}
+	texts := PathTexts(paths)
+	if r.access == nil {
+		return channels, texts, nil
+	}
+	allowed, err := r.access(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var (
+		visible      = make([]Channel, 0, len(channels))
+		visibleTexts = make([]string, 0, len(channels))
+	)
+	for i, ch := range channels {
+		if paths[i].visible(allowed) {
+			visible = append(visible, ch)
+			visibleTexts = append(visibleTexts, texts[i])
+		}
+	}
+	return visible, visibleTexts, nil
 }
 
 // NewConsistentResolver returns a resolver that answers each name and key the way r

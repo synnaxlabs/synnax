@@ -225,7 +225,6 @@ func (s *Service) checkedRoot(
 		snap,
 		lookups,
 		channels,
-		parser.Config{AllowDashedNames: s.allowDashedNames()},
 		keys,
 	)
 	if err != nil {

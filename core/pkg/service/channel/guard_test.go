@@ -15,7 +15,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
@@ -74,7 +73,6 @@ var _ = Describe("BareGuard", Ordered, func() {
 			db,
 			lookups,
 			svc.NewCheckedResolver(db, lookups),
-			parser.Config{},
 			keys,
 		))
 		root := symbol.NewRoot(guard, stl.NewSymbols())
@@ -186,6 +184,19 @@ var _ = Describe("BareGuard", Ordered, func() {
 				To(Succeed())
 		})
 
+		It("Should pass a text that reads the kept channel by its path where a "+
+			"variable that it declares holds the name of the folder", func(
+			ctx SpecContext,
+		) {
+			name := UniqueChannelName()
+			kept := create(ctx, name, folder(ctx, "plant"))
+			Expect(compile(
+				ctx,
+				"func f() f64 {\n\tplant := 2.0\n\treturn plant."+name+" + plant\n}",
+				kept,
+			)).To(Succeed())
+		})
+
 		It("Should pass a text where a variable that it declares takes the bare name",
 			func(ctx SpecContext) {
 				name := UniqueChannelName()
@@ -210,7 +221,6 @@ var _ = Describe("BareGuard", Ordered, func() {
 				db,
 				lookups,
 				svc.NewCheckedResolver(db, lookups),
-				parser.Config{},
 				[]channel.Key{kept},
 			))
 			Expect(lookups.Unchanged(ctx, db)).To(BeTrue())

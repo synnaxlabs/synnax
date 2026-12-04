@@ -17,7 +17,6 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/arc"
-	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
@@ -32,7 +31,6 @@ import (
 // read.
 type BareGuard struct {
 	arc.SymbolResolver
-	cfg parser.Config
 	// held holds each kept channel in a folder, by descending key.
 	held []heldChannel
 	root *symbol.Symbol
@@ -46,14 +44,13 @@ type heldChannel struct {
 }
 
 // NewBareGuard returns a BareGuard over r for the kept channels with keys, as snap
-// holds them, for text read with cfg. It records their paths in lookups. A key that no
-// channel holds is left out. Call Bind before the compile.
+// holds them. It records their paths in lookups. A key that no channel holds is left
+// out. Call Bind before the compile.
 func (s *Service) NewBareGuard(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	lookups *Lookups,
 	r arc.SymbolResolver,
-	cfg parser.Config,
 	keys []Key,
 ) (*BareGuard, error) {
 	held, err := s.heldChannels(ctx, snap, keys)
@@ -66,7 +63,7 @@ func (s *Service) NewBareGuard(
 			return slices.Equal(held, again), err
 		})
 	}
-	return &BareGuard{SymbolResolver: r, cfg: cfg, held: held}, nil
+	return &BareGuard{SymbolResolver: r, held: held}, nil
 }
 
 // heldChannels returns each channel in a folder of keys, as snap holds it, by
@@ -149,7 +146,10 @@ func (g *BareGuard) Check(ctx context.Context, channels []types.Channels) error 
 			return err
 		}
 		if !readable {
-			diag.Add(diagnostics.Error(&bareReadError{held: h, cfg: g.cfg}, nil))
+			diag.Add(diagnostics.Error(
+				&bareReadError{held: h, hint: g.root.PathHint(h.path)},
+				nil,
+			))
 		}
 	}
 	if diag.Empty() {
@@ -176,7 +176,7 @@ func readsBare(channels []types.Channels, key Key) bool {
 // text cannot read its path.
 type bareReadError struct {
 	held heldChannel
-	cfg  parser.Config
+	hint string
 }
 
 // Error implements the error interface.
@@ -191,13 +191,5 @@ func (e *bareReadError) Error() string {
 
 // GetHint implements the hint interface of diagnostics.
 func (e *bareReadError) GetHint() string {
-	hint, unreadable := parser.UnreadableHint(e.held.path, e.cfg)
-	if !unreadable {
-		folder := e.held.path[:strings.IndexByte(e.held.path, pathSeparator)]
-		hint = fmt.Sprintf(
-			"an imported module holds a member at the path. rename the folder %q",
-			folder,
-		)
-	}
-	return hint + ", then write the path of the channel"
+	return e.hint + ", then write the path of the channel"
 }

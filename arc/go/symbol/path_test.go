@@ -200,6 +200,26 @@ var _ = Describe("Paths", func() {
 		})
 	})
 
+	DescribeTable(
+		"PathHint should say why the root cannot read a dotted name",
+		func(path, hint string) { Expect(root.PathHint(path)).To(Equal(hint)) },
+		Entry(
+			"a folder that Arc cannot lex",
+			"Stand A.pt",
+			`folder "Stand A" cannot be read in Arc yet. rename the folder`,
+		),
+		Entry(
+			"a channel name that Arc cannot lex",
+			"stand.pt 01",
+			`channel name "pt 01" cannot be read in Arc yet. rename the channel`,
+		),
+		Entry(
+			"a path that a module member also holds",
+			"valves.open",
+			`an imported module holds a member at the path. rename the folder "valves"`,
+		),
+	)
+
 	It("Should find a channel by key through the key lookup only", func(
 		ctx SpecContext,
 	) {

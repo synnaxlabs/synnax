@@ -113,6 +113,39 @@ var _ = Describe("Path rename", func() {
 			Entry("a graph function body", body("{ return inf }")),
 		)
 
+		DescribeTable(
+			"Should write a path whose first folder a symbol that the text declares "+
+				"also names",
+			func(ctx SpecContext, text, written string) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{1: f64("pt")},
+					map[v1.Key]string{1: "plant.pt"},
+				)
+				res := MustSucceed(w.Rewrite(ctx, program(text)))
+				Expect(res.Text).To(Equal(written))
+				Expect(res.References).To(ConsistOf(SatisfyAll(
+					HaveField("Kept", false),
+					HaveField("Captured", false),
+				)))
+			},
+			Entry(
+				"a variable",
+				"func f() f64 {\n\tplant := 1.0\n\treturn pt + plant\n}",
+				"func f() f64 {\n\tplant := 1.0\n\treturn plant.pt + plant\n}",
+			),
+			Entry(
+				"a parameter",
+				"func f(plant f64) f64 {\n\treturn pt + plant\n}",
+				"func f(plant f64) f64 {\n\treturn plant.pt + plant\n}",
+			),
+			Entry(
+				"a function",
+				"func plant() f64 {\n\treturn 1.0\n}\nfunc f() f64 {\n\treturn pt\n}",
+				"func plant() f64 {\n\treturn 1.0\n}\n"+
+					"func f() f64 {\n\treturn plant.pt\n}",
+			),
+		)
+
 		It("Should write each path that a text can take when it keeps another", func(
 			ctx SpecContext,
 		) {
