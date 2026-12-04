@@ -36,6 +36,7 @@ type dpTask struct {
 	Keys    []uint32
 	Index   uint32
 	Plotted []uint32
+	Linked  []gorp.Target
 }
 
 func (t dpTask) GorpKey() string { return t.Key }
@@ -115,6 +116,23 @@ var _ = Describe("Drop", func() {
 							},
 						},
 					),
+					gorp.NewTargetReference(gorp.TargetReferenceConfig[string, dpTask]{
+						Name:     "linked",
+						Tables:   []string{"channel"},
+						OnDelete: gorp.Restrict,
+						Kind:     gorp.Use,
+						Targets: func(t *dpTask) []gorp.Target {
+							return slices.Clone(t.Linked)
+						},
+						Drop: func(t *dpTask, target gorp.Target) {
+							t.Linked = slices.DeleteFunc(
+								t.Linked,
+								func(v gorp.Target) bool {
+									return v == target
+								},
+							)
+						},
+					}),
 					pdChannelRef("index", gorp.Restrict, func(t *dpTask) []uint32 {
 						return []uint32{t.Index}
 					}, 0),
@@ -275,6 +293,25 @@ var _ = Describe("Drop", func() {
 				Expect(t.Entries).To(Equal([]dpEntry{{Command: 3, State: 4}}))
 				Expect(t.Keys).To(Equal([]uint32{3}))
 			})
+
+		It(
+			"Should remove a target that a target reference holds",
+			func(ctx SpecContext) {
+				open(ctx)
+				create(ctx, dpTask{
+					Key: "t",
+					Linked: []gorp.Target{
+						gorp.NewTarget("channel", uint32(1)),
+						gorp.NewTarget("channel", uint32(3)),
+					},
+				})
+				Expect(deleteDropping(ctx, []uint32{1}, pick(task("t")))).To(Succeed())
+				Expect(exists(ctx, 1)).To(BeFalse())
+				Expect(retrieve(ctx, "t").Linked).To(Equal([]gorp.Target{
+					gorp.NewTarget("channel", uint32(3)),
+				}))
+			},
+		)
 
 		It("Should drop an entry once when both of its channels go",
 			func(ctx SpecContext) {

@@ -440,6 +440,10 @@ describe("impact dialog", () => {
           [BLOCKS, REMOVE, DELETE_TASK].find((n) => o.textContent.startsWith(n)),
         );
       expect(options).toEqual([BLOCKS, REMOVE, DELETE_TASK]);
+      screen.getByRole("option", {
+        name: (n) =>
+          n.includes("The task stays without each entry that uses the channel."),
+      });
     });
 
     it("keeps the task without the deleted channel when Remove from task picks it", async () => {
@@ -525,6 +529,20 @@ describe("impact dialog", () => {
       expect(removed).toHaveLength(2);
       for (const t of tasks) screen.getByText(t.name);
       expect(screen.getAllByText("Start the task to use the change.")).toHaveLength(2);
+    });
+
+    it("names the channels in the status of a delete of several", async () => {
+      const a = await createVirtualChannel(client);
+      const b = await createVirtualChannel(client);
+      const task = await createReadTask(client, [a.key, b.key]);
+      await openDelete(client, [a, b], createElement(UncappedFeed));
+      await findChoiceOf(task.name);
+      await settle();
+      await pickChoice(task.name, REMOVE);
+      await waitForDelete();
+      fireEvent.click(findLastButton("Delete"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await screen.findByText("Removed channels from task");
     });
 
     it("starts each check of a group with a selector at the selector's edge", async () => {

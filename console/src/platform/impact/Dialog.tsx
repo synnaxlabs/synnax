@@ -460,8 +460,8 @@ const choiceDescriptionOf = (choice: Choice, plural: boolean): string => {
       return "Nothing is deleted.";
     case "drop":
       return plural
-        ? "The task stays without the deleted channels."
-        : "The task stays without the channel.";
+        ? "The task stays without each entry that uses a deleted channel."
+        : "The task stays without each entry that uses the channel.";
     case "delete":
       return "The task is deleted too.";
   }
@@ -1154,7 +1154,9 @@ const Dialog = ({
           addStatus({
             variant: "success",
             name: nameOf({ entry: e, resource: view.resources.get(recordKey(e)) }),
-            message: "Removed channel from task",
+            message: plural
+              ? "Removed channels from task"
+              : "Removed channel from task",
             description: "Start the task to use the change.",
           });
       close();
