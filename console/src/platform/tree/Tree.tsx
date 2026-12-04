@@ -36,7 +36,7 @@ import { Clipboard } from "@/platform/clipboard";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import type { Source } from "@/platform/tree/children";
-import { useContextMenus, useItems } from "@/platform/tree/context";
+import { CopyCommandContext, useContextMenus, useItems } from "@/platform/tree/context";
 import { LIMIT } from "@/platform/tree/createSearch";
 import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
 import { DefaultItem, type Item } from "@/platform/tree/item";
@@ -360,7 +360,9 @@ const Internal = ({
 
   return (
     <Context value={{ store, ...dragAndDrop }}>
-      <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      <CopyCommandContext value={Shortcut.COPY_COMMAND}>
+        <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      </CopyCommandContext>
       {renameID != null && RenameItem?.renamable === true ? (
         <RenameItem.OnRename>
           {(onRename) => (
