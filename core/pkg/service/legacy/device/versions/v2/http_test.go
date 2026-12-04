@@ -35,6 +35,7 @@ func migrateProperties(
 	deviceMake string,
 	stored msgpack.EncodedJSON,
 ) msgpack.EncodedJSON {
+	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	d := v2.Device{Key: "server", Make: deviceMake, Properties: stored}

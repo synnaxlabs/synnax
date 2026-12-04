@@ -771,6 +771,7 @@ TEST(HTTPScanTask, ScanHealthCheckEmptyPointerComparesWholeBody) {
     server.stop();
 }
 
+/// @brief it should quote at most MAX_BODY_EXCERPT_SIZE bytes of a mismatched value.
 TEST(HTTPScanTask, ScanHealthCheckCapsTheMismatchedValue) {
     const std::string long_value(MAX_BODY_EXCERPT_SIZE * 2, 'a');
     testutil::Server server(
