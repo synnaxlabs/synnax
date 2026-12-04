@@ -42,6 +42,7 @@ jobs:
     name: Write the prompts
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     outputs:
       themes: ${{ steps.prompt.outputs.themes }}
@@ -76,6 +77,7 @@ jobs:
       - name: Write the prompts
         id: prompt
         env:
+          GH_TOKEN: ${{ github.token }}
           THEME: ${{ inputs.theme || 'all' }}
         run: |
           echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
@@ -87,6 +89,14 @@ jobs:
           [ "$THEME" = all ] || THEMES=("$THEME")
           echo "themes=$(jq --compact-output --null-input '$ARGS.positional' \
             --args "${THEMES[@]}")" >> "$GITHUB_OUTPUT"
+          # Prints what the last run of the theme on main did not reach.
+          start() {
+            local name="progress-nightly-$1" dir="$RUNNER_TEMP/progress/$1"
+            python3 -I .github/scripts/agent_progress.py fetch "$name" "$dir" \
+              --repo "$GITHUB_REPOSITORY" || true
+            python3 -I .github/scripts/agent_progress.py start \
+              --previous "$dir/progress.json"
+          }
           for theme in "${THEMES[@]}"; do
             EOF=$(openssl rand -hex 16)
             {
@@ -100,6 +110,12 @@ jobs:
                   --language "${theme#duplication-}" --top 40
               else
                 cat ".github/agents/nightly/$theme.md"
+              fi
+              entries=$(start "$theme")
+              if [ -n "$entries" ]; then
+                printf '\n## Start here\n\nWork these first, in this order.\n\n'
+                mapfile -t list <<< "$entries"
+                printf -- '- %s\n' "${list[@]}"
               fi
               printf '\nToday is %s. The theme is %s.\n' "$(date -u +%F)" "$theme"
               echo "End each PR body with the line \`Nightly run $GITHUB_RUN_ID: $theme\`."
