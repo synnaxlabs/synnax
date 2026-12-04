@@ -465,6 +465,23 @@ var _ = Describe("Tombstone", func() {
 		},
 	)
 
+	It("Should take the commit of a writer on a key with a delete in flight", func() {
+		a.s, a.seq = s, sample().Sequence
+		run(s)
+		d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
+		w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+			Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+			Clock: 5,
+			Start: 40,
+		}))
+		seg, ok := MustSucceed2(w.Held(6))
+		Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
+		n := MustSucceed(w.NewAlignment())
+		Expect(w.Commit(commit(1, n, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
+			To(Succeed())
+		Expect(d.Release()).To(Succeed())
+	})
+
 	Describe("A writer open that reaches a delete in flight", func() {
 		type opened struct {
 			W   *state.Writer
@@ -725,24 +742,6 @@ var _ = Describe("Tombstone", func() {
 			again := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 25, 35))
 			Expect(again.Release()).To(Succeed(), "the refused delete claims no key")
 		})
-
-		It("Should take the commit of a writer on a key with a delete in flight",
-			func() {
-				// The log of this spec applies each Reserve, which the writer needs.
-				a.s, a.seq = s, seq
-				d := MustSucceed(s.BeginDelete([]uint32{6}, s.Drops(), 15, 25))
-				w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
-					Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
-					Clock: 5,
-					Start: 40,
-				}))
-				seg, ok := MustSucceed2(w.Held(6))
-				Expect(ok).To(BeTrue(), "the writer takes over open segment 3")
-				n := MustSucceed(w.NewAlignment())
-				Expect(w.Commit(commit(1, n, 0, 40, 40, slot(seg.ID, seg.Length+4)))).
-					To(Succeed())
-				Expect(d.Release()).To(Succeed())
-			})
 
 		It("Should fail a delete that waits for another delete when the state closes",
 			func() {

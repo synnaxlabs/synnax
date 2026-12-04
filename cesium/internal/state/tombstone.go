@@ -442,11 +442,9 @@ type beginDeleteRequest struct {
 func (r *beginDeleteRequest) fail(err error) { r.d.done <- err }
 
 func (r *beginDeleteRequest) run(s *State) {
-	for _, key := range r.keys {
-		if s.core.dropped[key] > r.drops {
-			r.d.done <- channel.Wrap(key, channel.ErrNotFound)
-			return
-		}
+	if err := s.core.checkDropped(r.keys, r.drops); err != nil {
+		r.d.done <- err
+		return
 	}
 	last := r.end - 1
 	entries := make([]*keyEntry, 0, len(r.keys))
@@ -518,7 +516,7 @@ func (r *beginDeleteRequest) run(s *State) {
 // view that the delete leaves. A key that the state does not hold gets no claim. drops
 // is the value of Drops when the caller read the channels of keys: BeginDelete returns
 // an error that wraps channel.ErrNotFound, and claims nothing, when a later Drop took
-// one of keys, before or during the wait.
+// one of keys before the claim, on the first check or on a check after a wait.
 func (s *State) BeginDelete(
 	keys []uint32,
 	drops uint64,

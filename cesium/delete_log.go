@@ -75,7 +75,8 @@ func (db *DB) removeDeleted(ctx context.Context) {
 		))
 		return
 	}
-	// A key with a live intent gains no claim, as OpenWriter refuses it.
+	// A key with a live intent gains no writer claim, as OpenWriter refuses it. A
+	// delete may still claim it, and the state then refuses its Tombstone of the key.
 	claimed, err := db.engine.state.Claimed(snapshot.Intents)
 	if err != nil {
 		db.errorHandler(errors.Mark(
