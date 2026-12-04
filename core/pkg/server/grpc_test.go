@@ -115,6 +115,32 @@ var _ = Describe("gRPC", func() {
 		Eventually(closed, 5*time.Second).Should(Receive(Succeed()))
 	})
 
+	It(
+		"Should close a silent connection 35 seconds after its last frame by default",
+		func() {
+			b := MustSucceed(server.Serve(server.Config{
+				Listeners: []server.Listener{{Address: "localhost:0"}},
+				Security:  server.SecurityConfig{Insecure: new(true)},
+				Branches:  []server.Branch{&server.GRPCBranch{}},
+			}))
+			DeferCleanup(b.Close)
+			conn := MustSucceed(net.Dial("tcp", b.Addresses()[0].String()))
+			DeferCleanup(conn.Close)
+			MustSucceed(conn.Write([]byte(
+				"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00",
+			)))
+			Expect(conn.SetReadDeadline(time.Now().Add(time.Minute))).To(Succeed())
+			closed := make(chan error, 1)
+			go func() {
+				_, err := io.Copy(io.Discard, conn)
+				closed <- err
+			}()
+			// The Core pings after 15 s with no frame, and closes 20 s later.
+			Consistently(closed, 30*time.Second).ShouldNot(Receive())
+			Eventually(closed, 10*time.Second).Should(Receive(Succeed()))
+		},
+	)
+
 	It("Should keep a stream open while its client pings every 10 seconds", func(
 		ctx SpecContext,
 	) {

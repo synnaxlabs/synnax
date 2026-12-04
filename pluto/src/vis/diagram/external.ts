@@ -16,6 +16,7 @@ export * from "@/vis/diagram/Context";
 export * from "@/vis/diagram/controls";
 export * from "@/vis/diagram/Diagram";
 export * from "@/vis/diagram/menu";
+export * from "@/vis/diagram/snap";
 export * from "@/vis/diagram/useTriggers";
 export * from "@/vis/diagram/util";
 

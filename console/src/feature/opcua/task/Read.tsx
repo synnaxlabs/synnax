@@ -109,8 +109,8 @@ const getChannelKeyAndID: ChannelKeyAndIDGetter<ReadChannel> = ({ channel, key }
   id: Task.getChannelNameID(key),
 });
 
-const resolve = (device: Device.Device, ch: ReadChannel) => ({
-  channel: Device.readChannel(Device.fromProperties(device.properties), ch),
+const resolve = (bindings: Device.Bindings, ch: ReadChannel) => ({
+  channel: Device.readChannel(bindings, ch),
 });
 
 const TaskForm: FC = createForm<ReadChannel>({

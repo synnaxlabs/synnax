@@ -72,7 +72,13 @@ export const isAlphanumericKey = (key: Key): key is AlphanumericKey =>
 
 // The printable keys outside the alphanumeric set. Every other Key names an action
 // (Enter, Escape, the arrows) rather than a character.
-const PUNCTUATION_KEYS_SET = new Set<Key>(["Equal", "Minus", "Period", "Space"]);
+const PUNCTUATION_KEYS_SET = new Set<Key>([
+  "Equal",
+  "Minus",
+  "Period",
+  "Quote",
+  "Space",
+]);
 
 /** @returns whether pressing the key types a character. */
 export const isTextEntryKey = (key: Key): boolean =>
@@ -94,6 +100,7 @@ export const KEYS = [
   "Equal",
   "Minus",
   "Period",
+  "Quote",
   "PageUp",
   "PageDown",
   "End",
@@ -440,6 +447,6 @@ export const PASTE: Trigger = ["Control", "V"];
 /** The standard group shortcut. */
 export const GROUP: Trigger = ["Control", "G"];
 /** The standard ungroup shortcut. */
-export const UNGROUP: Trigger = ["Control", "U"];
+export const UNGROUP: Trigger = ["Control", "Shift", "G"];
 /** The escape key on its own. */
 export const ESCAPE: Trigger = ["Escape"];

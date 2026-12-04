@@ -25,7 +25,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -146,20 +145,17 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	rename := func(ctx context.Context, key master.Key, name string) error {
-		return w.ApplyUpdate(
-			ctx,
-			key,
-			master.Update{Variant: master.ConfigurationUpdate{
-				Configuration: master.Configuration{Name: name},
-			}},
-		)
+	set := func(ctx context.Context, key master.Key, path string, value any) error {
+		return w.Apply(ctx, key, master.NewSetAction(master.SetPayload{
+			Path:  []string{path},
+			Value: value,
+		}))
 	}
 
 	Describe("Status", func() {
 		It("Should rename the status with the master", func(ctx SpecContext) {
 			m := create(ctx)
-			Expect(rename(ctx, m.Key, "Renamed")).To(Succeed())
+			Expect(set(ctx, m.Key, "name", "Renamed")).To(Succeed())
 			Expect(statusOf(ctx, m).Name).To(Equal("Renamed"))
 		})
 
@@ -167,11 +163,7 @@ var _ = Describe("Writer", func() {
 			m := create(ctx)
 			other := rack.Rack{Name: "Other"}
 			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
-			Expect(
-				w.ApplyUpdate(ctx, m.Key, master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{Rack: other.Key, Interface: m.Interface},
-				}}),
-			).To(Succeed())
+			Expect(set(ctx, m.Key, "rack", other.Key)).To(Succeed())
 			Expect(statusOf(ctx, m).Details.Rack).To(Equal(other.Key))
 		})
 
@@ -180,86 +172,10 @@ var _ = Describe("Writer", func() {
 		) {
 			m := create(ctx)
 			Expect(stat.NewWriter(tx).DeleteOwned(ctx, m.ResourceID())).To(Succeed())
-			Expect(rename(ctx, m.Key, "Renamed")).To(Succeed())
+			Expect(set(ctx, m.Key, "name", "Renamed")).To(Succeed())
 			s := statusOf(ctx, m)
 			Expect(s.Message).To(Equal("Waiting for the Driver"))
 			Expect(s.Name).To(Equal("Renamed"))
-		})
-	})
-
-	Describe("Apply", func() {
-		It("Should write the identity and keep the configuration", func(
-			ctx SpecContext,
-		) {
-			m := create(ctx)
-			order := []uuid.UUID{uuid.New(), uuid.New()}
-			Expect(
-				w.ApplyUpdate(ctx, m.Key, master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{
-						Rack:        m.Rack,
-						Interface:   "eth1",
-						NetworkName: "Ethernet 2",
-						Slaves:      order,
-					},
-				}}),
-			).To(Succeed())
-			got := retrieve(ctx, m.Key)
-			Expect(got.Interface).To(Equal("eth1"))
-			Expect(got.Slaves).To(Equal(order))
-			Expect(got.NetworkName).To(Equal("Ethernet 2"))
-			Expect(got.Name).To(Equal(m.Name))
-		})
-
-		It("Should write the configuration and keep the identity", func(
-			ctx SpecContext,
-		) {
-			m := create(ctx)
-			Expect(w.ApplyUpdate(ctx, m.Key, master.Update{
-				Variant: master.ConfigurationUpdate{
-					Configuration: master.Configuration{Name: "Bench bus"},
-				},
-			})).To(Succeed())
-			got := retrieve(ctx, m.Key)
-			Expect(got.Name).To(Equal("Bench bus"))
-			Expect(got.Interface).To(Equal(m.Interface))
-		})
-
-		It("Should reject a bus order that repeats a slave", func(ctx SpecContext) {
-			m := create(ctx)
-			k := uuid.New()
-			Expect(
-				w.ApplyUpdate(ctx, m.Key, master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{
-						Rack:      m.Rack,
-						Interface: m.Interface,
-						Slaves:    []uuid.UUID{k, uuid.New(), k},
-					},
-				}}),
-			).To(MatchError(validate.ErrValidation))
-			Expect(retrieve(ctx, m.Key).Slaves).To(BeEmpty())
-		})
-
-		It("Should reject an identity without an interface", func(ctx SpecContext) {
-			m := create(ctx)
-			Expect(
-				w.ApplyUpdate(ctx, m.Key, master.Update{Variant: master.IdentityUpdate{
-					Identity: master.Identity{Rack: m.Rack},
-				}}),
-			).To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should reject an update with no field group", func(ctx SpecContext) {
-			m := create(ctx)
-			Expect(w.ApplyUpdate(ctx, m.Key, master.Update{})).
-				To(MatchError(validate.ErrValidation))
-		})
-
-		It("Should return not found for a missing master", func(ctx SpecContext) {
-			Expect(w.ApplyUpdate(ctx, uuid.New(), master.Update{
-				Variant: master.ConfigurationUpdate{
-					Configuration: master.Configuration{Name: "Bus"},
-				},
-			})).To(MatchError(query.ErrNotFound))
 		})
 	})
 

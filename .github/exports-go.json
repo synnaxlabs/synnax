@@ -11,12 +11,6 @@
   ],
   "pending": [
     {
-      "module": "cesium",
-      "package": "github.com/synnaxlabs/cesium",
-      "name": "ErrChannelNotFound",
-      "caller": "sy-6397-move-cesium-sessions-to-the-framer-and-fix-channel"
-    },
-    {
       "module": "arc/go",
       "package": "github.com/synnaxlabs/arc/join",
       "name": "Config",
@@ -79,31 +73,6 @@
       "receiver": "Join",
       "name": "Load",
       "caller": "https://linear.app/synnax/issue/SY-6396"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "ReferenceID",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "ReferenceInfo",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "receiver": "DB",
-      "name": "References",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
-    },
-    {
-      "module": "gorp",
-      "package": "github.com/synnaxlabs/gorp",
-      "name": "RetargetOnly",
-      "caller": "https://linear.app/synnax/issue/SY-6526"
     },
     {
       "module": "cesium",
@@ -712,18 +681,6 @@
       "module": "x/go",
       "package": "github.com/synnaxlabs/x/math",
       "name": "ErrOverflow",
-      "caller": "sy-5707-g115-codecs"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/math",
-      "name": "MustNarrow",
-      "caller": "sy-5707-g115-codecs"
-    },
-    {
-      "module": "x/go",
-      "package": "github.com/synnaxlabs/x/math",
-      "name": "Reinterpret",
       "caller": "sy-5707-g115-codecs"
     },
     {

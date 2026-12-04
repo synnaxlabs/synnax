@@ -47,7 +47,3 @@ export const typedLabJackDevices = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes Modbus
 // servers in their typed table. Turns on when the Driver reads them.
 export const typedModbusServers = false;
-// Owner: Emiliano Bonilla. Umbrella: SY-6757. Removed in 0.64.
-export const symbolMotion = IS_DEV || import.meta.env.VITE_FLAGS_ENABLED === "true";
-// Owner: Emiliano Bonilla. Umbrella: SY-6323. Removed in 0.64.
-export const bus = IS_DEV || import.meta.env.VITE_FLAGS_ENABLED === "true";

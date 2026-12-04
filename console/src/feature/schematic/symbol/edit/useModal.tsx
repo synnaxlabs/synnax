@@ -42,7 +42,6 @@ import { StateInspector } from "@/feature/schematic/symbol/edit/StateInspector";
 import { StateStrip } from "@/feature/schematic/symbol/edit/StateStrip";
 import { useConfirmSave } from "@/feature/schematic/symbol/edit/useConfirmSave";
 import { Spec } from "@/feature/schematic/symbol/spec";
-import { FLAGS } from "@/flags";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
@@ -260,11 +259,9 @@ const Editor = ({
     if (name.trim() === "") select({ parts: [], shapes: [] });
     const spec = form.get(path.data).value;
     // A fill motion that cannot draw stops the save and selects its part, whose
-    // inspector shows why. The inspector shows the issues only with the flag on.
-    if (FLAGS.symbolMotion) {
-      const [part] = Spec.levelIssues(spec).keys();
-      if (part != null) return selectPart(part);
-    }
+    // inspector shows why.
+    const [part] = Spec.levelIssues(spec).keys();
+    if (part != null) return selectPart(part);
     const uses = stored.data?.uses ?? [];
     if (stored.data != null && uses.length > 0) {
       const next = form.get(path.data).value;

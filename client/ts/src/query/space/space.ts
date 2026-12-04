@@ -9,7 +9,7 @@
 
 import {
   array,
-  type destructor,
+  destructor,
   errors,
   map,
   type record,
@@ -49,7 +49,7 @@ import type { Data, FetchOptions, Params } from "@/query/types";
  *    full answer that loses a member refetches to fill the slot.
  * 3. server-computed — any other field named in `serverFields` is set on the
  *    query, `serverComputed` holds, or neither `keyOf` nor `matches` applies:
- *    debounced wholesale refetch.
+ *    throttled wholesale refetch.
  */
 export interface Config<
   P extends Params,
@@ -215,12 +215,13 @@ interface Query<
   pendingRechecks?: Set<K>;
   /** Counts fetches and resets. A refetch applies only while it is the newest. */
   generation: number;
-  /** Keys rechecked while a refetch was in flight, replayed over its answer. */
+  /** Keys rechecked while a refetch is in flight, replayed over its answer. Set only
+   *  while the refetch of the current generation is in flight. */
   refetchRechecks?: Set<K>;
   /** Set when a full limited answer lost a member: it may leave out matches until a
    *  server answer replaces it. */
   vacated?: boolean;
-  /** Set when a fetch in flight deferred a refetch; honored on settle. */
+  /** Set when a fetch or refetch in flight deferred a refetch; honored when it ends. */
   refetchOnSettle?: boolean;
   /** Set when the stream reconnected during a fetch in flight. The fetch may predate
    *  the reconnect, so the query refetches on settle, even when the fetch failed. */
@@ -432,8 +433,10 @@ export class Space<
    * answer on every change or deletion. Maintenance for the query runs while at least
    * one subscriber exists and survives the last unsubscribe by the grace window, so a
    * quick remount skips the reconfirm refetch. Returns a destructor that unsubscribes.
+   * A closed space subscribes nothing.
    */
   onChange(params: P, handler: ChangeHandler<D>): destructor.Destructor {
+    if (this.closed) return destructor.NOOP;
     void startStreaming(this.hooks, (exc) => this.report(exc));
     const query = this.ensure(params);
     query.handlers.add(handler);
@@ -441,8 +444,8 @@ export class Space<
     if (query.teardown == null) this.maintain(query);
     else if (this.staleFor(query)) this.scheduleRefetch(query);
     return () => {
-      query.handlers.delete(handler);
-      if (query.handlers.size > 0) return;
+      // A second release, or one after close, finds no handler, so it does nothing.
+      if (!query.handlers.delete(handler) || query.handlers.size > 0) return;
       if (this.grace.isZero) return this.teardownQuery(query);
       query.idleSince = this.clock();
       this.armSweep();
@@ -472,6 +475,8 @@ export class Space<
         clearTimeout(query.refetchTimer);
         query.refetchTimer = undefined;
       }
+      query.refetchOnSettle = false;
+      query.refetchRechecks = undefined;
       query.state = { variant: "unfetched" };
       query.generation++;
       query.handlers.forEach((handler) => {
@@ -498,8 +503,8 @@ export class Space<
       this.sweepTimer = undefined;
     }
     this.queries.forEach((query) => {
-      query.teardown?.forEach((d) => d());
-      if (query.refetchTimer != null) clearTimeout(query.refetchTimer);
+      this.teardownQuery(query);
+      query.handlers.clear();
     });
     this.queries.clear();
   }
@@ -744,6 +749,8 @@ export class Space<
       clearTimeout(query.refetchTimer);
       query.refetchTimer = undefined;
     }
+    query.refetchOnSettle = false;
+    query.refetchRechecks = undefined;
     const basis = this.basis();
     query.generation++;
     const promise = this.config.fetch(query.params, options).then(
@@ -824,9 +831,11 @@ export class Space<
           })
         )
           this.report(reason);
+        this.refetchDeferred(query);
         return;
       }
       query.state = { variant: "error", error: errors.fromUnknown(reason) };
+      this.refetchDeferred(query);
       return;
     }
     if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
@@ -836,6 +845,14 @@ export class Space<
     // applies again.
     this.applyRechecks(query, rechecks);
     this.touch(query);
+    this.refetchDeferred(query);
+  }
+
+  /** Schedules the refetch that a change during the ended refetch deferred. */
+  private refetchDeferred(query: Query<P, K, D, V>): void {
+    if (query.refetchOnSettle !== true) return;
+    query.refetchOnSettle = false;
+    if (query.teardown != null) this.scheduleRefetch(query);
   }
 
   /** The connection epoch, or null when change delivery is off. */
@@ -882,18 +899,18 @@ export class Space<
   }
 
   private scheduleRefetch(query: Query<P, K, D, V>): void {
-    // A fetch in flight publishes its own keys on settle, and a refetch racing
-    // it resolves into a state its result no longer matches, so it is dropped.
-    if (query.state.variant === "loading") {
+    // A fetch in flight can predate the change, and a refetch that starts before it
+    // settles drops its answer. So the change refetches once the fetch ends.
+    if (query.state.variant === "loading" || query.refetchRechecks != null) {
       query.refetchOnSettle = true;
       return;
     }
-    if (query.refetchTimer != null) clearTimeout(query.refetchTimer);
-    const wait = DEFAULT_DEBOUNCE.milliseconds;
+    // A set timer stays, so a steady stream of changes cannot hold the refetch off.
+    if (query.refetchTimer != null) return;
     query.refetchTimer = setTimeout(() => {
       query.refetchTimer = undefined;
       void this.refetch(query);
-    }, wait);
+    }, DEFAULT_DEBOUNCE.milliseconds);
   }
 
   private isServerComputed(params: P): boolean {
@@ -956,7 +973,7 @@ export class Space<
     }
 
     if (this.isServerComputed(params) || (key == null && matches == null)) {
-      // Rule 3: server-computed. Any change triggers a debounced wholesale refetch, and
+      // Rule 3: server-computed. Any change triggers a throttled wholesale refetch, and
       // membership is never patched locally. A change to a current member's entry
       // notifies immediately, so optimistic writes render without waiting on the
       // refetch.

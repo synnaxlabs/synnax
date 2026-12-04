@@ -49,7 +49,6 @@ struct OutputEntry;
 struct ReadBinding;
 struct Order;
 struct PDOs;
-struct Configuration;
 struct RetrieveRequest;
 struct Slave;
 struct Identity;
@@ -547,7 +546,8 @@ struct ReadBinding {
 
 /// @brief Order is a sort of slaves.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -581,48 +581,11 @@ struct PDOs {
     from_proto(const ::service::ethercat_slave::pb::PDOs &pb);
 };
 
-/// @brief Configuration holds the slave fields that the user owns.
-struct Configuration {
-    /// @brief name is a human-readable name for the slave.
-    std::string name;
-    /// @brief identifier is the prefix of the slave's channel names. The slave is
-    /// unconfigured while it is empty.
-    std::string identifier = "";
-    /// @brief disabled is whether the Driver leaves the slave out of the tasks it runs.
-    bool disabled = false;
-    /// @brief op_mode is the synchronization mode the Driver sets up. Absent lets the
-    /// Driver pick it.
-    std::optional<OpModeChoice> op_mode;
-    /// @brief startup_parameters are the CoE objects the Driver writes to the slave in
-    /// PRE-OP.
-    std::vector<StartupParameter> startup_parameters = {};
-    /// @brief read_index is the index channel of the channels that the slave reads
-    /// into.
-    std::optional<::synnax::channel::Key> read_index;
-    /// @brief write_state_index is the index channel of the state channels of the
-    /// slave's outputs.
-    std::optional<::synnax::channel::Key> write_state_index;
-    /// @brief read_bindings are the channels of the input entries.
-    std::vector<ReadBinding> read_bindings = {};
-    /// @brief write_bindings are the channels of the output entries.
-    std::vector<WriteBinding> write_bindings = {};
-
-    static Configuration parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_slave::pb::Configuration;
-    [[nodiscard]] std::
-        pair<::service::ethercat_slave::pb::Configuration, x::errors::Error>
-        to_proto() const;
-    static std::pair<Configuration, x::errors::Error>
-    from_proto(const ::service::ethercat_slave::pb::Configuration &pb);
-};
-
 /// @brief RetrieveOptions holds every field of a RetrieveRequest except where.
 struct RetrieveOptions {
     /// @brief search_term keeps the slaves that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the slaves. An absent order sorts them by key.
+    /// @brief order sorts the slaves. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the slaves strictly past this position in their order.
     std::optional<Cursor> after;
@@ -639,7 +602,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the slaves that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the slaves. An absent order sorts them by key.
+    /// @brief order sorts the slaves. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the slaves strictly past this position in their order.
     std::optional<Cursor> after;
@@ -777,46 +740,6 @@ struct RetrieveResponse {
     static std::pair<RetrieveResponse, x::errors::Error>
     from_proto(const ::api::ethercat_slave::pb::RetrieveResponse &pb);
 };
-
-/// @brief IdentityUpdate writes the fields that the scanner owns.
-struct IdentityUpdate : public Identity {
-    std::string group = "identity";
-
-    static IdentityUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_slave::pb::Identity;
-    [[nodiscard]] std::pair<::service::ethercat_slave::pb::Identity, x::errors::Error>
-    to_proto() const;
-    static std::pair<IdentityUpdate, x::errors::Error>
-    from_proto(const ::service::ethercat_slave::pb::Identity &pb);
-};
-
-/// @brief ConfigurationUpdate replaces the fields that the user owns. A client sends
-/// the whole group, because a field it leaves out is cleared.
-struct ConfigurationUpdate : public Configuration {
-    std::string group = "configuration";
-
-    static ConfigurationUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ethercat_slave::pb::Configuration;
-    [[nodiscard]] std::
-        pair<::service::ethercat_slave::pb::Configuration, x::errors::Error>
-        to_proto() const;
-    static std::pair<ConfigurationUpdate, x::errors::Error>
-    from_proto(const ::service::ethercat_slave::pb::Configuration &pb);
-};
-
-/// @brief Update is a write to one field group of a slave.
-using Update = std::variant<IdentityUpdate, ConfigurationUpdate>;
-
-Update parse_update(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Update &value);
-[[nodiscard]] std::pair<::service::ethercat_slave::pb::Update, x::errors::Error>
-to_proto(const Update &value);
-std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ethercat_slave::pb::Update &pb);
 
 const synnax::resource::ID TYPE_RESOURCE_ID("ethercat_slave", "");
 

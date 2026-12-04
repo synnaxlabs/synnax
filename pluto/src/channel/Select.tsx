@@ -11,6 +11,7 @@ import "@/channel/Select.css";
 
 import type { channel, Synnax as Client } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
+import type { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
@@ -18,7 +19,12 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
 
 import { getCachedIndex, HaulPreview } from "@/channel/HaulPreview";
-import { type ListQuery, useList, useResult } from "@/channel/queries";
+import {
+  type ListQuery,
+  useList,
+  type UseListReturn,
+  useResult,
+} from "@/channel/queries";
 import { resolveIcon } from "@/channel/resolveIcon";
 import { HAUL_TYPE } from "@/channel/types";
 import { CSS } from "@/css";
@@ -121,12 +127,15 @@ const createHaulPreviewRenderer =
 const TRIGGER_CLASS = CSS.BE("channel", "trigger");
 
 // A caller's trigger props add to the defaults, so the trigger keeps its icon and mark.
+// A dropped channel that the cache cannot match stays droppable.
 const withDefaults = <P extends { className?: string }>(
   client: Client | null,
+  matches: UseListReturn["matches"],
   props?: P,
 ) => ({
   renderIcon: renderTriggerIcon,
   renderHaulPreview: createHaulPreviewRenderer(client),
+  canDropItem: ({ key }: Haul.Item) => matches(key as channel.Key) !== false,
   ...props,
   className: CSS.cls(TRIGGER_CLASS, props?.className),
 });
@@ -138,7 +147,7 @@ export const SelectMultiple = ({
   ...rest
 }: SelectMultipleProps): ReactElement => {
   const client = Synnax.use();
-  const { data, getItem, subscribe, status, more, search } = useList({
+  const { data, getItem, subscribe, status, more, search, matches } = useList({
     query: withPaths(query),
     filter,
   });
@@ -149,7 +158,7 @@ export const SelectMultiple = ({
       onSearch={search}
       status={status}
       icon={<Icon.Channel />}
-      triggerProps={withDefaults(client, triggerProps)}
+      triggerProps={withDefaults(client, matches, triggerProps)}
       {...rest}
       resourceName="channel"
       data={data}
@@ -176,7 +185,7 @@ export const SelectSingle = ({
   ...rest
 }: SelectSingleProps): ReactElement => {
   const client = Synnax.use();
-  const { data, getItem, subscribe, status, more, search } = useList({
+  const { data, getItem, subscribe, status, more, search, matches } = useList({
     query: withPaths(query),
     filter,
   });
@@ -189,7 +198,7 @@ export const SelectSingle = ({
       icon={<Icon.Channel />}
       triggerProps={{
         renderEndContent: renderTriggerFolder,
-        ...withDefaults(client, triggerProps),
+        ...withDefaults(client, matches, triggerProps),
       }}
       {...rest}
       data={data}

@@ -233,10 +233,11 @@ public:
     /// @brief writer group IDs whose frames should be filtered out by the server. Used
     /// for telemetry bypass deduplication.
     std::vector<std::uint32_t> exclude_groups;
-    /// @brief called by read() when the Core dropped frames because the streamer fell
-    /// behind, on the thread that calls read(). That read() then returns an empty
-    /// frame. The stream continues, and the dropped frames never arrive. The Core
-    /// reports drops only to a streamer opened with this set.
+    /// @brief called by read() when the streamer missed changes, because the Core
+    /// dropped frames when the streamer fell behind or because the caller's access
+    /// changed. It runs on the thread that calls read(), and that read() then returns
+    /// an empty frame. The stream continues, and the missed changes never arrive. The
+    /// Core reports misses only to a streamer opened with this set.
     std::function<void()> on_missed;
 
 private:
@@ -394,9 +395,9 @@ private:
 
 /// @brief the result of a commit.
 struct CommitResult {
-    /// @brief the end of the committed time range. When the commit itself had control,
-    /// this is the real end, even if authorized is false because of an earlier refused
-    /// write.
+    /// @brief the end of the committed time range, the latest across the writer's index
+    /// groups. A commit right after a refused write commits nothing in a group that the
+    /// refusal reached, and that group counts the end of its last commit.
     x::telem::TimeStamp end;
     /// @brief false if this commit lacked control of a channel, or if a write since the
     /// last reported commit was refused. Each refusal is reported once.

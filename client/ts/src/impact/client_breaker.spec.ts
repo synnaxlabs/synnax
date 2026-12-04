@@ -93,15 +93,16 @@ const CHANGED_PLAN = JSON.stringify({
 describe("impact breaker", () => {
   it("should resolve an apply with no options after the Core applies it", async () => {
     const { client } = fakeCore({ status: 200, body: EMPTY_APPLIED_PLAN });
-    await expect(client.apply(change)).resolves.toBeDefined();
+    const plan = await client.apply(change);
+    expect(plan.entries).toEqual([]);
+    expect(plan.token).toEqual("");
   });
 
   it("should skip the token check when the token option is undefined", async () => {
     const { client, sent } = fakeCore({ status: 200, body: CHANGED_PLAN });
     const planned = undefined as impact.Plan | undefined;
-    await expect(
-      client.apply(change, { token: planned?.token }),
-    ).resolves.toBeDefined();
+    const plan = await client.apply(change, { token: planned?.token });
+    expect(plan.token).toEqual("0123456789abcdef");
     expect(sent[0].body).toMatchObject({ token: "" });
   });
 

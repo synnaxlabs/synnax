@@ -35,6 +35,7 @@ const metaWrites = 128
 // durable when it returns. It writes and syncs the channels' files with no lock held,
 // so reads and writes of other channels go on meanwhile.
 func (db *DB) CreateChannel(ctx context.Context, ch ...Channel) error {
+	db.guard.check()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
@@ -122,6 +123,7 @@ func (db *DB) RetrieveChannels(
 	ctx context.Context,
 	keys ...ChannelKey,
 ) ([]Channel, error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
@@ -140,6 +142,7 @@ func (db *DB) RetrieveChannels(
 
 // RetrieveChannel retrieves one channel from the database.
 func (db *DB) RetrieveChannel(ctx context.Context, key ChannelKey) (Channel, error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return Channel{}, ErrDBClosed
 	}
@@ -153,9 +156,6 @@ func (db *DB) RetrieveChannel(ctx context.Context, key ChannelKey) (Channel, err
 func (db *DB) retrieveChannel(key ChannelKey) (Channel, error) {
 	if u, ok := db.mu.dbs.unary[key]; ok {
 		return u.Channel(), nil
-	}
-	if v, ok := db.mu.dbs.virtual[key]; ok {
-		return v.Channel(), nil
 	}
 	return Channel{}, channel.Wrap(key, channel.ErrNotFound)
 }
@@ -264,7 +264,7 @@ func (db *DB) openNewChannels(ctx context.Context, ch []Channel) ([]Channel, err
 	for i, c := range ch {
 		err := db.validateNewChannel(c, nil, nil)
 		if err == nil {
-			err = db.openVirtualOrUnary(ctx, c)
+			err = db.openChannel(ctx, c)
 		}
 		db.logCreate(c, err)
 		if err != nil {
@@ -289,6 +289,15 @@ func indexChannelNotFoundError(key ChannelKey) error {
 	return channel.Wrap(key, errors.Wrap(query.ErrNotFound, "does not exist"))
 }
 
+// notAnIndexError returns the error for an index that names the channel with key, which
+// is not an index.
+func notAnIndexError(key ChannelKey) error {
+	return validate.PathedError(
+		channel.Wrap(key, errors.Wrap(validate.ErrValidation, "not an index")),
+		"index",
+	)
+}
+
 // validateNewChannel checks that ch can be created after the channels of pending, with
 // none of the keys of reserved.
 func (db *DB) validateNewChannel(
@@ -300,33 +309,32 @@ func (db *DB) validateNewChannel(
 		return err
 	}
 	_, unaryExists := db.mu.dbs.unary[ch.Key]
-	_, virtualExists := db.mu.dbs.virtual[ch.Key]
 	_, pendingExists := pending[ch.Key]
-	if unaryExists || virtualExists || pendingExists || reserved.Contains(ch.Key) {
+	if unaryExists ||
+		db.mu.virtualDirs.Contains(ch.Key) ||
+		pendingExists ||
+		reserved.Contains(ch.Key) {
 		return channel.Wrap(ch.Key, errors.Wrap(
 			validate.ErrValidation,
 			"cannot create the channel because it already exists",
 		))
 	}
 	if ch.Virtual {
-		return nil
+		return channel.Wrap(ch.Key, errors.Wrap(
+			validate.ErrValidation,
+			"cannot create a virtual channel, which has no storage",
+		))
 	}
 	if ch.Index != 0 && !ch.IsIndex {
 		index, ok := pending[ch.Index]
 		if indexDB, open := db.mu.dbs.unary[ch.Index]; open {
 			index, ok = indexDB.Channel(), true
 		}
-		if !ok || index.Virtual {
+		if !ok {
 			return validate.PathedError(indexChannelNotFoundError(ch.Index), "index")
 		}
 		if !index.IsIndex {
-			return validate.PathedError(
-				channel.Wrap(
-					index.Key,
-					errors.Wrap(validate.ErrValidation, "not an index"),
-				),
-				"index",
-			)
+			return notAnIndexError(index.Key)
 		}
 	}
 	return nil
