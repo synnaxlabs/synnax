@@ -448,9 +448,17 @@ def apply(
     return None
 
 
-def to_approve(plans: list[Plan]) -> int:
-    """Returns the number of new issues that wait for a person to start an agent."""
-    return sum(p.action == "file" and p.problem.cause is not None for p in plans)
+def filed(p: Plan, run_url: str) -> bool:
+    """Returns whether this run files, or an earlier attempt of it filed, the issue."""
+    if p.action == "done" and p.issue is not None:
+        return run_url in (p.issue["description"] or "")
+    return p.action == "file"
+
+
+def to_approve(plans: list[Plan], run_url: str) -> int:
+    """Returns the number of issues this run filed that wait for a person to start an
+    agent."""
+    return sum(filed(p, run_url) and p.problem.cause is not None for p in plans)
 
 
 def summary(plans: list[Plan], report: Report, run_url: str) -> str:
@@ -459,7 +467,7 @@ def summary(plans: list[Plan], report: Report, run_url: str) -> str:
         "A dry run of the weekly recording triage. A real pass would do the following.",
         "",
         f"Checked: {report.checked}. Rejected: {len(report.rejected)}. "
-        f"To approve for an agent: {to_approve(plans)}. Run: {run_url}",
+        f"To approve for an agent: {to_approve(plans, run_url)}. Run: {run_url}",
     ]
     lines += [f"- Rejected {reason}." for reason in report.rejected]
     for p in plans:
@@ -528,7 +536,8 @@ def publish(
     lines = [
         f"Weekly recording triage{' dry run' if dry_run else ''}: "
         f"{report.checked} checked, {count['file']} new, "
-        f"{to_approve(plans)} to approve for an agent, {count['update']} seen again, "
+        f"{to_approve(plans, run_url)} to approve for an agent, "
+        f"{count['update']} seen again, "
         f"{count['skip']} declined, {len(report.rejected)} rejected, "
         f"{len(report.failed)} failed.",
         *urls,

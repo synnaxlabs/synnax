@@ -502,16 +502,17 @@ class TestMain:
         assert "https://linear.app/x/issue/SY-1" in linear.slack()[1]
 
     @pytest.mark.parametrize(
-        "done",
+        ("done", "approve"),
         [
-            issue("SY-7", "started", description="Filed by: https://run"),
-            issue("SY-7", "started", comments=1),
+            (issue("SY-7", "started", description="Filed by: https://run"), 1),
+            (issue("SY-7", "started", comments=1), 0),
         ],
     )
     def test_should_only_link_an_issue_that_an_earlier_attempt_changed(
-        self, encrypt: Encrypt, done: dict[str, Any]
+        self, encrypt: Encrypt, done: dict[str, Any], approve: int
     ) -> None:
-        """Should add the links that the attempt left out, and not comment again."""
+        """Should add the links that the attempt left out, not comment again, and
+        count the issue to approve only when the attempt filed it."""
         encrypt(report(problem()))
         linear = FakeLinear({GROUP_URL: [done]})
         assert main([], linear, open_token) == 0
@@ -521,6 +522,7 @@ class TestMain:
             ("SY-7", ERROR_URL),
         ]
         assert "Done by an earlier attempt of this run: 1." in linear.slack()[0]
+        assert f"0 new, {approve} to approve for an agent" in linear.slack()[0]
         _, query = linear.sent[1]
         assert query["variables"]["run"] == "https://run"
 
