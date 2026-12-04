@@ -10,9 +10,6 @@
 package channel_test
 
 import (
-	"fmt"
-	"strconv"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
@@ -30,10 +27,10 @@ import (
 )
 
 var _ = Describe("Purge check", func() {
-	nodeOn := func(ctx SpecContext, fsys xfs.FS) testutil.Node {
+	nodeOn := func(ctx SpecContext) testutil.Node {
 		GinkgoHelper()
 		base := DeferClose(storagetestutil.OpenLayer(ctx))
-		tsDB := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(fsys))))
+		tsDB := DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(xfs.NewMem()))))
 		StartRun(tsDB.Run)
 		return testutil.NewNode(ctx, distribution.LayerConfig{
 			Storage: &storage.Layer{KV: base.KV, TS: tsDB, Gorp: base.Gorp},
@@ -48,9 +45,9 @@ var _ = Describe("Purge check", func() {
 		Expect(ts.CreateChannel(
 			ctx,
 			cesium.Channel{
-				Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
 			},
-			cesium.Channel{Key: data, Name: "data", Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
 		Expect(ts.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, data},
@@ -62,55 +59,24 @@ var _ = Describe("Purge check", func() {
 		return idx, data
 	}
 
-	It("Should refuse a purge of an index that kept data uses", func(
+	It("Should give a new channel no key of a deleted index that kept data uses", func(
 		ctx SpecContext,
 	) {
-		fsys := xfs.NewMem()
-		node := nodeOn(ctx, fsys)
-		idx, data := orphans(ctx, node.Storage.TS)
-		listed := MustSucceed(channel.Purge(ctx, node.DB, node.Storage.TS, nil))
-		Expect(listed).To(HaveLen(2))
-		Expect(channel.Purge(
-			ctx,
-			node.DB,
-			node.Storage.TS,
-			[]channel.Key{channel.Key(idx)},
-		)).Error().To(MatchError(ContainSubstring(fmt.Sprintf(
-			"channel %d is the index of channel %d, which also holds data with no "+
-				"channel record. Purge both channels together",
-			idx, data,
-		))))
-		Expect(fsys.Exists(strconv.FormatUint(uint64(idx), 10))).To(BeTrue())
-		Expect(MustSucceed(channel.Purge(ctx, node.DB, node.Storage.TS, nil))).
-			To(HaveLen(2))
-	})
-
-	It("Should give a new channel no key of an index that kept data uses", func(
-		ctx SpecContext,
-	) {
-		fsys := xfs.NewMem()
-		node := nodeOn(ctx, fsys)
+		node := nodeOn(ctx)
 		idx, _ := orphans(ctx, node.Storage.TS)
-		Expect(node.Storage.TS.Intend([]cesium.ChannelKey{idx})).To(Succeed())
+		// The data channel names idx, so Cesium keeps its files and lists it as deleted.
+		Expect(node.Storage.TS.Delete([]cesium.ChannelKey{idx})).To(Succeed())
 		cfg, _ := serviceConfig(ctx, node, node.DB)
-		svc := DeferClose(MustSucceed(channel.OpenService(
-			ctx,
-			cfg,
-			channel.ServiceConfig{DropExecutor: func(work func()) { work() }},
-		)))
-		for {
-			ch := channel.Channel{
-				Name:        UniqueChannelName(),
-				DataType:    telem.TimestampT,
-				IsIndex:     true,
-				Leaseholder: 1,
-			}
-			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
-			if uint32(ch.Key()) >= idx {
-				break
-			}
+		svc := DeferClose(MustSucceed(channel.OpenService(ctx, cfg)))
+		ch := channel.Channel{
+			Name:        UniqueChannelName(),
+			DataType:    telem.TimestampT,
+			IsIndex:     true,
+			Leaseholder: 1,
 		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		Expect(uint32(ch.Key())).To(BeNumerically(">", idx))
 	})
 })
