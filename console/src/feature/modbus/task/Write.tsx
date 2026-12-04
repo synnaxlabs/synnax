@@ -9,15 +9,21 @@
 
 import "@/feature/modbus/task/Task.css";
 
-import { channel, type modbus, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { channel } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
-import { DataType, deep, errors, id, primitive } from "@synnaxlabs/x";
+import { DataType, deep, id, primitive } from "@synnaxlabs/x";
 import type { FC } from "react";
 
-import { Device } from "@/feature/modbus/device";
+import { Server } from "@/feature/modbus/server";
 import { AddressField } from "@/feature/modbus/task/AddressField";
+import {
+  bind,
+  channelExists,
+  commandChannel,
+  writeLocation,
+} from "@/feature/modbus/task/bindings";
 import { ByteOrderField } from "@/feature/modbus/task/ByteOrder";
 import { getOpenWriteChannel } from "@/feature/modbus/task/create";
 import { DataTypeCell } from "@/feature/modbus/task/DataTypeCell";
@@ -36,12 +42,11 @@ import {
   type WriteChannelType,
   type WriteSchemas,
 } from "@/feature/modbus/task/types";
-import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const path = deep.path<Task.Values<WriteSchemas>>();
 
-const Properties = () => <Device.Select />;
+const Properties = () => <Server.Select />;
 
 const COLUMNS: List.Column[] = [
   { name: "Type", width: "30rem", field: true },
@@ -54,54 +59,12 @@ const COLUMNS: List.Column[] = [
   },
 ];
 
-// Auto-generated channel names and device map keys keep the released type
-// spellings, so channels created before the labels were renamed keep matching.
+// Auto-generated channel names keep the released type spellings, so channels created
+// before the labels were renamed keep matching.
 const NAME_TYPES: Record<WriteChannelType, string> = {
   coil: "coil_output",
   holding_register: "holding_register_output",
   holding_register_bit: "holding_register_bit_output",
-};
-
-const writeMapKey = (channel: WriteChannel) => {
-  let s = `${NAME_TYPES[channel.type]}-${channel.address.toString()}`;
-  if (channel.type === "holding_register") s += `-${channel.dataType}`;
-  if (channel.type === "holding_register_bit") s += `-${channel.bit}`;
-  return s.replaceAll("_", "-");
-};
-
-// Python and older Consoles saved a holding register's command channel under a key with
-// no data type. The client returns the older Console's key in camel case.
-const legacyWriteMapKeys = (address: number): string[] => [
-  `holding-register-output-${address}`,
-  `holding-registerOutput-${address}`,
-];
-
-/**
- * Moves the command channel of a holding register from a legacy key to its current key
- * when the channel's data type matches.
- * @returns true if it moved a channel.
- */
-const adoptLegacyCommand = async (
-  client: Synnax,
-  channels: Record<string, number>,
-  ch: modbus.HoldingRegisterWriteChannel,
-): Promise<boolean> => {
-  for (const legacy of legacyWriteMapKeys(ch.address)) {
-    const key = channels[legacy];
-    if (key == null) continue;
-    let cmd: channel.Channel;
-    try {
-      cmd = await client.channels.retrieve(key);
-    } catch (e) {
-      if (NotFoundError.matches(e)) continue;
-      throw errors.fromUnknown(e);
-    }
-    if (!cmd.dataType.equals(ch.dataType)) continue;
-    delete channels[legacy];
-    channels[writeMapKey(ch)] = key;
-    return true;
-  }
-  return false;
 };
 
 const commandName = (deviceName: string, channel: WriteChannel) => {
@@ -118,7 +81,7 @@ const commandDataType = (channel: WriteChannel): string =>
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = path.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const dev = Device.useFromConfig();
+  const dev = Server.useFromConfig();
   const overlapping = useOverlaps(path.config.channels, itemKey);
   return (
     <Task.Views.ListChannelItem
@@ -172,11 +135,9 @@ const map = ({ selected, onSelect }: Task.Views.PortsProps<WriteChannel>) => (
 );
 
 const Form: FC = () => {
-  const dev = Device.useFromConfig();
+  const dev = Server.useFromConfig();
   const resolve = (c: WriteChannel) =>
-    dev == null
-      ? null
-      : { channel: dev.properties.write.channels[writeMapKey(c)] ?? 0 };
+    dev == null ? null : { channel: commandChannel(dev, c) };
   return (
     <RegisterMapProvider>
       <Task.Views.List
@@ -198,32 +159,15 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   config,
 ) => {
   if (config.device == null) throw new Error("Select a server for the task");
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
-  const before = deep.copy(dev.properties);
-  const { channels } = dev.properties.write;
-  let changed = false;
+  const server = await client.modbus.servers.retrieve({ key: config.device });
+  const bound = new Map<string, channel.Key>();
   const commandsToCreate: WriteChannel[] = [];
-  for (const channel of config.channels) {
-    const key = writeMapKey(channel);
-    if (channels[key] == null && channel.type === "holding_register")
-      changed = (await adoptLegacyCommand(client, channels, channel)) || changed;
-    const existing = channels[key];
-    if (existing == null) {
-      commandsToCreate.push(channel);
-      continue;
-    }
-    try {
-      await client.channels.retrieve(existing);
-    } catch (e) {
-      if (NotFoundError.matches(e)) commandsToCreate.push(channel);
-      else throw errors.fromUnknown(e);
-    }
+  for (const c of config.channels) {
+    const existing = commandChannel(server, c);
+    if (await channelExists(client, existing)) bound.set(c.key, existing);
+    else commandsToCreate.push(c);
   }
-
-  const safeName = channel.escapeInvalidName(dev.name);
+  const safeName = channel.escapeInvalidName(server.name);
   if (commandsToCreate.length > 0) {
     const commandIndexes = await client.channels.create(
       commandsToCreate.map((c) => ({
@@ -241,20 +185,19 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
         index: commandIndexes[i].key,
       })),
     );
-    commands.forEach((c, i) => {
-      const channel = commandsToCreate[i];
-      channels[writeMapKey(channel)] = c.key;
-    });
-    changed = true;
+    commands.forEach((ch, i) => bound.set(commandsToCreate[i].key, ch.key));
   }
-  if (changed) await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
-
   config.channels = config.channels.map((c) => ({
     ...c,
-    channel: channels[writeMapKey(c)],
+    channel: bound.get(c.key) ?? 0,
   }));
-
-  return [config, dev.rack];
+  await bind(client, server, {
+    writes: config.channels.map((c) => ({
+      location: writeLocation(c),
+      channel: c.channel,
+    })),
+  });
+  return [config, server.rack];
 };
 
 export const Write = Task.wrapForm({
