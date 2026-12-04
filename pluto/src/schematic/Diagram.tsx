@@ -13,12 +13,7 @@ import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
-import {
-  EdgeLabelRenderer,
-  useNodesStore,
-  useReactFlowStoreApi,
-  useUpdateNodeInternals,
-} from "@xyflow/react";
+import { EdgeLabelRenderer, useNodesStore, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -73,6 +68,14 @@ const [LockedContext, useLockedContext] = context.create<ReadonlySet<string>>({
   displayName: "Schematic.LockedContext",
 });
 
+// handlesKeyOf names what places a node's handles: its symbol, its turn, and its flip.
+const handlesKeyOf = (config: Node.Config | undefined): string | null => {
+  if (config == null) return null;
+  const orientation = "orientation" in config ? config.orientation : "";
+  const mirrored = "mirrored" in config && config.mirrored;
+  return `${Node.symbolKey(config)}:${orientation}:${mirrored}`;
+};
+
 const [ParentOfContext, useParentOfContext] = context.create<Map<string, string>>({
   defaultValue: new Map(),
   displayName: "Schematic.ParentOfContext",
@@ -107,15 +110,27 @@ const NodeRenderer = ({
   const dispatch = useSingleDispatch();
   const handleLockChange = (next: boolean) =>
     dispatch(schematic.set({ path: ["nodes", nodeKey, "locked"], value: next }));
-  // React Flow re-measures handles only on a resize. A symbol change may not resize.
-  const updateNodeInternals = useUpdateNodeInternals();
-  const symbolKey = config == null ? null : Node.symbolKey(config);
-  const prevSymbolKey = useRef(symbolKey);
-  useEffect(() => {
-    if (prevSymbolKey.current === symbolKey) return;
-    prevSymbolKey.current = symbolKey;
-    updateNodeInternals(nodeKey);
-  }, [symbolKey, nodeKey, updateNodeInternals]);
+  // React Flow re-measures handles only on a resize, and a symbol change, a turn, or a
+  // flip may not resize. Its own hook waits a frame, so the lines would draw one frame
+  // to the old handles. This measures before paint.
+  const { optionsStore } = useReactFlowStoreApi();
+  const handlesKey = handlesKeyOf(config);
+  const prevHandlesKey = useRef(handlesKey);
+  useLayoutEffect(() => {
+    if (prevHandlesKey.current === handlesKey) return;
+    prevHandlesKey.current = handlesKey;
+    const { domNode, updateNodeInternals } = optionsStore.getState();
+    const nodeElement = domNode?.querySelector<HTMLDivElement>(
+      `.react-flow__node[data-id="${nodeKey}"]`,
+    );
+    if (nodeElement == null) return;
+    updateNodeInternals(
+      new Map([[nodeKey, { id: nodeKey, nodeElement, force: true }]]),
+      {
+        triggerFitView: false,
+      },
+    );
+  }, [handlesKey, nodeKey, optionsStore]);
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
   let content: ReactElement;
@@ -318,6 +333,7 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         color: config.strokeColor,
         tubular: Edge.tubular(spec.draw),
         width: spec.renderedWidth(config.strokeWidth),
+        rank: edge.zIndex,
         label:
           text.trim() === ""
             ? undefined

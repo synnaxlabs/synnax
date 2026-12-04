@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package udp stores the configs of the tasks that read and send ICD messages as UDP
-// datagrams.
+// Package udp stores UDP sockets and the configs of the tasks that read and send ICD
+// messages as UDP datagrams.
 package udp
 
 import (
@@ -21,7 +21,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	"github.com/synnaxlabs/synnax/pkg/service/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/versions"
 	xconfig "github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/content"
@@ -41,7 +44,7 @@ const (
 	writeTaskType = "udp_write"
 )
 
-// ServiceConfig is the configuration for opening the UDP task config service.
+// ServiceConfig is the configuration for opening the UDP service.
 type ServiceConfig struct {
 	// DB is the database config records are stored in.
 	//
@@ -55,6 +58,14 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	ICD *icd.Service
+	// Status stores the status of each socket.
+	//
+	// [REQUIRED]
+	Status *status.Service
+	// Signals publishes socket changes.
+	//
+	// [OPTIONAL]
+	Signals *signals.Provider
 	alamos.Instrumentation
 }
 
@@ -65,6 +76,8 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.ICD = override.Nil(c.ICD, other.ICD)
+	c.Status = override.Nil(c.Status, other.Status)
+	c.Signals = override.Nil(c.Signals, other.Signals)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -75,11 +88,15 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("icd", c.ICD)
+	v.NotNil("status", c.Status)
 	return v.Error()
 }
 
-// Service owns the stored configuration records of the UDP task types.
+// Service owns the UDP sockets and the stored configuration records of the UDP task
+// types.
 type Service struct {
+	// Sockets stores UDP sockets.
+	Sockets *socket.Service
 	// Read stores udp_read task configuration records.
 	Read *config.Service[ReadConfig]
 	// Write stores udp_write task configuration records.
@@ -89,9 +106,9 @@ type Service struct {
 	closer xio.MultiCloser
 }
 
-// OpenService opens the UDP task config service with the provided configuration. If
-// error is nil, the service is ready for use and must be closed by calling Close to
-// prevent resource leaks.
+// OpenService opens the UDP service with the provided configuration. If error is nil,
+// the service is ready for use and must be closed by calling Close to prevent resource
+// leaks.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err error) {
 	cfg, err := xconfig.New(ServiceConfig{}, cfgs...)
 	if err != nil {
@@ -104,6 +121,14 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
 	defer func() { err = cleanup(err) }()
+	if s.Sockets, err = socket.OpenService(ctx, socket.ServiceConfig{
+		DB:              cfg.DB,
+		Status:          cfg.Status,
+		Signals:         cfg.Signals,
+		Instrumentation: cfg.Instrumentation,
+	}); !ok(err, s.Sockets) {
+		return nil, err
+	}
 	if s.Read, err = config.OpenService(
 		ctx, config.ServiceConfig[ReadConfig]{
 			DB:               cfg.DB,
