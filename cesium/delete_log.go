@@ -277,13 +277,16 @@ func (e *engine) deleteRange(chs []Channel, tr telem.TimeRange) ([]ChannelKey, e
 	defer e.askDelete()
 	rd := e.segmentReader()
 	defer e.giveSegmentReader(rd)
-	ts := make([]*log.Tombstone, len(d.Ends))
-	deleted := make([]ChannelKey, len(d.Ends))
-	for i, ends := range d.Ends {
-		if ts[i], err = e.tombstone(rd, buf, byKey[ends.Key], ends, tr); err != nil {
+	ts := make([]*log.Tombstone, 0, len(d.Ends))
+	deleted := make([]ChannelKey, 0, len(d.Ends))
+	for _, ends := range d.Ends {
+		t, err := e.tombstone(rd, buf, byKey[ends.Key], ends, tr)
+		if err != nil {
 			return nil, errors.Join(err, d.Release())
 		}
-		deleted[i] = ends.Key
+		if t != nil {
+			ts, deleted = append(ts, t), append(deleted, ends.Key)
+		}
 	}
 	if err = d.Log(ts); err != nil {
 		if ce, ok := errors.AsType[state.ClockError](err); ok {
@@ -295,7 +298,8 @@ func (e *engine) deleteRange(chs []Channel, tr telem.TimeRange) ([]ChannelKey, e
 }
 
 // tombstone returns the Tombstone of tr for ch, with the cuts of the pointers at ends,
-// which it reads through rd. buf is scratch space of a block for a variable-density ch.
+// which it reads through rd, or nil when tr falls between two samples of one pointer
+// and holds no sample. buf is scratch space of a block for a variable-density ch.
 func (e *engine) tombstone(
 	rd *segment.Reader,
 	buf []byte,
@@ -318,6 +322,10 @@ func (e *engine) tombstone(
 		if err != nil {
 			return nil, channel.Wrap(ch.Key, err)
 		}
+	}
+	if t.Left != nil && t.Right != nil && t.Left.Segment == t.Right.Segment &&
+		t.Left.Alignment == t.Right.Alignment {
+		return nil, nil
 	}
 	return t, nil
 }
@@ -438,7 +446,10 @@ func (r *stampReader) search(
 		return k, 0, nil
 	}
 	stamp, err := r.at(i)
-	return k, stamp, err
+	if err != nil {
+		return 0, 0, err
+	}
+	return k, stamp, nil
 }
 
 // at returns the stamp of sample i.

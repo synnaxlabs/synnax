@@ -614,10 +614,14 @@ var _ = Describe("Delete on the pointer log", func() {
 			write(ctx, 10, 11, 12)
 			Expect(db.DeleteTimeRange(ctx, keys, tr)).To(Succeed())
 			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
+			read := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(read.Get(data).Series).To(HaveLen(1), "the pointer stays whole")
 			Expect(changes).To(BeEmpty())
 		},
 		Entry("past the data", span(20, 30)),
 		Entry("of no length, inside the data", span(11, 11)),
+		Entry("between two samples", (11*telem.SecondTS+200*telem.MillisecondTS).
+			Range(11*telem.SecondTS+800*telem.MillisecondTS)),
 	)
 
 	It("Should refuse a range that starts after it ends", func(ctx SpecContext) {
