@@ -120,6 +120,8 @@ class Client:
             with no ``calculations``, if a calculation is not valid, or if its output
             stores its samples or has another writer.
         :raises NotFoundError: If an output does not exist.
+        :raises AccessDenied: If the caller cannot read the data of a channel that a
+            calculation reads, directly or through another calculation.
         """
         is_single = not isinstance(calculations, list)
         if calculations is None:
@@ -199,8 +201,9 @@ class Client:
         **fields: Any,
     ) -> Calculation | list[Calculation]:
         """Retrieves calculations from the Core. With no arguments, retrieves every
-        calculation that the client can retrieve, with its output and each channel
-        that it names.
+        calculation that the client can retrieve. The client can retrieve a
+        calculation only when it can retrieve the calculation, its output, and every
+        channel that it reads.
 
         :param key: Keeps calculations with this key.
         :param output: Keeps calculations that write this channel.
@@ -241,6 +244,9 @@ class Client:
         :param actions: The actions to apply, such as a ``set`` of ``expression``.
         :raises NotFoundError: If no calculation has the given key.
         :raises ValidationError: If an action is invalid or the result is not valid.
+        :raises AccessDenied: If the caller cannot read the data of a channel that the
+            calculation reads after the actions, directly or through another
+            calculation.
         """
         req = _DispatchRequest(key=key, actions=normalize(actions))
         self._client.send("/calculation/dispatch", req, Empty)

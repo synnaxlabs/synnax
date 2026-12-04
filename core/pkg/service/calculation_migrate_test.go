@@ -37,6 +37,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
+	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -195,6 +196,19 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 				Expression: "return 3",
 			}}},
 		)).Channels[0]
+		listed := MustSucceed(bind.Read(binder, apiChannels.Retrieve)(
+			authed,
+			apichannel.RetrieveRequest{Where: &channel.Where{
+				Key: &filter.Set[channel.Key]{
+					In: channel.Keys{doubled.Key(), created.Key},
+				},
+			}},
+		)).Channels
+		expressions := make([]string, len(listed))
+		for i, ch := range listed {
+			expressions[i] = ch.Expression
+		}
+		Expect(expressions).To(ConsistOf("return 2", "return 3"))
 		retrieved := MustSucceed(bind.Read(binder, apiCalculations.Retrieve)(
 			authed,
 			apicalculation.RetrieveRequest{},
@@ -215,6 +229,8 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 				})},
 			},
 		)).Error().To(Succeed())
+		Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
+			To(Equal("return 4"))
 		set := calculation.NewSetAction(
 			calculation.SetPayload{Path: []string{"expression"}, Value: "return 5"},
 		)
@@ -225,6 +241,8 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 				Actions: []calculation.Action{set},
 			},
 		)).Error().To(Succeed())
+		Expect(calculationOf(ctx, n, l.Calculation, doubled.Key()).Expression).
+			To(Equal("return 5"))
 	})
 })
 

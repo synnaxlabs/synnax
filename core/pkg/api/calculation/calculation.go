@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package calculation exposes calculations to clients of the Core API. A calculation
+// computes the samples of a virtual channel from an Arc expression over other channels.
 package calculation
 
 import (
@@ -114,10 +116,12 @@ type CreateResponse struct {
 	Calculations []calculation.Calculation `json:"calculations" msgpack:"calculations"`
 }
 
-// Create creates the calculations, stopping at the first error. It returns a
-// validation error when a calculation is not valid, when its output is not a virtual
-// channel that no other record writes, or when an input both names an output and sets
-// the fields of one to make.
+// Create creates the calculations, stopping at the first error. It returns a validation
+// error when a calculation is not valid, when its output is not a virtual channel that
+// no other record writes, or when an input both names an output and sets the fields of
+// one to make. It returns an error wrapping access.ErrDenied when the subject cannot
+// retrieve the data of a channel that a calculation reads, directly or through another
+// calculation.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -174,8 +178,10 @@ func (r RetrieveRequest) Named() []resource.ID {
 	return bind.Keys(r.Where.Key, calculation.ResourceID)
 }
 
-// Retrieve returns the calculations that req selects and that the subject can
-// retrieve, with the output and each primary and reset channel they read.
+// Retrieve returns the calculations that req selects and that the subject can retrieve.
+// The subject can retrieve a calculation only when it can retrieve the calculation, its
+// output, and every channel that it reads. When req names by key a calculation that the
+// subject cannot retrieve, Retrieve returns an error wrapping access.ErrDenied.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
@@ -197,7 +203,7 @@ func (s *Service) Retrieve(
 		if !denied {
 			return true, nil
 		}
-		if len(named) > 0 && slices.Contains(named, calculation.ResourceID(c.Key)) {
+		if slices.Contains(named, calculation.ResourceID(c.Key)) {
 			return false, snap.Enforce(id)
 		}
 		return false, nil
@@ -240,7 +246,10 @@ type DispatchRequest = actions.DispatchRequest[calculation.Key, calculation.Acti
 type DispatchResponse = actions.DispatchResponse[calculation.Action]
 
 // Dispatch applies the actions to the calculation atomically. Subscribers to the
-// calculation action signals receive them after the transaction commits.
+// calculation action signals receive them after the transaction commits. It returns an
+// error wrapping access.ErrDenied when the subject cannot retrieve the data of a
+// channel that the calculation reads after the actions, directly or through another
+// calculation.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
