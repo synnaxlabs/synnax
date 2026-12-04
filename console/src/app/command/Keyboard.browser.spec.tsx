@@ -53,6 +53,15 @@ const press = (init: KeyboardEventInit): void => {
   });
 };
 
+const keyOf = (name: string): string => {
+  const command = Command.COMMANDS.find(({ commandName }) => commandName === name);
+  if (command == null) throw new Error(`no command ${name}`);
+  return command.key;
+};
+
+// Shift and 1 on a US keyboard, which types "!".
+const SHIFT_1: KeyboardEventInit = { key: "!", code: "Digit1", shiftKey: true };
+
 describe("Command.Keyboard", () => {
   it("should list each command with its keys", async () => {
     await renderKeyboard();
@@ -119,6 +128,58 @@ describe("Command.Keyboard", () => {
     });
   });
 
+  it("should ask before it takes a key that Shift turns into a symbol", async () => {
+    const store = await renderKeyboard();
+    record("Align left");
+    press(SHIFT_1);
+    expect(keysOf(store)).toEqual({});
+    expect(screen.getByText(/runs Zoom to fit/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    expect(keysOf(store)).toEqual({
+      [keyOf("Align left")]: ["Shift+1"],
+      [keyOf("Zoom to fit")]: [],
+    });
+  });
+
+  it("should ask before it takes a default key that has Shift and a symbol", async () => {
+    await renderKeyboard();
+    record("Align left");
+    press({ key: "_", code: "Minus", ctrlKey: true, shiftKey: true });
+    expect(screen.getByText(/runs Zoom out/)).toBeTruthy();
+  });
+
+  it("should ask before an area command takes a key the window runs", async () => {
+    await renderKeyboard();
+    record("Align left");
+    press({ key: "/", code: "Slash", ctrlKey: true });
+    expect(screen.getByText(/runs Show keyboard shortcuts/)).toBeTruthy();
+  });
+
+  it("should replace the keys another command has when a person clicks Replace", async () => {
+    const zoomOut = keyOf("Zoom out");
+    const store = await renderKeyboard({ keys: { [zoomOut]: ["Mod+-"] } });
+    record("Align left");
+    press({ key: "-", code: "Minus", ctrlKey: true });
+    expect(screen.getByText(/runs Zoom out/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Reset the keys of Zoom out" }));
+    fireEvent.click(screen.getByRole("button", { name: "Replace" }));
+    expect(keysOf(store)).toEqual({
+      [keyOf("Align left")]: ["Mod+-"],
+      [zoomOut]: ["Mod+Shift+-"],
+    });
+  });
+
+  it("should keep keys a command took while a conflict was open", async () => {
+    const store = await renderKeyboard();
+    record("Undo");
+    press({ key: "Z", code: "KeyZ", ctrlKey: true, shiftKey: true });
+    expect(screen.getByText(/runs Redo/)).toBeTruthy();
+    record("Redo");
+    press({ key: "y", code: "KeyY", ctrlKey: true });
+    expect(screen.queryByText(/runs Redo/)).toBeNull();
+    expect(keysOf(store)).toEqual({ [Shortcut.REDO_COMMAND]: ["Mod+Y"] });
+  });
+
   it("should leave both commands as they were when a person cancels a conflict", async () => {
     const store = await renderKeyboard();
     record("Undo");
@@ -126,6 +187,15 @@ describe("Command.Keyboard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(keysOf(store)).toEqual({});
     expect(screen.queryByText(/runs Redo/)).toBeNull();
+  });
+
+  it("should store no change when a person records a default key that has a symbol", async () => {
+    const store = await renderKeyboard({
+      keys: { [keyOf("Zoom to fit")]: [] },
+    });
+    record("Zoom to fit");
+    press(SHIFT_1);
+    expect(keysOf(store)).toEqual({});
   });
 
   it("should store no change when a person records the default keys", async () => {
@@ -174,6 +244,20 @@ describe("Command.Keyboard", () => {
     const store = await renderKeyboard();
     fireEvent.click(screen.getByRole("checkbox", { name: "Single-key shortcuts" }));
     expect(store.getState()[Session.Shortcut.SLICE_NAME].singleKeysDisabled).toBe(true);
+  });
+
+  it("should find a command by any chord of the pressed keys", async () => {
+    await renderKeyboard();
+    fireEvent.click(screen.getByRole("button", { name: "Search by pressed keys" }));
+    act(() => {
+      fireEvent.keyDown(screen.getByPlaceholderText("Press keys"), SHIFT_1);
+    });
+    expect(
+      screen.getByRole("button", { name: "Change the keys of Zoom to fit" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Change the keys of Undo" }),
+    ).toBeNull();
   });
 
   it("should find a command by name", async () => {

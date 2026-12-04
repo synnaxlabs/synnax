@@ -590,6 +590,40 @@ describe("Panel.Mosaic key area", () => {
     fireEvent.keyUp(document.body, { code: "F8", key: "F8" });
   };
 
+  it("should name the area of the focused tab with the title of its tab type", async () => {
+    const tab = keyProbeTab();
+    const pan = await createServerPanel(client, {
+      variant: "leaf",
+      tabs: [tab],
+    });
+    const { wrapper, store } = await setup();
+    const contexts: Shortcut.ContextValue[] = [];
+    const ReadContext = (): null => {
+      contexts.push(Shortcut.useContext());
+      return null;
+    };
+    render(
+      <>
+        <Panel.Mosaic onCreateTab={createTab} onFileDrop={noopFileDrop} />
+        <ReadContext />
+      </>,
+      { wrapper },
+    );
+    act(() => void store.dispatch(Session.Panel.select({ key: pan.key })));
+    expect(await screen.findByText(`tab-content-${tab.key}`)).toBeTruthy();
+    act(
+      () =>
+        void store.dispatch(
+          Session.Panel.internalSelectTab({
+            key: pan.key,
+            tabKey: tab.key,
+            otherTabKeys: [tab.key],
+          }),
+        ),
+    );
+    expect(contexts.at(-1)?.areaOf(PROBE_COMMAND)).toEqual("Probe");
+  });
+
   it("should only let the focused tab hear a key", async () => {
     const tabA = keyProbeTab();
     const tabB = keyProbeTab();
