@@ -350,6 +350,32 @@ describe("Shortcut", () => {
     });
   });
 
+  describe("reachesCommandsInField", () => {
+    it.each(["Mod+P", "Mod+Shift+P", "Escape", "Alt+Enter", "Alt+F2", "Mod+K Mod+S"])(
+      "should pass %s to the commands",
+      (text) => {
+        expect(Shortcut.reachesCommandsInField(Shortcut.parse(text))).toBe(true);
+      },
+    );
+
+    it.each([
+      "K",
+      "Shift+N",
+      "F13",
+      "Control+K",
+      "Alt+K",
+      "Alt+ArrowLeft",
+      "Mod+A",
+      "Mod+C",
+      "Mod+Shift+Z",
+      "Mod+ArrowLeft",
+      "Mod+Backspace",
+      "Mod+K S",
+    ])("should keep %s in the field", (text) => {
+      expect(Shortcut.reachesCommandsInField(Shortcut.parse(text))).toBe(false);
+    });
+  });
+
   describe("sequences", () => {
     beforeEach(() => {
       vi.useFakeTimers();
