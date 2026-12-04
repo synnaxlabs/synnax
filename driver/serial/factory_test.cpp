@@ -107,14 +107,13 @@ protected:
         return std::move(tsk);
     }
 
-    /// @returns the status of the device that the Core holds.
+    /// @returns the last status that the tasks set on the device.
     synnax::device::Status status() {
-        const auto stored = ASSERT_NIL_P(this->client->devices.retrieve(
-            this->dev.key,
-            synnax::device::RetrieveOptions{.include_status = true}
-        ));
-        EXPECT_TRUE(stored.status.has_value());
-        return stored.status.value_or(synnax::device::Status{});
+        const auto statuses = this->ctx->device_snapshot();
+        EXPECT_FALSE(statuses.empty());
+        if (statuses.empty()) return synnax::device::Status{};
+        EXPECT_EQ(statuses.back().owner, synnax::device::resource_id(this->dev.key));
+        return statuses.back();
     }
 };
 }

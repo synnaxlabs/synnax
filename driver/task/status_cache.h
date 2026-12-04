@@ -10,12 +10,14 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
+#include "client/cpp/device/types.gen.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/errors/errors.h"
 
@@ -85,5 +87,48 @@ public:
     /// @brief writes and keeps the statuses of the task again after drop. Call it
     /// before the task runs on this Driver.
     void claim(const synnax::task::Key &key);
+};
+
+/// @brief keeps the latest status of each device that this Driver reports, and writes
+/// the new ones to the Core on a flush, so a report never waits for the Core. Finds the
+/// device of a status by its owner. Safe for concurrent use.
+class DeviceStatusCache {
+    struct Entry {
+        synnax::device::Status status;
+        /// @brief true until a flush writes the status.
+        bool pending = true;
+        /// @brief changes with each new status, so a write of an older one leaves it
+        /// pending.
+        std::uint64_t version = 0;
+    };
+
+    const synnax::status::Client client;
+    /// @brief guards entries and versions. Never held during a write, so set never
+    /// waits for the Core.
+    std::mutex mu;
+    /// @brief orders the flushes, so the writes of a device reach the Core in order.
+    std::mutex flush_mu;
+    std::unordered_map<synnax::resource::ID, Entry> entries;
+    std::uint64_t versions = 0;
+
+public:
+    explicit DeviceStatusCache(synnax::status::Client client);
+
+    /// @brief keeps the status as the latest status of its device, for the next flush
+    /// to write. Never waits for the Core.
+    /// @param status a status whose owner is its device. Throws
+    /// std::bad_optional_access when it has no owner.
+    void set(synnax::device::Status status);
+
+    /// @brief writes the status of each device that changed since its last write, one
+    /// device at a time. A failed write is written again on the next flush. A device
+    /// whose status the Core refuses, as for a device the Core no longer holds, is
+    /// forgotten.
+    /// @returns the first error of the writes.
+    [[nodiscard]] x::errors::Error flush();
+
+    /// @brief writes the latest status of each device again, stamped now.
+    /// @returns the first error of the writes, as flush does.
+    [[nodiscard]] x::errors::Error resend();
 };
 }

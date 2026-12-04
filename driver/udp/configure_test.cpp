@@ -284,13 +284,7 @@ TEST_F(UDPConfigure, LeavesDeviceStatusWhileReadTaskReads) {
     ASSERT_NE(tsk, nullptr);
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);
-    const auto stored = ASSERT_NIL_P(this->client->devices.retrieve(
-        this->dev.key,
-        synnax::device::RetrieveOptions{.include_status = true}
-    ));
     tsk->stop(false);
-    ASSERT_TRUE(stored.status.has_value());
-    EXPECT_EQ(stored.status.value().message, "Device status unknown");
-    EXPECT_FALSE(stored.status.value().details.connected);
+    EXPECT_TRUE(this->ctx->device_snapshot().empty());
 }
 }

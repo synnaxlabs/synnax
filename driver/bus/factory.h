@@ -17,12 +17,9 @@
 #include <utility>
 #include <vector>
 
-#include "absl/log/log.h"
-
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/device/types.gen.h"
 #include "client/cpp/status/types.gen.h"
-#include "client/cpp/synnax.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
@@ -46,13 +43,11 @@ using Connect = std::function<std::pair<
     x::errors::Error>(const Device<Properties> &dev, const transport::Report &report)>;
 
 /// @brief returns a report that sets the status of dev to whether its tasks reach it.
+/// The report keeps the status in ctx, and never waits for the Core.
 template<typename Properties>
 transport::Report
-report_status(std::shared_ptr<synnax::Synnax> client, const Device<Properties> &dev) {
-    return [client = std::move(client),
-            key = dev.key,
-            name = dev.name,
-            rack = dev.rack](
+report_status(std::shared_ptr<task::Context> ctx, const Device<Properties> &dev) {
+    return [ctx = std::move(ctx), key = dev.key, name = dev.name, rack = dev.rack](
                const transport::Reach reach,
                const x::errors::Error &err
            ) {
@@ -74,9 +69,7 @@ report_status(std::shared_ptr<synnax::Synnax> client, const Device<Properties> &
             status.description = "The Driver connects to the device while a task on "
                                  "it runs.";
         }
-        if (const auto set_err = client->statuses.set(status))
-            LOG(WARNING) << "failed to set the status of device " << key << ": "
-                         << set_err;
+        ctx->set_device_status(std::move(status));
     };
 }
 
@@ -116,7 +109,7 @@ class Factory final : public task::Factory {
         const Device<Properties> &dev
     ) const {
         transport::Report report;
-        if (!this->cfg.connectionless) report = report_status(ctx->client, dev);
+        if (!this->cfg.connectionless) report = report_status(ctx, dev);
         return [connect = this->cfg.connect, dev, report = std::move(report)] {
             return connect(dev, report);
         };

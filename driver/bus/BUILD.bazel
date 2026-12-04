@@ -30,7 +30,6 @@ cc_library(
         ":device",
         ":holders",
         ":tasks",
-        "//client/cpp:synnax",
         "//client/cpp/bus",
         "//client/cpp/device",
         "//client/cpp/status",
@@ -42,7 +41,6 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/telem",
-        "@abseil-cpp//absl/log",
     ],
 )
 

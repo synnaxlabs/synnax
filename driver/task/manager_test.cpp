@@ -25,6 +25,7 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/device/types.gen.h"
 #include "client/cpp/errors/errors.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/testutil/pipe.h"
@@ -4790,6 +4791,7 @@ TEST_F(SynnaxContextTest, ResendsLatestStatuses) {
     const auto ctx = std::make_shared<SynnaxContext>(
         client,
         std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client->statuses),
         nullptr,
         nullptr,
         rack.key
@@ -4840,6 +4842,95 @@ TEST_F(SynnaxContextTest, ResendsLatestStatuses) {
     EXPECT_EQ(resent_failed.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(resent_failed.message, "Failed to start task");
     EXPECT_EQ(resent_failed.details.cmd, NO_COMMAND);
+}
+
+/// @returns a status of dev with message, which says whether the Driver reaches dev.
+synnax::device::Status device_status(
+    const synnax::device::Device &dev,
+    const std::string &message,
+    const bool connected
+) {
+    return synnax::device::Status{
+        .name = dev.name,
+        .variant = connected ? synnax::status::VARIANT_SUCCESS
+                             : synnax::status::VARIANT_WARNING,
+        .message = message,
+        .details = {.rack = dev.rack, .connected = connected},
+        .owner = synnax::device::resource_id(dev.key),
+    };
+}
+
+/// @brief it should write the latest status of each device again, a released device's
+/// included, over the status that the Core set while the Driver was gone.
+TEST_F(SynnaxContextTest, ResendsDeviceStatuses) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client->statuses),
+        nullptr,
+        nullptr,
+        rack.key
+    );
+    std::vector<synnax::device::Device> devices;
+    for (const auto *name: {"held", "released"}) {
+        synnax::device::Device dev{
+            .key = x::uuid::create().to_string(),
+            .rack = rack.key,
+            .location = name,
+            .make = "test_make",
+            .model = "test_model",
+            .name = name,
+        };
+        ASSERT_NIL(client->devices.create(dev));
+        devices.push_back(dev);
+    }
+    ctx->set_device_status(device_status(devices[0], "Device connected", true));
+    ctx->set_device_status(device_status(devices[1], "Device not connected", false));
+    ASSERT_NIL(ctx->flush_device_statuses());
+    for (const auto &dev: devices) {
+        auto lost = device_status(dev, "Driver not running", false);
+        ASSERT_NIL(client->statuses.set<synnax::device::StatusDetails>(lost));
+    }
+    ASSERT_NIL(ctx->resend_statuses());
+    for (const auto &[dev, message]: std::vector<std::pair<std::string, std::string>>{
+             {devices[0].key, "Device connected"},
+             {devices[1].key, "Device not connected"},
+         }) {
+        const auto stored = ASSERT_NIL_P(client->devices.retrieve(
+            dev,
+            synnax::device::RetrieveOptions{.include_status = true}
+        ));
+        ASSERT_TRUE(stored.status.has_value());
+        EXPECT_EQ(stored.status.value().message, message);
+    }
+}
+
+/// @brief it should forget the status of a device that the Core no longer holds, and
+/// return the error of its refused write once.
+TEST_F(SynnaxContextTest, ForgetsStatusOfDeletedDevice) {
+    const auto ctx = std::make_shared<SynnaxContext>(
+        client,
+        std::make_shared<StatusCache>(client->statuses),
+        std::make_shared<DeviceStatusCache>(client->statuses),
+        nullptr,
+        nullptr,
+        rack.key
+    );
+    synnax::device::Device dev{
+        .key = x::uuid::create().to_string(),
+        .rack = rack.key,
+        .location = "deleted",
+        .make = "test_make",
+        .model = "test_model",
+        .name = "deleted",
+    };
+    ASSERT_NIL(client->devices.create(dev));
+    ctx->set_device_status(device_status(dev, "Device connected", true));
+    ASSERT_NIL(ctx->flush_device_statuses());
+    ASSERT_NIL(client->devices.del(dev.key));
+    ctx->set_device_status(device_status(dev, "Failed to reach device", false));
+    ASSERT_OCCURRED_AS(ctx->flush_device_statuses(), x::errors::VALIDATION);
+    ASSERT_NIL(ctx->resend_statuses());
 }
 
 /// @brief it should not send the status of a task moved to another rack again.
