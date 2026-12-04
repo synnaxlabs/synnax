@@ -92,9 +92,11 @@ func merge[K comparable](
 	return merged
 }
 
-// Tiers holds the matches of a search before the full-match check: the entries that
-// match every word of the term, and the entries that match only some words, each
-// closest match first. The partial tier can hold writes made after Match.
+// Tiers holds the matches of a search before the full-match check, each closest match
+// first. The full tier holds the entries that match every word of the term, and the
+// partial tier holds the other matches. When the full tier is not empty, Gate matches
+// the partial tier only if it needs it. That tier then holds every match whose key is
+// not in the full tier, so a write made after Match moves no entry out of both tiers.
 type Tiers[K comparable] struct {
 	full, partial Result[K]
 	// matchPartial returns the partial tier when the tiers hold a full match, and is

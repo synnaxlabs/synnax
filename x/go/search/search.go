@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	xmath "github.com/synnaxlabs/x/math"
+	"github.com/synnaxlabs/x/set"
 )
 
 // The match weights rank an exact word far above a prefix, and a prefix above a word
@@ -208,30 +209,42 @@ func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
 		}
 	}
 	if len(s.ranked) == 0 {
-		return Tiers[K]{partial: idx.partialOf(s, len(words), except)}
+		return Tiers[K]{partial: idx.partialOf(s, nil, except)}
 	}
 	slices.Sort(s.ranked)
+	full := idx.resultOf(s.ranked)
 	return Tiers[K]{
-		full:         idx.resultOf(s.ranked),
-		matchPartial: func() Result[K] { return idx.matchPartial(words, except) },
+		full: full,
+		matchPartial: func() Result[K] {
+			return idx.matchPartial(words, full.Keys, except)
+		},
 	}
 }
 
-// matchPartial returns the entries that match some but not every word, leaving out the
-// keys that except refuses.
-func (idx *Index[K]) matchPartial(words []string, except func(K) bool) Result[K] {
+// matchPartial returns the entries that match some word and whose keys are not in full,
+// leaving out the keys that except refuses.
+func (idx *Index[K]) matchPartial(
+	words []string,
+	full []K,
+	except func(K) bool,
+) Result[K] {
+	matched := set.New(full...)
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 	s := idx.matchWords(words)
 	defer idx.release(s)
-	return idx.partialOf(s, len(words), except)
+	return idx.partialOf(s, matched, except)
 }
 
-// partialOf returns the matches in s of fewer than n words, leaving out the keys that
-// except refuses. The caller holds idx.mu, and s holds no ranked matches.
-func (idx *Index[K]) partialOf(s *scratch, n int, except func(K) bool) Result[K] {
+// partialOf returns the matches in s whose keys are not in full, leaving out the keys
+// that except refuses. The caller holds idx.mu, and s holds no ranked matches.
+func (idx *Index[K]) partialOf(
+	s *scratch,
+	full set.Set[K],
+	except func(K) bool,
+) Result[K] {
 	for _, m := range s.matches {
-		if int(m.matched) < n && idx.kept(m.id, except) {
+		if !full.Contains(idx.entries[m.id].key) && idx.kept(m.id, except) {
 			s.ranked = append(s.ranked, idx.rank(m.id, m.score))
 		}
 	}

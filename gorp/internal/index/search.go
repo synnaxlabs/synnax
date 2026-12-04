@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/x/search"
+	"github.com/synnaxlabs/x/set"
 )
 
 // Search is a full-text index of the text that each primary key of type K holds. Search
@@ -163,20 +164,20 @@ func (s *Search[S, K]) Tiers(scope S, term string) (search.Tiers[K], error) {
 }
 
 // stagedIndex returns an index of the staged text, and the keys to leave out of the
-// committed index: the staged keys, and the keys that except refuses.
+// committed index: the staged keys, and the keys that except refuses. Both hold the
+// changes staged when stagedIndex returns, so a later change leaves no key out of both.
 func stagedIndex[K comparable](
 	staged *texts[K],
 	except func(K) bool,
 ) (*search.Index[K], func(K) bool) {
-	pending := search.New[K]()
+	pending, keys := search.New[K](), set.New(staged.keys...)
 	for _, key := range staged.keys {
 		if text := staged.text[key]; text != nil {
 			pending.Set(key, text...)
 		}
 	}
 	return pending, func(key K) bool {
-		_, ok := staged.text[key]
-		return ok || (except != nil && except(key))
+		return keys.Contains(key) || (except != nil && except(key))
 	}
 }
 

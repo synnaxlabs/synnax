@@ -430,6 +430,31 @@ var _ = Describe("SearchIndex", func() {
 			},
 			SpecTimeout(10*time.Second),
 		)
+
+		It("Should keep a partial match as Match read it when the other filters stage "+
+			"a write that makes it full and refuse every full match",
+			func(ctx SpecContext) {
+				tx := DeferClose(db.OpenTx())
+				stage(ctx, tx, indexedEntry{ID: 5, Name: "valve"})
+				armed := true
+				renaming := gorp.Match(
+					func(_ gorp.Context, e *indexedEntry) (bool, error) {
+						if armed {
+							armed = false
+							stage(ctx, tx, indexedEntry{
+								ID:       4,
+								Name:     "pressure sensor",
+								Category: "analog",
+							})
+						}
+						return e.ID != 1, nil
+					},
+				)
+				Expect(retrieveIDs(ctx, tx, table.NewRetrieve().
+					Where(idx.Filter("pressure sensor")).
+					Where(renaming))).To(Equal([]int32{2, 4}))
+			},
+		)
 	})
 
 	Describe("Populate failure", func() {

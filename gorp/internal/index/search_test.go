@@ -215,6 +215,15 @@ var _ = Describe("Search", func() {
 				To(Equal([]int{2}))
 		})
 
+		It("Should hold the staged changes of the scope as Tiers read them", func() {
+			txn := &scope{}
+			s.Stage(txn, 4, []string{"valve"})
+			t := MustSucceed(s.Tiers(txn, "pressure feed"))
+			s.Stage(txn, 1, []string{"pressure feed"})
+			Expect(t.Gate(0, func(k int) (bool, error) { return k != 2, nil })).
+				To(Equal([]int{1}))
+		})
+
 		It("Should return the load error", func() {
 			failed := index.NewSearch[*scope, int]()
 			_, finish := failed.Populate()

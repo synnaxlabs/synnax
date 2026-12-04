@@ -85,6 +85,29 @@ var _ = Describe("Tiers", func() {
 			},
 		)
 
+		It(
+			"Should keep in the partial tier a match that a write after Match makes full",
+			func() {
+				var checked []string
+				t := idx.Match("pump inlet", nil)
+				idx.Set("2", "pump inlet")
+				Expect(t.Gate(0, refuse(&checked, "1", "5", "6"))).
+					To(Equal([]string{"2", "3"}))
+			},
+		)
+
+		It("Should keep in the partial tier a full match that reuses the id of a full "+
+			"match of Match",
+			func() {
+				var checked []string
+				t := idx.Match("pump inlet", nil)
+				idx.Delete("1")
+				idx.Set("8", "pump inlet")
+				Expect(t.Gate(0, refuse(&checked, "1", "5", "6"))).
+					To(Equal([]string{"8", "2", "3"}))
+			},
+		)
+
 		It("Should keep the partial tier of Match when no entry matches every word",
 			func() {
 				t := idx.Match("pump valve tank", nil)
