@@ -287,25 +287,33 @@ const createOperations = ({
   };
 
   const straighten = (): void => {
-    const { rootOf, straightenableOf } = Schematic.Group;
     const roots = new Set(
-      keys.filter((k) => !pinned.has(k)).map((k) => rootOf(parentOf, k)),
+      keys
+        .filter((k) => !pinned.has(k))
+        .map((k) => Schematic.Group.rootOf(parentOf, k)),
     );
     const degree = new Map<string, number>();
     doc.edges.forEach((e) =>
       [e.source.node, e.target.node].forEach((n) => {
-        const root = rootOf(parentOf, n);
+        const root = Schematic.Group.rootOf(parentOf, n);
         degree.set(root, (degree.get(root) ?? 0) + 1);
       }),
     );
     const endOf = (end: schematic.Handle): Diagram.LineEnd | null => {
       const node = nodesByKey.get(end.node);
       if (node == null) return null;
-      return lineEndOf(end, rootOf(parentOf, end.node), node.position, zoom);
+      const mover = Schematic.Group.rootOf(parentOf, end.node);
+      return lineEndOf(end, mover, node.position, zoom);
     };
+    const straightenable = Schematic.Group.straightenableOf(
+      keys,
+      doc.edges,
+      parentOf,
+      pinned,
+    );
     const lines: Diagram.StraightenLinesParams["lines"] = [];
     try {
-      for (const e of straightenableOf(keys, doc.edges, parentOf, pinned)) {
+      for (const e of straightenable) {
         const source = endOf(e.source);
         const target = endOf(e.target);
         if (source != null && target != null) lines.push({ source, target });

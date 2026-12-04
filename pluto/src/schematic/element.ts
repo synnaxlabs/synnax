@@ -57,8 +57,8 @@ export const COLOR_FIELDS = [
 ] as const satisfies readonly ConfigField[];
 
 /**
- * The fields that hold the color that tells what an element is, in order of
- * preference: a symbol's color, then a stroke, then a fill, then a text color.
+ * The fields that hold the color that tells what an element is, in order of preference:
+ * a symbol's color, then a stroke, then a fill, then a text color.
  */
 export const MAIN_COLOR_FIELDS = [
   "color",

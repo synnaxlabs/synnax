@@ -21,9 +21,10 @@ export const declaresTab = (
   tab: keyof typeof Schematic.TAB_FIELDS,
 ): boolean => {
   const { shared, own }: Schematic.TabFields = Schematic.TAB_FIELDS[tab];
+  const tabFields = [...shared, ...own];
   return [...configs.values()].some((c) => {
     const fields = Category.FIELDS.get(c.variant);
-    return [...shared, ...own].some((f) => fields?.has(f) === true);
+    return tabFields.some((f) => fields?.has(f) === true);
   });
 };
 

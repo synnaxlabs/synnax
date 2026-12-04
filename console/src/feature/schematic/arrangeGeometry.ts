@@ -39,7 +39,8 @@ export const spacingLayoutOf = (
   });
   const lift = (rect.top - top) / zoom;
   const handles = symbol.handles.map(
-    (h) => new Diagram.HandleLayout(xy.translateY(h.position, lift), h.orientation),
+    (h) =>
+      new Diagram.HandleLayout(xy.translateY(h.position, lift), h.orientation, h.param),
   );
   const dims = { width: box.width(symbol.box), height: (bottom - top) / zoom };
   const lifted = box.construct(xy.translateY(position, -lift), dims);
