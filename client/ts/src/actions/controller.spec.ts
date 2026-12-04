@@ -1138,6 +1138,39 @@ describe("actions.Controller", () => {
       expect(docs.get("k")).toEqual({ values: { a: 1 } });
     });
 
+    it("ignores an abort while its gather waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      gesture.abort();
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
+    it("takes no add or second commit while its gather waits", async () => {
+      const clock = createFakeClock();
+      const { docs, controller } = setupStore({ now: clock.now });
+      prime(docs, "k", { a: 0 });
+      const gesture = controller.transaction("k");
+      await controller.dispatch("k", [set("a", 1)]);
+      clock.advance(TimeSpan.seconds(1));
+      const held = controller.transaction("k");
+      held.add(set("a", 2));
+      const gathered = gesture.commit({ gathers: true });
+      expect(() => gesture.add(set("a", 3))).toThrow("transaction finalized");
+      expect(await gesture.commit()).toBe(false);
+      expect(await held.commit()).toBe(true);
+      expect(await gathered).toBe(false);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 0)]);
+    });
+
     it("keeps an edit made while it was open when it undoes", async () => {
       const { docs, controller } = setupStore();
       prime(docs, "k", { a: 0 });

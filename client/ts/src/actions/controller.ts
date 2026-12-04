@@ -315,7 +315,10 @@ interface Pending<Action> {
   create?: boolean;
 }
 
-/** A transaction that has not committed or aborted. */
+/**
+ * A transaction that has not committed or aborted. A commit that gathers stays open
+ * while it waits.
+ */
 interface Open<Action> {
   entry: Pending<Action>;
   /** Resolves when the transaction commits or aborts. */
@@ -1275,12 +1278,17 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     const { promise: closed, resolve } = Promise.withResolvers<void>();
     const tx: Open<Action> = { entry, closed, resolve };
     map.getOrInsert(this.transactions, key, () => []).push(tx);
+    // Set when commit or abort starts, so the caller cannot change a gather that waits.
+    let finalized = false;
     const abort = (): void => {
-      if (this.close(key, tx)) this.discard(key, entry.dispatchKey);
+      if (finalized) return;
+      finalized = true;
+      this.close(key, tx);
+      this.discard(key, entry.dispatchKey);
     };
     return {
       add: (actions) => {
-        if (!this.isOpen(key, entry)) throw new Error("transaction finalized");
+        if (finalized) throw new Error("transaction finalized");
         const current = this.docs.get(key);
         if (current == null) {
           abort();
@@ -1292,11 +1300,13 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         this.track(key, current, entry, next);
       },
       commit: async ({ gathers = false } = {}) => {
+        if (finalized) return false;
+        finalized = true;
         // A caller can hold an edit past the end of a gesture, so a gather also waits
         // for the transactions that opened after it.
         const later = gathers ? this.openedAfter(key, tx) : [];
         if (later.length > 0) await Promise.all(later.map((t) => t.closed));
-        if (!this.close(key, tx)) return false;
+        this.close(key, tx);
         if (entry.actions.length === 0) {
           // A state written for a doc with no undo stack would pin the doc.
           if (gathers && this.undos.has(key))
@@ -1353,15 +1363,12 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     return i === -1 ? [] : open.slice(i + 1);
   }
 
-  /** Closes an open transaction. Returns false if it was not open. */
-  private close(key: Key, tx: Open<Action>): boolean {
-    const open = this.transactions.get(key);
-    const i = open?.indexOf(tx) ?? -1;
-    if (open == null || i === -1) return false;
-    open.splice(i, 1);
+  /** Takes the transaction out of the open list, and ends each wait on it. */
+  private close(key: Key, tx: Open<Action>): void {
+    const open = (this.transactions.get(key) ?? []).filter((t) => t !== tx);
     if (open.length === 0) this.transactions.delete(key);
+    else this.transactions.set(key, open);
     tx.resolve();
-    return true;
   }
 
   prepareUndo(key: Key): Reversal<Action> | null {
