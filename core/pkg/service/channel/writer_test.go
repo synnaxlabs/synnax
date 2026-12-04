@@ -160,6 +160,7 @@ var _ = Describe("Writer", func() {
 					w channel.Writer,
 					ch channel.Channel,
 				) error {
+					GinkgoHelper()
 					builtIn := channel.Channel{
 						Name:     ch.Name,
 						DataType: ch.DataType,
