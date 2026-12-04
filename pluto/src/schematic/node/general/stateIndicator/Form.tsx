@@ -57,13 +57,13 @@ const StateIndicatorTelemForm = (): ReactElement => {
 };
 
 export const StateIndicatorForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs tabs={["telemetry", "style"]} tab={tab} onTabChange={onTabChange}>
+  <Properties.Tabs
+    tabs={["telemetry", "style", "label"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
     <Tabs.Content itemKey="style">
       <Base.Sections x>
-        <Base.Section title="Label">
-          <Label.Form path={path.label} />
-          <Orientation.Field path={path} hideInner label="Position" />
-        </Base.Section>
         <Base.Section title="Appearance">
           <Form.ColorField path={path.strokeColor} label="Stroke" />
           <Form.SizeField />
@@ -73,6 +73,14 @@ export const StateIndicatorForm = ({ tab, onTabChange }: FormProps): ReactElemen
             padHelpText={false}
             inputProps={Form.VALUE_WIDTH_INPUT_PROPS}
           />
+        </Base.Section>
+      </Base.Sections>
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Base.Sections x>
+        <Base.Section title="Label">
+          <Label.Form path={path.label} />
+          <Orientation.Field path={path} hideInner label="Position" />
         </Base.Section>
       </Base.Sections>
     </Tabs.Content>

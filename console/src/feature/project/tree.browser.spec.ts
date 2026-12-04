@@ -299,7 +299,7 @@ describe("permission to write the project", () => {
       client: await roles.get("Viewer"),
       resources: [projectResource(p.key, p.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
     expect(screen.queryByText("New Line Plot")).toBeNull();

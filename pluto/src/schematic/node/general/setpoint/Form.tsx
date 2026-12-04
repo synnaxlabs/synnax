@@ -56,13 +56,13 @@ const SetpointTelemForm = (): ReactElement => {
 };
 
 export const SetpointForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs tabs={["control", "style"]} tab={tab} onTabChange={onTabChange}>
+  <Properties.Tabs
+    tabs={["control", "style", "label"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
     <Tabs.Content itemKey="style">
       <Base.Sections x>
-        <Base.Section title="Label">
-          <Label.Form path={path.label} />
-          <Orientation.Field path={path} hideInner label="Position" />
-        </Base.Section>
         <Base.Section title="Appearance">
           <Form.FillField fallback={colorFallbacks.fillColor} />
           <Form.SizeField />
@@ -73,6 +73,14 @@ export const SetpointForm = ({ tab, onTabChange }: FormProps): ReactElement => (
             inputProps={Form.VALUE_WIDTH_INPUT_PROPS}
           />
           <Form.UnitsField />
+        </Base.Section>
+      </Base.Sections>
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Base.Sections x>
+        <Base.Section title="Label">
+          <Label.Form path={path.label} />
+          <Orientation.Field path={path} hideInner label="Position" />
         </Base.Section>
       </Base.Sections>
     </Tabs.Content>

@@ -12,5 +12,6 @@ export * from "@/channel/HaulPreview";
 export * from "@/channel/Icons";
 export * from "@/channel/queries";
 export * from "@/channel/resolveIcon";
+export * from "@/channel/resolveKindName";
 export * from "@/channel/Select";
 export * from "@/channel/types";
