@@ -1324,8 +1324,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   }
 
   /**
-   * Whether the cached doc holds a dispatch that the Core has not echoed, a create
-   * that it has not echoed, or an open transaction.
+   * Whether the cached doc holds a dispatch that the Core has not echoed, a create that
+   * it has not echoed, or an open transaction that holds actions.
    */
   hasPending(key: Key): boolean {
     return this.rebases.has(key);
@@ -1334,8 +1334,8 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   /**
    * Resolves once the cached doc holds no dispatch that the Core has not echoed. A
    * dispatch that the Core applied stops waiting for its echo when the change stream
-   * goes down, or when the echo is 10 seconds late. An open transaction is pending
-   * until it commits or aborts.
+   * goes down, or when the echo is 10 seconds late. An open transaction that holds
+   * actions is pending until it commits or aborts.
    */
   async settled(key: Key): Promise<void> {
     if (!this.rebases.has(key)) return;

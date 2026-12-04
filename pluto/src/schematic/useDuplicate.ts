@@ -27,8 +27,8 @@ interface Repeat {
 /** A drag, held open until it ends so that its moves undo in one step. */
 interface Drag {
   tx: actions.Transaction<schematic.Action>;
-  /** copied maps each node that an Option-drag copied to where it started, or is
-   * null when the drag copies nothing. */
+  /** copied maps each node that an Option-drag copied to where it started, or is null
+   * when the drag copies nothing. */
   copied: Map<string, xy.XY> | null;
 }
 

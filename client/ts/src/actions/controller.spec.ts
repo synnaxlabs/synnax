@@ -1379,6 +1379,15 @@ describe("actions.Controller", () => {
       expect(await done()).toBe(true);
     });
 
+    it("resolves at once while an open transaction holds no actions", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      expect(controller.hasPending("k")).toBe(false);
+      expect(await watch(controller.settled("k"))()).toBe(true);
+      tx.abort();
+    });
+
     it("resolves when the cache resets", async () => {
       const { docs, epochs, controller } = setupStore();
       prime(docs, "k", { a: 0 });
