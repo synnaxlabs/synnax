@@ -38,6 +38,7 @@ import (
 	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -56,6 +57,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -666,6 +668,38 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 			}
 			return nil
 		})).To(Succeed())
+		kafkaSvc := MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
+			Certificate: certSvc,
+			Rack:        rackSvc,
+		}))
+		// Kafka configs key each cluster by its typed key, so the Kafka fixtures need
+		// the clusters that the device cutover makes.
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			r := rack.Rack{Name: "Kafka", Integrations: []string{cluster.Integration}}
+			if err := rackSvc.NewWriter(tx).Create(ctx, &r); err != nil {
+				return err
+			}
+			w := kafkaSvc.Clusters.NewWriter(tx)
+			for d := range devices {
+				c := cluster.Cluster{
+					Key:     device.TypedKey(d),
+					Rack:    r.Key,
+					Name:    d,
+					Brokers: []net.Address{{Host: "localhost"}},
+				}
+				c.SetDefaults()
+				if err := w.Create(ctx, &c); err != nil {
+					return err
+				}
+			}
+			return nil
+		})).To(Succeed())
 		stores := slices.Concat(
 			MustOpen(arctask.OpenService(ctx, arctask.ServiceConfig{DB: db})).Stores(),
 			MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
@@ -681,16 +715,7 @@ var _ = Describe("Legacy file import", Ordered, ContinueOnFailure, func() {
 				Status:      statusSvc,
 				Secret:      secretSvc,
 			})).Stores(),
-			MustOpen(kafka.OpenService(ctx, kafka.ServiceConfig{
-				DB:          db,
-				Channel:     channelSvc,
-				ICD:         icdSvc,
-				Enumeration: enumerationSvc,
-				Status:      statusSvc,
-				Secret:      secretSvc,
-				Certificate: certSvc,
-				Rack:        rackSvc,
-			})).Stores(),
+			kafkaSvc.Stores(),
 			MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 				DB:     db,
 				Status: statusSvc,
