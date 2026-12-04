@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium/internal/claim"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/telem"
@@ -185,8 +186,12 @@ var _ = Describe("Check: state", func() {
 		n := MustSucceed(b.NewAlignment())
 		Expect(b.Commit(commit(2, n, 0, 60, 120, slot(id, 16)))).
 			To(SatisfyAll(
+				MatchError(claim.ErrHeld),
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("write conflict")),
+				MatchError(ContainSubstring(
+					"commit of key 5 from 60 to 120 reaches the claim of another writer "+
+						"from 100",
+				)),
 			))
 		Expect(b.Close()).To(Succeed())
 		// The switch logs a Seal for each open segment that no writer holds.
