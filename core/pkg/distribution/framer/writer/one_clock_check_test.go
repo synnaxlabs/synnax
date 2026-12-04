@@ -246,44 +246,44 @@ var _ = Describe("One clock check", func() {
 		},
 	)
 
-	It(
-		"Should hand off control on a set authority after a write error",
-		func(ctx SpecContext) {
-			waiting := open(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "waiting", Name: "waiting"},
-				Channels:       keys,
-				Start:          10 * telem.SecondTS,
-				Authorities:    []control.Authority{100},
-			})
-			sw := MustSucceed(db.svc.NewStream(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "failing", Name: "failing"},
-				Keys:             channel.KeysFromUint32(keys),
-				Start:            10 * telem.SecondTS,
-				Authorities:      []control.Authority{200},
-				EnableAutoCommit: new(false),
-				Sync:             new(true),
-			}))
-			req, res := confluencetestutil.Attach(sw, 10)
-			sCtx, cancel := signal.WithCancel(ctx)
-			DeferCleanup(cancel)
-			sw.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-			DeferCleanup(req.Close)
-			req.Inlet() <- writer.Request{
-				Command: writer.CommandWrite,
-				Frame:   frame.NewFromStorage(fr(secs(12, 11), 1, 2)),
-			}
-			r := <-res.Outlet()
-			Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
-			req.Inlet() <- writer.Request{
-				Command: writer.CommandSetAuthority,
-				Config:  writer.Config{Authorities: []control.Authority{0}},
-			}
-			r = <-res.Outlet()
-			Expect(r.Command).To(Equal(writer.CommandSetAuthority))
-			Expect(r.Err).ToNot(HaveOccurred())
-			Expect(r.Authorized).To(BeTrue())
-			written := MustSucceed(waiting.Write(ctx, fr(secs(20, 21), 1, 2)))
-			Expect(written.Get(data).Len()).To(Equal(int64(2)))
-		},
-	)
+	It("Should keep the first write error through a set authority, and hand off "+
+		"control once the writer closes", func(ctx SpecContext) {
+		waiting := open(ctx, storageConfig{
+			ControlSubject: control.Subject{Key: "waiting", Name: "waiting"},
+			Channels:       keys,
+			Start:          10 * telem.SecondTS,
+			Authorities:    []control.Authority{100},
+		})
+		sw := MustSucceed(db.svc.NewStream(ctx, writer.Config{
+			ControlSubject:   control.Subject{Key: "failing", Name: "failing"},
+			Keys:             channel.KeysFromUint32(keys),
+			Start:            10 * telem.SecondTS,
+			Authorities:      []control.Authority{200},
+			EnableAutoCommit: new(false),
+			Sync:             new(true),
+		}))
+		req, res := confluencetestutil.Attach(sw, 10)
+		sCtx, cancel := signal.WithCancel(ctx)
+		DeferCleanup(cancel)
+		sw.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+		req.Inlet() <- writer.Request{
+			Command: writer.CommandWrite,
+			Frame:   frame.NewFromStorage(fr(secs(12, 11), 1, 2)),
+		}
+		var r writer.Response
+		Eventually(res.Outlet()).Should(Receive(&r))
+		Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
+		// The first error sticks, so the set authority does not run.
+		req.Inlet() <- writer.Request{
+			Command: writer.CommandSetAuthority,
+			Config:  writer.Config{Authorities: []control.Authority{0}},
+		}
+		Eventually(res.Outlet()).Should(Receive(&r))
+		Expect(r.Command).To(Equal(writer.CommandSetAuthority))
+		Expect(r.Err).To(MatchError(ContainSubstring("index out of order")))
+		req.Close()
+		Eventually(res.Outlet()).Should(BeClosed())
+		written := MustSucceed(waiting.Write(ctx, fr(secs(20, 21), 1, 2)))
+		Expect(written.Get(data).Len()).To(Equal(int64(2)))
+	})
 })

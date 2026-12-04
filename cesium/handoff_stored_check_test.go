@@ -18,6 +18,7 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = DescribeTable(
@@ -67,13 +68,12 @@ var _ = DescribeTable(
 		Expect(other.Close()).To(Succeed())
 		w := MustSucceed(db.OpenWriter(ctx, open(10)))
 		write(w, 10, 11, 12)
-		// The new writer would start inside the data of the other writer, as an open
-		// of it refuses.
-		Expect(db.Handoff(ctx, w, open(30), nil, run)).Error().To(MatchError(
-			ContainSubstring(
-				"cannot open writer because there is already data in the " +
-					"writer's time range",
-			),
+		// The new writer would start inside the data of the other writer, as an open of
+		// it refuses.
+		Expect(db.Handoff(ctx, w, open(30), nil, run)).Error().To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring("inside its stored data from 30000000000")),
+			MatchError(ContainSubstring("write conflict")),
 		))
 		stop()
 		Expect(db.Close()).To(Succeed())
