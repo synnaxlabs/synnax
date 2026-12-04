@@ -194,4 +194,32 @@ var _ = Describe("Search", func() {
 			Expect(keys(s, nil, "valve")).To(Equal([]int{4}))
 		})
 	})
+
+	Describe("Tiers", func() {
+		It("Should hold the full matches and the partial matches apart", func() {
+			t := MustSucceed(s.Tiers(nil, "pressure feed"))
+			Expect(t.Gate(0, nil)).To(Equal([]int{2}))
+			Expect(t.Gate(0, func(k int) (bool, error) { return k != 2, nil })).
+				To(Equal([]int{1}))
+		})
+
+		It("Should apply the staged changes of the scope", func() {
+			txn := &scope{}
+			s.Stage(txn, 2, []string{"valve"})
+			s.Stage(txn, 4, []string{"pressure feed line"})
+			t := MustSucceed(s.Tiers(txn, "pressure feed"))
+			Expect(t.Gate(0, nil)).To(Equal([]int{4}))
+			Expect(t.Gate(0, func(k int) (bool, error) { return k != 4, nil })).
+				To(Equal([]int{1}))
+			Expect(MustSucceed(s.Tiers(nil, "pressure feed")).Gate(0, nil)).
+				To(Equal([]int{2}))
+		})
+
+		It("Should return the load error", func() {
+			failed := index.NewSearch[*scope, int]()
+			_, finish := failed.Populate()
+			finish(errLoad)
+			Expect(failed.Tiers(nil, "valve")).Error().To(MatchError(errLoad))
+		})
+	})
 })
