@@ -34,7 +34,8 @@ import (
 // empty, Open attempts to parse its subdirectories into Cesium channels. Open skips a
 // channel directory whose metadata is missing or invalid, reports it to the error
 // handler, and continues. Open finishes each delete that a crash or a Close cut short.
-// ctx covers only the open.
+// Open refuses a root of the other layout with errors.ErrUnsupported, and writes
+// nothing to it. ctx covers only the open.
 func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error) {
 	o, err := newOptions(dirname, opts...)
 	if err != nil {
@@ -52,6 +53,16 @@ func Open(ctx context.Context, dirname string, opts ...Option) (_ *DB, err error
 	info, err := o.fs.List("")
 	if err != nil {
 		return nil, err
+	}
+	for _, i := range info {
+		_, head := generationOf(i.Name(), ".head")
+		_, log := generationOf(i.Name(), ".log")
+		if !i.IsDir() && (head || log) {
+			return nil, errors.Wrap(
+				errors.ErrUnsupported,
+				"the old layout cannot open a root of the pointer log",
+			)
+		}
 	}
 	in, corrupt, err := openIntents(o.fs)
 	if err != nil {
