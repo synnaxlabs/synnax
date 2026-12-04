@@ -292,12 +292,11 @@ func (w Writer) compile(
 	if err != nil {
 		return validate.PathedError(err, "expression")
 	}
-	return w.check(ctx, analyzer, output, c, result)
+	return w.compileAnalyzed(ctx, analyzer, output, c, result)
 }
 
-// check runs the checks of compile on result, the analysis of c, and sets the data type
-// of output and the reads of c as compile does.
-func (w Writer) check(
+// compileAnalyzed compiles c, which result analyzes, as compile does.
+func (w Writer) compileAnalyzed(
 	ctx context.Context,
 	analyzer *compiler.Analyzer,
 	output channel.Channel,
@@ -360,7 +359,7 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	case err != nil:
 		err = validate.PathedError(err, "expression")
 	default:
-		err = w.check(ctx, analyzer, output, &c, result)
+		err = w.compileAnalyzed(ctx, analyzer, output, &c, result)
 	}
 	if err != nil {
 		return err
