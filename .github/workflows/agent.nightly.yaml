@@ -9,8 +9,8 @@
 
 # Calls one agent per theme each night to improve the repo, and the test-quality agent
 # on Mondays only. The prompts in .github/agents/nightly say when to open a PR and when
-# to open none. One short Slack
-# message lists the PRs the run opened, and the run summary holds the full reports.
+# to open none. One short Slack message lists the PRs the run opened, and the run
+# summary holds the full reports.
 
 name: Agent - Nightly
 
