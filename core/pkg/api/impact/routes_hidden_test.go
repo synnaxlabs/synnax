@@ -63,7 +63,7 @@ var _ = Describe("Routes over hidden records", Ordered, ContinueOnFailure, func(
 			Held:    apiauth.HeldTables(),
 			Mirrors: channel.MirrorTables(),
 		}))
-		plan = planOf(bind.Read(binder, svc.Plan))
+		plan = planOf(svc.PlanHandler(binder))
 		apply = planOf(svc.ApplyHandler(binder))
 	})
 

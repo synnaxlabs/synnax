@@ -37,6 +37,8 @@ type ungrouping struct {
 	// parents maps the key of each of folders to the parent that takes its child
 	// folders.
 	parents map[group.Key]*resource.ID
+	// text is the text part of the plan.
+	text texting
 }
 
 // PlanUngroup returns the plan of the ungroup of the channel folders groups, as seen by
@@ -50,9 +52,10 @@ func (s *Service) PlanUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
+	pass *TextPass,
 	visible func(resource.ID) bool,
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, snap, groups, visible)
+	u, err := s.planUngroup(ctx, snap, groups, pass, visible)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -71,10 +74,11 @@ func (s *Service) ApplyUngroup(
 	ctx context.Context,
 	tx gorp.Tx,
 	groups []group.Key,
+	pass *TextPass,
 	token string,
 	visible func(resource.ID) bool,
 ) (impact.Plan, error) {
-	u, err := s.planUngroup(ctx, tx, groups, visible)
+	u, err := s.planUngroup(ctx, tx, groups, pass, visible)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -95,6 +99,9 @@ func (s *Service) ApplyUngroup(
 	if err = w.MoveTombstones(ctx, u.moves); err != nil {
 		return impact.Plan{}, err
 	}
+	if err = u.text.apply(ctx, tx, s); err != nil {
+		return impact.Plan{}, err
+	}
 	if err = u.heals.apply(ctx, w, s.cfg.RecordOf); err != nil {
 		return impact.Plan{}, err
 	}
@@ -113,6 +120,7 @@ func (s *Service) planUngroup(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
+	pass *TextPass,
 	visible func(resource.ID) bool,
 ) (ungrouping, error) {
 	folders, ids, err := s.channelFolders(ctx, snap, groups)
@@ -155,8 +163,23 @@ func (s *Service) planUngroup(
 	if u.heals, err = s.planHeals(ctx, snap, moves, nil, nil, visible); err != nil {
 		return ungrouping{}, err
 	}
-	entries := slices.Concat(shown, u.heals.entries)
-	slices.SortFunc(entries, impact.CompareEntries)
+	c, err := s.ungroupPaths(ctx, snap, u.moves, dropped)
+	if err != nil {
+		return ungrouping{}, err
+	}
+	holders, err := s.checkTexts(ctx, snap, c, pass)
+	if err != nil {
+		return ungrouping{}, err
+	}
+	var entries []impact.Entry
+	if entries, u.text, err = mergeTexts(
+		slices.Concat(shown, u.heals.entries),
+		holders,
+		nil,
+		false,
+	); err != nil {
+		return ungrouping{}, err
+	}
 	u.plan = impact.Seen(
 		impact.Plan{Entries: entries, Kept: u.heals.kept},
 		ids,
@@ -312,4 +335,57 @@ func (s *Service) moveMembers(ctx context.Context, tx gorp.Tx, u ungrouping) err
 		}
 	}
 	return nil
+}
+
+// PrepareUngroup prepares the text part of the plan of the ungroup of the channel
+// folders groups, outside the write lock, for PlanUngroup and ApplyUngroup.
+func (s *Service) PrepareUngroup(
+	ctx context.Context,
+	groups []group.Key,
+) (*TextPass, error) {
+	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+		folders, _, err := s.channelFolders(ctx, snap, groups)
+		if err != nil {
+			return change{}, err
+		}
+		byKey := make(map[group.Key]group.Group, len(folders))
+		for _, f := range folders {
+			byKey[f.Key] = f
+		}
+		moves := make(map[group.Key]*group.Key, len(folders))
+		for _, f := range folders {
+			if _, moves[f.Key], err = outerParent(f, byKey); err != nil {
+				return change{}, err
+			}
+		}
+		dropped, err := s.cfg.Channel.DroppedTombstones(ctx, snap, moves)
+		if err != nil {
+			return change{}, err
+		}
+		return s.ungroupPaths(ctx, snap, moves, dropped)
+	})
+}
+
+// ungroupPaths returns the change of an ungroup that moves the members of each folder
+// of moves to the folder that it maps to, or to the top for nil, as snap sees it. The
+// tombstones of dropped stay at their paths.
+func (s *Service) ungroupPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	moves map[group.Key]*group.Key,
+	dropped []channel.Tombstone,
+) (change, error) {
+	to := make(map[group.Key]string, len(moves))
+	for k, target := range moves {
+		dir, err := folderPath(ctx, snap, target)
+		if err != nil {
+			return change{}, err
+		}
+		to[k] = dir
+	}
+	gone := make(set.Set[channel.Key], len(dropped))
+	for _, t := range dropped {
+		gone.Add(t.Key)
+	}
+	return s.folderPaths(ctx, snap, to, gone)
 }

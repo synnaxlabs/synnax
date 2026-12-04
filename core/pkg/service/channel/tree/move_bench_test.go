@@ -92,9 +92,11 @@ func openMoveBench(b *testing.B) moveBench {
 		b.Fatalf("failed to start healing: %v", err)
 	}
 	if m.svc, err = tree.OpenService(tree.ServiceConfig{
-		Channel:  m.channels,
-		Group:    m.groups,
-		RecordOf: recordOf,
+		Channel:     m.channels,
+		Group:       m.groups,
+		RecordOf:    recordOf,
+		DB:          m.db,
+		TextHolders: map[resource.Type]tree.TextHolder{},
 	}); err != nil {
 		b.Fatalf("failed to open the tree: %v", err)
 	}
@@ -189,7 +191,14 @@ func BenchmarkPlanMove(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 			for range b.N {
-				p, err := m.svc.PlanMove(ctx, m.db, keys, &to.Key, impact.PlanOptions{})
+				p, err := m.svc.PlanMove(
+					ctx,
+					m.db,
+					keys,
+					&to.Key,
+					nil,
+					impact.PlanOptions{},
+				)
 				if err != nil {
 					b.Fatalf("failed to plan: %v", err)
 				}

@@ -28,13 +28,14 @@ func (s *Service) PlanRename(
 	snap gorp.Snapshot,
 	key channel.Key,
 	name string,
+	pass *TextPass,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
 	chosen, err := impact.NewPicks(opts)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, _, err := s.planRename(ctx, snap, key, name, chosen, opts.Visible)
+	p, _, _, err := s.planRename(ctx, snap, key, name, pass, chosen, opts.Visible)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -53,6 +54,7 @@ func (s *Service) ApplyRename(
 	tx gorp.Tx,
 	key channel.Key,
 	name string,
+	pass *TextPass,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
 	chosen, err := impact.NewPicks(impact.PlanOptions{
@@ -63,7 +65,7 @@ func (s *Service) ApplyRename(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, h, err := s.planRename(ctx, tx, key, name, chosen, opts.Visible)
+	p, h, t, err := s.planRename(ctx, tx, key, name, pass, chosen, opts.Visible)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -78,6 +80,9 @@ func (s *Service) ApplyRename(
 	if err = w.Rename(ctx, key, name, false); err != nil {
 		return impact.Plan{}, err
 	}
+	if err = t.apply(ctx, tx, s); err != nil {
+		return impact.Plan{}, err
+	}
 	if err = h.apply(ctx, w, s.cfg.RecordOf); err != nil {
 		return impact.Plan{}, err
 	}
@@ -87,23 +92,49 @@ func (s *Service) ApplyRename(
 	return p, nil
 }
 
+// PrepareRename prepares the text part of the plan of the rename of the channel key to
+// name, outside the write lock, for PlanRename and ApplyRename.
+func (s *Service) PrepareRename(
+	ctx context.Context,
+	key channel.Key,
+	name string,
+) (*TextPass, error) {
+	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+		return s.renamePaths(ctx, snap, key, name)
+	})
+}
+
 // planRename returns the plan of the rename of key to name with chosen, as PlanRename
-// describes, with no token, and the heals that applying it makes.
+// describes, with no token, the heals that applying it makes, and its text part,
+// checked against pass.
 func (s *Service) planRename(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key channel.Key,
 	name string,
+	pass *TextPass,
 	chosen impact.Picks,
 	visible func(resource.ID) bool,
-) (impact.Plan, healing, error) {
+) (impact.Plan, healing, texting, error) {
 	renames := map[channel.Key]string{key: name}
 	h, err := s.planHeals(ctx, snap, nil, renames, &chosen, visible)
 	if err != nil {
-		return impact.Plan{}, healing{}, err
+		return impact.Plan{}, healing{}, texting{}, err
+	}
+	c, err := s.renamePaths(ctx, snap, key, name)
+	if err != nil {
+		return impact.Plan{}, healing{}, texting{}, err
+	}
+	holders, err := s.checkTexts(ctx, snap, c, pass)
+	if err != nil {
+		return impact.Plan{}, healing{}, texting{}, err
+	}
+	entries, t, err := mergeTexts(h.entries, holders, &chosen, true)
+	if err != nil {
+		return impact.Plan{}, healing{}, texting{}, err
 	}
 	records := []resource.ID{channel.ResourceID(key)}
-	p := impact.Seen(impact.Plan{Entries: h.entries, Kept: h.kept}, records, visible)
+	p := impact.Seen(impact.Plan{Entries: entries, Kept: h.kept}, records, visible)
 	p.Hidden.Delete += h.hidden
-	return p, h, nil
+	return p, h, t, nil
 }

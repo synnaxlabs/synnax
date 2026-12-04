@@ -36,13 +36,14 @@ func (s *Service) PlanMove(
 	snap gorp.Snapshot,
 	keys []channel.Key,
 	to *group.Key,
+	pass *TextPass,
 	opts impact.PlanOptions,
 ) (impact.Plan, error) {
 	chosen, err := impact.NewPicks(opts)
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, _, err := s.planMove(ctx, snap, keys, to, chosen, opts.Visible)
+	p, _, _, err := s.planMove(ctx, snap, keys, to, pass, chosen, opts.Visible)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -61,6 +62,7 @@ func (s *Service) ApplyMove(
 	tx gorp.Tx,
 	keys []channel.Key,
 	to *group.Key,
+	pass *TextPass,
 	opts impact.ApplyOptions,
 ) (impact.Plan, error) {
 	chosen, err := impact.NewPicks(impact.PlanOptions{
@@ -71,7 +73,7 @@ func (s *Service) ApplyMove(
 	if err != nil {
 		return impact.Plan{}, err
 	}
-	p, h, err := s.planMove(ctx, tx, keys, to, chosen, opts.Visible)
+	p, h, t, err := s.planMove(ctx, tx, keys, to, pass, chosen, opts.Visible)
 	if err != nil {
 		return impact.Plan{}, err
 	}
@@ -86,6 +88,9 @@ func (s *Service) ApplyMove(
 	if err = w.SetGroup(ctx, to, keys...); err != nil {
 		return impact.Plan{}, err
 	}
+	if err = t.apply(ctx, tx, s); err != nil {
+		return impact.Plan{}, err
+	}
 	if err = h.apply(ctx, w, s.cfg.RecordOf); err != nil {
 		return impact.Plan{}, err
 	}
@@ -93,6 +98,18 @@ func (s *Service) ApplyMove(
 		return impact.Plan{Records: p.Records}, nil
 	}
 	return p, nil
+}
+
+// PrepareMove prepares the text part of the plan of the move of the channels keys to
+// the folder to, outside the write lock, for PlanMove and ApplyMove.
+func (s *Service) PrepareMove(
+	ctx context.Context,
+	keys []channel.Key,
+	to *group.Key,
+) (*TextPass, error) {
+	return s.prepare(ctx, func(snap gorp.Snapshot) (change, error) {
+		return s.movePaths(ctx, snap, keys, to)
+	})
 }
 
 // Dispatch applies acts to the channel with key in tx, as channel.Writer.Apply does,
@@ -190,20 +207,22 @@ func sameGroup(a, b *group.Key) bool {
 }
 
 // planMove returns the plan of the move of keys to to with chosen, as PlanMove
-// describes, with no token, and the heals that applying it makes.
+// describes, with no token, the heals that applying it makes, and its text part,
+// checked against pass.
 func (s *Service) planMove(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	keys []channel.Key,
 	to *group.Key,
+	pass *TextPass,
 	chosen impact.Picks,
 	visible func(resource.ID) bool,
-) (impact.Plan, healing, error) {
+) (impact.Plan, healing, texting, error) {
 	records := channel.ResourceIDsFromKeys(keys)
 	if to != nil {
 		_, folder, err := s.channelFolders(ctx, snap, []group.Key{*to})
 		if err != nil {
-			return impact.Plan{}, healing{}, err
+			return impact.Plan{}, healing{}, texting{}, err
 		}
 		records = append(records, folder...)
 	}
@@ -213,11 +232,23 @@ func (s *Service) planMove(
 	}
 	h, err := s.planHeals(ctx, snap, moves, nil, &chosen, visible)
 	if err != nil {
-		return impact.Plan{}, healing{}, err
+		return impact.Plan{}, healing{}, texting{}, err
 	}
-	p := impact.Seen(impact.Plan{Entries: h.entries, Kept: h.kept}, records, visible)
+	c, err := s.movePaths(ctx, snap, keys, to)
+	if err != nil {
+		return impact.Plan{}, healing{}, texting{}, err
+	}
+	holders, err := s.checkTexts(ctx, snap, c, pass)
+	if err != nil {
+		return impact.Plan{}, healing{}, texting{}, err
+	}
+	entries, t, err := mergeTexts(h.entries, holders, &chosen, true)
+	if err != nil {
+		return impact.Plan{}, healing{}, texting{}, err
+	}
+	p := impact.Seen(impact.Plan{Entries: entries, Kept: h.kept}, records, visible)
 	p.Hidden.Delete += h.hidden
-	return p, h, nil
+	return p, h, t, nil
 }
 
 // healing is the plan of the heals of a move, and what applying it leaves.

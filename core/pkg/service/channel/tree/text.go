@@ -1,0 +1,919 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package tree
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/set"
+	"golang.org/x/text/unicode/norm"
+)
+
+// TextHolder reads and edits the text of one type of record that names channels in
+// Arc text, such as an Arc or a calculated channel.
+type TextHolder struct {
+	// Written returns the records whose text a commit changed after since, and the
+	// stamp now. It reads snap only for a zero since, which returns every record that
+	// holds text. Called under a snapshot or the write lock, its answer agrees with
+	// what snap reads.
+	Written func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		since uint64,
+	) (ids []resource.ID, now uint64, err error)
+	// Read returns the text of the record id as snap sees it, and false when snap holds
+	// no text for it.
+	Read func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		id resource.ID,
+	) (string, bool, error)
+	// Analyze parses and analyzes src, the text of the record id, against snap, records
+	// each lookup in lookups, and returns the scope at a line and column and whether
+	// src parses. For src that does not parse, every position gets a root that holds
+	// only the channels.
+	Analyze func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		lookups *channel.Lookups,
+		id resource.ID,
+		src string,
+	) (scopeAt func(line, column int) *symbol.Symbol, parsed bool, err error)
+	// Edit applies edits to the text of the record id in tx, through the record's
+	// action log.
+	Edit func(ctx context.Context, tx gorp.Tx, id resource.ID, edits []text.Edit) error
+}
+
+// pathMove is the path of a channel before and after a change, as dotted text, and
+// the new text of a bare reference to it, empty when a bare reference keeps its text.
+type pathMove struct{ from, to, bare string }
+
+// change is what a change does to the paths that text names.
+type change struct {
+	// channels maps each live channel whose path changes on its own to its move.
+	channels map[channel.Key]pathMove
+	// prefixes maps the path of each folder whose path changes to its new path. Every
+	// channel below it moves with it.
+	prefixes map[string]string
+	// tombstones maps the path of each tombstone that the change moves to its new path.
+	tombstones map[string]string
+	// rebind holds the names of the channels that the change affects whose path before
+	// or after holds a segment that Arc cannot read bare.
+	rebind set.Set[string]
+}
+
+// equal reports whether c and o make the same change.
+func (c change) equal(o change) bool {
+	return maps.Equal(c.channels, o.channels) &&
+		maps.Equal(c.prefixes, o.prefixes) &&
+		maps.Equal(c.tombstones, o.tombstones) &&
+		maps.Equal(c.rebind, o.rebind)
+}
+
+// empty reports whether c changes no path and watches no name.
+func (c change) empty() bool {
+	return len(c.channels) == 0 &&
+		len(c.prefixes) == 0 &&
+		len(c.tombstones) == 0 &&
+		len(c.rebind) == 0
+}
+
+// prefixed returns the new path of path when it sits below a folder that c moves.
+func (c change) prefixed(path string) (string, bool) {
+	best := ""
+	for from := range c.prefixes {
+		if len(from) > len(best) && strings.HasPrefix(path, from+".") {
+			best = from
+		}
+	}
+	if best == "" {
+		return "", false
+	}
+	return join(c.prefixes[best], path[len(best)+1:]), true
+}
+
+// to returns the new text of ref, which binds ch, or nil when no symbol takes it, as
+// text.EditPaths asks.
+func (c change) to(ref text.Reference, ch *symbol.Symbol) (string, bool) {
+	dotted := ref.Name.Tail != ""
+	if ch != nil {
+		if m, ok := c.channels[channel.Key(ch.ID)]; ok {
+			if !dotted {
+				return m.bare, m.bare != ""
+			}
+			return m.to, true
+		}
+		if !dotted {
+			return "", false
+		}
+		return c.prefixed(ref.Name.String())
+	}
+	if !dotted {
+		return "", false
+	}
+	to, ok := c.tombstones[ref.Name.String()]
+	return to, ok
+}
+
+// touches reports whether a holder whose text holds the reference texts refs can take
+// an entry from c.
+func (c change) touches(refs []string) bool {
+	for _, r := range refs {
+		if c.rebind.Contains(r) {
+			return true
+		}
+		if _, ok := c.tombstones[r]; ok {
+			return true
+		}
+		if _, ok := c.prefixed(r); ok {
+			return true
+		}
+		for _, m := range c.channels {
+			if r == m.from || (m.bare != "" && r == lastSegment(m.from)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lastSegment returns the name of the channel at path.
+func lastSegment(path string) string {
+	if i := strings.LastIndexByte(path, '.'); i >= 0 {
+		return path[i+1:]
+	}
+	return path
+}
+
+// textIndex holds the reference texts of the text of every holder record, as of the
+// stamp of each holder type. It is safe for concurrent use. Its mutex is never held
+// across a read of the store.
+type textIndex struct {
+	mu     sync.Mutex
+	stamps map[resource.Type]uint64
+	refs   map[resource.ID][]string
+}
+
+func newTextIndex() *textIndex {
+	return &textIndex{
+		stamps: make(map[resource.Type]uint64),
+		refs:   make(map[resource.ID][]string),
+	}
+}
+
+// stamp returns the stamp of the holder type t, zero when the index never read it.
+func (x *textIndex) stamp(t resource.Type) uint64 {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.stamps[t]
+}
+
+// swap sets the reference texts of each record of refs, removing a record whose texts
+// are nil, and the stamp of t, when now is newer than the stamp of t.
+func (x *textIndex) swap(t resource.Type, now uint64, refs map[resource.ID][]string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if now <= x.stamps[t] {
+		return
+	}
+	for id, r := range refs {
+		if r == nil {
+			delete(x.refs, id)
+			continue
+		}
+		x.refs[id] = r
+	}
+	x.stamps[t] = now
+}
+
+// touched returns the records whose reference texts c touches.
+func (x *textIndex) touched(c change) []resource.ID {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	var ids []resource.ID
+	for id, refs := range x.refs {
+		if c.touches(refs) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// referenceTexts returns the distinct texts of the references of src, lexed with cfg.
+func referenceTexts(src string, cfg parser.Config) []string {
+	refs := text.References(src, cfg)
+	texts := make([]string, 0, len(refs))
+	for _, r := range refs {
+		texts = append(texts, r.Name.String())
+	}
+	slices.Sort(texts)
+	return slices.Compact(texts)
+}
+
+// textConfig returns the config that the text of every holder lexes with.
+func (s *Service) textConfig() parser.Config {
+	return parser.Config{AllowDashedNames: !s.cfg.Channel.ShouldValidateNames()}
+}
+
+// Refresh brings the reference index of the text of every holder record up to date. It
+// reads each holder's written records and their texts in one short snapshot, and lexes
+// them after the snapshot ends, so it holds no lock while it lexes. The first call
+// lexes every record; later calls lex only the records written since.
+func (s *Service) Refresh(ctx context.Context) error {
+	cfg := s.textConfig()
+	for t, h := range s.cfg.TextHolders {
+		since := s.index.stamp(t)
+		var (
+			now   uint64
+			texts = make(map[resource.ID]*string)
+		)
+		if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+			ids, n, err := h.Written(ctx, snap, since)
+			if err != nil {
+				return err
+			}
+			now = n
+			for _, id := range ids {
+				src, ok, err := h.Read(ctx, snap, id)
+				if err != nil {
+					return err
+				}
+				if ok {
+					texts[id] = &src
+				} else {
+					texts[id] = nil
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+		refs := make(map[resource.ID][]string, len(texts))
+		for id, src := range texts {
+			if src == nil {
+				refs[id] = nil
+				continue
+			}
+			refs[id] = referenceTexts(*src, cfg)
+		}
+		s.index.swap(t, now, refs)
+	}
+	return nil
+}
+
+// holderText is the text plan of one holder record.
+type holderText struct {
+	// src is the text that the plan read and analyzed.
+	src string
+	// lookups records the channel lookups of the analysis of src.
+	lookups *channel.Lookups
+	// edits are the edits that the plan makes to src.
+	edits []text.Edit
+	// notes are what the plan notes about the record, sorted.
+	notes []impact.Note
+}
+
+// TextPass is the text part of a plan, prepared outside the write lock so that the
+// plan or apply under the lock redoes only what changed since. A nil TextPass makes
+// the plan or apply do all of it under the lock.
+type TextPass struct {
+	change  change
+	stamps  map[resource.Type]uint64
+	holders map[resource.ID]holderText
+}
+
+// prepare refreshes the index, computes the change with compute outside the write
+// lock, and plans the text of each holder record that the change touches.
+func (s *Service) prepare(
+	ctx context.Context,
+	compute func(snap gorp.Snapshot) (change, error),
+) (*TextPass, error) {
+	if err := s.Refresh(ctx); err != nil {
+		return nil, err
+	}
+	var (
+		p   = &TextPass{stamps: make(map[resource.Type]uint64)}
+		ids []resource.ID
+	)
+	for t := range s.cfg.TextHolders {
+		p.stamps[t] = s.index.stamp(t)
+	}
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
+		p.change, err = compute(snap)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if p.change.empty() {
+		return p, nil
+	}
+	ids = s.index.touched(p.change)
+	var err error
+	p.holders, err = s.planTexts(ctx, s.cfg.DB, p.change, ids)
+	return p, err
+}
+
+// planTexts plans the text of each record of ids for c, against snap.
+func (s *Service) planTexts(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c change,
+	ids []resource.ID,
+) (map[resource.ID]holderText, error) {
+	holders := make(map[resource.ID]holderText, len(ids))
+	for _, id := range ids {
+		h, ok, err := s.planText(ctx, snap, c, id)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			holders[id] = h
+		}
+	}
+	return holders, nil
+}
+
+// planText plans the text of the record id for c, against snap. It returns false
+// when snap holds no text for id.
+func (s *Service) planText(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c change,
+	id resource.ID,
+) (holderText, bool, error) {
+	h := s.cfg.TextHolders[id.Type]
+	src, ok, err := h.Read(ctx, snap, id)
+	if err != nil || !ok {
+		return holderText{}, false, err
+	}
+	return s.planSource(ctx, snap, c, id, src)
+}
+
+// planSource plans src, the text of the record id, for c, against snap.
+func (s *Service) planSource(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	c change,
+	id resource.ID,
+	src string,
+) (holderText, bool, error) {
+	cfg := s.textConfig()
+	ht := holderText{src: src, lookups: &channel.Lookups{}}
+	scopeAt, parsed, err := s.cfg.TextHolders[id.Type].Analyze(
+		ctx,
+		snap,
+		ht.lookups,
+		id,
+		src,
+	)
+	if err != nil {
+		return holderText{}, false, err
+	}
+	var refused []text.Reference
+	if ht.edits, refused, err = text.EditPaths(
+		ctx,
+		src,
+		cfg,
+		scopeAt,
+		parsed,
+		c.to,
+	); err != nil {
+		return holderText{}, false, err
+	}
+	notes := make(set.Set[impact.Note])
+	if len(refused) > 0 {
+		notes.Add(impact.NoteUnreadablePath)
+	}
+	if !parsed {
+		notes.Add(impact.NoteUnparsed)
+	}
+	for _, r := range text.References(src, cfg) {
+		if r.Name.Tail == "" && c.rebind.Contains(r.Name.Head) {
+			notes.Add(impact.NoteBareRebind)
+			break
+		}
+	}
+	ht.notes = slices.Sorted(maps.Keys(notes))
+	return ht, true, nil
+}
+
+// checkTexts returns the text plan of c against tx, under the write lock, from p. It
+// plans again every holder when p is nil or p's change differs from c, each holder
+// written since p, and each holder of p whose text or lookups changed.
+func (s *Service) checkTexts(
+	ctx context.Context,
+	tx gorp.Snapshot,
+	c change,
+	p *TextPass,
+) (map[resource.ID]holderText, error) {
+	if c.empty() {
+		return nil, nil
+	}
+	if p == nil || !p.change.equal(c) {
+		return s.planAll(ctx, tx, c)
+	}
+	holders := maps.Clone(p.holders)
+	cfg := s.textConfig()
+	for t, h := range s.cfg.TextHolders {
+		ids, _, err := h.Written(ctx, tx, p.stamps[t])
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			delete(holders, id)
+			src, ok, err := h.Read(ctx, tx, id)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || !c.touches(referenceTexts(src, cfg)) {
+				continue
+			}
+			ht, _, err := s.planSource(ctx, tx, c, id, src)
+			if err != nil {
+				return nil, err
+			}
+			holders[id] = ht
+		}
+	}
+	for id, ht := range holders {
+		src, ok, err := s.cfg.TextHolders[id.Type].Read(ctx, tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			delete(holders, id)
+			continue
+		}
+		same, err := ht.lookups.Unchanged(ctx, tx)
+		if err != nil {
+			return nil, err
+		}
+		if src == ht.src && same {
+			continue
+		}
+		if ht, _, err = s.planSource(ctx, tx, c, id, src); err != nil {
+			return nil, err
+		}
+		holders[id] = ht
+	}
+	return holders, nil
+}
+
+// planAll plans the text of every holder record that c touches, against tx, lexing
+// each record's text under the lock.
+func (s *Service) planAll(
+	ctx context.Context,
+	tx gorp.Snapshot,
+	c change,
+) (map[resource.ID]holderText, error) {
+	cfg := s.textConfig()
+	holders := make(map[resource.ID]holderText)
+	for _, h := range s.cfg.TextHolders {
+		ids, _, err := h.Written(ctx, tx, 0)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			src, ok, err := h.Read(ctx, tx, id)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || !c.touches(referenceTexts(src, cfg)) {
+				continue
+			}
+			ht, _, err := s.planSource(ctx, tx, c, id, src)
+			if err != nil {
+				return nil, err
+			}
+			holders[id] = ht
+		}
+	}
+	return holders, nil
+}
+
+// textEntries returns an entry for each record of holders with an edit or a note,
+// sorted by record, and the records whose edits apply by chosen. A record with an edit
+// takes update_text, or keep when picked, with both as choices when choices is true.
+// A record with only notes keeps its text and offers no choice. A record that skip
+// holds gets no entry, since another entry covers it.
+func textEntries(
+	holders map[resource.ID]holderText,
+	chosen *impact.Picks,
+	choices bool,
+	skip func(resource.ID) bool,
+) ([]impact.Entry, set.Set[resource.ID], error) {
+	var (
+		entries []impact.Entry
+		edited  = make(set.Set[resource.ID])
+	)
+	for id, ht := range holders {
+		if len(ht.edits) == 0 && len(ht.notes) == 0 {
+			continue
+		}
+		if skip != nil && skip(id) {
+			continue
+		}
+		e := impact.Entry{Record: id, Effect: impact.EffectKeep, Notes: ht.notes}
+		if len(ht.edits) > 0 {
+			e.Effect = impact.EffectUpdateText
+			if choices {
+				e.Choices = []impact.Effect{impact.EffectUpdateText, impact.EffectKeep}
+				e.Default = new(impact.EffectUpdateText)
+				if chosen != nil {
+					var err error
+					if e.Effect, err = chosen.Of(e); err != nil {
+						return nil, nil, err
+					}
+				}
+			}
+			if e.Effect == impact.EffectUpdateText {
+				edited.Add(id)
+			}
+		}
+		entries = append(entries, e)
+	}
+	slices.SortFunc(entries, impact.CompareEntries)
+	return entries, edited, nil
+}
+
+// texting is the text part of a plan, and the records whose edits applying it writes.
+type texting struct {
+	holders map[resource.ID]holderText
+	edited  set.Set[resource.ID]
+}
+
+// mergeTexts returns entries with the text entries of holders, sorted, and the text
+// part of the plan. A record that entries already holds keeps its entry and takes its
+// notes, and its edits apply when that entry takes retarget, since keep leaves both its
+// links and its text. The other records take entries as textEntries gives them.
+func mergeTexts(
+	entries []impact.Entry,
+	holders map[resource.ID]holderText,
+	chosen *impact.Picks,
+	choices bool,
+) ([]impact.Entry, texting, error) {
+	at := make(map[resource.ID]int, len(entries))
+	for i, e := range entries {
+		at[e.Record] = i
+	}
+	texts, edited, err := textEntries(
+		holders,
+		chosen,
+		choices,
+		func(id resource.ID) bool {
+			_, ok := at[id]
+			return ok
+		},
+	)
+	if err != nil {
+		return nil, texting{}, err
+	}
+	for id, ht := range holders {
+		i, ok := at[id]
+		if !ok {
+			continue
+		}
+		entries[i].Notes = ht.notes
+		if len(ht.edits) > 0 && entries[i].Effect == impact.EffectRetarget {
+			edited.Add(id)
+		}
+	}
+	all := slices.Concat(entries, texts)
+	slices.SortFunc(all, impact.CompareEntries)
+	return all, texting{holders: holders, edited: edited}, nil
+}
+
+// apply writes the edits of each record that t edits in tx, in record order.
+func (t texting) apply(ctx context.Context, tx gorp.Tx, s *Service) error {
+	return s.applyTexts(ctx, tx, t.holders, t.edited)
+}
+
+// applyTexts writes the edits of each record of edited in tx, in record order.
+func (s *Service) applyTexts(
+	ctx context.Context,
+	tx gorp.Tx,
+	holders map[resource.ID]holderText,
+	edited set.Set[resource.ID],
+) error {
+	ids := edited.Slice()
+	slices.SortFunc(ids, func(a, b resource.ID) int {
+		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
+	})
+	for _, id := range ids {
+		if err := s.cfg.TextHolders[id.Type].Edit(
+			ctx,
+			tx,
+			id,
+			holders[id].edits,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readable reports whether Arc reads each segment of path bare.
+func (s *Service) readable(path string) bool {
+	_, ok := parser.ChannelText(
+		path,
+		s.textConfig(),
+		func(string) bool { return false },
+	)
+	return ok
+}
+
+// folderPath returns the dotted path of the folder with key, or "" for none.
+func folderPath(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key *group.Key,
+) (string, error) {
+	if key == nil {
+		return "", nil
+	}
+	paths, err := group.Paths(ctx, snap, *key)
+	if err != nil {
+		return "", err
+	}
+	names := make([]string, len(paths[*key]))
+	for i, g := range paths[*key] {
+		names[i] = g.Name
+	}
+	return strings.Join(names, "."), nil
+}
+
+// join returns the path of name in the folder at path, "" for the top.
+func join(path, name string) string {
+	if path == "" {
+		return name
+	}
+	return path + "." + name
+}
+
+// renamePaths returns the change of the rename of the channel key to name, as snap
+// sees it.
+func (s *Service) renamePaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key channel.Key,
+	name string,
+) (change, error) {
+	var ch channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(key)).
+		Entry(&ch).
+		Exec(ctx, snap); err != nil {
+		return change{}, err
+	}
+	name = norm.NFC.String(name)
+	if name == ch.Name {
+		return change{}, nil
+	}
+	dir, err := folderPath(ctx, snap, ch.Group)
+	if err != nil {
+		return change{}, err
+	}
+	m := pathMove{from: join(dir, ch.Name), to: join(dir, name), bare: name}
+	c := change{channels: map[channel.Key]pathMove{key: m}}
+	if !s.readable(m.from) || !s.readable(m.to) {
+		c.rebind = set.New(ch.Name)
+	}
+	return c, nil
+}
+
+// movePaths returns the change of the move of the channels keys to the folder to, or
+// to the top for nil, with each index that a moved channel takes along, as snap sees
+// it. A bare reference keeps its text, since a bare name reads a channel in any folder.
+func (s *Service) movePaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+	to *group.Key,
+) (change, error) {
+	moves := make(map[channel.Key]*group.Key, len(keys))
+	for _, k := range keys {
+		moves[k] = to
+	}
+	moving, err := s.cfg.Channel.Moving(ctx, snap, moves)
+	if err != nil {
+		return change{}, err
+	}
+	var channels []channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(slices.Collect(maps.Keys(moving))...)).
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return change{}, err
+	}
+	dirs := make(map[group.Key]string)
+	dirOf := func(k *group.Key) (string, error) {
+		if k == nil {
+			return "", nil
+		}
+		if d, ok := dirs[*k]; ok {
+			return d, nil
+		}
+		d, err := folderPath(ctx, snap, k)
+		dirs[*k] = d
+		return d, err
+	}
+	c := change{channels: make(map[channel.Key]pathMove, len(channels))}
+	for _, ch := range channels {
+		from, err := dirOf(ch.Group)
+		if err != nil {
+			return change{}, err
+		}
+		next, err := dirOf(moving[ch.Key()])
+		if err != nil {
+			return change{}, err
+		}
+		m := pathMove{from: join(from, ch.Name), to: join(next, ch.Name)}
+		if m.from == m.to {
+			continue
+		}
+		c.channels[ch.Key()] = m
+		if !s.readable(m.from) || !s.readable(m.to) {
+			if c.rebind == nil {
+				c.rebind = make(set.Set[string])
+			}
+			c.rebind.Add(ch.Name)
+		}
+	}
+	return c, nil
+}
+
+// folderPaths returns the change of moving each folder of to to the path that it maps
+// to, with every channel and tombstone below it, as snap sees it. dropped holds the
+// tombstones that the change deletes instead of moving.
+func (s *Service) folderPaths(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	to map[group.Key]string,
+	dropped set.Set[channel.Key],
+) (change, error) {
+	c := change{prefixes: make(map[string]string, len(to))}
+	unreadable := false
+	for k, next := range to {
+		from, err := folderPath(ctx, snap, &k)
+		if err != nil {
+			return change{}, err
+		}
+		if from == next {
+			continue
+		}
+		c.prefixes[from] = next
+		unreadable = unreadable || !s.readable(from) ||
+			(next != "" && !s.readable(next))
+	}
+	if len(c.prefixes) == 0 {
+		return change{}, nil
+	}
+	below, err := s.subtree(ctx, snap, slices.Collect(maps.Keys(to)))
+	if err != nil {
+		return change{}, err
+	}
+	tombstones, err := s.cfg.Channel.Tombstones(ctx, snap, below...)
+	if err != nil {
+		return change{}, err
+	}
+	paths, _, err := s.paths(ctx, snap, tombstones, nil)
+	if err != nil {
+		return change{}, err
+	}
+	for i, t := range tombstones {
+		if dropped.Contains(t.Key) {
+			continue
+		}
+		if next, ok := c.prefixed(paths[i]); ok {
+			if c.tombstones == nil {
+				c.tombstones = make(map[string]string)
+			}
+			c.tombstones[paths[i]] = next
+		}
+	}
+	if !unreadable {
+		return c, nil
+	}
+	var members []channel.Channel
+	if err = s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchGroups(below...)).
+		Entries(&members).
+		Exec(ctx, snap); err != nil {
+		return change{}, err
+	}
+	c.rebind = make(set.Set[string], len(members))
+	for _, m := range members {
+		c.rebind.Add(m.Name)
+	}
+	return c, nil
+}
+
+// subtree returns the keys of groups and of every folder below them, as snap sees
+// them.
+func (s *Service) subtree(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	groups []group.Key,
+) ([]group.Key, error) {
+	all := slices.Clone(groups)
+	for level := groups; len(level) > 0; {
+		var children []group.Group
+		if err := s.cfg.Group.NewRetrieve().
+			Where(group.MatchParents(group.ResourceIDs(level)...)).
+			Entries(&children).
+			Exec(ctx, snap); err != nil {
+			return nil, err
+		}
+		level = level[:0:0]
+		for _, g := range children {
+			level = append(level, g.Key)
+		}
+		all = append(all, level...)
+	}
+	return all, nil
+}
+
+// rebinds returns, sorted, each holder record that removed does not hold whose text
+// holds a bare name of a channel of keys at a path that Arc cannot read bare, as snap
+// sees it. It reads the index, and lexes under the caller's lock only the records
+// written since the index's stamps.
+func (s *Service) rebinds(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	keys []channel.Key,
+	removed []resource.ID,
+) ([]resource.ID, error) {
+	var channels []channel.Channel
+	if err := s.cfg.Channel.NewRetrieve().
+		Where(channel.MatchKeys(keys...)).
+		Entries(&channels).
+		Exec(ctx, snap); err != nil {
+		return nil, err
+	}
+	c := change{rebind: make(set.Set[string])}
+	for _, ch := range channels {
+		dir, err := folderPath(ctx, snap, ch.Group)
+		if err != nil {
+			return nil, err
+		}
+		if !s.readable(join(dir, ch.Name)) {
+			c.rebind.Add(ch.Name)
+		}
+	}
+	if len(c.rebind) == 0 {
+		return nil, nil
+	}
+	cfg := s.textConfig()
+	candidates := set.New(s.index.touched(c)...)
+	for t, h := range s.cfg.TextHolders {
+		ids, _, err := h.Written(ctx, snap, s.index.stamp(t))
+		if err != nil {
+			return nil, err
+		}
+		candidates.Add(ids...)
+	}
+	gone := set.New(removed...)
+	var out []resource.ID
+	for id := range candidates {
+		if gone.Contains(id) {
+			continue
+		}
+		src, ok, err := s.cfg.TextHolders[id.Type].Read(ctx, snap, id)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		for _, r := range text.References(src, cfg) {
+			if r.Name.Tail == "" && c.rebind.Contains(r.Name.Head) {
+				out = append(out, id)
+				break
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b resource.ID) int {
+		return cmp.Or(cmp.Compare(a.Type, b.Type), cmp.Compare(a.Key, b.Key))
+	})
+	return out, nil
+}
