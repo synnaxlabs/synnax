@@ -768,8 +768,7 @@ func (s *Service) Stream(ctx context.Context, stream StreamerStream) error {
 				if err != nil {
 					return req, true, err
 				}
-				req.Keys = references.route(req.Keys)
-				return req, true, nil
+				return references.update(req), true, nil
 			},
 		}
 		sender = &freightfluence.Sender[StreamerResponse]{

@@ -48,6 +48,29 @@ var _ = Describe("Stage", func() {
 		expectSeries(roundTrip(), all...)
 	})
 
+	It("Should not advance the state at the Apply of a stage with no keys", func(
+		ctx SpecContext,
+	) {
+		enc, dec := codec.NewDynamic(resolver), codec.NewDynamic(resolver)
+		Expect(enc.Update(ctx, channel.Keys{1})).To(Succeed())
+		Expect(enc.Stage(ctx, channel.Keys{})).To(Succeed())
+		Expect(enc.Stage(ctx, channel.Keys{2})).To(Succeed())
+		Expect(dec.Update(ctx, channel.Keys{1})).To(Succeed())
+		Expect(dec.Update(ctx, channel.Keys{2})).To(Succeed())
+		all := []keyed{
+			{1, telem.NewSeriesV[float32](1)},
+			{2, telem.NewSeriesV[float32](2)},
+		}
+		roundTrip := func() framer.Frame {
+			GinkgoHelper()
+			return MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, multi(all...)))))
+		}
+		Expect(enc.Apply()).To(Succeed())
+		expectSeries(roundTrip(), all[0])
+		Expect(enc.Apply()).To(Succeed())
+		expectSeries(roundTrip(), all[1])
+	})
+
 	It("Should fail an Apply that no stage holds", func(ctx SpecContext) {
 		c := codec.NewDynamic(resolver)
 		Expect(c.Update(ctx, channel.Keys{1})).To(Succeed())

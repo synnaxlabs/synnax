@@ -104,7 +104,7 @@ func (s *recordSender) Send(res StreamerResponse) error {
 	}
 	res.Frame = frame.NewMulti(keys, series)
 	if res.Frame.Empty() {
-		s.applied += res.Applied
+		s.carry(res)
 	} else if err = s.send(res); err != nil {
 		return err
 	}
@@ -123,6 +123,9 @@ func (s *recordSender) missedRanges() map[channel.Key]telem.TimeRange {
 	}
 	return ranges
 }
+
+// carry drops res, and the next response that send sends carries its Applied.
+func (s *recordSender) carry(res StreamerResponse) { s.applied += res.Applied }
 
 // send sends res with the Applied of the responses that Send dropped before it.
 func (s *recordSender) send(res StreamerResponse) error {
