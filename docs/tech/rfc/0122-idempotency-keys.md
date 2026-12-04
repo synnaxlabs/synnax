@@ -29,7 +29,9 @@ metadata as `idempotency-key`, since gRPC allows only lowercase keys
 (`core/pkg/api/auth/middleware.go:113`). Creates are unary, so WebSocket streams do not
 take it. Under RFC 0123 the header applies to `POST` (creates and custom write methods
 such as `:dispatch` and `:batchDelete`) and `PATCH`. `PUT` and `DELETE` are idempotent
-by method, and `GET` and `QUERY` are safe, so they reject it.
+by method, and `GET` and `QUERY` are safe, so they reject it. This RFC defines replay
+only for creates; every other route rejects the header (1.2) until a later RFC defines
+its replay.
 
 The draft defines the value as an RFC 9651 Structured Field String, so it is quoted:
 `Idempotency-Key: "8e03978e-..."`. Every client sends the quoted form. The Core parses
@@ -148,7 +150,8 @@ warning on damaged state survive, with two keys in place of the ID and secret.
 | 10    | Send saved enrollment keys when the Driver enrolls          | `driver/rack`                                                                                                                                                                                                                                                                                                                                       | 9             |
 | 11    | Send an idempotency key on every create in TS and Python    | `client/ts`, `client/py`                                                                                                                                                                                                                                                                                                                            | 3, 5, 6, 7, 8 |
 
-Phases 6 to 8 also touch the service writer of each create.
+Phases 6 to 8 also touch the service writer of each create. Phase 2 starts after the RFC
+0123 phase that adds `/api/v2`.
 
 ## 3 Prior art
 
