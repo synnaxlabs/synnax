@@ -128,8 +128,9 @@ class WriteTask(
 
 
 class Device(device.Device):
-    """A LabJack device. The Driver finds connected LabJacks on its own and creates
-    them with the same key, so retrieve a found device instead of creating one.
+    """A LabJack device in the legacy device table. The Driver, ReadTask, and WriteTask
+    use only the LabJack device table, so retrieve a device that the Driver found with
+    ``client.labjack.devices`` instead.
 
     :param model: LabJack model. Use the module constants T4, T7, or T8.
     :param serial_number: The serial number of the device, which is also its key.
