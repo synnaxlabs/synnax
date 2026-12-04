@@ -105,9 +105,12 @@ searches by name or by pressed keys and links to Settings.
 
 On macOS, the desktop Console builds its menu bar from the list with
 `@tauri-apps/api/menu` in place of Tauri's default menu: File, Edit, View, Window, and
-Help. An item is gray where no active area provides it. A menu key reaches the menu
-before the page, so Edit items act on a focused text field first, and Mod+W, Mod+N, and
-Mod+Q belong to their items. Windows keeps its custom title bar.
+Help. An item is gray where no active area provides it. A key reaches the page first:
+WebKit gives each key combo to the focused page and sends it to the menu only when the
+page does not take it (`WebViewImpl::performKeyEquivalent`). So a key runs its command
+once, in the page when an active area provides it, else through the menu item. Edit
+items send their action to the focused element, so they act on a text field. Windows
+keeps its custom title bar.
 
 ### 4.4 Changing shortcuts
 
