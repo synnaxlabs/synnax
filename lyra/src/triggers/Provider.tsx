@@ -89,6 +89,29 @@ const shouldTriggerOnKeyDown = (key: Key, e: KeyboardEvent): boolean => {
   return true;
 };
 
+// macOS sends no key up for a key pressed while Cmd is held, so a fresh press of a held
+// key means its key up was lost. Modifier and mouse keys are exempt, as more than one
+// input maps to each.
+const isLostRelease = (key: Key, e: KeyboardEvent | MouseEvent): boolean =>
+  e instanceof KeyboardEvent && !e.repeat && !MODIFIER_KEYS.includes(key);
+
+/** @returns the state once key lifts. */
+const release = (
+  state: RefState,
+  key: Key,
+  e: KeyboardEvent | MouseEvent,
+): RefState => {
+  let next = state.next.filter((k) => k !== key && !MOUSE_KEYS.includes(k as MouseKey));
+  // Safari does not always send the key up for Shift, so the shiftKey flag decides.
+  if (!e.shiftKey && next.includes("Shift")) next = next.filter((k) => k !== "Shift");
+  // A key that is not a modifier gets no key up while Cmd is held on macOS, so the Cmd
+  // release drops it. A stuck key could match a later shortcut, such as a lone Cmd
+  // press matching Cmd+P.
+  if ("code" in e && e.code.includes("Meta"))
+    next = next.filter((k) => MODIFIER_KEYS.includes(k));
+  return { ...state, next, prev: state.next };
+};
+
 /**
  * Listens for keyboard and mouse input on the window and fans it out to every
  * {@link use} subscriber, highest priority first. Mount one near the root of the
@@ -136,9 +159,14 @@ export const Provider = ({
     // We don't want to trigger any events for excluded keys.
     // If our target element is an input, we don't want to trigger any events.
     if (!shouldTriggerOnKeyDown(key, e as KeyboardEvent)) return;
-    setCurr((prev) => {
+    setCurr((curr) => {
+      let prev = curr;
+      if (curr.next.includes(key)) {
+        if (!isLostRelease(key, e)) return curr;
+        prev = release(curr, key, e);
+        updateListeners(prev, e.target as HTMLElement);
+      }
       const next: Trigger = [...prev.next, key];
-      if (prev.next.includes(key)) return prev;
       // This is considered a double press.
       if (
         prev.prev.includes(key) &&
@@ -164,24 +192,9 @@ export const Provider = ({
     if (["ArrowUp", "ArrowDown"].includes(key)) e.preventDefault();
     // We don't want to trigger any events for excluded keys.
     if (EXCLUDE_TRIGGERS.includes(key)) return;
-    const isMetaRelease = "code" in e && e.code.includes("Meta");
     setCurr((prevS) => {
-      let next = prevS.next.filter(
-        (k) => k !== key && !MOUSE_KEYS.includes(k as MouseKey),
-      );
-      // Later versions of Safari have a 'sticky shift' phenomenon when the Shift key
-      // key up even it not always fired. To correct for this, we manually check for
-      // the event.shiftKey flag.
-      if (!e.shiftKey && next.includes("Shift"))
-        next = next.filter((k) => k !== "Shift");
-      // macOS suppresses key up events for non-modifier keys while the Cmd (Meta) key
-      // is held. When Cmd is released, drop any non-modifier keys left in the state —
-      // their key up events will never arrive, so without this they stay stuck and
-      // can match later shortcuts (e.g. a lone Cmd press matching Cmd+P).
-      if (isMetaRelease) next = next.filter((k) => MODIFIER_KEYS.includes(k));
-      const prev = prevS.next;
-      const nextS: RefState = { ...prevS, next, prev };
-      if (shouldPreventDefault(next, preventDefaultOn, preventDefaultOptions))
+      const nextS = release(prevS, key, e);
+      if (shouldPreventDefault(nextS.next, preventDefaultOn, preventDefaultOptions))
         e.preventDefault();
       updateListeners(nextS, e.target as HTMLElement);
       return nextS;

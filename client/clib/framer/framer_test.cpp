@@ -83,6 +83,58 @@ std::vector<uint8_t> encode_strings(const std::vector<std::string> &strings) {
     return buf;
 }
 
+/// @brief writes a string buffer to a fresh writer and expects a validation error whose
+/// message holds the given text.
+void expect_string_write_rejected(
+    const std::vector<uint8_t> &buffer,
+    const std::string &message
+) {
+    auto cpp_client = new_test_client();
+    auto index = ASSERT_NIL_P(cpp_client.channels.create(
+        make_unique_channel_name("str_index"),
+        x::telem::TIMESTAMP_T,
+        0,
+        true
+    ));
+    auto data = ASSERT_NIL_P(cpp_client.channels.create(
+        make_unique_channel_name("str_data"),
+        x::telem::STRING_T,
+        index.key,
+        false
+    ));
+
+    SynnaxError err;
+    SynnaxClient *client = open_test_client(&err);
+    ASSERT_NE(client, nullptr) << err.message;
+    SynnaxWriter *writer = open_test_writer(
+        client,
+        x::telem::TimeStamp::now().nanoseconds(),
+        {index.key, data.key},
+        &err
+    );
+    ASSERT_NE(writer, nullptr) << err.message;
+
+    const uint32_t channels[] = {data.key};
+    const int64_t timestamps[] = {x::telem::TimeStamp::now().nanoseconds()};
+    const int32_t code = synnax_writer_write_strings(
+        writer,
+        index.key,
+        timestamps,
+        channels,
+        1,
+        buffer.data(),
+        buffer.size(),
+        1,
+        &err
+    );
+    EXPECT_NE(code, OK);
+    EXPECT_STREQ(err.type, "sy.validation");
+    EXPECT_NE(std::strstr(err.message, message.c_str()), nullptr);
+
+    synnax_writer_close(writer, &err);
+    synnax_client_close(client);
+}
+
 template<typename T>
 void accumulate_values(
     synnax::framer::Streamer &streamer,
@@ -474,150 +526,21 @@ TEST(ClibWriter, testWritesStringsRoundTrip) {
 
 /// @brief it should reject a string buffer too small to hold a length prefix.
 TEST(ClibWriter, testRejectsStringBufferTooSmallForLengthPrefix) {
-    auto cpp_client = new_test_client();
-    auto index = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_index"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto data = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_data"),
-        x::telem::STRING_T,
-        index.key,
-        false
-    ));
-
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-    SynnaxWriter *writer = open_test_writer(
-        client,
-        x::telem::TimeStamp::now().nanoseconds(),
-        {index.key, data.key},
-        &err
-    );
-    ASSERT_NE(writer, nullptr) << err.message;
-
-    const uint32_t channels[] = {data.key};
-    const int64_t timestamps[] = {x::telem::TimeStamp::now().nanoseconds()};
-    const uint8_t buffer[] = {0x01, 0x02};
-    const int32_t code = synnax_writer_write_strings(
-        writer,
-        index.key,
-        timestamps,
-        channels,
-        1,
-        buffer,
-        sizeof(buffer),
-        1,
-        &err
-    );
-    EXPECT_NE(code, OK);
-    EXPECT_STREQ(err.type, "sy.validation");
-    EXPECT_NE(std::strstr(err.message, "length prefix"), nullptr);
-
-    synnax_writer_close(writer, &err);
-    synnax_client_close(client);
+    expect_string_write_rejected(std::vector<uint8_t>{0x01, 0x02}, "length prefix");
 }
 
 /// @brief it should reject a string buffer too small to hold a declared payload.
 TEST(ClibWriter, testRejectsStringBufferTooSmallForPayload) {
-    auto cpp_client = new_test_client();
-    auto index = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_index"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto data = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_data"),
-        x::telem::STRING_T,
-        index.key,
-        false
-    ));
-
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-    SynnaxWriter *writer = open_test_writer(
-        client,
-        x::telem::TimeStamp::now().nanoseconds(),
-        {index.key, data.key},
-        &err
+    expect_string_write_rejected(
+        std::vector<uint8_t>{100, 0, 0, 0, 'a', 'b', 'c'},
+        "payload"
     );
-    ASSERT_NE(writer, nullptr) << err.message;
-
-    const uint32_t channels[] = {data.key};
-    const int64_t timestamps[] = {x::telem::TimeStamp::now().nanoseconds()};
-    const uint8_t buffer[] = {100, 0, 0, 0, 'a', 'b', 'c'};
-    const int32_t code = synnax_writer_write_strings(
-        writer,
-        index.key,
-        timestamps,
-        channels,
-        1,
-        buffer,
-        sizeof(buffer),
-        1,
-        &err
-    );
-    EXPECT_NE(code, OK);
-    EXPECT_STREQ(err.type, "sy.validation");
-    EXPECT_NE(std::strstr(err.message, "payload"), nullptr);
-
-    synnax_writer_close(writer, &err);
-    synnax_client_close(client);
 }
 
 /// @brief it should reject a string buffer with bytes left over after the declared
 /// sample count.
 TEST(ClibWriter, testRejectsTrailingBytesAfterDeclaredSamples) {
-    auto cpp_client = new_test_client();
-    auto index = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_index"),
-        x::telem::TIMESTAMP_T,
-        0,
-        true
-    ));
-    auto data = ASSERT_NIL_P(cpp_client.channels.create(
-        make_unique_channel_name("str_data"),
-        x::telem::STRING_T,
-        index.key,
-        false
-    ));
-
-    SynnaxError err;
-    SynnaxClient *client = open_test_client(&err);
-    ASSERT_NE(client, nullptr) << err.message;
-    SynnaxWriter *writer = open_test_writer(
-        client,
-        x::telem::TimeStamp::now().nanoseconds(),
-        {index.key, data.key},
-        &err
-    );
-    ASSERT_NE(writer, nullptr) << err.message;
-
-    const uint32_t channels[] = {data.key};
-    const int64_t timestamps[] = {x::telem::TimeStamp::now().nanoseconds()};
-    const auto buffer = encode_strings({"a", "b"});
-    const int32_t code = synnax_writer_write_strings(
-        writer,
-        index.key,
-        timestamps,
-        channels,
-        1,
-        buffer.data(),
-        buffer.size(),
-        1,
-        &err
-    );
-    EXPECT_NE(code, OK);
-    EXPECT_STREQ(err.type, "sy.validation");
-    EXPECT_NE(std::strstr(err.message, "trailing bytes"), nullptr);
-
-    synnax_writer_close(writer, &err);
-    synnax_client_close(client);
+    expect_string_write_rejected(encode_strings({"a", "b"}), "trailing bytes");
 }
 
 /// @brief it should pack and write multiple channels (channel-major) so that each

@@ -555,6 +555,17 @@ func (r *registry) plan(
 	return w.plan, nil
 }
 
+// needsPlan reports whether a delete of count entries from the table named table needs
+// plan. When it returns false, plan returns a plan with no effects.
+func (r *registry) needsPlan(table string, count, limit int) bool {
+	if count > limit {
+		return true
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return len(r.referencing[table]) > 0
+}
+
 // walk visits, breadth-first, each entry that holds an entry the delete of w removes,
 // as seen by snap.
 func (r *registry) walk(ctx context.Context, snap Snapshot, w *planWalk) error {

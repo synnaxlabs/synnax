@@ -39,10 +39,6 @@ const REACH = 20;
 /** TOUCH is how far, in screen pixels, the cursor finds a pipe to join. */
 const TOUCH = 8;
 
-/** AWAY is how far out along its pipe, in schematic units, a line dropped on a handle
- * in use joins that pipe. */
-const AWAY = 24;
-
 /** DRAWING marks the diagram while a person draws, so the cursor reads as a pen. */
 const DRAWING = CSS.BM("lines", "drawing");
 
@@ -153,11 +149,11 @@ interface Preview {
  * handle to a handle connects them through the router. Letting go anywhere else places
  * a bend there, and each click after places more, at 0°, 45°, and 90° only. A click on
  * a handle finishes the pipe, and a click on another pipe joins it in a tee. A click on
- * a handle in use joins the pipe that holds it, through a tee AWAY out. An ⌥-drag out
- * of a pipe draws a branch. Dragging the end grip of a selected pipe, or a handle that
- * holds one pipe, redraws that end, and letting go of it on empty canvas puts it back.
- * Backspace takes back the last click, Space flips which part of a bend comes first,
- * and Escape or a right click cancels.
+ * a handle in use joins the pipe that holds it, through a tee one major grid step out.
+ * An ⌥-drag out of a pipe draws a branch. Dragging the end grip of a selected pipe, or
+ * a handle that holds one pipe, redraws that end, and letting go of it on empty canvas
+ * puts it back. Backspace takes back the last click, Space flips which part of a bend
+ * comes first, and Escape or a right click cancels.
  */
 export const usePen = (
   lines: Edge.Lines.Store,
@@ -330,7 +326,7 @@ export const usePen = (
       });
 
     // joinAt returns where a line dropped on a handle in use joins: a tap on the pipe
-    // that holds the handle, AWAY out from it.
+    // that holds the handle, one major grid step out from it.
     const joinAt = (s: Session, at: Target): tee.Tap | null => {
       if (at.node === s.source.node) return null;
       const holds = (h: schematic.Handle): boolean =>
@@ -338,17 +334,11 @@ export const usePen = (
       const pipe = joinable(s).find((e) => holds(e.source) || holds(e.target));
       const line = pipe == null ? undefined : lines.line(pipe.key);
       if (pipe == null || line == null) return null;
-      const points = holds(pipe.source) ? line.points : line.points.toReversed();
-      // A line ends under its symbol, so AWAY counts from the handle.
-      const out = Edge.Path.pointAt(
-        points,
-        AWAY + xy.distance(points[0], at.handle.position),
-      );
-      return tee.touch({
+      return tee.away({
         pipe,
         points: line.points,
-        cursor: out,
-        reach: Infinity,
+        from: at,
+        position: at.handle.position,
         margin: stub,
       });
     };

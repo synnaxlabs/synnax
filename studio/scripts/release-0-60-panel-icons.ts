@@ -55,7 +55,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   try {
     const { page } = session;
     await style(client);
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     const diagram = page.locator(".pluto-diagram:visible").first();
 
     await startColdflow(session, world, client);

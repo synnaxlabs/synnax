@@ -53,7 +53,8 @@ type Config struct {
 	// leased to another node. Ignored on the open request; see SendOpenAck.
 	AckRequested bool `json:"ack_requested"`
 	// MissedRequested asks for a response with Missed set after the Core drops frames
-	// because the streamer fell behind. Applied at open; ignored on later requests.
+	// because the streamer fell behind, or after the subject's access changes. Applied
+	// at open; ignored on later requests.
 	MissedRequested bool `json:"missed_requested"`
 	// DownsampleFactor keeps the samples whose alignment is a multiple of n, and drops
 	// a frame left with no samples. Values below 2 keep every sample.

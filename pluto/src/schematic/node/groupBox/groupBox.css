@@ -13,7 +13,7 @@
     border-radius: 6px;
 }
 
-.react-flow__node.selected .pluto-group-box {
+.pluto-group-box.lyra--selected {
     background: var(--pluto-primary-z-10);
 }
 

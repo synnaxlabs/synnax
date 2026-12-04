@@ -241,25 +241,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It("Should delete the whole channel", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(
-									10,
-									11,
-									12,
-									13,
-									14,
-									15,
-									16,
-									17,
-									18,
-									19,
-								),
-							),
-						).To(Succeed())
+						writeTenToNineteen(ctx, indexDB)
 						Expect(
 							unary.Write(
 								ctx,
@@ -287,25 +269,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel with both exact timestamps",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -342,25 +306,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel without exact timestamps",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -397,25 +343,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel if the start is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -445,25 +373,7 @@ var _ = Describe("Delete", func() {
 					It(
 						"Should delete chunks of a channel if the end is out of the pointer",
 						func(ctx SpecContext) {
-							Expect(
-								unary.Write(
-									ctx,
-									indexDB,
-									10*telem.SecondTS,
-									telem.NewSeriesSecondsTSV(
-										10,
-										11,
-										12,
-										13,
-										14,
-										15,
-										16,
-										17,
-										18,
-										19,
-									),
-								),
-							).To(Succeed())
+							writeTenToNineteen(ctx, indexDB)
 
 							By("Deleting channel data")
 							Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -490,25 +400,7 @@ var _ = Describe("Delete", func() {
 						},
 					)
 					It("Should delete the whole channel", func(ctx SpecContext) {
-						Expect(
-							unary.Write(
-								ctx,
-								indexDB,
-								10*telem.SecondTS,
-								telem.NewSeriesSecondsTSV(
-									10,
-									11,
-									12,
-									13,
-									14,
-									15,
-									16,
-									17,
-									18,
-									19,
-								),
-							),
-						).To(Succeed())
+						writeTenToNineteen(ctx, indexDB)
 
 						By("Deleting channel data")
 						Expect(deleteRange(ctx, indexDB, telem.TimeRange{
@@ -2104,5 +1996,17 @@ func writeStandardData(ctx context.Context, indexDB, dataDB *unary.DB) {
 		dataDB,
 		10*telem.SecondTS,
 		telem.NewSeriesV[int64](0, 1, 2, 3, 4, 5, 6, 7, 8, 9),
+	)).To(Succeed())
+}
+
+// writeTenToNineteen writes the timestamps of seconds 10 through 19 to db, starting at
+// second 10.
+func writeTenToNineteen(ctx context.Context, db *unary.DB) {
+	GinkgoHelper()
+	Expect(unary.Write(
+		ctx,
+		db,
+		10*telem.SecondTS,
+		telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14, 15, 16, 17, 18, 19),
 	)).To(Succeed())
 }
