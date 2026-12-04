@@ -69,6 +69,12 @@ on:
           checkout. The job fails for Codex."
         type: boolean
         default: false
+      progress:
+        description:
+          "Artifact name. When set, the agent gets a file path as AGENT_PROGRESS, and
+          the job uploads the file it writes there as this artifact."
+        type: string
+        default: ""
       posthog:
         description:
           "Repository Python script that reads PostHog into the directory in its first
@@ -266,6 +272,9 @@ jobs:
           AGENT_GIT_NAME: ${{ steps.bot.outputs.name }}
           AGENT_GIT_EMAIL: ${{ steps.bot.outputs.email }}
           PROMPT: ${{ inputs.prompt }}
+          AGENT_PROGRESS:
+            ${{ inputs.progress != '' && format('{0}/progress.json', runner.temp) || ''
+            }}
           OUTPUT: ${{ inputs.output }}
           PR: ${{ inputs.pr }}
           TITLE: ${{ inputs.title }}
@@ -300,6 +309,17 @@ jobs:
           # The wrapper mints a token every 45 minutes, since one lives an hour. The
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
+
+      # A stopped agent can still leave the progress it wrote before the stop.
+      - name: Upload the progress
+        if: always() && inputs.progress != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.progress }}
+          path: ${{ runner.temp }}/progress.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 30
 
       # The runners of a seat share its login, so at a usage limit every job on the
       # seat fails. The fleet controller moves the limit to the login, which no seat
