@@ -15,40 +15,25 @@ import {
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { id, uuid } from "@synnaxlabs/x";
+import { uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { createTestSink, wrapWithSink } from "@/platform/analytics/testutil";
 import { Schematic } from "@/platform/schematic";
+import {
+  createProject,
+  createProjectHarness,
+  type ProjectHarness,
+} from "@/platform/testutil";
 import { Session } from "@/session";
 import { documentIn } from "@/session/window/testutil";
-import { createConsoleWrapper, resolveFocusedTab } from "@/testutil";
+import { resolveFocusedTab } from "@/testutil";
 
 const client: Synnax = createTestClient();
 
-interface BuildHarnessParams {
-  activeProject?: project.Project;
-}
-
-const buildHarness = async ({ activeProject }: BuildHarnessParams = {}) =>
-  await createConsoleWrapper({
-    client,
-    preloadedState: {
-      [Session.Project.SLICE_NAME]: {
-        ...Session.Project.ZERO_SLICE_STATE,
-        selected: activeProject?.key,
-      },
-    },
-  });
-
-const newProject = async (): Promise<project.Project> =>
-  await client.projects.create({
-    name: `proj_${id.create().replace(/-/g, "_")}`,
-  });
-
 const renderCreate = (
-  harness: Awaited<ReturnType<typeof buildHarness>>,
+  harness: ProjectHarness,
   props: Parameters<typeof Schematic.useCreate>[0] = {},
 ) => renderHook(() => Schematic.useCreate(props), { wrapper: harness.wrapper });
 
@@ -57,13 +42,13 @@ describe("schematic useCreate", () => {
   let projectB: project.Project;
 
   beforeEach(async () => {
-    projectA = await newProject();
-    projectB = await newProject();
+    projectA = await createProject(client);
+    projectB = await createProject(client);
   });
 
   describe("project resolution", () => {
     it("prefers the prop project over the active project", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness, { project: projectB.key });
       const key = uuid.create();
       await act(async () => {
@@ -78,7 +63,7 @@ describe("schematic useCreate", () => {
     });
 
     it("falls back to the active project when no prop is given", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -95,7 +80,7 @@ describe("schematic useCreate", () => {
 
   describe("session seeding", () => {
     it("seeds the schematic session state with editable=true", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -110,7 +95,7 @@ describe("schematic useCreate", () => {
     });
 
     it("defaults the schematic name to 'Schematic' when init omits one", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -122,7 +107,7 @@ describe("schematic useCreate", () => {
     });
 
     it("uses the caller-provided key for the server schematic", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const callerKey = uuid.create();
       await act(async () => {
@@ -138,7 +123,7 @@ describe("schematic useCreate", () => {
 
   describe("without a project", () => {
     it("throws when neither a prop nor an active project is available", async () => {
-      const harness = await buildHarness();
+      const harness = await createProjectHarness(client);
       const { result } = renderCreate(harness);
       expect(() => result.current({ key: uuid.create() })).toThrow(UnexpectedError);
     });
@@ -146,7 +131,7 @@ describe("schematic useCreate", () => {
 
   describe("project switching", () => {
     it("does not flip the active project when created in the active one", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const beforeActive = Session.Project.selectSelected(harness.store.getState());
       const { result } = renderCreate(harness, { project: projectA.key });
       const key = uuid.create();
@@ -162,7 +147,7 @@ describe("schematic useCreate", () => {
 
   describe("analytics", () => {
     it("reports the schematic it created", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const analytics = createTestSink();
       const { result } = renderHook(() => Schematic.useCreate(), {
         wrapper: wrapWithSink(harness.wrapper, analytics),
@@ -178,7 +163,7 @@ describe("schematic useCreate", () => {
 
   describe("tab management", () => {
     it("opens a resource tab for the created schematic", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderCreate(harness);
       const key = uuid.create();
       await act(async () => {
@@ -194,7 +179,7 @@ describe("schematic useCreate", () => {
     });
 
     it("places no tab when the Core refuses the create", async () => {
-      const harness = await buildHarness({ activeProject: projectA });
+      const harness = await createProjectHarness(client, projectA);
       const { result } = renderHook(
         () => ({
           create: Schematic.useCreate({ project: uuid.create() }),
