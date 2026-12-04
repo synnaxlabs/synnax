@@ -70,15 +70,10 @@ type viewLoad struct {
 	uses  int
 }
 
-// init sets up v for e with clock as its first key, and room for n keys in all.
-func (v *logView) init(e *engine, clock ChannelKey, n int) {
+// init sets up v for e with clock as its first key.
+func (v *logView) init(e *engine, clock ChannelKey) {
 	v.e = e
 	v.keys, v.chs, v.next = v.keyArr[:0], v.chArr[:0], v.nextArr[:0]
-	if n > len(v.keyArr) {
-		v.keys = make([]ChannelKey, 0, n)
-		v.chs = make([]viewKey, 0, n)
-		v.next = make([]*state.Channel, 0, n)
-	}
 	v.loads = v.loadArr[:0]
 	v.add(clock)
 }

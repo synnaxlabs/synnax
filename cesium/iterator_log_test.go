@@ -541,6 +541,49 @@ var _ = Describe("Reads on the pointer log", func() {
 			Expect(allocs).To(BeNumerically("<=", 12))
 		},
 	)
+	It("Should open a read of one key on each of many clocks with few allocations "+
+		"for each clock", func(ctx SpecContext) {
+		if raceEnabled {
+			Skip("the race detector adds allocations of its own")
+		}
+		db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+		keys := make([]cesium.ChannelKey, 20)
+		for i := range keys {
+			keys[i] = GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, cesium.Channel{
+				Key: keys[i], IsIndex: true, DataType: telem.TimestampT,
+			})).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys[i : i+1],
+				Clock:    keys[i],
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(
+				ctx,
+				telem.UnaryFrame(keys[i], telem.NewSeriesSecondsTSV(10, 11)),
+				nil,
+			))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+		}
+		cfg := cesium.IteratorConfig{Channels: keys, Bounds: telem.TimeRangeMax}
+		var (
+			found         bool
+			openErr, cErr error
+		)
+		allocs := testing.AllocsPerRun(20, func() {
+			var i *cesium.Iterator
+			if i, openErr = db.OpenIterator(cfg); openErr == nil {
+				found = i.SeekFirst()
+				cErr = i.Close()
+			}
+		})
+		Expect(openErr).ToNot(HaveOccurred())
+		Expect(cErr).ToNot(HaveOccurred())
+		Expect(found).To(BeTrue())
+		// The view of each clock fits in its own arrays, so each clock costs the same.
+		Expect(allocs).To(BeNumerically("<=", 141))
+	})
 	It("Should allocate no range reader at a seek and a step of an open read", func(
 		ctx SpecContext,
 	) {
