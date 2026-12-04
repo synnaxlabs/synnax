@@ -395,7 +395,7 @@ var _ = Describe("Reads on the pointer log", func() {
 		Eventually(iter.SeekGE).WithArguments(10 * telem.SecondTS).Should(BeFalse())
 		iter.Next(cesium.AutoSpan)
 		Expect(iter.Value().Get(data).Series).To(BeEmpty())
-		Expect(iter.Error()).ToNot(HaveOccurred())
+		Expect(iter.Error()).To(Succeed())
 	})
 	It("Should allocate no range reader at a seek and a step of an open read", func(
 		ctx SpecContext,

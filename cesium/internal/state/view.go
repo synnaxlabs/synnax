@@ -118,10 +118,18 @@ func (c *keyEntry) seal(s *segEntry) {
 	c.sealed = slices.Concat(c.sealed[:i], []Segment{s.vis}, c.sealed[i:])
 }
 
-// remove takes s, which is open, out of c.
+// remove takes s out of c. A sealed s leaves the sealed views in a new array, as
+// published Channels share the old one.
 func (c *keyEntry) remove(s *segEntry) {
 	c.segs = slices.DeleteFunc(c.segs, func(o *segEntry) bool { return o == s })
-	c.open = slices.DeleteFunc(c.open, func(o *segEntry) bool { return o == s })
+	if s.vis.Sealed {
+		c.sealed = slices.DeleteFunc(
+			slices.Clone(c.sealed),
+			func(o Segment) bool { return o.ID == s.vis.ID },
+		)
+	} else {
+		c.open = slices.DeleteFunc(c.open, func(o *segEntry) bool { return o == s })
+	}
 	c.respan()
 }
 
