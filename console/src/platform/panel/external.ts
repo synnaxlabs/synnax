@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-export * from "@/platform/panel/createTree";
 export * from "@/platform/panel/tab";
 export * from "@/platform/panel/useGetIsShown";
 export * from "@/platform/panel/useOpenResource";

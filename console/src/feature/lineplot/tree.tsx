@@ -12,10 +12,10 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { LinePlot as Base } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/lineplot/ContextMenu";
-import { Panel } from "@/platform/panel";
+import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
-const tree = Panel.createTree({
+const tree = Group.createPanelTree({
   type: "lineplot",
   typeName: "Line plot",
   icon: <Icon.LinePlot />,

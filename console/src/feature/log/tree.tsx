@@ -12,10 +12,10 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Log as Base } from "@synnaxlabs/pluto";
 
 import { ContextMenu } from "@/feature/log/ContextMenu";
-import { Panel } from "@/platform/panel";
+import { Group } from "@/platform/group";
 import type { Tree } from "@/platform/tree";
 
-const tree = Panel.createTree({
+const tree = Group.createPanelTree({
   type: "log",
   typeName: "Log",
   icon: <Icon.Log />,

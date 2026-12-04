@@ -15,7 +15,8 @@ import type { record } from "@synnaxlabs/x";
 import type { ComponentType, ReactNode } from "react";
 
 import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
-import { Group } from "@/platform/group";
+import { CreateFromSelectionItem } from "@/platform/group/CreateFromSelectionItem";
+import type { Member } from "@/platform/group/member";
 import { useOpenResource } from "@/platform/panel/useOpenResource";
 import { Tree } from "@/platform/tree";
 
@@ -27,7 +28,7 @@ export interface TreeMenuProps<D extends record.KeyedNamed<string>> {
   editMenuItems: ReactNode;
 }
 
-export interface CreateTreeParams<D extends record.KeyedNamed<string>> {
+export interface CreatePanelTreeParams<D extends record.KeyedNamed<string>> {
   /** The resource type of the panel. */
   type: group.MemberType;
   /** What the panel is called in a menu, such as "Line plot". */
@@ -41,7 +42,7 @@ export interface CreateTreeParams<D extends record.KeyedNamed<string>> {
 }
 
 /** Returns the group member and the tree item of a panel type that opens in a tab. */
-export const createTree = <D extends record.KeyedNamed<string>>({
+export const createPanelTree = <D extends record.KeyedNamed<string>>({
   type,
   typeName,
   icon,
@@ -49,7 +50,7 @@ export const createTree = <D extends record.KeyedNamed<string>>({
   useUpdate,
   ContextMenu,
   retriever,
-}: CreateTreeParams<D>): { GROUP_MEMBER: Group.Member; TreeItem: Tree.Item } => {
+}: CreatePanelTreeParams<D>): { GROUP_MEMBER: Member; TreeItem: Tree.Item } => {
   const toResource = Tree.toResource(type);
   const useRename = Tree.createUseRename({
     useUpdate,
@@ -63,7 +64,7 @@ export const createTree = <D extends record.KeyedNamed<string>>({
         keys={props.selection.ids.map(({ key }) => key)}
         onRename={(record) => rename(toResource(record))}
         renameTrigger={PlatformContextMenu.RENAME_TRIGGER}
-        editMenuItems={<Group.CreateFromSelectionItem {...props} />}
+        editMenuItems={<CreateFromSelectionItem {...props} />}
       />
     );
   };
