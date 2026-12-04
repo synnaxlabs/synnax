@@ -73,6 +73,7 @@ func fillLog(
 	})).To(Succeed())
 	w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 		Channels: []cesium.ChannelKey{clock},
+		Clock:    clock,
 		Start:    telem.SecondTS,
 	}))
 	var err error

@@ -29,7 +29,7 @@ func writerConfig(
 	subject string,
 ) writer.Config {
 	return writer.Config{
-		ControlSubject:   control.Subject{Key: subject},
+		ControlSubject:   control.Subject{Key: subject, Name: subject},
 		Keys:             channel.KeysFromUint32(keys),
 		Start:            10 * telem.SecondTS,
 		Authorities:      []control.Authority{auth},
@@ -138,7 +138,7 @@ var _ = Describe("One clock model check", func() {
 			)))).To(BeTrue())
 			<-db.writes.Outlet()
 			open(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "h"},
+				ControlSubject: control.Subject{Key: "h", Name: "h"},
 				Channels:       []cesium.ChannelKey{i1, d1},
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{200},
@@ -155,7 +155,7 @@ var _ = Describe("One clock model check", func() {
 		"Should write one clock when the other is refused at write",
 		func(ctx SpecContext) {
 			open(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "h"},
+				ControlSubject: control.Subject{Key: "h", Name: "h"},
 				Channels:       []cesium.ChannelKey{i1, d1},
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{200},
@@ -214,7 +214,7 @@ var _ = Describe("One clock model check", func() {
 		Expect(authorized).To(BeTrue())
 		Expect(end).To(Equal(10*telem.SecondTS + 1))
 		h := open(ctx, storageConfig{
-			ControlSubject: control.Subject{Key: "h"},
+			ControlSubject: control.Subject{Key: "h", Name: "h"},
 			Channels:       []cesium.ChannelKey{i1, d1},
 			Start:          11 * telem.SecondTS,
 			Authorities:    []control.Authority{200},

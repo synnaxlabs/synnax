@@ -50,6 +50,7 @@ var _ = Describe("Check: the errors of a writer", func() {
 		GinkgoHelper()
 		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Channels: keys,
+			Clock:    indexKey,
 			Start:    10 * telem.SecondTS,
 		}))
 	}

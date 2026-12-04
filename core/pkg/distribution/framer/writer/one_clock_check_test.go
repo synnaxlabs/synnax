@@ -124,13 +124,13 @@ var _ = Describe("One clock check", func() {
 			"controls as not authorized",
 		func(ctx SpecContext) {
 			open(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "holder"},
+				ControlSubject: control.Subject{Key: "holder", Name: "holder"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{200},
 			})
 			s := openFramer(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "streamer"},
+				ControlSubject:   control.Subject{Key: "streamer", Name: "streamer"},
 				Keys:             channel.KeysFromUint32(keys),
 				Start:            10 * telem.SecondTS,
 				Mode:             writer.ModeStreamOnly,
@@ -147,13 +147,13 @@ var _ = Describe("One clock check", func() {
 			"control",
 		func(ctx SpecContext) {
 			open(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "holder"},
+				ControlSubject: control.Subject{Key: "holder", Name: "holder"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{100},
 			})
 			s := open(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "data_only"},
+				ControlSubject: control.Subject{Key: "data_only", Name: "data_only"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
 				Mode:           writer.ModeStreamOnly,
@@ -232,13 +232,13 @@ var _ = Describe("One clock check", func() {
 		"Should hand off control on a set authority after a write error",
 		func(ctx SpecContext) {
 			waiting := open(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "waiting"},
+				ControlSubject: control.Subject{Key: "waiting", Name: "waiting"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{100},
 			})
 			sw := MustSucceed(db.svc.NewStream(ctx, writer.Config{
-				ControlSubject:   control.Subject{Key: "failing"},
+				ControlSubject:   control.Subject{Key: "failing", Name: "failing"},
 				Keys:             channel.KeysFromUint32(keys),
 				Start:            10 * telem.SecondTS,
 				Authorities:      []control.Authority{200},

@@ -94,7 +94,7 @@ var _ = Describe("One clock handoff check", func() {
 			"held it",
 		func(ctx SpecContext, giveBack func(*storageWriter) error) {
 			a := open(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "a"},
+				ControlSubject: control.Subject{Key: "a", Name: "a"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{100},
@@ -102,7 +102,7 @@ var _ = Describe("One clock handoff check", func() {
 			MustSucceed(a.Write(ctx, fr(10, 11, 12)))
 			MustSucceed(a.Commit(ctx))
 			b := MustSucceed(db.OpenWriter(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "b"},
+				ControlSubject: control.Subject{Key: "b", Name: "b"},
 				Channels:       keys,
 				Start:          20 * telem.SecondTS,
 				Mode:           writer.ModeStreamOnly,
@@ -133,14 +133,14 @@ var _ = Describe("One clock handoff check", func() {
 			"once the clock comes back",
 		func(ctx SpecContext, giveBack func(*storageWriter) error) {
 			a := open(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "a"},
+				ControlSubject: control.Subject{Key: "a", Name: "a"},
 				Channels:       keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{100},
 			})
 			MustSucceed(a.Write(ctx, fr(10, 11)))
 			b := MustSucceed(db.OpenWriter(ctx, storageConfig{
-				ControlSubject: control.Subject{Key: "b"},
+				ControlSubject: control.Subject{Key: "b", Name: "b"},
 				Channels:       keys,
 				Start:          20 * telem.SecondTS,
 				Authorities:    []control.Authority{200},
@@ -162,14 +162,14 @@ var _ = Describe("One clock handoff check", func() {
 	It("Should commit the stamps that a handoff moves to the new holder, and the "+
 		"data of the old holder after its refused write", func(ctx SpecContext) {
 		a := open(ctx, storageConfig{
-			ControlSubject: control.Subject{Key: "a"},
+			ControlSubject: control.Subject{Key: "a", Name: "a"},
 			Channels:       keys,
 			Start:          10 * telem.SecondTS,
 			Authorities:    []control.Authority{100},
 		})
 		MustSucceed(a.Write(ctx, fr(10, 11, 12, 13)))
 		b := MustSucceed(db.OpenWriter(ctx, storageConfig{
-			ControlSubject: control.Subject{Key: "b"},
+			ControlSubject: control.Subject{Key: "b", Name: "b"},
 			Channels:       []cesium.ChannelKey{idx},
 			Start:          10 * telem.SecondTS,
 			Authorities:    []control.Authority{200},

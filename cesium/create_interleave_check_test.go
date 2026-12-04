@@ -213,6 +213,7 @@ var _ = Describe("Create interleavings", func() {
 			Eventually(created).Should(Receive(BeNil()))
 			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 				Channels: []cesium.ChannelKey{data},
+				Clock:    index,
 				Start:    3 * telem.SecondTS,
 			}))
 			Expect(w.Close()).To(Succeed())
