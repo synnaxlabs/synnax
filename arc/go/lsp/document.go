@@ -82,7 +82,7 @@ func (c *tokenCache) of(content string) contentTokens {
 	if !c.lexed || c.content != content {
 		tokens := tokenizeContent(content, c.cfg)
 		placeholders := placeholderTokens(tokens, c.cfg)
-		var placeholderPaths []pathToken
+		placeholderPaths := make([]pathToken, 0, len(placeholders))
 		for _, inner := range placeholders {
 			placeholderPaths = append(placeholderPaths, linePaths(inner)...)
 		}
