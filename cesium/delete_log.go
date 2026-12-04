@@ -203,7 +203,7 @@ func (db *DB) deleteTimeRangeLog(
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	chs, end, err := db.readRangeDelete(keys)
+	chs, drops, end, err := db.readRangeDelete(keys)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +211,7 @@ func (db *DB) deleteTimeRangeLog(
 	if tr.Start == tr.End {
 		return nil, nil
 	}
-	deleted, err := db.engine.deleteRange(chs, tr)
+	deleted, err := db.engine.deleteRange(chs, drops, tr)
 	if err != nil {
 		return nil, err
 	}
@@ -222,16 +222,17 @@ func (db *DB) deleteTimeRangeLog(
 	return changes, nil
 }
 
-// readRangeDelete returns the channels of keys, the data channels first, under db.mu.
-// It records the indexes among them until end runs, so that CreateChannel waits to add
-// a channel on one of them. It returns ErrDBClosed after Close.
+// readRangeDelete returns the channels of keys, the data channels first, and the count
+// of Drops that the state applied, both under db.mu. It records the indexes among them
+// until end runs, so that CreateChannel waits to add a channel on one of them. It
+// returns ErrDBClosed after Close.
 func (db *DB) readRangeDelete(
 	keys []ChannelKey,
-) (chs []Channel, end func(), err error) {
+) (chs []Channel, drops uint64, end func(), err error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 	if db.closed.Load() {
-		return nil, nil, ErrDBClosed
+		return nil, 0, nil, ErrDBClosed
 	}
 	var (
 		data, indexes []Channel
@@ -240,7 +241,7 @@ func (db *DB) readRangeDelete(
 	for _, k := range lo.Uniq(keys) {
 		ch, ok := db.mu.channels[k]
 		if !ok || ch.Virtual {
-			return nil, nil, channel.Wrap(k, channel.ErrNotFound)
+			return nil, 0, nil, channel.Wrap(k, channel.ErrNotFound)
 		}
 		if ch.IsIndex {
 			indexes = append(indexes, ch.Channel)
@@ -249,13 +250,22 @@ func (db *DB) readRangeDelete(
 			data = append(data, ch.Channel)
 		}
 	}
-	return append(data, indexes...), db.recordIndexDelete(indexKeys), nil
+	return append(data, indexes...),
+		db.engine.state.Drops(),
+		db.recordIndexDelete(indexKeys),
+		nil
 }
 
 // deleteRange logs a durable Tombstone of tr for each of chs with data in tr, in one
-// entry in the order of chs, and returns their keys. A claim of the state keeps commits
-// out of tr from the cuts to the end of the delete.
-func (e *engine) deleteRange(chs []Channel, tr telem.TimeRange) ([]ChannelKey, error) {
+// entry in the order of chs, and returns their keys. drops is the count of Drops when
+// the caller read chs. A claim of the state keeps commits out of tr from the cuts to
+// the end of the delete. It returns an error that wraps channel.ErrNotFound when a Drop
+// after drops took one of chs.
+func (e *engine) deleteRange(
+	chs []Channel,
+	drops uint64,
+	tr telem.TimeRange,
+) ([]ChannelKey, error) {
 	keys := make([]uint32, len(chs))
 	byKey := make(map[ChannelKey]Channel, len(chs))
 	var buf []byte
@@ -269,7 +279,7 @@ func (e *engine) deleteRange(chs []Channel, tr telem.TimeRange) ([]ChannelKey, e
 	// ends, so the cuts read no file that an unlink took.
 	count := e.register()
 	defer e.unregister(count)
-	d, err := e.state.BeginDelete(keys, tr.Start, tr.End)
+	d, err := e.state.BeginDelete(keys, drops, tr.Start, tr.End)
 	if err != nil {
 		return nil, err
 	}

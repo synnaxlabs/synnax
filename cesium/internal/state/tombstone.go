@@ -432,6 +432,7 @@ type Delete struct {
 type beginDeleteRequest struct {
 	d          *Delete
 	keys       []uint32
+	drops      uint64
 	start, end telem.TimeStamp
 	// released is that of the delete claim that the begin waits for, or nil when the
 	// begin claimed its keys.
@@ -441,6 +442,12 @@ type beginDeleteRequest struct {
 func (r *beginDeleteRequest) fail(err error) { r.d.done <- err }
 
 func (r *beginDeleteRequest) run(s *State) {
+	for _, key := range r.keys {
+		if s.core.dropped[key] > r.drops {
+			r.d.done <- channel.Wrap(key, channel.ErrNotFound)
+			return
+		}
+	}
 	last := r.end - 1
 	entries := make([]*keyEntry, 0, len(r.keys))
 	for _, key := range r.keys {
@@ -508,9 +515,13 @@ func (r *beginDeleteRequest) run(s *State) {
 // one of keys, or when the range of one of keys holds visible samples of a writer that
 // are not durable. Otherwise, while another delete of one of keys is in flight, it
 // claims nothing and waits for that delete to end, then checks again on the durable
-// view that the delete leaves. A key that the state does not hold gets no claim.
+// view that the delete leaves. A key that the state does not hold gets no claim. drops
+// is the value of Drops when the caller read the channels of keys: BeginDelete returns
+// an error that wraps channel.ErrNotFound, and claims nothing, when a later Drop took
+// one of keys, before or during the wait.
 func (s *State) BeginDelete(
 	keys []uint32,
+	drops uint64,
 	start, end telem.TimeStamp,
 ) (*Delete, error) {
 	d := &Delete{
@@ -524,7 +535,7 @@ func (s *State) BeginDelete(
 		},
 	}
 	for {
-		r := &beginDeleteRequest{d: d, keys: keys, start: start, end: end}
+		r := &beginDeleteRequest{d: d, keys: keys, drops: drops, start: start, end: end}
 		if err := s.enqueue(r); err != nil {
 			return nil, err
 		}
