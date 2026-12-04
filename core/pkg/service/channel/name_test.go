@@ -68,6 +68,11 @@ var _ = Describe("Unique names", Ordered, func() {
 		Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, ch)).
 			To(Succeed())
 	}
+	createAgain := func(ctx SpecContext, ch *channel.Channel) error {
+		return db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, ch, channel.RetrieveIfNameExists())
+		})
+	}
 	rename := func(ctx SpecContext, k channel.Key, name string) error {
 		return db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Rename(ctx, k, name, false)
@@ -98,6 +103,36 @@ var _ = Describe("Unique names", Ordered, func() {
 			Where(channel.MatchNames("pt_unique_01")).
 			Count(ctx, db)).To(Equal(2))
 	})
+
+	DescribeTable(
+		"Should retrieve on a create again the channel of its name in its folder",
+		func(ctx SpecContext, inFolder bool) {
+			name := UniqueChannelName()
+			top, grouped := virtual(name), virtual(name)
+			grouped.Group = &folder.Key
+			Expect(create(ctx, &top)).To(Succeed())
+			Expect(create(ctx, &grouped)).To(Succeed())
+			expected, again := top, virtual(name)
+			if inFolder {
+				expected, again.Group = grouped, &folder.Key
+			}
+			Expect(createAgain(ctx, &again)).To(Succeed())
+			Expect(again.Key()).To(Equal(expected.Key()))
+		},
+		Entry("at the top level", false),
+		Entry("in a folder", true),
+	)
+
+	It("Should create a top-level channel again when only a folder holds its name",
+		func(ctx SpecContext) {
+			grouped := virtual(UniqueChannelName())
+			grouped.Group = &folder.Key
+			Expect(create(ctx, &grouped)).To(Succeed())
+			again := virtual(grouped.Name)
+			Expect(createAgain(ctx, &again)).To(Succeed())
+			Expect(again.Key()).ToNot(Equal(grouped.Key()))
+			Expect(again.Group).To(BeNil())
+		})
 
 	DescribeTable(
 		"Should refuse two channels with one name in one folder in one create",

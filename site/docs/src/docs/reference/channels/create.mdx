@@ -123,8 +123,9 @@ tank_pressure, tank_temperature = client.channels.create(
 many calls with one channel each.
 
 With `retrieve_if_name_exists=True`, `create` returns the existing channel when a
-channel with the same name exists. It does not compare the data type or the index. Use
-this option to run the same script many times.
+channel with the same name exists in the same group. A channel with no group matches a
+channel at the top level. It does not compare the data type or the index. Use this
+option to run the same script many times.
 
   </Fragment>
 
@@ -155,8 +156,9 @@ const [tankPressure, tankTemperature] = await client.channels.create(
 than many calls with one channel each.
 
 With `retrieveIfNameExists: true`, `create` returns the existing channel when a channel
-with the same name exists. It does not compare the data type or the index. Use this
-option to run the same script many times.
+with the same name exists in the same group. A channel with no group matches a channel
+at the top level. It does not compare the data type or the index. Use this option to run
+the same script many times.
 
   </Fragment>
 

@@ -295,11 +295,13 @@ var _ = Describe("Group", Ordered, func() {
 				Name:     ch.Name,
 				DataType: ch.DataType,
 				IsIndex:  true,
+				Group:    &g.Key,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
 					Create(ctx, &again, channel.RetrieveIfNameExists())
 			})).To(Succeed())
+			Expect(again.Key()).To(Equal(ch.Key()))
 			Expect(retrieve(ctx, ch.Key()).Group).To(Equal(&g.Key))
 		},
 	)

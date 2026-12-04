@@ -68,9 +68,10 @@ func (o createOptions) limited(ch Channel) bool { return !o.builtIn && !ch.Virtu
 // CreateOption configures the behavior of a Create or CreateMany call.
 type CreateOption func(*createOptions)
 
-// RetrieveIfNameExists returns a CreateOption that, when a channel with the same name
-// or key already exists, populates the provided channel from the existing record
-// instead of returning an error.
+// RetrieveIfNameExists returns a CreateOption that, when a channel with the same key,
+// or with the same name in the same folder, already exists, populates the provided
+// channel from the existing record instead of returning an error. A channel with no
+// group matches a channel at the top level.
 func RetrieveIfNameExists() CreateOption {
 	return func(o *createOptions) { o.retrieveIfNameExists = true }
 }
@@ -514,8 +515,8 @@ func (w Writer) validateCreate(ctx context.Context, channels []Channel) error {
 
 // checkCreatedNames puts the name of each channel that the create writes in NFC and
 // checks it against the name rule. A channel at a position in stored keeps the name of
-// its stored record, which a Core that ran with the old flag may have made. The name
-// index refuses a name that another channel holds when the create writes.
+// its stored record, which a Core that ran with the old flag may have made. The sibling
+// index refuses a name that another channel holds in its folder when the create writes.
 func checkCreatedNames(
 	channels []Channel,
 	stored set.Set[int],
@@ -640,31 +641,27 @@ func addPosition(positions set.Set[int], at int) set.Set[int] {
 	return positions
 }
 
-// resetStoredNames resets each channel whose name exists to its stored record. Of
-// channels in two folders with the name, it takes the one with the highest key, which a
-// v0.62 Core retrieved.
+// resetStoredNames resets each channel whose name another channel holds in its folder
+// to the stored record of that channel.
 func (w Writer) resetStoredNames(
 	ctx context.Context,
 	channels []Channel,
 	reset set.Set[int],
 ) (set.Set[int], error) {
-	names := normalizeNames(Names(channels))
+	places := siblings(channels)
+	for i := range places {
+		places[i].Name = normalizeName(places[i].Name)
+	}
 	var existing []Channel
-	if err := w.svc.newRetrieve().
-		Where(MatchNames(names...)).
+	if err := w.svc.table.NewRetrieve().
+		Where(w.svc.indexes.sibling.Filter(places...)).
 		Entries(&existing).
 		Exec(ctx, w.tx); err != nil {
 		return nil, err
 	}
-	last := make(map[string]Channel, len(existing))
+	at := positions(places)
 	for _, e := range existing {
-		if prev, ok := last[e.Name]; !ok || e.Key() > prev.Key() {
-			last[e.Name] = e
-		}
-	}
-	at := positions(names)
-	for name, e := range last {
-		if i := at[name][0]; !reset.Contains(i) {
+		if i := at[siblingOf(e.Group, e.Name)][0]; !reset.Contains(i) {
 			channels[i] = e
 			reset = addPosition(reset, i)
 		}
