@@ -124,8 +124,8 @@ export interface AreaProps extends PropsWithChildren {
    */
   focus?: RefObject<Element | null>;
   /**
-   * The name of the area, such as "Schematic". A list of keys, such as a shortcut sheet,
-   * groups the commands of the area under it.
+   * The name of the area, such as "Schematic". A list of keys, such as a shortcut
+   * sheet, groups the commands of the area under it.
    */
   name?: string;
 }
