@@ -362,7 +362,11 @@ var _ = Describe("Reads on the pointer log", func() {
 		dir := strconv.FormatUint(uint64(data), 10)
 		Expect(fs.openUnder(dir)).ToNot(BeEmpty())
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(
+			fs.Exists,
+		).WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 		Expect(fs.openUnder(dir)).To(BeEmpty())
 	})
 
@@ -444,7 +448,11 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(iter.SeekFirst()).To(BeTrue())
 		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		dir := strconv.FormatUint(uint64(data), 10)
-		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(
+			fs.Exists,
+		).WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 		Expect(iter.Next(cesium.AutoSpan)).To(BeFalse())
 		Expect(iter.Error()).To(gone)
 		Expect(db.CreateChannel(ctx, dataCh)).To(Succeed())

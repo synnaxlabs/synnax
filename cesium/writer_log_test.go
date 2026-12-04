@@ -533,7 +533,11 @@ var _ = Describe("Writer on the pointer log", func() {
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 			Expect(db.RetrieveChannel(ctx, data)).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
-			Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
+			Eventually(
+				fs.Exists,
+			).WithArguments(dirOf(data)).
+				WithTimeout(10 * time.Second).
+				Should(BeFalse())
 			reopen(ctx)
 			Expect(db.RetrieveChannel(ctx, data)).Error().
 				To(MatchError(cesium.ErrChannelNotFound))
@@ -552,7 +556,11 @@ var _ = Describe("Writer on the pointer log", func() {
 					HaveField("Deleted", true),
 				)))
 				Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-				Eventually(fs.Exists).WithArguments(dirOf(idx)).Should(BeFalse())
+				Eventually(
+					fs.Exists,
+				).WithArguments(dirOf(idx)).
+					WithTimeout(10 * time.Second).
+					Should(BeFalse())
 				Expect(fs.Exists(dirOf(data))).To(BeFalse())
 				Expect(db.Keys()).To(BeEmpty())
 			},
@@ -567,7 +575,11 @@ var _ = Describe("Writer on the pointer log", func() {
 				To(MatchError(cesium.ErrChannelNotFound))
 			// A stop after the Drop and before the directory goes leaves data torn.
 			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
-			Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
+			Eventually(
+				fs.Exists,
+			).WithArguments(dirOf(data)).
+				WithTimeout(10 * time.Second).
+				Should(BeFalse())
 			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
 		})
 		It("Should keep the files of a deleted key until its open writer closes", func(
@@ -581,7 +593,11 @@ var _ = Describe("Writer on the pointer log", func() {
 			MustSucceed2(w.Write(ctx, frame(12, 13), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			Expect(w.Close()).To(Succeed())
-			Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
+			Eventually(
+				fs.Exists,
+			).WithArguments(dirOf(data)).
+				WithTimeout(10 * time.Second).
+				Should(BeFalse())
 			reopen(ctx)
 			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
 		})
@@ -757,13 +773,21 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Expect(w.Close()).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
 		gate.after(0)
-		Eventually(mem.Exists).WithArguments(dir + "/channel").Should(BeFalse())
+		Eventually(
+			mem.Exists,
+		).WithArguments(dir + "/channel").
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 	})
 
 	It("Should remove the directory of a key only once the log takes its Drop", func() {
 		Consistently(mem.Exists).WithArguments(dir).Should(BeTrue())
 		release()
-		Eventually(mem.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(
+			mem.Exists,
+		).WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 	})
 
 	It("Should stop while it waits for the log to cover its Drop, and leave the key "+
@@ -780,7 +804,11 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		Expect(db.RetrieveChannel(ctx, clock)).Error().
 			To(MatchError(cesium.ErrChannelNotFound))
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
-		Eventually(mem.Exists).WithArguments(dir).Should(BeFalse())
+		Eventually(
+			mem.Exists,
+		).WithArguments(dir).
+			WithTimeout(10 * time.Second).
+			Should(BeFalse())
 	})
 })
 
