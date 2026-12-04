@@ -11,6 +11,7 @@ package search_test
 
 import (
 	"math/rand/v2"
+	"slices"
 	"strconv"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,12 +35,7 @@ func orderedIndex(texts ...string) *search.Index[string] {
 func refuse(checked *[]string, keys ...string) func(string) (bool, error) {
 	return func(k string) (bool, error) {
 		*checked = append(*checked, k)
-		for _, r := range keys {
-			if k == r {
-				return false, nil
-			}
-		}
-		return true, nil
+		return !slices.Contains(keys, k), nil
 	}
 }
 
