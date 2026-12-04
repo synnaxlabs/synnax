@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -47,7 +48,7 @@ type logWriter struct {
 	number, next uint32
 	// last is the last stamp written.
 	last telem.TimeStamp
-	// The uncommitted run: the index of its first sample, its first and last stamps,
+	// The uncommitted range: the index of its first sample, its first and last stamps,
 	// and its sample count.
 	from       uint32
 	first, end telem.TimeStamp
@@ -64,6 +65,11 @@ type logWriter struct {
 	batch   []*logKey
 	records []logRecord
 	commits []*log.Commit
+	// logged holds the Commits of entry. spent holds those of the entries since the
+	// last state commit that succeeded, which the state may still read: the log hands
+	// it the records of an entry before it answers the Append. free holds the Commits
+	// to fill again.
+	logged, spent, free []*log.Commit
 }
 
 // logRecord is a commit record in progress, with the keys of its slots.
@@ -93,7 +99,7 @@ type logKey struct {
 	ranges []keyRange
 }
 
-// keyRange is a run of uncommitted samples of one key with consecutive alignments.
+// keyRange is a range of uncommitted samples of one key with consecutive alignments.
 type keyRange struct {
 	// frame is the write that started the range, which orders the commit records.
 	frame       int
@@ -289,7 +295,7 @@ func (w *logWriter) write(
 
 // stretch makes room for n samples in the stretch of w. It starts a new stretch when w
 // has none, or when n samples would pass the 2^32 - 1 samples of one, after a commit of
-// the uncommitted run with skip. It returns true when skip refuses that commit.
+// the uncommitted range with skip. It returns true when skip refuses that commit.
 func (w *logWriter) stretch(
 	ctx context.Context,
 	n int64,
@@ -575,9 +581,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 		slices.SortFunc(rec.commit.Slots, func(a, b log.Slot) int {
 			return cmp.Compare(a.Segment, b.Segment)
 		})
-		c := new(log.Commit)
-		*c = rec.commit
-		c.Slots = slices.Clone(c.Slots)
+		c := w.commitOf(&rec.commit)
 		rec.backfilled = rec.backfilled[:0]
 		for _, key := range rec.keys {
 			if w.e.storedAfter(key, telem.TimeStamp(c.Last)) {
@@ -589,6 +593,7 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 	if err := w.st.Commit(w.commits...); err != nil {
 		return err
 	}
+	w.reclaim()
 	for i, c := range w.commits {
 		// A commit that goes on in a stretch changes the time from the end of the
 		// commit before it, as the domain of the old layout does.
@@ -603,8 +608,48 @@ func (w *logWriter) commitRanges(ctx context.Context) error {
 			})
 		}
 		w.entry.Add(c)
+		w.logged = append(w.logged, c)
 	}
 	return nil
+}
+
+// commitOf returns a Commit that holds the fields of rec, from free when it holds one.
+func (w *logWriter) commitOf(rec *log.Commit) *log.Commit {
+	var c *log.Commit
+	if n := len(w.free); n > 0 {
+		c, w.free = w.free[n-1], w.free[:n-1]
+	} else {
+		c = new(log.Commit)
+	}
+	slots := c.Slots[:0]
+	slots = append(slots, rec.Slots...)
+	*c = *rec
+	c.Slots = slots
+	return c
+}
+
+// reclaim frees the spent Commits after a state commit that succeeded. The state runs
+// its calls in order, so the commit ran after each request that reads the records of an
+// entry that the log answered before it. A commit that the state refuses can return
+// while the state still runs those requests, so an error frees nothing. A build with
+// invariants empties each freed Commit, so a later read of it fails the state.
+func (w *logWriter) reclaim() {
+	if invariants.Enabled {
+		for _, c := range w.spent {
+			*c = log.Commit{Slots: c.Slots[:0]}
+		}
+	}
+	w.free = append(w.free, w.spent...)
+	clear(w.spent)
+	w.spent = w.spent[:0]
+}
+
+// resetEntry empties the entry, and makes its Commits spent.
+func (w *logWriter) resetEntry() {
+	w.entry.Reset()
+	w.spent = append(w.spent, w.logged...)
+	clear(w.logged)
+	w.logged = w.logged[:0]
 }
 
 // record returns the record in progress of r, which it starts when no record holds the
@@ -688,7 +733,7 @@ func (w *logWriter) sync() error {
 	}
 	err := w.e.budget.Sync(handles)
 	if err != nil {
-		w.entry.Reset()
+		w.resetEntry()
 		err = errors.Join(err, w.takeBack())
 	} else {
 		for _, lk := range w.keys {
@@ -729,7 +774,7 @@ func (w *logWriter) flush() error {
 		return nil
 	}
 	ack := w.e.log.Append(&w.entry)
-	w.entry.Reset()
+	w.resetEntry()
 	_, err := ack.Wait()
 	return err
 }

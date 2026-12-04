@@ -190,8 +190,8 @@ func (db *testDB) OpenWriter(
 	}, nil
 }
 
-// Write writes fr through a writer of its own that starts at start, as cesium.DB.Write
-// did before control moved to the framer.
+// Write writes fr through a writer of its own that starts at start, commits it, also
+// after a write refused for no control, and closes the writer.
 func (db *testDB) Write(
 	ctx context.Context,
 	start telem.TimeStamp,

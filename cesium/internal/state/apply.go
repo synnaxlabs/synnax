@@ -253,6 +253,9 @@ func (c *core) commit(r *log.Commit) error {
 		ch := c.channels[s.key]
 		ch.durSpan = ch.durSpan.cover(p)
 		s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
+		if s.dur.length == s.vis.Length {
+			s.commits = s.commits[:0]
+		}
 	}
 	return nil
 }
@@ -276,6 +279,7 @@ func (c *core) seal(r *log.Seal) error {
 		)
 	}
 	s.dur.sealed = true
+	s.commits = nil
 	if s.vis.Sealed && s.vis.Length == s.dur.length {
 		s.dur.pointers, s.dur.span = s.vis.Pointers, s.visSpan
 	}

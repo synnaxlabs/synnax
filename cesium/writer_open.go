@@ -30,8 +30,9 @@ type WriterConfig struct {
 	// [OPTIONAL] - Defaults to false.
 	EnableAutoCommit *bool
 	// Channels are the keys that the writer writes: its clock, the channels that the
-	// clock times, or both. A writer of channels without their clock writes against the
-	// stored stamps of the clock.
+	// clock times, or both. On the old layout, a writer of channels without their clock
+	// writes against the stored stamps of the clock. On the pointer log layout,
+	// Channels must hold the clock.
 	//
 	// [REQUIRED]
 	Channels []channel.Key
@@ -154,9 +155,9 @@ func assembleWriter(cfg WriterConfig, idx *idxWriter, guard *skipGuard) *Writer 
 	return w
 }
 
-// channelDBsFor returns cfg, and the DBs of its clock and of its channels and their
-// indexes. Writers open on these copies with db.mu unlocked, because an open can block
-// on the file system. It returns ErrDBClosed if db is closed.
+// channelDBsFor returns cfg, and the DBs of its clock and of its channels. Writers open
+// on these copies with db.mu unlocked, because an open can block on the file system. It
+// returns ErrDBClosed if db is closed.
 func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) {
 	db.mu.RLock()
 	defer db.mu.RUnlock()
@@ -178,12 +179,6 @@ func (db *DB) channelDBsFor(cfg WriterConfig) (WriterConfig, channelDBs, error) 
 			return WriterConfig{}, channelDBs{}, channel.Wrap(key, channel.ErrNotFound)
 		}
 		dbs.unary[key] = u
-		if idx := u.Channel().Index; idx != 0 {
-			if dbs.unary[idx], ok = db.mu.dbs.unary[idx]; !ok {
-				err := channel.Wrap(idx, channel.ErrNotFound)
-				return WriterConfig{}, channelDBs{}, err
-			}
-		}
 	}
 	return cfg, dbs, nil
 }

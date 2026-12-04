@@ -315,6 +315,8 @@ var _ = Describe("Reader", func() {
 						MatchError(ContainSubstring("fails two reads")),
 					))
 					Expect(com.ReadStored(h, make([]byte, 150), 0)).To(short)
+					Expect(com.ReadError(io.EOF, 100)).To(short)
+					Expect(com.ReadError(io.ErrUnexpectedEOF, 100)).To(short)
 				},
 			)
 
@@ -355,6 +357,11 @@ var _ = Describe("Reader", func() {
 				).To(asIs)
 				Expect(com.ReadStored(failReader{err: fault}, make([]byte, 10), 0)).
 					To(asIs)
+				Expect(com.ReadError(fault, 4)).To(SatisfyAll(
+					asIs,
+					MatchError(Equal("read at stream offset 4 of segment 3 of key 6: "+
+						"device fault")),
+				))
 			})
 
 			It("Should read with no allocation", func() {

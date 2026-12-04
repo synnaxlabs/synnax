@@ -243,10 +243,10 @@ func (db *DB) readRangeDelete(
 			return nil, nil, channel.Wrap(k, channel.ErrNotFound)
 		}
 		if ch.IsIndex {
-			indexes = append(indexes, ch)
+			indexes = append(indexes, ch.Channel)
 			indexKeys.Add(k)
 		} else {
-			data = append(data, ch)
+			data = append(data, ch.Channel)
 		}
 	}
 	return append(data, indexes...), db.recordIndexDelete(indexKeys), nil
@@ -275,8 +275,8 @@ func (e *engine) deleteRange(chs []Channel, tr telem.TimeRange) ([]ChannelKey, e
 	}
 	// A channel Delete of a key that d claims waits for d to end.
 	defer e.askDelete()
-	rd := e.reader()
-	defer e.giveReader(rd)
+	rd := e.segmentReader()
+	defer e.giveSegmentReader(rd)
 	ts := make([]*log.Tombstone, len(d.Ends))
 	deleted := make([]ChannelKey, len(d.Ends))
 	for i, ends := range d.Ends {

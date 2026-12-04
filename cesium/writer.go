@@ -125,13 +125,14 @@ func (w *Writer) Close() error {
 
 // Write writes fr except the channels for which skip returns true, and returns it
 // without them. Each written series has its alignment set, and its time range when fr
-// carries the series' index. A skipped index also skips the data channels it indexes
-// in the writer. The returned bool is true when Write skipped a series of fr, and the
-// next commit of that index then commits nothing. With EnableAutoCommit, Write commits
-// right after it writes, and the bool is also true when that commit skips. Write
-// validates every series of fr. A call to skip with no lock held that returns true
-// skips at once. Otherwise, Write calls skip again under the lock of the channel's
-// claim. A nil skip skips nothing.
+// carries the series' index. A skipped index also skips the data channels it indexes in
+// the writer. The returned bool is true when Write skipped a series of fr, and the next
+// commit of that index then commits nothing. With EnableAutoCommit, Write commits right
+// after it writes, and the bool is also true when that commit skips. Write validates
+// the series of the channels of the writer, and returns the series of other channels
+// unwritten. A call to skip with no lock held that returns true skips at once.
+// Otherwise, Write calls skip again under the lock of the channel's claim. A nil skip
+// skips nothing.
 func (w *Writer) Write(
 	ctx context.Context,
 	fr Frame,
