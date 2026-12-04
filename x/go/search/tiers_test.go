@@ -45,8 +45,7 @@ func refuse(checked *[]string, keys ...string) func(string) (bool, error) {
 
 var _ = Describe("Tiers", func() {
 	// For "pump inlet", the full matches rank 1, 5, 6 and the partial matches rank 2,
-	// 3,
-	// each by their count of words.
+	// 3, each by their count of words.
 	var idx *search.Index[string]
 	BeforeEach(func() {
 		idx = orderedIndex(
