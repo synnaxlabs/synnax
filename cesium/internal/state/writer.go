@@ -208,28 +208,14 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 	}
 }
 
-// checkDropped returns a not-found error when a Drop after the read of the channels of
-// w dropped one of its keys.
-func (s *State) checkDropped(w *Writer) error {
-	for _, k := range w.cfg.Keys {
-		if s.core.dropped[k.Key] > w.cfg.Drops {
-			return channel.Wrap(k.Key, channel.ErrNotFound)
-		}
-	}
-	if s.core.dropped[w.cfg.Clock] > w.cfg.Drops {
-		return channel.Wrap(w.cfg.Clock, channel.ErrNotFound)
-	}
-	return nil
-}
-
 // openWriter opens w, or returns the released channel of a delete claim that the claim
 // of w reaches, before it checks the stored data that the delete changes.
 func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
-	if err := s.checkDropped(w); err != nil {
+	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
+	if err := s.core.checkDropped(keys, w.cfg.Drops); err != nil {
 		return nil, err
 	}
 	start := w.cfg.Start
-	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
 	if err := s.core.liveIntent(keys); err != nil {
 		return nil, err
 	}
@@ -309,6 +295,18 @@ func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 					o.start,
 				)
 			}
+		}
+	}
+	return nil
+}
+
+// checkDropped returns an error that wraps channel.ErrNotFound for the first of keys
+// that a Drop after drops took, where drops is the value of Drops when the caller read
+// the channels of keys.
+func (c *core) checkDropped(keys []uint32, drops uint64) error {
+	for _, key := range keys {
+		if c.dropped[key] > drops {
+			return channel.Wrap(key, channel.ErrNotFound)
 		}
 	}
 	return nil
@@ -992,7 +990,7 @@ func (r *claimedRequest) run(s *State) {
 }
 
 // Claimed returns the keys of keys that an open writer claims, as a key that it writes
-// or as the clock that it pins.
+// or as the clock that it pins, or that a delete claims.
 func (s *State) Claimed(keys []uint32) (set.Set[uint32], error) {
 	r := &claimedRequest{keys: keys, done: make(chan error, 1)}
 	if err := s.enqueue(r); err != nil {

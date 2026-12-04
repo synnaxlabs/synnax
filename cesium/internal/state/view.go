@@ -323,6 +323,9 @@ func (c *keyEntry) checkHolders() {
 		}
 	}
 	for _, cl := range c.claims {
+		if cl.w == nil {
+			continue
+		}
 		if h := cl.w.held[c.key]; h != nil && h.holder != cl.w {
 			panic(errors.Newf("state: a writer holds segment %d of key %d, which "+
 				"names another holder", h.vis.ID, c.key))
