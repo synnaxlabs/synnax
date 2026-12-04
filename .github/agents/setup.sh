@@ -10,17 +10,19 @@
 # included in the file licenses/APL.txt.
 
 # Gives an agent the tools its prompt asks for: the pnpm and uv workspaces, the
-# Playwright browsers, and a Core of this revision for the client tests. An agent host
-# runs several jobs at once, so each job's Core takes its own free port, which the job
-# reads from SYNNAX_TEST_PORT. The Core keeps its data in memory, logs to
+# Playwright browsers, a golangci-lint with the repository's analyzers, and a Core of
+# this revision for the client tests. An agent host runs several jobs at once, so each
+# job's Core takes its own free port, which the job reads from SYNNAX_TEST_PORT. The Core keeps its data in memory, logs to
 # $RUNNER_TEMP/core.log, and stops with the job.
 #
-# Environment: RUNNER_TEMP and GITHUB_ENV (required), SYNNAX_LICENSE_KEY (optional).
+# Environment: RUNNER_TEMP, GITHUB_ENV, and GITHUB_PATH (required), SYNNAX_LICENSE_KEY
+# (optional).
 
 set -euo pipefail
 
 : "${RUNNER_TEMP:?RUNNER_TEMP must name a directory for the Core}"
 : "${GITHUB_ENV:?GITHUB_ENV must name the file of the job variables}"
+: "${GITHUB_PATH:?GITHUB_PATH must name the file of the job PATH}"
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 started=$(date +%s)
 
@@ -47,6 +49,27 @@ mkdir -p "$cache"
     find "$cache" -maxdepth 1 -name 'core-*' -printf '%T@ %p\n' | sort -rn \
         | tail -n +6 | cut -d' ' -f2- | xargs -r rm -f
 ) 9> "$cache/core.lock"
+
+# The lint config enables the analyzers of x/go, which a plain golangci-lint lacks. One
+# job builds a golangci-lint with them for each revision of x/go, and the job puts it
+# first on the PATH and in each Go module as ./custom-gcl, where CI runs it.
+key=$(printf '%s %s' "$(golangci-lint version --short)" "$(git rev-parse HEAD:x/go)")
+gcl="$cache/gcl-$(sha256sum <<< "$key" | cut -c1-16)"
+(
+    flock 9
+    if [ ! -x "$gcl" ]; then
+        (cd x/go && golangci-lint custom)
+        mv x/go/custom-gcl "$gcl"
+    fi
+    find "$cache" -maxdepth 1 -name 'gcl-*' -printf '%T@ %p\n' | sort -rn \
+        | tail -n +6 | cut -d' ' -f2- | xargs -r rm -f
+) 9> "$cache/gcl.lock"
+mkdir -p "$RUNNER_TEMP/bin"
+cp "$gcl" "$RUNNER_TEMP/bin/golangci-lint"
+echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+git ls-files -z '*.custom-gcl.yaml' | while IFS= read -r -d '' config; do
+    ln -sf "$RUNNER_TEMP/bin/golangci-lint" "$(dirname "$config")/custom-gcl"
+done
 
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("localhost", 0))
 print(s.getsockname()[1])')
