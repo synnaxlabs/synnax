@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type channel, DataType, schematic, type Synnax } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { createTestClient, requestsTo, spyOnSend } from "@synnaxlabs/client/testutil";
 import type { Middleware } from "@synnaxlabs/freighter";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
@@ -23,7 +23,16 @@ import {
 } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useEffect, useState } from "react";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  assert,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { page } from "vitest/browser";
 
 import { Channel } from "@/channel";
@@ -1246,6 +1255,36 @@ describe("Schematic editing", () => {
         expect(
           edges.filter((e) => e.source.node === j.key || e.target.node === j.key),
         ).toHaveLength(3);
+    });
+
+    // The second client stands in for another Console that opened the schematic before
+    // it converted, and sends the same conversion.
+    it("should hold one set of tees when a second client sends the same conversion", async () => {
+      const sent = vi.spyOn(client.schematics, "dispatch");
+      onTestFinished(() => sent.mockRestore());
+      const s = await renderSchematic(NODES, EDGES, [], { editable: false });
+      const remote = createTestClient();
+      await remote.schematics.retrieve({ key: s.key });
+      const remoteSent = spyOnSend(remote);
+      // A new client reads what the Core holds, not a cache.
+      const read = async () => {
+        const { nodes, edges } = await createTestClient().schematics.retrieve({
+          key: s.key,
+        });
+        return { nodes, edges };
+      };
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+      const converted = await read();
+      const conversion = sent.mock.calls.find(
+        ([, , opts]) => opts?.unrecorded === true,
+      );
+      assert(conversion != null);
+      await remote.schematics.dispatch(...conversion);
+      expect(requestsTo(remoteSent, "/schematic/dispatch")).toHaveLength(1);
+      expect(await read()).toEqual(converted);
+      const added = converted.nodes.filter((n) => !NODES.some((m) => m.key === n.key));
+      expect(added).toHaveLength(SHARED.length);
     });
 
     it("should give no line the color of the symbol it leaves", async () => {
