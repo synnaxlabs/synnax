@@ -38,7 +38,8 @@ const entryLimit = log.MaxFrame / 4
 type logWriter struct {
 	e  *engine
 	st *state.Writer
-	// history reports the time range of a commit before the newest data of a key.
+	// history reports the time range of a commit before the newest data of a key, and
+	// of the samples that a take back takes out of view.
 	history func(context.Context, HistoryChange)
 	// clock is the key of the clock, and keys holds the clock first.
 	clock ChannelKey
