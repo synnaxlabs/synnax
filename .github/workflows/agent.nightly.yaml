@@ -44,6 +44,7 @@ jobs:
       contents: read
     outputs:
       themes: ${{ steps.prompt.outputs.themes }}
+      started: ${{ steps.prompt.outputs.started }}
       flake-hunt: ${{ steps.prompt.outputs.flake-hunt }}
       slop: ${{ steps.prompt.outputs.slop }}
       test-quality: ${{ steps.prompt.outputs.test-quality }}
@@ -76,6 +77,7 @@ jobs:
         env:
           THEME: ${{ inputs.theme || 'all' }}
         run: |
+          echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
           THEMES=(flake-hunt slop test-quality docs-drift duplication-go duplication-ts
             duplication-python duplication-cpp)
           [ "$THEME" = all ] || THEMES=("$THEME")
@@ -151,23 +153,27 @@ jobs:
           merge-multiple: true
 
       # The agents open their own PRs, so the run finds them by the run ID each PR body
-      # ends with. The full reports go to the run summary, not to Slack.
+      # ends with. The issue search index lags new PRs, so the step lists the latest PRs
+      # and the script picks the run's own. The full reports go to the run summary.
       - name: Post the PRs to Slack
         env:
           GH_TOKEN: ${{ github.token }}
           THEMES: ${{ needs.prompt.outputs.themes || '[]' }}
+          STARTED: ${{ needs.prompt.outputs.started }}
+          PROMPT_RESULT: ${{ needs.prompt.result }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
         run: |
           mkdir -p "$RUNNER_TEMP/reports"
-          gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 500 \
-            --search "\"Nightly run $GITHUB_RUN_ID\" in:body" \
-            --json number,title,url,labels,body,headRefName > "$RUNNER_TEMP/prs.json"
+          gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 300 \
+            --json number,title,url,labels,body,headRefName,createdAt \
+            > "$RUNNER_TEMP/prs.json"
           python3 -I .github/scripts/nightly_report.py --run-id "$GITHUB_RUN_ID" \
             --run-url "$RUN_URL" --themes "$THEMES" --prs "$RUNNER_TEMP/prs.json" \
-            --reports "$RUNNER_TEMP/reports" --summary "$GITHUB_STEP_SUMMARY" |
+            --reports "$RUNNER_TEMP/reports" --prompt-result "$PROMPT_RESULT" \
+            --since "$STARTED" --summary "$GITHUB_STEP_SUMMARY" |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \
               --data @- "$SLACK_WEBHOOK_URL"

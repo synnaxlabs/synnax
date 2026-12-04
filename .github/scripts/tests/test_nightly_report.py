@@ -21,6 +21,9 @@ THEMES = ["flake-hunt", "slop", "duplication-go", "duplication-cpp"]
 SCRIPT = Path(__file__).parent.parent / "nightly_report.py"
 
 
+SINCE = "2026-12-04T07:00:00Z"
+
+
 def raw(
     number: int,
     *,
@@ -28,6 +31,7 @@ def raw(
     labels: tuple[str, ...] = ("review/bot",),
     body: str | None = None,
     branch: str | None = None,
+    created: str = "2026-12-04T07:30:00Z",
 ) -> dict[str, Any]:
     return {
         "number": number,
@@ -36,6 +40,7 @@ def raw(
         "labels": [{"name": name} for name in labels],
         "body": f"Text\n\nNightly run 7: {theme}" if body is None else body,
         "headRefName": branch or f"agent/nightly-{theme}-fix",
+        "createdAt": created,
     }
 
 
@@ -47,7 +52,7 @@ def pr(number: int, *, theme: str = "slop", tier: str = "review/bot") -> PR:
 
 
 class TestParsePRs:
-    """Tests for reading the theme and tier of each PR."""
+    """Tests for picking the PRs of the run and reading their theme and tier."""
 
     def test_should_read_the_theme_from_the_body(self) -> None:
         """Should take the theme from the run line, not the branch."""
@@ -55,8 +60,14 @@ class TestParsePRs:
             [raw(1, theme="duplication-go", branch="agent/nightly-duplication-x")],
             "7",
             THEMES,
+            SINCE,
         )
         assert prs[0].theme == "duplication-go"
+
+    def test_should_keep_a_pr_with_the_run_line_from_any_branch(self) -> None:
+        """Should keep a PR with the run line even with no since time."""
+        prs = parse_prs([raw(1, branch="fix", created="2020-01-01")], "7", THEMES, "")
+        assert [p.number for p in prs] == [1]
 
     def test_should_fall_back_to_the_longest_theme_in_the_branch(self) -> None:
         """Should match the longest theme that prefixes the branch slug."""
@@ -64,20 +75,34 @@ class TestParsePRs:
             [raw(1, body="", branch="agent/nightly-duplication-cpp-mock")],
             "7",
             ["duplication", *THEMES],
+            SINCE,
         )
         assert prs[0].theme == "duplication-cpp"
 
-    def test_should_ignore_the_line_of_another_run(self) -> None:
-        """Should not take the theme from the run line of another run."""
-        prs = parse_prs(
-            [raw(1, body="Nightly run 8: slop", branch="agent/nightly-x")], "7", THEMES
-        )
+    def test_should_name_an_unknown_theme_from_the_branch(self) -> None:
+        prs = parse_prs([raw(1, body="", branch="agent/nightly-x")], "7", THEMES, SINCE)
         assert prs[0].theme == "unknown theme"
 
     def test_should_read_a_null_body(self) -> None:
-        """Should treat a null body as empty."""
-        prs = parse_prs([raw(1, body=None) | {"body": None}], "7", THEMES)
+        """Should treat a null body as empty and fall back to the branch."""
+        prs = parse_prs([raw(1) | {"body": None}], "7", THEMES, SINCE)
         assert prs[0].theme == "slop"
+
+    def test_should_drop_prs_that_are_not_of_the_run(self) -> None:
+        """Should drop the PRs of another run, another branch, or an earlier time,
+        and every PR with no run line when no since time is given."""
+        prs = parse_prs(
+            [
+                raw(1, body="Nightly run 8: slop"),
+                raw(2, body="", branch="fix-slop"),
+                raw(3, body="", created="2026-12-04T06:59:59Z"),
+            ],
+            "7",
+            THEMES,
+            SINCE,
+        )
+        assert prs == []
+        assert parse_prs([raw(4, body="")], "7", THEMES, "") == []
 
     def test_should_read_the_tier(self) -> None:
         """Should take the review label as the tier, and no label as no tier."""
@@ -85,6 +110,7 @@ class TestParsePRs:
             [raw(1, labels=("core", "review/human")), raw(2, labels=("core",))],
             "7",
             THEMES,
+            SINCE,
         )
         assert [p.tier for p in prs] == ["review/human", ""]
 
@@ -94,6 +120,7 @@ class TestParsePRs:
             [raw(3, theme="slop"), raw(2, theme="flake-hunt"), raw(1, theme="slop")],
             "7",
             THEMES,
+            SINCE,
         )
         assert [p.number for p in prs] == [2, 1, 3]
 
@@ -125,7 +152,7 @@ class TestSlackMessage:
             pr(3, tier=""),
         ]
         results = dict.fromkeys(THEMES, "success")
-        assert slack_message(prs, THEMES, results, RUN).split("\n") == [
+        assert slack_message(prs, THEMES, results, RUN, "success").split("\n") == [
             f"*Nightly agents*: 3 PRs opened. <{RUN}|Run>",
             "",
             "*Needs your review*",
@@ -144,7 +171,7 @@ class TestSlackMessage:
     def test_should_list_themes_with_no_pr_or_no_finish(self) -> None:
         """Should name a theme that failed, did not run, or opened no PR."""
         results = {"flake-hunt": "success", "slop": "failure", "duplication-go": "x"}
-        text = slack_message([pr(1)], THEMES, results, RUN)
+        text = slack_message([pr(1)], THEMES, results, RUN, "success")
         assert text.split("\n")[-4:] == [
             "flake-hunt: no PR",
             "slop: did not finish (failure)",
@@ -153,19 +180,26 @@ class TestSlackMessage:
         ]
 
     def test_should_say_when_no_pr_opened(self) -> None:
-        text = slack_message([], ["slop"], {"slop": "success"}, RUN)
+        text = slack_message([], ["slop"], {"slop": "success"}, RUN, "success")
         assert text == f"*Nightly agents*: 0 PRs opened. <{RUN}|Run>\n\nslop: no PR"
+
+    def test_should_say_when_no_agent_ran(self) -> None:
+        """Should not read like a quiet night when the theme list is empty."""
+        text = slack_message([], [], {}, RUN, "failure")
+        assert text == (
+            f"*Nightly agents*: 0 PRs opened. <{RUN}|Run>\n\nNo agent ran (failure)."
+        )
 
     def test_should_escape_titles(self) -> None:
         """Should escape the characters Slack reads as markup."""
         item = PR(number=1, title="a < b & c > d", url="u", tier="", theme="slop")
-        text = slack_message([item], ["slop"], {"slop": "success"}, RUN)
+        text = slack_message([item], ["slop"], {"slop": "success"}, RUN, "success")
         assert "a &lt; b &amp; c &gt; d" in text
 
     def test_should_drop_the_lowest_tier_prs_past_the_limit(self) -> None:
         """Should keep the message short, the human tier, and the theme lines."""
         prs = [pr(1, tier="review/human")] + [pr(n) for n in range(100, 200)]
-        text = slack_message(prs, ["slop", "x"], {"slop": "success"}, RUN)
+        text = slack_message(prs, ["slop", "x"], {"slop": "success"}, RUN, "success")
         lines = text.split("\n")
         assert len(text) <= nightly_report.MAX_LENGTH + 100
         assert "#1>" in lines[3]
@@ -178,7 +212,7 @@ class TestSlackMessage:
     def test_should_stop_when_no_pr_is_left_to_drop(self) -> None:
         """Should keep every theme line even past the limit."""
         themes = [f"theme-{n:04}" for n in range(400)]
-        text = slack_message([], themes, {}, RUN)
+        text = slack_message([], themes, {}, RUN, "success")
         assert text.endswith("theme-0399: did not run")
 
 
@@ -191,6 +225,7 @@ class TestSummary:
             ["slop", "flake-hunt", "duplication-go"],
             {"slop": "success", "flake-hunt": "failure"},
             {"slop": "Opened #1.\n", "flake-hunt": "Partial."},
+            "success",
         )
         assert text == (
             "# Nightly agents\n\n"
@@ -201,8 +236,12 @@ class TestSummary:
         )
 
     def test_should_say_when_no_pr_opened_or_no_report(self) -> None:
-        text = summary([], ["slop"], {"slop": "success"}, {})
+        text = summary([], ["slop"], {"slop": "success"}, {}, "success")
         assert text == "# Nightly agents\n\nNo PRs opened.\n\n## slop\n\nNo report.\n"
+
+    def test_should_say_when_no_agent_ran(self) -> None:
+        text = summary([], [], {}, {}, "failure")
+        assert text == "# Nightly agents\n\nNo PRs opened.\n\nNo agent ran (failure).\n"
 
 
 class TestMain:
@@ -227,6 +266,8 @@ class TestMain:
                 f"--prs={prs}",
                 f"--reports={tmp_path}",
                 f"--summary={out}",
+                "--prompt-result=success",
+                "--since=2026-12-04T07:00:00Z",
             ],
             check=True,
             capture_output=True,
