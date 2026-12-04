@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
@@ -28,8 +29,6 @@ type Span interface {
 	// to Error if the error is non-nil. If exclude is provided, the status will only be
 	// set if the error is not one of the excluded errors.
 	Error(err error, exclude ...error) error
-	// Status sets the span's status.
-	Status(status Status)
 	// EndWith combines Error and End, and also returns the given err unmodified.
 	EndWith(err error, exclude ...error) error
 	// End ends the span.
@@ -173,14 +172,9 @@ func (s span) Error(err error, exclude ...error) error {
 	}
 	s.otel.RecordError(err)
 	if !errors.IsAny(err, exclude...) {
-		s.Status(statusError)
+		s.otel.SetStatus(codes.Error, "")
 	}
 	return err
-}
-
-// Status implements Span.
-func (s span) Status(status Status) {
-	s.otel.SetStatus(status.otel(), "")
 }
 
 // End implements Span.
@@ -202,9 +196,6 @@ func (s nopSpan) Key() string { return "" }
 
 // Error implements Span.
 func (s nopSpan) Error(err error, _ ...error) error { return err }
-
-// Status implements Span.
-func (s nopSpan) Status(_ Status) {}
 
 // End implements Span.
 func (s nopSpan) End() {}

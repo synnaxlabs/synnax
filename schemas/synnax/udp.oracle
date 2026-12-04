@@ -7,8 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/bus"
+import "schemas/synnax/channel"
 import "schemas/synnax/device"
-import "schemas/synnax/icd"
 import "schemas/synnax/task"
 
 @cpp output "client/cpp/udp"
@@ -34,10 +35,31 @@ Properties struct {
         @doc value "is the local address to bind. Empty binds all interfaces."
     }
     local_port    uint16 = 0 {
-        @doc value "is the local port to bind. 0 lets the operating system pick one."
+        @doc value """
+            is the local port to bind. 0 lets the operating system pick one, and is
+            valid only on a device with a remote.
+        """
     }
-    remote        Remote? {
+    remote        Remote?                       {
         @doc value "is where the device sends datagrams. Absent when it only receives."
+    }
+    read          map<string, bus.ReadChannels> = {} {
+        @cpp omit
+        @doc value        """
+            holds the channels that deploying read tasks made for each message, keyed by
+            the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        """
+        @ts preserve_keys
+    }
+    write         map<string, channel.Key> = {} {
+        @cpp omit
+        @doc value        """
+            holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
+        """
+        @ts preserve_keys
     }
 
     @doc value "configures the socket of a UDP device."
@@ -49,7 +71,7 @@ ReadConfig struct extends task.PersistConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    entries icd.ReadEntry[] {
+    entries bus.ReadEntry[] {
         @doc value "contains the devices on the socket and the messages each one sends."
     }
 
@@ -71,7 +93,7 @@ WriteConfig struct extends task.StartConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    targets icd.WriteTarget[] {
+    targets bus.WriteTarget[] {
         @doc value "contains the messages the task sends to the remote."
     }
 

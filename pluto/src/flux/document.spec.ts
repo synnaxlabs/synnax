@@ -84,7 +84,7 @@ const formClient = createTestClient();
 
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<string> =>
-  (await client.secrets.set({ name: "Routing key", source: "stored", value: "rk" }))
+  (await client.secrets.create({ name: "Routing key", source: "stored", value: "rk" }))
     .key;
 const ROUTING_KEY = await createRoutingKey();
 const OTHER_ROUTING_KEY = await createRoutingKey();
@@ -238,6 +238,43 @@ describe("createDocumentForm", () => {
     expect((await fetchStored(t.key)).config).toMatchObject({
       routingKey: OTHER_ROUTING_KEY,
     });
+  });
+
+  it("should write a list entry by its key when a write of the whole form changes it", async () => {
+    const t = await testRack.createTask({
+      name: `document-${id.create()}`,
+      type: "pagerduty_alert",
+      config: {
+        routingKey: ROUTING_KEY,
+        alerts: [
+          { key: "1", status: "st-1" },
+          { key: "0", status: "st-0" },
+        ],
+      },
+    });
+    const { result } = await renderForm(t.key);
+    const send = spyOnSend(formClient);
+    const values = result.current.form.value();
+    const [one, zero] = values.config.alerts;
+    const alerts = [zero, { ...one, status: "st-b" }];
+    act(() =>
+      result.current.form.set(path, {
+        ...values,
+        config: { ...values.config, alerts },
+      }),
+    );
+    await act(async () => expect(await result.current.flush()).toBe(true));
+    expect(dispatchedActions(send).flat()).toEqual([
+      expect.objectContaining({ type: "move" }),
+      {
+        type: "set",
+        set: expect.objectContaining({
+          path: ["config", "alerts", "1", "status"],
+          value: "st-b",
+        }),
+      },
+    ]);
+    expect((await fetchStored(t.key)).config).toMatchObject({ alerts });
   });
 
   it("should send writes of the whole form to one field as one dispatch", async () => {

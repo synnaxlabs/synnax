@@ -43,10 +43,15 @@ var _ = Describe("Codec", func() {
 				Serial:          5,
 				Connection:      v0.Connection("LJM_ctUSB"),
 				Identifier:      "test_6",
-				ReadIndex:       channel.Key(8),
-				WriteStateIndex: channel.Key(9),
+				ReadIndex:       new(channel.Key(8)),
+				WriteStateIndex: new(channel.Key(9)),
 				Model:           v0.Model("t4"),
-				Ports:           v0.Ports{Variant: v0.T4Ports{}},
+				Ports: v0.Ports{Variant: v0.T4Ports{
+					AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(12)},
+					AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(14), State: new(channel.Key(15))}},
+					DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(16)},
+					DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(18), State: new(channel.Key(19))}},
+				}},
 			}),
 			Entry("zero values", v0.Device{
 				Key:             uuid.Nil(),
@@ -55,10 +60,15 @@ var _ = Describe("Codec", func() {
 				Serial:          0,
 				Connection:      v0.Connection(""),
 				Identifier:      "",
-				ReadIndex:       channel.Key(0),
-				WriteStateIndex: channel.Key(0),
+				ReadIndex:       nil,
+				WriteStateIndex: nil,
 				Model:           v0.Model(""),
-				Ports:           v0.Ports{Variant: v0.T4Ports{}},
+				Ports: v0.Ports{Variant: v0.T4Ports{
+					AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{},
+					AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{},
+					DigitalInput:  map[v0.T4DigitalPort]channel.Key{},
+					DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{},
+				}},
 			}),
 		)
 	})
@@ -73,9 +83,25 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("t4 variant", v0.Ports{Variant: v0.T4Ports{}}),
-			Entry("t7 variant", v0.Ports{Variant: v0.T7Ports{Mux80Attached: true}}),
-			Entry("t8 variant", v0.Ports{Variant: v0.T8Ports{}}),
+			Entry("t4 variant", v0.Ports{Variant: v0.T4Ports{
+				AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(2)},
+				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
+				DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(6)},
+				DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(8), State: new(channel.Key(9))}},
+			}}),
+			Entry("t7 variant", v0.Ports{Variant: v0.T7Ports{
+				Mux80Attached: true,
+				AnalogInput:   map[v0.T7AnalogInputPort]channel.Key{v0.T7AnalogInputPort("AIN0"): channel.Key(3)},
+				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(5), State: new(channel.Key(6))}},
+				DigitalInput:  map[v0.T7DigitalPort]channel.Key{v0.T7DigitalPort("DIO0"): channel.Key(7)},
+				DigitalOutput: map[v0.T7DigitalPort]channel.CommandStatePair{v0.T7DigitalPort("DIO0"): {Command: channel.Key(9), State: new(channel.Key(10))}},
+			}}),
+			Entry("t8 variant", v0.Ports{Variant: v0.T8Ports{
+				AnalogInput:   map[v0.T8AnalogInputPort]channel.Key{v0.T8AnalogInputPort("AIN0"): channel.Key(2)},
+				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
+				DigitalInput:  map[v0.T8DigitalPort]channel.Key{v0.T8DigitalPort("DIO0"): channel.Key(6)},
+				DigitalOutput: map[v0.T8DigitalPort]channel.CommandStatePair{v0.T8DigitalPort("DIO0"): {Command: channel.Key(8), State: new(channel.Key(9))}},
+			}}),
 		)
 	})
 })
@@ -88,10 +114,15 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 		Serial:          5,
 		Connection:      v0.Connection("LJM_ctUSB"),
 		Identifier:      "test_6",
-		ReadIndex:       channel.Key(8),
-		WriteStateIndex: channel.Key(9),
+		ReadIndex:       new(channel.Key(8)),
+		WriteStateIndex: new(channel.Key(9)),
 		Model:           v0.Model("t4"),
-		Ports:           v0.Ports{Variant: v0.T4Ports{}},
+		Ports: v0.Ports{Variant: v0.T4Ports{
+			AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(12)},
+			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(14), State: new(channel.Key(15))}},
+			DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(16)},
+			DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(18), State: new(channel.Key(19))}},
+		}},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -109,7 +140,12 @@ func BenchmarkEncodeDecodeDevice(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodePorts(b *testing.B) {
-	seed := v0.Ports{Variant: v0.T4Ports{}}
+	seed := v0.Ports{Variant: v0.T4Ports{
+		AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(2)},
+		AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
+		DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(6)},
+		DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(8), State: new(channel.Key(9))}},
+	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -134,10 +170,15 @@ func FuzzDecodeDevice(f *testing.F) {
 			Serial:          5,
 			Connection:      v0.Connection("LJM_ctUSB"),
 			Identifier:      "test_6",
-			ReadIndex:       channel.Key(8),
-			WriteStateIndex: channel.Key(9),
+			ReadIndex:       new(channel.Key(8)),
+			WriteStateIndex: new(channel.Key(9)),
 			Model:           v0.Model("t4"),
-			Ports:           v0.Ports{Variant: v0.T4Ports{}},
+			Ports: v0.Ports{Variant: v0.T4Ports{
+				AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(12)},
+				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(14), State: new(channel.Key(15))}},
+				DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(16)},
+				DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(18), State: new(channel.Key(19))}},
+			}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -153,10 +194,15 @@ func FuzzDecodeDevice(f *testing.F) {
 			Serial:          0,
 			Connection:      v0.Connection(""),
 			Identifier:      "",
-			ReadIndex:       channel.Key(0),
-			WriteStateIndex: channel.Key(0),
+			ReadIndex:       nil,
+			WriteStateIndex: nil,
 			Model:           v0.Model(""),
-			Ports:           v0.Ports{Variant: v0.T4Ports{}},
+			Ports: v0.Ports{Variant: v0.T4Ports{
+				AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{},
+				AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{},
+				DigitalInput:  map[v0.T4DigitalPort]channel.Key{},
+				DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{},
+			}},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -188,7 +234,12 @@ func FuzzDecodeDevice(f *testing.F) {
 
 func FuzzDecodePorts(f *testing.F) {
 	{
-		seed := v0.Ports{Variant: v0.T4Ports{}}
+		seed := v0.Ports{Variant: v0.T4Ports{
+			AnalogInput:   map[v0.T4AnalogInputPort]channel.Key{v0.T4AnalogInputPort("AIN0"): channel.Key(2)},
+			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
+			DigitalInput:  map[v0.T4DigitalPort]channel.Key{v0.T4DigitalPort("DIO4"): channel.Key(6)},
+			DigitalOutput: map[v0.T4DigitalPort]channel.CommandStatePair{v0.T4DigitalPort("DIO4"): {Command: channel.Key(8), State: new(channel.Key(9))}},
+		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -196,7 +247,13 @@ func FuzzDecodePorts(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Ports{Variant: v0.T7Ports{Mux80Attached: true}}
+		seed := v0.Ports{Variant: v0.T7Ports{
+			Mux80Attached: true,
+			AnalogInput:   map[v0.T7AnalogInputPort]channel.Key{v0.T7AnalogInputPort("AIN0"): channel.Key(3)},
+			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(5), State: new(channel.Key(6))}},
+			DigitalInput:  map[v0.T7DigitalPort]channel.Key{v0.T7DigitalPort("DIO0"): channel.Key(7)},
+			DigitalOutput: map[v0.T7DigitalPort]channel.CommandStatePair{v0.T7DigitalPort("DIO0"): {Command: channel.Key(9), State: new(channel.Key(10))}},
+		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -204,7 +261,12 @@ func FuzzDecodePorts(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Ports{Variant: v0.T8Ports{}}
+		seed := v0.Ports{Variant: v0.T8Ports{
+			AnalogInput:   map[v0.T8AnalogInputPort]channel.Key{v0.T8AnalogInputPort("AIN0"): channel.Key(2)},
+			AnalogOutput:  map[v0.AnalogOutputPort]channel.CommandStatePair{v0.AnalogOutputPort("DAC0"): {Command: channel.Key(4), State: new(channel.Key(5))}},
+			DigitalInput:  map[v0.T8DigitalPort]channel.Key{v0.T8DigitalPort("DIO0"): channel.Key(6)},
+			DigitalOutput: map[v0.T8DigitalPort]channel.CommandStatePair{v0.T8DigitalPort("DIO0"): {Command: channel.Key(8), State: new(channel.Key(9))}},
+		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

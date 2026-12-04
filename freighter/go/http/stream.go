@@ -12,6 +12,7 @@ package http
 import (
 	"context"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/fasthttp/websocket"
@@ -23,7 +24,7 @@ import (
 )
 
 // WSMessageType is used to differentiate between the different types of messages used
-// to implement the websocket stream transport.
+// to implement the WebSocket stream transport.
 type WSMessageType string
 
 const (
@@ -31,7 +32,7 @@ const (
 	// ServerStream implementations.
 	WSMessageTypeData WSMessageType = "data"
 	// WSMessageTypeClose is used to signal the end of the stream. We need to use this
-	// instead of the regular websocket Close message because the 'reason' can't have
+	// instead of the regular WebSocket Close message because the 'reason' can't have
 	// more than 123 bytes.
 	WSMessageTypeClose WSMessageType = "close"
 	// WSMessageTypeOpen is used to acknowledge the successful opening of the stream. We
@@ -42,18 +43,18 @@ const (
 	WSMessageTypeOpen WSMessageType = "open"
 )
 
-// WSMessage wraps a user payload with additional information needed for the websocket
+// WSMessage wraps a user payload with additional information needed for the WebSocket
 // transport to correctly implement the Stream interface. Namely, we need a custom close
 // WSMessage type to correctly encode and transfer information about a closure error
 // across the socket.
 type WSMessage[P freighter.Payload] struct {
 	// Payload is the user payload to send if the WSMessage type is WSMessageTypeData.
-	Payload P `json:"payload" msgpack:"payload"`
+	Payload P `json:"payload"`
 	// Err is the error payload to send if the WSMessage type is WSMessageTypeClose.
-	Err errors.Payload `json:"error" msgpack:"error"`
+	Err errors.Payload `json:"error"`
 	// Type represents the type of WSMessage being sent. One of WSMessageTypeData or
 	// WSMessageTypeClose.
-	Type WSMessageType `json:"type" msgpack:"type"`
+	Type WSMessageType `json:"type"`
 }
 
 const (
@@ -66,6 +67,7 @@ func newStreamCore[RQ, RS freighter.Payload](
 	serverShutdownSig <-chan struct{},
 ) streamCore[RQ, RS] {
 	c := streamCore[RQ, RS]{
+		peerMu:             &sync.Mutex{},
 		serverShutdownSig:  serverShutdownSig,
 		normalShutdownSig:  make(chan struct{}),
 		successfulShutdown: make(chan struct{}),
@@ -91,6 +93,9 @@ type streamCoreConfig struct {
 // streamCore is the common functionality implemented by both the client and server
 // streams.
 type streamCore[I, O freighter.Payload] struct {
+	// peerMu guards peerCloseErr, which Send and Receive can touch from different
+	// goroutines.
+	peerMu             *sync.Mutex
 	peerCloseErr       error
 	serverShutdownSig  <-chan struct{}
 	normalShutdownSig  chan struct{}
@@ -98,13 +103,33 @@ type streamCore[I, O freighter.Payload] struct {
 	streamCoreConfig
 }
 
-func (c *streamCore[I, O]) peerClosed() bool { return c.peerCloseErr != nil }
+func (c *streamCore[I, O]) peerClosed() bool { return c.peerError() != nil }
+
+func (c *streamCore[I, O]) peerError() error {
+	c.peerMu.Lock()
+	defer c.peerMu.Unlock()
+	return c.peerCloseErr
+}
+
+// setPeerError stores err unless a peer error is already set.
+func (c *streamCore[I, O]) setPeerError(err error) {
+	c.peerMu.Lock()
+	defer c.peerMu.Unlock()
+	if c.peerCloseErr == nil {
+		c.peerCloseErr = err
+	}
+}
+
+func (c *streamCore[I, O]) setWriteDeadline() error {
+	if c.writeDeadline <= 0 {
+		return nil
+	}
+	return c.conn.SetWriteDeadline(time.Now().Add(c.writeDeadline))
+}
 
 func (c *streamCore[I, O]) send(msg WSMessage[O]) error {
-	if c.writeDeadline > 0 {
-		if err := c.conn.SetWriteDeadline(time.Now().Add(c.writeDeadline)); err != nil {
-			return err
-		}
+	if err := c.setWriteDeadline(); err != nil {
+		return err
 	}
 	w, err := c.conn.NextWriter(websocket.BinaryMessage)
 	if err != nil {
@@ -124,39 +149,43 @@ func (c *streamCore[I, O]) receiveRaw() (WSMessage[I], error) {
 }
 
 func (c *streamCore[I, O]) Receive() (I, error) {
-	if c.peerCloseErr != nil {
+	if err := c.peerError(); err != nil {
 		var i I
-		return i, c.peerCloseErr
+		return i, err
 	}
 	msg, err := c.receiveRaw()
 	if err != nil {
+		var peerErr error
 		cause := c.forcedCause()
 		switch {
 		case cause != nil:
-			c.peerCloseErr = cause
+			peerErr = cause
 		case websocket.IsCloseError(
 			err,
 			websocket.CloseNormalClosure,
 			websocket.CloseNoStatusReceived,
 			websocket.CloseAbnormalClosure,
 		):
-			c.peerCloseErr = io.EOF
+			peerErr = io.EOF
 		case websocket.IsCloseError(err, contextCancelledCloseCode):
-			c.peerCloseErr = context.Canceled
+			peerErr = context.Canceled
 		default:
-			c.peerCloseErr = freighter.ErrStreamClosed
+			peerErr = freighter.ErrStreamClosed
 		}
-		c.peerCloseErr = errors.WithStack(c.peerCloseErr)
+		peerErr = errors.WithStack(peerErr)
 		var i I
-		return i, c.peerCloseErr
+		c.setPeerError(peerErr)
+		return i, c.peerError()
 	}
 	if msg.Type == WSMessageTypeClose {
-		c.peerCloseErr = c.errs.Decode(msg.Err)
-		if c.peerCloseErr == nil {
-			c.peerCloseErr = io.EOF
+		peerErr := c.errs.Decode(msg.Err)
+		if peerErr == nil {
+			peerErr = io.EOF
 		}
+		c.setPeerError(peerErr)
+		return msg.Payload, c.peerError()
 	}
-	return msg.Payload, c.peerCloseErr
+	return msg.Payload, nil
 }
 
 func (c *streamCore[I, O]) close() error {
@@ -177,7 +206,7 @@ func (c *streamCore[I, O]) forcedCause() error {
 }
 
 // listenForContextCancellation is a goroutine that listens for the context to be
-// canceled and shuts down the stream forcefully if it is. We need this as the websocket
+// canceled and shuts down the stream forcefully if it is. We need this as the WebSocket
 // implementation itself doesn't support context cancellation.
 func (c *streamCore[I, O]) listenForContextCancellation() {
 	defer close(c.successfulShutdown)

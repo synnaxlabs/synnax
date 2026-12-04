@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
@@ -124,8 +123,8 @@ func (w WriterConfig) Override(other WriterConfig) WriterConfig {
 // A Writer is not safe for concurrent use, but it is safe to have multiple writer and
 // iterators open concurrently over the same DB.
 type Writer struct {
-	// internal is a TrackedWriteCloser used to write telemetry to FS.
-	internal io.TrackedWriteCloser
+	// internal writes telemetry to FS.
+	internal *controlledWriter
 	// onClose is called when the writer is closed.
 	onClose func()
 	// idx is the underlying index for the database that stores locations of domains in
@@ -203,15 +202,17 @@ func (db *DB) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error)
 		started:          started,
 		lastIndexPersist: db.cfg.Clock.Now(),
 		clock:            db.cfg.Clock,
-		onClose: func() {
-			db.resourceCount.Add(-1)
-		},
+		onClose:          db.unpin,
 	}
 	return w, nil
 }
 
 // Len returns the number of bytes written to the domain.
 func (w *Writer) Len() int64 { return w.len }
+
+// CommitEnd returns the end of the last commit to the domain, or zero when the domain
+// has no commit.
+func (w *Writer) CommitEnd() telem.TimeStamp { return w.prevCommit }
 
 // SetStart sets the start of the domain. It must be called before the first write,
 // and fails if stored data overlaps the domain that begins at start.
@@ -319,6 +320,11 @@ func (w *Writer) Commit(ctx context.Context, end telem.TimeStamp, g *Group) erro
 
 	return w.commit(ctx, end, shouldPersist, g)
 }
+
+// Persist writes the index of the DB to disk, so that a reopen of the DB sees every
+// commit made before the call. It is safe to call concurrently with the methods of any
+// writer of the DB.
+func (w *Writer) Persist() error { return w.idx.persist() }
 
 func (w *Writer) commit(
 	ctx context.Context,

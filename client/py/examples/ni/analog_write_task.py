@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
+from x import spatial
 
 """
 This example demonstrates how to configure and start an Analog Write Task on a National
@@ -18,7 +19,7 @@ detect National Instruments devices:
 https://docs.synnaxlabs.com/reference/hardware/ni/configure-device
 
 You'll also need to have either a physical USB-6289 device or create a simulated device
-via the NI-MAX software.
+via the NI MAX software.
 """
 
 # We've logged in via the CLI, so there's no need to provide credentials here.
@@ -90,20 +91,18 @@ tsk = sy.ni.AnalogWriteTask(
             # The port on the device that the analog output is connected to.
             port=0,
             # The minimum and maximum voltage values for the output.
-            min_val=-10.0,
-            max_val=10.0,
+            range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
         ),
         sy.ni.AOVoltageChannel(
             cmd_channel=ao_1_cmd.key,
             state_channel=ao_1_state.key,
             port=1,
-            min_val=-10.0,
-            max_val=10.0,
+            range=spatial.ClosedBounds(lower=-10.0, upper=10.0),
         ),
     ],
 )
 
-# Create the task in Synnax and wait for the driver to validate that the configuration
+# Create the task in Synnax and wait for the Driver to validate that the configuration
 # is correct.
 client.tasks.configure(tsk)
 

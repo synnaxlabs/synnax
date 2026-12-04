@@ -20,7 +20,10 @@
 
         &::before,
         &::after {
-            scale: calc(1 / var(--pluto-diagram-zoom, 1));
+            scale: var(
+                --pluto-diagram-handle-scale,
+                calc(1 / var(--pluto-diagram-zoom, 1))
+            );
         }
     }
 
@@ -66,6 +69,14 @@
     fill: none;
 }
 
+/* A flipped drawing turns its text back, so the text stays readable. Each text sits in
+   a group of this class only while its drawing is flipped. */
+.pluto-symbol__text {
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: scaleX(-1);
+}
+
 /* The band class on the root of a custom drawing only derives the display color. Each
    shape keeps its own stroke, so a shape without one stays without one. */
 .pluto-custom-drawing {
@@ -97,6 +108,15 @@
         outline: none;
     }
 
+    &:disabled {
+        cursor: not-allowed;
+
+        & svg {
+            /* The alpha of the theme's disabled text. */
+            opacity: 0.45;
+        }
+    }
+
     &.pluto--pressed {
         opacity: 0.95;
     }
@@ -107,7 +127,8 @@
     }
 }
 
-.pluto-symbol__container:not(.lyra--editable) .pluto-symbol-primitive-toggle {
+.pluto-symbol__container:not(.lyra--editable)
+    .pluto-symbol-primitive-toggle:not(:disabled) {
     /* stylelint-disable declaration-no-important -- toggle state colors win over a
        symbol's own fill and stroke */
     &:hover svg {

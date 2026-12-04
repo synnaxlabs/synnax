@@ -11,6 +11,7 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strconv"
 	"sync"
@@ -20,9 +21,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
-	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
@@ -146,7 +145,6 @@ var _ = Describe("Writer open", func() {
 			idxKey = GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key:      idxKey,
-				Name:     "time",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			})).To(Succeed())
@@ -156,10 +154,9 @@ var _ = Describe("Writer open", func() {
 			opened = make(chan error, 1)
 			go func() {
 				w, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{idxKey},
-					Start:          30 * telem.SecondTS,
-					Mode:           cesium.WriterModePersistOnly,
-					ControlSubject: control.Subject{Key: "blocked"},
+					Channels: []cesium.ChannelKey{idxKey},
+					Start:    30 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistOnly,
 				})
 				if err == nil {
 					err = w.Close()
@@ -178,7 +175,6 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				created <- db.CreateChannel(ctx, cesium.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "created",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				})
@@ -186,18 +182,10 @@ var _ = Describe("Writer open", func() {
 			Eventually(created, stallTimeout).Should(Receive(Succeed()))
 		})
 
-		It("Should report control states", func() {
-			states := make(chan cesium.ControlUpdate, 1)
-			go func() { states <- db.ControlStates() }()
-			Eventually(states, stallTimeout).Should(Receive())
-		})
-
-		It("Should fail to delete the channel", func() {
+		It("Should delete the channel without waiting for the open", func() {
 			deleted := make(chan error, 1)
-			go func() { deleted <- db.DeleteChannel(idxKey) }()
-			Eventually(deleted, stallTimeout).Should(
-				Receive(MatchError(resource.ErrOpen)),
-			)
+			go func() { deleted <- db.Delete([]cesium.ChannelKey{idxKey}) }()
+			Eventually(deleted, stallTimeout).Should(Receive(Succeed()))
 		})
 
 		It("Should not stall the DB behind a time range delete", func(ctx SpecContext) {
@@ -214,7 +202,6 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				created <- db.CreateChannel(ctx, cesium.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "created",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				})
@@ -237,13 +224,11 @@ var _ = Describe("Writer open", func() {
 				ctx,
 				cesium.Channel{
 					Key:      idxKey,
-					Name:     "time",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
 				cesium.Channel{
 					Key:      dataKey,
-					Name:     "data",
 					Index:    idxKey,
 					DataType: telem.Int64T,
 				},
@@ -279,9 +264,13 @@ var _ = Describe("Writer open", func() {
 			gate.open()
 			var w *cesium.Writer
 			Eventually(opened).Should(Receive(&w))
-			Eventually(deleted).Should(Receive(MatchError(
-				ContainSubstring("depending on it"),
-			)))
+			Eventually(deleted).Should(Receive(MatchError(fmt.Sprintf(
+				"channel <%d>: cannot delete the index on the time range %v: "+
+					"channel <%d>: depends on the index",
+				idxKey,
+				(10 * telem.SecondTS).Range(12*telem.SecondTS),
+				dataKey,
+			))))
 			Expect(w.Close()).To(Succeed())
 		})
 	})
@@ -304,19 +293,16 @@ var _ = Describe("Writer open", func() {
 				ctx,
 				cesium.Channel{
 					Key:      idxKey,
-					Name:     "time",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
 				cesium.Channel{
 					Key:      dataKey,
-					Name:     "data",
 					Index:    idxKey,
 					DataType: telem.Int64T,
 				},
 				cesium.Channel{
 					Key:      heldKey,
-					Name:     "held",
 					IsIndex:  true,
 					DataType: telem.TimestampT,
 				},
@@ -335,10 +321,9 @@ var _ = Describe("Writer open", func() {
 			opened := make(chan error, 1)
 			go func() {
 				_, err := db.OpenWriter(context.Background(), cesium.WriterConfig{
-					Channels:       []cesium.ChannelKey{heldKey},
-					Start:          10 * telem.SecondTS,
-					Mode:           cesium.WriterModePersistOnly,
-					ControlSubject: control.Subject{Key: "blocked"},
+					Channels: []cesium.ChannelKey{heldKey},
+					Start:    10 * telem.SecondTS,
+					Mode:     cesium.WriterModePersistOnly,
 				})
 				opened <- err
 			}()
@@ -377,7 +362,6 @@ var _ = Describe("Writer open", func() {
 				defer GinkgoRecover()
 				Expect(db.CreateChannel(ctx, cesium.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "dependent",
 					Index:    idxKey,
 					DataType: telem.Int64T,
 				})).To(Succeed())
@@ -394,7 +378,6 @@ var _ = Describe("Writer open", func() {
 			go func() {
 				created <- db.CreateChannel(ctx, cesium.Channel{
 					Key:      GenerateChannelKey(),
-					Name:     "dependent",
 					Index:    idxKey,
 					DataType: telem.Int64T,
 				})
@@ -405,8 +388,12 @@ var _ = Describe("Writer open", func() {
 			finishDelete()
 		})
 
-		It("Should fail to delete a channel it holds", func() {
-			Expect(db.DeleteChannel(dataKey)).To(MatchError(resource.ErrOpen))
+		It("Should delete a channel it holds without waiting for it", func(
+			ctx SpecContext,
+		) {
+			Expect(db.Delete([]cesium.ChannelKey{dataKey})).To(Succeed())
+			Expect(db.RetrieveChannel(ctx, dataKey)).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
 			finishDelete()
 		})
 
@@ -439,11 +426,11 @@ var _ = Describe("Writer open", func() {
 			finishDelete()
 			var w *cesium.Writer
 			Eventually(opened).Should(Receive(&w))
-			Expect(MustSucceed(w.Write(telem.UnaryFrame(
+			mustWrite(ctx, w, telem.UnaryFrame(
 				idxKey,
 				telem.NewSeriesSecondsTSV(10, 11),
-			)))).To(BeTrue())
-			MustSucceed2(w.Commit())
+			))
+			mustCommit(ctx, w)
 			Expect(w.Close()).To(Succeed())
 		})
 	})

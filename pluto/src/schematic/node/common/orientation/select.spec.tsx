@@ -190,6 +190,37 @@ describe("Orientation.Select", () => {
     });
   });
 
+  describe("mixed outer location", () => {
+    it("should mark no outer button selected", () => {
+      const { container } = render(
+        <Orientation.Select value={{ inner: "top" }} onChange={() => {}} hideInner />,
+      );
+      const outer = [0, 1, 6, 7].map((i) => buttons(container)[i]);
+      outer.forEach((b) => expect(b.className).not.toContain("lyra--selected"));
+    });
+
+    it("should set the outer location on a pick", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Orientation.Select value={{ inner: "top" }} onChange={onChange} />,
+      );
+      fireEvent.click(buttons(container)[7]);
+      expect(onChange).toHaveBeenCalledExactlyOnceWith({
+        inner: "top",
+        outer: "bottom",
+      });
+    });
+
+    it("should ignore an inner pick until an outer location is set", () => {
+      const onChange = vi.fn();
+      const { container } = render(
+        <Orientation.Select value={{ inner: "top" }} onChange={onChange} />,
+      );
+      fireEvent.click(buttons(container)[3]);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
+
   describe("class hooks", () => {
     it("should always tag the root with pluto-select-orientation", () => {
       const { container } = render(

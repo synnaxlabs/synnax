@@ -21,6 +21,8 @@ import (
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -34,6 +36,7 @@ var (
 
 func TestFramer(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Transport HTTP Framer Suite", SuiteConfig())
 }
 
@@ -41,7 +44,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc := MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+	StartRun(svc.Framer.Run)
 	channelSvc, framerSvc = svc.Channel, svc.Framer
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 	apiChannelSvc = MustSucceed(channel.NewService(channel.ServiceConfig{
@@ -49,7 +53,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		RBAC:    svc.RBAC,
 		Channel: svc.Channel,
 		Status:  svc.Status,
+		Impact:  svc.Impact,
+		Tree:    svc.Tree,
 	}))
 })
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var testSubject = control.Subject{Name: "test_writer"}

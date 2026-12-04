@@ -36,6 +36,21 @@ export const { use, useResult, useEnsure, useTombstone, createSelector } =
     awaitCreation: true,
   });
 
+export type RetrieveMultipleQuery = {
+  keys: icd.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  icd.ICD[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.icds.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.icds.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.icds.watch(keys).getCached(),
+});
+
 export const useName = createSelector(({ name }) => name);
 
 export type ListQuery = icd.RetrieveMultipleParams;
@@ -71,7 +86,7 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
 export type DeleteParams = icd.Key | icd.Key[];
 
 export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: PLURAL_RESOURCE_NAME,
+  name: RESOURCE_NAME,
   verbs: verbs.DELETE,
   update: async ({ client, data, onOptimisticComplete }) => {
     await client.icds.delete(data, {

@@ -30,16 +30,12 @@ export const ValueForm = ({ tab, onTabChange }: FormProps): ReactElement => {
   );
   return (
     <Properties.Tabs
-      tabs={["telemetry", "style", "redline"]}
+      tabs={["telemetry", "style", "label", "redline"]}
       tab={tab}
       onTabChange={onTabChange}
     >
       <Tabs.Content itemKey="style">
         <Base.Sections x>
-          <Base.Section title="Label">
-            <Label.Form path={path.label} />
-            <Orientation.Field path={path} hideInner label="Position" />
-          </Base.Section>
           <Base.Section title="Appearance">
             <Form.ColorField path={path.strokeColor} label="Stroke" />
             <Form.FillField />
@@ -51,6 +47,14 @@ export const ValueForm = ({ tab, onTabChange }: FormProps): ReactElement => {
               padHelpText={false}
               inputProps={Form.VALUE_WIDTH_INPUT_PROPS}
             />
+          </Base.Section>
+        </Base.Sections>
+      </Tabs.Content>
+      <Tabs.Content itemKey="label">
+        <Base.Sections x>
+          <Base.Section title="Label">
+            <Label.Form path={path.label} />
+            <Orientation.Field path={path} hideInner label="Position" />
           </Base.Section>
         </Base.Sections>
       </Tabs.Content>

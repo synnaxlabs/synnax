@@ -80,14 +80,14 @@ describe("oidc", () => {
     window.history.replaceState(null, "", "/");
   });
 
-  describe("loginDesktop", () => {
+  describe("logInDesktop", () => {
     const core = { key: "alpha", host: "localhost", port: 9090, secure: false };
     afterEach(() => {
       tauri.query = undefined;
     });
 
     it("should exchange the loopback code and save the session's token", async () => {
-      await Core.loginDesktop(core, LOGIN);
+      await Core.logInDesktop(core, LOGIN);
       const proof = tauri.proofs[tauri.proofs.length - 1] as Record<string, string>;
       expect(proof).toMatchObject({
         method: "oidc",
@@ -120,27 +120,39 @@ describe("oidc", () => {
 
     it("should reject a redirect for another login", async () => {
       tauri.query = "code=abc&state=other";
-      await expect(Core.loginDesktop(core, LOGIN)).rejects.toThrow(
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow(
         "The login redirect does not belong to this login",
       );
     });
 
     it("should report the provider's error", async () => {
       tauri.query = "error=server_error&error_description=Broken";
-      await expect(Core.loginDesktop(core, LOGIN)).rejects.toThrow("Broken");
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow("Broken");
     });
 
     it("should report a denied login as not finished", async () => {
       tauri.query = "error=access_denied&error_description=Denied";
-      await expect(Core.loginDesktop(core, LOGIN)).rejects.toThrow(
+      await expect(Core.logInDesktop(core, LOGIN)).rejects.toThrow(
         Core.UnfinishedLoginError,
       );
     });
 
     it("should refuse a login address that is not HTTPS or HTTP", async () => {
-      await expect(Core.loginDesktop(core, SCRIPT_LOGIN)).rejects.toThrow(
+      await expect(Core.logInDesktop(core, SCRIPT_LOGIN)).rejects.toThrow(
         "must use HTTPS or HTTP",
       );
+    });
+  });
+
+  describe("authorizeDesktop", () => {
+    it("should return the proof without opening a session", async () => {
+      const proofs = tauri.proofs.length;
+      expect(await Core.authorizeDesktop(LOGIN)).toMatchObject({
+        provider: "idp",
+        code: "abc",
+        redirectUri: "http://127.0.0.1:4242/callback",
+      });
+      expect(tauri.proofs).toHaveLength(proofs);
     });
   });
 
@@ -163,11 +175,52 @@ describe("oidc", () => {
     });
   });
 
+  describe("pendingPurpose", () => {
+    it("should report no purpose when no login is in progress", () => {
+      expect(Core.pendingPurpose()).toBeUndefined();
+    });
+
+    it("should tell a link from a login", async () => {
+      await Core.beginBrowserLogin("alpha", LOGIN);
+      expect(Core.pendingPurpose()).toBe("login");
+      await Core.beginBrowserLogin("alpha", LOGIN, { subject: "user" });
+      expect(Core.pendingPurpose()).toBe("link");
+    });
+
+    it("should give no purpose for a saved login that is not valid", () => {
+      sessionStorage.setItem("synnax-oidc-login", "{");
+      expect(Core.pendingPurpose()).toBeUndefined();
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBe("{");
+    });
+  });
+
+  describe("a link's return", () => {
+    it("should keep the Settings section the link started from for its return", async () => {
+      await Core.beginBrowserLogin("alpha", LOGIN, {
+        subject: "user",
+        section: "users",
+      });
+      expect(Core.isLinkReturn()).toBe(false);
+      expect(Core.pendingSection()).toBeUndefined();
+      window.history.replaceState(null, "", "/?error=access_denied&state=s");
+      expect(Core.isLinkReturn()).toBe(true);
+      expect(Core.pendingSection()).toBe("users");
+    });
+
+    it("should not count a login's return as a link's", async () => {
+      await Core.beginBrowserLogin("alpha", LOGIN);
+      window.history.replaceState(null, "", "/?code=abc&state=s");
+      expect(Core.isLinkReturn()).toBe(false);
+      expect(Core.pendingSection()).toBeUndefined();
+    });
+  });
+
   describe("completeBrowserLogin", () => {
-    const pending = (state: string) =>
+    const pending = (state: string, purpose: Core.Purpose = "login") =>
       sessionStorage.setItem(
         "synnax-oidc-login",
         JSON.stringify({
+          purpose,
           core: "alpha",
           provider: "idp",
           verifier: "verifier",
@@ -185,6 +238,7 @@ describe("oidc", () => {
       pending("s");
       window.history.replaceState(null, "", "/?code=abc&state=s");
       expect(Core.completeBrowserLogin()).toEqual({
+        purpose: "login",
         core: "alpha",
         credentials: {
           provider: "idp",
@@ -197,6 +251,12 @@ describe("oidc", () => {
       expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
     });
 
+    it("should report the purpose the login began with", () => {
+      pending("s", "link");
+      window.history.replaceState(null, "", "/?code=abc&state=s");
+      expect(Core.completeBrowserLogin()?.purpose).toBe("link");
+    });
+
     it("should reject a redirect for another login", () => {
       pending("s");
       window.history.replaceState(null, "", "/?code=abc&state=other");
@@ -204,6 +264,22 @@ describe("oidc", () => {
         "The login redirect does not belong to this login",
       );
       expect(window.location.search).toBe("");
+    });
+
+    it("should clear a saved login that is not valid on a page that is not a redirect", () => {
+      sessionStorage.setItem("synnax-oidc-login", JSON.stringify({ core: "alpha" }));
+      expect(Core.completeBrowserLogin()).toBeUndefined();
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
+    });
+
+    it("should clean the address bar on a redirect for a saved login that is not valid", () => {
+      sessionStorage.setItem("synnax-oidc-login", "{");
+      window.history.replaceState(null, "", "/?code=abc&state=s");
+      expect(() => Core.completeBrowserLogin()).toThrow(
+        "The saved provider login is not valid",
+      );
+      expect(window.location.search).toBe("");
+      expect(sessionStorage.getItem("synnax-oidc-login")).toBeNull();
     });
 
     it("should report the provider's error", () => {

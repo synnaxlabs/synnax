@@ -75,16 +75,18 @@ TickResult tick(
 
 struct TestSetup {
     ir::IR ir;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
     TestSetup(const std::string &type, const std::string &param_name, const int64_t ns):
         ir(build_ir(type, param_name, ns)),
-        state(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = ir, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state.node("timer")); }
+    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("timer")); }
 
 private:
     static ir::IR
@@ -226,6 +228,17 @@ TEST(TimeModuleTest, CreatesIntervalNode) {
 /// @brief Test that MultiFactory strips prefix for qualified time.interval type.
 TEST(TimeModuleTest, CreatesIntervalNodeQualifiedViaMultiFactory) {
     TestSetup setup("time.interval", "period", x::telem::SECOND.nanoseconds());
+    auto module = std::make_shared<Module>(std::make_shared<strings::State>(), discard);
+    runtime::node::MultiFactory multi({module});
+    const auto node = ASSERT_NIL_P(multi.create(
+        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
+    ));
+    ASSERT_NE(node, nullptr);
+}
+
+/// @brief it should create the deprecated bare interval through a MultiFactory.
+TEST(TimeModuleTest, CreatesIntervalNodeBareViaMultiFactory) {
+    TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
     auto module = std::make_shared<Module>(std::make_shared<strings::State>(), discard);
     runtime::node::MultiFactory multi({module});
     const auto node = ASSERT_NIL_P(multi.create(
@@ -1040,16 +1053,18 @@ TEST(WaitDeadlineTest, SetsCorrectDeadlineAfterReset) {
 /// @brief Helper to build IR for Now.
 struct NowTestSetup {
     ir::IR ir;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
     NowTestSetup():
         ir(build_ir()),
-        state(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = ir, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state.node("now_node")); }
+    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("now_node")); }
 
 private:
     static ir::IR build_ir() {
@@ -1174,7 +1189,7 @@ TEST(TimeModuleTest, NowDoesNotAffectShortestSpan) {
 /// so a VarConfig must stay put for the test's duration.
 class VarConfig {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
 public:
     Module factory{std::make_shared<strings::State>(), discard};
@@ -1186,15 +1201,17 @@ public:
         const x::telem::TimeSpan initial
     ):
         prog(build_ir(node_type, param, initial)),
-        state(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        ) {
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = prog, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {
         this->node = ASSERT_NIL_P(this->factory.create(
             runtime::node::Config(
                 this->prog,
                 this->prog.nodes[1],
-                ASSERT_NIL_P(this->state.node("n"))
+                ASSERT_NIL_P(this->state->node("n"))
             )
         ));
     }
@@ -1203,7 +1220,7 @@ public:
     VarConfig &operator=(const VarConfig &) = delete;
 
     void set(const x::telem::TimeSpan span) {
-        auto v = ASSERT_NIL_P(this->state.node("v"));
+        auto v = ASSERT_NIL_P(this->state->node("v"));
         *v.output(0) = x::telem::Series(span.nanoseconds());
     }
 
@@ -1410,14 +1427,19 @@ compile_shortest(const synnax::Synnax &client, const std::string &source) {
         std::make_shared<strings::State>(),
         discard
     );
-    runtime::state::State s(
-        runtime::state::Config{.ir = static_cast<const ir::IR &>(prog), .channels = {}},
-        runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(
+            runtime::state::Config{
+                .ir = static_cast<const ir::IR &>(prog),
+                .channels = {}
+            },
+            runtime::errors::noop_handler
+        )
     );
     runtime::node::MultiFactory multi({factory});
     for (const auto &n: prog.nodes) {
         auto [node, err] = multi.create(
-            runtime::node::Config(prog, n, ASSERT_NIL_P(s.node(n.key)))
+            runtime::node::Config(prog, n, ASSERT_NIL_P(s->node(n.key)))
         );
         if (err && !err.matches(x::errors::NOT_FOUND))
             ADD_FAILURE() << "create " << n.key << ": " << err.message();

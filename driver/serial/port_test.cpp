@@ -98,6 +98,10 @@ TEST_F(PtyTest, ReadsAndWritesFromDifferentThreads) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
     });
+    x::defer::defer join([&] {
+        running = false;
+        if (reader.joinable()) reader.join();
+    });
     for (int i = 0; i < 5; i++) {
         {
             std::lock_guard lock(mu);
@@ -156,8 +160,8 @@ TEST_F(PtyTest, ClosesAtOnceAndKeepsTheErrorAfterAFailedRead) {
 /// @brief it should apply two stop bits and hardware flow control to the terminal.
 TEST_F(PtyTest, AppliesStopBitsAndHardwareFlowControl) {
     auto p = this->props();
-    p.stop_bits = synnax::serial::STOP_BITS_TWO;
-    p.flow_control = synnax::serial::FLOW_CONTROL_HARDWARE;
+    p.stop_bits = synnax::serial::port::STOP_BITS_TWO;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_HARDWARE;
     const auto port = ASSERT_NIL_P(Port::open(p));
     const auto tio = this->termios();
     EXPECT_TRUE(tio.c_cflag & CSTOPB);
@@ -168,7 +172,7 @@ TEST_F(PtyTest, AppliesStopBitsAndHardwareFlowControl) {
 /// @brief it should apply software flow control to the terminal.
 TEST_F(PtyTest, AppliesSoftwareFlowControl) {
     auto p = this->props();
-    p.flow_control = synnax::serial::FLOW_CONTROL_SOFTWARE;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
     const auto port = ASSERT_NIL_P(Port::open(p));
     const auto tio = this->termios();
     EXPECT_EQ(tio.c_iflag & (IXON | IXOFF), static_cast<tcflag_t>(IXON | IXOFF));
@@ -178,7 +182,7 @@ TEST_F(PtyTest, AppliesSoftwareFlowControl) {
 /// @brief it should refuse 1.5 stop bits.
 TEST_F(PtyTest, RejectsOneAndAHalfStopBits) {
     auto p = this->props();
-    p.stop_bits = synnax::serial::STOP_BITS_ONE_AND_HALF;
+    p.stop_bits = synnax::serial::port::STOP_BITS_ONE_AND_HALF;
     const auto [port, err] = Port::open(p);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_TRUE(err.data().ends_with(" does not support 1.5 stop bits")) << err.data();
@@ -248,7 +252,7 @@ TEST_F(PtyTest, RefusesASecondOpenOfAPortInUse) {
 /// use.
 TEST_F(PtyTest, RefusesASecondOpenWithoutChangingTheSettingsOfThePortInUse) {
     auto p = this->props();
-    p.flow_control = synnax::serial::FLOW_CONTROL_SOFTWARE;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
     const auto first = ASSERT_NIL_P(Port::open(p));
     const auto before = this->termios();
     ASSERT_OCCURRED_AS_P(Port::open(this->props()), transport::UNREACHABLE_ERROR);
@@ -297,7 +301,7 @@ TEST_F(PtyTest, FlushesBytesThatArrivedBeforeTheSettings) {
 /// @brief it should mark line errors instead of ignoring them.
 TEST_F(PtyTest, MarksLineErrorsInsteadOfIgnoringThem) {
     for (const auto *parity:
-         {synnax::serial::PARITY_NONE_, synnax::serial::PARITY_EVEN_}) {
+         {synnax::serial::port::PARITY_NONE_, synnax::serial::port::PARITY_EVEN_}) {
         SCOPED_TRACE(parity);
         auto p = this->props();
         p.parity = parity;
@@ -312,7 +316,7 @@ TEST_F(PtyTest, MarksLineErrorsInsteadOfIgnoringThem) {
 /// @brief it should deliver a 0xFF byte once while it marks line errors.
 TEST_F(PtyTest, DeliversA0xFFByteOnceWhileMarkingLineErrors) {
     auto p = this->props();
-    p.parity = synnax::serial::PARITY_EVEN_;
+    p.parity = synnax::serial::port::PARITY_EVEN_;
     const auto port = ASSERT_NIL_P(Port::open(p));
     this->peer_write(std::string("\xFF\x01\xFF", 3));
     std::string got;

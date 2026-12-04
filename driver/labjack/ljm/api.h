@@ -16,20 +16,22 @@
 #include "driver/labjack/ljm/LabJackM.h"
 
 namespace driver::labjack::ljm {
-#ifdef __APPLE__
+#if defined(__APPLE__)
 const std::string LJM_LIBRARY_NAME = "/usr/local/lib/libLabJackM.dylib";
-#else
+#elif defined(_WIN32)
 const std::string LJM_LIBRARY_NAME = "LabjackM.dll";
+#else
+const std::string LJM_LIBRARY_NAME = "libLabJackM.so";
 #endif
 
-const LibraryInfo LIBRARY_INFO = {
+inline const LibraryInfo LIBRARY_INFO = {
     .name = "LabJack LJM shared",
     .url = "https://support.labjack.com/docs/"
            "ljm-software-installer-downloads-t4-t7-t8-digit",
     .lazy = true,
 };
 
-const auto LOAD_ERROR = errors::missing_lib(LIBRARY_INFO);
+inline const auto LOAD_ERROR = errors::missing_lib(LIBRARY_INFO);
 
 /// @brief API wrapped on top of LJM functions that the Synnax driver requires.
 class API {

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pagerduty stores the configs of PagerDuty alert tasks and runs those tasks in
+// the Core. An alert task sends a PagerDuty event when a status it watches changes.
 package pagerduty
 
 import (
@@ -163,6 +165,6 @@ func createSecret(svc *secret.Service) v2.CreateSecret {
 		s := secret.Secret{Variant: secret.StoredSecret{
 			Base: secret.Base{Key: key, Name: name},
 		}}
-		return svc.NewWriter(tx).Set(ctx, &s, value)
+		return svc.NewWriter(tx).Create(ctx, &s, value)
 	}
 }

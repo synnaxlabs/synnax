@@ -48,6 +48,13 @@ type RouterConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 256 MiB.
 	StreamMessageSizeLimit int64
+	// StreamPartSize is the largest WebSocket message in bytes that a stream server
+	// sends to a peer that asks for keep-alives. A larger message goes out in parts, so
+	// that a keep-alive waits behind at most one part. The write deadline applies to
+	// each part.
+	//
+	// [OPTIONAL] - Defaults to 1 MiB.
+	StreamPartSize int
 }
 
 var _ config.Config[RouterConfig] = RouterConfig{}
@@ -56,6 +63,7 @@ var _ config.Config[RouterConfig] = RouterConfig{}
 func (r RouterConfig) Validate() error {
 	v := validate.New("http.router")
 	v.NotNil("errors", r.Errors)
+	v.Positive("stream_part_size", r.StreamPartSize)
 	return v.Error()
 }
 
@@ -69,6 +77,7 @@ func (r RouterConfig) Override(other RouterConfig) RouterConfig {
 	r.StreamMessageSizeLimit = override.Numeric(
 		r.StreamMessageSizeLimit, other.StreamMessageSizeLimit,
 	)
+	r.StreamPartSize = override.Numeric(r.StreamPartSize, other.StreamPartSize)
 	return r
 }
 
@@ -80,6 +89,7 @@ func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
 		RouterConfig{
 			StreamWriteDeadline:    10 * time.Second,
 			StreamMessageSizeLimit: 256 << 20,
+			StreamPartSize:         1 << 20,
 		},
 		configs...,
 	)
@@ -96,12 +106,12 @@ func NewRouter(life context.Context, configs ...RouterConfig) (*Router, error) {
 }
 
 // Router collects unary and stream servers and binds them to a fiber.App as a single
-// BindableTransport. It also owns the lifecycle of any websocket streams: BindTo
+// BindableTransport. It also owns the lifecycle of any WebSocket streams: BindTo
 // installs a post-shutdown hook that cancels in-flight streams and waits for them to
 // drain.
 type Router struct {
 	cfg RouterConfig
-	// fiber doesn't manage the lifecycle of websocket connections (streams), so the
+	// fiber doesn't manage the lifecycle of WebSocket connections (streams), so the
 	// router cancels streamCtx when its lifetime ends or the app shuts down, and waits
 	// for streams to close on streamWg.
 	streamCtx context.Context
@@ -169,9 +179,9 @@ func (r *Router) register(
 	})
 }
 
-// NewStreamServer registers a streaming (websocket) server at the given path on the
+// NewStreamServer registers a streaming (WebSocket) server at the given path on the
 // router and returns a freighter.StreamServer the caller can attach a handler to via
-// BindHandler. The route is bound on the GET method to support the websocket upgrade
+// BindHandler. The route is bound on the GET method to support the WebSocket upgrade
 // handshake.
 func (r *Router) NewStreamServer[RQ, RS freighter.Payload](
 	path string,
@@ -185,6 +195,7 @@ func (r *Router) NewStreamServer[RQ, RS freighter.Payload](
 		serverCtx:           r.streamCtx,
 		writeDeadline:       r.cfg.StreamWriteDeadline,
 		messageSizeLimit:    r.cfg.StreamMessageSizeLimit,
+		partSize:            r.cfg.StreamPartSize,
 		wg:                  r.streamWg,
 	}
 	r.register(path, http.MethodGet, s, s.fiberHandler)
@@ -201,7 +212,6 @@ func (r *Router) NewUnaryServer[RQ, RS freighter.Payload](
 ) freighter.UnaryServer[RQ, RS] {
 	us := &unaryServer[RQ, RS]{
 		unaryServerOptions: newUnaryServerOptions(opts),
-		path:               path,
 		errs:               r.cfg.Errors,
 		Instrumentation:    r.cfg.Instrumentation,
 	}

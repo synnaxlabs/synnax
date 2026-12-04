@@ -17,12 +17,20 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	icdtestutil "github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -36,59 +44,102 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		db       *gorp.DB
-		node     testutil.Node
-		channels *channel.Service
-		icds     *icd.Service
-		svc      *mqtt.Service
-		tasks    *tasktestutil.Tasks
+		db           *gorp.DB
+		node         testutil.Node
+		channels     *channel.Service
+		enumerations *enumeration.Service
+		icds         *icd.Service
+		svc          *mqtt.Service
+		tasks        *tasktestutil.Tasks
+		statuses     *status.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		// The suite's Core holds a mqtt service and a task service of its own.
 		node = testutil.NewNode(ctx)
 		db = node.DB
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+		statuses = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
 		}))
+		enumerations = MustOpen(enumeration.OpenService(
+			ctx,
+			enumeration.ServiceConfig{DB: db},
+		))
 		icds = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   db,
-			ImEx: imex.NewService(),
+			DB:          db,
+			ImEx:        imex.NewService(),
+			Enumeration: enumerations,
 		}))
+		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+			DB:         db,
+			HostKey:    node.Identity.HostKey,
+			Status:     statuses,
+			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roles)),
+		}))
+		secrets := secrettestutil.OpenService(
+			ctx,
+			db,
+			secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
+		)
 		svc = MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
-			DB:      db,
-			Channel: channels,
-			ICD:     icds,
+			DB:          db,
+			Channel:     channels,
+			ICD:         icds,
+			Enumeration: enumerations,
+			Status:      statuses,
+			Secret:      secrets,
+			Certificate: MustOpen(
+				certificate.OpenService(ctx, certificate.ServiceConfig{
+					DB:      db,
+					Secret:  secrets,
+					Status:  statuses,
+					Rack:    racks.EmbeddedKey,
+					HostKey: 1,
+				}),
+			),
+			Rack: racks,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statuses,
+			Rack:   racks,
 			Stores: svc.Stores(),
 		}))
 	})
 
+	// taskStatus returns the status of the task with the given key.
+	taskStatus := func(ctx context.Context, key task.Key) task.Status {
+		GinkgoHelper()
+		var st task.Status
+		Expect(statuses.NewRetrieve[task.StatusDetails]().
+			Where(status.MatchOwners[task.StatusDetails](task.ResourceID(key))).
+			Entry(&st).
+			Exec(ctx, db)).To(Succeed())
+		return st
+	}
+
 	Describe("OpenService", func() {
-		It("Should reject a config missing the DB", func(ctx SpecContext) {
-			Expect(mqtt.OpenService(ctx, mqtt.ServiceConfig{})).Error().
-				To(MatchError(ContainSubstring("db: must be non-nil")))
-		})
-
-		It("Should reject a config missing the channel service", func(ctx SpecContext) {
-			Expect(mqtt.OpenService(ctx, mqtt.ServiceConfig{DB: db})).Error().
-				To(MatchError(ContainSubstring("channel: must be non-nil")))
-		})
-
-		It("Should reject a config missing the ICD service", func(ctx SpecContext) {
-			Expect(mqtt.OpenService(ctx, mqtt.ServiceConfig{
-				DB:      db,
-				Channel: channels,
-			})).Error().To(MatchError(ContainSubstring("icd: must be non-nil")))
-		})
+		DescribeTable("Should reject a config missing a required field",
+			func(ctx SpecContext, field string) {
+				Expect(mqtt.OpenService(ctx, mqtt.ServiceConfig{})).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry("db", "db"),
+			Entry("channel", "channel"),
+			Entry("ICD", "icd"),
+			Entry("enumeration", "enumeration"),
+			Entry("status", "status"),
+			Entry("secret", "secret"),
+			Entry("certificate", "certificate"),
+			Entry("rack", "rack"),
+		)
 	})
 
 	Describe("Stores", func() {
@@ -113,11 +164,23 @@ var _ = Describe("Service", func() {
 			func(ctx SpecContext, store func(*mqtt.Service) config.Store) {
 				s := store(svc)
 				Expect(s.Version()).To(BeEquivalentTo(3))
-				MustSucceed(s.Normalize(ctx, db, 1, msgpack.EncodedJSON{}))
-				MustSucceed(s.Normalize(ctx, db, 2, msgpack.EncodedJSON{}))
-				MustSucceed(s.Normalize(ctx, db, 3, msgpack.EncodedJSON{}))
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 1, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 2, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
+				MustSucceed(
+					MustSucceed(
+						s.Decode(ctx, 3, msgpack.EncodedJSON{}),
+					).Normalize(ctx, db),
+				)
 				newer := " version 4 is newer than this Core supports (latest: 3)"
-				Expect(s.Normalize(ctx, db, 4, msgpack.EncodedJSON{})).Error().
+				Expect(s.Decode(ctx, 4, msgpack.EncodedJSON{})).Error().
 					To(MatchError(ContainSubstring(s.Type() + newer)))
 			},
 			Entry("read", func(s *mqtt.Service) config.Store { return s.Read }),
@@ -154,9 +217,13 @@ var _ = Describe("Service", func() {
 					"data_type": "int32",
 				},
 			}}
-			v3 := MustSucceed(svc.Read.Normalize(ctx, db, 3, cfg))
+			v3 := MustSucceed(
+				MustSucceed(svc.Read.Decode(ctx, 3, cfg)).Normalize(ctx, db),
+			)
 			Expect(v3["entries"]).To(HaveLen(2))
-			Expect(svc.Read.Normalize(ctx, db, 2, cfg)).To(Equal(v3))
+			Expect(
+				MustSucceed(svc.Read.Decode(ctx, 2, cfg)).Normalize(ctx, db),
+			).To(Equal(v3))
 		})
 	})
 
@@ -376,7 +443,74 @@ var _ = Describe("Service", func() {
 			Expect(prepare(ctx, readConfigOf(entry))).To(Succeed())
 		})
 
-		DescribeTable("Should reject an entry with the path of the problem",
+		It("Should drop the binding of a removed field from a plain entry and leave "+
+			"a Sparkplug B entry", func(ctx SpecContext) {
+			f := createFormat(ctx)
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(
+				icdEntry("plant/status", f.ic, readMessage(
+					f.m, binding(f.m, 1, f.value), binding(f.m, 2, f.text),
+				)),
+				tagOf(f.count),
+			)))
+			before, ok := MustSucceed(svc.Read.Read(ctx, db, key))["entries"].([]any)
+			Expect(ok).To(BeTrue())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Apply(ctx, f.ic.Key, icd.NewRemoveAction(
+					icd.RemovePayload{
+						Path: []string{
+							"messages",
+							f.m.Key.String(),
+							"payload",
+							"fields",
+						},
+						Key: fieldKey(f.m, 2).String(),
+					},
+				))
+			})).To(Succeed())
+			after := MustSucceed(svc.Read.Read(ctx, db, key))["entries"]
+			Expect(after).To(HaveExactElements(
+				HaveKeyWithValue("messages", HaveExactElements(HaveKeyWithValue(
+					"bindings", HaveExactElements(
+						HaveKeyWithValue("field", fieldKey(f.m, 1).String()),
+					),
+				))),
+				Equal(before[1]),
+			))
+		})
+
+		DescribeTable("Should keep an entry that an ICD edit breaks and report it on "+
+			"the task status",
+			func(ctx SpecContext, edit func(f format) icd.Action, expected string) {
+				f := createFormat(ctx)
+				key := MustSucceed(tasks.Create(ctx, svc.Read, readConfigOf(icdEntry(
+					"plant/status", f.ic, readMessage(f.m, binding(f.m, 1, f.value)),
+				))))
+				act := edit(f)
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icds.NewWriter(tx).Apply(ctx, f.ic.Key, act)
+				})).To(Succeed())
+				Expect(
+					MustSucceed(svc.Read.Read(ctx, db, key))["entries"],
+				).To(HaveLen(1))
+				st := taskStatus(ctx, key)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(ContainSubstring(expected))
+			},
+			Entry("removing the field that it binds", func(f format) icd.Action {
+				return icd.NewRemoveAction(icd.RemovePayload{
+					Path: []string{"messages", f.m.Key.String(), "payload", "fields"},
+					Key:  fieldKey(f.m, 1).String(),
+				})
+			}, "entries.0.messages.0: binds no fields"),
+			Entry("removing the message that it reads", func(f format) icd.Action {
+				return icd.NewRemoveAction(icd.RemovePayload{
+					Path: []string{"messages"}, Key: f.m.Key.String(),
+				})
+			}, "entries.0.messages.0.message: message "),
+		)
+
+		DescribeTable(
+			"Should reject an entry with the path of the problem",
 			func(
 				ctx SpecContext,
 				build func(f format) []map[string]any,
@@ -453,11 +587,16 @@ var _ = Describe("Service", func() {
 				"entries.0.messages.0.index",
 				"the index field temp must be a timestamp field",
 			),
-			Entry("an index field with a default", func(f format) []map[string]any {
-				read := readMessage(f.stamped, binding(f.stamped, 0, f.idx))
-				read["index"] = fieldKey(f.stamped, 0)
-				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.index", "the index field ts cannot take a default"),
+			Entry(
+				"an index field with a constant default",
+				func(f format) []map[string]any {
+					read := readMessage(f.stamped, binding(f.stamped, 0, f.idx))
+					read["index"] = fieldKey(f.stamped, 0)
+					return []map[string]any{icdEntry("plant/x", f.ic, read)}
+				},
+				"entries.0.messages.0.index",
+				"the index field ts cannot take a constant default",
+			),
 			Entry("an index field with no binding", func(f format) []map[string]any {
 				read := readMessage(f.m, binding(f.m, 1, f.value))
 				read["index"] = fieldKey(f.m, 0)
@@ -553,8 +692,12 @@ var _ = Describe("Service", func() {
 
 		Describe("Import", func() {
 			// v1 is a v1 read config with one plain entry that reads an index field
-			// and a field into channels, and holds a disabled field.
-			v1 := func(idx, value channel.Channel) msgpack.EncodedJSON {
+			// and a field into channels, and holds a disabled field. The field has
+			// enums as its enum values.
+			v1 := func(
+				idx, value channel.Channel,
+				enums ...payload.EnumEntry,
+			) msgpack.EncodedJSON {
 				return msgpack.EncodedJSON{"entries": []any{map[string]any{
 					"key":   "entry-1",
 					"type":  "plain",
@@ -571,10 +714,11 @@ var _ = Describe("Service", func() {
 							"time_format": "unix_sec",
 						},
 						map[string]any{
-							"key":       "level",
-							"channel":   value.Key(),
-							"pointer":   "/level",
-							"data_type": "float64",
+							"key":         "level",
+							"channel":     value.Key(),
+							"pointer":     "/level",
+							"data_type":   "float64",
+							"enum_values": enums,
 						},
 						map[string]any{
 							"key":       "spare",
@@ -591,7 +735,11 @@ var _ = Describe("Service", func() {
 				func(ctx SpecContext) {
 					idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
 					value := createChannel(ctx, telem.Float32T, idx)
-					data := MustSucceed(svc.Read.Normalize(ctx, db, 1, v1(idx, value)))
+					data := MustSucceed(
+						MustSucceed(
+							svc.Read.Decode(ctx, 1, v1(idx, value)),
+						).Normalize(ctx, db),
+					)
 					key := MustSucceed(tasks.Create(ctx, svc.Read, data))
 					stored := MustSucceed(svc.Read.Read(ctx, db, key))
 					Expect(stored).ToNot(HaveKey("inline"))
@@ -635,10 +783,42 @@ var _ = Describe("Service", func() {
 				},
 			)
 
+			It("Should give a field of a v1 config with enum values states of an "+
+				"enumeration it creates", func(ctx SpecContext) {
+				idx := createChannel(ctx, telem.TimestampT, channel.Channel{})
+				value := createChannel(ctx, telem.Float32T, idx)
+				data := MustSucceed(MustSucceed(svc.Read.Decode(ctx, 1, v1(
+					idx,
+					value,
+					payload.EnumEntry{Label: "LOW", Value: 1},
+					payload.EnumEntry{Label: "HIGH", Value: 2},
+				))).Normalize(ctx, db))
+				key := MustSucceed(tasks.Create(ctx, svc.Read, data))
+				var cfg mqtt.ReadConfig
+				Expect(MustSucceed(svc.Read.Read(ctx, db, key)).Unmarshal(&cfg)).
+					To(Succeed())
+				entry, ok := cfg.Entries[0].Variant.(mqtt.PlainReadEntry)
+				Expect(ok).To(BeTrue())
+				var ic icd.ICD
+				Expect(icds.NewRetrieve().
+					Where(icd.MatchKeys(entry.ICD)).
+					Entry(&ic).
+					Exec(ctx, db)).To(Succeed())
+				icdtestutil.ExpectStates(
+					ctx,
+					db,
+					enumerations,
+					jsonFields(ic.Messages[0])[1],
+					mqtt.ReadTaskType+": level",
+					enumeration.Entry{Value: 1, Name: "LOW"},
+					enumeration.Entry{Value: 2, Name: "HIGH"},
+				)
+			})
+
 			It("Should leave a v1 config with no plain entry without an ICD",
 				func(ctx SpecContext) {
 					data := MustSucceed(
-						svc.Read.Normalize(ctx, db, 1, msgpack.EncodedJSON{
+						MustSucceed(svc.Read.Decode(ctx, 1, msgpack.EncodedJSON{
 							"entries": []any{map[string]any{
 								"key":       "tag",
 								"type":      "sparkplug",
@@ -646,7 +826,7 @@ var _ = Describe("Service", func() {
 								"edge_node": "line1",
 								"tag":       "temp",
 							}},
-						}),
+						})).Normalize(ctx, db),
 					)
 					MustSucceed(tasks.Create(ctx, svc.Read, data))
 					var found []icd.ICD
@@ -814,7 +994,11 @@ var _ = Describe("Service", func() {
 			}
 			importV2 := func(ctx context.Context, command map[string]any) mqtt.WriteConfig {
 				GinkgoHelper()
-				data := MustSucceed(svc.Write.Normalize(ctx, db, 2, v2(command)))
+				data := MustSucceed(
+					MustSucceed(
+						svc.Write.Decode(ctx, 2, v2(command)),
+					).Normalize(ctx, db),
+				)
 				key := MustSucceed(tasks.Create(ctx, svc.Write, data))
 				stored := MustSucceed(svc.Write.Read(ctx, db, key))
 				Expect(stored).ToNot(HaveKey("inline"))
@@ -873,10 +1057,33 @@ var _ = Describe("Service", func() {
 				}}))
 			})
 
+			It("Should give the channel of a v2 config with enum values states of an "+
+				"enumeration it creates", func(ctx SpecContext) {
+				cmd := createCommand(ctx, telem.Uint8T)
+				t := plainTarget(importV2(ctx, map[string]any{
+					"channel":   cmd.Key(),
+					"pointer":   "/mode",
+					"json_type": "string",
+					"enum_values": []payload.EnumEntry{
+						{Label: "AUTO", Value: 1},
+						{Label: "MANUAL", Value: 2},
+					},
+				}))
+				icdtestutil.ExpectStates(
+					ctx,
+					db,
+					enumerations,
+					jsonFields(retrieveICD(ctx, t.ICD).Messages[0])[0],
+					mqtt.WriteTaskType+": mode",
+					enumeration.Entry{Value: 1, Name: "AUTO"},
+					enumeration.Entry{Value: 2, Name: "MANUAL"},
+				)
+			})
+
 			It("Should leave a v2 config with no plain target without an ICD",
 				func(ctx SpecContext) {
 					data := MustSucceed(
-						svc.Write.Normalize(ctx, db, 2, msgpack.EncodedJSON{
+						MustSucceed(svc.Write.Decode(ctx, 2, msgpack.EncodedJSON{
 							"targets": []any{map[string]any{
 								"key":       "tag",
 								"type":      "sparkplug",
@@ -884,7 +1091,7 @@ var _ = Describe("Service", func() {
 								"edge_node": "line1",
 								"tag":       "valve",
 							}},
-						}),
+						})).Normalize(ctx, db),
 					)
 					MustSucceed(tasks.Create(ctx, svc.Write, data))
 					var found []icd.ICD
@@ -997,6 +1204,94 @@ var _ = Describe("Service", func() {
 				))
 			})).To(Succeed())
 			Expect(svc.Write.Hash(ctx, db, key)).ToNot(Equal(before))
+		})
+
+		It(
+			"Should report an ICD edit that adds a field with no default to the message of "+
+				"a target on the task status",
+			func(ctx SpecContext) {
+				ic, m, target := createSetpoint(ctx)
+				key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"targets": []any{target},
+				}))
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icds.NewWriter(tx).
+						Apply(ctx, ic.Key, icd.NewSetAction(icd.SetPayload{
+							Path: []string{
+								"messages",
+								m.Key.String(),
+								"payload",
+								"fields",
+							},
+							Value: append(
+								jsonFields(m),
+								jsonField("unit", "/unit", icd.StringJSONField{}),
+							),
+						}))
+				})).To(Succeed())
+				st := taskStatus(ctx, key)
+				Expect(st.Variant).To(Equal(status.VariantError))
+				Expect(st.Description).To(ContainSubstring(
+					"targets.0.message: message Setpoint: field unit: needs a channel or a default",
+				))
+			},
+		)
+
+		It("Should drop the binding of a field that an ICD edit removes from a plain "+
+			"target", func(ctx SpecContext) {
+			ic, m, _ := createSetpoint(
+				ctx, jsonField("unit", "/unit", icd.StringJSONField{}),
+			)
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{
+					messageTarget(
+						"plant/x",
+						ic,
+						m,
+						channelBinding(m, 0, createCommand(ctx, telem.Float64T)),
+						valueBinding(
+							m,
+							1,
+							map[string]any{"type": "string", "value": "psi"},
+						),
+					),
+				},
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+					icd.RemovePayload{
+						Path: []string{"messages", m.Key.String(), "payload", "fields"},
+						Key:  fieldKey(m, 1).String(),
+					},
+				))
+			})).To(Succeed())
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).
+				To(HaveExactElements(HaveKeyWithValue(
+					"message",
+					HaveKeyWithValue("bindings", HaveExactElements(
+						HaveKeyWithValue("field", fieldKey(m, 0).String()),
+					)),
+				)))
+			Expect(taskStatus(ctx, key).Variant).ToNot(Equal(status.VariantError))
+		})
+
+		It("Should keep a target whose message an ICD edit removes and report it on "+
+			"the task status", func(ctx SpecContext) {
+			ic, m, target := createSetpoint(ctx)
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{target},
+			}))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icds.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+					icd.RemovePayload{Path: []string{"messages"}, Key: m.Key.String()},
+				))
+			})).To(Succeed())
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).To(HaveLen(1))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Description).To(ContainSubstring(
+				"targets.0.message: message " + m.Key.String() + " does not exist in ICD",
+			))
 		})
 	})
 

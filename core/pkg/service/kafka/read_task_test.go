@@ -74,7 +74,8 @@ var _ = Describe("Read task", func() {
 		}
 		t := newTask(ctx, kafka.ReadTaskType, cfg)
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		return dt, t
 	}
 
@@ -141,6 +142,82 @@ var _ = Describe("Read task", func() {
 		Expect(stat.Variant).To(Equal(status.VariantSuccess))
 		Expect(stat.Details.Running).To(BeFalse())
 		Expect(stat.Details.Cmd).To(Equal("cmd-3"))
+	})
+
+	// fieldRecords returns the records of a topic that read the field key of m into
+	// data.
+	fieldRecords := func(
+		ctx context.Context,
+		m icd.Message,
+		key icd.FieldKey,
+		data channel.Channel,
+	) []kafka.ReadRecord {
+		GinkgoHelper()
+		return []kafka.ReadRecord{record("", createICD(ctx, m), icd.ReadMessage{
+			Message:  m.Key,
+			Bindings: []icd.ReadBinding{{Field: key, Channel: data.Key()}},
+		})}
+	}
+
+	// produceValue produces one record whose value is value.
+	produceValue := func(ctx context.Context, topic string, value []byte) {
+		GinkgoHelper()
+		rec := &kgo.Record{Topic: topic, Value: value}
+		Expect(producer.ProduceSync(ctx, rec).FirstErr()).To(Succeed())
+	}
+
+	It("Should write the fields of a text record", func(ctx SpecContext) {
+		level := icd.TextField{Variant: icd.DelimitedTextField{
+			TextBaseField: icd.TextBaseField{
+				BaseField: icd.BaseField{Key: uuid.New(), Name: "level", Scale: 1},
+			},
+			Position: 1,
+		}}
+		m := icd.Message{
+			Key:  uuid.New(),
+			Name: "Line",
+			Payload: icd.Payload{Variant: icd.TextPayload{
+				Delimiter: ",", Prefix: "L", Fields: []icd.TextField{level},
+			}},
+		}
+		_, data := createIndexed(ctx, telem.Float64T)
+		dev := createDevice(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: dev.Key,
+			Topics: oneTopic(topic, fieldRecords(ctx, m, level.Base().Key, data)),
+		})
+		start(ctx, dt, t)
+		produceValue(ctx, topic, []byte("L,2.5"))
+		Expect(floats(expectStored(ctx, data.Key(), 1))).To(Equal([]float64{2.5}))
+	})
+
+	It("Should write the fields of a binary record", func(ctx SpecContext) {
+		flow := icd.BinaryField{Variant: icd.UnsignedBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{
+				BaseField: icd.BaseField{Key: uuid.New(), Name: "flow", Scale: 1},
+				BitLength: 16,
+				ByteOrder: icd.ByteOrderLittleEndian,
+			},
+		}}
+		m := icd.Message{
+			Key:  uuid.New(),
+			Name: "Frame",
+			Payload: icd.Payload{Variant: icd.BinaryPayload{
+				Fields: []icd.BinaryField{flow},
+			}},
+		}
+		_, data := createIndexed(ctx, telem.Uint16T)
+		dev := createDevice(ctx, clusterProperties())
+		topic := newTopic()
+		dt, t := configure(ctx, kafka.ReadConfig{
+			Device: dev.Key,
+			Topics: oneTopic(topic, fieldRecords(ctx, m, flow.Base().Key, data)),
+		})
+		start(ctx, dt, t)
+		produceValue(ctx, topic, []byte{0x10, 0x01})
+		Expect(expectStored(ctx, data.Key(), 1).ValueAt[uint16](0)).
+			To(Equal(uint16(272)))
 	})
 
 	// unstampedRecords returns the records of a topic that read /v into data and no
@@ -252,7 +329,7 @@ var _ = Describe("Read task", func() {
 			produceAt(ctx, topic, 10_000, map[string]any{"v": 1.0})
 			produceAt(ctx, topic, 11_000, map[string]any{"v": 2.0})
 			expectStored(ctx, data.Key(), 2)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 
 			cfg.Group = "fresh-" + t.Key.String()
 			dt2, t2 := configure(ctx, cfg)
@@ -372,7 +449,7 @@ var _ = Describe("Read task", func() {
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 2.5})
 			Eventually(writing).WithTimeout(15 * time.Second).Should(BeClosed())
 			stopped := make(chan error, 1)
-			go func() { stopped <- dt.Stop(false) }()
+			go func() { stopped <- dt.Stop() }()
 			Consistently(
 				stopped,
 			).WithTimeout(100 * time.Millisecond).
@@ -425,7 +502,7 @@ var _ = Describe("Read task", func() {
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2.0})
 			expectStored(ctx, data.Key(), 2)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 
 			cfg.Group = "fresh-" + t.Key.String()
 			dt2, t2 := configure(ctx, cfg)
@@ -449,7 +526,7 @@ var _ = Describe("Read task", func() {
 			start(ctx, dt, t)
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
 			expectStored(ctx, data.Key(), 1)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 11e9, "v": 2.0})
 			start(ctx, dt, t)
 			Expect(floats(expectStored(ctx, data.Key(), 2))).To(Equal([]float64{1, 2}))
@@ -585,6 +662,7 @@ var _ = Describe("Read task", func() {
 					Keys:              channel.Keys{index.Key(), data.Key()},
 					Start:             telem.Now(),
 					ErrOnUnauthorized: new(true),
+					ControlSubject:    testSubject,
 				})
 				if err != nil {
 					return err
@@ -735,7 +813,7 @@ var _ = Describe("Read task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantSuccess))
 			Expect(stat.Details.Running).To(BeTrue())
 			// The offsets commit on stop, which needs the cluster cleanup closes.
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 		},
 	)
 
@@ -779,7 +857,7 @@ var _ = Describe("Read task", func() {
 			Expect(stat.Variant).To(Equal(status.VariantWarning))
 			Expect(stat.Details.Running).To(BeTrue())
 			// The offsets commit on stop, which needs the cluster cleanup closes.
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 		},
 	)
 
@@ -845,7 +923,8 @@ var _ = Describe("Read task", func() {
 				StartOffset: kafka.StartOffsetNone,
 			})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Expect(dt.Exec(ctx, task.Command{
 				Task: t.Key, Type: "start", Key: "cmd-2",
 			})).To(Succeed())
@@ -869,7 +948,8 @@ var _ = Describe("Read task", func() {
 				StartOffset: kafka.StartOffsetEarliest,
 			})
 			dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Expect(dt.Exec(hookkv.WithHook(ctx, refuse), task.Command{
 				Task: t.Key, Type: "start", Key: "cmd-2",
 			})).To(MatchError(errCommit))
@@ -877,6 +957,7 @@ var _ = Describe("Read task", func() {
 				Keys:              channel.Keys{index.Key(), data.Key()},
 				Start:             telem.Now(),
 				ErrOnUnauthorized: new(true),
+				ControlSubject:    testSubject,
 			}))
 			Expect(w.Close()).To(Succeed())
 		},
@@ -896,7 +977,7 @@ var _ = Describe("Read task", func() {
 			start(ctx, dt, t)
 			produceJSON(ctx, producer, topic, "", map[string]any{"ts": 10e9, "v": 1.0})
 			expectStored(ctx, data.Key(), 1)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 
 			cfg.StartOffset = kafka.StartOffsetNone
 			dt2, t2 := configure(ctx, cfg)
@@ -937,7 +1018,7 @@ var _ = Describe("Read task", func() {
 			produceJSON(ctx, producer, second, "", map[string]any{"ts": 10e9, "v": 2.0})
 			expectStored(ctx, firstData.Key(), 1)
 			expectStored(ctx, secondData.Key(), 1)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			produceJSON(ctx, producer, first, "", map[string]any{"ts": 11e9, "v": 3.0})
 			produceJSON(ctx, producer, second, "", map[string]any{"ts": 12e9, "v": 4.0})
 			produceJSON(ctx, producer, second, "", map[string]any{"ts": 13e9, "v": 5.0})
@@ -966,7 +1047,7 @@ var _ = Describe("Read task", func() {
 			start(ctx, dt, t)
 			produceJSON(ctx, producer, first, "", map[string]any{"ts": 10e9, "v": 1.0})
 			expectStored(ctx, firstData.Key(), 1)
-			Expect(dt.Stop(true)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 
 			t2 := newTask(ctx, kafka.ReadTaskType, kafka.ReadConfig{
 				Device: dev.Key,
@@ -978,7 +1059,8 @@ var _ = Describe("Read task", func() {
 				StartOffset: kafka.StartOffsetNone,
 			})
 			dt2 := MustSucceed(f.ConfigureTask(ctx, t2, "cmd-1"))
-			DeferCleanup(func() { Expect(dt2.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt2.Stop()).To(Succeed()) })
+			StartRun(dt2.Run)
 			Expect(dt2.Exec(ctx, task.Command{
 				Task: t2.Key, Type: "start", Key: "cmd-2",
 			})).To(Succeed())
@@ -1546,7 +1628,8 @@ var _ = Describe("Read task", func() {
 		Context("Messages on two index channels", func() {
 			// twoIndexes returns a config that reads a message on topic. Its index
 			// field /ts stamps temp, and its field /w is level, on a second index
-			// channel that takes the Kafka timestamps.
+			// channel that takes the Kafka timestamps. The two index channels commit
+			// apart, so a spec waits on each.
 			twoIndexes := func(ctx context.Context) (
 				cfg kafka.ReadConfig,
 				topic string,
@@ -1585,7 +1668,8 @@ var _ = Describe("Read task", func() {
 						map[string]any{"ts": 10e9, "v": 1.0, "w": 2.0})
 					Expect(floats(expectStored(ctx, level.Key(), 1))).
 						To(Equal([]float64{2}))
-					Expect(floats(stored(ctx, temp.Key()))).To(Equal([]float64{1}))
+					Expect(floats(expectStored(ctx, temp.Key(), 1))).
+						To(Equal([]float64{1}))
 					Expect(timestamps(stored(ctx, stamped.Key()))).
 						To(Equal([]telem.TimeStamp{10 * telem.SecondTS}))
 					Expect(timestamps(stored(ctx, arrived.Key()))).
@@ -1605,7 +1689,8 @@ var _ = Describe("Read task", func() {
 					start(ctx, dt, t)
 					Expect(floats(expectStored(ctx, level.Key(), 2))).
 						To(Equal([]float64{2, 4}))
-					Expect(floats(stored(ctx, temp.Key()))).To(Equal([]float64{3}))
+					Expect(floats(expectStored(ctx, temp.Key(), 1))).
+						To(Equal([]float64{3}))
 					stat := taskStatus(ctx, t)
 					Expect(stat.Message).To(Equal("Skipped 1 of 2 records"))
 					Expect(stat.Description).To(Equal(
@@ -1643,6 +1728,7 @@ var _ = Describe("Read task", func() {
 					produceJSON(ctx, producer, topic, "",
 						map[string]any{"ts": 10e9, "v": 1.0, "w": 2.0})
 					expectStored(ctx, level.Key(), 1)
+					expectStored(ctx, temp.Key(), 1)
 					produceJSON(ctx, producer, topic, "",
 						map[string]any{"ts": 5e9, "v": 3.0, "w": "none"})
 					Eventually(func() string { return taskStatus(ctx, t).Message }).
@@ -1725,7 +1811,7 @@ var _ = Describe("Read task", func() {
 					m := stampedMessage("Reading", nil)
 					rm := read(m, index, index)
 					rm.Bindings[1] = icd.ReadBinding{
-						Field: fieldKey(m, 1), DataType: telem.Float64T,
+						Field: fieldKey(m, 1), DataType: new(telem.Float64T),
 					}
 					return []kafka.ReadRecord{record("", createICD(ctx, m), rm)}
 				}, "topics.0.records.0.messages.0.bindings.1.channel: field v has no "+

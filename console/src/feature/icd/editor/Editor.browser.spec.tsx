@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd, type Synnax } from "@synnaxlabs/client";
+import { type enumeration, icd, type Synnax } from "@synnaxlabs/client";
 import {
   createTestClient,
   createTestClientWithRole,
@@ -19,34 +19,39 @@ import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import { ICD } from "@/feature/icd";
-import { client, createICD, ENGINE_CSV } from "@/feature/icd/testutil";
-import { focusedIn } from "@/platform/icd/testutil";
+import {
+  client,
+  createICD,
+  createUsedICD,
+  ENGINE_CSV,
+  failTaskLookup,
+} from "@/feature/icd/testutil";
+import { Task } from "@/feature/task";
+import {
+  createdIn,
+  expectRefused,
+  focusedIn,
+  typeCycle,
+  typeText,
+} from "@/platform/icd/testutil";
+import { Modals } from "@/platform/modals";
+import { findLastButton } from "@/platform/modals/testutil";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
+import { createActiveState } from "@/platform/project/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   createConsoleWrapper,
   fakePickedFile,
+  getBySelector,
   interceptFilePicker,
   renderSuspended,
+  resolveFocusedTab,
 } from "@/testutil";
-
-const flags = vi.hoisted((): { bus: boolean } => ({ bus: true }));
-
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return {
-    FLAGS: {
-      ...FLAGS,
-      get bus() {
-        return flags.bus;
-      },
-    },
-  };
-});
 
 const { Content } = ICD.TABS[icd.TYPE_RESOURCE_ID.type];
 
@@ -57,9 +62,16 @@ const renderEditor = async (
   as: Synnax = client,
   selected: icd.MessageKey[] = [],
   focused?: icd.FieldKey,
+  created = false,
 ) => {
-  const { wrapper, store } = await createConsoleWrapper({ client: as });
+  // A task opens from a confirm into the active project.
+  const proj = await client.projects.create({ name: uniqueName("project") });
+  const { wrapper, store } = await createConsoleWrapper({
+    client: as,
+    preloadedState: { [Session.Project.SLICE_NAME]: createActiveState(proj) },
+  });
   store.dispatch(Session.ICD.setSelected({ key: ic.key, selected, focused }));
+  if (created) store.dispatch(Session.ICD.setCreated({ key: ic.key, created }));
   const { panelKey, tabKey } = await createResourceTab(client, icd.resourceID(ic.key));
   await primePanel(wrapper, panelKey);
   const ui = (
@@ -71,10 +83,13 @@ const renderEditor = async (
   );
   // A panel hosts each tab through a portal, so a hidden tab is detached.
   const tree = (hosted: boolean) => (
-    <Portal.Context>
-      <Portal.In itemKey={tabKey}>{ui}</Portal.In>
-      {hosted && <Portal.Out itemKey={tabKey} />}
-    </Portal.Context>
+    <Tree.Provider items={Task.TREE_ITEMS}>
+      <Portal.Context>
+        <Portal.In itemKey={tabKey}>{ui}</Portal.In>
+        {hosted && <Portal.Out itemKey={tabKey} />}
+      </Portal.Context>
+      <Modals.Stack />
+    </Tree.Provider>
   );
   const { unmount, rerender } = await renderSuspended(tree(true), { wrapper });
   // The editor is a preview until the grant check resolves, and only an editor shows
@@ -96,13 +111,6 @@ const commit = async (column: string, row: number, value: string): Promise<void>
   const input = cell(column, row);
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value } });
-  fireEvent.blur(input);
-};
-
-const typeCycleTime = async (text: string): Promise<void> => {
-  const input = await screen.findByLabelText("Cycle time");
-  fireEvent.focus(input);
-  fireEvent.change(input, { target: { value: text } });
   fireEvent.blur(input);
 };
 
@@ -140,7 +148,6 @@ const createJSONBase = (name: string, pointer: string) => ({
 const createJSONField = (name: string, pointer: string): icd.JSONField => ({
   ...createJSONBase(name, pointer),
   type: "float",
-  enumValues: [],
 });
 
 const createJSONMessage = (fields: icd.JSONField[]): icd.Message => ({
@@ -200,26 +207,6 @@ const pick = async (select: RegExp, option: string): Promise<void> => {
   fireEvent.click(await screen.findByRole("option", { name: option }));
 };
 
-const typeText = async (label: RegExp, text: string): Promise<HTMLInputElement> => {
-  const input = await screen.findByLabelText<HTMLInputElement>(label);
-  fireEvent.focus(input);
-  fireEvent.change(input, { target: { value: text } });
-  fireEvent.blur(input);
-  return input;
-};
-
-/** Waits for input to refuse text, then checks that a hover shows error. */
-const expectRefused = async (
-  input: HTMLInputElement,
-  text: string,
-  error: string,
-): Promise<void> => {
-  await waitFor(() => expect(input.getAttribute("aria-invalid")).toBe("true"));
-  expect(input.value).toBe(text);
-  await userEvent.hover(input);
-  await screen.findByText(error);
-};
-
 const retrieveJSONField = async (key: icd.Key): Promise<icd.JSONField> => {
   const { payload } = await retrieveMessage(key);
   if (payload.format !== "json") throw new Error("expected a JSON message");
@@ -264,16 +251,90 @@ const paste = (target: HTMLElement, text: string): void => {
   fireEvent(target, new ClipboardEvent("paste", { clipboardData, bubbles: true }));
 };
 
+/** Expects the focused input to hold value, all of it selected. */
+const expectFocusedAndSelected = async (value: string): Promise<void> => {
+  await waitFor(() =>
+    expect((document.activeElement as HTMLInputElement | null)?.value).toBe(value),
+  );
+  const input = document.activeElement as HTMLInputElement;
+  expect(input.selectionStart).toBe(0);
+  expect(input.selectionEnd).toBe(value.length);
+};
+
 describe("ICD editor", () => {
-  it("should add a message with a unique name", async () => {
+  it("should add a message with a unique name, its name focused and selected", async () => {
     const ic = await createICD([createMessage([], "Message 1")]);
     await renderEditor(ic);
     await findMessageItem("Message 1");
     fireEvent.click(await screen.findByRole("button", { name: "Add message" }));
     await findMessageItem("Message 2");
+    await expectFocusedAndSelected("Message 2");
     await waitFor(async () =>
       expect(await retrieveNames(ic.key)).toEqual(["Message 1", "Message 2"]),
     );
+  });
+
+  it("should leave the name of an added message unfocused when it is selected again", async () => {
+    const ic = await createICD([createMessage([], "Message 1")]);
+    await renderEditor(ic);
+    fireEvent.click(await screen.findByRole("button", { name: "Add message" }));
+    await expectFocusedAndSelected("Message 2");
+    fireEvent.click(await findMessageItem("Message 1"));
+    await screen.findByDisplayValue("Message 1");
+    fireEvent.click(await findMessageItem("Message 2"));
+    await screen.findByDisplayValue("Message 2");
+    expect((document.activeElement as HTMLInputElement | null)?.value).not.toBe(
+      "Message 2",
+    );
+  });
+
+  it("should add a message from the empty pane", async () => {
+    const ic = await createICD([]);
+    await renderEditor(ic);
+    const details = getBySelector<HTMLElement>(document, ".console-panes__details");
+    fireEvent.click(
+      await within(details).findByRole("button", { name: "Add message" }),
+    );
+    await findMessageItem("Message 1");
+    await expectFocusedAndSelected("Message 1");
+  });
+
+  it("should offer no add in the empty pane of a viewer", async () => {
+    const ic = await createICD([]);
+    await renderEditor(ic, await createTestClientWithRole(client, "Viewer"));
+    const details = await waitFor(() =>
+      getBySelector<HTMLElement>(document, ".console-panes__details"),
+    );
+    await within(details).findByText("No message selected");
+    expect(within(details).queryByRole("button", { name: "Add message" })).toBeNull();
+  });
+
+  it("should focus and select the name of an ICD it just created, then clear the mark", async () => {
+    const ic = await createICD([]);
+    const { store } = await renderEditor(ic, client, [], undefined, true);
+    await expectFocusedAndSelected(ic.name);
+    await waitFor(() => expect(createdIn(store, ic.key)).toBe(false));
+  });
+
+  it("should focus the name of an ICD it just created once its hidden tab shows", async () => {
+    const ic = await createICD([]);
+    const { store, host } = await renderEditor(ic);
+    await host(false);
+    act(() => {
+      store.dispatch(Session.ICD.setCreated({ key: ic.key, created: true }));
+    });
+    await act(async () => {});
+    expect(createdIn(store, ic.key)).toBe(true);
+    await host(true);
+    await expectFocusedAndSelected(ic.name);
+    expect(createdIn(store, ic.key)).toBe(false);
+  });
+
+  it("should leave the name of an existing ICD unfocused", async () => {
+    const ic = await createICD([]);
+    await renderEditor(ic);
+    await screen.findByDisplayValue(ic.name);
+    expect(document.activeElement).not.toBe(screen.getByDisplayValue(ic.name));
   });
 
   describe("at a field that a task names", () => {
@@ -413,6 +474,109 @@ describe("ICD editor", () => {
     });
   });
 
+  describe("field identifier", () => {
+    const createMode = (
+      kind: "integer" | "unsigned",
+      bitLength: number = 8,
+    ): icd.BinaryField => ({
+      key: uuid.create(),
+      name: "Mode",
+      startBit: 0,
+      bitLength,
+      byteOrder: "little_endian",
+      kind,
+      scale: 1,
+      offset: 0,
+      units: "",
+      multiplexValues: [],
+    });
+
+    const renderField = async (
+      kind: "integer" | "unsigned",
+      bitLength: number,
+    ): Promise<icd.ICD> => {
+      const mode = createMode(kind, bitLength);
+      const ic = await createICD([
+        {
+          ...createMessage([]),
+          payload: {
+            format: "binary",
+            fields: [mode],
+            identifier: {
+              type: "field",
+              field: mode.key,
+              value: { type: kind, value: "1" },
+            },
+          },
+        },
+      ]);
+      await renderEditor(ic);
+      return ic;
+    };
+
+    const expectStored = async (key: icd.Key, value: icd.RawValue): Promise<void> =>
+      await waitFor(async () =>
+        expect((await retrieveMessage(key)).payload).toMatchObject({
+          identifier: { value },
+        }),
+      );
+
+    it("should store a value above 2^31 in an unsigned 32-bit field", async () => {
+      const ic = await renderField("unsigned", 32);
+      await typeText(/^Value$/, "4294967295");
+      await expectStored(ic.key, { type: "unsigned", value: "4294967295" });
+      await screen.findByText("Mode = 4294967295 · 1 field");
+    });
+
+    it.each(["-128", "127"])(
+      "should store %s in a signed field as a signed integer",
+      async (text) => {
+        const ic = await renderField("integer", 8);
+        await typeText(/^Value$/, text);
+        await expectStored(ic.key, { type: "integer", value: text });
+      },
+    );
+
+    it("should store a value that does not fit the field and show the problem", async () => {
+      const ic = await renderField("unsigned", 8);
+      const value = await typeText(/^Value$/, "300");
+      await expectStored(ic.key, { type: "unsigned", value: "300" });
+      await expectRefused(value, "300", 'value 300 does not fit the field "Mode"');
+    });
+
+    it("should store a value above any signed integer as unsigned in a signed field", async () => {
+      const ic = await renderField("integer", 64);
+      const value = await typeText(/^Value$/, "9223372036854775808");
+      await expectStored(ic.key, { type: "unsigned", value: "9223372036854775808" });
+      await expectRefused(
+        value,
+        "9223372036854775808",
+        'value 9223372036854775808 does not fit the field "Mode"',
+      );
+    });
+
+    it.each(["1.5", "18446744073709551616"])(
+      "should keep %s, which is not a whole number of 64 bits, with its error",
+      async (text) => {
+        const ic = await renderField("unsigned", 8);
+        const value = await typeText(/^Value$/, text);
+        await expectRefused(
+          value,
+          text,
+          "Value must be a whole number that fits 64 bits",
+        );
+        await expectStored(ic.key, { type: "unsigned", value: "1" });
+      },
+    );
+
+    it("should start a field identifier of a signed field at a signed zero", async () => {
+      const ic = await createICD([createMessage([createMode("integer")])]);
+      await renderEditor(ic);
+      await pick(/^Identifier/, "Field value");
+      await expectStored(ic.key, { type: "integer", value: "0" });
+    });
+  });
+
   describe("CAN identifier", () => {
     const renderCAN = async (extended: boolean = false): Promise<icd.ICD> => {
       const ic = await createICD([
@@ -516,10 +680,11 @@ describe("ICD editor", () => {
     await expectRefused(length, "1.5", "Length must be a whole number of bytes");
   });
 
-  it("should replace the payload when the format changes", async () => {
+  it("should replace the payload when the user confirms a format change", async () => {
     const ic = await createICD([createMessage([createBinaryField("Rpm", 0)])]);
     await renderEditor(ic);
     fireEvent.click(await screen.findByRole("button", { name: "Text" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Change format" }));
     const delimiter = await screen.findByLabelText(/^Delimiter/);
     fireEvent.change(delimiter, { target: { value: ";" } });
     await waitFor(async () => {
@@ -533,25 +698,134 @@ describe("ICD editor", () => {
     });
   });
 
-  it("should store a cycle time typed alone in milliseconds", async () => {
-    const ic = await createICD([createMessage([])]);
-    await renderEditor(ic);
-    await typeCycleTime("100");
-    await waitFor(async () =>
-      expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
-        TimeSpan.milliseconds(100),
-      ),
-    );
+  describe("format change", () => {
+    const CONFIRM = "Change Engine to JSON?";
+
+    it("should ask before it removes the field of a message, and keep it on cancel", async () => {
+      const ic = await createICD([createMessage([createBinaryField("Rpm", 0)])]);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(CONFIRM);
+      screen.getByText("This removes its field. Tasks that bind it lose that channel.");
+      fireEvent.click(findLastButton("Cancel"));
+      await waitFor(() => expect(screen.queryByText(CONFIRM)).toBeNull());
+      expect((await retrieveMessage(ic.key)).payload).toMatchObject({
+        format: "binary",
+        fields: [{ name: "Rpm" }],
+      });
+    });
+
+    it("should count the fields that it removes", async () => {
+      const fields = [createBinaryField("Rpm", 0), createBinaryField("Temp", 8)];
+      const ic = await createICD([createMessage(fields)]);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(
+        "This removes its 2 fields. Tasks that bind them lose those channels.",
+      );
+    });
+
+    it("should change the format of a message with no fields without asking", async () => {
+      const ic = await createICD([createMessage([])]);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload.format).toBe("json"),
+      );
+      expect(screen.queryByText(CONFIRM)).toBeNull();
+    });
+
+    it("should list the tasks that use the ICD", async () => {
+      const engine = createMessage([createBinaryField("Rpm", 0)]);
+      const { ic, used } = await createUsedICD([engine]);
+      await renderEditor(ic, client, [engine.key]);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(`Tasks that use ${ic.name}`);
+      await screen.findByText(used.name);
+    });
+
+    it("should open a task from it, close, and keep the format", async () => {
+      const engine = createMessage([createBinaryField("Rpm", 0)]);
+      const { ic, used } = await createUsedICD([engine]);
+      const { store } = await renderEditor(ic, client, [engine.key]);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      fireEvent.click(await screen.findByText(used.name));
+      expect(await resolveFocusedTab(store, client)).toMatchObject({
+        variant: "resource",
+        resource: { key: used.key },
+      });
+      await waitFor(() => expect(screen.queryByText(CONFIRM)).toBeNull());
+      const { messages } = await client.icds.retrieve({ key: ic.key });
+      expect(messages.find(({ key }) => key === engine.key)?.payload.format).toBe(
+        "binary",
+      );
+    });
+
+    it("should ask again for a field that another client adds while it asks", async () => {
+      const rpm = createBinaryField("Rpm", 0);
+      const ic = await createICD([createMessage([rpm])]);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText(CONFIRM);
+      const [engine] = ic.messages;
+      await dispatchElsewhere(
+        ic.key,
+        icd.insert({
+          path: ["messages", engine.key, "payload", "fields"],
+          value: createBinaryField("Temp", 8),
+          after: rpm.key,
+        }),
+      );
+      await screen.findByLabelText("Name 2");
+      fireEvent.click(findLastButton("Change format"));
+      await screen.findByText(
+        "This removes its 2 fields. Tasks that bind them lose those channels.",
+      );
+      expect((await retrieveMessage(ic.key)).payload.format).toBe("binary");
+      fireEvent.click(findLastButton("Change format"));
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload.format).toBe("json"),
+      );
+    });
+
+    it("should say this message and this ICD for blank names", async () => {
+      const engine = createMessage([createBinaryField("Rpm", 0)]);
+      const { ic } = await createUsedICD([engine]);
+      await renderEditor(ic, client, [engine.key]);
+      const icdName = await screen.findByDisplayValue(ic.name);
+      const messageName = screen.getByDisplayValue("Engine");
+      fireEvent.change(icdName, { target: { value: "" } });
+      fireEvent.blur(icdName);
+      fireEvent.change(messageName, { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "JSON" }));
+      await screen.findByText("Change this message to JSON?");
+      await screen.findByText("Tasks that use this ICD");
+    });
+
+    it("should say why it cannot list the tasks and still change the format", async () => {
+      const subject = createTestClient();
+      const ic = await createICD([createMessage([createBinaryField("Rpm", 0)])]);
+      await renderEditor(ic, subject);
+      await screen.findByRole("button", { name: "Import" });
+      failTaskLookup(subject);
+      fireEvent.click(await screen.findByRole("button", { name: "JSON" }));
+      await screen.findByText("Failed to retrieve tasks: task lookup failed");
+      fireEvent.click(screen.getByRole("button", { name: "Change format" }));
+      await waitFor(async () =>
+        expect((await retrieveMessage(ic.key)).payload.format).toBe("json"),
+      );
+    });
   });
 
-  it("should store a cycle time typed with a unit", async () => {
+  it.each([
+    ["alone in milliseconds", "100", TimeSpan.milliseconds(100)],
+    ["with a unit", "1.5s", TimeSpan.milliseconds(1500)],
+  ])("should store a cycle time typed %s", async (_, text, cycleTime) => {
     const ic = await createICD([createMessage([])]);
     await renderEditor(ic);
-    await typeCycleTime("1.5s");
+    await typeCycle("Cycle time", text);
     await waitFor(async () =>
-      expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
-        TimeSpan.milliseconds(1500),
-      ),
+      expect((await retrieveMessage(ic.key)).cycleTime).toEqual(cycleTime),
     );
   });
 
@@ -569,7 +843,7 @@ describe("ICD editor", () => {
       { ...createMessage([]), cycleTime: TimeSpan.milliseconds(250) },
     ]);
     await renderEditor(ic);
-    await typeCycleTime("");
+    await typeCycle("Cycle time", "");
     await waitFor(async () =>
       expect((await retrieveMessage(ic.key)).cycleTime).toBeUndefined(),
     );
@@ -594,30 +868,18 @@ describe("ICD editor", () => {
     expect(await screen.findByText(/^Field 2: scale must be non-zero/)).toBeTruthy();
   });
 
-  it("should refuse a cycle time of zero", async () => {
+  it.each([
+    ["of zero", "0", "Cycle time must be 1ns or more"],
+    ["past the largest time span", "3000000h", "Cycle time is too long"],
+  ])("should refuse a cycle time %s", async (_, text, error) => {
     const ic = await createICD([
       { ...createMessage([]), cycleTime: TimeSpan.milliseconds(250) },
     ]);
     await renderEditor(ic);
     const input = await screen.findByLabelText("Cycle time");
     fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "0" } });
-    expect(await screen.findByText("Cycle time must be 1ns or more")).toBeTruthy();
-    fireEvent.blur(input);
-    expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
-      TimeSpan.milliseconds(250),
-    );
-  });
-
-  it("should refuse a cycle time past the largest time span", async () => {
-    const ic = await createICD([
-      { ...createMessage([]), cycleTime: TimeSpan.milliseconds(250) },
-    ]);
-    await renderEditor(ic);
-    const input = await screen.findByLabelText("Cycle time");
-    fireEvent.focus(input);
-    fireEvent.change(input, { target: { value: "3000000h" } });
-    expect(await screen.findByText("Cycle time is too long")).toBeTruthy();
+    fireEvent.change(input, { target: { value: text } });
+    expect(await screen.findByText(error)).toBeTruthy();
     fireEvent.blur(input);
     expect((await retrieveMessage(ic.key)).cycleTime).toEqual(
       TimeSpan.milliseconds(250),
@@ -1012,18 +1274,10 @@ describe("ICD editor", () => {
     );
   });
 
-  it("should keep the mappings and default a JSON field's new number type holds", async () => {
+  it("should keep the default a JSON field's new number type holds", async () => {
     const ic = await createICD([
       createJSONMessage([
-        {
-          ...createJSONBase("State", "/state"),
-          type: "integer",
-          enumValues: [
-            { label: "RUN", value: "1" },
-            { label: "HUGE", value: "9007199254740993" },
-          ],
-          default: "2",
-        },
+        { ...createJSONBase("State", "/state"), type: "integer", default: "2" },
       ]),
     ]);
     await renderEditor(ic);
@@ -1032,7 +1286,6 @@ describe("ICD editor", () => {
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({
         type: "float",
-        enumValues: [{ label: "RUN", value: 1 }],
         default: 2,
       }),
     );
@@ -1053,24 +1306,416 @@ describe("ICD editor", () => {
     );
   });
 
-  it("should map labels to the values of a JSON field", async () => {
+  it("should map labels to the values of a string JSON field", async () => {
     const ic = await createICD([
       createJSONMessage([
-        { ...createJSONBase("State", "/state"), type: "integer", enumValues: [] },
+        { ...createJSONBase("State", "/state"), type: "string", enumValues: [] },
       ]),
     ]);
     await renderEditor(ic);
     await openOptions(1);
     fireEvent.click(await screen.findByRole("button", { name: "Add mapping" }));
     await commit("Label", 1, "RUN");
-    await commit("Value", 1, "1");
+    await commit("Value", 1, "running");
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({
-        type: "integer",
-        enumValues: [{ label: "RUN", value: "1" }],
+        type: "string",
+        enumValues: [{ label: "RUN", value: "running" }],
       }),
     );
     expect(await screen.findByText("1 mapping")).toBeTruthy();
+  });
+
+  describe("Enumeration", () => {
+    /** Creates an enumeration whose entries closed and open have the values 0 and 1. */
+    const createValve = async (): Promise<enumeration.Enumeration> =>
+      await client.enumerations.create({
+        name: uniqueName("Valve"),
+        entries: [
+          { key: "closed", value: 0, name: "Closed" },
+          { key: "open", value: 1, name: "Open" },
+        ],
+      });
+
+    /** Creates an ICD whose integer JSON field State links states, if any. */
+    const createLinkedICD = async (states?: icd.States): Promise<icd.ICD> =>
+      await createICD([
+        createJSONMessage([
+          {
+            ...createJSONBase("State", "/state"),
+            type: "integer",
+            states,
+          },
+        ]),
+      ]);
+
+    const openPicker = async (): Promise<void> => {
+      fireEvent.click(await screen.findByRole("button", { name: /^Enumeration/ }));
+    };
+
+    const pickEnumeration = async (name: string): Promise<void> => {
+      await openPicker();
+      fireEvent.change(await screen.findByPlaceholderText("Search enumerations..."), {
+        target: { value: name },
+      });
+      fireEvent.click(
+        await screen.findByRole("option", { name: new RegExp(`^${name}`) }),
+      );
+    };
+
+    it("should link a field to an enumeration and list its entries", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD();
+      await renderEditor(ic);
+      await openOptions(1);
+      await pickEnumeration(e.name);
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { enumeration: e.key, words: [] },
+        }),
+      );
+      const lines = within(
+        await screen.findByRole("list", { name: "Entries" }),
+      ).getAllByRole("listitem");
+      expect(lines).toHaveLength(2);
+      expect(within(lines[0]).getByText("Closed")).toBeTruthy();
+      expect(within(lines[0]).getByText("0")).toBeTruthy();
+      expect(within(lines[1]).getByText("Open")).toBeTruthy();
+      expect(within(lines[1]).getByText("1")).toBeTruthy();
+      const options = screen.getByRole("button", { name: "Options 1" });
+      expect(await within(options).findByText(e.name)).toBeTruthy();
+    });
+
+    it("should unlink a field on No enumeration", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic);
+      await openOptions(1);
+      await openPicker();
+      fireEvent.click(await screen.findByRole("option", { name: /No enumeration/ }));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).not.toHaveProperty("states"),
+      );
+    });
+
+    it("should link a field to an enumeration that it creates", async () => {
+      const ic = await createICD([
+        createJSONMessage([
+          {
+            ...createJSONBase(uniqueName("State"), "/state"),
+            type: "unsigned",
+          },
+        ]),
+      ]);
+      const { name } = await retrieveJSONField(ic.key);
+      await renderEditor(ic);
+      await openOptions(1);
+      await openPicker();
+      fireEvent.click(await screen.findByRole("option", { name: "New enumeration" }));
+      const input = await screen.findByLabelText<HTMLInputElement>("Enumeration name");
+      expect(input.value).toBe(name);
+      fireEvent.click(findLastButton("Create"));
+      await waitFor(async () => {
+        const f = await retrieveJSONField(ic.key);
+        if (f.type !== "unsigned" || f.states == null)
+          throw new Error("expected a linked unsigned field");
+        expect((await client.enumerations.retrieve(f.states.enumeration)).name).toBe(
+          name,
+        );
+      });
+    });
+
+    it("should move each word to the entry of a new enumeration with its value", async () => {
+      const from = await createValve();
+      const to = await client.enumerations.create({
+        name: uniqueName("Gate"),
+        entries: [
+          { key: "shut", value: 0, name: "Shut" },
+          { key: "half", value: 0.5, name: "Half" },
+        ],
+      });
+      const ic = await createLinkedICD({
+        enumeration: from.key,
+        words: [
+          { text: "SHUT", entry: "closed" },
+          { text: "OPEN", entry: "open" },
+        ],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await pickEnumeration(to.name);
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { enumeration: to.key, words: [{ text: "SHUT", entry: "shut" }] },
+        }),
+      );
+    });
+
+    it("should add a word as the user types, and remove an entry's only word when cleared", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic);
+      await openOptions(1);
+      const input = await screen.findByRole("textbox", { name: "Open word" });
+      fireEvent.change(input, { target: { value: "OPEN" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { words: [{ text: "OPEN", entry: "open" }] },
+        }),
+      );
+      expect(screen.getByRole("textbox", { name: "Open word" })).toBe(input);
+      fireEvent.change(input, { target: { value: "" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { words: [] },
+        }),
+      );
+      expect(screen.getByRole("textbox", { name: "Open word" })).toBe(input);
+    });
+
+    it("should add a second word, then focus the word that takes the place of a removed one", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [{ text: "OPEN", entry: "open" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      fireEvent.click(await screen.findByRole("button", { name: "Add Open word" }));
+      const added = await waitFor(() => {
+        const inputs = screen.getAllByRole("textbox", { name: "Open word" });
+        if (inputs.length !== 2) throw new Error("expected a second Open word");
+        return inputs[1];
+      });
+      expect(document.activeElement).toBe(added);
+      fireEvent.change(added, { target: { value: "OPENED" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: {
+            words: [
+              { text: "OPEN", entry: "open" },
+              { text: "OPENED", entry: "open" },
+            ],
+          },
+        }),
+      );
+      fireEvent.click(screen.getAllByRole("button", { name: "Remove Open word" })[0]);
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { words: [{ text: "OPENED", entry: "open" }] },
+        }),
+      );
+      const left = screen.getByRole("textbox", { name: "Open word" });
+      expect(left).toHaveProperty("value", "OPENED");
+      expect(document.activeElement).toBe(left);
+    });
+
+    it("should store no word until the user types in an added input", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [{ text: "OPEN", entry: "open" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      fireEvent.click(await screen.findByRole("button", { name: "Add Open word" }));
+      fireEvent.click(screen.getByRole("button", { name: "Add Open word" }));
+      const inputs = screen.getAllByRole("textbox", { name: "Open word" });
+      expect(inputs).toHaveLength(2);
+      expect(document.activeElement).toBe(inputs[1]);
+      fireEvent.change(inputs[1], { target: { value: "OPENED" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: {
+            words: [
+              { text: "OPEN", entry: "open" },
+              { text: "OPENED", entry: "open" },
+            ],
+          },
+        }),
+      );
+    });
+
+    it("should remove a cleared word and keep its input for a new word", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [
+          { text: "OPEN", entry: "open" },
+          { text: "OPENED", entry: "open" },
+        ],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      const [first] = await screen.findAllByRole("textbox", { name: "Open word" });
+      fireEvent.change(first, { target: { value: "" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { words: [{ text: "OPENED", entry: "open" }] },
+        }),
+      );
+      const [kept, second] = screen.getAllByRole("textbox", { name: "Open word" });
+      expect(kept).toBe(first);
+      expect(kept).toHaveProperty("value", "");
+      expect(second).toHaveProperty("value", "OPENED");
+      fireEvent.change(kept, { target: { value: "SHUT" } });
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: {
+            words: [
+              { text: "SHUT", entry: "open" },
+              { text: "OPENED", entry: "open" },
+            ],
+          },
+        }),
+      );
+    });
+
+    it("should start the default of a field with words at the first entry with a word", async () => {
+      const e = await client.enumerations.create({
+        name: uniqueName("Level"),
+        entries: [
+          { key: "low", value: 1, name: "Low" },
+          { key: "high", value: 2, name: "High" },
+        ],
+      });
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [{ text: "HIGH", entry: "high" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await screen.findByRole("list", { name: "Entries" });
+      fireEvent.click(screen.getByRole("checkbox", { name: "Optional" }));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({ default: "2" }),
+      );
+      expect(
+        await screen.findByRole("button", { name: /^Default.*HIGH/ }),
+      ).toBeTruthy();
+    });
+
+    it("should take the value of the entry whose word the user picks as the default", async () => {
+      const e = await client.enumerations.create({
+        name: uniqueName("Level"),
+        entries: [
+          { key: "low", value: 1, name: "Low" },
+          { key: "high", value: 2, name: "High" },
+        ],
+      });
+      // Each word spells the value of the other entry.
+      const ic = await createLinkedICD({
+        enumeration: e.key,
+        words: [
+          { text: "2", entry: "low" },
+          { text: "1", entry: "high" },
+        ],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+      await pick(/^Default/, "1");
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({ default: "2" }),
+      );
+      const options = screen.getByRole("button", { name: "Options 1" });
+      expect(await within(options).findByText(`${e.name}, Default 1`)).toBeTruthy();
+    });
+
+    it("should keep a later pick when the words of an earlier one load last", async () => {
+      const [from, a, b] = await Promise.all([
+        createValve(),
+        createValve(),
+        createValve(),
+      ]);
+      const ic = await createLinkedICD({
+        enumeration: from.key,
+        words: [{ text: "OPEN", entry: "open" }],
+      });
+      await renderEditor(ic);
+      await openOptions(1);
+      await screen.findByRole("list", { name: "Entries" });
+      // A slow link: the load of A waits until B is picked.
+      const { promise: picked, resolve: release } = Promise.withResolvers<void>();
+      const retrieve = client.enumerations.retrieve.bind(client.enumerations);
+      const held = vi
+        .spyOn(client.enumerations, "retrieve")
+        .mockImplementation(async (params) => {
+          if (params === a.key) await picked;
+          return await retrieve(params);
+        });
+      await pickEnumeration(a.name);
+      await waitFor(() => expect(held).toHaveBeenCalledWith(a.key));
+      await pickEnumeration(b.name);
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          states: { enumeration: b.key, words: [{ text: "OPEN", entry: "open" }] },
+        }),
+      );
+      release();
+      await act(async () => {
+        await Promise.allSettled(held.mock.results.map(({ value }) => value));
+      });
+      held.mockRestore();
+      // A stale pick shows here at once, but reaches the Core only after a save delay.
+      const options = screen.getByRole("button", { name: "Options 1" });
+      expect(await within(options).findByText(b.name)).toBeTruthy();
+    });
+
+    it("should keep the enumeration and words of a field whose number kind changes", async () => {
+      const e = await createValve();
+      const states = { enumeration: e.key, words: [{ text: "OPEN", entry: "open" }] };
+      const ic = await createLinkedICD(states);
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByText("Signed integer"));
+      fireEvent.click(await screen.findByText("Float"));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          type: "float",
+          states,
+        }),
+      );
+    });
+
+    it("should open the Options of a read-only field that only links an enumeration", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic, await createTestClientWithRole(client, "Viewer"));
+      await openOptions(1);
+      expect(await screen.findByRole("list", { name: "Entries" })).toBeTruthy();
+    });
+
+    it("should keep the enumeration of a field that becomes a boolean, and drop it for a string", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic);
+      fireEvent.click(await screen.findByText("Signed integer"));
+      fireEvent.click(await screen.findByText("Boolean"));
+      await waitFor(async () =>
+        expect(await retrieveJSONField(ic.key)).toMatchObject({
+          type: "boolean",
+          states: { enumeration: e.key },
+        }),
+      );
+      fireEvent.click(await screen.findByText("Boolean"));
+      fireEvent.click(await screen.findByText("String"));
+      await waitFor(async () => {
+        const f = await retrieveJSONField(ic.key);
+        expect(f.type).toBe("string");
+        expect(f).not.toHaveProperty("states");
+      });
+    });
+
+    it("should not let a viewer change the enumeration of a field", async () => {
+      const e = await createValve();
+      const ic = await createLinkedICD({ enumeration: e.key, words: [] });
+      await renderEditor(ic, await createTestClientWithRole(client, "Viewer"));
+      await openOptions(1);
+      await screen.findByRole("list", { name: "Entries" });
+      await openPicker();
+      await act(async () => {});
+      expect(screen.queryByRole("option", { name: /No enumeration/ })).toBeNull();
+    });
   });
 
   it("should mark an enum label that is empty", async () => {
@@ -1078,8 +1723,8 @@ describe("ICD editor", () => {
       createJSONMessage([
         {
           ...createJSONBase("State", "/state"),
-          type: "unsigned",
-          enumValues: [{ label: "", value: "1" }],
+          type: "string",
+          enumValues: [{ label: "", value: "running" }],
         },
       ]),
     ]);
@@ -1127,32 +1772,9 @@ describe("ICD editor", () => {
     expect(await screen.findByText("Min 5")).toBeTruthy();
   });
 
-  it("should show, set, and clear the min and max of a JSON field", async () => {
-    const ic = await createICD([
-      createJSONMessage([{ ...createJSONField("Temp", "/temp"), min: 0, max: 100 }]),
-    ]);
-    await renderEditor(ic);
-    expect(await screen.findByText("Min 0, Max 100")).toBeTruthy();
-    await openOptions(1);
-    const min = await screen.findByLabelText<HTMLInputElement>("Min");
-    fireEvent.change(min, { target: { value: "5" } });
-    fireEvent.blur(min);
-    const max = screen.getByLabelText<HTMLInputElement>("Max");
-    fireEvent.change(max, { target: { value: "" } });
-    fireEvent.blur(max);
-    await waitFor(async () => {
-      const field = await retrieveJSONField(ic.key);
-      expect(field.min).toBe(5);
-      expect(field).not.toHaveProperty("max");
-    });
-    expect(await screen.findByText("Min 5")).toBeTruthy();
-  });
-
   it("should store the default of an integer JSON field as text", async () => {
     const ic = await createICD([
-      createJSONMessage([
-        { ...createJSONBase("State", "/state"), type: "unsigned", enumValues: [] },
-      ]),
+      createJSONMessage([{ ...createJSONBase("State", "/state"), type: "unsigned" }]),
     ]);
     await renderEditor(ic);
     await openOptions(1);
@@ -1169,24 +1791,16 @@ describe("ICD editor", () => {
 
   it("should set the default of a boolean JSON field", async () => {
     const ic = await createICD([
-      createJSONMessage([
-        {
-          ...createJSONBase("Valve", "/valve"),
-          type: "boolean",
-          enumValues: [{ label: "OPEN", value: true }],
-        },
-      ]),
+      createJSONMessage([{ ...createJSONBase("Valve", "/valve"), type: "boolean" }]),
     ]);
     await renderEditor(ic);
-    expect(await screen.findByText("1 mapping")).toBeTruthy();
     await openOptions(1);
-    expect(await screen.findByDisplayValue("OPEN")).toBeTruthy();
     fireEvent.click(screen.getByRole("checkbox", { name: "Optional" }));
     fireEvent.click(await screen.findByText("True"));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({ default: true }),
     );
-    expect(await screen.findByText("Default True, 1 mapping")).toBeTruthy();
+    expect(await screen.findByText("Default True")).toBeTruthy();
   });
 
   it("should show and remove the default of a timestamp JSON field", async () => {
@@ -1247,7 +1861,7 @@ describe("ICD editor", () => {
     expect(await screen.findByText('Default "AQI="')).toBeTruthy();
   });
 
-  it("should set the default of a timestamp JSON field to the time now", async () => {
+  it("should give an optional timestamp JSON field the Unix epoch, then take the time now", async () => {
     const ic = await createICD([
       createJSONMessage([
         {
@@ -1260,6 +1874,13 @@ describe("ICD editor", () => {
     await renderEditor(ic);
     await openOptions(1);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    // A read and a write can use the message, and only a constant fills a read.
+    await waitFor(async () =>
+      expect(await retrieveJSONField(ic.key)).toMatchObject({
+        default: { type: "constant", value: TimeStamp.ZERO },
+      }),
+    );
+    fireEvent.click(await screen.findByText("Now"));
     await waitFor(async () =>
       expect(await retrieveJSONField(ic.key)).toMatchObject({
         default: { type: "now" },
@@ -1323,13 +1944,15 @@ describe("ICD editor", () => {
     );
   });
 
-  it("should set a random and then a constant default of a UUID JSON field", async () => {
+  it("should give an optional UUID JSON field the nil UUID, then a random and a constant default", async () => {
     const ic = await createICD([
       createJSONMessage([{ ...createJSONBase("Device", "/device"), type: "uuid" }]),
     ]);
     await renderEditor(ic);
     await openOptions(1);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+    expect(await screen.findByText(`Default ${uuid.ZERO}`)).toBeTruthy();
+    fireEvent.click(await screen.findByText("Random"));
     expect(await screen.findByText("Default Random")).toBeTruthy();
     fireEvent.click(await screen.findByText("Constant"));
     const station = uuid.create();
@@ -1572,17 +2195,6 @@ describe("ICD editor", () => {
   });
 
   describe("framing", () => {
-    afterEach(() => {
-      flags.bus = true;
-    });
-
-    it("should hide the framing while the bus flag is off", async () => {
-      flags.bus = false;
-      await renderEditor(await createFramedICD());
-      expect(screen.queryByText("Framing")).toBeNull();
-      expect(screen.queryByRole("button", { name: /^Framing/ })).toBeNull();
-    });
-
     it.each<[string, icd.Framing]>([
       ["Delimited", { type: "delimited", delimiter: "\n" }],
       ["Fixed length", { type: "fixed", length: 1 }],

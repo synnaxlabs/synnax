@@ -14,10 +14,12 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
-import { Access, Device } from "@synnaxlabs/pluto";
+import { Access, Status } from "@synnaxlabs/pluto";
 
+import { TYPED_ADAPTER, TYPED_HARDWARE } from "@/feature/ni/device/hardware";
 import { useDelete, useRename, useRetrieve } from "@/feature/ni/device/queries";
 import { ContextMenu } from "@/platform/context-menu";
+import { Device as PlatformDevice } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = Tree.createUseDelete({
@@ -32,6 +34,13 @@ const useRenameDevice = Tree.createUseRename({
   convertKey: String,
 });
 
+const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(TYPED_ADAPTER);
+
+const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
+  adapter: TYPED_ADAPTER,
+  icon: "Logo.NI",
+});
+
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
     selection: { ids },
@@ -40,15 +49,32 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteDevice(props);
-  const rename = useRenameDevice(props);
+  const resources = Tree.useResources(props.state, ids);
+  const rename = useRenameDevice();
+  const configure = PlatformDevice.useConfigureModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
+      {ids.length === 1 && (
+        <>
+          <ConfigureMenuItem
+            {...props}
+            onConfigure={(deviceKey) =>
+              configure({ deviceKey, hardware: TYPED_HARDWARE })
+            }
+          />
+          <ChangeIdentifierMenuItem {...props} />
+          <Menu.Divider />
+        </>
+      )}
       {hasUpdatePermission && ids.length === 1 && (
-        <ContextMenu.RenameItem onClick={rename} />
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+        />
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />
@@ -76,12 +102,13 @@ const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
         />
         <Tree.MatchGroup id={resource.id} />
       </Flex.Box>
-      <Device.StatusIndicator status={device?.status} />
+      <Status.Indicator status={device?.status} />
     </PTree.Item>
   );
 };
 
 const TreeItem = Tree.createItem({
+  useRename: useRenameDevice,
   icon: <Icon.Logo.NI />,
   typeName: "NI device",
   Content,

@@ -113,7 +113,7 @@ export const TelemForm = ({ allowNone = false }: TelemFormProps): ReactElement =
         />
       </Base.Section>
       <Base.Section title="Range">
-        <NodeForm.RangeField path={root.bounds} />
+        <NodeForm.RangeField path={root.bounds} unordered />
       </Base.Section>
       <Base.Section title="Format">
         <Base.Field path={root.notation} label="Notation" padHelpText={false}>

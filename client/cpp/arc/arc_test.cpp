@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <functional>
 #include <random>
 #include <string>
@@ -26,8 +27,7 @@ std::mt19937 gen_rand = random_generator("Arc Tests");
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 std::string random_arc_name(const std::string &prefix) {
-    std::uniform_int_distribution<> dis(10000, 99999);
-    return prefix + "_" + std::to_string(dis(gen_rand));
+    return prefix + "_" + std::to_string(gen_rand());
 }
 
 /// @brief it should create an Arc program and assign it a non-zero key.
@@ -225,32 +225,6 @@ TEST(TestArc, testRetrieveWhere) {
     ASSERT_EQ(base(retrieved[0]).key, base(arcs[1]).key);
 }
 
-/// @brief it should delete an Arc program by key.
-TEST(TestArc, testDelete) {
-    const auto client = new_test_client();
-    Arc arc = AutomationArc{{.name = random_arc_name("delete_test")}};
-    ASSERT_NIL(client.arcs.create(arc));
-
-    ASSERT_NIL(client.arcs.del(base(arc).key));
-
-    ASSERT_OCCURRED_AS_P(client.arcs.retrieve(base(arc).key), x::errors::NOT_FOUND);
-}
-
-/// @brief it should delete multiple Arc programs by keys.
-TEST(TestArc, testDeleteMany) {
-    const auto client = new_test_client();
-    auto arcs = std::vector<Arc>{
-        AutomationArc{{.name = random_arc_name("delete1")}},
-        AutomationArc{{.name = random_arc_name("delete2")}},
-    };
-    ASSERT_NIL(client.arcs.create(arcs));
-
-    std::vector<x::uuid::UUID> keys = {base(arcs[0]).key, base(arcs[1]).key};
-    ASSERT_NIL(client.arcs.del(keys));
-
-    ASSERT_TRUE(ASSERT_NIL_P(client.arcs.retrieve(keys)).empty());
-}
-
 /// @brief it should handle the program field correctly.
 TEST(TestArc, testProgramField) {
     const auto client = new_test_client();
@@ -430,5 +404,36 @@ TEST(TestArc, testRetrieveWithCalculations) {
     ASSERT_EQ(calculations[1].channel, outer.key);
     for (const auto &c: calculations)
         ASSERT_FALSE(c.program.wasm.empty());
+}
+
+/// @brief it should compile the calculated channels that a set of channels reads, and
+/// return every channel the Core read to compile them.
+TEST(TestArc, testCalculations) {
+    const auto client = new_test_client();
+    const auto base_ch = ASSERT_NIL_P(client.channels.create(
+        make_unique_channel_name("calcs_base"),
+        x::telem::INT64_T
+    ));
+    channel::Channel inner{
+        .name = make_unique_channel_name("calcs_inner"),
+        .data_type = x::telem::INT64_T,
+        .is_virtual = true,
+        .expression = "return " + base_ch.name + " + 1",
+    };
+    ASSERT_NIL(client.channels.create(inner));
+    channel::Channel outer{
+        .name = make_unique_channel_name("calcs_outer"),
+        .data_type = x::telem::INT64_T,
+        .is_virtual = true,
+        .expression = "return " + inner.name + " * 2",
+    };
+    ASSERT_NIL(client.channels.create(outer));
+    const auto calcs = ASSERT_NIL_P(client.arcs.calculations({outer.key}));
+    ASSERT_EQ(calcs.calculations.size(), 2);
+    ASSERT_EQ(calcs.calculations[0].channel, inner.key);
+    ASSERT_EQ(calcs.calculations[1].channel, outer.key);
+    for (const auto key: {outer.key, inner.key, base_ch.key})
+        ASSERT_NE(std::ranges::find(calcs.channels, key), calcs.channels.end());
+    ASSERT_TRUE(calcs.omitted.empty());
 }
 }

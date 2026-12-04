@@ -68,6 +68,16 @@ var _ = Describe("Factory", func() {
 			Entry("device", "device", func(c *sift.FactoryConfig) { c.Device = nil }),
 			Entry("status", "status", func(c *sift.FactoryConfig) { c.Status = nil }),
 			Entry("secret", "secret", func(c *sift.FactoryConfig) { c.Secret = nil }),
+			Entry(
+				"environments",
+				"environments",
+				func(c *sift.FactoryConfig) { c.Environments = nil },
+			),
+			Entry(
+				"certificate",
+				"certificate",
+				func(c *sift.FactoryConfig) { c.Certificate = nil },
+			),
 			Entry("ranger", "ranger", func(c *sift.FactoryConfig) { c.Ranger = nil }),
 			Entry(
 				"channel",
@@ -144,24 +154,28 @@ var _ = Describe("Factory", func() {
 			first := newTask(ctx, sift.ScanTaskType, cfg)
 			second := newTask(ctx, sift.ScanTaskType, cfg)
 			dt := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
+			StartRun(dt.Run)
 			Expect(f.ConfigureTask(ctx, second, driver.NoCommand)).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("the rack already has a Sift scan task")),
 			))
 			By("Reconfiguring the scan task that runs")
-			Expect(dt.Stop(false)).To(Succeed())
+			Expect(dt.Stop()).To(Succeed())
 			dt = MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
-			Expect(dt.Stop(false)).To(Succeed())
+			StartRun(dt.Run)
+			Expect(dt.Stop()).To(Succeed())
 			By("Running the other scan task once the first stops")
 			dt = MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
-			Expect(dt.Stop(false)).To(Succeed())
+			StartRun(dt.Run)
+			Expect(dt.Stop()).To(Succeed())
 		})
 
 		DescribeTable("Should start a scan task only at boot",
 			func(ctx SpecContext, cmdKey string, running bool) {
 				t := newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 				dt := MustSucceed(f.ConfigureTask(ctx, t, cmdKey))
-				DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+				DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+				StartRun(dt.Run)
 				stat, err := taskStatus(ctx, t)
 				Expect(errors.Skip(err, query.ErrNotFound)).To(Succeed())
 				Expect(stat.Details.Running).To(Equal(running))
@@ -176,14 +190,17 @@ var _ = Describe("Factory", func() {
 				first := newTask(ctx, sift.ScanTaskType, cfg)
 				second := newTask(ctx, sift.ScanTaskType, cfg)
 				old := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
+				StartRun(old.Run)
 				built := MustSucceed(f.ConfigureTask(ctx, first, driver.NoCommand))
-				Expect(old.Stop(false)).To(Succeed())
+				StartRun(built.Run)
+				Expect(old.Stop()).To(Succeed())
 				Expect(f.ConfigureTask(ctx, second, driver.NoCommand)).Error().
 					To(MatchError(ContainSubstring("the rack already has a Sift scan task")))
-				Expect(built.Stop(false)).To(Succeed())
+				Expect(built.Stop()).To(Succeed())
 				By("Releasing the rack when the last instance stops")
 				dt := MustSucceed(f.ConfigureTask(ctx, second, driver.NoCommand))
-				Expect(dt.Stop(false)).To(Succeed())
+				StartRun(dt.Run)
+				Expect(dt.Stop()).To(Succeed())
 			})
 	})
 
@@ -201,7 +218,8 @@ var _ = Describe("Factory", func() {
 			}))
 			t = newTask(ctx, sift.ScanTaskType, msgpack.EncodedJSON{"rate": 50})
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
-			DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 		})
 
 		exec := func(ctx context.Context, typ string, args any) task.Status {

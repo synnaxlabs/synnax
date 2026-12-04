@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package driver runs the embedded C++ Driver as a subprocess of the Core. It starts
+// the Driver, pipes its logs into the Core, and stops it when the Core shuts down.
 package driver
 
 import (
@@ -42,6 +44,7 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -191,6 +194,9 @@ var (
 		"modbus",
 		"ni",
 		"opc",
+		"serial",
+		"tcp",
+		"udp",
 	}
 )
 
@@ -734,6 +740,7 @@ func (d *Driver) resolveKey(ctx context.Context) (string, error) {
 			ctx,
 			d.cfg.RackKey.ResourceID(),
 			apiKeyName,
+			telem.TimeStampMax,
 		)
 		return err
 	}); err != nil {

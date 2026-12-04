@@ -1354,6 +1354,11 @@ TEST_F(EngineTest, ReadsSlaveSettingsAgainWhenTheBusStopsDuringTheRead) {
             this->engine->begin_start(this->cancel)
         );
     });
+    x::defer::defer join([&] {
+        if (!opening.joinable()) return;
+        release.set_value();
+        opening.join();
+    });
     ASSERT_EVENTUALLY_EQ(calls->load(), 1);
     {
         const auto reader = ASSERT_NIL_P(this->engine->open_reader(
@@ -2020,6 +2025,11 @@ TEST_F(EngineTest, RefusesAConflictingReaderThatOpenedDuringItsSettingsRead) {
             this->engine->begin_start(this->cancel),
             measurement(0, 0)
         );
+    });
+    x::defer::defer join([&] {
+        if (!opening.joinable()) return;
+        release.set_value();
+        opening.join();
     });
     ASSERT_EVENTUALLY_EQ(calls->load(), 1);
     const auto first = ASSERT_NIL_P(this->engine->open_reader(
@@ -3140,6 +3150,10 @@ TEST_F(EngineTest, StartRetryWaitEndsWhenCanceled) {
             1,
             this->engine->begin_start(cancel)
         );
+    });
+    x::defer::defer join([&] {
+        cancel.stop();
+        if (opener.joinable()) opener.join();
     });
     ASSERT_EVENTUALLY_EQ(this->master->call_count("activate"), 1);
     const auto stopping = std::chrono::steady_clock::now();

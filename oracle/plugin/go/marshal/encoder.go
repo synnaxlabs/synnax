@@ -281,7 +281,7 @@ func receiverName(goName string) string {
 	var initials []byte
 	for i, c := range goName {
 		if i == 0 || (c >= 'A' && c <= 'Z') {
-			initials = append(initials, byte(c|0x20)) // lowercase
+			initials = append(initials, byte((c|0x20)&0xff)) // lowercase
 		}
 	}
 	name := string(initials)
@@ -648,20 +648,29 @@ func buildUnionCodec(
 		baseEmbeds = append(baseEmbeds, naming.GetGoName(parent))
 	}
 
-	enc := []string{fmt.Sprintf("\tswitch v := %s.Variant.(type) {", recv)}
+	var enc []string
+	usesValue := false
 	dec := []string{
 		"\ttag, err := r.StringBytes()",
 		"\tif err != nil { return err }",
 		"\tswitch string(tag) {",
 	}
 	for _, v := range form.Variants {
-		caseEnc, caseDec, err := b.variantCase(entry, form, v, baseEmbeds, goName, recv)
+		caseEnc, caseDec, hasPayload, err := b.variantCase(
+			entry, form, v, baseEmbeds, goName, recv,
+		)
 		if err != nil {
 			return concreteCodec{}, err
 		}
+		usesValue = usesValue || hasPayload
 		enc = append(enc, caseEnc...)
 		dec = append(dec, caseDec...)
 	}
+	head := fmt.Sprintf("\tswitch %s.Variant.(type) {", recv)
+	if usesValue {
+		head = fmt.Sprintf("\tswitch v := %s.Variant.(type) {", recv)
+	}
+	enc = append([]string{head}, enc...)
 	enc = append(enc,
 		"\tdefault:",
 		fmt.Sprintf(
@@ -684,17 +693,17 @@ func buildUnionCodec(
 }
 
 // variantCase returns the encode and decode statements of the switch case for the
-// variant v of a union.
+// variant v of a union, and whether the variant carries a payload to encode.
 func (b *encoderBuilder) variantCase(
 	entry resolution.Type,
 	form resolution.UnionForm,
 	v resolution.UnionVariant,
 	baseEmbeds []string,
 	goName, recv string,
-) ([]string, []string, error) {
+) ([]string, []string, bool, error) {
 	embeds, inlineFields, err := variantEmbeds(entry, form, v, baseEmbeds, b.table)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, false, err
 	}
 	variantType := casing.VariantTypeName(goName, v.Name)
 	enc := []string{
@@ -710,17 +719,19 @@ func (b *encoderBuilder) variantCase(
 			"\t\tif err := v.%s.DecodeOrc(r); err != nil { return err }", embed,
 		))
 	}
+	usesValue := len(embeds) > 0
 	if len(inlineFields) > 0 {
 		fieldEnc, fieldDec, err := b.inlineVariantLines(inlineFields)
 		if err != nil {
-			return nil, nil, errors.Wrapf(err,
+			return nil, nil, false, errors.Wrapf(err,
 				"union %s variant %q: inline field codec", entry.Name, v.Name)
 		}
+		usesValue = usesValue || len(fieldEnc) > 0
 		enc = append(enc, fieldEnc...)
 		dec = append(dec, fieldDec...)
 	}
 	dec = append(dec, fmt.Sprintf("\t\t%s.Variant = v", recv))
-	return enc, dec, nil
+	return enc, dec, usesValue, nil
 }
 
 // variantEmbeds returns the Go names of the types that the variant v of a union embeds,

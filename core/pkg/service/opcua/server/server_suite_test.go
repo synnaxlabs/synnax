@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -25,8 +26,8 @@ import (
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -63,6 +64,7 @@ func createChannels(ctx SpecContext) {
 
 func TestServer(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service OPC UA Server Suite", SuiteConfig())
 }
 
@@ -78,10 +80,15 @@ type env struct {
 }
 
 // openEnv opens a server service on db with the services it depends on.
-func openEnv(ctx SpecContext, db *gorp.DB, sigs *signals.Provider) env {
+func openEnv(ctx SpecContext, db *gorp.DB) env {
 	GinkgoHelper()
 	var e env
-	MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+	MustOpen(
+		group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		),
+	)
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	e.status = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -109,7 +116,6 @@ func openEnv(ctx SpecContext, db *gorp.DB, sigs *signals.Provider) env {
 		Status:      e.status,
 		Secret:      e.secret,
 		Certificate: e.certs,
-		Signals:     sigs,
 	}))
 	return e
 }
@@ -130,6 +136,16 @@ func signed(trust server.ServerTrust) server.Security {
 	c.Policy = server.SecurityPolicyBasic256Sha256
 	c.ServerTrust = trust
 	return server.Security{Variant: server.SignSecurity{SecuredChannel: c}}
+}
+
+// encrypted returns a signed and encrypted connection under the Basic256Sha256 policy
+// that trusts the server as trust says.
+func encrypted(trust server.ServerTrust) server.Security {
+	var c server.SecuredChannel
+	c.SetDefaults()
+	c.Policy = server.SecurityPolicyBasic256Sha256
+	c.ServerTrust = trust
+	return server.Security{Variant: server.SignAndEncryptSecurity{SecuredChannel: c}}
 }
 
 // pinned returns the trust in the one server certificate stored under key.

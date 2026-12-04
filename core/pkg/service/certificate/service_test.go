@@ -41,7 +41,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/secret/grant"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	xaddress "github.com/synnaxlabs/x/address"
-	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/filter"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
@@ -81,8 +80,8 @@ func newEnv(
 }
 
 // newStore returns an env with the services that a certificate service needs, and no
-// certificate service.
-func newStore(ctx SpecContext) *env {
+// certificate service. Each of secretCfgs overrides the config of the secret service.
+func newStore(ctx SpecContext, secretCfgs ...secret.ServiceConfig) *env {
 	GinkgoHelper()
 	e := &env{}
 	e.now.Store(int64(telem.NewTimeStamp(start)))
@@ -99,13 +98,13 @@ func newStore(ctx SpecContext) *env {
 			Exec(ctx, e.db)).To(Succeed())
 	}
 	grants := MustOpen(grant.OpenService(ctx, grant.ServiceConfig{DB: e.db}))
-	e.secrets = MustOpen(secret.OpenService(ctx, secret.ServiceConfig{
+	e.secrets = MustOpen(secret.OpenService(ctx, append([]secret.ServiceConfig{{
 		DB:            e.db,
 		Grant:         grants,
 		Now:           e.clock,
 		EncryptionKey: secret.NewEncryptionKey(),
 		Rack:          coreRack,
-	}))
+	}}, secretCfgs...)...))
 	return e
 }
 
@@ -258,64 +257,6 @@ func fileOf(c certificate.Certificate) certificate.FileCertificate {
 	return f
 }
 
-// listener stands in for a record that uses a certificate.
-type listener struct {
-	Key         string          `json:"key"         msgpack:"key"`
-	Certificate certificate.Key `json:"certificate" msgpack:"certificate"`
-}
-
-func (l listener) GorpKey() string { return l.Key }
-
-func (l listener) EncodeOrc(w *orc.Writer) error {
-	w.String(l.Key)
-	w.Write(l.Certificate[:])
-	return nil
-}
-
-func (l *listener) DecodeOrc(r *orc.Reader) (err error) {
-	if l.Key, err = r.String(); err != nil {
-		return err
-	}
-	_, err = r.Read(l.Certificate[:])
-	return err
-}
-
-// use opens a listener table on the DB of e and creates the listener with key k, which
-// uses the certificate with key cert.
-func (e *env) use(ctx SpecContext, k string, cert certificate.Key) {
-	GinkgoHelper()
-	listeners := MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, listener]{
-		DB:   e.db,
-		Name: "listener",
-		References: []gorp.Reference[string, listener]{
-			gorp.NewKeyReference(
-				gorp.KeyReferenceConfig[string, listener, certificate.Key]{
-					Name:     "certificate",
-					Table:    "certificate",
-					OnDelete: gorp.Restrict,
-					Kind:     gorp.Use,
-					Targets: func(l *listener) []certificate.Key {
-						return []certificate.Key{l.Certificate}
-					},
-				},
-			),
-		},
-	}))
-	Expect(listeners.NewCreate().
-		Entry(&listener{Key: k, Certificate: cert}).
-		Exec(ctx, e.db)).To(Succeed())
-}
-
-// keyedFile returns a file certificate named "Plant" on coreRack with a private key
-// file.
-func keyedFile() certificate.Certificate {
-	c := file("Plant", coreRack)
-	variant := fileOf(c)
-	variant.PrivateKeyFile = new("client.pem")
-	c.Variant = variant
-	return c
-}
-
 // storedOf returns the stored variant of c.
 func storedOf(c certificate.Certificate) certificate.StoredCertificate {
 	GinkgoHelper()
@@ -331,7 +272,7 @@ func (e *env) create(
 ) certificate.Certificate {
 	GinkgoHelper()
 	Expect(e.write(ctx, func(w certificate.Writer) error {
-		return w.Set(ctx, &c, privateKey)
+		return w.Create(ctx, &c, privateKey)
 	})).To(Succeed())
 	return c
 }
@@ -599,7 +540,7 @@ var _ = Describe("Service", func() {
 				)
 				created := stored("Created", pemText)
 				Expect(e.write(ctx, func(w certificate.Writer) error {
-					if err := w.Set(ctx, &created, nil); err != nil {
+					if err := w.Create(ctx, &created, nil); err != nil {
 						return err
 					}
 					if err := w.Rename(ctx, renamed.Base().Key, "After"); err != nil {

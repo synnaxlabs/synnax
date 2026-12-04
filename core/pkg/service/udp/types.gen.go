@@ -12,6 +12,8 @@
 package udp
 
 import (
+	"github.com/synnaxlabs/synnax/pkg/service/bus"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/versions"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -45,10 +47,19 @@ func (r Remote) Validate() error {
 type Properties struct {
 	// LocalAddress is the local address to bind. Empty binds all interfaces.
 	LocalAddress string `json:"local_address" msgpack:"local_address"`
-	// LocalPort is the local port to bind. 0 lets the operating system pick one.
+	// LocalPort is the local port to bind. 0 lets the operating system pick one, and is
+	// valid only on a device with a remote.
 	LocalPort uint16 `json:"local_port" msgpack:"local_port"`
 	// Remote is where the device sends datagrams. Absent when it only receives.
 	Remote *Remote `json:"remote,omitzero" msgpack:"remote,omitempty"`
+	// Read holds the channels that deploying read tasks made for each message, keyed by
+	// the key of the read entry and the key of the message joined as <entry>#<message>.
+	// The next deploy reuses them.
+	Read map[string]bus.ReadChannels `json:"read" msgpack:"read"`
+	// Write holds the command channel that deploying write tasks made for each bound
+	// field, keyed by the key of the write target and the key of the field joined as
+	// <target>#<field>. The next deploy reuses them.
+	Write map[string]channel.Key `json:"write" msgpack:"write"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

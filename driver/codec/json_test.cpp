@@ -22,6 +22,7 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/enumeration/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/bench/alloc.h"
 #include "x/cpp/errors/errors.h"
@@ -221,30 +222,22 @@ TEST(JSON, RejectsDocumentThatIsNotJSON) {
     ASSERT_FALSE(message.has_value());
 }
 
-/// @brief it should give a timestamp field with a now default the time of each decode.
-TEST(JSON, DecodesNowDefault) {
-    auto m = reading<icd::TimestampJSONField>(x::telem::TIMESTAMP_T);
-    std::get<icd::TimestampJSONField>(m.payload.fields[0])
-        .default_ = icd::NowTimestampDefault{};
-    auto dec = ASSERT_NIL_P(JSON::create({m}));
-    const auto before = x::telem::TimeStamp::now();
-    ASSERT_EQ(ASSERT_NIL_P(dec.decode("{}")), std::size_t{0});
-    const auto stamp = dec.samples(0)[0].at<x::telem::TimeStamp>(0);
-    ASSERT_GE(stamp, before);
-    ASSERT_LE(stamp, x::telem::TimeStamp::now());
-}
-
-/// @brief it should give a UUID field with a random default a new UUID on each decode.
-TEST(JSON, DecodesRandomDefault) {
-    auto m = reading<icd::UuidJSONField>(x::telem::UUID_T);
-    std::get<icd::UuidJSONField>(m.payload.fields[0])
-        .default_ = icd::RandomUUIDDefault{};
-    auto dec = ASSERT_NIL_P(JSON::create({m}));
-    ASSERT_EQ(ASSERT_NIL_P(dec.decode("{}")), std::size_t{0});
-    const auto first = dec.samples(0)[0].uuids()[0];
-    ASSERT_EQ(ASSERT_NIL_P(dec.decode("{}")), std::size_t{0});
-    ASSERT_NE(first, x::uuid::NIL);
-    ASSERT_NE(dec.samples(0)[0].uuids()[0], first);
+/// @brief it should reject a document that is neither JSON nor UTF-8 for a field at the
+/// root of a document.
+TEST(JSON, RejectsBareDocumentThatIsNotUTF8) {
+    auto f = field<icd::StringJSONField>("state");
+    f.pointer = "";
+    auto dec = ASSERT_NIL_P(
+        JSON::create({{
+            .name = "state",
+            .payload = {.fields = {f}},
+            .bindings = {{.field = f.key, .data_type = x::telem::STRING_T}},
+        }})
+    );
+    const auto [message, err] = dec.decode("O\xffN");
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_EQ(err.data(), "invalid UTF-8");
+    ASSERT_FALSE(message.has_value());
 }
 
 /// @brief it should reject a JSON field whose default is not JSON text.
@@ -309,11 +302,35 @@ TEST(JSONEncoder, WritesNowDefault) {
     ASSERT_LE(second, x::telem::TimeStamp::now().nanoseconds());
 }
 
+/// @brief it should write a constant timestamp default in the time format of its field.
+TEST(JSONEncoder, WritesConstantTimestampDefaultInTimeFormat) {
+    auto v = field<icd::TimestampJSONField>("v");
+    v.time_format = "unix_ms";
+    v.default_ = icd::ConstantTimestampDefault{
+        .value = x::telem::TimeStamp(1500000000)
+    };
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(command({v})));
+    ASSERT_EQ(encoded(enc, {})["v"], 1500);
+}
+
+/// @brief it should reject a timestamp field with an unknown time format.
+TEST(JSONEncoder, RejectsUnknownTimeFormat) {
+    auto v = field<icd::TimestampJSONField>("v");
+    v.time_format = "unix_min";
+    const auto err = JSONEncoder::create(command({v}, {x::telem::TIMESTAMP_T})).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message command: field v: unknown time format \"unix_min\": expected "
+        "\"iso8601\", \"unix_sec\", \"unix_ms\", \"unix_us\", or \"unix_ns\""
+    );
+}
+
 /// @brief it should write a new UUID at each encode for a random default, bound or not.
 TEST(JSONEncoder, WritesRandomDefault) {
-    auto unbound = field<icd::UuidJSONField>("unbound");
+    auto unbound = field<icd::UUIDJSONField>("unbound");
     unbound.default_ = icd::RandomUUIDDefault{};
-    auto bound = field<icd::UuidJSONField>("bound");
+    auto bound = field<icd::UUIDJSONField>("bound");
     bound.default_ = icd::RandomUUIDDefault{};
     auto enc = ASSERT_NIL_P(
         JSONEncoder::create(command({bound, unbound}, {x::telem::UUID_T}))
@@ -368,7 +385,7 @@ TEST(JSONEncoder, RejectsMissingSampleWithNoDefault) {
 /// @brief it should write a generated default beside the value of a match rule, or as
 /// the value of a present rule.
 TEST(JSONEncoder, WritesGeneratedDefaultBesideMatch) {
-    auto id = field<icd::UuidJSONField>("id");
+    auto id = field<icd::UUIDJSONField>("id");
     id.default_ = icd::RandomUUIDDefault{};
     for (const auto &[rule, type]:
          std::vector<std::pair<icd::JSONMatch, nlohmann::json>>{
@@ -384,13 +401,40 @@ TEST(JSONEncoder, WritesGeneratedDefaultBesideMatch) {
     }
 }
 
-/// @brief it should reject a float default that is not finite.
-TEST(JSONEncoder, RejectsDefaultThatIsNotFinite) {
+/// @brief it should reject an infinite float default.
+TEST(JSONEncoder, RejectsInfiniteDefault) {
     auto v = field<icd::FloatJSONField>("v");
     v.default_ = std::numeric_limits<double>::infinity();
     const auto err = JSONEncoder::create(command({v})).second;
     ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
-    ASSERT_EQ(err.data(), "message command: field v: default: must be finite");
+    ASSERT_EQ(err.data(), "message command: field v: default: cannot be infinite");
+}
+
+/// @brief it should reject a NaN default of a field with no channel, and fail only the
+/// payload that sends the NaN default of a bound field.
+TEST(JSONEncoder, DefersNaNDefaultOfBoundField) {
+    auto v = field<icd::FloatJSONField>("v");
+    v.default_ = std::numeric_limits<double>::quiet_NaN();
+    const auto err = JSONEncoder::create(command({v})).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message command: field v: default: NaN is not a JSON number"
+    );
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(command({v}, {x::telem::FLOAT64_T})));
+    const auto empty = series_of(x::telem::Series(x::telem::FLOAT64_T, 0));
+    ASSERT_TRUE(enc.ready(empty));
+    std::vector<std::uint8_t> payload;
+    const auto encode_err = enc.encode(empty, payload);
+    ASSERT_OCCURRED_AS(encode_err, x::errors::VALIDATION);
+    ASSERT_EQ(
+        encode_err.data(),
+        "message command: field v: default: NaN is not a JSON number"
+    );
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(2.0))),
+        (nlohmann::json{{"v", 2}})
+    );
 }
 
 /// @brief it should reject a NaN sample for a float field, in encode and in check.
@@ -703,6 +747,301 @@ TEST(JSON, NamesMessageOfFailure) {
     ASSERT_EQ(
         dec.failures(1)[0].error.data(),
         "message status: field count: 1.5 is not an integer"
+    );
+}
+
+namespace {
+/// @brief returns an enumeration named Valve with the entries closed, open, and half,
+/// whose values are 0, 1, and 0.5.
+synnax::enumeration::Enumeration valve() {
+    return {
+        .key = x::uuid::create(),
+        .name = "Valve",
+        .entries = {
+            {.key = "closed", .value = 0, .name = "Closed"},
+            {.key = "open", .value = 1, .name = "Open"},
+            {.key = "half", .value = 0.5, .name = "Half"},
+        },
+    };
+}
+
+/// @brief returns en by its key.
+Enumerations held(const synnax::enumeration::Enumeration &en) {
+    return {{en.key, en}};
+}
+
+/// @brief returns a field of type F named name at /name whose words link en. Two words
+/// name the entry open.
+template<typename F>
+F worded(const synnax::enumeration::Enumeration &en, const std::string &name = "v") {
+    auto f = field<F>(name);
+    f.states = icd::States{
+        .enumeration = en.key,
+        .words = {
+            {.text = "SHUT", .entry = "closed"},
+            {.text = "OPEN", .entry = "open"},
+            {.text = "OPENED", .entry = "open"},
+        },
+    };
+    return f;
+}
+
+/// @brief returns a message named reading with f bound to a channel of dt, that holds
+/// enumerations.
+JSONMessage reading_of(
+    const icd::JSONField &f,
+    const x::telem::DataType &dt,
+    const Enumerations &enumerations
+) {
+    return {
+        .name = "reading",
+        .payload = {.fields = {f}},
+        .bindings = {{.field = icd::base(f).key, .data_type = dt}},
+        .enumerations = enumerations,
+    };
+}
+
+/// @brief returns the one sample of type T that a decoder for m gives doc.
+template<typename T>
+T decoded(const JSONMessage &m, const std::string &doc) {
+    auto dec = ASSERT_NIL_P(JSON::create({m}));
+    EXPECT_EQ(ASSERT_NIL_P(dec.decode(doc)), std::size_t{0});
+    EXPECT_TRUE(dec.failures(0).empty());
+    return dec.samples(0)[0].at<T>(0);
+}
+}
+
+/// @brief it should decode each word as the value of its entry, and a number as itself.
+TEST(JSON, DecodesWordsAsEntryValues) {
+    const auto en = valve();
+    const auto m = reading_of(
+        worded<icd::IntegerJSONField>(en),
+        x::telem::INT64_T,
+        held(en)
+    );
+    ASSERT_EQ(decoded<std::int64_t>(m, R"({"v": "SHUT"})"), 0);
+    ASSERT_EQ(decoded<std::int64_t>(m, R"({"v": "OPENED"})"), 1);
+    ASSERT_EQ(decoded<std::int64_t>(m, R"({"v": 7})"), 7);
+}
+
+/// @brief it should decode a word as the value of its entry, with no scale.
+TEST(JSON, DecodesWordWithNoScale) {
+    const auto en = valve();
+    auto f = worded<icd::FloatJSONField>(en);
+    f.scale = 10;
+    const auto m = reading_of(f, x::telem::FLOAT64_T, held(en));
+    ASSERT_EQ(decoded<double>(m, R"({"v": "OPEN"})"), 1);
+    ASSERT_EQ(decoded<double>(m, R"({"v": 0.1})"), 1);
+}
+
+/// @brief it should decode no value as the default of a field with words, an entry
+/// value with no scale.
+TEST(JSON, DecodesDefaultOfWordsWithNoScale) {
+    const auto en = valve();
+    auto fl = worded<icd::FloatJSONField>(en);
+    fl.scale = 10;
+    fl.offset = 5;
+    fl.default_ = 1.0;
+    ASSERT_EQ(decoded<double>(reading_of(fl, x::telem::FLOAT64_T, held(en)), "{}"), 1);
+    auto in = worded<icd::IntegerJSONField>(en);
+    in.scale = 10;
+    in.offset = 5;
+    in.default_ = 1;
+    ASSERT_EQ(decoded<double>(reading_of(in, x::telem::FLOAT64_T, held(en)), "{}"), 1);
+}
+
+/// @brief it should decode a word of a boolean field.
+TEST(JSON, DecodesWordOfBoolean) {
+    const auto en = valve();
+    const auto m = reading_of(
+        worded<icd::BooleanJSONField>(en),
+        x::telem::UINT8_T,
+        held(en)
+    );
+    ASSERT_EQ(decoded<std::uint8_t>(m, R"({"v": "OPEN"})"), 1);
+}
+
+/// @brief it should list a word that names no entry as a failure.
+TEST(JSON, ListsWordWithNoEntry) {
+    const auto en = valve();
+    auto dec = ASSERT_NIL_P(
+        JSON::create(
+            {reading_of(worded<icd::IntegerJSONField>(en), x::telem::INT64_T, held(en))}
+        )
+    );
+    ASSERT_EQ(ASSERT_NIL_P(dec.decode(R"({"v": "STUCK"})")), std::size_t{0});
+    ASSERT_EQ(dec.failures(0).size(), 1U);
+    ASSERT_OCCURRED_AS(dec.failures(0)[0].error, x::errors::VALIDATION);
+    ASSERT_EQ(
+        dec.failures(0)[0].error.data(),
+        R"(field v: unknown enum label "STUCK")"
+    );
+}
+
+/// @brief it should reject a field whose enumeration the message does not hold.
+TEST(JSON, RejectsMissingEnumeration) {
+    const auto en = valve();
+    const auto m = reading_of(worded<icd::IntegerJSONField>(en), x::telem::INT64_T, {});
+    const auto err = JSON::create({m}).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message reading: field v: states: enumeration " + en.key.to_string() +
+            " does not exist"
+    );
+}
+
+/// @brief it should reject a word whose entry names no entry of the enumeration.
+TEST(JSON, RejectsWordWithUnknownEntry) {
+    const auto en = valve();
+    auto f = field<icd::IntegerJSONField>("v");
+    f.states = icd::States{
+        .enumeration = en.key,
+        .words = {{.text = "STUCK", .entry = "stuck"}},
+    };
+    const auto err = JSON::create({reading_of(f, x::telem::INT64_T, held(en))}).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        R"(message reading: field v: states: enumeration "Valve" has no entry "stuck")"
+    );
+}
+
+/// @brief it should reject an entry value that the channel cannot hold.
+TEST(JSON, RejectsEntryValueChannelCannotHold) {
+    const auto en = valve();
+    auto f = field<icd::IntegerJSONField>("v");
+    f.states = icd::States{
+        .enumeration = en.key,
+        .words = {{.text = "MID", .entry = "half"}},
+    };
+    const auto err = JSON::create({reading_of(f, x::telem::INT64_T, held(en))}).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        R"(message reading: field v: enum label "MID": 0.5 is not an integer)"
+    );
+}
+
+/// @brief it should write the first word of the entry that has the value of a sample.
+TEST(JSONEncoder, WritesFirstWordOfEntry) {
+    const auto en = valve();
+    auto m = command({worded<icd::IntegerJSONField>(en)}, {x::telem::INT64_T});
+    m.enumerations = held(en);
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(m));
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(std::int64_t{1}))),
+        (nlohmann::json{{"v", "OPEN"}})
+    );
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(std::int64_t{0}))),
+        (nlohmann::json{{"v", "SHUT"}})
+    );
+}
+
+/// @brief it should reject a sample that no word has, in encode and in check.
+TEST(JSONEncoder, RejectsValueWithNoWord) {
+    const auto en = valve();
+    auto m = command({worded<icd::IntegerJSONField>(en)}, {x::telem::INT64_T});
+    m.enumerations = held(en);
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(m));
+    const auto samples = series_of(x::telem::Series(std::int64_t{5}));
+    std::vector<std::uint8_t> payload;
+    const auto err = enc.encode(samples, payload);
+    ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
+    ASSERT_EQ(err.data(), "message command: field v: no word has the value 5");
+    const auto check_err = enc.check(0, samples[0], 0);
+    ASSERT_OCCURRED_AS(check_err, x::errors::VALIDATION);
+    ASSERT_EQ(check_err.data(), err.data());
+}
+
+/// @brief it should write a number when the states of a field have no words.
+TEST(JSONEncoder, WritesNumberForStatesWithNoWords) {
+    const auto en = valve();
+    auto f = field<icd::IntegerJSONField>("v");
+    f.states = icd::States{.enumeration = en.key};
+    auto m = command({f}, {x::telem::INT64_T});
+    m.enumerations = held(en);
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(m));
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(std::int64_t{5}))),
+        (nlohmann::json{{"v", 5}})
+    );
+}
+
+/// @brief it should write the word of the default of a field with no channel, which
+/// takes no scale.
+TEST(JSONEncoder, WritesWordOfUnboundDefault) {
+    const auto en = valve();
+    auto mode = worded<icd::IntegerJSONField>(en, "mode");
+    mode.default_ = 1;
+    mode.scale = 10;
+    mode.offset = 5;
+    auto m = command({worded<icd::IntegerJSONField>(en), mode}, {x::telem::INT64_T});
+    m.enumerations = held(en);
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(m));
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(std::int64_t{0}))),
+        (nlohmann::json{{"v", "SHUT"}, {"mode", "OPEN"}})
+    );
+}
+
+/// @brief it should write the word of the default of a bound field with no sample.
+TEST(JSONEncoder, WritesWordOfBoundDefault) {
+    const auto en = valve();
+    auto mode = worded<icd::IntegerJSONField>(en, "mode");
+    mode.default_ = 0;
+    auto m = command({mode}, {x::telem::INT64_T});
+    m.enumerations = held(en);
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(m));
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(x::telem::INT64_T, 0))),
+        (nlohmann::json{{"mode", "SHUT"}})
+    );
+}
+
+/// @brief it should reject a default that no word has for a field with no channel, and
+/// fail only the payload that sends it for a bound field.
+TEST(JSONEncoder, RejectsDefaultWithNoWord) {
+    const auto en = valve();
+    auto mode = worded<icd::IntegerJSONField>(en, "mode");
+    mode.default_ = 5;
+    auto unbound = command(
+        {worded<icd::IntegerJSONField>(en), mode},
+        {x::telem::INT64_T}
+    );
+    unbound.enumerations = held(en);
+    const auto err = JSONEncoder::create(unbound).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message command: field mode: default: no word has the value 5"
+    );
+    auto bound = command({mode}, {x::telem::INT64_T});
+    bound.enumerations = held(en);
+    auto enc = ASSERT_NIL_P(JSONEncoder::create(bound));
+    const auto empty = series_of(x::telem::Series(x::telem::INT64_T, 0));
+    ASSERT_TRUE(enc.ready(empty));
+    std::vector<std::uint8_t> payload;
+    const auto encode_err = enc.encode(empty, payload);
+    ASSERT_OCCURRED_AS(encode_err, x::errors::VALIDATION);
+    ASSERT_EQ(encode_err.data(), err.data());
+    ASSERT_EQ(
+        encoded(enc, series_of(x::telem::Series(std::int64_t{1}))),
+        (nlohmann::json{{"mode", "OPEN"}})
+    );
+}
+
+/// @brief it should reject a field whose enumeration the message does not hold.
+TEST(JSONEncoder, RejectsMissingEnumeration) {
+    const auto en = valve();
+    const auto m = command({worded<icd::IntegerJSONField>(en)}, {x::telem::INT64_T});
+    const auto err = JSONEncoder::create(m).second;
+    ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message command: field v: states: enumeration " + en.key.to_string() +
+            " does not exist"
     );
 }
 }

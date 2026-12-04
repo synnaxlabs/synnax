@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.modbus import server
+from synnax.modbus.client import Client
 from synnax.modbus.types import (
     MAKE,
     MODEL,
@@ -43,6 +45,7 @@ __all__ = [
     "MODEL",
     "BaseReadChannel",
     "BaseWriteChannel",
+    "Client",
     "CoilReadChannel",
     "CoilWriteChannel",
     "Device",
@@ -65,4 +68,5 @@ __all__ = [
     "WriteChannel",
     "WriteConfig",
     "WriteTask",
+    "server",
 ]

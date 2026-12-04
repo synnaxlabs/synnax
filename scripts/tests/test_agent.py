@@ -15,23 +15,30 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 from scripts_common import FakeBlob, FakeGH
 
 from agent.agent import (
     LIMITED,
+    PERMISSIONS,
     REJECTED,
+    App,
     Options,
     agent_command,
     branch_name,
     default_title,
+    gh_auth,
     git_auth,
     instructions,
+    keep_token,
     main,
     parse,
     private_env,
@@ -75,6 +82,12 @@ class TestParse:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x"], env={})
 
+    def test_should_reject_an_app_for_a_private_report(self) -> None:
+        argv = ["--prompt", "x", "--agent", "claude", "--output", "report"]
+        argv += ["--recipient", "key.asc", "--app", "c", "--app-key-fd", "3"]
+        with pytest.raises(SystemExit):
+            parse(argv, env={})
+
     def test_should_reject_a_comment_without_a_pr(self) -> None:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x", "--agent", "claude", "--output", "comment"], env={})
@@ -88,6 +101,23 @@ class TestParse:
     def test_should_reject_a_turn_limit_for_codex(self) -> None:
         with pytest.raises(SystemExit):
             parse(["--prompt", "x", "--agent", "codex", "--max-turns", "5"], env={})
+
+    def test_should_reject_a_sandbox_for_codex(self) -> None:
+        with pytest.raises(SystemExit):
+            parse(["--prompt", "x", "--agent", "codex", "--sandbox"], env={})
+
+    def test_should_take_a_sandbox_for_claude(self) -> None:
+        argv = ["--prompt", "x", "--agent", "claude", "--sandbox"]
+        assert parse(argv, env={}).sandbox
+
+    def test_should_take_directories_for_the_sandbox(self, tmp_path: Path) -> None:
+        argv = ["--prompt", "x", "--agent", "claude", "--sandbox"]
+        argv += ["--add-dir", str(tmp_path / "a"), "--add-dir", str(tmp_path / "b")]
+        assert parse(argv, env={}).add_dirs == [tmp_path / "a", tmp_path / "b"]
+
+    def test_should_reject_a_directory_without_the_sandbox(self) -> None:
+        with pytest.raises(SystemExit):
+            parse(["--prompt", "x", "--agent", "claude", "--add-dir", "d"], env={})
 
     def test_should_split_labels(self) -> None:
         argv = ["--prompt", "x", "--agent", "claude", "--labels", "a, b,,c"]
@@ -118,12 +148,12 @@ class TestSkillPrompt:
     """Tests for spelling out slash skills for Codex."""
 
     def test_should_spell_out_a_known_skill(self, tmp_path: Path) -> None:
-        skill = tmp_path / ".claude/skills/flake-hunt/SKILL.md"
+        skill = tmp_path / ".agents/skills/flake-hunt/SKILL.md"
         skill.parent.mkdir(parents=True)
         skill.write_text("x")
         got = skill_prompt("/flake-hunt core", root=tmp_path)
         assert got == (
-            "Follow the instructions in `.claude/skills/flake-hunt/SKILL.md`."
+            "Follow the instructions in `.agents/skills/flake-hunt/SKILL.md`."
             " Arguments: core"
         )
 
@@ -146,6 +176,60 @@ class TestAgentCommand:
         assert "--dangerously-skip-permissions" in cmd
         assert cmd[cmd.index("--max-turns") + 1] == "40"
         assert cmd[cmd.index("--model") + 1] == "opus"
+        assert "--disallowedTools" not in cmd
+        assert "--add-dir" not in cmd
+        settings = json.loads(cmd[cmd.index("--settings") + 1])
+        assert settings == {"attribution": {"commit": "", "pr": ""}}
+
+    def test_should_confine_a_sandboxed_claude(self, tmp_path: Path) -> None:
+        opts = Options(prompt="p", agent="claude", output="report", sandbox=True)
+        cmd = agent_command(opts, prompt="p", out=tmp_path)
+        tools = cmd[cmd.index("--disallowedTools") + 1].split(",")
+        assert set(tools) == {"Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch"}
+        settings = json.loads(cmd[cmd.index("--settings") + 1])
+        assert settings["attribution"] == {"commit": "", "pr": ""}
+        assert settings["sandbox"] == {
+            "enabled": True,
+            "failIfUnavailable": True,
+            "allowUnsandboxedCommands": False,
+            "network": {"strictAllowlist": True, "allowedDomains": []},
+            "filesystem": {
+                "denyRead": ["/run/docker.sock", "~/.gitconfig", "~/.config/git"]
+            },
+            "credentials": {
+                "envVars": [
+                    {"name": "ANTHROPIC_API_KEY", "mode": "deny"},
+                    {"name": "ANTHROPIC_AUTH_TOKEN", "mode": "deny"},
+                    {"name": "BLOB_READ_WRITE_TOKEN", "mode": "deny"},
+                    {"name": "CLAUDE_CODE_OAUTH_TOKEN", "mode": "deny"},
+                    {"name": "GH_TOKEN", "mode": "deny"},
+                    {"name": "GITHUB_TOKEN", "mode": "deny"},
+                    {"name": "SYNNAX_LICENSE_KEY", "mode": "deny"},
+                ]
+            },
+        }
+        assert settings["permissions"] == {
+            "blockReadsOutsideWorkingDirectories": True,
+            "additionalDirectories": [str(tmp_path)],
+        }
+
+    def test_should_let_a_sandboxed_claude_read_only_its_directories(
+        self, tmp_path: Path
+    ) -> None:
+        opts = Options(
+            prompt="p",
+            agent="claude",
+            output="report",
+            sandbox=True,
+            add_dirs=[tmp_path / "posthog"],
+        )
+        cmd = agent_command(opts, prompt="p", out=tmp_path / "out")
+        settings = json.loads(cmd[cmd.index("--settings") + 1])
+        dirs = settings["permissions"]["additionalDirectories"]
+        assert dirs == [str(tmp_path / "out"), str(tmp_path / "posthog")]
+        # An --add-dir directory is a source of skills, which a sandboxed command could
+        # write.
+        assert "--add-dir" not in cmd
 
     def test_should_build_a_codex_command(self, tmp_path: Path) -> None:
         cmd = agent_command(
@@ -161,6 +245,12 @@ class TestAgentCommand:
 
 class TestInstructions:
     """Tests for the delivery instructions given to the agent."""
+
+    def test_should_tell_a_sandboxed_agent_where_to_write(self, tmp_path: Path) -> None:
+        opts = Options(prompt="p", agent="claude", output="report", sandbox=True)
+        text = instructions(opts, out=tmp_path)
+        assert "no network" in text
+        assert f"under `{tmp_path}`" in text
 
     def test_should_commit_to_the_pr_when_commenting(self, tmp_path: Path) -> None:
         text = instructions(
@@ -229,7 +319,6 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(root)
     monkeypatch.setenv("AGENT_GIT_NAME", "Synnax Claude Code[bot]")
     monkeypatch.setenv("AGENT_GIT_EMAIL", "1+bot@users.noreply.github.com")
-    monkeypatch.setenv("GH_TOKEN", "token")
     monkeypatch.setenv("BLOB_READ_WRITE_TOKEN", "token")
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     return root
@@ -336,25 +425,11 @@ class TestMain:
         assert not output.exists()
         assert git(repo, "rev-list", "--count", "HEAD") == "1"
 
-    @pytest.mark.skipif(sys.platform == "win32", reason="fake agent is a script")
-    def test_should_let_a_report_agent_push(
-        self,
-        repo: Path,
-        tmp_path: Path,
-        capsys: pytest.CaptureFixture[str],
-    ) -> None:
-        agent = tmp_path / "env-agent"
-        agent.write_text(f'#!/bin/sh\n{RESULT} "auth=$GIT_CONFIG_KEY_0"\n')
-        agent.chmod(0o755)
-        argv = ["--prompt", "Hunt", "--agent", "claude", "--bin", str(agent)]
-        assert main([*argv, "--output", "report"]) == 0
-        assert "auth=http.https://github.com/.extraheader" in capsys.readouterr().out
+    def test_should_let_a_report_agent_push(self, tmp_path: Path) -> None:
         text = instructions(
             Options(prompt="p", agent="claude", output="report"), out=tmp_path
         )
         assert "Never push" not in text
-        assert main([*argv, "--output", "report", "--dry-run"]) == 0
-        assert "auth=\n" in capsys.readouterr().out
         dry = instructions(
             Options(prompt="p", agent="claude", output="report", dry_run=True),
             out=tmp_path,
@@ -628,8 +703,224 @@ class TestDelivery:
         else:
             pytest.fail(f"process {child} still runs")
 
-    def test_should_send_the_app_token_to_git(self) -> None:
-        env = git_auth({"GH_TOKEN": "abc"})
-        assert env["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
-        encoded = env["GIT_CONFIG_VALUE_0"].removeprefix("AUTHORIZATION: basic ")
-        assert base64.b64decode(encoded) == b"x-access-token:abc"
+
+class FakeGitHub:
+    """A local GitHub API that mints an installation token for the App of one
+    installation. Records each request. Answers the next ones with `failures`: a status
+    fails a request, and bytes are the body of a 200 reply."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str, dict[str, str], Any]] = []
+        self.failures: list[int | bytes] = []
+        self.minted = 0
+        self._minted = threading.Condition()
+        fake = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                self._answer({"id": 42})
+
+            def do_POST(self) -> None:
+                with fake._minted:
+                    self._answer({"token": f"ghs_{fake.minted + 1}"})
+
+            def _answer(self, reply: dict[str, Any]) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length)) if length else None
+                headers = {k.lower(): v for k, v in self.headers.items()}
+                fake.requests.append((self.command, self.path, headers, body))
+                failure = fake.failures.pop(0) if fake.failures else 200
+                if isinstance(failure, bytes):
+                    status, data = 200, failure
+                else:
+                    status, data = failure, json.dumps(reply).encode()
+                if failure == 200 and self.command == "POST":
+                    fake.minted += 1
+                    fake._minted.notify_all()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                pass
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def wait_minted(self, count: int) -> None:
+        """Waits until the fake has minted count tokens."""
+        with self._minted:
+            if not self._minted.wait_for(lambda: self.minted >= count, timeout=10):
+                pytest.fail(f"minted {self.minted} tokens, not {count}")
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()
+
+
+@pytest.fixture
+def github() -> Iterator[FakeGitHub]:
+    github = FakeGitHub()
+    yield github
+    github.close()
+
+
+@pytest.fixture(scope="module")
+def key(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """An RSA private key in PEM, beside its public key as `public.pem`."""
+    root = tmp_path_factory.mktemp("key")
+    private, public = root / "private.pem", root / "public.pem"
+    subprocess.run(
+        ["openssl", "genrsa", "-out", str(private), "2048"],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        ["openssl", "rsa", "-in", str(private), "-pubout", "-out", str(public)],
+        check=True,
+        capture_output=True,
+    )
+    return private
+
+
+def b64url_decode(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="signs through /dev/fd")
+class TestAppToken:
+    """Tests for minting and refreshing GitHub App installation tokens."""
+
+    def test_should_mint_a_token_for_the_repository_alone(
+        self, key: Path, github: FakeGitHub, tmp_path: Path
+    ) -> None:
+        app = App(
+            client_id="Iv1.abc",
+            key=key.read_bytes(),
+            repo="synnaxlabs/synnax",
+            api=github.url,
+        )
+        assert app.mint() == "ghs_1"
+        [(_, installation, _, _), (_, mint, headers, body)] = github.requests
+        assert installation == "/repos/synnaxlabs/synnax/installation"
+        assert mint == "/app/installations/42/access_tokens"
+        assert body == {"repositories": ["synnax"], "permissions": PERMISSIONS}
+        jwt = headers["authorization"].removeprefix("Bearer ")
+        header, claims, signature = jwt.split(".")
+        assert json.loads(b64url_decode(header))["alg"] == "RS256"
+        payload = json.loads(b64url_decode(claims))
+        assert payload["iss"] == "Iv1.abc"
+        assert payload["exp"] - payload["iat"] == 600
+        (tmp_path / "data").write_text(f"{header}.{claims}")
+        (tmp_path / "sig").write_bytes(b64url_decode(signature))
+        verify = [
+            "openssl",
+            "dgst",
+            "-sha256",
+            "-verify",
+            str(key.parent / "public.pem"),
+            "-signature",
+            str(tmp_path / "sig"),
+            str(tmp_path / "data"),
+        ]
+        subprocess.run(verify, check=True, capture_output=True)
+
+    def test_should_replace_the_token_and_retry_a_failed_refresh(
+        self,
+        key: Path,
+        github: FakeGitHub,
+        tmp_path: Path,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        app = App(client_id="c", key=key.read_bytes(), repo="o/r", api=github.url)
+        token = tmp_path / "token"
+        github.failures = [200, 200, 502, b"<html>"]
+        stop = keep_token(app, path=token, masked=True, refresh=0.01, retry=0.01)
+        github.wait_minted(2)
+        stop()
+        assert token.read_text() == f"ghs_{github.minted}"
+        captured = capfd.readouterr()
+        masks = [f"::add-mask::ghs_{n}" for n in range(1, github.minted + 1)]
+        assert captured.out.splitlines() == masks
+        assert "HTTPError" in captured.err
+        assert "JSONDecodeError" in captured.err
+
+    def test_should_fail_when_the_first_mint_fails(
+        self, key: Path, github: FakeGitHub, tmp_path: Path
+    ) -> None:
+        app = App(client_id="c", key=key.read_bytes(), repo="o/r", api=github.url)
+        github.failures = [401]
+        with pytest.raises(urllib.error.HTTPError, match="401"):
+            keep_token(app, path=tmp_path / "token", masked=False)
+
+    def test_should_give_git_the_current_token(self, tmp_path: Path) -> None:
+        token = tmp_path / "token"
+        env = git_auth(dict(os.environ), token=token)
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        fill = ["git", "credential", "fill"]
+        request = "protocol=https\nhost=github.com\npath=synnaxlabs/synnax.git\n\n"
+        for value in ("first", "second"):
+            token.write_text(value)
+            out = subprocess.run(
+                fill, input=request, env=env, capture_output=True, text=True
+            ).stdout
+            assert "username=x-access-token\n" in out
+            assert f"password={value}\n" in out
+
+    def test_should_give_gh_the_current_token(self, tmp_path: Path) -> None:
+        real = tmp_path / "real"
+        real.mkdir()
+        (real / "gh").write_text('#!/bin/sh\necho "$GH_TOKEN $*"\n')
+        (real / "gh").chmod(0o755)
+        token = tmp_path / "app" / "token"
+        token.parent.mkdir()
+        env = gh_auth({"PATH": f"{real}:/usr/bin:/bin"}, token=token)
+        for value in ("first", "second"):
+            token.write_text(value)
+            out = subprocess.run(
+                ["gh", "pr", "list"], env=env, capture_output=True, text=True
+            ).stdout
+            assert out == f"{value} pr list\n"
+
+    @pytest.mark.parametrize(("flags", "pushes"), [([], True), (["--dry-run"], False)])
+    def test_should_give_a_report_agent_the_minted_token(
+        self,
+        repo: Path,
+        key: Path,
+        github: FakeGitHub,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        flags: list[str],
+        pushes: bool,
+    ) -> None:
+        real = tmp_path / "real"
+        real.mkdir()
+        (real / "gh").write_text('#!/bin/sh\necho "$GH_TOKEN"\n')
+        (real / "gh").chmod(0o755)
+        monkeypatch.setenv("PATH", f"{real}:{os.environ['PATH']}")
+        monkeypatch.setenv("GITHUB_API_URL", github.url)
+        monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+        monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        monkeypatch.setenv("GITHUB_ACTIONS", "true")
+        agent = tmp_path / "gh-agent"
+        agent.write_text(
+            "#!/bin/sh\n"
+            "git=$(printf 'protocol=https\\nhost=github.com\\n\\n' |"
+            " GIT_TERMINAL_PROMPT=0 git credential fill 2>/dev/null |"
+            " grep password)\n"
+            f'{RESULT} "gh=$(gh auth token) git=$git"\n'
+        )
+        agent.chmod(0o755)
+        read_end, write_end = os.pipe()
+        os.write(write_end, key.read_bytes())
+        os.close(write_end)
+        argv = ["--prompt", "Audit", "--agent", "claude", "--bin", str(agent)]
+        argv += ["--output", "report", "--app", "c", "--app-key-fd", str(read_end)]
+        assert main([*argv, *flags]) == 0
+        git_auth = "password=ghs_1" if pushes else ""
+        out = capsys.readouterr().out
+        assert out == f"::add-mask::ghs_1\ngh=ghs_1 git={git_auth}\n"

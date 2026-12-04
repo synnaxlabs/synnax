@@ -183,7 +183,7 @@ describe("rack tree item", () => {
     expect(await screen.findByText("Delete")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Create Arc automation")).toBeNull();
-    expect(screen.queryByText("Copy properties")).toBeNull();
+    expect(screen.queryByText("Copy as JSON")).toBeNull();
   });
 
   it("should delete the rack on the Core after confirmation", async () => {
@@ -311,7 +311,7 @@ describe("copy properties", () => {
     const writeText = stubClipboardWriteText();
     const r = await createRack();
     await renderMenu([r]);
-    fireEvent.click(await screen.findByText("Copy properties"));
+    fireEvent.click(await screen.findByText("Copy as JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(binary.JSON_CODEC.encodeString(r.payload)),
     );
@@ -322,7 +322,7 @@ describe("permission to write the rack", () => {
   it("should withhold rename, arc creation, and delete from a viewer", async () => {
     const r = await createArcRack();
     await renderMenu([r], await roles.get("Viewer"));
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Create Arc automation")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();
@@ -331,7 +331,7 @@ describe("permission to write the rack", () => {
   it("should withhold the OPC UA Driver certificate from a viewer", async () => {
     const { rack: r } = await createOPCUARackWithScanner();
     await renderMenu([r], await roles.get("Viewer"));
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Show OPC UA Driver certificate")).toBeNull();
   });
 

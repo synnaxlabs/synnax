@@ -39,7 +39,7 @@ export interface TickSegment {
   /** The decimal positions across the axis that the segment fills. */
   position: bounds.Bounds;
   /** Takes a decimal position across the axis and returns the value there. */
-  decimalToDataScale: scale.Scale;
+  decimalToDataScale: scale.Transform;
 }
 
 export interface TickFactory {
@@ -60,7 +60,7 @@ type ParsedTickFactoryProps = z.infer<typeof tickFactoryProps>;
 
 export interface TickFactoryRenderParams {
   /** Scale takes a value in decimal space and returns the corresponding data value. */
-  decimalToDataScale: scale.Scale;
+  decimalToDataScale: scale.Transform;
   /** Size is the length of the axis in pixels. */
   size: number;
   /**

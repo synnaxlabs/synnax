@@ -322,7 +322,13 @@ create_server_identity(const x::telem::TimeSpan validity = x::telem::DAY) {
 
 struct ServerConfig {
     std::vector<TestNode> test_nodes;
-    std::uint16_t port = 4840; // Default OPC UA port
+    /// @brief the address that the server listens on. Empty listens on every
+    /// interface, where each address family gets its own port when port is 0.
+    std::string host = "127.0.0.1";
+    /// @brief the port that the server listens on. 0 binds a free port, which the
+    /// server keeps across restarts. A restart fails if another socket took the port
+    /// while the server was down.
+    std::uint16_t port = 0;
     std::uint16_t max_sessions = 0; // 0 = unlimited (open62541 default)
     /// @brief the certificate and key that the server presents. Without one, the
     /// server offers only the None security policy.
@@ -362,6 +368,8 @@ struct ServerConfig {
     /// @brief the usernames and passwords that the server accepts besides anonymous
     /// logins. The server accepts a password only on an encrypted channel.
     std::vector<std::pair<std::string, std::string>> users;
+    /// @brief whether the server refuses anonymous logins.
+    bool anonymous_disabled = false;
 
     // Create default test nodes for comprehensive testing
     static ServerConfig create_default() {
@@ -614,19 +622,24 @@ public:
         thread = std::thread(&Server::run, this);
     }
 
-    /// @brief blocks until the server is ready to accept connections or timeout
-    /// expires.
-    /// @param timeout maximum time to wait for server readiness.
-    /// @return true if server is ready, false if timeout expired.
-    [[nodiscard]] bool wait_until_ready(
-        std::chrono::milliseconds timeout = std::chrono::milliseconds(5000)
-    ) const {
-        const auto start = std::chrono::steady_clock::now();
-        while (!ready.load() && running.load()) {
-            if (std::chrono::steady_clock::now() - start >= timeout) return false;
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        return ready.load();
+    /// @brief blocks until the server accepts connections or fails to start.
+    /// @return true if the server is ready, false if it failed to start.
+    [[nodiscard]] bool wait_until_ready() const {
+        std::unique_lock lock(this->state_mu);
+        this->state_cv.wait(lock, [this] { return this->ready || this->exited; });
+        return this->ready;
+    }
+
+    /// @brief returns the port that the server listens on. Valid after
+    /// wait_until_ready.
+    [[nodiscard]] std::uint16_t port() const {
+        std::lock_guard lock(this->state_mu);
+        return this->cfg.port;
+    }
+
+    /// @brief returns the opc.tcp URL of the server. Valid after wait_until_ready.
+    [[nodiscard]] std::string endpoint() const {
+        return "opc.tcp://" + this->cfg.host + ":" + std::to_string(this->port());
     }
 
     void stop() {
@@ -906,15 +919,38 @@ private:
 public:
     void run() {
         serve();
-        exited = true;
+        {
+            std::lock_guard lock(this->state_mu);
+            exited = true;
+        }
+        this->state_cv.notify_all();
     }
 
 private:
     std::atomic<bool> exited{false};
+    /// @brief guards the ready and exited transitions that wait_until_ready waits on.
+    mutable std::mutex state_mu;
+    mutable std::condition_variable state_cv;
     /// @brief guards loop, which stop() cancels from another thread.
     std::mutex loop_mu;
     /// @brief the running server's event loop, or nullptr when there is none.
     UA_EventLoop *loop = nullptr;
+
+    /// @brief returns the port of the first discovery URL with a port, which is the
+    /// port the server bound.
+    static std::uint16_t bound_port(const UA_ServerConfig &config) {
+        const auto &desc = config.applicationDescription;
+        for (size_t i = 0; i < desc.discoveryUrlsSize; ++i) {
+            UA_String host = UA_STRING_NULL;
+            UA_UInt16 port = 0;
+            UA_String path = UA_STRING_NULL;
+            if (UA_parseEndpointUrl(&desc.discoveryUrls[i], &host, &port, &path) ==
+                    UA_STATUSCODE_GOOD &&
+                port != 0)
+                return port;
+        }
+        return 0;
+    }
 
     void cancel_loop() {
         std::lock_guard lock(this->loop_mu);
@@ -975,6 +1011,15 @@ private:
             UA_String_clear(&uri);
             uri = UA_STRING_ALLOC(SERVER_APPLICATION_URI.c_str());
         }
+        const auto url = "opc.tcp://" + cfg.host + ":" + std::to_string(cfg.port);
+        UA_Array_delete(
+            server_config->serverUrls,
+            server_config->serverUrlsSize,
+            &UA_TYPES[UA_TYPES_STRING]
+        );
+        server_config->serverUrls = UA_String_new();
+        *server_config->serverUrls = UA_STRING_ALLOC(url.c_str());
+        server_config->serverUrlsSize = 1;
         server_config->maxSessionTimeout = 3600000;
         if (cfg.max_sessions > 0) server_config->maxSessions = cfg.max_sessions;
         server_config->maxNodesPerRead = cfg.max_nodes_per_read;
@@ -1017,7 +1062,7 @@ private:
             add_broken_node(server, structures.broken(), *cfg.broken);
         if (cfg.sensor.has_value())
             add_sensor_node(server, structures.sensor(), *cfg.sensor);
-        if (!cfg.users.empty()) {
+        if (!cfg.users.empty() || cfg.anonymous_disabled) {
             std::vector<UA_UsernamePasswordLogin> logins;
             logins.reserve(cfg.users.size());
             for (const auto &[username, password]: cfg.users)
@@ -1027,7 +1072,7 @@ private:
                 });
             UA_AccessControl_default(
                 server_config,
-                true,
+                !cfg.anonymous_disabled,
                 nullptr,
                 logins.size(),
                 logins.data()
@@ -1048,11 +1093,23 @@ private:
             return;
         }
 
+        const auto port = bound_port(*server_config);
+        if (port == 0) {
+            LOG(WARNING) << "Mock OPC UA server did not bind a port";
+            UA_Server_run_shutdown(server);
+            UA_Server_delete(server);
+            return;
+        }
         {
             std::lock_guard lock(loop_mu);
             loop = server_config->eventLoop;
         }
-        ready = true;
+        {
+            std::lock_guard lock(this->state_mu);
+            this->cfg.port = port;
+            ready = true;
+        }
+        this->state_cv.notify_all();
 
         while (running.load()) {
             if (const auto delay = probe_delay.load(); delay.nanoseconds() > 0)

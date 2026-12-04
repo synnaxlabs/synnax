@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/gorp/testutil"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/search"
 	"github.com/synnaxlabs/x/testutil"
 )
 
@@ -53,12 +54,9 @@ func makeIndexBenchEntries(n int) []indexBenchEntry {
 	return entries
 }
 
-// indexSizes spans the range from "small enough to fit in cache" to "large
-// enough that scan vs index has a meaningful asymptotic gap". 100k is the
-// upper bound called out in the gorp index RFC.
+// indexSizes spans tables small enough to fit in cache to tables large enough for a
+// scan and an index to differ asymptotically.
 var indexSizes = []int{100, 1_000, 10_000, 100_000}
-
-// --- Lookup index ---
 
 // BenchmarkLookupSetup measures the cost of opening a Table with a LookupIndex
 // index registered, populating it from N pre-existing entries, and tearing
@@ -262,6 +260,13 @@ func BenchmarkTableCreate(b *testing.B) {
 				"name", func(e *indexBenchEntry) []string { return []string{e.Name} },
 			)}
 		}},
+		{"unique", func() []gorp.Index[int32, indexBenchEntry] {
+			return []gorp.Index[int32, indexBenchEntry]{gorp.NewUniqueIndex(
+				"name",
+				"name",
+				func(e *indexBenchEntry) (string, bool) { return e.Name, true },
+			)}
+		}},
 	} {
 		b.Run("index="+tc.kind, func(b *testing.B) {
 			db := openBenchDB(b)
@@ -297,7 +302,47 @@ func BenchmarkTableCreate(b *testing.B) {
 	}
 }
 
-// --- Sorted index ---
+// BenchmarkSearchStage stages 1,000 creates on a table whose search index holds no
+// secondary text, and searches them in the same transaction.
+func BenchmarkSearchStage(b *testing.B) {
+	db := openBenchDB(b)
+	ctx := context.Background()
+	idx := gorp.NewSearchIndex(
+		"search", func(e *indexBenchEntry) []string { return []string{e.Name} },
+	)
+	table, err := gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[int32, indexBenchEntry]{
+			DB:      db,
+			Indexes: []gorp.Index[int32, indexBenchEntry]{idx},
+		},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() {
+		if err := table.Close(); err != nil {
+			b.Error(err)
+		}
+	}()
+	entries := makeIndexBenchEntries(1000)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		tx := db.OpenTx()
+		if err := table.NewCreate().Entries(&entries).Exec(ctx, tx); err != nil {
+			b.Fatal(err)
+		}
+		if _, err := idx.Search(
+			ctx, tx, search.Query[int32]{Term: "name", Limit: 10},
+		); err != nil {
+			b.Fatal(err)
+		}
+		if err := tx.Close(); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
 
 // BenchmarkSortedSetup is the cold-start path for a SortedIndex index. Asserts
 // that bulk-load + sort-once is O(N log N), not O(N²) per insert. Without
@@ -384,8 +429,6 @@ func BenchmarkSortedUpdate(b *testing.B) {
 		})
 	}
 }
-
-// --- Composition (And / Or) ---
 
 // openBenchDB opens a DB and runs it until the benchmark ends.
 func openBenchDB(b *testing.B) *gorp.DB {
@@ -638,6 +681,191 @@ func BenchmarkComposeNestedAnd(b *testing.B) {
 				if len(out) != 1 {
 					b.Fatalf("expected 1 result, got %d", len(out))
 				}
+			}
+		})
+	}
+}
+
+type dependentsBenchHolder struct {
+	Key     int32
+	Targets []int32
+}
+
+func (h dependentsBenchHolder) GorpKey() int32 { return h.Key }
+
+// dependentsBenchRefs is the number of references that point at the target table, the
+// count a channel has across its holder tables.
+const dependentsBenchRefs = 30
+
+// newDependentsBenchRefs returns dependentsBenchRefs weak references to the target
+// table. Holder h holds its targets through reference h % dependentsBenchRefs.
+func newDependentsBenchRefs() []gorp.Reference[int32, dependentsBenchHolder] {
+	refs := make([]gorp.Reference[int32, dependentsBenchHolder], dependentsBenchRefs)
+	for i := range refs {
+		ref := int32(i)
+		refs[i] = gorp.NewKeyReference(
+			gorp.KeyReferenceConfig[int32, dependentsBenchHolder, int32]{
+				Name:     "targets_" + strconv.Itoa(i),
+				Table:    "target",
+				OnDelete: gorp.Weak,
+				Kind:     gorp.Use,
+				Targets: func(h *dependentsBenchHolder) []int32 {
+					if h.Key%dependentsBenchRefs != ref {
+						return nil
+					}
+					return h.Targets
+				},
+			},
+		)
+	}
+	return refs
+}
+
+// BenchmarkDependents measures Dependents for a page of 100 targets that
+// dependentsBenchRefs weak references point at. Each target has 3 holders, and each
+// holder holds through one reference. Compare it against
+// BenchmarkRetrieveByKeys/int32_key/n=100.
+func BenchmarkDependents(b *testing.B) {
+	const (
+		pageSize = 100
+		holders  = 3 * pageSize
+	)
+	db := openBenchDB(b)
+	ctx := b.Context()
+	targets, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, benchEntry]{
+		DB:     db,
+		Name:   "target",
+		Issued: func(int32) bool { return true },
+	})
+	if err != nil {
+		b.Fatal(err)
+	}
+	holderTable, err := gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[int32, dependentsBenchHolder]{
+			DB:         db,
+			Name:       "holder",
+			References: newDependentsBenchRefs(),
+		},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	entries := make([]dependentsBenchHolder, holders)
+	for i := range entries {
+		entries[i] = dependentsBenchHolder{
+			Key:     int32(i),
+			Targets: []int32{int32(i % pageSize)},
+		}
+	}
+	if err = holderTable.NewCreate().Entries(&entries).Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() {
+		if err := errors.Join(holderTable.Close(), targets.Close()); err != nil {
+			b.Error(err)
+		}
+	})
+	page := make([]int32, pageSize)
+	for k := range page {
+		page[k] = int32(k)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if _, err = targets.DependentsEach(ctx, db, page); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// searchFixture opens a Table with a SearchIndex over the names of size entries, with
+// their categories as secondary text when weighted. The caller closes the table.
+func searchFixture(b *testing.B, size int, weighted bool) (
+	*gorp.DB,
+	*gorp.Table[int32, indexBenchEntry],
+	*gorp.SearchIndex[int32, indexBenchEntry],
+) {
+	b.Helper()
+	db := openBenchDB(b)
+	ctx := context.Background()
+	entries := makeIndexBenchEntries(size)
+	if err := gorp.NewCreate[int32, indexBenchEntry]().
+		Entries(&entries).Exec(ctx, db); err != nil {
+		b.Fatal(err)
+	}
+	name := func(e *indexBenchEntry) []string { return []string{e.Name} }
+	idx := gorp.NewSearchIndex("name", name)
+	if weighted {
+		idx = gorp.NewWeightedSearchIndex(
+			"name",
+			name,
+			func(e *indexBenchEntry) []string { return []string{e.Category} },
+		)
+	}
+	table, err := gorp.OpenTable(
+		ctx,
+		gorp.TableConfig[int32, indexBenchEntry]{
+			DB:      db,
+			Indexes: []gorp.Index[int32, indexBenchEntry]{idx},
+		},
+	)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return db, table, idx
+}
+
+// BenchmarkSearchFilter measures a search filter alone and beside a filter that reads
+// each entry, against which the search checks its full matches, on a plain and a
+// weighted index.
+func BenchmarkSearchFilter(b *testing.B) {
+	for _, bc := range []struct {
+		size     int
+		weighted bool
+	}{{1_000, false}, {1_000, true}, {10_000, false}, {10_000, true}} {
+		kind, size := "plain", bc.size
+		if bc.weighted {
+			kind = "weighted"
+		}
+		b.Run(fmt.Sprintf("n=%d/%s", size, kind), func(b *testing.B) {
+			db, table, idx := searchFixture(b, size, bc.weighted)
+			ctx := context.Background()
+			defer func() {
+				if err := table.Close(); err != nil {
+					b.Error(err)
+				}
+			}()
+			term := "name-" + strconv.Itoa(size/2)
+			even := gorp.Match(func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
+				return e.Score%2 == 0, nil
+			})
+			for _, tc := range []struct {
+				name   string
+				filter func() gorp.Filter[int32, indexBenchEntry]
+			}{
+				{"alone", func() gorp.Filter[int32, indexBenchEntry] {
+					return idx.Filter(term)
+				}},
+				{"record sibling", func() gorp.Filter[int32, indexBenchEntry] {
+					return gorp.And(idx.Filter(term), even)
+				}},
+			} {
+				b.Run(tc.name, func(b *testing.B) {
+					b.ReportAllocs()
+					b.ResetTimer()
+					for range b.N {
+						var out []indexBenchEntry
+						if err := table.NewRetrieve().
+							Where(tc.filter()).
+							Entries(&out).Exec(ctx, db); err != nil {
+							b.Fatal(err)
+						}
+						if len(out) == 0 {
+							b.Fatal("expected a match")
+						}
+					}
+				})
 			}
 		})
 	}

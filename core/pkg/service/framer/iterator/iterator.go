@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package iterator reads historical telemetry for clients, with calculated and
+// downsampled channels.
 package iterator
 
 import (
@@ -17,7 +19,6 @@ import (
 )
 
 type (
-	Command         = framer.IteratorCommand
 	ResponseVariant = framer.IteratorResponseVariant
 	StreamIterator  = framer.StreamIterator
 	Request         = framer.IteratorRequest

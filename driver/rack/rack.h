@@ -28,6 +28,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/auth/auth.h"
+#include "client/cpp/errors/errors.h"
 #include "x/cpp/args/args.h"
 #include "x/cpp/log/log.h"
 #include "x/cpp/thread/rt/rt.h"
@@ -41,16 +42,22 @@
 #include "driver/ethercat/ethercat.h"
 #include "driver/file/file.h"
 #include "driver/http/http.h"
+#include "driver/labjack/names.h"
 #include "driver/opcua/opcua.h"
+#include "driver/serial/serial.h"
 #include "driver/task/task.h"
+#include "driver/tcp/tcp.h"
+#include "driver/udp/udp.h"
 
 namespace driver::rack {
 /// @brief the persisted state file or its directory cannot be used safely, such as
 /// when either is a symbolic link.
-const x::errors::Error STATE_ERROR = x::errors::SY.sub("driver").sub("state");
+inline const x::errors::Error STATE_ERROR = x::errors::SY.sub("driver").sub("state");
 /// @brief the Core is now another cluster, or became compatible or incompatible with
 /// this Driver. The Driver must start again to load it.
-const x::errors::Error CORE_CHANGED = x::errors::SY.sub("driver").sub("core_changed");
+inline const x::errors::Error CORE_CHANGED = x::errors::SY.sub("driver").sub(
+    "core_changed"
+);
 
 /// @brief the directory in the state directory that holds OPC UA certificates. The
 /// Linux service user owns it.
@@ -85,11 +92,37 @@ struct RemoteInfo {
     }
 };
 
+/// @brief how the Driver retries a transient Core error.
+struct RetryConfig {
+    /// @brief how long the Driver retries a transient Core error before its first run.
+    /// It then exits. Zero retries with no limit. After the first run, it retries with
+    /// no limit.
+    x::telem::TimeSpan startup_timeout = 3 * x::telem::HOUR;
+
+    template<typename Parser>
+    void override(Parser &p) {
+        const auto startup_timeout_s = p.field(
+            "startup_timeout",
+            this->startup_timeout.seconds()
+        );
+        // The cast is undefined for NaN or a value out of range, so check first.
+        const auto startup_timeout_ns = startup_timeout_s * 1e9;
+        if (!(startup_timeout_ns >= 0 &&
+              startup_timeout_ns <
+                  static_cast<double>(x::telem::TimeSpan::max().nanoseconds())))
+            p.field_err("startup_timeout", "must be zero or more seconds");
+        else
+            this->startup_timeout = x::telem::TimeSpan(
+                static_cast<int64_t>(startup_timeout_ns)
+            );
+    }
+};
+
 /// @brief returns the integrations that this platform's build adds to the ones every
 /// build has. Each platform defines it in its own source.
 std::vector<std::string> platform_integrations();
 
-/// @brief returns the integrations that this build runs. A config enables all of them
+/// @brief returns the integrations that this build runs. A config runs each of them
 /// unless it names its own.
 inline std::vector<std::string> built_integrations() {
     std::vector<std::string> integrations = {
@@ -97,10 +130,14 @@ inline std::vector<std::string> built_integrations() {
         arc::INTEGRATION_NAME,
         ethercat::INTEGRATION_NAME,
         http::INTEGRATION_NAME,
-        file::INTEGRATION_NAME
+        file::INTEGRATION_NAME,
+        serial::INTEGRATION_NAME,
+        tcp::INTEGRATION_NAME,
+        udp::INTEGRATION_NAME
     };
     std::ranges::copy(platform_integrations(), std::back_inserter(integrations));
 #ifndef SYNNAX_NILINUXRT
+    integrations.push_back(labjack::INTEGRATION_NAME);
     integrations.push_back(modbus::INTEGRATION_NAME);
 #endif
     return integrations;
@@ -128,12 +165,14 @@ struct Config {
     common::TimingConfig timing;
     /// @brief configuration for the task manager.
     task::ManagerConfig manager;
+    /// @brief how the Driver retries a transient Core error.
+    RetryConfig retry;
     /// @brief connection parameters to the Synnax cluster.
     synnax::Config connection;
     /// @brief the list of integrations enabled for the driver.
     std::vector<std::string> integrations;
-    /// @brief the directory that holds the persisted state file. Integrations keep
-    /// their own files, such as certificates, inside it.
+    /// @brief the state directory of the Driver. Integrations keep their own files,
+    /// such as certificates, inside it.
     std::filesystem::path state_dir;
     /// @brief the folder of the rack's file secrets and certificate keys. Empty when
     /// none is set. The file browser gives only the names of what it holds.
@@ -268,7 +307,8 @@ struct Config {
     static x::errors::Error clear_persisted_state(x::args::Parser &args);
 
     /// @brief sets the owner and mode of the persisted state without opening it. Only
-    /// root commands call it, and without root it changes nothing. As root on Linux, it
+    /// root commands call it. First, on Linux, it moves the state file from the path of
+    /// older Drivers. Without root, it changes no owner or mode. As root on Linux, it
     /// gives the state to the service user. With a --state-file, it changes only that
     /// file. Skips state that does not exist. On Windows, it creates the state
     /// directory for LocalSystem and the administrators alone, and returns an error
@@ -304,7 +344,7 @@ struct Config {
     /// the key was saved with, and with TLS when the key was saved with TLS. Returns
     /// the errors of enroll.
     static std::pair<Config, x::errors::Error>
-    login(x::args::Parser &args, const synnax::Config &conn);
+    log_in(x::args::Parser &args, const synnax::Config &conn);
 
     /// @brief logs in with the API key and loads the rack it logs in as. Without a key,
     /// it logs in with the password and loads the saved rack. Writes the rack with this
@@ -320,6 +360,15 @@ struct Config {
 /// @brief clears the persisted state file, removing all cached information.
 x::errors::Error clear_persisted_state();
 
+/// @returns whether the rack waits out err. A run only reopens the task manager stream,
+/// which is safe to send twice, so a reconnecting rack also waits out an interrupted
+/// error. An enrollment before the first run creates a rack, so it does not.
+inline bool waits_out(const x::errors::Error &err, const bool reconnecting) {
+    const auto kind = synnax::errors::classify(err);
+    return kind == synnax::errors::Kind::TRANSIENT ||
+           (reconnecting && kind == synnax::errors::Kind::INTERRUPTED);
+}
+
 /// @brief rack is the entry point for driver operation. It is responsible for
 /// communicating its identity to the Synnax cluster and managing the lifecycle
 /// of tasks that are assigned to it.
@@ -333,26 +382,28 @@ class Rack {
 
     /// @brief returns true if the error cannot be recovered from and the rack
     /// should stop operations and shut down. Calls on_shutdown unless a stop caused
-    /// the exit. While reconnecting, it waits for an unreachable Core with no limit.
+    /// the exit. Waits for a transient error within the retry limit of the breaker,
+    /// or with no limit while reconnecting. Waits for no error once expired.
     bool should_exit(
         const x::errors::Error &err,
         const std::function<void()> &on_shutdown,
-        bool reconnecting = false
+        bool reconnecting = false,
+        bool expired = false
     );
 
     /// @brief starts the main loop for the rack.
     void run(x::args::Parser &args, const std::function<void()> &on_shutdown);
 
 public:
-    /// @brief creates a rack that backs off from Core errors with breaker_config. After
-    /// its first run, it waits for an unreachable Core with no retry limit. It waits
-    /// for any other temporarily unavailable error within max_retries.
+    /// @brief creates a rack that backs off from transient Core errors with
+    /// breaker_config. Before its first run, it waits within the startup_timeout of its
+    /// config. After that, it waits with no limit.
     explicit Rack(
         const x::breaker::Config &breaker_config =
             {
                 .name = "driver",
                 .base_interval = x::telem::SECOND,
-                .max_retries = 200,
+                .max_retries = x::breaker::RETRY_INFINITELY,
                 .scale = 1.1f,
                 .max_interval = x::telem::MINUTE,
             }

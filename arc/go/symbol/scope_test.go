@@ -72,6 +72,13 @@ var _ = Describe("Scope", func() {
 	})
 
 	Describe("Add", func() {
+		It("Should panic for a kind outside the enum", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, nil)
+			Expect(func() {
+				MustSucceed(root.Add(ctx, symbol.Symbol{Kind: symbol.Kind(99)}))
+			}).To(PanicWith("unknown symbol kind Kind(99)"))
+		})
+
 		It("Should return an error of the global resolver", func(ctx SpecContext) {
 			root := symbol.NewRoot(failingResolver{}, nil)
 			Expect(root.Add(ctx, symbol.Symbol{

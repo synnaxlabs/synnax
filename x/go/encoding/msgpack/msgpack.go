@@ -7,9 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package msgpack encodes and decodes values as MessagePack. A struct field without a
+// msgpack tag takes its name from its json tag.
 package msgpack
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"io"
@@ -22,34 +25,64 @@ import (
 	"github.com/vmihailenco/msgpack/v5"
 )
 
-// Codec is a MessagePack implementation of http.Codec.
+// Codec is a MessagePack implementation of http.Codec. It names struct fields as
+// Marshal and Unmarshal do.
 var Codec http.Codec = &codec{}
+
+// structTag names a struct field that has no msgpack tag. Stored MessagePack used the
+// same names as JSON.
+const structTag = "json"
+
+// Marshal encodes v as MessagePack. A struct field without a msgpack tag takes its name
+// from its json tag.
+func Marshal(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := encode(&buf, v); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// Unmarshal decodes MessagePack data into v. A struct field without a msgpack tag
+// takes its name from its json tag.
+func Unmarshal(data []byte, v any) error { return decode(bytes.NewReader(data), v) }
+
+func encode(w io.Writer, v any) error {
+	enc := msgpack.GetEncoder()
+	defer msgpack.PutEncoder(enc)
+	enc.Reset(w)
+	enc.SetCustomStructTag(structTag)
+	return enc.Encode(v)
+}
+
+func decode(r io.Reader, v any) error {
+	dec := msgpack.GetDecoder()
+	defer msgpack.PutDecoder(dec)
+	dec.Reset(r)
+	dec.SetCustomStructTag(structTag)
+	return dec.Decode(v)
+}
 
 type codec struct{}
 
 func (*codec) ContentType() string { return "application/msgpack" }
 
 func (*codec) Decode(data []byte, value any) error {
-	err := msgpack.Unmarshal(data, value)
-	if err != nil {
+	if err := Unmarshal(data, value); err != nil {
 		return encoding.SugarDecodingError(value, err)
 	}
 	return nil
 }
 
 func (*codec) DecodeStream(r io.Reader, value any) error {
-	dec := msgpack.GetDecoder()
-	dec.Reset(r)
-	err := dec.Decode(value)
-	msgpack.PutDecoder(dec)
-	if err != nil {
+	if err := decode(r, value); err != nil {
 		return encoding.SugarDecodingError(value, err)
 	}
 	return nil
 }
 
 func (*codec) Encode(value any) ([]byte, error) {
-	b, err := msgpack.Marshal(value)
+	b, err := Marshal(value)
 	if err != nil {
 		return nil, encoding.SugarEncodingError(value, err)
 	}
@@ -57,11 +90,7 @@ func (*codec) Encode(value any) ([]byte, error) {
 }
 
 func (*codec) EncodeStream(w io.Writer, value any) error {
-	enc := msgpack.GetEncoder()
-	enc.Reset(w)
-	err := enc.Encode(value)
-	msgpack.PutEncoder(enc)
-	if err != nil {
+	if err := encode(w, value); err != nil {
 		return encoding.SugarEncodingError(value, err)
 	}
 	return nil

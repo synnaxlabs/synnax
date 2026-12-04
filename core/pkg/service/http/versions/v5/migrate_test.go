@@ -11,6 +11,7 @@ package v5_test
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -20,6 +21,7 @@ import (
 	v2 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v2"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -34,6 +36,17 @@ func field(key string, ch channel.Key, pointer string) v4.ReadField {
 		Pointer:    pointer,
 		EnumValues: []payload.EnumEntry{},
 	}
+}
+
+// withRefused returns copies of headers and params with a header that has no value, a
+// header that has no name, and a query parameter that has no name, which the Driver
+// refuses, and a query parameter that has no value, which it accepts.
+func withRefused(
+	headers []v4.Header,
+	params []v4.QueryParam,
+) ([]v4.Header, []v4.QueryParam) {
+	return slices.Concat(headers, []v4.Header{{Name: "X-Key"}, {Value: "abc"}}),
+		slices.Concat(params, []v4.QueryParam{{Parameter: "limit"}, {Value: "10"}})
 }
 
 // storedConfig returns a v4 config with two endpoints, one indexed by its field t.
@@ -73,9 +86,11 @@ var _ = Describe("MigrateReadConfig", func() {
 			Expect(cfg.Rate).To(Equal(old.Rate))
 			Expect(cfg.Endpoints).To(HaveLen(2))
 			ep := cfg.Endpoints[0]
-			Expect(ep.Method).To(Equal(v4.MethodPost))
+			Expect(ep.Method).To(Equal(http.MethodPost))
 			Expect(ep.Path).To(Equal("/values"))
-			Expect(ep.Headers).To(Equal(old.Endpoints[0].Headers))
+			Expect(ep.Headers).To(Equal(
+				[]http.Header{{Name: "Accept", Value: "application/json"}},
+			))
 			Expect(ep.Body).To(Equal(`{"all":true}`))
 			Expect(ep.ICD).To(BeNil())
 			Expect(ep.Messages).To(BeEmpty())
@@ -94,13 +109,13 @@ var _ = Describe("MigrateReadConfig", func() {
 	DescribeTable("Should keep the NaN fill of v4",
 		func(ctx SpecContext, nanFill bool) {
 			old := storedConfig()
-			old.NanFillEnabled = nanFill
+			old.NaNFillEnabled = nanFill
 			old.Endpoints[1].Fields = append(
 				old.Endpoints[1].Fields,
 				v4.ReadField{Key: "o", Optional: true},
 			)
 			cfg := MustSucceed(v5.MigrateReadConfig(ctx, old))
-			Expect(cfg.NanFillEnabled).To(Equal(nanFill))
+			Expect(cfg.NaNFillEnabled).To(Equal(nanFill))
 		},
 		Entry("on", true),
 		Entry("off, with an optional field that has no fill value", false),
@@ -112,12 +127,30 @@ var _ = Describe("MigrateReadEndpoint", func() {
 		old := storedConfig().Endpoints[0]
 		ep := MustSucceed(v5.MigrateReadEndpoint(ctx, old))
 		Expect(ep.Key).To(Equal("ep1"))
-		Expect(ep.Method).To(Equal(v4.MethodPost))
+		Expect(ep.Method).To(Equal(http.MethodPost))
 		Expect(ep.Path).To(Equal("/values"))
-		Expect(ep.Headers).To(Equal(old.Headers))
+		Expect(ep.Headers).To(Equal(
+			[]http.Header{{Name: "Accept", Value: "application/json"}},
+		))
 		Expect(ep.Body).To(Equal(`{"all":true}`))
 		Expect(ep.ICD).To(BeNil())
 		Expect(ep.Messages).To(BeEmpty())
+	})
+
+	It("Should drop each header and query parameter the Driver refuses", func(
+		ctx SpecContext,
+	) {
+		old := storedConfig().Endpoints[0]
+		old.Headers, old.QueryParams = withRefused(old.Headers, old.QueryParams)
+		ep := MustSucceed(v5.MigrateReadEndpoint(ctx, old))
+		Expect(ep.Headers).To(Equal([]http.Header{
+			{Name: "Accept", Value: "application/json"},
+		}))
+		Expect(ep.QueryParams).To(Equal([]http.QueryParam{
+			{Parameter: "limit", Value: ""},
+		}))
+		Expect(old.Headers).To(HaveLen(3))
+		Expect(old.QueryParams).To(HaveLen(2))
 	})
 })
 
@@ -165,7 +198,7 @@ var _ = Describe("ReadMigration", func() {
 			migrate(ctx, old)
 			migrated := read(ctx, old.Key)
 			Expect(migrated.Inline).To(BeNil())
-			Expect(migrated.NanFillEnabled).To(BeFalse())
+			Expect(migrated.NaNFillEnabled).To(BeFalse())
 			Expect(migrated.Endpoints).To(HaveLen(2))
 			Expect(migrated.Endpoints[0].Path).To(Equal("/values"))
 			b, closer := MustSucceed2(db.Get(v5.StagedFieldsKVKey(old.Key)))
@@ -176,6 +209,24 @@ var _ = Describe("ReadMigration", func() {
 				{Key: "ep1", Index: "t", Fields: old.Endpoints[0].Fields},
 				{Key: "ep2", Fields: old.Endpoints[1].Fields},
 			}}))
+		},
+	)
+
+	It(
+		"Should store each endpoint without the headers and query parameters the Driver "+
+			"refuses",
+		func(ctx SpecContext) {
+			old := storedConfig()
+			e := &old.Endpoints[0]
+			e.Headers, e.QueryParams = withRefused(e.Headers, e.QueryParams)
+			migrate(ctx, old)
+			ep := read(ctx, old.Key).Endpoints[0]
+			Expect(ep.Headers).To(Equal([]http.Header{
+				{Name: "Accept", Value: "application/json"},
+			}))
+			Expect(ep.QueryParams).To(Equal([]http.QueryParam{
+				{Parameter: "limit", Value: ""},
+			}))
 		},
 	)
 
@@ -264,9 +315,11 @@ var _ = Describe("MigrateWriteConfig", func() {
 			Expect(cfg.Device).To(Equal(old.Device))
 			Expect(cfg.Endpoints).To(HaveLen(2))
 			ep := cfg.Endpoints[0]
-			Expect(ep.Method).To(Equal(v4.MethodPut))
+			Expect(ep.Method).To(Equal(http.MethodPut))
 			Expect(ep.Path).To(Equal("/setpoint"))
-			Expect(ep.Headers).To(Equal(old.Endpoints[0].Headers))
+			Expect(ep.Headers).To(Equal(
+				[]http.Header{{Name: "Accept", Value: "application/json"}},
+			))
 			Expect(ep.ICD).To(BeNil())
 			Expect(ep.Message).To(BeNil())
 			Expect(cfg.Endpoints[1].Disabled).To(BeTrue())
@@ -286,9 +339,11 @@ var _ = Describe("MigrateWriteEndpoint", func() {
 			old := storedWriteConfig().Endpoints[0]
 			ep := MustSucceed(v5.MigrateWriteEndpoint(ctx, old))
 			Expect(ep.Key).To(Equal("sp"))
-			Expect(ep.Method).To(Equal(v4.MethodPut))
+			Expect(ep.Method).To(Equal(http.MethodPut))
 			Expect(ep.Path).To(Equal("/setpoint"))
-			Expect(ep.Headers).To(Equal(old.Headers))
+			Expect(ep.Headers).To(Equal(
+				[]http.Header{{Name: "Accept", Value: "application/json"}},
+			))
 			Expect(ep.Disabled).To(BeFalse())
 			Expect(ep.ICD).To(BeNil())
 			Expect(ep.Message).To(BeNil())
@@ -300,6 +355,22 @@ var _ = Describe("MigrateWriteEndpoint", func() {
 			v5.MigrateWriteEndpoint(ctx, storedWriteConfig().Endpoints[1]),
 		)
 		Expect(ep.Disabled).To(BeTrue())
+	})
+
+	It("Should drop each header and query parameter the Driver refuses", func(
+		ctx SpecContext,
+	) {
+		old := storedWriteConfig().Endpoints[0]
+		old.Headers, old.QueryParams = withRefused(old.Headers, old.QueryParams)
+		ep := MustSucceed(v5.MigrateWriteEndpoint(ctx, old))
+		Expect(ep.Headers).To(Equal([]http.Header{
+			{Name: "Accept", Value: "application/json"},
+		}))
+		Expect(ep.QueryParams).To(Equal([]http.QueryParam{
+			{Parameter: "limit", Value: ""},
+		}))
+		Expect(old.Headers).To(HaveLen(3))
+		Expect(old.QueryParams).To(HaveLen(2))
 	})
 })
 
@@ -353,6 +424,24 @@ var _ = Describe("WriteMigration", func() {
 		Expect(v5.WriteConfig{}.CustomTypeName()).
 			To(Equal(v4.WriteConfig{}.CustomTypeName()))
 	})
+
+	It(
+		"Should store each endpoint without the headers and query parameters the Driver "+
+			"refuses",
+		func(ctx SpecContext) {
+			old := storedWriteConfig()
+			e := &old.Endpoints[0]
+			e.Headers, e.QueryParams = withRefused(e.Headers, e.QueryParams)
+			migrate(ctx, old)
+			ep := read(ctx, old.Key).Endpoints[0]
+			Expect(ep.Headers).To(Equal([]http.Header{
+				{Name: "Accept", Value: "application/json"},
+			}))
+			Expect(ep.QueryParams).To(Equal([]http.QueryParam{
+				{Parameter: "limit", Value: ""},
+			}))
+		},
+	)
 
 	It("Should stage the channel and fields of each config under its own KV key",
 		func(ctx SpecContext) {

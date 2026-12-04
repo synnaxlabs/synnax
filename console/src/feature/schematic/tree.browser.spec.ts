@@ -97,27 +97,6 @@ describe("Schematic TreeContextMenu", () => {
     result.unmount();
   });
 
-  it("duplicates the schematic with a (copy) suffix and begins an inline rename", async () => {
-    const { schematic: s, rootID, result } = await renderSchematicTree();
-    fireEvent.contextMenu(await screen.findByText(s.name));
-    fireEvent.click(await screen.findByText("Duplicate"));
-    let copyKey = "";
-    await waitFor(async () => {
-      const schematics = await client.schematics.retrieve({ projects: [rootID.key] });
-      const copy = schematics.find((c) => c.name === `${s.name} (copy)`);
-      if (copy == null) throw new Error("copy not created yet");
-      copyKey = copy.key;
-    });
-    const editable = await awaitTextEditingElement();
-    const renamed = uniqueName("copy_renamed");
-    commitTextEdit(editable, renamed);
-    await waitFor(async () => {
-      const retrieved = await client.schematics.retrieve(copyKey);
-      expect(retrieved.name).toBe(renamed);
-    });
-    result.unmount();
-  });
-
   it("exports the schematic from the context menu", async () => {
     const downloads = captureBrowserDownloads();
     const { schematic: s, result } = await renderSchematicTree();
@@ -147,7 +126,7 @@ describe("permission to write the schematic", () => {
       client: await roles.get("Viewer"),
       resources: [createResource(schematic.resourceID(s.key), s.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

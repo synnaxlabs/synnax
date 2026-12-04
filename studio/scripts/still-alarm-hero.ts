@@ -10,7 +10,7 @@
 import {
   type channel,
   type label,
-  status,
+  type status,
   type table,
   TimeSpan,
   TimeStamp,
@@ -255,10 +255,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     for (const { name, label } of ALARMS) {
       const key = labels.get(label);
       if (key == null) throw new Error(`no label named "${label}"`);
-      await client.labels.label(status.resourceID(alarmKey(name)), [key]);
+      await client.statuses.editLabels(alarmKey(name), { added: [key] });
     }
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await favorite(
       session,
       ALARMS.map((a) => a.name),

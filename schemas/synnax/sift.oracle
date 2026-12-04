@@ -53,6 +53,7 @@ StreamConfig struct extends task.StartConfig {
     }
     channels channel.Key[] {
         @doc value     "are the channels the task sends."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
@@ -121,7 +122,7 @@ UploadDetails struct {
     positions  Position[]      {
         @doc value "holds, for each index, how far Sift has confirmed the upload."
     }
-    samples    int64 = 0 {
+    samples    uint64 = 0 {
         @doc value "is the number of values Sift has confirmed."
         @ts type   "number"
     }

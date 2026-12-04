@@ -11,29 +11,32 @@ import { NotFoundError, resource, type Synnax as Client } from "@synnaxlabs/clie
 import { Component } from "@synnaxlabs/lyra/component";
 import { context } from "@synnaxlabs/lyra/context";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
+import { useCombinedRefs, useCombinedStateAndRef } from "@synnaxlabs/lyra/hooks";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as Base } from "@synnaxlabs/lyra/tree";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Access, Synnax } from "@synnaxlabs/pluto";
 import { array, state as xstate } from "@synnaxlabs/x";
 import {
-  type ClipboardEvent,
   type FC,
-  type FocusEvent,
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 
+import { Clipboard } from "@/platform/clipboard";
+import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import type { Source } from "@/platform/tree/children";
-import { useContextMenus, useItems } from "@/platform/tree/context";
+import { CopyTriggerContext, useContextMenus, useItems } from "@/platform/tree/context";
 import { LIMIT } from "@/platform/tree/createSearch";
 import { type DragAndDrop, useDragAndDrop } from "@/platform/tree/dragAndDrop";
 import { DefaultItem, type Item } from "@/platform/tree/item";
@@ -155,6 +158,59 @@ const TreeItem = (props: Base.ItemProps<string>) =>
   );
 
 const itemRenderProp = Component.renderProp(TreeItem);
+
+const RENAME_TRIGGERS: Triggers.Trigger[] = [ContextMenu.RENAME_TRIGGER];
+
+// Above the Cmd+E of the app shell, which renames the focused tab.
+const RENAME_PRIORITY = 1;
+
+interface RenameKeysProps {
+  /** The key acts only while the focus is inside this element. */
+  treeRef: RefObject<HTMLDivElement | null>;
+  /** Renames the selected item. Without it, the key renames nothing. */
+  onRename?: () => void;
+}
+
+// Owns Cmd+E while the tree has the focus. It stops the press and its release, so the
+// shell's Cmd+E never renames the focused tab from inside the tree. A press inside a
+// name that is being edited renames nothing.
+const RenameKeys = ({ treeRef, onRename }: RenameKeysProps): null => {
+  Triggers.use({
+    triggers: RENAME_TRIGGERS,
+    loose: true,
+    priority: RENAME_PRIORITY,
+    enabled: () => treeRef.current?.contains(document.activeElement) === true,
+    callback: ({ stage, target, stopPropagation }) => {
+      stopPropagation();
+      if (stage === "start" && onRename != null && !target.isContentEditable)
+        onRename();
+    },
+  });
+  return null;
+};
+
+interface SelectedRenameKeysProps extends Pick<RenameKeysProps, "treeRef"> {
+  id: resource.ID;
+  store: Store.Store;
+  onRename: (resource: Resource) => void;
+}
+
+// Renames the one selected item when the user may rename it.
+const SelectedRenameKeys = ({
+  id,
+  store,
+  treeRef,
+  onRename,
+}: SelectedRenameKeysProps): ReactElement => {
+  const canRename = Access.useUpdateGranted(id);
+  const handleRename = () => {
+    const renamed = store.get(resource.idToString(id));
+    if (renamed != null) onRename(renamed);
+  };
+  return (
+    <RenameKeys treeRef={treeRef} onRename={canRename ? handleRename : undefined} />
+  );
+};
 
 interface CreateStoreParams extends Pick<
   InternalProps,
@@ -292,32 +348,38 @@ const Internal = ({
     handleError,
   });
   const menuProps = Menu.useContextMenu();
-  const { intoEvent } = useCopy();
-  // Chromium keeps a text selection elsewhere after a click on a row, and sends Cmd+C
-  // to that selection. Dropping it sends Cmd+C to the tree.
-  const handleFocus = (e: FocusEvent<HTMLDivElement>) => {
-    const text = window.getSelection();
-    if (text == null || text.isCollapsed) return;
-    if (!text.getRangeAt(0).intersectsNode(e.currentTarget)) text.removeAllRanges();
-  };
-  const handleCopy = (e: ClipboardEvent<HTMLDivElement>) => {
-    // Text selected in the tree, such as part of a name being renamed, copies as text.
-    const text = window.getSelection();
-    if (
-      text != null &&
-      !text.isCollapsed &&
-      text.getRangeAt(0).intersectsNode(e.currentTarget)
-    )
-      return;
+  const { content } = useCopy();
+  const copyProps = Clipboard.useItemCopy(() => {
     const resources = getItem(selectedRef.current);
-    if (resources.length === 0) return;
-    e.preventDefault();
-    intoEvent(resources, e.clipboardData);
-  };
+    return resources.length === 0 ? null : content(resources);
+  });
+  const treeRef = useRef<HTMLDivElement>(null);
+  const combinedRef = useCombinedRefs(ref, treeRef);
+  const renameID =
+    selected.length === 1 && !Store.isMoreKey(selected[0])
+      ? resource.parseID(selected[0])
+      : null;
+  const RenameItem = renameID == null ? null : resolveItem(renameID.type);
 
   return (
     <Context value={{ store, ...dragAndDrop }}>
-      <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      <CopyTriggerContext value={Triggers.COPY}>
+        <Menu.ContextMenu menu={renderMenu} {...menuProps} />
+      </CopyTriggerContext>
+      {renameID != null && RenameItem?.renamable === true ? (
+        <RenameItem.OnRename>
+          {(onRename) => (
+            <SelectedRenameKeys
+              id={renameID}
+              store={store}
+              treeRef={treeRef}
+              onRename={onRename}
+            />
+          )}
+        </RenameItem.OnRename>
+      ) : (
+        <RenameKeys treeRef={treeRef} />
+      )}
       <Base.Tree<string, Resource>
         {...treeProps}
         showRules
@@ -334,9 +396,8 @@ const Internal = ({
         // the editable then scrolls the row into view.
         pinned={shape.keys.filter(store.isDraft)}
         onContextMenu={menuProps.open}
-        onFocus={handleFocus}
-        onCopy={handleCopy}
-        ref={ref}
+        {...copyProps}
+        ref={combinedRef}
         onKeyDown={onKeyDown}
       >
         {itemRenderProp}

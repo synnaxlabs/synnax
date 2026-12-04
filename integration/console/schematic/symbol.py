@@ -176,20 +176,20 @@ class Symbol(ABC):
         self.locator.wait_for(state="visible", timeout=5000)
         self.layout.click(self.locator)
 
-    def meta_click(self) -> None:
-        """Click the symbol with the platform-appropriate modifier key (Cmd/Ctrl) held
-        down.
-        """
-        self.layout.meta_click(self.locator)
+    def shift_click(self) -> None:
+        """Click the symbol with Shift held, to add it to the selection or remove it."""
+        self.layout.shift_click(self.locator)
 
     def set_label(self, label: str) -> None:
         self.click()
         selected_node = self.page.locator(".react-flow__node.selected")
         selected_node.wait_for(state="visible", timeout=5000)
         self.layout.show_visualization_toolbar()
-        style_tab = self.page.get_by_text("Style", exact=True).first
-        style_tab.wait_for(state="visible", timeout=5000)
-        click_past(style_tab)
+        # A symbol added from the Symbols tab keeps that tab open.
+        self.open_properties_tab()
+        label_tab = self.page.locator("[data-tab-key='label']").last
+        label_tab.wait_for(state="visible", timeout=5000)
+        click_past(label_tab)
         self.layout.fill_input_field("Text", label)
         self.label = label
 
@@ -207,7 +207,8 @@ class Symbol(ABC):
     def open_form_tab(self, tab: str) -> None:
         """Select the symbol and open a tab of its form.
 
-        :param tab: The key of the tab, such as "telemetry", "control", or "style".
+        :param tab: The key of the tab, such as "telemetry", "control", "style", or
+            "label".
         """
         self.click()
         self.open_properties_tab()
@@ -307,6 +308,23 @@ class Symbol(ABC):
                 f"Could not get bounding box for symbol {self.symbol_id}"
             )
         return box
+
+    @property
+    def extent(self) -> FloatRect:
+        """Get the symbol's bounding box with its labels and badges above and below
+        it, the box that the Console distributes vertically.
+
+        :raises RuntimeError: If the symbol's bounding box cannot be retrieved
+        """
+        box = self.position
+        top, bottom = box_top(box), box_bottom(box)
+        for item in self.locator.locator(".pluto-grid__item").all():
+            item_box = item.bounding_box()
+            if item_box is None:
+                continue
+            top = min(top, box_top(item_box))
+            bottom = max(bottom, box_bottom(item_box))
+        return FloatRect(x=box["x"], y=top, width=box["width"], height=bottom - top)
 
     @property
     def colored(self) -> Locator:

@@ -9,22 +9,34 @@
 
 #include <atomic>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/auth/auth.h"
+#include "client/cpp/errors/errors.h"
 #include "client/cpp/testutil/pipe.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/kv/kv.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/http/scan_task.h"
 #include "driver/rack/rack.h"
 
 namespace driver::rack {
-const std::string RACK_STATE_PATH = "/tmp/rack-test/state.json";
+const std::string RACK_DIR = (std::filesystem::temp_directory_path() /
+                              ("rack-test-" + x::uuid::create().to_string()))
+                                 .string();
+const std::string RACK_STATE_PATH = RACK_DIR + "/state.json";
+
+/// @brief removes the folder of the rack state file after each spec.
+class RackTest : public ::testing::Test {
+protected:
+    void TearDown() override { std::filesystem::remove_all(RACK_DIR); }
+};
 
 /// @brief returns arguments that point the rack at a fresh state file.
 x::args::Parser fresh_args(std::vector<std::string> extra) {
@@ -77,7 +89,7 @@ const x::breaker::Config FAST_RETRY{
 };
 
 /// @brief it should stop without an error while it waits to reach the Core again.
-TEST(RackTest, StopDuringReconnectReportsNoError) {
+TEST_F(RackTest, StopDuringReconnectReportsNoError) {
     auto args = fresh_args({"--port", "1"});
     std::atomic shut_down = false;
     Rack r;
@@ -89,7 +101,7 @@ TEST(RackTest, StopDuringReconnectReportsNoError) {
 }
 
 /// @brief it should call on_shutdown and return the error that stopped it.
-TEST(RackTest, FatalErrorStopsRack) {
+TEST_F(RackTest, FatalErrorStopsRack) {
     const auto conn = test_client_config();
     auto args = fresh_args({
         "--host",
@@ -108,9 +120,57 @@ TEST(RackTest, FatalErrorStopsRack) {
     ASSERT_OCCURRED_AS(r.stop(), synnax::auth::ERR_INVALID_CREDENTIALS);
 }
 
+/// @returns whether the Core holds a running status for rack.
+bool running(const synnax::Synnax &client, const synnax::rack::Rack &rack) {
+    const synnax::rack::RetrieveOptions opts{.include_status = true};
+    const auto [remote, err] = client.racks.retrieve(rack.key, opts);
+    return !err && remote.status.has_value() && remote.status->details.running;
+}
+
+/// @brief a rack config that retries with no limit of its own every 50 ms.
+const x::breaker::Config UNLIMITED_RETRY{
+    .name = "driver",
+    .base_interval = x::telem::MILLISECOND * 50,
+    .max_retries = x::breaker::RETRY_INFINITELY,
+    .scale = 1,
+    .max_interval = x::telem::MILLISECOND * 50,
+};
+
+/// @returns arguments for a rack that cannot reach the Core, with retry as the retry
+/// settings of its config file.
+x::args::Parser unreachable_args(const std::string &retry) {
+    const std::string config_path = RACK_DIR + "/config.json";
+    std::filesystem::create_directories(RACK_DIR);
+    std::ofstream(config_path) << R"({"retry": )" << retry << "}";
+    return fresh_args({"--port", "1", "--config", config_path});
+}
+
+/// @brief it should stop once the startup timeout of its config file passes when it
+/// cannot reach the Core before its first run.
+TEST_F(RackTest, StopsAfterTheStartupTimeout) {
+    auto args = unreachable_args(R"({"startup_timeout": 0.3})");
+    std::atomic shut_down = false;
+    Rack r(UNLIMITED_RETRY);
+    r.start(args, [&] { shut_down = true; });
+    ASSERT_EVENTUALLY_TRUE(shut_down.load());
+    ASSERT_OCCURRED_AS(r.stop(), freighter::UNREACHABLE);
+}
+
+/// @brief it should keep waiting for the Core before its first run when the startup
+/// timeout is zero.
+TEST_F(RackTest, WaitsWithNoLimitForAZeroStartupTimeout) {
+    auto args = unreachable_args(R"({"startup_timeout": 0})");
+    std::atomic shut_down = false;
+    Rack r(UNLIMITED_RETRY);
+    r.start(args, [&] { shut_down = true; });
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    ASSERT_FALSE(shut_down);
+    ASSERT_NIL(r.stop());
+}
+
 /// @brief it should keep waiting for an unreachable Core past its retry limit after its
 /// first run.
-TEST(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
+TEST_F(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("outage rack"));
     CorePipe pipe(test_client_config().port);
@@ -118,13 +178,8 @@ TEST(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
     std::atomic shut_down = false;
     Rack r(FAST_RETRY);
     r.start(args, [&] { shut_down = true; });
-    const auto running = [&] {
-        const synnax::rack::RetrieveOptions opts{.include_status = true};
-        const auto [remote, err] = client.racks.retrieve(rack.key, opts);
-        return !err && remote.status.has_value() && remote.status->details.running;
-    };
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
-        running(),
+        running(client, rack),
         std::chrono::seconds(30),
         std::chrono::milliseconds(100)
     );
@@ -135,9 +190,29 @@ TEST(RackTest, WaitsForAnUnreachableCorePastTheRetryLimit) {
     ASSERT_NIL(r.stop());
 }
 
+/// @brief it should keep running when the Core resets its streams.
+TEST_F(RackTest, KeepsRunningThroughAStreamReset) {
+    const auto client = new_test_client();
+    const auto rack = ASSERT_NIL_P(client.racks.create("reset rack"));
+    CorePipe pipe(test_client_config().port);
+    auto args = piped_args(client, rack, pipe);
+    std::atomic shut_down = false;
+    Rack r(FAST_RETRY);
+    r.start(args, [&] { shut_down = true; });
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        running(client, rack),
+        std::chrono::seconds(30),
+        std::chrono::milliseconds(100)
+    );
+    pipe.reset();
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+    ASSERT_FALSE(shut_down);
+    ASSERT_NIL(r.stop());
+}
+
 /// @brief it should leave a scanner disabled during a Core outage stopped once the Core
 /// is back, with a status that names the state.
-TEST(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
+TEST_F(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
     const auto client = new_test_client();
     const auto rack = ASSERT_NIL_P(client.racks.create("scanner outage rack"));
     CorePipe pipe(test_client_config().port);
@@ -178,5 +253,13 @@ TEST(RackTest, ScannerDisabledDuringAnOutageStaysStopped) {
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
     EXPECT_FALSE(status.details.running);
     ASSERT_NIL(r.stop());
+}
+
+/// @brief it should wait out an interrupted error only while it reconnects.
+TEST_F(RackTest, WaitsOutAnInterruptedErrorOnlyWhileReconnecting) {
+    ASSERT_TRUE(waits_out(freighter::UNREACHABLE, false));
+    ASSERT_TRUE(waits_out(synnax::errors::INTERRUPTED, true));
+    ASSERT_FALSE(waits_out(synnax::errors::INTERRUPTED, false));
+    ASSERT_FALSE(waits_out(x::errors::VALIDATION, true));
 }
 }

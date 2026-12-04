@@ -13,6 +13,7 @@
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/serial/port.h"
+#include "driver/serial/posix.h"
 #include "driver/serial/pty.h"
 #include "driver/transport/errors.h"
 
@@ -34,9 +35,9 @@ TEST_F(PtyTest, AppliesTheLineSettings) {
     auto p = this->props();
     p.baud_rate = 19200;
     p.data_bits = 7;
-    p.parity = synnax::serial::PARITY_ODD_;
-    p.stop_bits = synnax::serial::STOP_BITS_TWO;
-    p.flow_control = synnax::serial::FLOW_CONTROL_HARDWARE;
+    p.parity = synnax::serial::port::PARITY_ODD_;
+    p.stop_bits = synnax::serial::port::STOP_BITS_TWO;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_HARDWARE;
     const auto port = ASSERT_NIL_P(Port::open(p));
     const auto tio = this->termios();
     EXPECT_EQ(cfgetospeed(&tio), static_cast<speed_t>(B19200));
@@ -52,7 +53,7 @@ TEST_F(PtyTest, AppliesTheLineSettings) {
 TEST_F(PtyTest, AppliesSoftwareFlowControlAndNoParity) {
     auto p = this->props();
     p.baud_rate = 115200;
-    p.flow_control = synnax::serial::FLOW_CONTROL_SOFTWARE;
+    p.flow_control = synnax::serial::port::FLOW_CONTROL_SOFTWARE;
     const auto port = ASSERT_NIL_P(Port::open(p));
     const auto tio = this->termios();
     EXPECT_EQ(cfgetospeed(&tio), static_cast<speed_t>(B115200));
@@ -62,5 +63,13 @@ TEST_F(PtyTest, AppliesSoftwareFlowControlAndNoParity) {
     EXPECT_FALSE(tio.c_cflag & CRTSCTS);
     EXPECT_TRUE(tio.c_iflag & IXON);
     EXPECT_TRUE(tio.c_iflag & IXOFF);
+}
+
+/// @brief it should name the port of a dial-in node by its callout node, since macOS
+/// gives each port both.
+TEST(Node, NamesDialInNodeByItsCalloutNode) {
+    EXPECT_EQ(native::node("/dev/tty.usbserial-A"), "/dev/cu.usbserial-A");
+    EXPECT_EQ(native::node("/dev/cu.usbserial-A"), "/dev/cu.usbserial-A");
+    EXPECT_EQ(native::node("/dev/ttys003"), "/dev/ttys003");
 }
 }

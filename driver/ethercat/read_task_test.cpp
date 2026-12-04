@@ -10,10 +10,12 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <optional>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ethercat/coe/coe.h"
@@ -756,6 +758,7 @@ TEST_F(EtherCATReadTest, SourceWarnsWithAnEmptyFrameWhileItsSlaveIsLost) {
 
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     x::telem::Frame frame;
     common::ReadResult result;
     ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
@@ -804,6 +807,7 @@ TEST_F(EtherCATReadTest, SourceAppliesALinearScale) {
     this->mock_master->set_input<int16_t>(0, -40);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
@@ -832,6 +836,7 @@ TEST_F(EtherCATReadTest, SourceAppliesTheCalibrationOfTheSlave) {
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
@@ -861,6 +866,7 @@ TEST_F(EtherCATReadTest, SourceScalesACalibratedChannelAfterItsCalibration) {
     this->mock_master->set_input<int32_t>(2, -100);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;
@@ -945,6 +951,7 @@ TEST_F(EtherCATReadTest, SourceReadsMultipleChannelValues) {
 
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
 
     int16_t status_value = 0;
     int32_t sensor_value = 0;
@@ -992,24 +999,24 @@ TEST_F(EtherCATReadTest, ReadTaskRetriesFailedCyclesWithoutALimit) {
     );
     synnax::task::Command start{.task = task.key, .type = "start"};
     read_task->exec(start, this->cancel);
-    // The first read fails after 400 ms, which is 40 cycles at 100 Hz.
-    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
-        this->mock_master->call_count("receive"),
-        60,
+    x::defer::defer stop_task([&] { read_task->stop(false); });
+    const auto find_warning = [this]() -> std::optional<synnax::task::Status> {
+        for (const auto &status: this->ctx->snapshot())
+            if (status.variant == synnax::status::VARIANT_WARNING) return status;
+        return std::nullopt;
+    };
+    ASSERT_EVENTUALLY_TRUE_WITH_TIMEOUT(
+        find_warning().has_value(),
         std::chrono::seconds(5),
         std::chrono::milliseconds(10)
     );
     synnax::task::Command stop{.task = task.key, .type = "stop"};
     read_task->exec(stop, this->cancel);
-    const auto warning = std::ranges::find(
-        this->ctx->statuses,
-        std::string(synnax::status::VARIANT_WARNING),
-        &synnax::task::Status::variant
-    );
-    ASSERT_NE(warning, this->ctx->statuses.end());
-    EXPECT_EQ(warning->message, "Failed to read data");
+    const auto warning = find_warning();
+    ASSERT_TRUE(warning.has_value());
+    EXPECT_EQ(warning.value().message, "Failed to read data");
     EXPECT_EQ(
-        warning->description,
+        warning.value().description,
         "Every bus cycle failed: expected 3, got 1. Next retry 1/∞ in 1.0 s."
     );
 }
@@ -1129,6 +1136,11 @@ public:
 
     bool statuses_stale() override { return false; }
 
+    std::optional<synnax::task::Status>
+    latest_status(const synnax::task::Key &) override {
+        return std::nullopt;
+    }
+
     void release() {
         {
             std::lock_guard lock(this->mu);
@@ -1163,6 +1175,10 @@ TEST_F(EtherCATReadTest, StartDoesNotWaitOnTheCoreForAStep) {
     );
     x::errors::Error err;
     std::thread starter([&] { err = source.start("start_cmd", this->cancel); });
+    x::defer::defer join([&] {
+        ctx->release();
+        if (starter.joinable()) starter.join();
+    });
     ASSERT_EVENTUALLY_TRUE(this->engine->running());
     ctx->release();
     starter.join();
@@ -1669,6 +1685,7 @@ TEST_F(EtherCATReadTest, SourceReadsASlaveThatMoved) {
     this->mock_master->set_input<int16_t>(6, 22);
     x::breaker::Breaker brk;
     brk.start();
+    x::defer::defer stop([&] { brk.stop(); });
     ASSERT_EVENTUALLY_EQ(
         [&] {
             x::telem::Frame frame;

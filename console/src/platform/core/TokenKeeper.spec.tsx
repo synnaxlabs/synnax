@@ -24,7 +24,9 @@ import { act, render, waitFor } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
-const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "tauri" }));
+const mocks = vi.hoisted((): { engine: "web" | "tauri"; coreSelectable?: boolean } => ({
+  engine: "tauri",
+}));
 
 vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
@@ -39,6 +41,7 @@ import {
   createSessionConsoleWrapper,
   createStatusConsoleWrapper,
   disableActEnvironment,
+  renderHookWithConsole,
 } from "@/testutil";
 
 /** Records the keychain calls the keeper issues. Every read answers with `stored`. */
@@ -60,7 +63,153 @@ const renderKeeper = async (core: ReturnType<typeof createCore>) => {
   return render(<Core.TokenKeeper />, { wrapper });
 };
 
+// A keeper whose client resumes the saved session, as after a reload.
+const renderResumingKeeper = async (core: ReturnType<typeof createCore>) => {
+  disableActEnvironment();
+  const { wrapper } = await createConsoleWrapper({
+    client: null,
+    preloadedState: createCoreState([core], core.key),
+  });
+  const Keeper = (): ReactElement => (
+    <Synnax.Provider connParams={Core.useConnParams()}>
+      <Core.TokenKeeper />
+    </Synnax.Provider>
+  );
+  return render(<Keeper />, { wrapper });
+};
+
 describe("Core.TokenKeeper", () => {
+  it("should resume the tab's session on the dev server", async () => {
+    mocks.engine = "web";
+    mocks.coreSelectable = true;
+    onTestFinished(() => {
+      mocks.engine = "tauri";
+      mocks.coreSelectable = undefined;
+      sessionStorage.clear();
+    });
+    const core = createCore("Local");
+    const loggedOut = { ...core, password: "" };
+    expect(Core.hasLogin(loggedOut)).toBe(false);
+    await renderKeeper(core);
+    await waitFor(() => expect(sessionStorage).toHaveLength(1));
+    expect(Core.hasLogin(loggedOut)).toBe(true);
+    const { result } = await renderHookWithConsole(() => Core.useConnParams(), {
+      preloadedState: createCoreState([core], core.key),
+    });
+    await waitFor(() => expect(result.current?.token).toMatch(/^sys_/));
+    expect(result.current?.sessionCookie).toBeUndefined();
+    expect(result.current?.sessionPersistent).toBe(true);
+    const token = result.current?.token ?? "";
+    const stored = Object.values(sessionStorage).join();
+    expect(stored).not.toContain(token);
+    expect(stored).not.toContain("sys_");
+  });
+
+  it("should forget the tab's token on the dev server once the Core rejects it", async () => {
+    mocks.engine = "web";
+    mocks.coreSelectable = true;
+    onTestFinished(() => {
+      mocks.engine = "tauri";
+      mocks.coreSelectable = undefined;
+      sessionStorage.clear();
+    });
+    const admin = createTestClient();
+    const role = await createEmptyRole(admin);
+    const username = `rejected-${id.create()}`;
+    const { user: u } = await createTestUser(admin, {
+      role: role.key,
+      username,
+      password: "pass",
+    });
+    const core = createCore("Local", { username, password: "pass" });
+    const first = await renderKeeper(core);
+    await waitFor(() => expect(sessionStorage).toHaveLength(1));
+    first.unmount();
+    const sessions = await admin.auth.sessions.retrieve([user.resourceID(u.key)]);
+    await admin.auth.sessions.delete(...sessions.map((s) => s.key));
+    await renderResumingKeeper({ ...core, password: "" });
+    await waitFor(() => expect(sessionStorage).toHaveLength(0));
+  });
+
+  // as when the user clears the origin's IndexedDB
+  const loseSealingKey = async (): Promise<void> => {
+    const request = indexedDB.deleteDatabase("synnax-session-key");
+    await new Promise((resolve, reject) => {
+      request.onsuccess = resolve;
+      request.onerror = reject;
+    });
+  };
+
+  const readConnParams = async (core: ReturnType<typeof createCore>) => {
+    const { result } = await renderHookWithConsole(() => Core.useConnParams(), {
+      preloadedState: createCoreState([core], core.key),
+    });
+    return result;
+  };
+
+  it("should forget the tab's token on the dev server once its key is lost", async () => {
+    mocks.engine = "web";
+    mocks.coreSelectable = true;
+    onTestFinished(() => {
+      mocks.engine = "tauri";
+      mocks.coreSelectable = undefined;
+      sessionStorage.clear();
+    });
+    const core = createCore("Local");
+    const keeper = await renderKeeper(core);
+    await waitFor(() => expect(sessionStorage).toHaveLength(1));
+    keeper.unmount();
+    await loseSealingKey();
+    const loggedOut = { ...core, password: "" };
+    const result = await readConnParams(loggedOut);
+    await waitFor(() => expect(sessionStorage).toHaveLength(0));
+    expect(result.current).toBeUndefined();
+    expect(Core.hasLogin(loggedOut)).toBe(false);
+  });
+
+  it("should forget the tab's token on the dev server once a new key replaces its key", async () => {
+    mocks.engine = "web";
+    mocks.coreSelectable = true;
+    onTestFinished(() => {
+      mocks.engine = "tauri";
+      mocks.coreSelectable = undefined;
+      sessionStorage.clear();
+    });
+    const first = createCore("First");
+    const second = createCore("Second");
+    const keeper = await renderKeeper(first);
+    await waitFor(() => expect(sessionStorage).toHaveLength(1));
+    keeper.unmount();
+    await loseSealingKey();
+    const secondKeeper = await renderKeeper(second);
+    await waitFor(() => expect(sessionStorage).toHaveLength(2));
+    secondKeeper.unmount();
+    const result = await readConnParams({ ...first, password: "" });
+    await waitFor(() => expect(sessionStorage).toHaveLength(1));
+    expect(result.current).toBeUndefined();
+    const resumed = await readConnParams({ ...second, password: "" });
+    await waitFor(() => expect(resumed.current?.token).toMatch(/^sys_/));
+  });
+
+  it("should forget the tab's token on the dev server at log out", async () => {
+    mocks.engine = "web";
+    mocks.coreSelectable = true;
+    onTestFinished(() => {
+      mocks.engine = "tauri";
+      mocks.coreSelectable = undefined;
+      sessionStorage.clear();
+    });
+    const core = createCore("Local");
+    await renderKeeper(core);
+    await waitFor(() => expect(sessionStorage).toHaveLength(1));
+    const { result } = await renderHookWithConsole(() => Core.useLogOut(), {
+      preloadedState: createCoreState([core], core.key),
+    });
+    act(() => result.current());
+    await waitFor(() => expect(sessionStorage).toHaveLength(0));
+    expect(Core.hasLogin({ ...core, password: "" })).toBe(false);
+  });
+
   it("should save the token once the Core accepts the session", async () => {
     const calls = recordKeychain();
     const core = createCore("Local");
@@ -314,6 +463,22 @@ describe("Core.TokenKeeper", () => {
     );
   });
 
+  it("should drop a spent code on the dev server once the tab holds its token", async () => {
+    mocks.engine = "web";
+    mocks.coreSelectable = true;
+    onTestFinished(() => {
+      mocks.engine = "tauri";
+      mocks.coreSelectable = undefined;
+      sessionStorage.clear();
+    });
+    const { core, store } = await renderCodeLogin("sys_token");
+    await waitFor(() =>
+      expect(store.getState().core.cores[core.key].oidc).toBeUndefined(),
+    );
+    expect(store.getState().core.cores[core.key].lastLogin).toBeDefined();
+    expect(sessionStorage).toHaveLength(1);
+  });
+
   it("should keep a spent code on the web while a token holds the session", async () => {
     mocks.engine = "web";
     onTestFinished(() => {
@@ -490,6 +655,26 @@ describe("Core.TokenKeeper", () => {
       expect(await race.deleted.promise).toBe(token);
       expect(keychain.get(keychainAccount(core))).toBe(fresh);
       expect(windows.map((w) => w.client)).toEqual(clients);
+    });
+
+    it("should resume a session another window saves after this window deleted the dead one", async () => {
+      const { a, b, windows, keychain, race, core, clients, token } =
+        await openWindows();
+      race.armed = true;
+      await a.auth.passwords.set({ password: "new", currentPassword: "old" });
+      const fresh = a.auth.token;
+      b.auth.sessions.retrieve().catch(() => undefined);
+      await Promise.all([race.read.promise, race.write.promise]);
+      race.releaseRead.resolve();
+      expect(await race.deleted.promise).toBe(token);
+      expect(keychain.has(keychainAccount(core))).toBe(false);
+      race.releaseWrite.resolve();
+      await waitFor(() => {
+        expect(b.auth.token).toBe(fresh);
+        expect(windows[1].status?.details.authenticated).toBe(true);
+      });
+      expect(windows.map((w) => w.client)).toEqual(clients);
+      expect(keychain.get(keychainAccount(core))).toBe(fresh);
     });
 
     it("should resume the session under the new username after a rename", async () => {

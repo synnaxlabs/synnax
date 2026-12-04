@@ -174,7 +174,7 @@ export abstract class BaseAxis<
 
   renderAxis(
     props: AxisRenderProps,
-    decimalToDataScale: scale.Scale,
+    decimalToDataScale: scale.Transform,
     segments?: axis.TickSegment[],
     openBreaks?: number[],
   ): void {

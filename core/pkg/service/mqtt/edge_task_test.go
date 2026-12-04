@@ -128,8 +128,9 @@ var _ = Describe("Edge task", func() {
 			keys = append(keys, idx.Key())
 		}
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  keys,
-			Start: nextStamp(1),
+			Keys:           keys,
+			Start:          nextStamp(1),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		var written []telem.TimeStamp
@@ -763,18 +764,20 @@ var _ = Describe("Edge task", func() {
 				createVirtual(ctx, telem.Float64T), cmdData[0],
 			)))
 			lower := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:        keys,
-				Start:       telem.Now(),
-				Authorities: []control.Authority{199},
+				Keys:           keys,
+				Start:          telem.Now(),
+				Authorities:    []control.Authority{199},
+				ControlSubject: testSubject,
 			}))
 			DeferCleanup(func() { Expect(lower.Close()).To(Succeed()) })
 			host.sendCommand(commandMetric("setpoint", 0, 1.5))
 			Eventually(func() int64 { return stored(ctx, cmdData[0]).Len() }).
 				Should(BeEquivalentTo(1))
 			equal := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:        keys,
-				Start:       telem.Now(),
-				Authorities: []control.Authority{200},
+				Keys:           keys,
+				Start:          telem.Now(),
+				Authorities:    []control.Authority{200},
+				ControlSubject: testSubject,
 			}))
 			DeferCleanup(func() { Expect(equal.Close()).To(Succeed()) })
 			host.sendCommand(commandMetric("setpoint", 0, 2.5))
@@ -791,9 +794,10 @@ var _ = Describe("Edge task", func() {
 					createVirtual(ctx, telem.Float64T), cmdData[0],
 				)))
 				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:        channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
-					Start:       telem.Now(),
-					Authorities: []control.Authority{control.AuthorityAbsolute},
+					Keys:           channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{control.AuthorityAbsolute},
+					ControlSubject: testSubject,
 				}))
 				host.sendCommand(commandMetric("setpoint", 0, 2.5))
 				expectStatus(ctx, t, status.VariantWarning, "unauthorized")
@@ -807,6 +811,35 @@ var _ = Describe("Edge task", func() {
 				expectStatus(ctx, t, status.VariantSuccess, "")
 			},
 		)
+
+		It("Should name the channel of a command that a higher authority blocks",
+			func(ctx SpecContext) {
+				cmdIdx, cmdData := createIndexed(ctx, telem.Float64T)
+				_, t := start(ctx, edgeConfig(dev, commandTag(
+					createVirtual(ctx, telem.Float64T), cmdData[0],
+				)))
+				holder := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+					ControlSubject: testSubject,
+					Keys:           channel.Keys{cmdData[0].Key(), cmdIdx.Key()},
+					Start:          telem.Now(),
+					Authorities:    []control.Authority{control.AuthorityAbsolute},
+				}))
+				DeferCleanup(func() { Expect(holder.Close()).To(Succeed()) })
+				host.sendCommand(commandMetric("setpoint", 0, 2.5))
+				Eventually(func(g Gomega) {
+					stat := taskStatus(ctx, t)
+					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Description).To(SatisfyAll(
+						Or(
+							ContainSubstring("channel %q: ", cmdData[0].Name),
+							ContainSubstring("channel %q: ", cmdIdx.Name),
+						),
+						ContainSubstring("unauthorized"),
+						Not(ContainSubstring("channel <")),
+					))
+				}, 10*time.Second).Should(Succeed())
+			},
+		)
 	})
 
 	Describe("Session", func() {
@@ -817,7 +850,7 @@ var _ = Describe("Edge task", func() {
 					ctx,
 					edgeConfig(dev, edgeTag("temp", ch, "double")),
 				)
-				Expect(configured.Stop(false)).To(Succeed())
+				Expect(configured.Stop()).To(Succeed())
 				Eventually(host.deaths).Should(HaveLen(1))
 				death := host.deaths()[0]
 				Expect(death.topic).To(Equal("spBv1.0/plant/NDEATH/line1"))

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of an Arc graph. Migrations read it to
+// upgrade graphs that the Core stored.
 package v0
 
 import (
@@ -30,11 +32,11 @@ func (g *Graph) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 		return err
 	}
 	var keys map[string]vmsgpack.RawMessage
-	if err = vmsgpack.Unmarshal(raw, &keys); err != nil {
+	if err = msgpack.Unmarshal(raw, &keys); err != nil {
 		return err
 	}
 	if _, isLegacy := keys["Nodes"]; !isLegacy {
-		return vmsgpack.Unmarshal(raw, (*alias)(g))
+		return msgpack.Unmarshal(raw, (*alias)(g))
 	}
 	var legacy struct {
 		Viewport  Viewport
@@ -42,7 +44,7 @@ func (g *Graph) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 		Edges     ir.Edges
 		Nodes     Nodes
 	}
-	if err = vmsgpack.Unmarshal(raw, &legacy); err != nil {
+	if err = msgpack.Unmarshal(raw, &legacy); err != nil {
 		return err
 	}
 	g.Viewport = legacy.Viewport
@@ -60,7 +62,7 @@ func (n *Node) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = vmsgpack.Unmarshal(raw, (*alias)(n)); err != nil {
+	if err = msgpack.Unmarshal(raw, (*alias)(n)); err != nil {
 		return err
 	}
 	if n.Key != "" {
@@ -72,7 +74,7 @@ func (n *Node) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 		Config   msgpack.EncodedJSON
 		Position legacyXY
 	}
-	if err = vmsgpack.Unmarshal(raw, &legacy); err != nil {
+	if err = msgpack.Unmarshal(raw, &legacy); err != nil {
 		return err
 	}
 	n.Key = legacy.Key
@@ -90,7 +92,7 @@ func (v *Viewport) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = vmsgpack.Unmarshal(raw, (*alias)(v)); err != nil {
+	if err = msgpack.Unmarshal(raw, (*alias)(v)); err != nil {
 		return err
 	}
 	if *v != (Viewport{}) {
@@ -100,7 +102,7 @@ func (v *Viewport) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 		Position legacyXY
 		Zoom     float64
 	}
-	if err = vmsgpack.Unmarshal(raw, &legacy); err != nil {
+	if err = msgpack.Unmarshal(raw, &legacy); err != nil {
 		return err
 	}
 	v.Position = legacy.Position.xy()

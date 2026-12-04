@@ -15,6 +15,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
@@ -24,24 +25,26 @@ import (
 
 // writeResolver resolves write configs against the ICDs and channels that they write.
 type writeResolver struct {
-	icds     *icd.Service
-	channels icdv0.Channels
-	writes   write.Resolver
-	ins      alamos.Instrumentation
+	icds         *icd.Service
+	enumerations *enumeration.Service
+	channels     icdv0.Channels
+	writes       write.Resolver
+	ins          alamos.Instrumentation
 }
 
 // resolve moves the inline channels of cfg into targets that send a new ICD named name,
 // then checks cfg, read through snap. The message of each enabled target must build
-// from its ICD and its channels. It returns the write that creates the ICD, or nil when
-// cfg holds no inline channels.
+// from its ICD and its channels. It returns the write that creates the ICD and the
+// enumerations of its fields, or nil when cfg holds no inline channels.
 func (r writeResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
 	cfg *WriteConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
+	in := enumeration.NewPendingInterner()
 	ic, ok, err := v1.ResolveWriteConfig(
-		ctx, snap, r.channels, name, cfg, v1.NoteLift(r.ins, cfg.Key),
+		ctx, snap, r.channels, name, cfg, in.Intern, v1.NoteLift(r.ins, cfg.Key),
 	)
 	if err != nil {
 		return nil, err
@@ -50,10 +53,15 @@ func (r writeResolver) resolve(
 	if ok {
 		icds[ic.Key] = ic
 	}
-	if err = r.writes.Check(ctx, snap, writesOf(cfg), icds); err != nil || !ok {
+	err = r.writes.Check(ctx, snap, writesOf(cfg), icds, in.Pending())
+	if err != nil || !ok {
 		return nil, err
 	}
 	return func(ctx context.Context, tx gorp.Tx) error {
+		err := r.enumerations.NewWriter(tx).CreateMany(ctx, in.Pending())
+		if err != nil {
+			return err
+		}
 		return r.icds.NewWriter(tx).Create(ctx, &ic)
 	}, nil
 }
@@ -67,6 +75,38 @@ func (r writeResolver) hash(
 	h *content.Hash,
 ) error {
 	return r.writes.Hash(ctx, snap, h, writesOf(cfg))
+}
+
+// checkReferences checks each enabled target of cfg against its ICD and its channels,
+// read through snap, as resolve does for a config that lifts nothing.
+func (r writeResolver) checkReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) error {
+	return r.writes.Check(ctx, snap, writesOf(cfg), nil, nil)
+}
+
+// detachReferences removes from the targets of cfg each binding of a field that its
+// ICD, read through snap, no longer holds.
+func (r writeResolver) detachReferences(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) (bool, error) {
+	return write.DetachEach(
+		ctx,
+		snap,
+		r.writes,
+		cfg.Targets,
+		func(t WriteTarget) (icd.Key, icd.WriteMessage, bool) {
+			return t.ICD, t.Message, true
+		},
+		func(t WriteTarget, wm icd.WriteMessage) WriteTarget {
+			t.Message = wm
+			return t
+		},
+	)
 }
 
 // writesOf returns the write of each enabled target of cfg.

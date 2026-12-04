@@ -7,18 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v5 holds version 5 of the HTTP task config format, the current one. Its
+// migrations lift v4 configs, stage their inline fields for ICDs, and repair stored
+// requests.
 package v5
 
 import (
 	"context"
 	"encoding/json/v2"
+	"slices"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	"github.com/synnaxlabs/x/errors"
+	http "github.com/synnaxlabs/x/http/versions/v0"
 	"go.uber.org/zap"
 )
 
@@ -37,12 +43,16 @@ func MigrateReadConfig(ctx context.Context, old v4.ReadConfig) (ReadConfig, erro
 	return cfg, nil
 }
 
-// MigrateReadEndpoint lifts a v4 read endpoint to v5, with no ICD and no messages.
+// MigrateReadEndpoint lifts a v4 read endpoint to v5, with no ICD and no messages. It
+// drops each header and query parameter that the Driver refuses.
 func MigrateReadEndpoint(
 	ctx context.Context,
 	old v4.ReadEndpoint,
 ) (ReadEndpoint, error) {
-	return autoMigrateReadEndpoint(ctx, old)
+	ep, err := autoMigrateReadEndpoint(ctx, old)
+	ep.Headers = acceptedHeaders(ep.Headers)
+	ep.QueryParams = acceptedQueryParams(ep.QueryParams)
+	return ep, err
 }
 
 // MigrateWriteConfig lifts a v4 write config to v5, with the key, channel, and fields
@@ -64,12 +74,43 @@ func MigrateWriteConfig(ctx context.Context, old v4.WriteConfig) (WriteConfig, e
 	return cfg, nil
 }
 
-// MigrateWriteEndpoint lifts a v4 write endpoint to v5, with no ICD and no message.
+// MigrateWriteEndpoint lifts a v4 write endpoint to v5, with no ICD and no message. It
+// drops each header and query parameter that the Driver refuses.
 func MigrateWriteEndpoint(
 	ctx context.Context,
 	old v4.WriteEndpoint,
 ) (WriteEndpoint, error) {
-	return autoMigrateWriteEndpoint(ctx, old)
+	ep, err := autoMigrateWriteEndpoint(ctx, old)
+	ep.Headers = acceptedHeaders(ep.Headers)
+	ep.QueryParams = acceptedQueryParams(ep.QueryParams)
+	return ep, err
+}
+
+// acceptedHeaders returns the headers of hs with a name and a value, in a new slice.
+func acceptedHeaders(hs []http.Header) []http.Header {
+	return slices.DeleteFunc(slices.Clone(hs), func(h http.Header) bool {
+		return h.Name == "" || h.Value == ""
+	})
+}
+
+// acceptedQueryParams returns the query parameters of qs with a name, in a new slice.
+func acceptedQueryParams(qs []http.QueryParam) []http.QueryParam {
+	return slices.DeleteFunc(slices.Clone(qs), func(q http.QueryParam) bool {
+		return q.Parameter == ""
+	})
+}
+
+// migrateReadEndpointMethod keeps the method of a read endpoint. ReadMigration
+// quarantines a TRACE or CONNECT endpoint first, so only a lift with no store meets
+// one, and the lifted endpoint then fails validation.
+func migrateReadEndpointMethod(_ context.Context, old v4.Method) (http.Method, error) {
+	return http.Method(old), nil
+}
+
+// migrateWriteEndpointMethod keeps the method of a write endpoint, as
+// migrateReadEndpointMethod does for a read endpoint.
+func migrateWriteEndpointMethod(_ context.Context, old v4.Method) (http.Method, error) {
+	return http.Method(old), nil
 }
 
 // NoteLift returns the note for ResolveReadConfig that logs each change to a field of
@@ -102,6 +143,68 @@ func noteLift(
 	}
 }
 
+// QuarantinedReadEndpointsKVPrefix is the KV key prefix under which ReadMigration
+// stages the read endpoints that use TRACE or CONNECT, which v5 removes. The rest of
+// the key is the config key as a string, and the value is the v4 endpoints as JSON.
+const QuarantinedReadEndpointsKVPrefix = "sy_http_read_quarantined_endpoints/"
+
+// QuarantinedReadEndpointsKVKey returns the KV key of the quarantined read endpoints of
+// the config with the given key.
+func QuarantinedReadEndpointsKVKey(key uuid.UUID) []byte {
+	return []byte(QuarantinedReadEndpointsKVPrefix + key.String())
+}
+
+// QuarantinedWriteEndpointsKVPrefix is QuarantinedReadEndpointsKVPrefix for write
+// endpoints, staged by WriteMigration.
+const QuarantinedWriteEndpointsKVPrefix = "sy_http_write_quarantined_endpoints/"
+
+// QuarantinedWriteEndpointsKVKey returns the KV key of the quarantined write endpoints
+// of the config with the given key.
+func QuarantinedWriteEndpointsKVKey(key uuid.UUID) []byte {
+	return []byte(QuarantinedWriteEndpointsKVPrefix + key.String())
+}
+
+func removedMethod(m v4.Method) bool {
+	return m == v4.MethodTrace || m == v4.MethodConnect
+}
+
+// quarantine stages the endpoints of the config with key config that use a removed
+// method under kvKey, logs a warning for each one, and returns the other endpoints.
+func quarantine[E any](
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	kvKey []byte,
+	config uuid.UUID,
+	endpoints []E,
+	describe func(E) (key string, method v4.Method),
+) ([]E, error) {
+	kept, removed := lo.FilterReject(endpoints, func(ep E, _ int) bool {
+		_, m := describe(ep)
+		return !removedMethod(m)
+	})
+	if len(removed) == 0 {
+		return endpoints, nil
+	}
+	b, err := json.Marshal(removed)
+	if err != nil {
+		return nil, errors.Wrapf(err, "config %s", config)
+	}
+	if err = tx.Set(ctx, kvKey, b); err != nil {
+		return nil, err
+	}
+	for _, ep := range removed {
+		key, m := describe(ep)
+		ins.L.Warn(
+			"quarantined an HTTP endpoint that uses a removed method",
+			zap.Stringer("config", config),
+			zap.String("endpoint", key),
+			zap.String("method", string(m)),
+		)
+	}
+	return kept, nil
+}
+
 // StagedFieldsKVPrefix is the KV key prefix under which ReadMigration stages the fields
 // of each config. The rest of the key is the config key as a string, and the value is
 // the InlineRead that holds the fields, as JSON.
@@ -114,10 +217,11 @@ func StagedFieldsKVKey(key uuid.UUID) []byte {
 }
 
 // ReadMigration lifts each stored v4 read config to v5. The v5 shape does not store
-// Inline, so ReadMigration stages it under StagedFieldsKVPrefix.
+// Inline, so ReadMigration stages it under StagedFieldsKVPrefix. It moves each endpoint
+// that uses TRACE or CONNECT to QuarantinedReadEndpointsKVPrefix and logs a warning.
 var ReadMigration = migrate.New(
 	"v63_http_read_stage",
-	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+	func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 		var olds []v4.ReadConfig
 		if err := gorp.NewRetrieve[uuid.UUID, v4.ReadConfig]().
 			Entries(&olds).
@@ -126,6 +230,18 @@ var ReadMigration = migrate.New(
 		}
 		news := make([]ReadConfig, len(olds))
 		for i, old := range olds {
+			var err error
+			if old.Endpoints, err = quarantine(
+				ctx,
+				tx,
+				ins,
+				QuarantinedReadEndpointsKVKey(old.Key),
+				old.Key,
+				old.Endpoints,
+				func(ep v4.ReadEndpoint) (string, v4.Method) { return ep.Key, ep.Method },
+			); err != nil {
+				return err
+			}
 			cfg, err := MigrateReadConfig(ctx, old)
 			if err != nil {
 				return errors.Wrapf(err, "config %s", old.Key)
@@ -158,10 +274,12 @@ func StagedWriteFieldsKVKey(key uuid.UUID) []byte {
 }
 
 // WriteMigration lifts each stored v4 write config to v5. The v5 shape does not store
-// Inline, so WriteMigration stages it under StagedWriteFieldsKVPrefix.
+// Inline, so WriteMigration stages it under StagedWriteFieldsKVPrefix. It moves each
+// endpoint that uses TRACE or CONNECT to QuarantinedWriteEndpointsKVPrefix and logs a
+// warning.
 var WriteMigration = migrate.New(
 	"v63_http_write_stage",
-	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
+	func(ctx context.Context, tx gorp.Tx, ins alamos.Instrumentation) error {
 		var olds []v4.WriteConfig
 		if err := gorp.NewRetrieve[uuid.UUID, v4.WriteConfig]().
 			Entries(&olds).
@@ -170,6 +288,18 @@ var WriteMigration = migrate.New(
 		}
 		news := make([]WriteConfig, len(olds))
 		for i, old := range olds {
+			var err error
+			if old.Endpoints, err = quarantine(
+				ctx,
+				tx,
+				ins,
+				QuarantinedWriteEndpointsKVKey(old.Key),
+				old.Key,
+				old.Endpoints,
+				func(ep v4.WriteEndpoint) (string, v4.Method) { return ep.Key, ep.Method },
+			); err != nil {
+				return err
+			}
 			cfg, err := MigrateWriteConfig(ctx, old)
 			if err != nil {
 				return errors.Wrapf(err, "config %s", old.Key)

@@ -29,7 +29,7 @@ const std::string ERROR_KEY = "error";
 const std::string ROOTS_FILE_ENV = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH";
 
 /// @brief converts a ::grpc::Status to a x::errors::Error. A type---data message from
-/// the Core keeps its type. Any other message becomes the data of the freighter error
+/// the Core keeps its type. Any other message becomes the data of the Freighter error
 /// for the status code.
 inline x::errors::Error err_from_status(const ::grpc::Status &status) {
     if (status.ok()) return x::errors::NIL;
@@ -104,7 +104,7 @@ class Pool {
     std::mutex mu;
     /// @brief A map of channels to targets.
     std::unordered_map<std::string, std::shared_ptr<::grpc::Channel>> channels;
-    /// @brief GRPC credentials to provide when connecting to a target.
+    /// @brief gRPC credentials to provide when connecting to a target.
     std::shared_ptr<::grpc::ChannelCredentials> credentials;
     /// @brief the error that every call fails with, when the pool has no credentials.
     x::errors::Error err;
@@ -209,6 +209,17 @@ public:
         return mw.exec(ctx, this, request);
     }
 
+    /// @implements UnaryClient::send_until
+    std::pair<RS, x::errors::Error> send_until(
+        const std::string &target,
+        RQ &request,
+        const std::chrono::system_clock::time_point deadline
+    ) override {
+        Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        ctx.deadline = deadline;
+        return mw.exec(ctx, this, request);
+    }
+
     /// @brief the finalizer that executes the request.
     FinalizerReturn<RS> operator()(Context req_ctx, RQ &req) override {
         // Set outbound metadata.
@@ -231,7 +242,7 @@ public:
         // Set inbound metadata.
         for (const auto &[k, v]: grpc_ctx.GetServerInitialMetadata())
             res_ctx.set(k.data(), v.data());
-        return {res_ctx, x::errors::NIL, res};
+        return {res_ctx, x::errors::NIL, std::move(res)};
     }
 };
 
@@ -286,11 +297,11 @@ public:
     /// @brief implements Stream::receive.
     std::pair<RS, x::errors::Error> receive() override {
         RS res;
-        if (this->stream->Read(&res)) return {res, x::errors::NIL};
+        if (this->stream->Read(&res)) return {std::move(res), x::errors::NIL};
         const auto ctx = Context(priv::PROTOCOL, x::url::URL(), STREAM);
         auto v = nullptr;
         const auto err = this->mw.exec(ctx, this, v).second;
-        return {res, err};
+        return {std::move(res), err};
     }
 
     /// @brief implements Stream::close_send.

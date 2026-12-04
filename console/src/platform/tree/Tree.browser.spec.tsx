@@ -19,12 +19,12 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
+import { stubClipboardWrite } from "@synnaxlabs/lyra/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Group } from "@synnaxlabs/pluto";
-import { map, uuid } from "@synnaxlabs/x";
+import { map, strings, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -33,6 +33,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   type PropsWithChildren,
@@ -40,9 +41,10 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { Access } from "@/platform/access";
+import { Link } from "@/platform/link";
 import { Tree } from "@/platform/tree";
 import {
   countHiddenTrees,
@@ -954,6 +956,10 @@ describe("Tree.Tree", () => {
   describe("copying", () => {
     const CORE = createCore("Alpha", { clusterKey: "cluster-9" });
 
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
     const renderCopyTree = async (items: Tree.Items) => {
       const tok = uniqueToken();
       const root = await client.groups.create({
@@ -991,7 +997,8 @@ describe("Tree.Tree", () => {
       const { setData, allowed } = copy(getTreeRow(b.name));
       expect(allowed).toBe(false);
       expect(setData).toHaveBeenCalledWith("text/plain", `${a.name}\n${b.name}`);
-      const href = (key: string) => `synnax://cluster/cluster-9/group/${key}`;
+      const href = (key: string) =>
+        strings.escapeHTML(Link.create("cluster-9", { type: "group", key }));
       expect(setData).toHaveBeenCalledWith(
         "text/html",
         `<a href="${href(a.key)}">R&amp;D &lt;a&gt; ${tok}</a><br>` +
@@ -1041,16 +1048,26 @@ describe("Tree.Tree", () => {
 
     it("should offer Copy in the menu of a type with no menu of its own", async () => {
       const { a, statuses } = await renderCopyTree(GROUP_ITEMS);
-      const writeText = stubClipboardWriteText();
+      const write = stubClipboardWrite();
       fireEvent.contextMenu(getTreeRow(a.name));
       expect(await screen.findByText("Reload Console")).toBeTruthy();
       fireEvent.click(screen.getByText("Copy"));
-      await waitFor(() => expect(writeText).toHaveBeenCalledWith(a.name));
+      await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      const [item] = write.mock.calls[0][0];
+      expect(await item.data["text/plain"].text()).toBe(a.name);
       await waitFor(() =>
         expect(statuses()).toContainEqual(
           expect.objectContaining({ message: "Copied name to clipboard" }),
         ),
       );
+    });
+
+    it("should show the copy key on Copy in a menu the tree opens", async () => {
+      const { a } = await renderCopyTree(GROUP_ITEMS);
+      fireEvent.contextMenu(getTreeRow(a.name));
+      const copy = (await screen.findByText("Copy")).closest("[role='menuitem']");
+      if (!(copy instanceof HTMLElement)) throw new Error("Copy is not a menu item");
+      expect(within(copy).getByLabelText("trigger-indicator")).toBeTruthy();
     });
 
     it("should drop a text selection outside the tree when the tree takes focus", async () => {

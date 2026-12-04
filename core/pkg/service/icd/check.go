@@ -16,10 +16,13 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
 	xmath "github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/set"
+	xstrconv "github.com/synnaxlabs/x/strconv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -33,11 +36,15 @@ const (
 
 // Check returns every problem in the ICD as an error at the path of the bad value: the
 // rules its schema declares and the rules that span messages and fields, such as unique
-// names, references between fields, and the limits of each bus. Each error wraps
-// validate.ErrValidation. Problems do not stop a save. Messages and fields with no key
-// do not count as duplicates, as a save assigns their keys.
-func Check(ic ICD) []validate.PathError {
-	c := checker{problems: []validate.PathError{}}
+// names, references between fields, the limits of each bus, and the entry values that a
+// field cannot hold. enumerations holds the enumerations that the fields link. Each
+// error wraps validate.ErrValidation. Problems do not stop a save. Messages and fields
+// with no key do not count as duplicates, as a save assigns their keys.
+func Check(
+	ic ICD,
+	enumerations map[enumeration.Key]enumeration.Enumeration,
+) []validate.PathError {
+	c := checker{problems: []validate.PathError{}, enumerations: enumerations}
 	c.addSchema(ic.Validate())
 	messages := newUniques("message", len(ic.Messages))
 	for i, m := range ic.Messages {
@@ -51,7 +58,10 @@ func Check(ic ICD) []validate.PathError {
 	return c.problems
 }
 
-type checker struct{ problems []validate.PathError }
+type checker struct {
+	problems     []validate.PathError
+	enumerations map[enumeration.Key]enumeration.Enumeration
+}
 
 func (c *checker) add(path []string, err error) {
 	c.problems = append(
@@ -352,6 +362,7 @@ func (c *checker) checkJSONFields(path []string, p JSONPayload) {
 		}
 		fieldPath := pathOf(path, strconv.Itoa(i))
 		c.checkEnums(fieldPath, f)
+		c.checkStates(fieldPath, f)
 		if message, bad := defaultProblem(f); bad {
 			c.addf(pathOf(fieldPath, "default"), "default %s", message)
 		}
@@ -376,61 +387,100 @@ func (c *checker) checkJSONFields(path []string, p JSONPayload) {
 	}
 }
 
-// checkEnums finds each enum label that is empty or that an earlier entry of the field
-// uses, and each number value outside the min and max of the field. The scale and
-// offset do not apply to an enum value.
+// checkEnums finds each enum label of a string field f that is empty or that an earlier
+// entry of f uses.
 func (c *checker) checkEnums(path []string, f JSONField) {
-	var (
-		labels []string
-		values []float64
-	)
-	switch v := f.Variant.(type) {
-	case FloatJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-			values = append(values, float64(e.Value))
-		}
-	case IntegerJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-			values = append(values, float64(e.Value))
-		}
-	case UnsignedJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-			values = append(values, float64(e.Value))
-		}
-	case StringJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-		}
-	case BooleanJSONField:
-		for _, e := range v.EnumValues {
-			labels = append(labels, e.Label)
-		}
+	v, ok := f.Variant.(StringJSONField)
+	if !ok {
+		return
 	}
-	seen := make(set.Set[string], len(labels))
-	for i, label := range labels {
+	seen := make(set.Set[string], len(v.EnumValues))
+	for i, e := range v.EnumValues {
 		labelPath := pathOf(path, "enum_values", strconv.Itoa(i), "label")
-		if label == "" {
+		if e.Label == "" {
 			c.addf(labelPath, "enum label is required")
 			continue
 		}
-		if seen.Contains(label) {
-			c.addf(labelPath, "duplicate enum label %q", label)
+		if seen.Contains(e.Label) {
+			c.addf(labelPath, "duplicate enum label %q", e.Label)
 		}
-		seen.Add(label)
+		seen.Add(e.Label)
 	}
-	b := f.Base().BaseField
-	for i, v := range values {
-		if message, out := outOfRange(b, v, v, 0); out {
+}
+
+// checkStates finds each empty word of f, a default of f that no word has, and each
+// entry of a word whose value f cannot hold: a fraction for an integer, a fraction or a
+// negative value for an unsigned, a value other than 0 or 1 for a boolean, or a value
+// outside the min and max of a number. It skips a missing enumeration or entry, which a
+// save refuses.
+func (c *checker) checkStates(path []string, f JSONField) {
+	st := StatesOf(f)
+	if st == nil {
+		return
+	}
+	words := pathOf(path, "states", "words")
+	for i, w := range st.Words {
+		if w.Text == "" {
+			c.addf(pathOf(words, strconv.Itoa(i), "text"), "word is required")
+		}
+	}
+	en, ok := c.enumerations[st.Enumeration]
+	if !ok {
+		return
+	}
+	entries := lo.KeyBy(en.Entries, func(e enumeration.Entry) string { return e.Key })
+	checked := make(set.Set[string], len(st.Words))
+	for i, w := range st.Words {
+		e, ok := entries[w.Entry]
+		if !ok || checked.Contains(e.Key) {
+			continue
+		}
+		checked.Add(e.Key)
+		if message, bad := entryProblem(f, e.Value); bad {
 			c.addf(
-				pathOf(path, "enum_values", strconv.Itoa(i), "value"),
-				"enum value %s",
+				pathOf(words, strconv.Itoa(i), "entry"),
+				"entry %q value %s",
+				e.Name,
 				message,
 			)
 		}
 	}
+	if v, ok := NumberDefault(f); ok && len(st.Words) > 0 &&
+		!slices.ContainsFunc(st.Words, func(w Word) bool {
+			e, ok := entries[w.Entry]
+			return ok && e.Value == v
+		}) {
+		c.addf(
+			pathOf(path, "default"),
+			"default %s has no word",
+			xstrconv.FormatFloat(v, 64),
+		)
+	}
+}
+
+// entryProblem describes why f cannot hold the entry value v. bad is false when it can.
+func entryProblem(f JSONField, v float64) (message string, bad bool) {
+	text := xstrconv.FormatFloat(v, 64)
+	b := f.Base().BaseField
+	switch f.Variant.(type) {
+	case BooleanJSONField:
+		if v != 0 && v != 1 {
+			return text + " is not 0 or 1", true
+		}
+		return "", false
+	case IntegerJSONField, UnsignedJSONField:
+		// A scaled field binds a float channel, which holds any entry value.
+		if b.Scale != 1 || b.Offset != 0 {
+			break
+		}
+		if v != math.Trunc(v) {
+			return text + " is not a whole number", true
+		}
+		if _, unsigned := f.Variant.(UnsignedJSONField); unsigned && v < 0 {
+			return text + " is negative", true
+		}
+	}
+	return outOfRange(b, v, v, 0)
 }
 
 func (c *checker) checkMatch(path []string, m JSONMatch) {
@@ -564,7 +614,7 @@ func (c *checker) checkIdentifier(
 	}
 	idPath := pathOf(path, "identifier")
 	switch id := p.Identifier.Variant.(type) {
-	case CanIdentifier:
+	case CANIdentifier:
 		limit := uint32(maxStandardCANID)
 		if id.Extended {
 			limit = maxExtendedCANID
@@ -601,13 +651,15 @@ func (c *checker) checkIdentifier(
 			)
 		case !integral(f):
 			c.addf(pathOf(idPath, "field"), "the identifier must be an integer field")
-		case validBitLength(f.Base().BitLength) && !fits(int64(id.Value), f):
-			c.addf(
-				pathOf(idPath, "value"),
-				"value %d does not fit the field %q",
-				id.Value,
-				f.Base().Name,
-			)
+		case validBitLength(f.Base().BitLength) && id.Value.Variant != nil:
+			if _, fit := RawBits(f, id.Value); !fit {
+				c.addf(
+					pathOf(idPath, "value"),
+					"value %s does not fit the field %q",
+					id.Value,
+					f.Base().Name,
+				)
+			}
 		}
 	}
 }
@@ -631,7 +683,7 @@ func (c *checker) checkBinaryField(path []string, p BinaryPayload, f BinaryField
 	if p.Identifier == nil {
 		return
 	}
-	if id, ok := p.Identifier.Variant.(CanIdentifier); ok &&
+	if id, ok := p.Identifier.Variant.(CANIdentifier); ok &&
 		lastByte(base) >= int(canLength(id)) {
 		c.addf(
 			pathOf(path, "start_bit"),
@@ -780,7 +832,7 @@ func coveredBits(f BinaryBaseField) []int {
 func validBitLength(n uint8) bool { return n >= 1 && n <= maxBitLength }
 
 // canLength returns the most bytes a frame with the given identifier carries.
-func canLength(id CanIdentifier) uint16 {
+func canLength(id CANIdentifier) uint16 {
 	if id.Fd {
 		return maxCANFDLength
 	}
@@ -801,9 +853,35 @@ func integral(f BinaryField) bool {
 func fits(v int64, f BinaryField) bool {
 	n := f.Base().BitLength
 	if _, ok := f.Variant.(UnsignedBinaryField); ok {
-		return v >= 0 && (n == 64 || v < int64(1)<<n)
+		return v >= 0 && (n >= 63 || v < int64(1)<<n)
 	}
 	return n == 64 || (v >= -(int64(1)<<(n-1)) && v < int64(1)<<(n-1))
+}
+
+// RawBits returns v as 64-bit two's complement bits, and false when f, an integer field
+// of a valid bit length, cannot hold v.
+func RawBits(f BinaryField, v RawValue) (uint64, bool) {
+	n := f.Base().BitLength
+	var raw uint64
+	switch x := v.Variant.(type) {
+	case IntegerRawValue:
+		if !fits(int64(x.Value), f) {
+			return 0, false
+		}
+		raw = uint64(x.Value)
+	case UnsignedRawValue:
+		raw = uint64(x.Value)
+		width := n
+		if _, signed := f.Variant.(IntegerBinaryField); signed {
+			width--
+		}
+		if width < 64 && raw >= 1<<width {
+			return 0, false
+		}
+	default:
+		panic(errors.Newf("icd: unknown raw value %T", x))
+	}
+	return raw, true
 }
 
 // lastByte returns the index of the last payload byte that f, of a valid bit length,

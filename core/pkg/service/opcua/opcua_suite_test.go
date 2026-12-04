@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -49,6 +50,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 
 func TestOPCUA(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service OPC UA Suite", SuiteConfig())
 }
 
@@ -66,6 +68,7 @@ type env struct {
 	secrets  *secret.Service
 	certs    *certificate.Service
 	devices  *device.Service
+	channels *channel.Service
 }
 
 func openEnv(ctx SpecContext) *env {
@@ -83,6 +86,14 @@ func openEnv(ctx SpecContext) *env {
 		HealthCheckInterval: telem.Hour,
 	}))
 	e.secrets = secrettestutil.OpenService(ctx, e.db)
+	e.channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		DB:      e.db,
+		HostKey: node.Identity.HostKey,
+		Status:  e.statuses,
+		Framer:  node.Framer,
+	}))
 	e.certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
 		DB:      e.db,
 		Secret:  e.secrets,

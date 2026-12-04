@@ -217,6 +217,11 @@ class TestOPCReadTask:
         )
         assert task.config.model_dump()["sampling"] == {"type": "array", "size": 5}
 
+    def test_read_config_rejects_zero_sample_rate(self) -> None:
+        """Should reject a sample rate of 0, which the task read config forbids."""
+        with pytest.raises(ValidationError, match="sample_rate"):
+            sy.opcua.ReadConfig(device="some-device-key", sample_rate=sy.Rate(0))
+
     def test_array_sampling_rejects_zero_size(self) -> None:
         """Should reject an array size of 0."""
         with pytest.raises(ValidationError):
@@ -504,13 +509,43 @@ class TestOPCServerResource:
             {"auth": {"type": "username", "username": ""}},
             {"client_timeout": 99 * sy.TimeSpan.MILLISECOND},
             {"session_timeout": 999 * sy.TimeSpan.MILLISECOND},
+            {"read_node_timeout": 0},
+            {"read_node_timeout": -1},
         ],
     )
     def test_rejects_an_invalid_connection(self, change: dict[str, Any]) -> None:
-        """Should reject a bad policy, an empty user name, and short timeouts."""
+        """Should reject a bad policy, an empty user name, and bad timeouts."""
         with pytest.raises(ValidationError):
             sy.opcua.server.Server.model_validate(
                 {**self.SERVER, "connection": {**self.SERVER["connection"], **change}}
+            )
+
+    def test_accepts_a_channel_lifetime_in_milliseconds(self) -> None:
+        """Should accept a secure channel lifetime that is a whole number of ms."""
+        lifetime = 90 * sy.TimeSpan.SECOND
+        server = sy.opcua.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "connection": {
+                    **self.SERVER["connection"],
+                    "secure_channel_lifetime": lifetime,
+                },
+            }
+        )
+        assert server.connection.secure_channel_lifetime == lifetime
+
+    def test_rejects_a_channel_lifetime_below_a_millisecond(self) -> None:
+        """Should refuse a secure channel lifetime that is not a whole number of ms."""
+        with pytest.raises(ValidationError, match="must be a multiple of 1000000"):
+            sy.opcua.server.Server.model_validate(
+                {
+                    **self.SERVER,
+                    "connection": {
+                        **self.SERVER["connection"],
+                        "secure_channel_lifetime": sy.TimeSpan.SECOND
+                        + sy.TimeSpan.MICROSECOND,
+                    },
+                }
             )
 
     def test_rejects_a_read_without_an_index(self) -> None:
@@ -518,6 +553,27 @@ class TestOPCServerResource:
         with pytest.raises(ValidationError):
             sy.opcua.server.Server.model_validate(
                 {**self.SERVER, "reads": [{"node": "i=85", "channel": 2}]}
+            )
+
+    def test_rejects_a_server_without_a_rack(self) -> None:
+        """Should require the rack of a server."""
+        with pytest.raises(ValidationError):
+            sy.opcua.server.Server.model_validate({**self.SERVER, "rack": 0})
+
+    def test_rejects_a_certificate_login_with_a_nil_certificate(self) -> None:
+        """Should require the certificate of a certificate login."""
+        with pytest.raises(ValidationError):
+            sy.opcua.server.Server.model_validate(
+                {
+                    **self.SERVER,
+                    "connection": {
+                        **self.SERVER["connection"],
+                        "auth": {
+                            "type": "certificate",
+                            "certificate": "00000000-0000-0000-0000-000000000000",
+                        },
+                    },
+                }
             )
 
     def test_resource_id(self) -> None:

@@ -11,22 +11,26 @@ package kafka
 
 import (
 	"context"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -44,6 +48,18 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Device *device.Service
+	// Clusters holds the typed Kafka clusters that a typed scan task checks.
+	//
+	// [REQUIRED]
+	Clusters *cluster.Service
+	// Secret reveals the passwords of typed clusters.
+	//
+	// [REQUIRED]
+	Secret *secret.Service
+	// Certificate reveals the TLS certificates of typed clusters.
+	//
+	// [REQUIRED]
+	Certificate *certificate.Service
 	// Channel resolves the channels tasks read and write.
 	//
 	// [REQUIRED]
@@ -74,6 +90,12 @@ type FactoryConfig struct {
 	// [OPTIONAL] - Defaults to driver.SkipHold.
 	SkipHold telem.TimeSpan
 	alamos.Instrumentation
+	// Typed is true when the scan task checks the typed Kafka clusters of its rack in
+	// place of the cluster devices, and read and write tasks take the key of a typed
+	// cluster in their device field.
+	//
+	// [OPTIONAL] - Defaults to false.
+	Typed bool
 }
 
 var (
@@ -90,6 +112,10 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Device = override.Nil(c.Device, other.Device)
+	c.Clusters = override.Nil(c.Clusters, other.Clusters)
+	c.Secret = override.Nil(c.Secret, other.Secret)
+	c.Certificate = override.Nil(c.Certificate, other.Certificate)
+	c.Typed = c.Typed || other.Typed
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
 	c.Status = override.Nil(c.Status, other.Status)
@@ -105,6 +131,9 @@ func (c FactoryConfig) Validate() error {
 	v := validate.New("kafka.factory")
 	v.NotNil("db", c.DB)
 	v.NotNil("device", c.Device)
+	v.NotNil("clusters", c.Clusters)
+	v.NotNil("secret", c.Secret)
+	v.NotNil("certificate", c.Certificate)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
 	v.NotNil("status", c.Status)
@@ -118,6 +147,7 @@ func (c FactoryConfig) Validate() error {
 type factory struct {
 	cfg      FactoryConfig
 	reads    read.Resolver
+	writes   write.Resolver
 	reporter driver.ConfigReporter
 }
 
@@ -129,9 +159,11 @@ func NewFactory(cfgs ...FactoryConfig) (driver.Factory, error) {
 	if err != nil {
 		return nil, err
 	}
+	channels := icd.ReadChannels(cfg.Channel)
 	return &factory{
-		cfg:   cfg,
-		reads: read.NewResolver(cfg.ICD, icd.ReadChannels(cfg.Channel)),
+		cfg:    cfg,
+		reads:  read.NewResolver(cfg.ICD, channels),
+		writes: write.NewResolver(cfg.ICD, channels),
 		reporter: driver.ConfigReporter{
 			DB:              cfg.DB,
 			Status:          cfg.Status,
@@ -141,7 +173,7 @@ func NewFactory(cfgs ...FactoryConfig) (driver.Factory, error) {
 }
 
 // Name implements driver.Factory.
-func (f *factory) Name() string { return Make }
+func (f *factory) Name() string { return cluster.Integration }
 
 // InitialTasks implements driver.Factory, returning the rack's scan task.
 func (f *factory) InitialTasks() []task.Task {
@@ -193,14 +225,48 @@ func (f *factory) ConfigureTask(
 	return configured, nil
 }
 
-// resolveProperties retrieves the Kafka cluster device key and decodes its connection
-// properties.
-func resolveProperties(
+// taskConnection returns the connection of the cluster that a read or write task with
+// device key uses. When cfg.Typed, key is the key of a typed cluster, as the Kafka task
+// config migration rewrites it.
+func taskConnection(
+	ctx context.Context,
+	cfg FactoryConfig,
+	key device.Key,
+) (connection, error) {
+	if !cfg.Typed {
+		return resolveConnection(ctx, cfg.DB, cfg.Device, key)
+	}
+	clusterKey, err := uuid.Parse(key)
+	if err != nil {
+		return connection{}, errors.Wrapf(
+			validate.ErrValidation, "device: %q is not a cluster key", key,
+		)
+	}
+	var conn connection
+	err = cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		var c cluster.Cluster
+		if err := cfg.Clusters.NewRetrieve().
+			Where(cluster.MatchKeys(clusterKey)).
+			Entry(&c).
+			Exec(ctx, snap); err != nil {
+			return errors.Wrapf(err, "retrieving cluster %s", clusterKey)
+		}
+		var err error
+		conn, err = clusterConnection(
+			ctx, snap, cfg.Certificate, revealed(ctx, snap, cfg.Secret), c,
+		)
+		return err
+	})
+	return conn, err
+}
+
+// resolveConnection retrieves the Kafka cluster device key and returns its connection.
+func resolveConnection(
 	ctx context.Context,
 	db *gorp.DB,
 	svc *device.Service,
 	key device.Key,
-) (Properties, error) {
+) (connection, error) {
 	var dev device.Device
 	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return svc.NewRetrieve().
@@ -208,59 +274,11 @@ func resolveProperties(
 			Entry(&dev).
 			Exec(ctx, snap)
 	}); err != nil {
-		return Properties{}, errors.Wrapf(err, "retrieving device %s", key)
+		return connection{}, errors.Wrapf(err, "retrieving device %s", key)
 	}
-	return decodeProperties(dev)
-}
-
-// retrieveChannels resolves keys to their channel records. A key with no channel is
-// absent from the result.
-func retrieveChannels(
-	ctx context.Context,
-	db *gorp.DB,
-	svc *channel.Service,
-	keys channel.Keys,
-) (map[channel.Key]channel.Channel, error) {
-	var channels []channel.Channel
-	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return svc.NewRetrieve().
-			Where(channel.MatchKeys(keys...)).
-			SkipMissingKeys().
-			Entries(&channels).
-			Exec(ctx, snap)
-	}); err != nil {
-		return nil, err
+	props, err := decodeProperties(dev)
+	if err != nil {
+		return connection{}, err
 	}
-	byKey := make(map[channel.Key]channel.Channel, len(channels))
-	for _, ch := range channels {
-		byKey[ch.Key()] = ch
-	}
-	return byKey, nil
-}
-
-// retrieveICDs resolves keys to their ICDs. It returns an error wrapping
-// validate.ErrValidation when a key does not exist.
-func retrieveICDs(
-	ctx context.Context,
-	db *gorp.DB,
-	svc *icd.Service,
-	keys []icd.Key,
-) (map[icd.Key]icd.ICD, error) {
-	var icds []icd.ICD
-	if err := db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return svc.NewRetrieve().
-			Where(icd.MatchKeys(keys...)).
-			Entries(&icds).
-			Exec(ctx, snap)
-	}); err != nil {
-		if errors.Is(err, query.ErrNotFound) {
-			return nil, errors.Wrap(validate.ErrValidation, err.Error())
-		}
-		return nil, err
-	}
-	byKey := make(map[icd.Key]icd.ICD, len(icds))
-	for _, ic := range icds {
-		byKey[ic.Key] = ic
-	}
-	return byKey, nil
+	return connectionOf(props)
 }

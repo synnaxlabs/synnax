@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package analyzer resolves Oracle schema files and their imports into a resolution
+// table. It reports diagnostics for invalid types, domains, and version files.
 package analyzer
 
 import (
 	"fmt"
 	"maps"
+	"math"
 	"math/big"
 	"regexp"
 	"slices"
@@ -29,6 +32,7 @@ import (
 )
 
 type analysisCtx struct {
+	rules       ApplyRules
 	fileDomains map[string]resolution.Domain
 	diag        *diagnostics.Files
 	table       *resolution.Table
@@ -66,9 +70,18 @@ type parsedRule interface {
 // report records a diagnostic against the file currently being analyzed.
 func (c *analysisCtx) report(d diagnostics.Diagnostic) { c.diag.Report(c.filePath, d) }
 
+// ApplyRules gives the types that filePath declares the validation rules stated outside
+// the file, such as in its version files.
+type ApplyRules func(
+	table *resolution.Table, filePath string, diag *diagnostics.Files,
+) error
+
+// Analyze resolves files and their imports into one table. rules, when not nil, runs on
+// each file after its types resolve, so every rule check sees the rules it applies.
 func Analyze(
 	files []string,
 	loader FileLoader,
+	rules ApplyRules,
 ) (*resolution.Table, *diagnostics.Files) {
 	diag := diagnostics.NewFiles()
 	table := resolution.NewTable()
@@ -91,6 +104,7 @@ func Analyze(
 			continue
 		}
 		c := &analysisCtx{
+			rules:       rules,
 			diag:        diag,
 			table:       table,
 			loader:      loader,
@@ -109,9 +123,15 @@ func Analyze(
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
+	validateByteRules(table, diag)
+	validateUniqueRules(table, diag)
+	validateIncreasingRules(table, diag)
+	validateMultipleOfRules(table, diag)
+	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return table, diag
 }
 
@@ -148,9 +168,15 @@ func AnalyzeSeeded(
 	validateLengthRules(table, diag)
 	validateCollectionRules(table, diag)
 	validateFiniteRules(table, diag)
+	validateByteRules(table, diag)
+	validateUniqueRules(table, diag)
+	validateIncreasingRules(table, diag)
+	validateMultipleOfRules(table, diag)
+	validateUnitRules(table, diag)
 	validatePatternRules(table, diag)
 	validateComparisonRules(table, diag)
 	validateRuleRanges(table, diag)
+	validateRestatedRules(table, diag)
 	return diag
 }
 
@@ -322,6 +348,11 @@ func analyze(c *analysisCtx) {
 	if !resolveOwnTypes(c) {
 		return
 	}
+	if c.rules != nil {
+		if err := c.rules(c.table, c.filePath, c.diag); err != nil {
+			c.report(diagnostics.Errorf(nil, "%v", err))
+		}
+	}
 	finalizeOwnTypes(c)
 }
 
@@ -385,6 +416,7 @@ func analyzeImport(c *analysisCtx, imp parser.IImportStmtContext) importUse {
 		return iu
 	}
 	analyze(&analysisCtx{
+		rules:       c.rules,
 		diag:        c.diag,
 		table:       c.table,
 		loader:      c.loader,
@@ -418,6 +450,7 @@ func resolveOwnTypes(c *analysisCtx) bool {
 }
 
 func finalizeOwnTypes(c *analysisCtx) {
+	expandPatternRefs(c)
 	omitRemovedFields(c)
 	expandFilters(c)
 
@@ -439,7 +472,7 @@ func finalizeOwnTypes(c *analysisCtx) {
 	checkOptionalDefaultInvariant(c)
 	checkDefaultInvariant(c)
 	checkIdentDefaultResolves(c)
-	checkDurationDefaults(c)
+	checkUnitDefaults(c)
 	checkUnionDefaultConstructible(c)
 	checkArrayDefaultSize(c)
 	checkDefaultGroups(c)
@@ -1431,16 +1464,16 @@ func addFieldDomain(c *analysisCtx, field *resolution.Field, d resolution.Domain
 	existing := field.Domains[d.Name]
 	declared := set.New[string]()
 	for _, expr := range slices.Concat(existing.Expressions, d.Expressions) {
-		if declared.Contains(expr.Name) {
+		if declared.Contains(expr.Identity()) {
 			c.report(diagnostics.Errorf(
 				d.AST,
 				"field %s declares @%s %s twice",
 				field.Name,
 				d.Name,
-				expr.Name,
+				expr.Identity(),
 			))
 		}
-		declared.Add(expr.Name)
+		declared.Add(expr.Identity())
 	}
 	field.Domains[d.Name] = d.Merge(existing)
 }
@@ -1478,21 +1511,31 @@ func collectDomainContent(c *analysisCtx,
 ) {
 	if block := content.DomainBlock(); block != nil {
 		for _, e := range block.AllExpression() {
-			expr := resolution.Expression{AST: e, Name: e.IDENT().GetText()}
-			for _, v := range e.AllExpressionValue() {
-				expr.Values = append(expr.Values, collectValue(c, v))
-			}
-			entry.Expressions = append(entry.Expressions, expr)
+			entry.Expressions = append(entry.Expressions, collectExpression(c, e))
 		}
 		return
 	}
 	if e := content.Expression(); e != nil {
-		expr := resolution.Expression{AST: e, Name: e.IDENT().GetText()}
-		for _, v := range e.AllExpressionValue() {
-			expr.Values = append(expr.Values, collectValue(c, v))
-		}
-		entry.Expressions = append(entry.Expressions, expr)
+		entry.Expressions = append(entry.Expressions, collectExpression(c, e))
 	}
+}
+
+// collectExpression collects the name and the values of e in source order. A duration
+// value becomes an int in nanoseconds, and a rate a number in Hz.
+func collectExpression(
+	c *analysisCtx,
+	e parser.IExpressionContext,
+) resolution.Expression {
+	expr := resolution.Expression{AST: e, Name: e.IDENT().GetText()}
+	for _, child := range e.GetChildren()[1:] {
+		switch v := child.(type) {
+		case parser.IExpressionValueContext:
+			expr.Values = append(expr.Values, collectValue(c, v))
+		case antlr.TerminalNode:
+			expr.Values = append(expr.Values, collectUnitLiteral(c, e, v))
+		}
+	}
+	return expr
 }
 
 func collectFieldDefault(
@@ -1504,6 +1547,9 @@ func collectFieldDefault(
 	}
 	if d := fd.DURATION_LIT(); d != nil {
 		return collectDuration(c, fd, d.GetText())
+	}
+	if r := fd.RATE_LIT(); r != nil {
+		return collectRate(c, fd, r.GetText())
 	}
 	if arr := fd.ArrayDefault(); arr != nil {
 		return collectArrayDefault(c, arr)
@@ -1632,7 +1678,7 @@ func collectDuration(
 	node antlr.ParserRuleContext,
 	lit string,
 ) resolution.ExpressionValue {
-	out := resolution.ExpressionValue{Kind: resolution.ValueKindInt, Duration: lit}
+	out := resolution.ExpressionValue{Kind: resolution.ValueKindInt, UnitLiteral: lit}
 	total := new(big.Rat)
 	for _, seg := range durationSegment.FindAllStringSubmatch(lit, -1) {
 		n, _ := new(big.Rat).SetString(seg[1])
@@ -1656,6 +1702,52 @@ func collectDuration(
 	out.IntValue = total.Num().Int64()
 	return out
 }
+
+// collectUnitLiteral collects the duration or rate literal token of node.
+func collectUnitLiteral(
+	c *analysisCtx,
+	node antlr.ParserRuleContext,
+	token antlr.TerminalNode,
+) resolution.ExpressionValue {
+	if token.GetSymbol().GetTokenType() == parser.OracleLexerRATE_LIT {
+		return collectRate(c, node, token.GetText())
+	}
+	return collectDuration(c, node, token.GetText())
+}
+
+// collectRate converts the rate literal lit, such as 1kHz, to a value in Hz. A whole
+// number of Hz becomes an int, as the same number written without a unit does.
+func collectRate(
+	c *analysisCtx,
+	node antlr.ParserRuleContext,
+	lit string,
+) resolution.ExpressionValue {
+	m := rateLiteral.FindStringSubmatch(lit)
+	hz, _ := new(big.Rat).SetString(m[1])
+	hz.Mul(hz, new(big.Rat).SetInt64(rateUnits[m[2]]))
+	if hz.IsInt() && hz.Num().IsInt64() {
+		return resolution.ExpressionValue{
+			Kind:        resolution.ValueKindInt,
+			IntValue:    hz.Num().Int64(),
+			UnitLiteral: lit,
+		}
+	}
+	f, _ := hz.Float64()
+	if math.IsInf(f, 0) {
+		c.report(diagnostics.Errorf(node, "rate %s does not fit in a float64", lit))
+	}
+	return resolution.ExpressionValue{
+		Kind:        resolution.ValueKindFloat,
+		FloatValue:  f,
+		UnitLiteral: lit,
+	}
+}
+
+// rateLiteral splits a rate literal into its number and its unit.
+var rateLiteral = regexp.MustCompile(`^([0-9.]+)([kM]?Hz)$`)
+
+// rateUnits maps each rate literal unit to its size in Hz.
+var rateUnits = map[string]int64{"Hz": 1, "kHz": 1e3, "MHz": 1e6}
 
 // durationSegment matches one number-unit segment of a duration literal.
 var durationSegment = regexp.MustCompile(`([0-9.]+)([a-z]+)`)
@@ -2694,9 +2786,8 @@ func unifyActionFields(c *analysisCtx, action resolution.Action) []resolution.Fi
 				continue
 			}
 			seen.Add(pf.Name)
-			sub := pf
-			sub.Type = resolution.SubstituteTypeRef(pf.Type, typeArgMap)
-			inherited = append(inherited, sub)
+			pf.Type = resolution.SubstituteTypeRef(pf.Type, typeArgMap)
+			inherited = append(inherited, pf)
 		}
 	}
 	if len(inherited) == 0 {
@@ -2751,8 +2842,10 @@ func validateTypeParams(c *analysisCtx, typ resolution.Type) {
 // ruleCtx returns the parser rule a type or variant was collected from, or nil when
 // the AST is not one.
 func ruleCtx(ast any) antlr.ParserRuleContext {
-	ctx, _ := ast.(antlr.ParserRuleContext)
-	return ctx
+	if ctx, ok := ast.(antlr.ParserRuleContext); ok {
+		return ctx
+	}
+	return nil
 }
 
 // validateUnionEnum checks the enum a union borrows as its discriminator: it must

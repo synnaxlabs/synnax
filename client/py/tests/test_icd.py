@@ -41,7 +41,7 @@ def create_icd(name: str = "ICD") -> sy.ICD:
             sy.icd.Message(
                 name="Status",
                 payload=sy.icd.BinaryPayload(
-                    identifier=sy.icd.CanIdentifier(id=0x101, extended=False, fd=False),
+                    identifier=sy.icd.CANIdentifier(id=0x101, extended=False, fd=False),
                     length=8,
                     fields=[
                         sy.icd.UnsignedBinaryField(
@@ -73,7 +73,7 @@ class TestICD:
         assert msg.name == "Status"
         payload = msg.payload
         assert isinstance(payload, sy.icd.BinaryPayload)
-        assert payload.identifier == sy.icd.CanIdentifier(
+        assert payload.identifier == sy.icd.CANIdentifier(
             id=0x101, extended=False, fd=False
         )
         assert payload.length == 8
@@ -101,7 +101,7 @@ class TestICD:
                 name="time", pointer="/ts", time_format="unix_ms"
             ),
             sy.icd.JSONJSONField(name="raw", pointer="/raw"),
-            sy.icd.UuidJSONField(name="id", pointer="/id"),
+            sy.icd.UUIDJSONField(name="id", pointer="/id"),
             sy.icd.BytesJSONField(name="blob", pointer="/blob"),
         ]
         match = sy.icd.UnsignedJSONMatch(pointer="/seq", value=Unsigned(2**64 - 1))
@@ -139,34 +139,24 @@ class TestICD:
         assert isinstance(timestamp, sy.icd.TimestampJSONField)
         assert timestamp.time_format == "unix_ms"
 
-    def test_create_json_enum_values_and_defaults(self, client: sy.Synnax) -> None:
-        """Should keep the enum values and defaults of JSON fields."""
+    def test_create_json_states_and_defaults(self, client: sy.Synnax) -> None:
+        """Should keep the states, enum values, and defaults of JSON fields."""
+        switch = client.enumerations.create(
+            name=str(uuid4()),
+            entries=[
+                sy.enumeration.Entry(key="off", value=0, name="Off"),
+                sy.enumeration.Entry(key="on", value=1, name="On"),
+            ],
+        )
         fields: list[sy.icd.JSONField] = [
             sy.icd.FloatJSONField(
-                name="level",
-                pointer="/level",
-                enum_values=[
-                    payload.FloatEntry(label="FULL", value=payload.Float(100.5))
-                ],
-                default=payload.Float(-1.5),
+                name="level", pointer="/level", default=payload.Float(-1.5)
             ),
             sy.icd.IntegerJSONField(
-                name="delta",
-                pointer="/delta",
-                enum_values=[
-                    payload.IntegerEntry(label="MIN", value=payload.Integer(-(2**63)))
-                ],
-                default=payload.Integer(2**63 - 1),
+                name="delta", pointer="/delta", default=payload.Integer(2**63 - 1)
             ),
             sy.icd.UnsignedJSONField(
-                name="count",
-                pointer="/count",
-                enum_values=[
-                    payload.UnsignedEntry(
-                        label="MAX", value=payload.Unsigned(2**64 - 1)
-                    )
-                ],
-                default=payload.Unsigned(2**64 - 2),
+                name="count", pointer="/count", default=payload.Unsigned(2**64 - 2)
             ),
             sy.icd.StringJSONField(
                 name="state",
@@ -177,7 +167,13 @@ class TestICD:
             sy.icd.BooleanJSONField(
                 name="armed",
                 pointer="/armed",
-                enum_values=[payload.BooleanEntry(label="yes", value=True)],
+                states=sy.icd.States(
+                    enumeration=switch.key,
+                    words=[
+                        sy.icd.Word(text="yes", entry="on"),
+                        sy.icd.Word(text="no", entry="off"),
+                    ],
+                ),
                 default=False,
             ),
             sy.icd.TimestampJSONField(
@@ -195,12 +191,12 @@ class TestICD:
             sy.icd.JSONJSONField(
                 name="config", pointer="/config", default='{"mode": "auto"}'
             ),
-            sy.icd.UuidJSONField(
+            sy.icd.UUIDJSONField(
                 name="device",
                 pointer="/device",
                 default=sy.icd.ConstantUUIDDefault(value=uuid4()),
             ),
-            sy.icd.UuidJSONField(
+            sy.icd.UUIDJSONField(
                 name="request",
                 pointer="/request",
                 default=sy.icd.RandomUUIDDefault(),
@@ -293,24 +289,6 @@ class TestICD:
         assert (temp.name, temp.tag) == ("temp", "T=")
         assert isinstance(rh, sy.icd.DelimitedTextField)
         assert (rh.name, rh.position, rh.default) == ("rh", 2, 0.5)
-
-    def test_reject_binary_field_in_text_payload(self) -> None:
-        """Should not parse a binary field in a text payload."""
-        with pytest.raises(
-            ValidationError, match="Input tag 'binary' found using 'encoding'"
-        ):
-            sy.icd.TextPayload.model_validate(
-                {"fields": [{"encoding": "binary", "name": "a"}]}
-            )
-
-    def test_reject_text_identifier_in_binary_payload(self) -> None:
-        """Should not parse a text identifier in a binary payload."""
-        with pytest.raises(
-            ValidationError, match="Input tag 'token' found using 'type'"
-        ):
-            sy.icd.BinaryPayload.model_validate(
-                {"identifier": {"type": "token", "prefix": "$"}}
-            )
 
     def test_parse_sync_framing(self) -> None:
         """Should decode a base64 sync sequence and fill in the sync defaults."""
@@ -502,7 +480,7 @@ class TestICD:
                 sy.icd.Message(
                     name="Mode",
                     payload=sy.icd.BinaryPayload(
-                        identifier=sy.icd.CanIdentifier(id=0x101),
+                        identifier=sy.icd.CANIdentifier(id=0x101),
                         length=8,
                         fields=[
                             sy.icd.UnsignedBinaryField(
@@ -537,6 +515,24 @@ class TestICD:
         icds = client.icds.create([create_icd("A"), create_icd("B")])
         retrieved = client.icds.retrieve(keys=[ic.key for ic in icds])
         assert sorted(ic.name for ic in retrieved) == ["A", "B"]
+
+    def test_retrieve_order(self, client: sy.Synnax) -> None:
+        """Should page through ICDs by name without regard to case."""
+        token = uuid4().hex
+        names = [f"{token}b", f"{token}A", f"{token}c"]
+        keys = [ic.key for ic in client.icds.create([create_icd(n) for n in names])]
+        order = sy.icd.Order(field="name", descending=True)
+        pages: list[list[sy.ICD]] = []
+        after: sy.icd.Cursor | None = None
+        while page := client.icds.retrieve(
+            keys=keys, order=order, after=after, limit=2
+        ):
+            pages.append(page)
+            after = sy.icd.Cursor(key=page[-1].key, name=page[-1].name)
+        assert [len(p) for p in pages] == [2, 1]
+        assert [ic.name for p in pages for ic in p] == sorted(
+            names, key=str.lower, reverse=True
+        )
 
     def test_retrieve_with_search_term(self, client: sy.Synnax) -> None:
         """Should search for ICDs by name."""
@@ -578,7 +574,7 @@ class TestICD:
         assert imported.key == ic.key
         msg = next(m for m in imported.messages if m.name == "EngineStatus")
         assert isinstance(msg.payload, sy.icd.BinaryPayload)
-        assert msg.payload.identifier == sy.icd.CanIdentifier(id=0x100)
+        assert msg.payload.identifier == sy.icd.CANIdentifier(id=0x100)
         rpm = msg.payload.fields[0]
         assert isinstance(rpm, sy.icd.UnsignedBinaryField)
         assert (rpm.name, rpm.bit_length, rpm.scale, rpm.units) == (
@@ -608,7 +604,7 @@ class TestICD:
     def test_import_invalid(self, client: sy.Synnax) -> None:
         """Should reject a file that does not parse."""
         ic = client.icds.create(name="Broken")
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="line 1, column 5: expected int"):
             client.icds.import_file(b"BO_ not a message", "dbc", key=ic.key)
 
     def test_import_new(self, client: sy.Synnax) -> None:
@@ -622,7 +618,7 @@ class TestICD:
     def test_import_new_invalid(self, client: sy.Synnax) -> None:
         """Should create no ICD when the file of a new ICD does not parse."""
         name = f"Broken {uuid4()}"
-        with pytest.raises(sy.ValidationError):
+        with pytest.raises(sy.ValidationError, match="line 1, column 5: expected int"):
             client.icds.import_file(b"BO_ not a message", "dbc", name=name)
         assert [ic for ic in client.icds.retrieve() if ic.name == name] == []
 

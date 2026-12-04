@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, type Synnax as Client } from "@synnaxlabs/client";
+import { PathError, query, type Synnax as Client } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import {
   useDebouncedCallback,
@@ -16,10 +16,12 @@ import {
 } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
+  caseconv,
   type CrudeTimeSpan,
   deep,
   type destructor,
   state,
+  strings,
   TimeSpan,
 } from "@synnaxlabs/x";
 import {
@@ -82,6 +84,13 @@ export interface CreateFormParams<
    */
   getCached?: (params: Suspend.RetrieveParams<Query>) => z.infer<Schema> | undefined;
   update: (params: FormUpdateParams<Schema>) => Promise<void>;
+  /** Names the record in the status of a failed save, such as by its name field. */
+  statusName?: (values: z.infer<Schema>) => string;
+  /**
+   * Reports whether a save of the values creates their record, so a failed save says
+   * "create". Defaults to whether the form holds no stored record.
+   */
+  isNew?: (values: z.infer<Schema>) => boolean;
   mountListeners?: (
     params: FormMountListenersParams<Query, Schema>,
   ) => destructor.Destructor | destructor.Destructor[];
@@ -234,19 +243,51 @@ interface PersistParams<
 >
   extends
     Pick<UseFormParams<Query, Schema>, "beforeValidate" | "beforeSave" | "afterSave">,
-    Pick<CreateFormParams<Query, Schema>, "name" | "update"> {
+    Pick<
+      CreateFormParams<Query, Schema>,
+      "name" | "schema" | "update" | "statusName" | "isNew"
+    > {
   params: FormBeforeSaveParams<Query, Schema>;
   stored: RefObject<z.infer<Schema> | undefined>;
   setResult: Dispatch<SetStateAction<Result<undefined>>>;
   addStatus: Status.Adder;
   signal?: AbortSignal;
   explicit: boolean;
+  /** Returns false once the form shows another record than the one the save writes. */
+  current: () => boolean;
 }
+
+/**
+ * Puts a Core refusal of one value on the field that shows it, as a sentence about the
+ * field such as "Local address must be an IP address", and focuses that field.
+ * @param written - the values that the refused save sent.
+ * @returns false when the error names no value that a part of the form shows at its
+ * own path, or when the value changed after the save sent it.
+ */
+const markRefusedField = <Schema extends z.ZodType<query.Data>>(
+  error: unknown,
+  schema: Schema,
+  form: Form.UseReturn<Schema>,
+  written: z.infer<Schema>,
+): boolean => {
+  if (!PathError.matchExact(error)) return false;
+  const { path: camel } = caseconv.snakeToCamelPath(error.path, { schema });
+  const path = deep.resolvePath(camel.join(deep.SEPARATOR), written);
+  if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return false;
+  const target = toTarget(path);
+  const field = strings.toSentence(deep.element(path, -1));
+  const message = `${field} ${error.error.message}`;
+  form.setStatus(target, { key: path, variant: "error", message });
+  if (form.focus(target, { optional: true, exact: true })) return true;
+  form.clearStatus(target);
+  return false;
+};
 
 /**
  * Validates and writes the form, reporting progress through `setResult`. When
  * `explicit` and the form is invalid, the part that shows the first error takes focus,
- * or a toast shows the error.
+ * or a toast shows the error. When `explicit` and the Core refuses a value that a field
+ * shows, the error goes on that field and nowhere else.
  * @returns what the update wrote and read, or undefined when it wrote nothing.
  */
 const persist = async <
@@ -254,9 +295,12 @@ const persist = async <
   Schema extends z.ZodType<query.Data>,
 >({
   name,
+  schema,
   params,
   stored,
   update,
+  statusName,
+  isNew,
   beforeValidate,
   beforeSave,
   afterSave,
@@ -264,7 +308,9 @@ const persist = async <
   addStatus,
   signal,
   explicit,
+  current,
 }: PersistParams<Query, Schema>): Promise<Saved<z.infer<Schema>> | undefined> => {
+  let written: z.infer<Schema> | undefined;
   try {
     if (beforeValidate?.(params) === false) return undefined;
     if (!(await params.validateAsync())) {
@@ -289,7 +335,7 @@ const persist = async <
           variant: nextStatus.variant,
         } as Result<undefined>;
       });
-    const written = params.value();
+    written = params.value();
     const read = stored.current;
     await update({ ...params, setStatus, stored: read });
     setResult(successResult(`updated ${name}`, undefined));
@@ -297,7 +343,24 @@ const persist = async <
     return { written, read };
   } catch (error) {
     if (signal?.aborted === true) return undefined;
-    const res = errorResult(`update ${name}`, error);
+    if (
+      explicit &&
+      written !== undefined &&
+      current() &&
+      markRefusedField(error, schema, params, written)
+    ) {
+      setResult(successResult(`updated ${name}`, undefined));
+      return undefined;
+    }
+    const created = isNew?.(params.value()) ?? stored.current == null;
+    const verb = created ? "create" : "update";
+    const res = errorResult(
+      {
+        message: `Failed to ${verb} ${name}`,
+        name: statusName?.(params.value()) ?? "",
+      },
+      error,
+    );
     addStatus(res.status);
     setResult(res);
     return undefined;
@@ -322,6 +385,8 @@ export const createForm = <
   getCached,
   mountListeners,
   update,
+  statusName,
+  isNew,
   initialValues: baseInitialValues,
   normalizeQuery,
 }: CreateFormParams<Query, Schema>): UseForm<Query, Schema> => {
@@ -455,6 +520,7 @@ export const createForm = <
       unsaved.current = new Set();
       const persisted = await persist({
         name,
+        schema,
         params: {
           client,
           query: memoQuery,
@@ -464,6 +530,8 @@ export const createForm = <
         },
         stored,
         update,
+        statusName,
+        isNew,
         beforeValidate,
         beforeSave,
         afterSave,
@@ -471,6 +539,7 @@ export const createForm = <
         addStatus,
         signal,
         explicit,
+        current: () => readQuery.current === issuedFor,
       });
       const saved = persisted != null;
       // The form re-pointed at another record while this save ran.

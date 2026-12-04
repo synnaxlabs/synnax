@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/bus"
+import "schemas/synnax/channel"
 import "schemas/synnax/device"
-import "schemas/synnax/icd"
+import "schemas/synnax/serial_port"
 import "schemas/synnax/task"
 
 @cpp output "client/cpp/serial"
@@ -16,76 +18,28 @@ import "schemas/synnax/task"
 @py output  "client/py/synnax/serial"
 @ts output  "client/ts/src/serial"
 
-Parity enum {
-    none  = "none" {
-        @doc value "sends no parity bit."
-    }
-    even  = "even" {
-        @doc value "makes the count of 1 bits in each character even."
-    }
-    odd   = "odd" {
-        @doc value "makes the count of 1 bits in each character odd."
-    }
-    mark  = "mark" {
-        @doc value "always sets the parity bit to 1."
-    }
-    space = "space" {
-        @doc value "always sets the parity bit to 0."
-    }
-
-    @doc value "is the parity bit of each character on a serial port."
-}
-
-StopBits enum {
-    one          = "1" {
-        @doc value "ends each character with one stop bit."
-    }
-    one_and_half = "1.5" {
-        @doc value "ends each character with one and a half stop bits."
-    }
-    two          = "2" {
-        @doc value "ends each character with two stop bits."
-    }
-
-    @doc value "is the number of stop bits that end each character on a serial port."
-}
-
-FlowControl enum {
-    none     = "none" {
-        @doc value "uses no flow control."
-    }
-    hardware = "hardware" {
-        @doc value "uses the RTS and CTS lines."
-    }
-    software = "software" {
-        @doc value "uses the XON and XOFF characters."
-    }
-
-    @doc value "is how a serial port stops a sender that is too fast."
-}
-
-Properties struct {
-    port         string      {
+Properties struct extends serial_port.Line {
+    port  string                        {
         @doc value           "is the path of the port, such as /dev/ttyUSB0 or COM3."
         @validate min_length 1
     }
-    baud_rate    uint32 = 9600 {
-        @doc value   "is the speed of the port, in bits per second."
-        @validate gt 0
+    read  map<string, bus.ReadChannels> = {} {
+        @cpp omit
+        @doc value        """
+            holds the channels that deploying read tasks made for each message, keyed by
+            the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        """
+        @ts preserve_keys
     }
-    data_bits    uint8 = 8 {
-        @doc value    "is the number of data bits in each character, from 5 to 8."
-        @validate max 8
-        @validate min 5
-    }
-    parity       Parity = none {
-        @doc value "is the parity bit of each character."
-    }
-    stop_bits    StopBits = one {
-        @doc value "is the number of stop bits that end each character."
-    }
-    flow_control FlowControl = none {
-        @doc value "is how the port stops a sender that is too fast."
+    write map<string, channel.Key> = {} {
+        @cpp omit
+        @doc value        """
+            holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
+        """
+        @ts preserve_keys
     }
 
     @doc value "configures the serial port of a serial device."
@@ -97,7 +51,7 @@ ReadConfig struct extends task.PersistConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    entries icd.ReadEntry[] {
+    entries bus.ReadEntry[] {
         @doc value "contains the devices on the port and the messages each one sends."
     }
 
@@ -119,7 +73,7 @@ WriteConfig struct extends task.StartConfig {
         @ref kind      use
         @ref on_delete restrict
     }
-    targets icd.WriteTarget[] {
+    targets bus.WriteTarget[] {
         @doc value "contains the messages the task sends on the port."
     }
 

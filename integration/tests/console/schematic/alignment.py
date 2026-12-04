@@ -79,16 +79,17 @@ def assert_distribution(
     symbols: list[Symbol],
     distribution: DistributionType,
     *,
-    tolerance: float | None = None,
+    tolerance: float = 7.0,
 ) -> None:
-    """Assert that symbols are evenly distributed along the specified axis."""
+    """Assert that symbols are evenly distributed along the specified axis. Space
+    evenly lands handles on the 6 px grid, so the gaps differ by up to one grid step."""
     if len(symbols) < 3:
         raise ValueError("At least 3 symbols are required for distribution assertion")
 
-    if tolerance is None:
-        tolerance = 3.0 if distribution == "horizontal" else 20.0
-
-    positions = [symbol.position for symbol in symbols]
+    positions = [
+        symbol.position if distribution == "horizontal" else symbol.extent
+        for symbol in symbols
+    ]
 
     if distribution == "horizontal":
         sorted_data = sorted(
@@ -408,8 +409,10 @@ class Alignment(ConsoleCase):
         assert_distribution(symbols, "horizontal")
 
         self.log("Align Horizontal")
+        # Room for the labels and badges, so a neighbor's slot never covers the center
+        # of a symbol that a later step drags. The group rotation needs the room above.
         valve_threeway.move(delta_x=0, delta_y=-100)
-        valve_threeway_ball.move(delta_x=0, delta_y=100)
+        valve_threeway_ball.move(delta_x=0, delta_y=150)
         schematic.align(symbols, "horizontal")
         assert_alignment(symbols, "horizontal")
 

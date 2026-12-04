@@ -36,6 +36,20 @@ func (e *parenError) Error() string { return "outer (" + e.cause.Error() + ")" }
 
 func (e *parenError) Unwrap() error { return e.cause }
 
+// rewriteError wraps cause under a message of its own, and removes a reference from
+// that message itself.
+type rewriteError struct {
+	cause   error
+	msg     string
+	without string
+}
+
+func (e *rewriteError) Error() string { return e.msg }
+
+func (e *rewriteError) Unwrap() error { return e.cause }
+
+func (e *rewriteError) MessageWithout(error) string { return e.without }
+
 type causeError struct{ cause error }
 
 func (e *causeError) Error() string { return "cause: " + e.cause.Error() }
@@ -92,7 +106,10 @@ var _ = Describe("Is", func() {
 	})
 
 	Describe("Wrap", func() {
-		base := errors.New("base")
+		var base error
+		BeforeEach(func() {
+			base = errors.New("base")
+		})
 		It("Should wrap the given error with a sub message", func() {
 			wrapped := errors.Wrap(base, "wrapped")
 			Expect(errors.Is(wrapped, base)).To(BeTrue())
@@ -106,10 +123,32 @@ var _ = Describe("Is", func() {
 				Expect(wrapped).To(MatchError("wrapped cat: base"))
 			})
 		})
+
+		DescribeTable("Should keep only the cause of Wrapf for any verb",
+			func(verb string) {
+				wrapped := errors.Wrapf(errors.New("other"), "x: "+verb, base)
+				Expect(errors.Is(wrapped, base)).To(BeFalse())
+			},
+			Entry("%w", "%w"),
+			Entry("%v", "%v"),
+		)
 	})
 
+	DescribeTable("Newf should make only a %w argument the cause",
+		func(verb string, matches bool) {
+			base := errors.New("base")
+			Expect(errors.Is(errors.Newf("x: "+verb, base), base)).To(Equal(matches))
+		},
+		Entry("%w", "%w", true),
+		Entry("%v", "%v", false),
+		Entry("%s", "%s", false),
+	)
+
 	Describe("Mark", func() {
-		reference := errors.New("reference")
+		var reference error
+		BeforeEach(func() {
+			reference = errors.New("reference")
+		})
 		It("Should match the reference and keep the message of the error", func() {
 			cause := errors.New("cause")
 			marked := errors.Mark(errors.Wrap(cause, "context"), reference)
@@ -379,7 +418,10 @@ var _ = Describe("Is", func() {
 	})
 
 	Describe("MessageWithout", func() {
-		ref := errors.New("ref")
+		var ref error
+		BeforeEach(func() {
+			ref = errors.New("ref")
+		})
 
 		It("Should remove the reference and its separator from a wrap", func() {
 			Expect(
@@ -449,6 +491,30 @@ var _ = Describe("Is", func() {
 
 		It("Should return an empty message for a nil error", func() {
 			Expect(errors.MessageWithout(nil, ref)).To(BeEmpty())
+		})
+
+		Describe("An error that removes the reference itself", func() {
+			rewrite := func() error {
+				return &rewriteError{
+					cause:   errors.Wrap(ref, "inner"),
+					msg:     "rewritten: ref",
+					without: "rewritten",
+				}
+			}
+
+			It("Should return the message that the error gives", func() {
+				Expect(errors.MessageWithout(rewrite(), ref)).To(Equal("rewritten"))
+			})
+
+			It("Should keep the wrapper above the error", func() {
+				err := errors.Wrap(rewrite(), "outer")
+				Expect(errors.MessageWithout(err, ref)).To(Equal("outer: rewritten"))
+			})
+
+			It("Should use the message that a member of a join gives", func() {
+				err := errors.Join(rewrite(), errors.Wrap(ref, "second"))
+				Expect(errors.MessageWithout(err, ref)).To(Equal("rewritten\nsecond"))
+			})
 		})
 
 		It("Should recover a panic in a member of a join that holds the reference",

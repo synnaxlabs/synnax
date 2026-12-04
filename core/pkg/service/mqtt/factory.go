@@ -17,6 +17,7 @@ import (
 	"time"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/sparkplug"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
@@ -150,6 +152,7 @@ type Factory struct {
 	reporter driver.ConfigReporter
 	cfg      FactoryConfig
 	reads    read.Resolver
+	writes   write.Resolver
 	// edited holds the keys of the broker devices that changed since the last
 	// reconfigure.
 	edited struct {
@@ -171,9 +174,11 @@ func OpenFactory(cfgs ...FactoryConfig) (*Factory, error) {
 	if err != nil {
 		return nil, err
 	}
+	channels := icd.ReadChannels(cfg.Channel)
 	f := &Factory{
-		cfg:   cfg,
-		reads: read.NewResolver(cfg.ICD, icd.ReadChannels(cfg.Channel)),
+		cfg:    cfg,
+		reads:  read.NewResolver(cfg.ICD, channels),
+		writes: write.NewResolver(cfg.ICD, channels),
 		pool: newPool(
 			cfg.Instrumentation,
 			cfg.DB,
@@ -242,7 +247,7 @@ func (f *Factory) reconfigureEdited(ctx context.Context) error {
 }
 
 // Name implements driver.Factory.
-func (f *Factory) Name() string { return Make }
+func (f *Factory) Name() string { return broker.Integration }
 
 // InitialTasks implements driver.Factory.
 func (f *Factory) InitialTasks() []task.Task {
@@ -378,7 +383,7 @@ func (f *Factory) configureRead(
 	}
 	var w writers
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil)
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -408,6 +413,7 @@ func (f *Factory) openRead(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        writerKeys,
 		Task:            t,
 		Mode:            mode,
@@ -416,33 +422,6 @@ func (f *Factory) openRead(
 		return nil, err
 	}
 	return rt, nil
-}
-
-// retrieveICDs returns the ICDs of keys, by key. It returns a validation error for the
-// first key that has no ICD.
-func (f *Factory) retrieveICDs(
-	ctx context.Context,
-	keys []icd.Key,
-) (map[icd.Key]icd.ICD, error) {
-	var icds map[icd.Key]icd.ICD
-	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		var err error
-		icds, err = f.cfg.ICD.NewRetrieve().
-			Where(icd.MatchKeys(keys...)).
-			SkipMissingKeys().
-			ByKey(ctx, snap)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	for _, key := range keys {
-		if _, ok := icds[key]; !ok {
-			return nil, errors.Wrapf(
-				validate.ErrValidation, "icd: ICD %s does not exist", key,
-			)
-		}
-	}
-	return icds, nil
 }
 
 // writers holds the channels that the messages and tags of a read task write to.
@@ -547,24 +526,29 @@ func (f *Factory) configureWrite(
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	enabled, keys, icdKeys, err := enabledTargets(cfg.Targets)
+	enabled, keys, err := enabledTargets(cfg.Targets)
 	if err != nil {
 		return nil, cfg.AutoStart, err
 	}
-	channels, err := f.retrieveChannels(ctx, keys)
-	if err != nil {
-		return nil, cfg.AutoStart, err
-	}
-	icds, err := f.retrieveICDs(ctx, icdKeys)
-	if err != nil {
-		return nil, cfg.AutoStart, err
-	}
+	tags := lo.FilterMap(
+		enabled,
+		func(v WriteTargetVariant, _ int) (channel.Key, bool) {
+			target, ok := v.(SparkplugWriteTarget)
+			return target.Channel, ok
+		},
+	)
 	sink := &writeSink{
 		pool:      f.pool,
 		broker:    dev.Key,
 		byChannel: make(map[channel.Key][]int),
 	}
-	if err = sink.addTargets(enabled, icds, channels); err != nil {
+	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		c, err := f.writes.NewChecker(ctx, snap, writesOf(&cfg), tags, nil, nil)
+		if err != nil {
+			return err
+		}
+		return sink.addTargets(enabled, c)
+	}); err != nil {
 		return nil, cfg.AutoStart, err
 	}
 	wt, err := driver.NewWriteTask(driver.WriteTaskConfig{
@@ -573,6 +557,7 @@ func (f *Factory) configureWrite(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        keys.Unique(),
 		Task:            t,
 	})
@@ -582,15 +567,11 @@ func (f *Factory) configureWrite(
 	return wt, cfg.AutoStart, nil
 }
 
-// enabledTargets returns the enabled targets, their command channels, and the ICDs that
-// their messages belong to.
-func enabledTargets(
-	targets []WriteTarget,
-) ([]WriteTargetVariant, channel.Keys, []icd.Key, error) {
+// enabledTargets returns the enabled targets and their command channels.
+func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, error) {
 	var (
 		enabled []WriteTargetVariant
 		keys    channel.Keys
-		icds    []icd.Key
 	)
 	for _, tg := range targets {
 		switch target := tg.Variant.(type) {
@@ -598,7 +579,6 @@ func enabledTargets(
 			if target.Disabled {
 				continue
 			}
-			icds = append(icds, target.ICD)
 			for _, b := range write.ChannelBindings(target.Message) {
 				keys = append(keys, b.Channel)
 			}
@@ -608,7 +588,7 @@ func enabledTargets(
 			}
 			keys = append(keys, target.Channel)
 		case nil:
-			return nil, nil, nil, errors.Wrap(
+			return nil, nil, errors.Wrap(
 				validate.ErrValidation, "targets: a target is null",
 			)
 		default:
@@ -617,28 +597,25 @@ func enabledTargets(
 		enabled = append(enabled, tg.Variant)
 	}
 	if len(enabled) == 0 {
-		return nil, nil, nil, errors.Wrap(
+		return nil, nil, errors.Wrap(
 			validate.ErrValidation, "targets: the task has no enabled targets",
 		)
 	}
-	return enabled, keys, icds, nil
+	return enabled, keys, nil
 }
 
-// addTargets adds the targets of enabled to s. icds holds the ICD of each plain target,
-// and channels holds the command channels.
-func (s *writeSink) addTargets(
-	enabled []WriteTargetVariant,
-	icds map[icd.Key]icd.ICD,
-	channels map[channel.Key]channel.Channel,
-) error {
+// addTargets adds the targets of enabled to s, built from the ICDs and the command
+// channels that c holds.
+func (s *writeSink) addTargets(enabled []WriteTargetVariant, c write.Checker) error {
+	channels := c.Channels()
 	for _, variant := range enabled {
 		switch target := variant.(type) {
 		case PlainWriteTarget:
-			built, err := newMessageTarget(target, icds[target.ICD], channels)
+			built, err := newMessageTarget(target, c)
 			if err != nil {
 				return err
 			}
-			s.add(built, built.docs.Channels()...)
+			s.add(built, built.payloads.Channels()...)
 		case SparkplugWriteTarget:
 			ch, ok := channels[target.Channel]
 			if !ok {
@@ -694,7 +671,7 @@ func (f *Factory) configureEdge(
 		byName:    make(map[string]publishedTag),
 		framer:    f.cfg.Framer,
 		task:      t,
-		authority: control.Authority(cfg.Authority),
+		authority: cfg.Authority,
 		clock:     telem.MonoClock{Source: f.cfg.Now},
 	}
 	declared, streamKeys, err := edge.addTags(node, cfg.Tags, channels)
@@ -709,6 +686,7 @@ func (f *Factory) configureEdge(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        streamKeys.Unique(),
 		Task:            t,
 	})
@@ -738,9 +716,9 @@ func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
 	return keys, nil
 }
 
-// addTags adds the enabled tags to e. It returns the tags to declare in births and the
+// addTags adds the enabled tags to n. It returns the tags to declare in births and the
 // channels to stream.
-func (e *edgeNode) addTags(
+func (n *edgeNode) addTags(
 	node sparkplug.NodeID,
 	tags []EdgeTag,
 	channels map[channel.Key]channel.Channel,
@@ -755,7 +733,7 @@ func (e *edgeNode) addTags(
 		if err != nil {
 			return nil, nil, err
 		}
-		if _, ok := e.byName[et.name]; ok {
+		if _, ok := n.byName[et.name]; ok {
 			return nil, nil, errors.Wrapf(
 				validate.ErrValidation, "tags: tag %s appears more than once", et.name,
 			)
@@ -771,8 +749,8 @@ func (e *edgeNode) addTags(
 			}
 			commanded[et.command.channel] = et.name
 		}
-		e.byName[et.name] = et
-		e.tags[et.channel] = append(e.tags[et.channel], et)
+		n.byName[et.name] = et
+		n.tags[et.channel] = append(n.tags[et.channel], et)
 		declared = append(declared, tag)
 		streamKeys = append(streamKeys, et.channel)
 		if et.index != 0 {
@@ -787,7 +765,7 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, true, err
 	}
-	scanCfg := driver.ScanTaskConfig{
+	scanCfg := driver.DeviceScanTaskConfig{
 		Instrumentation: f.cfg.Child("scan"),
 		Scanner: &scanner{
 			ins:    f.cfg.Instrumentation,
@@ -797,8 +775,8 @@ func (f *Factory) configureScan(t task.Task) (autoStarter, bool, error) {
 		},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
-		Device:             f.cfg.Device,
-		Make:               Make,
+		Channel:            f.cfg.Channel,
+		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
 		ReachableMessage:   "Broker connected",
 		UnreachableMessage: "Failed to reach broker",
 		Task:               t,

@@ -22,7 +22,6 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/unsafe"
-	"github.com/vmihailenco/msgpack/v5"
 )
 
 // Frame is a performance-optimized record of numeric keys to series.
@@ -262,17 +261,15 @@ func (f Frame[K]) RawKeyAt(i int) K {
 }
 
 var (
-	_ json.MarshalerTo      = Frame[int8]{}
-	_ json.UnmarshalerFrom  = &Frame[int8]{}
-	_ msgpack.CustomEncoder = Frame[int8]{}
-	_ msgpack.CustomDecoder = &Frame[int8]{}
+	_ json.MarshalerTo     = Frame[int8]{}
+	_ json.UnmarshalerFrom = &Frame[int8]{}
 )
 
 // serializableFrame is a helper type for serializing the Frame to encoded
 // representations.
 type serializableFrame[K comparable] struct {
-	Keys   []K      `json:"keys"   msgpack:"keys"`
-	Series []Series `json:"series" msgpack:"series"`
+	Keys   []K      `json:"keys"`
+	Series []Series `json:"series"`
 }
 
 // MarshalJSONTo implements json.MarshalerTo to handle data masking.
@@ -288,25 +285,6 @@ func (f Frame[K]) MarshalJSONTo(enc *jsontext.Encoder) error {
 func (f *Frame[K]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	var frame serializableFrame[K]
 	if err := json.UnmarshalDecode(dec, &frame); err != nil {
-		return err
-	}
-	*f = Frame[K]{keys: frame.Keys, series: frame.Series}
-	return nil
-}
-
-// EncodeMsgpack implements msgpack.CustomEncoder to handle data masking.
-func (f Frame[K]) EncodeMsgpack(enc *msgpack.Encoder) error {
-	return enc.Encode(serializableFrame[K]{
-		Keys:   f.KeysSlice(),
-		Series: f.SeriesSlice(),
-	})
-}
-
-// DecodeMsgpack implements msgpack.CustomDecoder. It replaces the receiver whole, so a
-// mask left over from an earlier value cannot filter the decoded entries.
-func (f *Frame[K]) DecodeMsgpack(dec *msgpack.Decoder) error {
-	var frame serializableFrame[K]
-	if err := dec.Decode(&frame); err != nil {
 		return err
 	}
 	*f = Frame[K]{keys: frame.Keys, series: frame.Series}
@@ -432,6 +410,46 @@ func (f Frame[K]) ShallowCopy() Frame[K] {
 // shallow copy of the filtered frame.
 func (f Frame[K]) KeepKeys(keys set.Set[K]) Frame[K] {
 	return f.filter(keys, len(keys), set.Set[K].Contains)
+}
+
+// KeepTimed filters the frame to the series of keys and the time series they need: the
+// series of each key that a kept series names as its clock, unless untimed holds the
+// key of the kept series. It returns a shallow copy of the filtered frame.
+func (f Frame[K]) KeepTimed(keys, untimed set.Set[K]) Frame[K] {
+	var buf [8]uint32
+	clocks := buf[:0]
+	for i, k := range f.keys {
+		if f.ShouldExcludeRaw(i) || !keys.Contains(k) || untimed.Contains(k) {
+			continue
+		}
+		if c := f.series[i].Clock; c != 0 && !slices.Contains(clocks, c) {
+			clocks = append(clocks, c)
+		}
+	}
+	if len(clocks) == 0 {
+		return f.KeepKeys(keys)
+	}
+	// The loops below repeat filter, since passing clocks to it moves buf to the heap.
+	if len(f.keys) < f.mask.Cap() {
+		f.mask.enabled = true
+		for i, k := range f.keys {
+			if !keys.Contains(k) && !slices.Contains(clocks, uint32(k)) {
+				f.mask.Mask128 = f.mask.Set(i, true)
+			}
+		}
+		return f
+	}
+	var (
+		fKeys   = make([]K, 0, len(f.keys))
+		fSeries = make([]Series, 0, len(f.keys))
+	)
+	for k, s := range f.Entries() {
+		if keys.Contains(k) || slices.Contains(clocks, uint32(k)) {
+			fKeys = append(fKeys, k)
+			fSeries = append(fSeries, s)
+		}
+	}
+	return Frame[K]{keys: fKeys, series: fSeries}
 }
 
 // notContain is defined statically so that it doesn't accidentally escape to the heap,

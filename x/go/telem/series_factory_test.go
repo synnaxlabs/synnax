@@ -59,6 +59,8 @@ func newVariableSeriesRoundtripTest[T telem.VariableSample](
 	}
 }
 
+var anyUUID = uuid.New()
+
 var _ = Describe("SeriesFactory", func() {
 	Describe("NewSeries,NewSeriesV,UnmarshalSeries", func() {
 		Describe("Fixed Types", func() {
@@ -458,8 +460,6 @@ var _ = Describe("SeriesFactory", func() {
 	})
 
 	Describe("NewSeriesFromAny", func() {
-		id := uuid.New()
-
 		DescribeTable(
 			"happy path",
 			func(input any, dt telem.DataType, expected telem.Series) {
@@ -631,11 +631,21 @@ var _ = Describe("SeriesFactory", func() {
 				telem.StringT,
 				telem.NewSeriesV("Infinity"),
 			),
-			Entry("uuid → StringT", id, telem.StringT, telem.NewSeriesV(id.String())),
+			Entry(
+				"uuid → StringT",
+				anyUUID,
+				telem.StringT,
+				telem.NewSeriesV(anyUUID.String()),
+			),
 			// uuid
-			Entry("uuid → UUIDT", id, telem.UUIDT, telem.NewSeriesV(id)),
-			Entry("string → UUIDT", id.String(), telem.UUIDT, telem.NewSeriesV(id)),
-			Entry("[]byte → UUIDT", id[:], telem.UUIDT, telem.NewSeriesV(id)),
+			Entry("uuid → UUIDT", anyUUID, telem.UUIDT, telem.NewSeriesV(anyUUID)),
+			Entry(
+				"string → UUIDT",
+				anyUUID.String(),
+				telem.UUIDT,
+				telem.NewSeriesV(anyUUID),
+			),
+			Entry("[]byte → UUIDT", anyUUID[:], telem.UUIDT, telem.NewSeriesV(anyUUID)),
 			// bytes
 			Entry(
 				"[]byte → BytesT",
@@ -721,7 +731,12 @@ var _ = Describe("SeriesFactory", func() {
 					telem.ByteOrder.AppendUint64(nil, math.Float64bits(2.5)),
 				),
 			),
-			Entry("uuid -> BytesT", id, telem.BytesT, telem.NewSeriesV(id[:])),
+			Entry(
+				"uuid -> BytesT",
+				anyUUID,
+				telem.BytesT,
+				telem.NewSeriesV(anyUUID[:]),
+			),
 			// json
 			Entry(
 				"int → JSONT",
@@ -805,7 +820,12 @@ var _ = Describe("SeriesFactory", func() {
 				"cannot cast 3 bytes to uuid.UUID",
 			),
 			Entry("nil → Int64T", nil, telem.Int64T, "cannot cast <nil> to int64"),
-			Entry("int → unsupported", 42, telem.UnknownT, "unsupported data type"),
+			Entry(
+				"int → unsupported",
+				42,
+				telem.DataType("custom"),
+				"unsupported data type",
+			),
 			Entry(
 				"chan int → BytesT",
 				make(chan int),

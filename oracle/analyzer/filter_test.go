@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/analyzer"
+	"github.com/synnaxlabs/oracle/domain/omit"
 	"github.com/synnaxlabs/oracle/resolution"
 	. "github.com/synnaxlabs/oracle/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -126,6 +127,30 @@ var _ = Describe("Filter definitions", func() {
 			Expect(types["tags"]).To(Equal(resolution.TypeRef{
 				Name:     "filter.Contains",
 				TypeArgs: []resolution.TypeRef{{Name: "string"}},
+			}))
+		})
+
+		It("Should pick a bare line's operator from an optional field's type", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+				Thing struct {
+					key    uuid    { @key }
+					serial string?
+					count  int32?
+				}
+				Where filter Thing {
+					serial
+					count
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.Where").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			types := fieldTypes(form)
+			Expect(types["serial"]).To(Equal(resolution.TypeRef{Name: "filter.String"}))
+			Expect(types["count"]).To(Equal(resolution.TypeRef{
+				Name:     "filter.Ordered",
+				TypeArgs: []resolution.TypeRef{{Name: "int32"}},
 			}))
 		})
 
@@ -417,9 +442,6 @@ var _ = Describe("Filter definitions", func() {
 				"Where filter Thing {\n fixed\n}",
 				"filter Where: Thing.fixed is a fixed-size array, which bare lines do not",
 			),
-			Entry("a bare line over an optional field",
-				"Where filter Thing {\n color\n}",
-				"filter Where: Thing.color is optional, which bare lines do not"),
 			Entry("a bare line over a field typed by a parameter without a default",
 				"Where filter Thing {\n details\n}",
 				"filter Where: Thing.details has the type parameter D, which has no "+
@@ -484,6 +506,87 @@ var _ = Describe("Filter definitions", func() {
 	})
 
 	Describe("Retrieve request", func() {
+		It("Should add a bool retrieve option for each @request expression", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+
+				@go output "out"
+
+				Thing struct {
+					key  uuid   { @key }
+					name string { @filter }
+				}
+				Where filter Thing {
+					key
+					name
+					@request strict "refuses each name that several things hold."
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.RetrieveRequest").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			option, found := lo.Find(form.Fields, func(f resolution.Field) bool {
+				return f.Name == "strict"
+			})
+			Expect(found).To(BeTrue())
+			Expect(option.Type.Name).To(Equal("bool"))
+			Expect(option.Default).ToNot(BeNil())
+			Expect(option.Default.Kind).To(Equal(resolution.ValueKindBool))
+			Expect(option.Default.BoolValue).To(BeFalse())
+		})
+
+		It("Should refuse an @request expression with no doc string", func() {
+			_, diag := Analyze(`
+				import "schemas/x/filter"
+
+				@go output "out"
+
+				Thing struct {
+					key uuid { @key }
+				}
+				Where filter Thing {
+					key
+					@request strict
+				}
+			`, "test", loader)
+			Expect(diag.String()).To(ContainSubstring(
+				"filter Where: @request strict takes one doc string",
+			))
+		})
+
+		It("Should omit an include flag where its field is omitted", func() {
+			table, diag := Analyze(`
+				import "schemas/x/filter"
+
+				@go output "out"
+				@cpp output "out"
+
+				Label struct {
+					key uuid { @key }
+				}
+				Thing struct {
+					key    uuid     { @key }
+					labels Label[]? {
+						@include
+						@cpp omit
+						@go marshal omit
+					}
+				}
+				Where filter Thing {
+					key
+				}
+			`, "test", loader)
+			Expect(diag.Ok()).To(BeTrue(), diag.String())
+			form, ok := table.MustGet("test.RetrieveRequest").Form.(resolution.StructForm)
+			Expect(ok).To(BeTrue())
+			flag, found := lo.Find(form.Fields, func(f resolution.Field) bool {
+				return f.Name == "include_labels"
+			})
+			Expect(found).To(BeTrue())
+			Expect(omit.IsField(flag, "cpp")).To(BeTrue())
+			Expect(omit.IsField(flag, "go")).To(BeFalse())
+		})
+
 		It("Should derive the request and response", func() {
 			table, diag := Analyze(`
 				import "schemas/x/filter"

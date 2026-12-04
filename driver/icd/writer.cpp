@@ -87,8 +87,8 @@ bool set_default(Field &field, const Value &value) {
     )
         field.default_ = icd::ConstantTimestampDefault{.value = value.value};
     else if constexpr (
-        std::is_same_v<Field, icd::UuidJSONField> &&
-        std::is_same_v<Value, icd::UuidWriteValue>
+        std::is_same_v<Field, icd::UUIDJSONField> &&
+        std::is_same_v<Value, icd::UUIDWriteValue>
     )
         field.default_ = icd::ConstantUUIDDefault{.value = value.value};
     else if constexpr (requires { field.default_ = value.value; }) {
@@ -114,7 +114,12 @@ std::optional<std::string> set_value(icd::JSONField &f, const icd::WriteValue &v
                 std::is_same_v<F, icd::UnsignedJSONField>
             ) {
                 const auto raw = static_cast<double>(field.default_.value().value);
-                if (const auto err = codec::check_raw_limits(field, raw))
+                // The value of a field with words is an entry value, which takes no
+                // scale.
+                const bool worded = field.states.has_value() &&
+                                    !field.states->words.empty();
+                if (const auto err = worded ? codec::check_limits(field, raw)
+                                            : codec::check_raw_limits(field, raw))
                     return ": " + err.data();
             }
             return std::nullopt;
@@ -164,7 +169,8 @@ void set_last(x::telem::Series &last, const x::telem::Series &s, const std::size
 std::pair<Writer, x::errors::Error> Writer::create(
     const icd::WriteMessage &wm,
     const icd::ICD &ic,
-    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels
+    const std::map<synnax::channel::Key, synnax::channel::Channel> &channels,
+    const codec::Enumerations &enumerations
 ) {
     const auto msg = std::ranges::find(ic.messages, wm.message, &icd::Message::key);
     if (msg == ic.messages.end())
@@ -234,6 +240,7 @@ std::pair<Writer, x::errors::Error> Writer::create(
                         .name = msg->name,
                         .payload = payload,
                         .bindings = std::move(bindings),
+                        .enumerations = enumerations,
                     },
                     codec::JSONEncoder::create
                 );
@@ -305,6 +312,11 @@ x::errors::Error Writer::keep(const x::telem::Frame &fr) {
     for (std::size_t row = 0; row < rows; row++)
         this->apply(row, refused);
     return refused;
+}
+
+void Writer::reset() {
+    for (auto &l: this->last)
+        l.clear();
 }
 
 x::errors::Error Writer::encode(const Send &send) {

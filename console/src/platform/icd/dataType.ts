@@ -36,8 +36,8 @@ const isScaled = ({
   offset,
 }: Pick<icd.BaseField, "scale" | "offset">): boolean => scale !== 1 || offset !== 0;
 
-/** @returns the kind of the values that a read takes from field. Text reads floats. */
-const kindOf = (field: Field): payload.Kind => {
+/** @returns the kind of the values of field. A text field holds floats. */
+export const valueKind = (field: Field): payload.Kind => {
   if ("type" in field) return field.type;
   if ("kind" in field) return field.kind;
   return "float";
@@ -70,15 +70,14 @@ const holds = (field: icd.BinaryField, to: payload.Kind, dataType: string): bool
 
 /**
  * @returns whether the Core writes the values of field to a channel of the data type. A
- * scaled field writes only to a float. Else a number or a boolean also writes to a
- * float, and an unsigned number or a boolean to any integer. A binary field reads into
- * an integer only when the integer holds its bits.
+ * value writes to a channel of its kind. A number or a boolean also writes to a float,
+ * and an unsigned number or a boolean to any integer. A scaled field writes only to a
+ * float, and a binary field only to an integer that holds its bits.
  */
 export const converts = (field: Field, dataType: string): boolean => {
   const to = payload.kindOf(dataType);
-  if (to == null) return false;
-  if (isScaled(field)) return to === "float";
-  const kind = kindOf(field);
+  if (to == null || (isScaled(field) && to !== "float")) return false;
+  const kind = valueKind(field);
   if (to !== kind && !widens(kind, to)) return false;
   return !("bitLength" in field) || holds(field, to, dataType);
 };
@@ -92,17 +91,14 @@ const NUMERIC: ReadonlySet<payload.Kind> = new Set([
 
 /**
  * @returns whether the Core writes the samples of a channel of the data type to field.
- * A scaled field takes only a float. Else a number or a boolean writes to any number or
- * boolean field.
+ * A sample writes to a field of its kind, and a number or a boolean to any number or
+ * boolean field. A scaled field takes only a float.
  */
-export const encodes = (
-  field: Pick<icd.JSONField, "type" | "scale" | "offset">,
-  dataType: string,
-): boolean => {
+export const encodes = (field: Field, dataType: string): boolean => {
   const from = payload.kindOf(dataType);
-  if (isScaled(field)) return from === "float";
-  if (from === field.type) return true;
-  return from != null && NUMERIC.has(from) && NUMERIC.has(field.type);
+  if (from == null || (isScaled(field) && from !== "float")) return false;
+  const kind = valueKind(field);
+  return from === kind || (NUMERIC.has(from) && NUMERIC.has(kind));
 };
 
 /**
@@ -132,7 +128,7 @@ export const unbind = <
  * takes float64, because the Core scales only float channels.
  */
 export const defaultDataType = (field: Field): string =>
-  isScaled(field) ? DataType.FLOAT64.toString() : DEFAULT_DATA_TYPES[kindOf(field)];
+  isScaled(field) ? DataType.FLOAT64.toString() : DEFAULT_DATA_TYPES[valueKind(field)];
 
 /**
  * @returns the data type of the channel that deploying creates for a binding of field.

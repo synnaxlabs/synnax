@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/enumeration"
 import "schemas/x/filter"
 import "schemas/x/patch"
 import "schemas/x/payload"
@@ -91,7 +92,7 @@ Identifier union on type {
         field FieldKey {
             @doc value "is the key of the message field that holds the identifier."
         }
-        value int32 = 0 {
+        value RawValue {
             @doc value "is the raw value the field must hold."
         }
 
@@ -107,33 +108,28 @@ BaseField struct {
         @doc value "is the unique identifier for the field within its message."
     }
     name   string   {
-        @doc value           "is the name of the field, unique within its message."
-        @validate min_length 1
+        @doc value "is the name of the field, unique within its message."
     }
     scale  float64 = 1 {
-        @doc value       "multiplies the raw value on decode."
-        @validate finite
+        @doc value "multiplies the raw value on decode."
     }
     offset float64 = 0 {
-        @doc value       "is added to the scaled value on decode."
-        @validate finite
+        @doc value "is added to the scaled value on decode."
     }
     units  string = "" {
         @doc value "is the engineering unit of the decoded value."
     }
     min    float64? {
-        @doc value       """
+        @doc value """
             is the smallest decoded value a write task accepts. When absent the field's
             encoding sets the limit.
         """
-        @validate finite
     }
     max    float64? {
-        @doc value       """
+        @doc value """
             is the largest decoded value a write task accepts. When absent the field's
             encoding sets the limit.
         """
-        @validate finite
     }
 
     @doc value  "carries the parts every message field shares."
@@ -222,7 +218,7 @@ TimestampDefault union on type {
         @doc value "is one fixed timestamp."
     }
     now {
-        @doc value "is the time of each read or write."
+        @doc value "is the time of each write. A read ignores it."
     }
 
     @doc value  "is the default of a timestamp field."
@@ -238,7 +234,7 @@ UUIDDefault union on type {
         @doc value "is one fixed UUID."
     }
     random {
-        @doc value "is a new random UUID for each read or write."
+        @doc value "is a new random UUID for each write. A read ignores it."
     }
 
     @doc value  "is the default of a UUID field."
@@ -259,39 +255,42 @@ JSONBaseField struct extends BaseField {
 
 JSONField union on type payload.Kind extends JSONBaseField {
     float {
-        enum_values payload.FloatEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?        {
+            @doc value "links the field to an enumeration."
         }
-        default     payload.Float?       {
+        default payload.Float? {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
-                channel is bound.
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
             """
         }
 
         @doc value "is a JSON number read as a float."
     }
     integer {
-        enum_values payload.IntegerEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?          {
+            @doc value "links the field to an enumeration."
         }
-        default     payload.Integer?       {
+        default payload.Integer? {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
-                channel is bound.
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
             """
         }
 
         @doc value "is a JSON number read as a signed integer."
     }
     unsigned {
-        enum_values payload.UnsignedEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?           {
+            @doc value "links the field to an enumeration."
         }
-        default     payload.Unsigned?       {
+        default payload.Unsigned? {
             @doc value """
                 is the raw value, before scale and offset, when a read finds none or no
-                channel is bound.
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
             """
         }
 
@@ -308,10 +307,10 @@ JSONField union on type payload.Kind extends JSONBaseField {
         @doc value "is a JSON string."
     }
     boolean {
-        enum_values payload.BooleanEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States? {
+            @doc value "links the field to an enumeration."
         }
-        default     bool?                  {
+        default bool?   {
             @doc value "is the value when a read finds none or no channel is bound."
         }
 
@@ -356,8 +355,8 @@ JSONField union on type payload.Kind extends JSONBaseField {
     }
 
     @doc value  """
-        is a field read from a JSON document. With no default, a read needs its value
-        and a write needs a channel.
+        is a field read from a JSON document. With no default, or a now or random
+        default, a read needs its value. With no default, a write needs a channel.
     """
     @go marshal
 }
@@ -438,8 +437,7 @@ Payload union on format payload.Format {
     }
     text {
         delimiter string = "," {
-            @doc value           "splits the items of the line."
-            @validate min_length 1
+            @doc value "splits the items of the line."
         }
         prefix    string = "" {
             @doc value """
@@ -476,8 +474,7 @@ Message struct {
         @doc value "is the unique identifier for the message within its ICD."
     }
     name       string          {
-        @doc value           "is the name of the message, unique within its ICD."
-        @validate min_length 1
+        @doc value "is the name of the message, unique within its ICD."
     }
     payload    Payload         {
         @doc value "is the layout of the message's payload."
@@ -536,25 +533,21 @@ LengthSize enum {
 Framing union on type {
     delimited {
         delimiter string = "\n" {
-            @doc value           "is the text whose UTF-8 bytes end each frame."
-            @validate min_length 1
+            @doc value "is the text whose UTF-8 bytes end each frame."
         }
 
         @doc value "ends each frame with a delimiter."
     }
     fixed {
         length uint32 = 1 {
-            @doc value    "is the number of bytes in each frame, from 1 to 65536."
-            @validate max 65536
-            @validate min 1
+            @doc value "is the number of bytes in each frame, from 1 to 65536."
         }
 
         @doc value "splits the stream into frames of one length."
     }
     sync {
         sync              bytes      {
-            @doc value           "is the byte sequence that starts each frame."
-            @validate min_length 1
+            @doc value "is the byte sequence that starts each frame."
         }
         length_offset     uint32 = 0 {
             @doc value "is the offset of the length field from the start of the frame."
@@ -575,13 +568,11 @@ Framing union on type {
             @doc value "is the CRC that ends each frame. Absent when frames have none."
         }
         max_length        uint32 = 65536 {
-            @doc value    """
+            @doc value """
                 is the most bytes in a frame, sync included and checksum excluded, from
                 1 to 65536. A length field that gives a longer frame marks a corrupt
                 frame.
             """
-            @validate max 65536
-            @validate min 1
         }
 
         @doc value """
@@ -613,9 +604,9 @@ ICD struct {
         @key
     }
     name     string    {
-        @doc value           "is a human-readable name for the ICD."
+        @doc value    "is a human-readable name for the ICD."
+        @index sorted
         @search
-        @validate min_length 1
     }
     messages Message[] = [] {
         @doc value "are the messages the ICD holds."
@@ -658,7 +649,7 @@ ICD struct {
         how to parse each one.
     """
     @go entry
-    @go imex
+    @go imex       hand
     @go marshal
     @go migrate
     @resource type "icd"
@@ -673,17 +664,18 @@ Where filter ICD {
 }
 
 ReadBinding struct {
-    field     FieldKey       {
+    field     FieldKey        {
         @doc value "is the key of the message field to read."
     }
     channel   channel.Key = 0 {
         @doc value     "is the channel the value of the field is written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    data_type telem.DataType = "" {
+    data_type telem.DataType? {
         @doc value """
-            is the data type of the channel that a client creates for the field. Empty
+            is the data type of the channel that a client creates for the field. Absent
             takes the default of the field's kind. The Core ignores it once the channel
             exists.
         """
@@ -804,6 +796,7 @@ WriteBinding union on type extends WriteBaseBinding {
                 is the command channel whose values the field sends. 0 means that a
                 client creates the channel on configure.
             """
+            @ref direction read
             @ref kind      use
             @ref on_delete restrict
         }
@@ -847,72 +840,6 @@ WriteMessage struct {
     @pb omit
 }
 
-Poll struct {
-    query bytes      {
-        @doc value           """
-            is the request that the device must receive before it answers. The task
-            frames it with the framing of the ICD.
-        """
-        @validate min_length 1
-    }
-    rate  telem.Rate = 1 {
-        @doc value   "is how often the task sends the query, in Hertz."
-        @ts type     "number"
-        @validate gt 0
-    }
-
-    @doc value  "is a query that a read task sends at a fixed rate."
-    @go marshal
-    @pb omit
-}
-
-ReadEntry struct {
-    icd      Key           {
-        @doc value     "is the key of the ICD that holds the messages of the entry."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    messages ReadMessage[] = [] {
-        @doc value """
-            are the messages the device sends. Each frame is read as the message whose
-            match rule it meets.
-        """
-    }
-    poll     Poll?         {
-        @doc value """
-            is the query that asks the device to send. Absent when the device sends on
-            its own.
-        """
-    }
-
-    @doc value  "reads the messages of one device on a serial port or a socket."
-    @go marshal
-    @pb omit
-}
-
-WriteTarget struct {
-    icd     Key             {
-        @doc value     "is the key of the ICD that holds the message."
-        @ref kind      use
-        @ref on_delete restrict
-    }
-    message WriteMessage    {
-        @doc value "is the message the target sends."
-    }
-    period  telem.TimeSpan? {
-        @doc value   """
-            is how often the target sends the message, with the last command of each
-            bound channel. Absent when the target sends one message for each command.
-        """
-        @ts type     telem.NumericTimeSpan
-        @validate gt 0
-    }
-
-    @doc value  "sends one message to one device on a serial port or a socket."
-    @go marshal
-    @pb omit
-}
-
 BinaryBaseField struct extends BaseField {
     start_bit        uint16 = 0 {
         @doc value """
@@ -922,9 +849,7 @@ BinaryBaseField struct extends BaseField {
         """
     }
     bit_length       uint8 = 8 {
-        @doc value    "is the number of bits in the field, from 1 to 64."
-        @validate max 64
-        @validate min 1
+        @doc value "is the number of bits in the field, from 1 to 64."
     }
     byte_order       ByteOrder = little_endian {
         @doc value "is the byte order of the field."
@@ -942,5 +867,58 @@ BinaryBaseField struct extends BaseField {
     }
 
     @doc value  "carries the parts every binary field shares."
+    @go marshal
+}
+
+RawValue union on type {
+    integer {
+        value payload.Integer {
+            @doc value "is the signed value."
+        }
+
+        @doc value "is a signed integer."
+    }
+    unsigned {
+        value payload.Unsigned {
+            @doc value "is the unsigned value."
+        }
+
+        @doc value "is an unsigned integer."
+    }
+
+    @doc value  """
+        is a raw value of an integer binary field. It matches a decoded value that is
+        the same number, whatever its variant.
+    """
+    @go marshal
+}
+
+Word struct {
+    text  string {
+        @doc value "is the word that the device sends or receives."
+    }
+    entry string {
+        @doc value """
+            is the key of the entry of the enumeration that the word stands for.
+        """
+    }
+
+    @doc value  "maps one device word to one entry of an enumeration."
+    @go marshal
+}
+
+States struct {
+    enumeration enumeration.Key {
+        @doc value "is the enumeration whose entries the field holds."
+    }
+    words       Word[] = [] {
+        @doc value       """
+            are the words of the device. A read takes each word as the value of its
+            entry. A write sends the first word of the entry whose value it writes.
+        """
+        @validate unique text
+    }
+
+    @doc value  "links a field to an enumeration and spells its entries for a device."
     @go marshal
 }

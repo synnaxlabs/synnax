@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package start holds the command that starts a Synnax Core. It reads the Core
+// configuration from flags, files, and the environment, then opens and runs every layer
+// of the Core.
 package start
 
 import (
@@ -34,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -74,6 +78,7 @@ type CoreConfig struct {
 	taskPollInterval     time.Duration
 	taskOpTimeout        time.Duration
 	slowConsumerTimeout  time.Duration
+	streamPartSize       int
 	sessionIdleTimeout   time.Duration
 	taskWorkerCount      uint8
 	secretsKey           secret.EncryptionKey
@@ -84,8 +89,9 @@ var _ config.Config[CoreConfig] = CoreConfig{}
 func defaultCoreConfig() CoreConfig {
 	return CoreConfig{
 		certFactoryConfig: cert.DefaultFactoryConfig(),
-		// a Core installed before the flag existed starts without it
+		// a Core installed before these flags existed starts without them
 		sessionIdleTimeout: auth.DefaultIdleTimeout,
+		streamPartSize:     defaultStreamPartSize,
 		authMethods: []auth.Method{
 			auth.MethodPassword,
 			auth.MethodAPIKey,
@@ -123,6 +129,7 @@ func (c CoreConfig) Validate() error {
 	}
 	v.NotEmptyString("data_path", c.dataPath)
 	v.NonZero("slow_consumer_timeout", c.slowConsumerTimeout)
+	v.Positive("stream_part_size", c.streamPartSize)
 	v.Positive("session_idle_timeout", c.sessionIdleTimeout)
 	v.NotNil("no_driver", c.noDriver)
 	v.NotNil("update_backup_disabled", c.updateBackupDisabled)
@@ -172,6 +179,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 			c.slowConsumerTimeout,
 			other.slowConsumerTimeout,
 		),
+		streamPartSize:  override.Numeric(c.streamPartSize, other.streamPartSize),
 		rootCredentials: override.Zero(c.rootCredentials, other.rootCredentials),
 		sessionIdleTimeout: override.Numeric(
 			c.sessionIdleTimeout,
@@ -361,6 +369,9 @@ func BootupCore(
 	}
 	cfg.L.Info("using working directory", zap.String("dir", workDir))
 
+	// The storage layer reports its faults before the status service opens, so the
+	// reporter holds them until the service layer binds it.
+	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
 	var storageLife context.Context
 	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
 		Instrumentation:      cfg.Child("storage"),
@@ -368,6 +379,7 @@ func BootupCore(
 		Dirname:              cfg.dataPath,
 		Version:              vsn,
 		UpdateBackupDisabled: cfg.updateBackupDisabled,
+		ErrorHandler:         faults.Handle,
 	})
 	if err == nil {
 		update = storageLayer.Update
@@ -427,12 +439,22 @@ func BootupCore(
 		SecretsDir:             cfg.secretsDir,
 		EmbeddedDriverDisabled: !cfg.driverEnabled() || !driver.Bundled(),
 	})
+	var serviceLife context.Context
 	if err == nil {
-		lifetimes.Go(distributionLife, "service", serviceLayer.Run, serviceLayer.Close)
+		serviceLife = lifetimes.Go(
+			distributionLife,
+			"service",
+			serviceLayer.Run,
+			serviceLayer.Close,
+		)
 	}
 	if !ok(err, nil) {
 		return err
 	}
+	faults.Bind(distributionLayer.DB, serviceLayer.Status)
+	// The reporter writes through the service and storage layers, so it stops before
+	// they close.
+	lifetimes.Go(serviceLife, "fault", faults.Run, nil)
 
 	// No client reaches the data before the commit, so an undo loses no writes.
 	if update != nil {
@@ -467,6 +489,7 @@ func BootupCore(
 		Instrumentation:     cfg.Instrumentation,
 		Errors:              errs,
 		StreamWriteDeadline: cfg.slowConsumerTimeout,
+		StreamPartSize:      cfg.streamPartSize,
 	}); !ok(err, nil) {
 		return err
 	}
@@ -486,6 +509,14 @@ func BootupCore(
 		return err
 	}
 
+	// The framer drops a command sent before the Driver takes commands.
+	select {
+	case <-serviceLayer.Driver.Ready():
+	case <-stop.Done():
+		return nil
+	case <-lifetimes.Failed():
+		return nil
+	}
 	rootServer, err := server.Serve(
 		server.Config{
 			Branches: []server.Branch{

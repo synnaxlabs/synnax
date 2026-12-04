@@ -26,6 +26,7 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import TestCase
 from framework.utils import hold
+from freighter import UnaryClient
 from freighter.websocket import ConnectionClosedError
 from x.telem import to_float
 
@@ -67,6 +68,8 @@ class DriverTask[ConfigT: sy.task.StartConfig](Protocol):
         self, device_client: sy.device.Client
     ) -> sy.Device | None: ...
 
+    def write_bindings(self, client: UnaryClient) -> None: ...
+
 
 Task: TypeAlias = DriverTask[sy.task.StartConfig]
 """The bound of the task that a TaskCase tests."""
@@ -101,6 +104,21 @@ def create_channel(
             index=index,
             retrieve_if_name_exists=True,
         ).key
+    )
+
+
+def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.States:
+    """Create an enumeration named name whose entry i has the key words[i] and the
+    value i, and return states that link it with each of words."""
+    created = client.enumerations.create(
+        name=name,
+        entries=[
+            sy.enumeration.Entry(key=w, value=i, name=w) for i, w in enumerate(words)
+        ],
+    )
+    return sy.icd.States(
+        enumeration=created.key,
+        words=[sy.icd.Word(text=w, entry=w) for w in words],
     )
 
 
@@ -296,6 +314,37 @@ def run_and_expect_rejection(
         finally:
             internal.execute_command("stop")
     return None
+
+
+def assert_duplicate_channel_rejected(
+    case: TestCase,
+    task_a: DriverTask[sy.task.StartConfig],
+    task_b: DriverTask[sy.task.StartConfig],
+) -> None:
+    """Run task A, then fail the case unless the Driver rejects starting task B, which
+    uses a channel that task A already holds. Both tasks are cleaned up."""
+    case.client.tasks.configure(task_a)
+    case.log("  Task A configured")
+
+    rejected = False
+    try:
+        with task_a.run():
+            case.log("  Task A running")
+            case.client.tasks.configure(task_b)
+            case.log("  Task B configured (attempting run)")
+            message = run_and_expect_rejection(case.client, task_b)
+            if message is not None:
+                case.log(f"  Correctly rejected on run: {message}")
+                rejected = True
+    finally:
+        cleanup_task(case.client, task_a)
+        cleanup_task(case.client, task_b)
+
+    if not rejected:
+        case.fail(
+            "Driver did not reject second task using the "
+            "same channel — both tasks ran simultaneously"
+        )
 
 
 def assert_configure_rejected(

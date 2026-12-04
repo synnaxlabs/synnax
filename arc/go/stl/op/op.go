@@ -7,11 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package op defines the Arc operator nodes for comparison, logic, and arithmetic.
+// Lowering passes emit them when a flow uses an operator.
 package op
 
 import (
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	telemOp "github.com/synnaxlabs/x/telem/op"
@@ -39,7 +42,15 @@ func (h *Host) Create(cfg node.Config) (node.Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		op := cat[cfg.State.Input(lhsIdx).DataType]
+		dataType := cfg.State.Input(lhsIdx).DataType
+		op, ok := cat.For(dataType)
+		if !ok {
+			return nil, errors.Newf(
+				"%s does not support data type %s",
+				cfg.Node.Type,
+				dataType,
+			)
+		}
 		return &binary{State: cfg.State, lhsIdx: lhsIdx, rhsIdx: rhsIdx, op: op}, nil
 	}
 	if opFn, ok := logicalOps[cfg.Node.Type]; ok {

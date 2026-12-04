@@ -22,6 +22,7 @@ import (
 	apidevice "github.com/synnaxlabs/synnax/pkg/api/device"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -131,6 +132,23 @@ func setLiveStatus(ctx SpecContext, d device.Device) {
 }
 
 var _ = Describe("Create", func() {
+	It(
+		"Should stamp the dispatch key onto the create broadcast",
+		func(ctx SpecContext) {
+			u := createUser(ctx)
+			d := newDevice("create-dispatch-key")
+			grantAll(ctx, u, newDeviceNeeds(d.ResourceID())...)
+			rec := &Recorder[device.Key, device.Action]{}
+			DeferCleanup(svc.Device.OnAction(rec.Record))
+			MustSucceed(create(AuthedCtx(ctx, u), apidevice.CreateRequest{
+				Devices:     []device.Device{d},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		},
+	)
 	It(
 		"Should leave out the status of each device the caller cannot retrieve",
 		func(ctx SpecContext) {
@@ -332,6 +350,7 @@ var _ = Describe("Delete", func() {
 			d := createDevice(ctx, key)
 			needs := deleteNeeds(ctx, d)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, needs[1].object})
 			Expect(del(
 				AuthedCtx(ctx, u),
 				apidevice.DeleteRequest{Keys: []device.Key{d.Key}},
@@ -497,7 +516,7 @@ var _ = Describe("Dispatch group move", func() {
 		u user.User,
 		g group.Group,
 		d device.Device,
-	) (struct{}, error) {
+	) (apidevice.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apidevice.DispatchRequest{
 			Key: d.Key,
 			Actions: []device.Action{device.NewSetAction(device.SetPayload{
@@ -669,7 +688,7 @@ var _ = Describe("Move to another rack", func() {
 			other.ResourceID(),
 		)
 	})
-	setRack := func(ctx SpecContext) (struct{}, error) {
+	setRack := func(ctx SpecContext) (apidevice.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apidevice.DispatchRequest{
 			Key: d.Key,
 			Actions: []device.Action{device.NewSetRackAction(

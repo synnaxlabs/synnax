@@ -16,7 +16,7 @@ import {
   useDebouncedCallback,
   useSyncedRef,
 } from "@synnaxlabs/lyra/hooks";
-import { useMemoCompare } from "@synnaxlabs/lyra/memo";
+import { useMemoCompare, useMemoEach } from "@synnaxlabs/lyra/memo";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { blockActivation, isInputOrContentEditable } from "@synnaxlabs/lyra/util";
@@ -30,6 +30,7 @@ import {
   type EdgeChangeset,
   type EdgeProps as RFEdgeProps,
   type IsValidConnection,
+  type Node as RFNode,
   type NodeChange as RFNodeChange,
   type NodeChangeset,
   type NodeProps as RFNodeProps,
@@ -61,13 +62,21 @@ import { CSS } from "@/css";
 import { Viewport as BaseViewport } from "@/viewport";
 import { Canvas } from "@/vis/canvas";
 import { diagram } from "@/vis/diagram/aether";
+import type { SelectionKeys } from "@/vis/diagram/clipboard";
 import { Context } from "@/vis/diagram/Context";
+import type { snap } from "@/vis/diagram/snap";
+import { DELETE_KEYS, MULTI_SELECT_KEYS, ZOOM_TRIGGERS } from "@/vis/diagram/triggers";
+import { Guides, useSnap } from "@/vis/diagram/useSnap";
 import {
   calculateCursorPosition,
   internalNodeBox,
   partitionNodeChanges,
 } from "@/vis/diagram/util";
 import { View } from "@/vis/diagram/view";
+
+const idOf = (item: { id: string }): string => item.id;
+
+const itself = <T,>(item: T): T => item;
 
 export interface NodeProps {
   nodeKey: string;
@@ -125,10 +134,6 @@ const PRO_OPTIONS: ProOptions = {
   hideAttribution: true,
 };
 
-// Holding one of these turns a click into a toggle of that element in the selection.
-// Meta covers macOS, Control covers Windows and Linux, and Shift covers both.
-const MULTI_SELECT_KEY_CODES = ["Meta", "Control", "Shift"];
-
 // A modified click on a node or edge belongs to the selection, so only a click on the
 // empty canvas resets the zoom.
 const ELEMENT_SELECTOR = ".react-flow__node, .react-flow__edge";
@@ -156,7 +161,10 @@ export interface DiagramProps
       | "onNodeMouseMove"
       | "onNodeMouseLeave"
       | "onNodeDragStart"
+      | "onNodeDragStop"
       | "edgesReconnectable"
+      | "isValidConnection"
+      | "elevateNodesOnSelect"
     > {
   edges: diagram.Edge[];
   nodes: diagram.Node[];
@@ -192,10 +200,33 @@ export interface DiagramProps
    * the most recent mousemove over the diagram. Ignored when not editable.
    */
   onPaste?: ClipboardHandler;
+  /**
+   * Returns the node at the client point that React Flow does not report, such as one
+   * that lets the pointer through, or null to keep hit, the node that took the pointer.
+   */
+  pointedNode?: (client: xy.XY, hit: string | null) => string | null;
+  /**
+   * Called when a person deletes the selection, in place of a remove change for each
+   * item. It lists the removed nodes and the selected edges, but not the edges joined
+   * to a removed node, which go with that node. One delete is then one change.
+   */
+  onDelete?: (keys: SelectionKeys) => void;
+  /** How drags and arrow keys snap the nodes. Without it, nothing snaps. */
+  snap?: snap.State;
+  onSnapChange?: (state: snap.State) => void;
 }
 
-const DELETE_KEY_CODES: Triggers.Trigger = ["Backspace", "Delete"];
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
+
+const ZOOM_COMMANDS = Object.keys(ZOOM_TRIGGERS) as View.ZoomCommand[];
+const FLAT_ZOOM_TRIGGERS = Object.values(ZOOM_TRIGGERS).flat();
+
+const NOOP = (): void => {};
+
+// Handles keep their size on screen up to 100% and grow with the square root of the
+// zoom above it, so they stay easy to see and hit when zoomed in.
+const handleScale = (zoom: number): number =>
+  zoom <= 1 ? 1 / zoom : 1 / Math.sqrt(zoom);
 
 export const create = ({
   node: nodeRenderer,
@@ -248,18 +279,15 @@ export const create = ({
 
   const edgeTypes = edgeRenderer != null ? { default: EdgeWrapper } : undefined;
 
-  const ConnectionLine =
-    connectionLineRenderer != null
-      ? (rf: RFConnectionLineProps): ReactElement =>
-          connectionLineRenderer({
-            source: diagram.createEndpoint(rf.fromX, rf.fromY, rf.fromPosition),
-            target: diagram.createEndpoint(rf.toX, rf.toY, rf.toPosition),
-            sourceBox: internalNodeBox(rf.fromNode),
-            targetBox: internalNodeBox(rf.toNode),
-            status: rf.connectionStatus,
-            style: rf.connectionLineStyle ?? {},
-          })
-      : undefined;
+  const ConnectionLine = (rf: RFConnectionLineProps): ReactElement =>
+    connectionLineRenderer!({
+      source: diagram.createEndpoint(rf.fromX, rf.fromY, rf.fromPosition),
+      target: diagram.createEndpoint(rf.toX, rf.toY, rf.toPosition),
+      sourceBox: internalNodeBox(rf.fromNode),
+      targetBox: internalNodeBox(rf.toNode),
+      status: rf.connectionStatus,
+      style: rf.connectionLineStyle ?? {},
+    });
 
   const defaultEdgeOptions = {
     type: edgeRenderer != null ? "default" : "smoothstep",
@@ -283,6 +311,8 @@ export const create = ({
     setFitViewOnResize,
     visible,
     fitViewOptions = diagram.FIT_VIEW_OPTIONS,
+    minZoom = diagram.MIN_ZOOM,
+    maxZoom = diagram.MAX_ZOOM,
     className,
     dragHandleSelector,
     snapToGrid = false,
@@ -293,8 +323,15 @@ export const create = ({
     onCopy,
     onCut,
     onPaste,
+    pointedNode,
+    onDelete,
     onMouseMove,
     onContextMenu,
+    onNodeDragStart,
+    onNodeMouseLeave,
+    snap: snapState,
+    onSnapChange = NOOP,
+    children,
     ...rest
   }: DiagramProps): ReactElement => {
     const { path, setState } = Aether.useLifecycle({
@@ -344,7 +381,12 @@ export const create = ({
     const handleViewportChange = (vp: RFViewport): void => {
       // Set before the dedupe: a remounted React Flow reports an unchanged viewport
       // on a fresh element that has no variable yet.
-      triggerRef.current?.style.setProperty(CSS.variable("diagram-zoom"), `${vp.zoom}`);
+      const style = triggerRef.current?.style;
+      style?.setProperty(CSS.variable("diagram-zoom"), `${vp.zoom}`);
+      style?.setProperty(
+        CSS.variable("diagram-handle-scale"),
+        `${handleScale(vp.zoom)}`,
+      );
       const prev = viewportRef.current;
       if (prev != null && prev.x === vp.x && prev.y === vp.y && prev.zoom === vp.zoom)
         return;
@@ -358,14 +400,23 @@ export const create = ({
     const selectedSet = new Set(selected);
     const selectedRef = useSyncedRef(selectedSet);
 
-    const rfEdges = diagram.translateEdgesForward(edges, selectedSet);
+    // React Flow draws an item again only when its object changes, so a drag draws only
+    // what moved.
+    const rfEdges = useMemoEach(
+      diagram.translateEdgesForward(edges, selectedSet),
+      idOf,
+      diagram.sameEdge,
+      itself,
+    );
     const [measured, setMeasured] = useState<Record<string, dimensions.Dimensions>>({});
-    const rfNodes = diagram
-      .translateNodesForward(nodes, selectedSet, dragHandleSelector)
-      .map((node) => ({
-        ...node,
-        measured: measured[node.id],
-      }));
+    const rfNodes = useMemoEach(
+      diagram
+        .translateNodesForward(nodes, selectedSet, dragHandleSelector)
+        .map((node) => ({ ...node, measured: measured[node.id] })),
+      idOf,
+      diagram.sameNode,
+      itself,
+    );
 
     const processChanges = <
       RFChange extends RFEdgeChange | RFNodeChange,
@@ -399,7 +450,25 @@ export const create = ({
       if (mutations.length > 0) onMutations(mutations);
     };
 
-    const handleNodesChange = (changes: NodeChangeset) => {
+    const snapping = useSnap({ state: snapState, nodes, edges });
+
+    const handleNodeDragStart: typeof onNodeDragStart = (e, node, dragged) => {
+      snapping.onDragStart(e, node);
+      onNodeDragStart?.(e, node, dragged);
+    };
+
+    const hoveredNodeRef = useRef<string | null>(null);
+    const cursorRef = useRef<xy.XY>(xy.ZERO);
+    const handleNodeMouseEnter: ReactFlowProps["onNodeMouseEnter"] = (_, node) => {
+      hoveredNodeRef.current = node.id;
+    };
+    const handleNodeMouseLeave: typeof onNodeMouseLeave = (e, node) => {
+      if (hoveredNodeRef.current === node.id) hoveredNodeRef.current = null;
+      onNodeMouseLeave?.(e, node);
+    };
+
+    const handleNodesChange = (changeset: NodeChangeset) => {
+      const changes = snapping.apply(changeset);
       const { passthrough, sizes, removed } = partitionNodeChanges(changes);
       if (sizes.length > 0 || removed.length > 0)
         setMeasured((prev) => {
@@ -414,6 +483,22 @@ export const create = ({
 
     const handleEdgesChange = (changes: EdgeChangeset) =>
       processChanges(changes, diagram.translateEdgeChangeForward, onEdgesChange);
+
+    const handleBeforeDelete = async (removed: {
+      nodes: RFNode[];
+      edges: RFEdge[];
+    }): Promise<boolean> => {
+      if (onDelete == null) return true;
+      onDelete({
+        nodes: removed.nodes.map((n) => n.id),
+        edges: removed.edges.filter((e) => e.selected === true).map((e) => e.id),
+      });
+      const gone = new Set([...removed.nodes, ...removed.edges].map((el) => el.id));
+      const next = new Set([...selectedRef.current].filter((k) => !gone.has(k)));
+      selectedRef.current = next;
+      onSelectionChange?.([...next]);
+      return false;
+    };
 
     const handleConnect = (conn: RFConnection) =>
       onEdgesChange([{ type: "add", edge: diagram.createEdgeFromConnection(conn) }]);
@@ -430,7 +515,7 @@ export const create = ({
         const reg = triggerRef.current;
         if (reg == null || stage !== "start" || !box.contains(reg, cursor)) return;
         if (target.closest(ELEMENT_SELECTOR) != null) return;
-        fitView();
+        fitView(fitViewOptions);
       },
     });
 
@@ -446,7 +531,34 @@ export const create = ({
       zoomActivationKeyCode: zoomTriggers,
     };
 
-    const containerRefs = useCombinedRefs(ref, resizeRef);
+    const containerRef = useRef<HTMLDivElement>(null);
+    const containerRefs = useCombinedRefs(ref, resizeRef, containerRef);
+    // The focus is on the diagram when it is in the container, outside a text field.
+    const handleHasFocus = (): boolean => {
+      const container = containerRef.current;
+      const active = document.activeElement;
+      if (container == null || active == null || !container.contains(active))
+        return false;
+      return !isInputOrContentEditable({ target: active });
+    };
+
+    const applyZoom = View.useZoom(fitViewOptions);
+    Triggers.use({
+      triggers: FLAT_ZOOM_TRIGGERS,
+      // A quick second press is a double press, and steps again.
+      double: true,
+      enabled: handleHasFocus,
+      callback: ({ stage, triggers: matched, preventDefault }: Triggers.UseEvent) => {
+        if (stage !== "start") return;
+        const command = ZOOM_COMMANDS.find((c) =>
+          Triggers.match(ZOOM_TRIGGERS[c], matched),
+        );
+        if (command == null) return;
+        // The diagram owns the key, so the browser does not zoom the page on ⌘= or ⌘-.
+        preventDefault();
+        applyZoom(command);
+      },
+    });
 
     const ctxValue = {
       visible,
@@ -458,12 +570,18 @@ export const create = ({
       viewportMode,
       onViewportModeChange,
       triggers,
+      hasFocus: handleHasFocus,
+      hoveredNode: () =>
+        pointedNode?.(cursorRef.current, hoveredNodeRef.current) ??
+        hoveredNodeRef.current,
+      zoom: applyZoom,
+      snap: snapState,
+      onSnapChange,
     };
 
     const defautlViewport = diagram.translateViewportForward(viewport);
 
     const viewportSyncRef = useSyncedRef(viewport);
-    const cursorRef = useRef<xy.XY>(xy.ZERO);
 
     const handleMouseMove = (e: ReactMouseEvent<HTMLDivElement>): void => {
       cursorRef.current = xy.construct(e.nativeEvent);
@@ -477,17 +595,20 @@ export const create = ({
         viewportSyncRef.current,
       );
 
+    // A text field in the diagram, such as a search field in a child panel, keeps its
+    // own clipboard.
     const handleCopy = (e: ReactClipboardEvent<HTMLDivElement>): void => {
+      if (isInputOrContentEditable(e)) return;
       onCopy?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handleCut = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onCut?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
     const handlePaste = (e: ReactClipboardEvent<HTMLDivElement>): void => {
-      if (!editable) return;
+      if (!editable || isInputOrContentEditable(e)) return;
       onPaste?.(e, cursorInDiagramSpace(e.currentTarget));
     };
 
@@ -500,6 +621,11 @@ export const create = ({
       blockActivation(e);
     };
 
+    const handleKeyDownCapture = (e: KeyboardEvent<HTMLDivElement>): void => {
+      handleActivationKey(e);
+      snapping.onKeyDownCapture(e);
+    };
+
     return (
       <div
         className={CSS.BE("diagram", "container")}
@@ -510,7 +636,8 @@ export const create = ({
         onPaste={handlePaste}
         onMouseMove={handleMouseMove}
         onContextMenu={onContextMenu}
-        onKeyDownCapture={handleActivationKey}
+        onKeyDownCapture={handleKeyDownCapture}
+        onKeyDown={snapping.onKeyDown}
         onKeyUpCapture={handleActivationKey}
         tabIndex={-1}
       >
@@ -532,26 +659,35 @@ export const create = ({
                 ref={triggerRef}
                 onNodesChange={handleNodesChange}
                 onEdgesChange={handleEdgesChange}
+                onBeforeDelete={handleBeforeDelete}
                 onConnect={handleConnect}
                 onReconnect={handleReconnect}
-                connectionLineComponent={ConnectionLine}
+                connectionLineComponent={
+                  connectionLineRenderer != null ? ConnectionLine : undefined
+                }
                 defaultViewport={defautlViewport}
                 elevateEdgesOnSelect
                 defaultEdgeOptions={defaultEdgeOptions}
-                minZoom={fitViewOptions.minZoom}
-                maxZoom={fitViewOptions.maxZoom}
+                minZoom={minZoom}
+                maxZoom={maxZoom}
                 isValidConnection={isValidConnection}
                 connectionMode={ConnectionMode.Loose}
                 selectionMode={SelectionMode.Partial}
-                multiSelectionKeyCode={MULTI_SELECT_KEY_CODES}
+                multiSelectionKeyCode={MULTI_SELECT_KEYS}
                 proOptions={PRO_OPTIONS}
-                deleteKeyCode={DELETE_KEY_CODES}
+                deleteKeyCode={DELETE_KEYS}
                 snapToGrid={snapToGrid}
                 forceColorMode={dark ? "dark" : "light"}
                 {...rest}
                 {...editableProps}
                 nodesDraggable={editable}
-              />
+                onNodeDragStart={handleNodeDragStart}
+                onNodeMouseEnter={handleNodeMouseEnter}
+                onNodeMouseLeave={handleNodeMouseLeave}
+              >
+                {children}
+                <Guides guides={snapping.guides} />
+              </ReactFlow>
             )}
           </Aether.Composite>
         </Context>

@@ -299,8 +299,6 @@ struct AIChan final : InputChan {
         range(cfg.range),
         neg_chan(cfg.neg_chan.value_or(LJM_GND)),
         scale_cfg(cfg.scale) {
-        if (this->range <= 0)
-            parser.field_err("range", "Max voltage must be greater than 0");
         transform::validate_scale(parser, "scale", this->scale_cfg);
     }
 
@@ -407,7 +405,7 @@ inline bool version_below(const double version, const double minimum) {
 struct ReadTaskConfig : common::BaseReadTaskConfig {
     const std::string device_key;
     /// @brief the indexes of the channels in the task.
-    /// Dynamically populated by querying the core.
+    /// Dynamically populated by querying the Core.
     std::set<synnax::channel::Key> indexes;
     /// @brief the number of samples per channel to connect on each call to read.
     const std::size_t samples_per_chan;
@@ -419,7 +417,7 @@ struct ReadTaskConfig : common::BaseReadTaskConfig {
     /// @brief the thermocouple channels, by their position in channels.
     std::vector<std::pair<size_t, const ThermocoupleChan *>> thermocouples;
     /// @brief the model of device being read from.
-    /// Dynamically populated by querying the core.
+    /// Dynamically populated by querying the Core.
     std::string dev_model;
     /// @brief a set of transforms to apply to the frame after reading. Applies
     /// scaling information to channels.

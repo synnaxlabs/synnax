@@ -336,12 +336,18 @@ func (m *monitor) handleChange(
 			resource.TypeProject, resource.TypeRange, resource.TypeRangeAlias,
 			resource.TypeRole, resource.TypeSchematic, resource.TypeSchematicSymbol,
 			resource.TypeStatus, resource.TypeTable, resource.TypeUser,
-			resource.TypeView, resource.TypeEthercatMaster, resource.TypeEthercatSlave,
+			resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 			resource.TypeHTTPServer, resource.TypeLabjackDevice,
-			resource.TypeModbusServer, resource.TypeNiChassis, resource.TypeNiDevice,
-			resource.TypeOpcuaServer, resource.TypeArcDirectory, resource.TypeSecret,
+			resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
+			resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
-			resource.TypeEnumeration:
+			resource.TypeSiftEnvironment,
+			resource.TypeEnumeration,
+			resource.TypeMqttBroker,
+			resource.TypeKafkaCluster,
+			resource.TypeTCPServer,
+			resource.TypeUDPSocket,
+			resource.TypeSerialPort:
 		}
 	}
 }
@@ -371,8 +377,11 @@ func (m *monitor) handleTaskStatus(key status.Key, stat status.Status[any]) {
 	if seen && prev == stat.Time {
 		return
 	}
-	fields, _ := stat.Details.(map[string]any)
-	if running, _ := fields["running"].(bool); !running {
+	fields, ok := stat.Details.(map[string]any)
+	if !ok {
+		return
+	}
+	if running, ok := fields["running"].(bool); !ok || !running {
 		return
 	}
 	// Details are stored as JSON, so every number decodes as a float64.

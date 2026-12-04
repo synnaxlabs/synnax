@@ -18,6 +18,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -91,7 +92,7 @@ var _ = Describe("Source", func() {
 		GinkgoHelper()
 		rd := readAt(0, ic.Key, rms...)
 		c := MustSucceed(resolver.NewChecker(
-			ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic},
+			ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
 		))
 		Expect(c.Read(rd)).To(Succeed())
 		return MustSucceed(c.Bind(rd))
@@ -286,6 +287,195 @@ var _ = Describe("Source", func() {
 			twoReads(ctx, typeMatch("alarm")).Groups(),
 			func(g read.Group, _ int) string { return g.Message },
 		)).To(Equal([]string{"Reading", "Alarm"}))
+	})
+
+	Describe("A field with words", func() {
+		var source *read.Source
+		BeforeEach(func(ctx SpecContext) {
+			created := []enumeration.Enumeration{{
+				Name: "Valve",
+				Entries: []enumeration.Entry{
+					{Key: "closed", Value: 0, Name: "Closed"},
+					{Key: "open", Value: 1, Name: "Open"},
+				},
+			}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return enums.NewWriter(tx).CreateMany(ctx, created)
+			})).To(Succeed())
+			pos := jsonField("pos", "/pos", icd.IntegerJSONField{
+				Default: new(payload.Integer(1)),
+				States: &icd.States{
+					Enumeration: created[0].Key,
+					Words: []icd.Word{
+						{Text: "SHUT", Entry: "closed"},
+						{Text: "OPEN", Entry: "open"},
+					},
+				},
+			})
+			b := pos.Base()
+			b.Scale = 2
+			pos.SetBase(b)
+			m := jsonMessage("Valve", pos)
+			valves := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Valves",
+				Messages: []icd.Message{m},
+			}
+			source = bindRead(ctx, valves, readOf(m, bind(pos, flowCh)))
+		})
+
+		DescribeTable("Should decode the value of the field",
+			func(doc string, value float64) {
+				samples, ok := MustSucceed2(source.Decode([]byte(doc)))
+				Expect(ok).To(BeTrue())
+				Expect(samples).To(Equal([]read.Sample{{Data: [][]byte{f64(value)}}}))
+			},
+			Entry("a word, as the value of its entry", `{"pos":"OPEN"}`, 1.0),
+			Entry("a number, scaled", `{"pos":3}`, 6.0),
+			Entry("no value, as the default entry value", `{}`, 1.0),
+		)
+	})
+
+	Describe("Text and binary messages", func() {
+		var (
+			level = icd.TextField{Variant: icd.DelimitedTextField{
+				TextBaseField: icd.TextBaseField{
+					BaseField: icd.BaseField{Key: uuid.New(), Name: "level", Scale: 1},
+				},
+				Position: 1,
+			}}
+			line = icd.Message{
+				Key:  uuid.New(),
+				Name: "Line",
+				Payload: icd.Payload{Variant: icd.TextPayload{
+					Delimiter: ",", Prefix: "L", Fields: []icd.TextField{level},
+				}},
+			}
+			flow = icd.BinaryField{Variant: icd.UnsignedBinaryField{
+				BinaryBaseField: icd.BinaryBaseField{
+					BaseField: icd.BaseField{Key: uuid.New(), Name: "flow", Scale: 1},
+					BitLength: 16,
+					ByteOrder: icd.ByteOrderLittleEndian,
+				},
+			}}
+			frame = icd.Message{
+				Key:  uuid.New(),
+				Name: "Frame",
+				Payload: icd.Payload{Variant: icd.BinaryPayload{
+					Fields: []icd.BinaryField{flow},
+				}},
+			}
+			plant = icd.ICD{
+				Key: uuid.New(), Name: "Plant", Messages: []icd.Message{line, frame},
+			}
+			lineRead = readOf(line, icd.ReadBinding{
+				Field: level.Base().Key, Channel: levelCh,
+			})
+			frameRead = readOf(frame, icd.ReadBinding{
+				Field: flow.Base().Key, Channel: flowCh,
+			})
+		)
+
+		DescribeTable("Should decode a line of a text message", func(
+			ctx SpecContext,
+			line string,
+		) {
+			samples, ok := MustSucceed2(
+				bindRead(ctx, plant, lineRead).Decode([]byte(line)),
+			)
+			Expect(ok).To(BeTrue())
+			Expect(samples).To(Equal([]read.Sample{
+				{Group: 0, Data: [][]byte{f64(2.5)}},
+			}))
+		},
+			Entry("with no line end", "L,2.5"),
+			Entry("with a newline", "L,2.5\n"),
+			Entry("with a carriage return and a newline", "L,2.5\r\n"),
+		)
+
+		It("Should drop the group of a text field that does not decode", func(
+			ctx SpecContext,
+		) {
+			samples, ok, err := bindRead(ctx, plant, lineRead).Decode([]byte("L,high"))
+			Expect(ok).To(BeTrue())
+			Expect(err).To(MatchError(
+				`field level: invalid number "high": validation error`,
+			))
+			Expect(samples).To(BeEmpty())
+		})
+
+		It("Should decode a payload of a binary message", func(ctx SpecContext) {
+			samples, ok := MustSucceed2(
+				bindRead(ctx, plant, frameRead).Decode([]byte{0x10, 0x01}),
+			)
+			Expect(ok).To(BeTrue())
+			Expect(samples).To(Equal([]read.Sample{
+				{Group: 0, Data: [][]byte{f64(272)}},
+			}))
+		})
+
+		It(
+			"Should not give the group of a field that the multiplexors of a payload do "+
+				"not select",
+			func(ctx SpecContext) {
+				field := func(
+					name string,
+					offset uint16,
+					mux *icd.FieldKey,
+					values ...int32,
+				) icd.BinaryField {
+					return icd.BinaryField{Variant: icd.UnsignedBinaryField{
+						BinaryBaseField: icd.BinaryBaseField{
+							Key:             uuid.New(),
+							Name:            name,
+							Scale:           1,
+							StartBit:        offset * 8,
+							BitLength:       8,
+							ByteOrder:       icd.ByteOrderLittleEndian,
+							Multiplexor:     mux,
+							MultiplexValues: values,
+						},
+					}}
+				}
+				mode := field("mode", 0, nil)
+				a := field("a", 1, new(mode.Base().Key), 0)
+				b := field("b", 2, new(mode.Base().Key), 1)
+				muxed := icd.Message{
+					Key:  uuid.New(),
+					Name: "Muxed",
+					Payload: icd.Payload{Variant: icd.BinaryPayload{
+						Fields: []icd.BinaryField{mode, a, b},
+					}},
+				}
+				ic := icd.ICD{
+					Key:      uuid.New(),
+					Name:     "Plant",
+					Messages: []icd.Message{muxed},
+				}
+				src := bindRead(ctx, ic, readOf(
+					muxed,
+					icd.ReadBinding{Field: a.Base().Key, Channel: tempCh},
+					icd.ReadBinding{Field: b.Base().Key, Channel: levelCh},
+				))
+				samples, ok := MustSucceed2(src.Decode([]byte{1, 5, 7}))
+				Expect(ok).To(BeTrue())
+				Expect(
+					samples,
+				).To(Equal([]read.Sample{{Group: 1, Data: [][]byte{f64(7)}}}))
+			},
+		)
+
+		It("Should drop the group of a binary field that the payload is too short for",
+			func(ctx SpecContext) {
+				samples, ok, err := bindRead(ctx, plant, frameRead).Decode([]byte{0x10})
+				Expect(ok).To(BeTrue())
+				Expect(err).To(MatchError(
+					"field flow: the payload has 1 bytes and the field needs 2: " +
+						"validation error",
+				))
+				Expect(samples).To(BeEmpty())
+			},
+		)
 	})
 
 	DescribeTable("Should give the keys of a group with its index channel first",

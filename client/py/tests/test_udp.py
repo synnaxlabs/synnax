@@ -7,7 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from uuid import uuid4
+
 import pytest
+from pydantic import ValidationError
 
 import synnax as sy
 from tests.task_targets import TaskTargets
@@ -40,7 +43,7 @@ class TestUDPReadTask:
             device="some-socket",
             data_saving_disabled=True,
             entries=[
-                sy.icd.ReadEntry(
+                sy.bus.ReadEntry(
                     icd=ic.key,
                     messages=[
                         sy.icd.ReadMessage(
@@ -50,7 +53,7 @@ class TestUDPReadTask:
                             ],
                         )
                     ],
-                    poll=sy.icd.Poll(query=b"\x01", rate=sy.Rate(5)),
+                    poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
                 )
             ],
         )
@@ -58,7 +61,7 @@ class TestUDPReadTask:
         client.tasks.configure(task)
         parsed = sy.udp.ReadTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.data_saving_disabled is True
-        assert parsed.config.entries[0].poll == sy.icd.Poll(
+        assert parsed.config.entries[0].poll == sy.bus.Poll(
             query=b"\x01", rate=sy.Rate(5)
         )
         assert parsed.config.entries == task.config.entries
@@ -87,7 +90,7 @@ class TestUDPWriteTask:
             name="Write",
             device="some-socket",
             targets=[
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,
@@ -110,3 +113,53 @@ class TestUDPWriteTask:
         parsed = sy.udp.WriteTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets
+
+
+SOCKET = {
+    "key": "22222222-2222-4222-8222-222222222222",
+    "rack": 1,
+    "name": "Telemetry downlink",
+    "local": {"port": 5020},
+    "remote": {"host": "10.0.0.5", "port": 6000},
+}
+
+
+@pytest.mark.udp
+class TestUDPSocket:
+    """Tests for the typed UDP socket schema."""
+
+    def test_parse(self) -> None:
+        """Should parse a socket and leave the local host absent."""
+        socket = sy.udp.socket.Socket.model_validate(SOCKET)
+        assert socket.local.host is None
+        assert socket.local.port == 5020
+        assert socket.remote is not None
+        assert socket.remote.port == 6000
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"name": ""},
+            {"local": {"host": "", "port": 5020}},
+            {"local": {"host": "localhost", "port": 5020}},
+            {"local": {"port": 0}},
+            {"remote": {"host": "", "port": 6000}},
+            {"remote": {"host": "10.0.0.5"}},
+        ],
+    )
+    def test_reject_invalid(self, change: dict[str, object]) -> None:
+        """Should reject an invalid socket."""
+        with pytest.raises(ValidationError):
+            sy.udp.socket.Socket.model_validate({**SOCKET, **change})
+
+    def test_set_action(self) -> None:
+        """Should build a set action on the remote port of a socket."""
+        action = sy.udp.socket.set(
+            sy.udp.socket.SetPayload(path=["remote", "port"], value=7000)
+        )
+        assert action.type == "set"
+        assert action.set.path == ["remote", "port"]
+
+    def test_resource_id(self) -> None:
+        """Should name the UDP socket type in its resource ID."""
+        assert sy.udp.socket.resource_id(uuid4()).type == "udp_socket"

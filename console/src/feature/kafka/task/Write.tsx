@@ -9,19 +9,24 @@
 
 import "@/feature/kafka/task/Task.css";
 
-import { channel, DisconnectedError, type icd, kafka } from "@synnaxlabs/client";
+import {
+  channel,
+  DisconnectedError,
+  type icd,
+  kafka,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { Synnax as PSynnax } from "@synnaxlabs/pluto";
-import { deep, id, type json, unique } from "@synnaxlabs/x";
+import { deep, id, type json, payload, unique } from "@synnaxlabs/x";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { Device } from "@/feature/kafka/device";
-import { createDiscoverModal, type Format } from "@/feature/kafka/task/Discover";
+import { createDiscoverModal, type HeldFit } from "@/feature/kafka/task/Discover";
 import { RecordLabel, TopicLabel } from "@/feature/kafka/task/Labels";
 import {
   deployWriteConfigZ,
@@ -32,6 +37,7 @@ import {
 } from "@/feature/kafka/task/types";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Empty } from "@/platform/empty";
 import { ICD } from "@/platform/icd";
 import { Task } from "@/platform/task";
 
@@ -122,14 +128,21 @@ const TargetItem = (props: Tree.ItemRenderProps<string>) => {
   return (
     <Task.Views.TreeGroupItem
       {...props}
-      label={<RecordLabel recordKey={recordKey} emptyLabel={NO_KEY} />}
+      label={
+        <RecordLabel
+          recordKey={recordKey}
+          emptyLabel={NO_KEY}
+          icdKey={icdKey}
+          message={message}
+        />
+      }
       off={disabled}
     >
       <ICD.MessageMark
         icdKey={icdKey}
         messages={[message]}
         missingDescription={() => ICD.Write.MISSING_DESCRIPTION}
-        jsonOnly
+        written
       />
       <Task.EnabledCheckbox path={path.disabled} />
     </Task.Views.TreeGroupItem>
@@ -147,8 +160,11 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
   const isPreview = Task.useIsPreview();
   const target = PForm.useFieldValue(path);
   const message = ICD.useMessage(target.icd, target.message.message);
+  const pick = ICD.Write.usePick();
   const handleFormatChange = (icdKey: icd.Key, picked: icd.Message) =>
-    set(path, { ...target, icd: icdKey, message: ICD.Write.create(picked) });
+    pick(icdKey, picked, (sent) =>
+      set(path, { ...target, icd: icdKey, message: sent }),
+    );
   const handleAddressChange = () => set(path.message, ICD.Write.unbind(target.message));
   return (
     <Flex.Box y grow empty className={CSS.BE("details", "form")}>
@@ -171,23 +187,19 @@ const TargetDetails = ({ path, onAddField }: TargetDetailsProps) => {
         </PForm.Section>
         <PForm.Section
           title="Message"
-          actions={
-            <ICD.AddField
-              onClick={onAddField}
-              disabled={message?.payload.format !== "json"}
-            />
-          }
+          actions={<ICD.AddField onClick={onAddField} disabled={message == null} />}
         >
           <ICD.MessageFormatField
             icdKey={target.icd}
             message={target.message.message}
             onChange={handleFormatChange}
+            formats={payload.FORMATS}
             preview={isPreview}
           />
           <ICD.MessageWarning
             message={message}
             missingDescription={ICD.Write.MISSING_DESCRIPTION}
-            jsonOnly
+            written
           />
         </PForm.Section>
       </PForm.Sections>
@@ -208,6 +220,12 @@ const useAddTargetsModal = createDiscoverModal({
   verb: "Write",
   whole: true,
 });
+
+/** The ICD message that a new target sends, with its bindings. */
+interface Sent {
+  icd: icd.Key;
+  message: icd.WriteMessage;
+}
 
 const duplicate = (target: WriteTarget): WriteTarget => ({
   ...target,
@@ -230,6 +248,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   const formats = ICD.useFormats();
   const targets = PForm.useFieldListUtils(root.config.targets);
   const all = PForm.useFieldValue(root.config.targets);
+  const addDisabledReason = ICD.useAddDisabledReason(all);
   const addTargets = useAddTargetsModal();
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const specs = all
@@ -254,7 +273,14 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
       TargetItem,
       targetPane: (target, onAddField) => ({
         path: root.config.targets[target.key],
-        title: <RecordLabel recordKey={target.recordKey} emptyLabel={NO_KEY} />,
+        title: (
+          <RecordLabel
+            recordKey={target.recordKey}
+            emptyLabel={NO_KEY}
+            icdKey={target.icd}
+            message={target.message.message}
+          />
+        ),
         details: (
           <TargetDetails
             key={target.key}
@@ -270,37 +296,96 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
       onExpand,
     });
 
+  /**
+   * @returns the write of the held message of fit, for a topic picked whole to send
+   * shape. The message gains each field of shape that it lacks. Each field of shape
+   * takes a channel, but a timestamp sends the time of each write.
+   */
+  const reuse = async (
+    client: Synnax,
+    fit: HeldFit,
+    shape: json.Shape | null,
+  ): Promise<Sent> => {
+    const form = ICD.formatOf(formats, fit.icd);
+    const messageOf = (): icd.Message => {
+      const message = form.value().messages.find(({ key }) => key === fit.message.key);
+      if (message == null) throw new Error(`The ICD no longer has ${fit.message.name}`);
+      return message;
+    };
+    const sampled = ICD.createFields(shape?.fields ?? []);
+    ICD.Write.append(form, messageOf(), sampled);
+    const message = messageOf();
+    const bound = ICD.jsonFields(message)
+      .filter(
+        (f) =>
+          f.type !== "timestamp" &&
+          sampled.some(({ pointer }) => ICD.Reuse.covers(f, pointer)),
+      )
+      .map(({ key }) => key);
+    const sent = await ICD.Write.send({
+      client,
+      formats,
+      icd: fit.icd,
+      message,
+      bound,
+    });
+    return { icd: fit.icd, message: sent };
+  };
+
   const add = async () => {
     if (client == null) throw new DisconnectedError();
+    const held = targets.value();
     const result = await addTargets({
       device,
       topic: currentGroup ?? "",
-      topics: targets.value().map(({ topic }) => topic),
+      topics: held.map(({ topic }) => topic),
       label: keyLabel,
+      formats,
+      home: ICD.mostRead(held),
+      addDisabledReason,
     });
     if (result == null || result.whole.length === 0) return;
     const { whole, format } = result;
-    let sent: Format[];
-    if (format != null) sent = whole.map(() => format);
-    else {
-      const { icd: icdKey, messages } = await ICD.Write.addMessages({
-        client,
-        formats,
-        targets: targets.value(),
-        name: device.name,
-        messages: whole.map(({ topic, shape }) => ({
-          name: topic,
-          fields: ICD.createFields(shape?.fields ?? []),
-        })),
-      });
-      sent = messages.map((message) => ({ icd: icdKey, message }));
+    let sent: Sent[];
+    if (format != null) {
+      const message = await ICD.Write.send({ client, formats, ...format });
+      sent = whole.map(() => ({ icd: format.icd, message }));
+    } else {
+      const fresh = whole.filter(({ fit }) => fit == null);
+      const created = new Map<string, Sent>();
+      if (fresh.length > 0) {
+        const { icd: icdKey, messages } = await ICD.Write.addMessages({
+          client,
+          formats,
+          targets: held,
+          name: device.name,
+          messages: fresh.map(({ topic, shape }) => ({
+            name: topic,
+            fields: ICD.createFields(shape?.fields ?? []),
+          })),
+        });
+        fresh.forEach(({ topic }, i) =>
+          created.set(topic, { icd: icdKey, message: ICD.Write.create(messages[i]) }),
+        );
+      }
+      sent = [];
+      // One at a time, so each reuse of a message sees the edits of the last.
+      for (const { topic, shape, fit } of whole) {
+        if (fit != null) {
+          sent.push(await reuse(client, fit, shape));
+          continue;
+        }
+        const write = created.get(topic);
+        if (write == null) throw new Error(`No message was made for ${topic}`);
+        sent.push(write);
+      }
     }
     const added = whole.map(({ topic, shape }, i) =>
       kafka.writeTargetZ.parse({
         topic,
         recordKey: recordKeyOf(shape),
         icd: sent[i].icd,
-        message: ICD.Write.create(sent[i].message),
+        message: sent[i].message,
       }),
     );
     targets.push(added);
@@ -312,6 +397,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
   const handleAdd = () => handleError(addExclusive, "Failed to add targets");
+  const isPreview = Task.useIsPreview();
 
   return (
     <Task.Views.Panes
@@ -334,15 +420,17 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
         (currentGroup == null ? null : <TopicLabel name={currentGroup} />)
       }
     >
-      {pane?.details ?? (
-        <Flex.Box y grow align="center" justify="center">
-          <Text.Text status="disabled">
-            {currentGroup == null
-              ? "Add a target to send records to a topic"
-              : "Select a record key of the topic"}
-          </Text.Text>
-        </Flex.Box>
-      )}
+      {pane?.details ??
+        (currentGroup == null ? (
+          <Empty.Action
+            grow
+            message="No target selected"
+            action={isPreview ? undefined : "Add targets"}
+            onClick={handleAdd}
+          />
+        ) : (
+          <Empty.Action grow message="Select a record key of the topic" />
+        ))}
       {all.map(({ key, icd: icdKey }) => (
         <ICD.Write.Suit
           key={key}

@@ -48,6 +48,22 @@ export const browseTopics = async (
     await execute(client, device, "browse", { device: device.key }),
   );
 
+/** The most records that the Core reads in a sample of a topic. */
+const MAX_SAMPLE_COUNT = 1000;
+
+/**
+ * @returns the sample that the Kafka scan task reads from a cluster.
+ * @throws when the scan task fails the command.
+ */
+const sample = async (
+  client: Synnax,
+  device: Device.Device,
+  args: Omit<kafka.SampleArgs, "device">,
+): Promise<kafka.SampleResult> => {
+  const parsed = kafka.sampleArgsZ.parse({ ...args, device: device.key });
+  return kafka.sampleResultZ.parse(await execute(client, device, "sample", parsed));
+};
+
 /**
  * @returns the records that the Kafka scan task reads from a topic of a cluster, and
  * the shapes of their values. The error of the result says why it read fewer records
@@ -58,30 +74,35 @@ export const sampleTopic = async (
   client: Synnax,
   device: Device.Device,
   topic: string,
-): Promise<kafka.SampledTopic> => {
-  const args = kafka.sampleArgsZ.parse({ device: device.key, topics: [topic] });
-  const data = await execute(client, device, "sample", args);
-  return kafka.sampleResultZ.parse(data).topics[0];
-};
+): Promise<kafka.SampledTopic> =>
+  (await sample(client, device, { topics: [topic] })).topics[0];
 
 /**
- * @returns the newest record with key that a sample of topic reads, or null when it
- * reads none. An empty key matches every record.
- * @throws when the topic does not exist, or when the sample could not read it.
+ * @returns the newest record with key in a sample of the newest records of topic, or
+ * null when the topic holds none. An empty key matches each record whose key is not in
+ * claimed, as the read task routes records.
+ * @param claimed - The record keys that the other enabled records of topic read.
+ * @throws when the topic does not exist, when the sample could not read it, or when the
+ * answer left out records that could hold the key.
  */
 export const lastRecord = async (
   client: Synnax,
   device: Device.Device,
   topic: string,
   key: string,
+  claimed: readonly string[] = [],
 ): Promise<ICD.Sample | null> => {
-  const { records, missing, error } = await sampleTopic(client, device, topic);
-  const last = records
-    .filter((r) => key === "" || r.key === key)
-    .reduce<kafka.SampledRecord | null>(
-      (a, b) => (a == null || !b.time.before(a.time) ? b : a),
-      null,
-    );
+  const {
+    topics: [{ records, missing, error }],
+    truncated,
+  } = await sample(client, device, {
+    topics: [topic],
+    newest: true,
+    count: MAX_SAMPLE_COUNT,
+  });
+  const last = records.find((r) =>
+    key === "" ? !claimed.includes(r.key) : r.key === key,
+  );
   if (last != null) {
     const { time, format, payload } = last;
     // A schema registry value comes as hex, as a binary one does.
@@ -89,5 +110,12 @@ export const lastRecord = async (
   }
   if (missing) throw new Error(`Topic ${topic} does not exist.`);
   if (error !== "") throw new Error(error);
-  return null;
+  if (!truncated) return null;
+  if (records.length === 0)
+    throw new Error(`The newest record of ${topic} does not fit.`);
+  throw new Error(
+    key === ""
+      ? `Other records read each of the newest records of ${topic} that a sample reads.`
+      : `Key ${key} is not in the newest records of ${topic} that a sample reads.`,
+  );
 };

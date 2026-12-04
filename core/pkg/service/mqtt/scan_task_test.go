@@ -13,7 +13,6 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -529,6 +528,27 @@ var _ = Describe("Scan task", func() {
 			})
 		})
 
+		DescribeTable("Should report the end of the command during a stage",
+			func(ctx SpecContext, properties msgpack.EncodedJSON) {
+				properties["port"] = startSilentServer()
+				configured, t := scan(ctx)
+				limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+				defer cancel()
+				Expect(configured.Exec(limited, task.Command{
+					Type: "test_connection",
+					Key:  "test",
+					Args: msgpack.EncodedJSON{
+						"location": "127.0.0.1", "properties": properties,
+					},
+				})).To(Succeed())
+				stat := answered(ctx, t, "test")
+				Expect(stat.Message).To(Equal("Failed to execute command"))
+				expectError(stat, Equal(context.DeadlineExceeded.Error()))
+			},
+			Entry("the dial", msgpack.EncodedJSON{"secure": true}),
+			Entry("the probe", msgpack.EncodedJSON{}),
+		)
+
 		DescribeTable("Should reject properties that are not valid",
 			func(
 				ctx SpecContext,
@@ -630,12 +650,21 @@ var _ = Describe("Scan task", func() {
 
 		field := func(pointer, t, sample string, kind payload.Kind) map[string]any {
 			return map[string]any{
-				"pointer": pointer,
-				"type":    t,
-				"sample":  sample,
-				"kind":    string(kind),
-				"enum":    []any{},
+				"pointer":     pointer,
+				"type":        t,
+				"sample":      sample,
+				"kind":        string(kind),
+				"enum_labels": []any{},
+				"optional":    false,
 			}
+		}
+
+		// unixMS is a timestamp field in Unix milliseconds whose last value is ms.
+		unixMS := func(pointer string, ms int64) map[string]any {
+			sample := strconv.FormatInt(ms, 10)
+			f := field(pointer, "number", sample, payload.KindTimestamp)
+			f["time_format"] = "unix_ms"
+			return f
 		}
 
 		// oneShape matches a topic whose messages all have one shape that matches m.
@@ -771,11 +800,12 @@ var _ = Describe("Scan task", func() {
 				Expect(ok).To(BeTrue())
 				Expect(topics[0]).To(oneShape(HaveKeyWithValue("fields", []any{
 					map[string]any{
-						"pointer": "/state",
-						"type":    "string",
-						"sample":  `"OFF"`,
-						"kind":    "string",
-						"enum":    []any{"OFF", "ON"},
+						"pointer":     "/state",
+						"type":        "string",
+						"sample":      `"OFF"`,
+						"kind":        "string",
+						"enum_labels": []any{"OFF", "ON"},
+						"optional":    false,
 					},
 				})))
 			},
@@ -853,16 +883,34 @@ var _ = Describe("Scan task", func() {
 				Expect(topics[0]).To(oneShape(SatisfyAll(
 					HaveKeyWithValue("index", "/ts"),
 					HaveKeyWithValue("fields", []any{
-						map[string]any{
-							"pointer":     "/ts",
-							"type":        "number",
-							"sample":      strconv.FormatInt(ms+1, 10),
-							"kind":        "timestamp",
-							"time_format": "unix_ms",
-							"enum":        []any{},
-						},
+						unixMS("/ts", ms+1),
 						field("/v", "number", "2", payload.KindFloat),
 					}),
+				)))
+			},
+		)
+
+		It("Should keep the index when the broker sends the retained message after a "+
+			"live one",
+			func(ctx SpecContext) {
+				ms := int64(telem.Now() / telem.MillisecondTS)
+				broker.publish("plant/a", fmt.Sprintf(`{"ts":%d,"v":1.5}`, ms), true)
+				live := fmt.Sprintf(`{"ts":%d,"v":2}`, ms+1)
+				broker.publishEarly("plant/a", live)
+				stat := browse(ctx, msgpack.EncodedJSON{"duration": 300})
+				topics, ok := stat.Details.Data["topics"].([]any)
+				Expect(ok).To(BeTrue())
+				Expect(topics).To(HaveExactElements(SatisfyAll(
+					HaveKeyWithValue("count", BeEquivalentTo(2)),
+					HaveKeyWithValue("retained", false),
+					HaveKeyWithValue("payload", live),
+					oneShape(SatisfyAll(
+						HaveKeyWithValue("index", "/ts"),
+						HaveKeyWithValue("fields", []any{
+							unixMS("/ts", ms+1),
+							field("/v", "number", "2", payload.KindInteger),
+						}),
+					)),
 				)))
 			},
 		)
@@ -880,7 +928,8 @@ var _ = Describe("Scan task", func() {
 				topics, ok := stat.Details.Data["topics"].([]any)
 				Expect(ok).To(BeTrue())
 				Expect(topics).To(HaveLen(1))
-				Expect(topics[0]).To(HaveKeyWithValue("shapes", HaveExactElements(
+				// The broker can deliver a live message before the retained one.
+				Expect(topics[0]).To(HaveKeyWithValue("shapes", ConsistOf(
 					SatisfyAll(
 						HaveKeyWithValue("fields", []any{
 							field("/rpm", "number", "1.5", payload.KindFloat),
@@ -898,7 +947,8 @@ var _ = Describe("Scan task", func() {
 								"sample":      strconv.FormatInt(ms, 10),
 								"kind":        "timestamp",
 								"time_format": "unix_ms",
-								"enum":        []any{},
+								"enum_labels": []any{},
+								"optional":    false,
 							},
 							field("/code", "number", "3", payload.KindInteger),
 						}),
@@ -924,7 +974,7 @@ var _ = Describe("Scan task", func() {
 						HaveKeyWithValue("sample", sample),
 					))
 				}
-				Expect(topics[0]).To(HaveKeyWithValue("shapes", HaveExactElements(
+				Expect(topics[0]).To(HaveKeyWithValue("shapes", ConsistOf(
 					SatisfyAll(
 						HaveKeyWithValue("present", "/id"),
 						HaveKeyWithValue("fields", value("number", "1.5")),
@@ -963,7 +1013,7 @@ var _ = Describe("Scan task", func() {
 						)),
 					))
 				}
-				Expect(topics[0]).To(HaveKeyWithValue("shapes", HaveExactElements(
+				Expect(topics[0]).To(HaveKeyWithValue("shapes", ConsistOf(
 					SatisfyAll(
 						HaveKeyWithValue("present", "/b"),
 						Not(HaveKey("index")),
@@ -1223,15 +1273,14 @@ var _ = Describe("Scan task", func() {
 
 		It("Should report the end of a browse during the dial as the end of the "+
 			"command", func(ctx SpecContext) {
-			// The kernel completes TCP connections in the backlog, so the dial
-			// succeeds and the TLS handshake waits for a reply that never comes.
-			silent := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
-			DeferCleanup(silent.Close)
-			addr, ok := silent.Addr().(*net.TCPAddr)
-			Expect(ok).To(BeTrue())
-			dev := createBrokerDevice(ctx, rackKey, addr.Port, msgpack.EncodedJSON{
-				"secure": true,
-			})
+			dev := createBrokerDevice(
+				ctx,
+				rackKey,
+				startSilentServer(),
+				msgpack.EncodedJSON{
+					"secure": true,
+				},
+			)
 			configured, t := scan(ctx)
 			limited, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 			defer cancel()
@@ -1336,8 +1385,32 @@ var _ = Describe("Scan task", func() {
 			Expect(res.Shapes).To(HaveLen(1))
 			shape := res.Shapes[0]
 			Expect(shape.Sources).To(Equal([]string{"rig/1/temp", "rig/2/temp"}))
-			Expect(shape.Fields[shape.Index].Pointer.String()).To(Equal("/time"))
+			Expect(shape.Index).To(HaveValue(Equal("/time")))
 		})
+
+		It("Should put first a retained message that the broker sends after a live one",
+			func(ctx SpecContext) {
+				ms := time.Now().UnixMilli()
+				old := fmt.Sprintf(`{"value":1.5,"time":%d}`, ms)
+				live := fmt.Sprintf(`{"value":2.5,"time":%d}`, ms+1)
+				broker.publish("rig/1/temp", old, true)
+				broker.publishEarly("rig/1/temp", live)
+				res := sample(ctx, msgpack.EncodedJSON{
+					"topics": []string{"rig/1/temp"},
+					"count":  2,
+				})
+				Expect(res.Topics).To(HaveLen(1))
+				messages := res.Topics[0].Messages
+				Expect(messages).To(HaveLen(2))
+				Expect(messages[0].Retained).To(BeTrue())
+				Expect(messages[0].Payload).To(Equal(old))
+				Expect(messages[1].Retained).To(BeFalse())
+				Expect(messages[1].Payload).To(Equal(live))
+				Expect(res.Shapes).To(HaveExactElements(
+					HaveField("Index", HaveValue(Equal("/time"))),
+				))
+			},
+		)
 
 		It("Should give the format and payload of each sampled message",
 			func(ctx SpecContext) {
@@ -1409,7 +1482,7 @@ var _ = Describe("Scan task", func() {
 				}
 				Expect(kept).To(BeNumerically("<", 80))
 				Expect(res.Shapes).To(HaveLen(1))
-				Expect(res.Shapes[0].Count).To(Equal(80))
+				Expect(res.Shapes[0].Count).To(BeEquivalentTo(80))
 			},
 		)
 

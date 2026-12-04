@@ -7,12 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package service opens and runs the service layer of the Core, which holds every
+// service that does not need network awareness.
 package service
 
 import (
 	"context"
 	"fmt"
 	"io/fs"
+	nethttp "net/http"
 	"os"
 	"slices"
 	"time"
@@ -38,6 +41,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelsignals "github.com/synnaxlabs/synnax/pkg/service/channel/signals"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/control"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
@@ -50,6 +54,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/impact"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
@@ -89,6 +94,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/view"
 	"github.com/synnaxlabs/synnax/pkg/storage"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/lifetime"
@@ -281,15 +287,20 @@ type Layer struct {
 	// OPCUA owns the OPC UA servers and the stored configuration records of the OPC UA
 	// task types.
 	OPCUA *opcua.Service
-	// LabJack owns the stored configuration records of the LabJack task types.
+	// LabJack owns the LabJack devices and the stored configuration records of the
+	// LabJack task types.
 	LabJack *labjack.Service
-	// Modbus owns the stored configuration records of the Modbus task types.
+	// Modbus owns the Modbus servers and the stored configuration records of the
+	// Modbus task types.
 	Modbus *modbus.Service
-	// EtherCAT owns the stored configuration records of the EtherCAT task types.
+	// EtherCAT owns the EtherCAT masters, slaves, and stored configuration records of
+	// the EtherCAT task types.
 	EtherCAT *ethercat.Service
-	// HTTP owns the stored configuration records of the HTTP task types.
+	// HTTP owns the HTTP servers and the stored configuration records of the HTTP task
+	// types.
 	HTTP *http.Service
-	// Kafka owns the stored configuration records of the Kafka task types.
+	// Kafka owns the Kafka clusters and the stored configuration records of the Kafka
+	// task types.
 	Kafka *kafka.Service
 	// Serial owns the stored configuration records of the serial task types.
 	Serial *serial.Service
@@ -306,9 +317,11 @@ type Layer struct {
 	// PagerDuty owns the stored configuration records of the pagerduty_alert task
 	// type.
 	PagerDuty *pdruntime.Service
-	// MQTT owns the stored configuration records of the MQTT task types.
+	// MQTT owns the MQTT brokers and the stored configuration records of the MQTT task
+	// types.
 	MQTT *mqtt.Service
-	// Sift owns the stored configuration records of the Sift task types.
+	// Sift owns the Sift environments and the stored configuration records of the Sift
+	// task types.
 	Sift *sift.Service
 	// File owns the stored configuration records of the file browser task type.
 	File *file.Service
@@ -317,6 +330,8 @@ type Layer struct {
 	// Channel is the highest-level channel service and owns calculated channel
 	// behavior.
 	Channel *channel.Service
+	// Tree makes the edits of the channel tree.
+	Tree *tree.Service
 	// Control reads the control state of channels and publishes every transfer on the
 	// control channel.
 	Control *control.Service
@@ -339,6 +354,8 @@ type Layer struct {
 	Certificate *certificate.Service
 	// ImEx is the central import/export registry.
 	ImEx *imex.Service
+	// Impact plans each delete of records and applies it with the caller's picks.
+	Impact *impact.Service
 	// Node serves the host node of the Core as a resource.
 	Node *node.Service
 	// Resource searches and names records of every type.
@@ -363,17 +380,20 @@ func (l *Layer) Run(ctx context.Context) error {
 	}
 	defer l.guard.End()
 	g, ctx := errgroup.WithContext(ctx)
+	g.Go(func() error { return l.Signals.Run(ctx) })
 	g.Go(func() error { return l.Auth.Run(ctx) })
 	g.Go(func() error { return l.License.Run(ctx) })
 	g.Go(func() error { return l.Certificate.Run(ctx) })
 	g.Go(func() error { return l.Rack.Run(ctx) })
 	g.Go(func() error { return l.Metrics.Run(ctx) })
+	g.Go(func() error { return l.Framer.Run(ctx) })
+	g.Go(func() error { return l.Driver.Run(ctx) })
 	return g.Wait()
 }
 
 // Close shuts down the service layer, returning any error encountered. Call it after
 // Run returns: while Run runs, Close returns an error and closes nothing.
-func (l *Layer) Close() error {
+func (l *Layer) Close(context.Context) error {
 	if first, err := l.guard.Close(); !first || err != nil {
 		return err
 	}
@@ -450,6 +470,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			}
 			return nil
 		},
+		NameRules: map[resource.Type]group.NameRule{
+			resource.TypeChannel: channel.CheckFolderName,
+		},
+		// The channel service opens after the group service, so the hook reads it when
+		// it runs.
+		DeleteMembers: map[resource.Type]group.DeleteMembers{
+			resource.TypeChannel: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				groups []group.Key,
+			) error {
+				return l.Channel.NewWriter(tx).DeleteTombstones(ctx, groups...)
+			},
+		},
 	}); !ok(err, l.Group) {
 		return nil, err
 	}
@@ -493,16 +527,26 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.License) {
 		return nil, err
 	}
+	policies := channelPolicies()
 	if l.Channel, err = channel.OpenService(ctx, channel.ServiceConfig{
 		Instrumentation: cfg.Child("channel"),
 		Channel:         cfg.Distribution.Channel,
 		TS:              cfg.Storage.TS,
+		Framer:          cfg.Distribution.Framer,
 		DB:              cfg.Distribution.DB,
 		HostKey:         cfg.Distribution.Identity.HostKey,
 		Limit:           l.License.CheckChannelLimit,
 		ValidateNames:   cfg.ValidateChannelNames,
+		Retargets:       policies.Retargets,
 		Status:          l.Status,
 	}); !ok(err, l.Channel) {
+		return nil, err
+	}
+	if l.Tree, err = tree.OpenService(tree.ServiceConfig{
+		Channel:  l.Channel,
+		Group:    l.Group,
+		RecordOf: taskconfig.RecordOf,
+	}); !ok(err, nil) {
 		return nil, err
 	}
 	channelGraph, err := calcgraph.Open(ctx, calcgraph.Config{
@@ -519,7 +563,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Channel:         l.Channel,
 		Framer:          cfg.Distribution.Framer,
 		Instrumentation: cfg.Child("signals"),
-	}); !ok(err, nil) {
+	}); !ok(err, l.Signals) {
 		return nil, err
 	}
 	if l.Framer, err = framer.OpenService(
@@ -904,6 +948,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Signals:         l.Signals,
 		ImEx:            l.ImEx,
+		Enumeration:     l.Enumeration,
 	}); !ok(err, l.ICD) {
 		return nil, err
 	}
@@ -971,6 +1016,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			opcua.PasswordReference(l.Secret),
 			opcua.CertificateReference(l.Certificate),
 		},
+		Properties: map[string]func(msgpack.EncodedJSON) error{
+			serial.Make: device.CheckProperties[serial.Properties](),
+			tcp.Make:    device.CheckProperties[tcp.Properties](),
+			udp.Make:    device.CheckProperties(udp.Properties.CheckLocal),
+		},
 	}); !ok(err, l.Device) {
 		return nil, err
 	}
@@ -995,12 +1045,17 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.LabJack, err = labjack.OpenService(ctx, labjack.ServiceConfig{
 		Instrumentation: cfg.Child("labjack"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Signals:         l.Signals,
+		Device:          l.Device,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
 	if l.Modbus, err = modbus.OpenService(ctx, modbus.ServiceConfig{
 		Instrumentation: cfg.Child("modbus"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.Modbus) {
 		return nil, err
 	}
@@ -1008,6 +1063,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("ethercat"),
 		DB:              cfg.Distribution.DB,
 		Device:          l.Device,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.EtherCAT) {
 		return nil, err
 	}
@@ -1016,6 +1073,10 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Enumeration:     l.Enumeration,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Signals:         l.Signals,
 	}); !ok(err, l.HTTP) {
 		return nil, err
 	}
@@ -1024,6 +1085,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Enumeration:     l.Enumeration,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
 	}); !ok(err, l.Kafka) {
 		return nil, err
 	}
@@ -1032,6 +1099,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.Serial) {
 		return nil, err
 	}
@@ -1040,6 +1109,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.TCP) {
 		return nil, err
 	}
@@ -1048,6 +1119,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Status:          l.Status,
+		Signals:         l.Signals,
 	}); !ok(err, l.UDP) {
 		return nil, err
 	}
@@ -1087,12 +1160,23 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		ICD:             l.ICD,
+		Enumeration:     l.Enumeration,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
 	}); !ok(err, l.MQTT) {
 		return nil, err
 	}
 	if l.Sift, err = sift.OpenService(ctx, sift.ServiceConfig{
 		Instrumentation: cfg.Child("sift"),
 		DB:              cfg.Distribution.DB,
+		Status:          l.Status,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
+		Rack:            l.Rack,
+		Signals:         l.Signals,
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
@@ -1123,6 +1207,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Configs:         taskConfigs,
 		MatchArcs:       l.ArcTask.MatchArcs,
 		ICDUses:         l.ICD.Uses,
+		RackOf:          rack.Of,
 		// An Arc task holds a key and hash pointing at an Arc document, so it has no
 		// file form of its own, and the Arc service owns the "arc" file type.
 		ImExExcluded: []string{arctask.Type},
@@ -1172,15 +1257,22 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeColor:           l.Color.Resources(),
 			resource.TypeDevice:          l.Device.Resources(),
 			resource.TypeEnumeration:     l.Enumeration.Resources(),
+			resource.TypeEtherCATMaster:  l.EtherCAT.Masters.Resources(),
+			resource.TypeEtherCATSlave:   l.EtherCAT.Slaves.Resources(),
 			resource.TypeGroup:           l.Group.Resources(),
+			resource.TypeHTTPServer:      l.HTTP.Servers.Resources(),
 			resource.TypeICD:             l.ICD.Resources(),
+			resource.TypeKafkaCluster:    l.Kafka.Clusters.Resources(),
 			resource.TypeLabel:           l.Label.Resources(),
+			resource.TypeLabjackDevice:   l.LabJack.Devices.Resources(),
 			resource.TypeLineplot:        l.LinePlot.Resources(),
 			resource.TypeLog:             l.Log.Resources(),
-			resource.TypeNiChassis:       l.NI.Chassis.Resources(),
-			resource.TypeNiDevice:        l.NI.Devices.Resources(),
+			resource.TypeMqttBroker:      l.MQTT.Brokers.Resources(),
+			resource.TypeModbusServer:    l.Modbus.Servers.Resources(),
+			resource.TypeNIChassis:       l.NI.Chassis.Resources(),
+			resource.TypeNIDevice:        l.NI.Devices.Resources(),
 			resource.TypeNode:            l.Node.Resources(),
-			resource.TypeOpcuaServer:     l.OPCUA.Servers.Resources(),
+			resource.TypeOPCUAServer:     l.OPCUA.Servers.Resources(),
 			resource.TypePanel:           l.Panel.Resources(),
 			resource.TypePolicy:          l.RBAC.Policy.Resources(),
 			resource.TypeProject:         l.Project.Resources(),
@@ -1190,9 +1282,13 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			resource.TypeSchematic:       l.Schematic.Resources(),
 			resource.TypeSchematicSymbol: l.Schematic.Symbol.Resources(),
 			resource.TypeSecret:          l.Secret.Resources(),
+			resource.TypeSerialPort:      l.Serial.Ports.Resources(),
+			resource.TypeSiftEnvironment: l.Sift.Environments.Resources(),
 			resource.TypeStatus:          l.Status.Resources(),
 			resource.TypeTable:           l.Table.Resources(),
+			resource.TypeTCPServer:       l.TCP.Servers.Resources(),
 			resource.TypeTask:            l.Task.Resources(),
+			resource.TypeUDPSocket:       l.UDP.Sockets.Resources(),
 			resource.TypeUser:            l.User.Resources(),
 			resource.TypeView:            l.View.Resources(),
 		},
@@ -1206,20 +1302,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Panel:    l.Panel,
 		ImEx:     l.ImEx,
 	}); !ok(err, nil) {
-		return nil, err
-	}
-	if l.Metrics, err = metrics.OpenService(
-		ctx,
-		metrics.ServiceConfig{
-			Instrumentation: cfg.Child("metrics"),
-			DB:              cfg.Distribution.DB,
-			Framer:          l.Framer,
-			Channel:         l.Channel,
-			HostKey:         cfg.Distribution.Identity.HostKey,
-			Storage:         cfg.Storage,
-			Group:           l.Group,
-		},
-	); !ok(err, l.Metrics) {
 		return nil, err
 	}
 	// Composition migrations move data across service boundaries, so they can only run
@@ -1243,8 +1325,18 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			l.HTTP.ICDMigration(taskNames(l.Task)),
 			l.HTTP.WriteICDMigration(taskNames(l.Task)),
 			l.MQTT.ICDMigration(taskNames(l.Task)),
+			l.Channel.UntypedDeleteMigration(),
 			opcua.PasswordMigration(l.Secret),
 			opcua.CertificateMigration(l.Certificate, l.Status),
+			clearUnissuedChannelLinks(
+				l.Schematic,
+				l.Table,
+				cfg.Distribution.Channel.IssuedAtFirstOpen,
+			),
+			newArcTextMigration(parser.Config{
+				AllowDashedNames: !l.Channel.ShouldValidateNames(),
+			}),
+			newRenameReport(l.Resource, l.Status),
 		),
 	}); !ok(err, nil) {
 		return nil, err
@@ -1261,12 +1353,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	); !ok(err, nil) {
 		return nil, err
 	}
-	// The change channels send no commit before Start, so the migrations above send
-	// nothing.
-	signalsCloser, err := l.Signals.Start(ctx)
-	if !ok(err, signalsCloser) {
-		return nil, err
-	}
 	arcFactory, err := arctask.NewFactory(arctask.FactoryConfig{
 		Instrumentation: cfg.Child("arc.task"),
 		DB:              cfg.Distribution.DB,
@@ -1279,11 +1365,20 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if !ok(err, nil) {
 		return nil, err
 	}
+	pdSender, err := pdruntime.NewHTTPSender(
+		pdruntime.EventsURL,
+		&nethttp.Client{Timeout: 30 * time.Second},
+	)
+	if !ok(err, nil) {
+		return nil, err
+	}
 	pdFactory, err := pdruntime.NewFactory(pdruntime.FactoryConfig{
 		Instrumentation: cfg.Child("pagerduty"),
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Channel:         l.Channel,
+		Sender:          pdSender,
 	})
 	if !ok(err, nil) {
 		return nil, err
@@ -1292,6 +1387,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Instrumentation: cfg.Child("kafka"),
 		DB:              cfg.Distribution.DB,
 		Device:          l.Device,
+		Clusters:        l.Kafka.Clusters,
+		Secret:          l.Secret,
+		Certificate:     l.Certificate,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
 		Status:          l.Status,
@@ -1318,6 +1416,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Device:          l.Device,
 		Status:          l.Status,
 		Secret:          l.Secret,
+		Environments:    l.Sift.Environments,
+		Certificate:     l.Certificate,
 		Ranger:          l.Ranger,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
@@ -1357,7 +1457,165 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Driver) {
 		return nil, err
 	}
+	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
+		RecordOf: taskconfig.RecordOf,
+		Deleters: map[resource.Type]impact.Deleter{
+			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
+			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
+		},
+	}); err != nil {
+		return nil, err
+	}
+	// Every table that links to channels is open now.
+	if err = policies.Check(cfg.Distribution.DB); err != nil {
+		return nil, err
+	}
+	if err = l.Channel.Heal(ctx); err != nil {
+		return nil, err
+	}
+	// Metrics creates channels at open, and only Declare may create them before Heal.
+	if l.Metrics, err = metrics.OpenService(
+		ctx,
+		metrics.ServiceConfig{
+			Instrumentation: cfg.Child("metrics"),
+			DB:              cfg.Distribution.DB,
+			Framer:          l.Framer,
+			Channel:         l.Channel,
+			HostKey:         cfg.Distribution.Identity.HostKey,
+			Storage:         cfg.Storage,
+			Group:           l.Group,
+			Status:          l.Status,
+		},
+	); !ok(err, l.Metrics) {
+		return nil, err
+	}
 	return l, nil
+}
+
+// typedDevices are the resource types of the devices whose tables hold their own
+// channel links. A heal keeps each of them on the deleted key.
+var typedDevices = []resource.Type{
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeModbusServer,
+	resource.TypeLabjackDevice,
+	resource.TypeHTTPServer,
+	resource.TypeEtherCATSlave,
+}
+
+// channelPolicies returns what a heal does with each reference to the channel table:
+// schematics and tables move onto the channel that takes the path, while task configs,
+// typed devices, Kafka clusters, the index, statuses, and path histories keep the
+// deleted key. Line plots and logs keep their links, since a delete detaches them
+// before any heal.
+func channelPolicies() tree.Policies {
+	retarget, keep := tree.PolicyRetarget, tree.PolicyKeep
+	return tree.Policies{
+		Links: map[gorp.ReferenceID]tree.Policy{
+			{Table: "schematic", Name: "nodes.config.channel"}:               retarget,
+			{Table: "schematic", Name: "nodes.config.command_channel"}:       retarget,
+			{Table: "schematic", Name: "nodes.config.state_channel"}:         retarget,
+			{Table: "schematic", Name: "nodes.config.commands.channel"}:      retarget,
+			{Table: "schematic", Name: "nodes.config.states.source.command"}: retarget,
+			{Table: "schematic", Name: "nodes.config.states.source.key"}:     retarget,
+			{Table: "table", Name: "rows.cells.config.channel"}:              retarget,
+			{Table: "lineplot", Name: "channels"}:                            keep,
+			{Table: "log", Name: "channels.channel"}:                         keep,
+			{Table: "kafka_cluster", Name: "reads.channel"}:                  keep,
+			{Table: "kafka_cluster", Name: "reads.index"}:                    keep,
+			{Table: "channel", Name: "index"}:                                keep,
+			{Table: "channel", Name: "rewires.from"}:                         keep,
+			{Table: "channel_tombstone", Name: "rewires.from"}:               keep,
+			{Table: "status", Name: "owner"}:                                 keep,
+		},
+		Kept: func(table string) bool {
+			if _, ok := taskconfig.TaskOf(gorp.Target{Table: table}); ok {
+				return true
+			}
+			return slices.Contains(typedDevices, resource.Type(table))
+		},
+	}
+}
+
+// channelDeleter returns the impact.Deleter of channels, which plans and deletes as
+// channel.Service.PlanDelete and channel.Writer.DeletePlanned do, and lists the
+// tombstones that a delete replaces as tree.Service.ReplacedEntries does.
+func channelDeleter(svc *channel.Service, t *tree.Service) impact.Deleter {
+	return impact.Deleter{
+		Plan: func(
+			ctx context.Context,
+			snap gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			keys, err := channel.KeysFromResourceIDs(ids)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			removed, effects, err := svc.PlanDelete(ctx, snap, keys)
+			if err != nil {
+				return nil, gorp.DeleteEffects{}, err
+			}
+			return channel.ResourceIDsFromKeys(removed), effects, nil
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			effects gorp.DeleteEffects,
+		) error {
+			keys, err := channel.KeysFromResourceIDs(removed)
+			if err != nil {
+				return err
+			}
+			return svc.NewWriter(tx).DeletePlanned(ctx, keys, effects)
+		},
+		Entries: t.ReplacedEntries,
+	}
+}
+
+// taskDeleter returns the impact.Deleter of tasks. A delete of tasks plans no effect on
+// the records that hold them. A key that is not a UUID fails the plan as invalid. Its
+// Stop stops the running tasks through stopper, as the task delete route does.
+func taskDeleter(svc *task.Service, stopper *task.Stopper) impact.Deleter {
+	return impact.Deleter{
+		Plan: func(
+			_ context.Context,
+			_ gorp.Snapshot,
+			ids []resource.ID,
+		) ([]resource.ID, gorp.DeleteEffects, error) {
+			for _, id := range ids {
+				if _, err := resource.ParseUUIDKey(id); err != nil {
+					return nil, gorp.DeleteEffects{}, err
+				}
+			}
+			return ids, gorp.DeleteEffects{}, nil
+		},
+		Delete: func(
+			ctx context.Context,
+			tx gorp.Tx,
+			removed []resource.ID,
+			_ gorp.DeleteEffects,
+		) error {
+			keys, err := task.KeysFromResourceIDs(removed)
+			if err != nil {
+				return err
+			}
+			w := svc.NewWriter(tx)
+			for _, k := range keys {
+				if err = w.Delete(ctx, k, false); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+		Stop: func(ctx context.Context, removed []resource.ID) error {
+			keys, err := task.KeysFromResourceIDs(removed)
+			if err != nil {
+				return err
+			}
+			return stopper.Stop(ctx, keys)
+		},
+	}
 }
 
 // openSecretsFolder returns the folder at dir. It returns an error when dir is not a

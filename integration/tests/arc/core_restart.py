@@ -70,6 +70,7 @@ class CoreRestart(TestCase):
             server_address="localhost",
             port=_free_port(),
             secure=False,
+            ca_cert=None,
         )
         self._core = cores.Process(
             binary=core_binary,

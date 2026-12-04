@@ -7,9 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { icd } from "@synnaxlabs/client";
+import { icd, type Synnax } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { Access, ICD as PICD } from "@synnaxlabs/pluto";
+import { Access, ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { unique } from "@synnaxlabs/x";
 import {
   createContext,
@@ -22,7 +22,7 @@ import {
 } from "react";
 
 import { fieldNames } from "@/platform/icd/fieldNames";
-import { fieldsPath, jsonFields, type Messages } from "@/platform/icd/read";
+import { fieldsPath, jsonFields, type Messages, mostRead } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
 /** The form that edits an ICD. */
@@ -48,18 +48,28 @@ export const formatOf = (formats: Formats, key: icd.Key): FormatForm => {
 export const messagesOf = (formats: Formats): Messages =>
   new Map([...formats].map(([key, form]) => [key, form.value().messages]));
 
-/** @returns the messages of each open ICD, by ICD key, current with each edit. */
-export const useMessages = (): Messages => {
-  const formats = useFormats();
-  const [messages, setMessages] = useState(() => messagesOf(formats));
+/** @returns what read takes from formats, current with each edit of a form. */
+const useCurrent = <T,>(formats: Formats, read: (formats: Formats) => T): T => {
+  const [value, setValue] = useState(() => read(formats));
   useEffect(() => {
-    const update = () => setMessages(messagesOf(formats));
+    const update = () => setValue(read(formats));
     update();
     const destructors = [...formats.values()].map((form) => form.bind(update));
     return () => destructors.forEach((destroy) => destroy());
-  }, [formats]);
-  return messages;
+  }, [formats, read]);
+  return value;
 };
+
+/** @returns the messages of each open ICD, by ICD key, current with each edit. */
+export const useMessages = (): Messages => useCurrent(useFormats(), messagesOf);
+
+const valuesOf = (formats: Formats): Pick<icd.ICD, "key" | "name" | "messages">[] =>
+  [...formats].map(([key, form]) => ({ key, ...form.value() }));
+
+/** @returns each ICD that formats open, current with each edit. */
+export const useValues = (
+  formats: Formats,
+): Pick<icd.ICD, "key" | "name" | "messages">[] => useCurrent(formats, valuesOf);
 
 /**
  * @returns a message of an ICD that an enclosing WithFormats opens, current with each
@@ -74,6 +84,71 @@ export const useMessage = (
     ctx: formatOf(useFormats(), icdKey),
   });
 
+export interface EditParams {
+  client: Synnax | null;
+  /** The open forms of the ICDs that the targets send messages of. */
+  formats: Formats;
+  icd: icd.Key;
+}
+
+/** @returns whether the user can edit the ICD, through its open form or on the Core. */
+export const editable = ({ client, formats, icd: key }: EditParams): boolean => {
+  const form = formats.get(key);
+  if (form != null) return form.mode === "normal";
+  return Access.updateGranted({ client, id: icd.resourceID(key) });
+};
+
+/** An edit that an add makes to an ICD. */
+export interface Edit {
+  icd: icd.Key;
+  /** The message that gains fields. Absent, the edit adds a message. */
+  appendsTo?: icd.MessageKey;
+}
+
+export interface AddDisabledReasonParams extends Omit<EditParams, "icd"> {
+  edits: Edit[];
+  /** The ICDs of edits that no form opens. */
+  holders?: icd.ICD[];
+}
+
+/**
+ * @returns why an add cannot make edits: the first edit to an ICD that the user cannot
+ * edit. Undefined when the user can edit every ICD of edits.
+ */
+export const addDisabledReason = ({
+  client,
+  formats,
+  edits,
+  holders = [],
+}: AddDisabledReasonParams): string | undefined => {
+  const edit = edits.find(({ icd: key }) => !editable({ client, formats, icd: key }));
+  if (edit == null) return undefined;
+  const held =
+    formats.get(edit.icd)?.value() ?? holders.find(({ key }) => key === edit.icd);
+  if (held == null) throw new Error(`No ICD has the key ${edit.icd}`);
+  if (edit.appendsTo == null)
+    return `New messages go to ${held.name}, which you cannot edit`;
+  const message = held.messages.find(({ key }) => key === edit.appendsTo);
+  if (message == null)
+    throw new Error(`${held.name} has no message with the key ${edit.appendsTo}`);
+  return `Adds to ${message.name} of ${held.name}, which you cannot edit`;
+};
+
+/**
+ * @returns why an add cannot make a message in the ICD of the most entries, as
+ * addDisabledReason says. Undefined when no entry has an ICD, so the add makes a new
+ * one.
+ */
+export const useAddDisabledReason = (
+  entries: { icd: icd.Key }[],
+): string | undefined => {
+  const client = PSynnax.use();
+  const formats = useFormats();
+  const home = mostRead(entries);
+  const edits = home == null ? [] : [{ icd: home }];
+  return addDisabledReason({ client, formats, edits });
+};
+
 /** @returns a message of an open ICD, or undefined when the ICD has none. */
 export const heldMessage = (
   formats: Formats,
@@ -87,6 +162,12 @@ export const heldMessage = (
 
 /** Inserts entries into the lists of one ICD. */
 export type Inserter = Pick<FormatForm, "insert">;
+
+/** @returns an inserter that adds each insert to actions, for a dispatch to an ICD. */
+export const actionInserter = (actions: icd.Action[]): Inserter => ({
+  insert: (path, value, after) =>
+    actions.push(icd.insert({ path: String(path).split("."), value, after })),
+});
 
 /**
  * Appends each field whose pointer the message lacks.
@@ -111,6 +192,24 @@ export const appendFields = (
     after = field.key;
   }
   return appended;
+};
+
+/**
+ * @returns the key that a read binds in place of key once appendFields appends planned
+ * to a message, or undefined for none. A planned field that it skips is not bound, but
+ * the index binds the held field of its pointer, as a read binds its index.
+ * @param fields - The fields of the message after the append.
+ */
+export const boundKey = (
+  fields: icd.JSONField[],
+  planned: icd.JSONField[],
+  index: icd.FieldKey | undefined,
+  key: icd.FieldKey,
+): icd.FieldKey | undefined => {
+  const field = planned.find((f) => f.key === key);
+  if (field == null || fields.some((f) => f.key === key)) return key;
+  if (key !== index) return undefined;
+  return fields.find((f) => f.pointer === field.pointer)?.key;
 };
 
 interface WithFormatProps extends PropsWithChildren {

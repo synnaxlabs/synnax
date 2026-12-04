@@ -125,12 +125,7 @@ func (f *factory) configureRead(
 	if err := cfg.Validate(); err != nil {
 		return nil, false, err
 	}
-	if _, err := resolveProperties(
-		ctx,
-		f.cfg.DB,
-		f.cfg.Device,
-		cfg.Device,
-	); err != nil {
+	if _, err := taskConnection(ctx, f.cfg, cfg.Device); err != nil {
 		return nil, false, err
 	}
 	rt := &readTask{
@@ -145,6 +140,7 @@ func (f *factory) configureRead(
 	if rt.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
+		Channel:         f.cfg.Channel,
 		Instrumentation: f.cfg.Instrumentation,
 		Task:            t,
 		Open:            rt.open,
@@ -175,7 +171,7 @@ func (f *factory) buildReadRecords(
 		groups  []*readGroup
 	)
 	if err = f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := check(ctx, snap, f.reads, &cfg, nil)
+		c, err := check(ctx, snap, f.reads, &cfg, nil, nil)
 		if err != nil {
 			return err
 		}
@@ -296,16 +292,11 @@ func (t *readTask) group() string {
 func (t *readTask) open(
 	ctx context.Context,
 ) (run func(context.Context) error, err error) {
-	props, err := resolveProperties(
-		ctx,
-		t.factoryCfg.DB,
-		t.factoryCfg.Device,
-		t.cfg.Device,
-	)
+	conn, err := taskConnection(ctx, t.factoryCfg, t.cfg.Device)
 	if err != nil {
 		return nil, err
 	}
-	cl, err := openClient(props, t.consumerOpts()...)
+	cl, err := conn.open(t.consumerOpts()...)
 	if err != nil {
 		return nil, err
 	}
@@ -455,7 +446,7 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 		Mode:              mode,
 		// The offsets commit once Write returns, so the index must persist every
 		// commit before then or a crash loses samples Kafka will not replay.
-		AutoIndexPersistInterval: cesium.AlwaysIndexPersistOnAutoCommit,
+		AutoIndexPersistInterval: framer.AlwaysIndexPersistOnAutoCommit,
 	})
 }
 

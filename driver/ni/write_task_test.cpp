@@ -9,16 +9,21 @@
 
 #include <algorithm>
 #include <atomic>
+#include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
+#include "driver/ni/ni.h"
 #include "driver/ni/write_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
@@ -102,8 +107,7 @@ protected:
                   {"key", "output_key"},
                   {"port", 0},
                   {"disabled", false},
-                  {"min_val", 0},
-                  {"max_val", 1},
+                  {"range", {{"lower", 0}, {"upper", 1}}},
                   {"state_channel", state_ch_1.key},
                   {"cmd_channel", cmd_ch_1.key},
                   {"custom_scale", {{"type", "none"}}}},
@@ -113,8 +117,7 @@ protected:
                      {"key", "output_key"},
                      {"port", 1},
                      {"disabled", false},
-                     {"min_val", 0},
-                     {"max_val", 1},
+                     {"range", {{"lower", 0}, {"upper", 1}}},
                      {"state_channel", state_ch_2.key},
                      {"cmd_channel", cmd_ch_2.key},
                      {"custom_scale", {{"type", "none"}}}
@@ -171,6 +174,7 @@ TEST_F(SingleChannelAnalogWriteTest, testStartClaimsFreshHardware) {
     auto wt = create_task(std::make_unique<hardware::mock::Writer<double>>());
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     EXPECT_EQ(make_hw_calls, 1);
     // The fixture and the running sink both hold the mock.
@@ -250,6 +254,7 @@ TEST_F(SingleChannelAnalogWriteTest, testBasicAnalogWrite) {
     );
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(ctx->statuses.size(), 1);
     const auto first_state = ctx->statuses[0];
     EXPECT_EQ(first_state.owner, synnax::task::resource_id(task.key));
@@ -309,6 +314,7 @@ TEST_F(SingleChannelAnalogWriteTest, testLastWriteWins) {
     );
 
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
@@ -318,8 +324,6 @@ TEST_F(SingleChannelAnalogWriteTest, testLastWriteWins) {
     auto last_write = written_data->back();
     ASSERT_EQ(last_write.size(), 2);
     ASSERT_EQ(last_write.at(1), 3.0);
-
-    wt->stop("stop_cmd", true);
 }
 
 /// @brief creates a function generator channel with no Synnax channels.
@@ -364,7 +368,7 @@ TEST(WriteTaskConfigTest, testOnlyFunctionGenerators) {
 
     auto mock = std::make_shared<daqmx::MockAPI>();
     const auto dmx = std::make_shared<daqmx::SugaredAPI>(mock);
-    ASSERT_NIL(cfg.apply(dmx, nullptr));
+    ASSERT_NIL(cfg.apply(dmx, nullptr, {0, 1}));
     const auto calls = mock->calls_to("CreateAOFuncGenChan");
     ASSERT_EQ(calls.size(), 2);
     EXPECT_EQ(calls[0]["args"]["physicalChannel"], "dev1/ao0");
@@ -399,8 +403,7 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
                {"key", "voltage"},
                {"port", 1},
                {"disabled", false},
-               {"min_val", 0},
-               {"max_val", 5},
+               {"range", {{"lower", 0}, {"upper", 5}}},
                {"state_channel", state_ch_1.key},
                {"cmd_channel", cmd_ch_1.key},
                {"custom_scale", {{"type", "none"}}}}}
@@ -427,6 +430,7 @@ TEST_F(SingleChannelAnalogWriteTest, testFunctionGeneratorIsNotCommanded) {
         std::make_unique<hardware::mock::Writer<double>>(written_data)
     );
     wt->start("start_cmd", this->cancel);
+    x::defer::defer stop([&] { wt->stop("stop_cmd", true); });
     ASSERT_EVENTUALLY_GE(mock_writer_factory->writes->size(), 2);
     wt->stop("stop_cmd", true);
     ASSERT_EQ(written_data->size(), 1);
@@ -480,8 +484,7 @@ TEST(WriteTaskConfigTest, testInvalidChannelType) {
                {"key", "output_key"},
                {"port", 0},
                {"disabled", false},
-               {"min_val", 0},
-               {"max_val", 1},
+               {"range", {{"lower", 0}, {"upper", 1}}},
                {"state_channel", state_ch.key},
                {"cmd_channel", cmd_ch.key},
                {"custom_scale", {{"type", "none"}}}}}
@@ -555,8 +558,7 @@ protected:
                   {"key", "output_key"},
                   {"port", port},
                   {"disabled", false},
-                  {"min_val", 0},
-                  {"max_val", 1},
+                  {"range", {{"lower", 0}, {"upper", 1}}},
                   {"state_channel", state.key},
                   {"cmd_channel", cmd.key},
                   {"custom_scale", {{"type", "none"}}}},
@@ -599,11 +601,13 @@ TEST_F(SharedIndexWriteTest, testSecondTaskFails) {
     this->create_task("first_task", 0, first);
     this->create_task("second_task", 1, second);
     first.write_task->start("start_first", this->cancel);
+    x::defer::defer stop([&] { first.write_task->stop("stop_first", true); });
     ASSERT_EVENTUALLY_EQ(
         first.writers->writers_open.load(std::memory_order_acquire),
         1
     );
     second.write_task->start("start_second", this->cancel);
+    x::defer::defer stop_second([&] { second.write_task->stop("stop_second", true); });
     ASSERT_EVENTUALLY_GE(second.ctx->snapshot().size(), 2);
     const auto failed = second.ctx->snapshot().back();
     EXPECT_EQ(failed.variant, synnax::status::VARIANT_ERROR);
@@ -614,7 +618,6 @@ TEST_F(SharedIndexWriteTest, testSecondTaskFails) {
     for (const auto &status: first.ctx->snapshot())
         EXPECT_NE(status.variant, synnax::status::VARIANT_ERROR);
     first.write_task->stop("stop_first", true);
-    second.write_task->stop("stop_second", true);
 }
 
 /// @brief a task should reopen its writer after a stop, and a stopped task should
@@ -625,13 +628,14 @@ TEST_F(SharedIndexWriteTest, testRestartIgnoresReleasedWriter) {
     this->create_task("second_task", 1, second);
     for (size_t i = 1; i <= 3; i++) {
         first.write_task->start("start_first", this->cancel);
+        x::defer::defer stop([&] { first.write_task->stop("stop_first", true); });
         ASSERT_EVENTUALLY_EQ(
             first.writers->writers_open.load(std::memory_order_acquire),
             i
         );
-        first.write_task->stop("stop_first", true);
     }
     second.write_task->start("start_second", this->cancel);
+    x::defer::defer stop_second([&] { second.write_task->stop("stop_second", true); });
     ASSERT_EVENTUALLY_EQ(
         second.writers->writers_open.load(std::memory_order_acquire),
         1
@@ -685,5 +689,133 @@ TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
     ASSERT_EQ(written->size(), 2);
     EXPECT_EQ(written->at(0), (std::vector<double>{5, 0}));
     EXPECT_EQ(written->at(1), (std::vector<double>{0, 1}));
+}
+
+namespace {
+/// @brief returns the arg of each call to fn, grouped by the DAQmx task it follows.
+std::vector<std::vector<std::string>> args_per_task(
+    const daqmx::MockAPI &mock,
+    const std::string &fn,
+    const std::string &arg
+) {
+    std::vector<std::vector<std::string>> tasks;
+    for (const auto &call: mock.calls)
+        if (call["fn"] == "CreateTask")
+            tasks.emplace_back();
+        else if (call["fn"] == fn)
+            tasks.back().push_back(call["args"][arg]);
+    return tasks;
+}
+
+/// @brief returns the session name of each DAQmx task, in creation order.
+std::vector<std::string> task_names(const daqmx::MockAPI &mock) {
+    std::vector<std::string> names;
+    for (const auto &call: mock.calls_to("CreateTask"))
+        names.push_back(call["args"]["sessionName"]);
+    return names;
+}
+
+class SplitWriteTest : public ::testing::Test {
+protected:
+    std::shared_ptr<synnax::Synnax> client;
+    synnax::rack::Rack rack;
+    std::shared_ptr<daqmx::MockAPI> mock = std::make_shared<daqmx::MockAPI>();
+    std::shared_ptr<daqmx::SugaredAPI> dmx = std::make_shared<daqmx::SugaredAPI>(
+        this->mock
+    );
+
+    void SetUp() override {
+        this->client = std::make_shared<synnax::Synnax>(new_test_client());
+        this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
+    }
+
+    synnax::device::Device create_device(const std::string &location) {
+        auto dev = synnax::device::Device{
+            .key = make_unique_channel_name("ni_split_device"),
+            .rack = this->rack.key,
+            .location = location,
+            .make = "ni",
+            .model = "PXI-6255",
+            .name = location,
+        };
+        EXPECT_NIL(this->client->devices.create(dev));
+        return dev;
+    }
+
+    void create_virtual_channel(synnax::channel::Channel &ch) {
+        ch = ASSERT_NIL_P(this->client->channels.create(
+            make_unique_channel_name("ni_split"),
+            x::telem::FLOAT64_T,
+            true
+        ));
+    }
+};
+}
+
+/// @brief it should give each device of a write a DAQmx task of its own, and write
+/// each DAQmx task the values of its outputs.
+TEST_F(SplitWriteTest, testWriteRunsOneDAQmxTaskPerDevice) {
+    const auto dev = this->create_device("dev1");
+    auto state_idx = synnax::channel::Channel{
+        .name = make_unique_channel_name("ni_split_state_idx"),
+        .data_type = x::telem::TIMESTAMP_T,
+        .is_index = true,
+    };
+    ASSERT_NIL(this->client->channels.create(state_idx));
+    std::vector<synnax::channel::Channel> states;
+    std::vector<synnax::channel::Channel> cmds;
+    for (int i = 0; i < 2; i++) {
+        auto state = synnax::channel::Channel{
+            .name = make_unique_channel_name("ni_split_state"),
+            .data_type = x::telem::FLOAT64_T,
+            .index = state_idx.key,
+        };
+        ASSERT_NIL(this->client->channels.create(state));
+        states.push_back(state);
+        synnax::channel::Channel cmd;
+        ASSERT_NO_FATAL_FAILURE(this->create_virtual_channel(cmd));
+        cmds.push_back(cmd);
+    }
+    auto channels = x::json::json::array();
+    for (int i = 0; i < 2; i++)
+        channels.push_back({
+            {"type", "ao_voltage"},
+            {"key", "ao" + std::to_string(i)},
+            {"port", i},
+            {"disabled", false},
+            {"range", {{"lower", 0}, {"upper", 1}}},
+            {"state_channel", states[i].key},
+            {"cmd_channel", cmds[i].key},
+            {"custom_scale", {{"type", "none"}}},
+        });
+    const x::json::json j{
+        {"data_saving_disabled", true},
+        {"state_rate", 25},
+        {"device", dev.key},
+        {"channels", channels},
+    };
+    auto p = x::json::Parser(j);
+    WriteTaskConfig cfg(this->client, p, "ni_analog_write");
+    ASSERT_NIL(p.error());
+    // Output channels hold no device yet, so move the second output to a second
+    // device by hand.
+    cfg.channels.at(cmds[1].key)->dev_loc = "dev2";
+    const auto hw = ASSERT_NIL_P(
+        (make_hardware<hardware::daqmx::AnalogWriter, WriteTaskSink<double>>(
+            this->dmx,
+            "my_task",
+            cfg
+        ))
+    );
+    EXPECT_EQ(
+        task_names(*this->mock),
+        (std::vector<std::string>{"my_task [0]", "my_task [1]"})
+    );
+    EXPECT_EQ(
+        args_per_task(*this->mock, "CreateAOVoltageChan", "physicalChannel"),
+        (std::vector<std::vector<std::string>>{{"dev1/ao0"}, {"dev2/ao1"}})
+    );
+    ASSERT_NIL(hw->write({0.25, 0.75}));
+    EXPECT_EQ(this->mock->calls_to("WriteAnalogF64").size(), 2);
 }
 }

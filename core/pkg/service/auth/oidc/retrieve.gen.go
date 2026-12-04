@@ -56,10 +56,16 @@ func newIndexes() indexes {
 			Targets: func(e *Link) []user.Key {
 				return []user.Key{e.User}
 			},
-			Retarget: func(e *Link, to map[user.Key]user.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Link,
+				to map[user.Key]user.Key,
+			) error {
 				if t, ok := to[e.User]; ok {
 					e.User = t
 				}
+				return nil
 			},
 		}),
 	}
@@ -179,8 +185,8 @@ func (r Retrieve) Entries(es *[]Link) Retrieve {
 // Limit sets the maximum number of links to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key LinkKey) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

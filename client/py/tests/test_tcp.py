@@ -7,7 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from uuid import uuid4
+
 import pytest
+from pydantic import ValidationError
 
 import synnax as sy
 from tests.task_targets import TaskTargets
@@ -42,7 +45,7 @@ class TestTCPReadTask:
             device="some-server",
             data_saving_disabled=True,
             entries=[
-                sy.icd.ReadEntry(
+                sy.bus.ReadEntry(
                     icd=ic.key,
                     messages=[
                         sy.icd.ReadMessage(
@@ -52,7 +55,7 @@ class TestTCPReadTask:
                             ],
                         )
                     ],
-                    poll=sy.icd.Poll(query=b"\x01", rate=sy.Rate(5)),
+                    poll=sy.bus.Poll(query=b"\x01", rate=sy.Rate(5)),
                 )
             ],
         )
@@ -60,7 +63,7 @@ class TestTCPReadTask:
         client.tasks.configure(task)
         parsed = sy.tcp.ReadTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.data_saving_disabled is True
-        assert parsed.config.entries[0].poll == sy.icd.Poll(
+        assert parsed.config.entries[0].poll == sy.bus.Poll(
             query=b"\x01", rate=sy.Rate(5)
         )
         assert parsed.config.entries == task.config.entries
@@ -91,7 +94,7 @@ class TestTCPWriteTask:
             name="Write",
             device="some-server",
             targets=[
-                sy.icd.WriteTarget(
+                sy.bus.WriteTarget(
                     icd=ic.key,
                     message=sy.icd.WriteMessage(
                         message=message.key,
@@ -114,3 +117,50 @@ class TestTCPWriteTask:
         parsed = sy.tcp.WriteTask(client.tasks.retrieve(key=task.key))
         assert parsed.config.targets[0].period == 100 * sy.TimeSpan.MILLISECOND
         assert parsed.config.targets == task.config.targets
+
+
+SERVER = {
+    "key": "22222222-2222-4222-8222-222222222222",
+    "rack": 1,
+    "name": "Telemetry feed",
+    "address": {"host": "10.0.0.5", "port": 5020},
+}
+
+
+@pytest.mark.tcp
+class TestTCPServer:
+    """Tests for the typed TCP server schema."""
+
+    def test_parse(self) -> None:
+        """Should parse a server and keep its address."""
+        server = sy.tcp.server.Server.model_validate(SERVER)
+        assert server.address.host == "10.0.0.5"
+        assert server.address.port == 5020
+        assert server.status is None
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"name": ""},
+            {"address": {"host": "", "port": 5020}},
+            {"address": {"host": "10.0.0.5", "port": 0}},
+            {"address": {"host": "10.0.0.5"}},
+        ],
+    )
+    def test_reject_invalid(self, change: dict[str, object]) -> None:
+        """Should reject an invalid server."""
+        with pytest.raises(ValidationError):
+            sy.tcp.server.Server.model_validate({**SERVER, **change})
+
+    def test_set_action(self) -> None:
+        """Should build a set action on the port of a server."""
+        action = sy.tcp.server.set(
+            sy.tcp.server.SetPayload(path=["address", "port"], value=6000)
+        )
+        assert action.type == "set"
+        assert action.set.path == ["address", "port"]
+
+    def test_resource_id(self) -> None:
+        """Should name the TCP server type in its resource ID."""
+        key = uuid4()
+        assert sy.tcp.server.resource_id(key).type == "tcp_server"

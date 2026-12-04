@@ -60,10 +60,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       })),
     );
     const label = async (range: ranger.Range, labels: Label[]): Promise<void> =>
-      await client.labels.label(
-        range.resourceID,
-        labels.map((l) => LABELS[l].key),
-      );
+      await range.addLabel(...labels.map((l) => LABELS[l].key));
     const tests = await Promise.all(
       TESTS.map(async ([name, labels]) => {
         const range = await client.ranges.retrieve(name);
@@ -100,7 +97,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     );
     if (!resized) throw new Error("the Review panel is not cached");
 
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await session.click(page.getByText("Review", { exact: true }).first());
     await session.waitFor(page.locator(".pluto-line-plot:visible").first());
     await session.settle(1500);

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package set is a golangci-lint plugin that finds maps used as sets, with struct{} or
+// bool values, and tells the author to use set.Set instead.
 package set
 
 import (

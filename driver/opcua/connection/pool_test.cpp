@@ -30,12 +30,13 @@ class ConnectionPoolTest : public ::testing::Test {
 protected:
     void SetUp() override {
         server_cfg = testutil::ServerConfig::create_default();
-        server_cfg.port = 4845;
         this->server = std::make_unique<testutil::Server>(server_cfg);
         this->server->start();
         ASSERT_TRUE(this->server->wait_until_ready());
+        // Servers made again from server_cfg keep the port.
+        server_cfg.port = this->server->port();
 
-        conn_cfg.endpoint = "opc.tcp://localhost:4845";
+        conn_cfg.endpoint = server->endpoint();
         conn_cfg.security_mode = "None";
         conn_cfg.security_policy = "None";
     }
@@ -98,13 +99,12 @@ TEST_F(ConnectionPoolTest, MultipleSimultaneousConnections) {
 /// @brief it should create separate connections for different endpoints.
 TEST_F(ConnectionPoolTest, DifferentEndpoints) {
     testutil::ServerConfig server2_cfg = testutil::ServerConfig::create_default();
-    server2_cfg.port = 4846;
     testutil::Server server2(server2_cfg);
     server2.start();
     ASSERT_TRUE(server2.wait_until_ready());
 
     Config cfg2 = conn_cfg;
-    cfg2.endpoint = "opc.tcp://localhost:4846";
+    cfg2.endpoint = server2.endpoint();
 
     Pool pool(testutil::create_store());
 
@@ -448,13 +448,12 @@ TEST_F(ConnectionPoolTest, ConcurrentRecoveryAfterFailure) {
 ///   update: thread B runs concurrently, completes quickly   → PASS
 TEST_F(ConnectionPoolTest, HealthyEndpointNotBlockedBySlowProbe) {
     testutil::ServerConfig server2_cfg = testutil::ServerConfig::create_default();
-    server2_cfg.port = 4846;
     testutil::Server server2(server2_cfg);
     server2.start();
     ASSERT_TRUE(server2.wait_until_ready());
 
     Config cfg2 = conn_cfg;
-    cfg2.endpoint = "opc.tcp://localhost:4846";
+    cfg2.endpoint = server2.endpoint();
 
     Pool pool(testutil::create_store());
 
@@ -809,8 +808,15 @@ TEST_F(ConnectionPoolTest, AcquireKeepsConnectionOpenedAfterDeadline) {
 TEST_F(ConnectionPoolTest, AcquireStopsWaitingAtDeadline) {
     Pool pool(testutil::create_store());
     server->probe_delay = 200 * x::telem::MILLISECOND;
-    std::thread first([&] { ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ")); });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    std::jthread first([&] { ASSERT_NIL_P(pool.acquire(conn_cfg, "[test] ")); });
+    // A created session shows that the first caller is mid-connect, which the slow
+    // server keeps it in for several more requests.
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        server->sessions_created.load(),
+        size_t{1},
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
     ASSERT_OCCURRED_AS_P(
         pool.acquire(
             conn_cfg,
@@ -819,7 +825,6 @@ TEST_F(ConnectionPoolTest, AcquireStopsWaitingAtDeadline) {
         ),
         errors::DEADLINE_EXCEEDED
     );
-    first.join();
 }
 
 /// @brief it should stop following continuation points once its deadline passes, and
@@ -876,13 +881,14 @@ class SessionLimitPoolTest : public ::testing::Test {
 protected:
     void SetUp() override {
         server_cfg = testutil::ServerConfig::create_default();
-        server_cfg.port = 4860;
         server_cfg.max_sessions = 2;
         this->server = std::make_unique<testutil::Server>(server_cfg);
         this->server->start();
         ASSERT_TRUE(this->server->wait_until_ready());
+        // Servers made again from server_cfg keep the port.
+        server_cfg.port = this->server->port();
 
-        conn_cfg.endpoint = "opc.tcp://localhost:4860";
+        conn_cfg.endpoint = server->endpoint();
         conn_cfg.security_mode = "None";
         conn_cfg.security_policy = "None";
     }

@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.http import server
+from synnax.http.client import Client
 from synnax.http.types import (
     MAKE,
     MODEL,
@@ -17,9 +19,6 @@ from synnax.http.types import (
     WriteTask,
 )
 from synnax.http.types_gen import (
-    Header,
-    Method,
-    QueryParam,
     ReadConfig,
     ReadEndpoint,
     ScanConfig,
@@ -30,12 +29,10 @@ from synnax.http.types_gen import (
 __all__ = [
     "MAKE",
     "MODEL",
+    "Client",
     "Device",
     "ExpectedResponse",
-    "Header",
     "HealthCheck",
-    "Method",
-    "QueryParam",
     "ReadConfig",
     "ReadEndpoint",
     "ReadTask",
@@ -43,4 +40,5 @@ __all__ = [
     "WriteConfig",
     "WriteEndpoint",
     "WriteTask",
+    "server",
 ]

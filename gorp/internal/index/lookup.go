@@ -13,8 +13,6 @@ import (
 	"context"
 	"slices"
 	"sync"
-
-	"github.com/synnaxlabs/x/set"
 )
 
 // Lookup is an exact-match index from values of type V to the primary keys of type K
@@ -91,9 +89,9 @@ func (l *Lookup[S, K, V]) StageDelete(scope S, key K) {
 	l.overlay.load(scope).delete(key)
 }
 
-// Get returns the keys mapped to any of values, with the changes of scope applied. It
-// blocks until the bulk load finishes. The caller owns the returned slice, which is
-// never nil.
+// Get returns the keys mapped to any of values, with the changes of scope applied, in
+// the order of values. It blocks until the bulk load finishes. The caller owns the
+// returned slice, which is never nil.
 func (l *Lookup[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if len(values) == 0 {
 		return []K{}, nil
@@ -104,11 +102,66 @@ func (l *Lookup[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := l.population.err; err != nil {
 		return nil, err
 	}
-	committed := set.New[K]()
-	for _, v := range values {
-		committed.Add(l.forward[v]...)
+	return orderedKeys(&l.overlay, scope, values, func(keys []K, v V) []K {
+		return append(keys, l.forward[v]...)
+	}), nil
+}
+
+// Value returns the value that key maps to, with the changes of scope applied, and
+// false when key maps to none. It blocks until the bulk load finishes, and returns the
+// load's error.
+func (l *Lookup[S, K, V]) Value(scope S, key K) (V, bool, error) {
+	var none V
+	<-l.population.done
+	if err := l.population.err; err != nil {
+		return none, false, err
 	}
-	return mergeValues(&l.overlay, scope, committed, values), nil
+	if d, ok := l.overlay.get(scope); ok {
+		if s, staged := d.state[key]; staged {
+			if s.deleted {
+				return none, false, nil
+			}
+			return s.values[0], true, nil
+		}
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	v, ok := l.reverse[key]
+	return v, ok, nil
+}
+
+// Holder returns a key that maps to value, with the changes of scope applied, and false
+// when no key does. A non-nil skip is never returned. It blocks until the bulk load
+// finishes, and returns the load's error.
+func (l *Lookup[S, K, V]) Holder(scope S, value V, skip *K) (K, bool, error) {
+	var none K
+	<-l.population.done
+	if err := l.population.err; err != nil {
+		return none, false, err
+	}
+	other := func(k K) bool { return skip == nil || k != *skip }
+	d, staged := l.overlay.get(scope)
+	if staged {
+		h := d.forward[value]
+		if k, ok := h.find(other); ok {
+			return k, true, nil
+		}
+	}
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	for _, k := range l.forward[value] {
+		if !other(k) {
+			continue
+		}
+		if staged {
+			// A staged key holds its staged value, which the delta search saw.
+			if _, ok := d.state[k]; ok {
+				continue
+			}
+		}
+		return k, true, nil
+	}
+	return none, false, nil
 }
 
 // Committing returns the keys that a transaction in its commit maps to any of values.

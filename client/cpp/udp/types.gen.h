@@ -16,8 +16,8 @@
 #include <string>
 #include <vector>
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/device/key.h"
-#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
 
@@ -46,7 +46,7 @@ struct ReadConfig : public ::synnax::task::PersistConfig {
     ::synnax::device::Key device = "";
     /// @brief entries contains the devices on the socket and the messages each one
     /// sends.
-    std::vector<::synnax::icd::ReadEntry> entries;
+    std::vector<::synnax::bus::ReadEntry> entries;
 
     static ReadConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -58,7 +58,7 @@ struct WriteConfig : public ::synnax::task::StartConfig {
     /// @brief device is the key of the UDP device to write to.
     ::synnax::device::Key device = "";
     /// @brief targets contains the messages the task sends to the remote.
-    std::vector<::synnax::icd::WriteTarget> targets;
+    std::vector<::synnax::bus::WriteTarget> targets;
 
     static WriteConfig parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -69,7 +69,7 @@ struct Properties {
     /// @brief local_address is the local address to bind. Empty binds all interfaces.
     std::string local_address = "";
     /// @brief local_port is the local port to bind. 0 lets the operating system pick
-    /// one.
+    /// one, and is valid only on a device with a remote.
     std::uint16_t local_port = 0;
     /// @brief remote is where the device sends datagrams. Absent when it only receives.
     std::optional<Remote> remote;

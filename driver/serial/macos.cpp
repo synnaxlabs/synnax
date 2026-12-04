@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -48,10 +49,10 @@ namespace line {
 x::errors::Error apply(const synnax::serial::Properties &props, Settings &settings) {
     if (auto err = check(props)) return err;
     const auto &parity = props.parity;
-    if (parity == synnax::serial::PARITY_MARK_ ||
-        parity == synnax::serial::PARITY_SPACE_)
+    if (parity == synnax::serial::port::PARITY_MARK_ ||
+        parity == synnax::serial::port::PARITY_SPACE_)
         return {transport::CONFIG_ERROR, "macOS does not support mark or space parity"};
-    if (props.stop_bits == synnax::serial::STOP_BITS_ONE_AND_HALF)
+    if (props.stop_bits == synnax::serial::port::STOP_BITS_ONE_AND_HALF)
         return {transport::CONFIG_ERROR, "macOS does not support 1.5 stop bits"};
     // The port moves raw bytes, with no line editing, echo, signals, or output
     // processing.
@@ -70,23 +71,29 @@ x::errors::Error apply(const synnax::serial::Properties &props, Settings &settin
     settings.c_cflag &= ~CSIZE;
     settings.c_cflag |= SIZES.at(props.data_bits - 5);
     settings.c_cflag &= ~(PARENB | PARODD);
-    if (parity != synnax::serial::PARITY_NONE_) settings.c_cflag |= PARENB;
-    if (parity == synnax::serial::PARITY_ODD_) settings.c_cflag |= PARODD;
-    if (props.stop_bits == synnax::serial::STOP_BITS_TWO)
+    if (parity != synnax::serial::port::PARITY_NONE_) settings.c_cflag |= PARENB;
+    if (parity == synnax::serial::port::PARITY_ODD_) settings.c_cflag |= PARODD;
+    if (props.stop_bits == synnax::serial::port::STOP_BITS_TWO)
         settings.c_cflag |= CSTOPB;
     else
         settings.c_cflag &= ~CSTOPB;
     settings.c_iflag &= ~(IXON | IXOFF);
     settings.c_cflag &= ~CRTSCTS;
-    if (props.flow_control == synnax::serial::FLOW_CONTROL_SOFTWARE)
+    if (props.flow_control == synnax::serial::port::FLOW_CONTROL_SOFTWARE)
         settings.c_iflag |= IXON | IXOFF;
-    if (props.flow_control == synnax::serial::FLOW_CONTROL_HARDWARE)
+    if (props.flow_control == synnax::serial::port::FLOW_CONTROL_HARDWARE)
         settings.c_cflag |= CRTSCTS;
     return x::errors::NIL;
 }
 }
 
 namespace native {
+std::string node(const std::string &path) {
+    constexpr std::string_view dial_in = "/dev/tty.";
+    if (!path.starts_with(dial_in)) return path;
+    return "/dev/cu." + path.substr(dial_in.size());
+}
+
 // The port cannot prove that TIOCEXCL is its own, and the last close clears it.
 void unlock(Handle) {}
 

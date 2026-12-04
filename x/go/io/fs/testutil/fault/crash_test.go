@@ -371,7 +371,10 @@ var _ = Describe("Crash", func() {
 			}
 			return seen.Slice()
 		}
-		all := fault.CrashConfig{EntrySurvivalRate: 1}
+		var all fault.CrashConfig
+		BeforeEach(func() {
+			all = fault.CrashConfig{EntrySurvivalRate: 1}
+		})
 
 		It("Should keep every change at a survival rate of 1", func() {
 			save(fs, "a.txt", "a")

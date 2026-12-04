@@ -1,4 +1,10 @@
-Go development rules for this module: @../docs/claude/toolchains/go.md
+Go development rules for this module: @../docs/agents/toolchains/go.md
+
+Stored data and link principles: @../docs/agents/stored-data.md
+
+Domain model decisions: @../docs/agents/domain-model.md
+
+Status text: @../docs/agents/status.md
 
 # Core server
 
@@ -18,7 +24,7 @@ downward only — a layer never imports one above it:
    across types), group, auth, access, user, ranger, hardware (task/rack/device), arc,
    workspace items (schematic, lineplot, log, table, panel, view), label, status.
 4. **`api/`** (highest) — transport-agnostic client interface: request/response types,
-   validation, freighter-compatible service definitions.
+   validation, Freighter-compatible service definitions.
 
 Supporting packages outside the stack:
 

@@ -27,7 +27,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import device as device_, exceptions, framer, rack as rack_
+from synnax import device as device_, framer, rack as rack_
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -67,17 +67,7 @@ class _DeleteRequest(BaseModel):
     keys: list[Key]
 
 
-class _CopyRequest(BaseModel):
-    key: Key
-    name: str
-
-
-class _CopyResponse(BaseModel):
-    task: Payload
-
-
 _RETRIEVE_ENDPOINT = "/task/retrieve"
-_COPY_ENDPOINT = "/task/copy"
 
 _TASK_STATE_CHANNEL = "sy_status_set"
 _TASK_CMD_CHANNEL = "sy_task_cmd"
@@ -177,6 +167,14 @@ class Task:
         :returns: None - base implementation performs no updates.
         """
         return None
+
+    def write_bindings(self, client: UnaryClient) -> None:
+        """Binds the channels of the task to the resources of its device before task
+        configuration. The default binds nothing.
+
+        :param client: The transport to the Core.
+        """
+        return
 
     @deprecate_positional("args")
     def execute_command(
@@ -323,6 +321,14 @@ class Protocol(BaseProtocol):
         :returns: The updated device, or None if no update was performed.
         """
         return None
+
+    def write_bindings(self, client: UnaryClient) -> None:
+        """Binds the channels of the task to the resources of its device before task
+        configuration. The default binds nothing.
+
+        :param client: The transport to the Core.
+        """
+        return
 
 
 P = TypeVar("P", bound=Protocol)
@@ -501,23 +507,19 @@ class Client:
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
-        :raises NotFoundError: If the config names a device that does not exist, or
-            if the task needs an embedded rack and none runs its integration.
-        :raises ValidationError: If the devices are on different racks, or if the task
-            exists and the config has a field that its type does not declare.
+        :raises NotFoundError: If a task that updates device properties names a device
+            that does not exist, or if the task needs an embedded rack and none runs
+            its integration.
+        :raises ValidationError: If any other config names a device that does not
+            exist, if the devices are on different racks, or if the task exists and
+            the config has a field that its type does not declare.
         """
         task.update_device_properties(self._device_client)
+        task.write_bindings(self._client)
         pld = task.to_payload()
         stored = self.retrieve(keys=[pld.key])
-        if devices := _config_devices(pld.config):
-            racks = {self._device_client.retrieve(key=d).rack for d in devices}
-            if len(racks) > 1:
-                raise exceptions.ValidationError(
-                    f"The devices {devices} of task {pld.name} must be on one rack, "
-                    f"but they are on the racks {sorted(racks)}"
-                )
-            pld.rack = racks.pop()
-        pld = self.maybe_assign_def_rack(pld)
+        if not _config_devices(pld.config):
+            pld = self.maybe_assign_def_rack(pld)
         if not stored:
             created = self._exec_create(_CreateRequest(tasks=[pld]))
             task.set_internal(self.sugar(created)[0])
@@ -678,7 +680,7 @@ class Client:
         :param types: Keeps tasks of one of these types.
         :param search_term: A fuzzy search term matched against task names.
         :param limit: The maximum number of tasks to retrieve.
-        :param order: The order of the tasks. Defaults to key order.
+        :param order: The order of the tasks. Defaults to no set order.
         :param after: Retrieves the tasks past this position in the order: the key of
             the last task of the page before, and its value of the order field.
         :param include_status: Whether to populate each task's status. Tasks come
@@ -739,14 +741,3 @@ class Client:
             embedded = self._racks.retrieve(embedded=True)
             return self.retrieve(rack=[r.key for r in embedded], internal=False)
         return self.retrieve(rack=rack, internal=False)
-
-    def copy(self, key: Key, name: str) -> Task:
-        """Copies an existing task with a new name.
-
-        :param key: The key of the task to copy.
-        :param name: The name for the new task.
-        :returns: The newly created task.
-        """
-        req = _CopyRequest(key=key, name=name)
-        res = self._client.send(_COPY_ENDPOINT, req, _CopyResponse)
-        return self.sugar([res.task])[0]

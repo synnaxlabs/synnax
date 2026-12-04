@@ -22,6 +22,7 @@
 #include "gtest/gtest.h"
 #include "nlohmann/json.hpp"
 
+#include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/json/extract.h"
@@ -95,7 +96,16 @@ Message parse_message(const nlohmann::json &m) {
         .name = m["name"].get<std::string>(),
         .payload = decltype(Message::payload)::parse(parser),
     };
-    EXPECT_TRUE(parser.ok()) << parser.error_json().dump();
+    // A fixture may hold a bit length, name, or delimiter that the schema refuses, to
+    // test the codec's own check of it.
+    for (const auto &err:
+         parser.error_json().value("errors", nlohmann::json::array())) {
+        const auto path = err["path"].get<std::string>();
+        EXPECT_TRUE(
+            path.ends_with("bit_length") || path.ends_with("name") ||
+            path == "delimiter"
+        ) << err.dump();
+    }
     for (const auto &b: m["bindings"])
         msg.bindings.push_back({
             .field = ASSERT_NIL_P(x::uuid::UUID::parse(b["field"].get<std::string>())),
@@ -107,6 +117,19 @@ Message parse_message(const nlohmann::json &m) {
 template JSONMessage parse_message<JSONMessage>(const nlohmann::json &m);
 template TextMessage parse_message<TextMessage>(const nlohmann::json &m);
 template BinaryMessage parse_message<BinaryMessage>(const nlohmann::json &m);
+
+Enumerations enumerations_of(const std::string &doc) {
+    Enumerations out;
+    const auto raw = raw_at(doc, "/enumerations");
+    if (!raw.has_value()) return out;
+    for (const auto &e: nlohmann::json::parse(*raw)) {
+        x::json::Parser parser(e);
+        auto en = synnax::enumeration::Enumeration::parse(parser);
+        EXPECT_TRUE(parser.ok()) << parser.error_json().dump();
+        out.emplace(en.key, std::move(en));
+    }
+    return out;
+}
 
 std::string read_fixture(const std::filesystem::path &path) {
     std::ifstream file(path);

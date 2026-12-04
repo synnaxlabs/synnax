@@ -13,10 +13,13 @@ import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
 import { HTTP } from "@/feature/http";
 import { Kafka } from "@/feature/kafka";
+import { LabJack } from "@/feature/labjack";
 import { MQTT } from "@/feature/mqtt";
+import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
+import { FLAGS } from "@/flags";
 import { FileBrowser } from "@/platform/file-browser";
 import { Notifications } from "@/platform/notifications";
 import { Panel } from "@/platform/panel";
@@ -24,14 +27,38 @@ import { Version } from "@/platform/version";
 
 const NOTIFICATIONS: Notifications.Notification[] = [
   ...EtherCAT.Device.NOTIFICATIONS,
+  ...(FLAGS.typedEtherCATDevices ? EtherCAT.Slave.NOTIFICATIONS : []),
   ...Device.NOTIFICATIONS,
+  ...(FLAGS.typedNIDevices ? NI.Device.NOTIFICATIONS : []),
+  ...(FLAGS.typedLabJackDevices ? LabJack.Device.NOTIFICATIONS : []),
   ...Version.NOTIFICATIONS,
 ];
 
+// The status of a hardware resource is the state that the Driver reports.
+const HARDWARE_RULE: Notifications.Rule = {
+  kind: () => "state",
+  warningsDelayed: true,
+};
+
 const RULES: Notifications.Rules = {
+  ethercat_master: HARDWARE_RULE,
+  ethercat_slave: FLAGS.typedEtherCATDevices
+    ? EtherCAT.Slave.NOTIFICATION_RULE
+    : HARDWARE_RULE,
+  http_server: HARDWARE_RULE,
+  kafka_cluster: HARDWARE_RULE,
+  labjack_device: FLAGS.typedLabJackDevices
+    ? LabJack.Device.NOTIFICATION_RULE
+    : HARDWARE_RULE,
+  modbus_server: HARDWARE_RULE,
+  mqtt_broker: HARDWARE_RULE,
+  ni_chassis: HARDWARE_RULE,
+  opcua_server: HARDWARE_RULE,
+  sift_environment: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
   channel: Channel.NOTIFICATION_RULE,
   device: Device.NOTIFICATION_RULE,
+  ni_device: FLAGS.typedNIDevices ? NI.Device.NOTIFICATION_RULE : HARDWARE_RULE,
   rack: Rack.NOTIFICATION_RULE,
   task: Task.createNotificationRule(Device.INTEGRATIONS, [
     FileBrowser.TASK_TYPE,

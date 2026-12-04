@@ -207,6 +207,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
       fireEvent.keyUp(document.body, { code: "KeyA" });
       expect(callback).toHaveBeenCalledTimes(2);
@@ -217,6 +218,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "end",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
     });
 
@@ -237,6 +239,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
@@ -247,6 +250,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "end",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(document.body, { code: "ControlLeft" });
@@ -266,6 +270,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.mouseUp(document.body, { button: 0 });
@@ -276,6 +281,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "end",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
     });
 
@@ -298,6 +304,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
@@ -308,6 +315,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "end",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
     });
 
@@ -329,6 +337,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
@@ -341,6 +350,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "end",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
     });
 
@@ -368,6 +378,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
@@ -383,6 +394,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "end",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(document.body, { code: "KeyB" });
@@ -769,14 +781,17 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
+      fireEvent.keyUp(document.body, { code: "KeyA" });
+      expect(callback).toHaveBeenCalledTimes(2);
 
       // Move cursor out of region
       fireEvent.mouseMove(document.body, { clientX: -10, clientY: -10 });
 
       // Key press should not trigger because cursor is outside region
       fireEvent.keyDown(document.body, { code: "KeyA" });
-      expect(callback).toHaveBeenCalledTimes(1); // Still only called once
+      expect(callback).toHaveBeenCalledTimes(2);
 
       fireEvent.keyUp(document.body, { code: "KeyA" });
     });
@@ -820,6 +835,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(regionRef.current, { code: "KeyA" });
@@ -861,6 +877,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.mouseUp(regionRef.current, { button: 0 });
@@ -906,6 +923,9 @@ describe("Triggers", () => {
       ["Minus", "-"],
       ["Equal", "="],
       ["Period", "."],
+      ["Quote", "'"],
+      ["BracketLeft", "["],
+      ["BracketRight", "]"],
       ["Space", " "],
     ];
 
@@ -980,6 +1000,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(input, { code: "KeyB", ctrlKey: true });
@@ -1048,6 +1069,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(input, { code: "KeyZ", ctrlKey: true });
@@ -1092,6 +1114,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(editable, { code: "KeyB", ctrlKey: true });
@@ -1126,6 +1149,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(input, { code: "Escape" });
@@ -1141,6 +1165,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(input, { code: "ArrowUp" });
@@ -1190,6 +1215,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(target, { code: "KeyA", metaKey: true });
@@ -1225,6 +1251,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(target, { code: "KeyS", ctrlKey: true });
@@ -1242,6 +1269,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(target, { code: "KeyS", metaKey: true });
@@ -1278,6 +1306,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       fireEvent.keyUp(target, { code: "KeyX", metaKey: true });
@@ -1313,6 +1342,7 @@ describe("Triggers", () => {
         cursor: { x: 0, y: 0 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       // macOS suppresses the key up event for P while Cmd is held — only Shift and Cmd
@@ -1370,6 +1400,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "start",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       // Keep holding both keys and verify the state
@@ -1390,6 +1421,7 @@ describe("Triggers", () => {
         cursor: { x: 10, y: 10 },
         stage: "end",
         stopPropagation: expect.any(Function),
+        preventDefault: expect.any(Function),
       });
 
       // Try pressing another key to verify the trigger is truly ended
@@ -1399,6 +1431,73 @@ describe("Triggers", () => {
       fireEvent.keyUp(target, { code: "KeyA", shiftKey: false });
       fireEvent.keyUp(target, { code: "KeyB", shiftKey: false });
       fireEvent.keyUp(target, { code: "KeyC", shiftKey: false });
+    });
+
+    describe("lost key up", () => {
+      const renderStages = (triggers: Triggers.Trigger[]) => {
+        const stages: Triggers.Stage[] = [];
+        renderHook(
+          () =>
+            Triggers.use({
+              triggers,
+              double: true,
+              callback: ({ stage }) => stages.push(stage),
+            }),
+          { wrapper: TriggersWrapper },
+        );
+        return stages;
+      };
+
+      // macOS sends no key up for Equal while Cmd is held.
+      it.each([
+        { repeat: false, stages: ["start", "end", "start"] },
+        { repeat: true, stages: ["start"] },
+      ])(
+        "should treat a second Cmd+Equal press as a new press (repeat: $repeat)",
+        ({ repeat, stages }) => {
+          const seen = renderStages([["Control", "Equal"]]);
+          fireEvent.keyDown(document.body, { code: "MetaLeft", metaKey: true });
+          fireEvent.keyDown(document.body, { code: "Equal", metaKey: true });
+          fireEvent.keyDown(document.body, { code: "Equal", metaKey: true, repeat });
+          expect(seen).toEqual(stages);
+        },
+      );
+
+      it("should end a key whose key up Cmd held back when another key goes down", () => {
+        const seen = renderStages([["Control", "Minus"]]);
+        fireEvent.keyDown(document.body, { code: "MetaLeft", metaKey: true });
+        fireEvent.keyDown(document.body, { code: "Equal", metaKey: true });
+        fireEvent.keyDown(document.body, { code: "Minus", metaKey: true });
+        expect(seen).toEqual(["start"]);
+      });
+
+      it("should keep a held key when another goes down with no Cmd", () => {
+        const seen = renderStages([["A", "B"]]);
+        fireEvent.keyDown(document.body, { code: "KeyA" });
+        fireEvent.keyDown(document.body, { code: "KeyB" });
+        expect(seen).toEqual(["start"]);
+      });
+
+      it.each([
+        { flags: { metaKey: true }, modifier: "Control" },
+        { flags: { ctrlKey: true }, modifier: "Control" },
+        { flags: { altKey: true }, modifier: "Alt" },
+        { flags: { shiftKey: true }, modifier: "Shift" },
+      ] as const)(
+        "should add $modifier when the event flags show it held with no key down",
+        ({ flags, modifier }) => {
+          const seen = renderStages([[modifier, "Equal"]]);
+          fireEvent.keyDown(document.body, { code: "Equal", ...flags });
+          expect(seen).toEqual(["start"]);
+        },
+      );
+
+      it("should keep a modifier held when its twin goes down", () => {
+        const seen = renderStages([["Control"]]);
+        fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
+        fireEvent.keyDown(document.body, { code: "MetaLeft", ctrlKey: true });
+        expect(seen).toEqual(["start"]);
+      });
     });
 
     describe("priority and stopPropagation", () => {
@@ -1517,6 +1616,85 @@ describe("Triggers", () => {
         fireEvent.keyUp(document.body, { code: "KeyA" });
         expect(low).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("preventDefault", () => {
+    // Each press of Control and D, and each repeat, reports whether its default ran.
+    const pressD = (init: KeyboardEventInit = {}): boolean =>
+      !fireEvent.keyDown(document.body, { code: "KeyD", ctrlKey: true, ...init });
+
+    const renderPrevented = (props: Partial<Triggers.UseProps> = {}) =>
+      renderHook(
+        () =>
+          Triggers.use({
+            triggers: [["Control", "D"]],
+            callback: ({ stage, preventDefault }) => {
+              if (stage === "start") preventDefault();
+            },
+            ...props,
+          }),
+        { wrapper: TriggersWrapper },
+      );
+
+    it("should stop the default of a press that a subscriber takes", () => {
+      renderPrevented();
+      fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
+      expect(pressD()).toBe(true);
+    });
+
+    it("should leave the default of a press that no subscriber takes", () => {
+      renderPrevented();
+      expect(!fireEvent.keyDown(document.body, { code: "KeyD" })).toBe(false);
+    });
+
+    it("should stop the default of each repeat of a held press", () => {
+      renderPrevented();
+      fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
+      pressD();
+      expect(pressD({ repeat: true })).toBe(true);
+      expect(pressD({ repeat: true })).toBe(true);
+    });
+
+    it("should leave the repeats of a held modifier once the key lifts", () => {
+      renderPrevented();
+      fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
+      pressD();
+      fireEvent.keyUp(document.body, { code: "KeyD", ctrlKey: true });
+      const repeat = fireEvent.keyDown(document.body, {
+        code: "ControlLeft",
+        ctrlKey: true,
+        repeat: true,
+      });
+      expect(repeat).toBe(true);
+    });
+
+    it("should stop the default of a release that a subscriber takes", () => {
+      renderPrevented({
+        callback: ({ stage, preventDefault }) => {
+          if (stage === "end") preventDefault();
+        },
+      });
+      fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
+      expect(pressD()).toBe(false);
+      expect(!fireEvent.keyUp(document.body, { code: "KeyD", ctrlKey: true })).toBe(
+        true,
+      );
+    });
+
+    it("should stop the default of each repeat of a press that the provider stops", () => {
+      const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
+        <Triggers.Provider preventDefaultOn={[["Control", "G"]]}>
+          {children}
+        </Triggers.Provider>
+      );
+      renderHook(() => Triggers.use({ triggers: [["Control", "G"]] }), {
+        wrapper: Wrapper,
+      });
+      fireEvent.keyDown(document.body, { code: "ControlLeft", ctrlKey: true });
+      const press = (repeat: boolean): boolean =>
+        !fireEvent.keyDown(document.body, { code: "KeyG", ctrlKey: true, repeat });
+      expect([press(false), press(true)]).toEqual([true, true]);
     });
   });
 

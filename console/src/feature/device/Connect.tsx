@@ -20,7 +20,12 @@ import { Rack as PRack } from "@synnaxlabs/pluto";
 import { type ReactElement, useState } from "react";
 
 import { ConfigureHardware } from "@/feature/device/Configure";
-import { HARDWARE, type Hardware, NETWORK } from "@/feature/device/integrations";
+import {
+  CONNECT_NETWORK,
+  FIND_HARDWARE,
+  type Hardware,
+  NETWORK,
+} from "@/feature/device/integrations";
 import { CSS } from "@/platform/css";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Modals } from "@/platform/modals";
@@ -45,7 +50,9 @@ interface EntryProps {
 
 const Entry = ({ integration, reason, onSelect }: EntryProps): ReactElement => (
   <Pane.Button onClick={() => onSelect(integration.key)}>
-    <Icon.Tile>{integration.icon}</Icon.Tile>
+    <Icon.Tile>
+      <Icon.Colored>{integration.icon}</Icon.Colored>
+    </Icon.Tile>
     <Flex.Box y gap="tiny" grow align="start">
       <Text.Text level="p" weight={500} color={11}>
         {integration.title}
@@ -118,13 +125,13 @@ const Picker = ({ racks, rack: rackKey, onSelect }: PickerProps): ReactElement =
       <Modal.Body gap="huge" justify="start">
         <Group
           title="Connect by address"
-          integrations={NETWORK}
+          integrations={CONNECT_NETWORK}
           getReason={getReason}
           onSelect={onSelect}
         />
         <Group
           title="Find hardware the Driver detects"
-          integrations={HARDWARE}
+          integrations={FIND_HARDWARE}
           getReason={getReason}
           onSelect={onSelect}
         />
@@ -153,7 +160,7 @@ const FindStep = ({ hardware, rack, close, onBack }: FindStepProps): ReactElemen
     );
   return (
     <ConfigureHardware
-      integration={hardware.key}
+      hardware={hardware}
       deviceKey={configuring}
       close={() => setConfiguring(null)}
       onBack={() => setConfiguring(null)}
@@ -169,7 +176,7 @@ const Connect = ({
 }: Session.Modals.ContentProps<ConnectModalParams, void>): ReactElement => {
   const { data: racks, variant } = PRack.useResultMultiple({});
   const [selected, setSelected] = useState<string | null>(integration ?? null);
-  const network = NETWORK.find(({ key }) => key === selected);
+  const network = CONNECT_NETWORK.find(({ key }) => key === selected);
   // A network form reads its default rack once, so it waits while the rack list loads.
   if (selected == null || (network != null && variant === "loading"))
     return <Picker racks={racks} rack={rackKey} onSelect={setSelected} />;
@@ -184,7 +191,7 @@ const Connect = ({
       />
     );
   }
-  const hardware = HARDWARE.find(({ key }) => key === selected);
+  const hardware = FIND_HARDWARE.find(({ key }) => key === selected);
   if (hardware == null) throw new Error(`No integration named ${selected}`);
   return <FindStep hardware={hardware} rack={rackKey} close={close} onBack={back} />;
 };

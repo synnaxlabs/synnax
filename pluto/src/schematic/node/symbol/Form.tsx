@@ -267,7 +267,7 @@ const EnumerationFields = ({
   return (
     <>
       <Input.Item label="Enumeration" padHelpText={false}>
-        <NodeForm.EnumerationSelect
+        <Enumeration.Picker
           value={binding.enumeration}
           inherited={state.enumeration}
           onChange={(next) => onChange({ enumeration: next })}
@@ -545,12 +545,17 @@ const ControlForm = (): ReactElement => {
   );
 };
 
-const StyleForm = (): ReactElement => (
+const LabelForm = (): ReactElement => (
   <Base.Sections x>
     <Base.Section title="Label">
       <Label.Form path={path.label} />
       <Orientation.Field path={path} hideInner label="Position" />
     </Base.Section>
+  </Base.Sections>
+);
+
+const StyleForm = (): ReactElement => (
+  <Base.Sections x>
     <Base.Section title="Appearance">
       <NodeForm.ColorField path={path.color} label="Color" />
       <NodeForm.ScaleField path={path.scale} />
@@ -576,7 +581,7 @@ export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
   const tabs: Properties.TabKey[] = [];
   if (telemetry) tabs.push("telemetry");
   if (control) tabs.push("control");
-  tabs.push("style");
+  tabs.push("style", "label");
   return (
     <Properties.Tabs tabs={tabs} tab={tab} onTabChange={onTabChange}>
       {telemetry && (
@@ -591,6 +596,9 @@ export const Form = ({ tab, onTabChange }: FormProps): ReactElement => {
       )}
       <Tabs.Content itemKey="style">
         <StyleForm />
+      </Tabs.Content>
+      <Tabs.Content itemKey="label">
+        <LabelForm />
       </Tabs.Content>
     </Properties.Tabs>
   );

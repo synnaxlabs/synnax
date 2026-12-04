@@ -120,15 +120,15 @@ class DevicesClient(ResourceClient):
         self.layout.delete_with_confirmation(rack_item)
         self.wait_for_rack_removed(name)
 
-    def copy_rack_properties(self, name: str) -> sy.Rack:
-        """Copy a rack's properties to the clipboard and return them.
+    def copy_rack_as_json(self, name: str) -> sy.Rack:
+        """Copy a rack to the clipboard as JSON and return it.
 
         :param name: Name of the rack.
         :returns: The copied rack.
         """
         self.show_toolbar()
         rack_item = self._get_item(self.RACK_PREFIX, name)
-        self.ctx_menu.action(rack_item, "Copy properties")
+        self.ctx_menu.action(rack_item, "Copy as JSON")
         return sy.Rack.model_validate_json(self.layout.read_clipboard())
 
     def _ensure_device_visible(self, name: str) -> Locator | None:
@@ -198,12 +198,13 @@ class DevicesClient(ResourceClient):
         self.show_toolbar()
         self.tree.wait_for_removal(self.DEVICE_PREFIX, name, exact=False)
 
-    # Map CSS color variables to status variants.
+    # The theme color of each status variant, as in lyra/src/status/colors.ts.
     _COLOR_TO_VARIANT: ClassVar[dict[str, sy.status.Variant]] = {
         "--pluto-primary-z": "success",
-        "--pluto-gray-l8": "disabled",
+        "--pluto-text-disabled": "disabled",
         "--pluto-warning-m1": "warning",
-        "--pluto-error-m1": "error",
+        "--pluto-error-z": "error",
+        "--pluto-text-color": "info",
     }
 
     def get_status(self, name: str) -> sy.Status:
@@ -219,7 +220,7 @@ class DevicesClient(ResourceClient):
         is_device = item is not None
         if is_device:
             item = self.get(name)
-            status_icon = item.locator("svg.pluto-device__status-indicator").first
+            status_icon = item.locator("svg.pluto-status__indicator").first
         else:
             item = self._get_item(self.RACK_PREFIX, name)
             status_icon = item.locator("svg.pluto-rack__heartbeat")
@@ -232,11 +233,19 @@ class DevicesClient(ResourceClient):
         message = tooltip.inner_text().strip()
         variant: sy.status.Variant = "disabled"
         if is_device:
-            color_attr = status_icon.get_attribute("color") or ""
-            for css_var, v in self._COLOR_TO_VARIANT.items():
-                if css_var in color_attr:
-                    variant = v
-                    break
+            # Loading shows as an icon. Other variants set their color in the style.
+            # One read takes both from the same element, as the icon can re-render.
+            style, loading = status_icon.evaluate(
+                "(e) => [e.getAttribute('style') ?? '', "
+                "e.querySelector('.lyra-loading__orbit') != null]"
+            )
+            matched = [v for c, v in self._COLOR_TO_VARIANT.items() if c in style]
+            if loading:
+                variant = "loading"
+            elif len(matched) == 1:
+                variant = matched[0]
+            else:
+                raise AssertionError(f"No status color in the style of {name}: {style}")
         else:
             class_attr = status_icon.get_attribute("class") or ""
             if "pluto-rack__heartbeat--beat" in class_attr:
@@ -442,15 +451,15 @@ class DevicesClient(ResourceClient):
             action=action,
         )
 
-    def copy_properties(self, name: str) -> sy.Device:
-        """Copy a device's properties to the clipboard and return them.
+    def copy_as_json(self, name: str) -> sy.Device:
+        """Copy a device to the clipboard as JSON and return it.
 
         :param name: Name of the device.
         :returns: The copied device.
         """
         self.show_toolbar()
         device_item = self.get(name)
-        self.ctx_menu.action(device_item, "Copy properties")
+        self.ctx_menu.action(device_item, "Copy as JSON")
         return sy.Device.model_validate_json(self.layout.read_clipboard())
 
     def change_identifier(self, name: str, new_identifier: str) -> None:

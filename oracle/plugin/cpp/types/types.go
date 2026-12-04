@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package types is the Oracle plugin that generates C++ structs and enums from schemas.
 package types
 
 import (
@@ -45,12 +46,12 @@ var primitiveMapper = cppprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.h",
+		FilenamePattern: "types.gen.h",
 	}
 }
 
@@ -194,7 +195,7 @@ func (p *Plugin) generateTypeDefFiles(
 
 func (p *Plugin) file(outputPath string, content []byte) plugin.File {
 	return plugin.File{
-		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FileNamePattern),
+		Path:    fmt.Sprintf("%s/%s", outputPath, p.Options.FilenamePattern),
 		Content: content,
 	}
 }
@@ -388,7 +389,7 @@ func (p *Plugin) processEnum(e resolution.Type, data *templateData) enumData {
 	values := make([]enumValueData, 0, len(form.Values))
 	for _, v := range form.Values {
 		// Use snake_case for string enum constants, PascalCase for int enums
-		name := lo.PascalCase(v.Name)
+		name := keywords.Escape(lo.PascalCase(v.Name))
 		if !form.IsIntEnum {
 			name = casing.FieldSnake(v.Name)
 		}
@@ -1006,9 +1007,9 @@ func requestFilter(
 }
 
 // filterLineType returns the C++ type of a line of the filter entry, which takes a
-// plain value or a list in a designated initializer. A bare line holds an operator in
-// an x::filter::Field, and a typed list line is an x::filter::List. It returns false
-// for any other field.
+// plain value or a list in a designated initializer. A bare line, or a typed line of an
+// operator type, holds an operator in an x::filter::Field, and a typed list line is an
+// x::filter::List. It returns false for any other field.
 func (p *Plugin) filterLineType(
 	field resolution.Field,
 	entry resolution.Type,
@@ -1023,7 +1024,7 @@ func (p *Plugin) filterLineType(
 	if !ok {
 		return "", false
 	}
-	if !line.HasType() {
+	if !line.HasType() || resolution.IsOperator(line.Type) {
 		data.AddInternal("x/cpp/filter/field.h")
 		op := p.typeRefToCpp(field.Type, data)
 		return fmt.Sprintf("::x::filter::Field<%s>", op), true

@@ -492,79 +492,81 @@ describe("deploy configs", () => {
     ]);
   });
 
-  const RANGE_MESSAGE = "Minimum value must be less than maximum value";
+  const RANGE_MESSAGE = "must be less than upper";
 
-  const rangeIssues = (minVal: number, maxVal: number, disabled = false) =>
+  const rangeIssues = (lower: number, upper: number, disabled = false) =>
     NI.Task.deployAnalogReadConfigZ
-      .safeParse(
-        NI.Task.ANALOG_READ_SCHEMAS.config.parse({
-          channels: [
-            { ...NI.Task.createAIChannel(), key: "0", device: "34" },
-            {
-              ...NI.Task.createAIChannel(),
-              key: "1",
-              device: "34",
-              minVal,
-              maxVal,
-              disabled,
-            },
-          ],
+      .safeParse({
+        ...NI.Task.ANALOG_READ_SCHEMAS.config.parse({
+          channels: [{ ...NI.Task.createAIChannel(), key: "0", device: "34" }],
         }),
-      )
+        channels: [
+          { ...NI.Task.createAIChannel(), key: "0", device: "34" },
+          {
+            ...NI.Task.createAIChannel(),
+            key: "1",
+            device: "34",
+            range: { lower, upper },
+            disabled,
+          },
+        ],
+      })
       .error?.issues.filter(({ message }) => message === RANGE_MESSAGE)
       .map(({ path }) => path);
 
   it.each([
     ["above", 5, -5],
     ["equal to", 5, 5],
-  ])("should reject a minimum value %s the maximum value", (_, minVal, maxVal) => {
-    expect(rangeIssues(minVal, maxVal)).toEqual([["channels", 1, "minVal"]]);
+  ])("should reject a lower bound %s the upper bound", (_, lower, upper) => {
+    expect(rangeIssues(lower, upper)).toEqual([["channels", 1, "range", "lower"]]);
   });
 
-  it("should accept a minimum value below the maximum value", () => {
+  it("should accept a lower bound below the upper bound", () => {
     expect(rangeIssues(-5, 5) ?? []).toEqual([]);
   });
 
-  it("should not check the range of a disabled channel", () => {
-    expect(rangeIssues(5, -5, true) ?? []).toEqual([]);
+  it("should reject a reversed range on a disabled channel", () => {
+    expect(rangeIssues(5, -5, true)).toEqual([["channels", 1, "range", "lower"]]);
   });
 
   it.each([
     [
       "analog write",
       NI.Task.deployAnalogWriteConfigZ,
-      NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({
-        device: "34",
-        channels: [{ ...NI.Task.createAOChannel(), key: "0", minVal: 1, maxVal: 0 }],
-      }),
+      {
+        ...NI.Task.ANALOG_WRITE_SCHEMAS.config.parse({ device: "34", channels: [] }),
+        channels: [
+          { ...NI.Task.createAOChannel(), key: "0", range: { lower: 1, upper: 0 } },
+        ],
+      },
     ],
     [
       "counter read",
       NI.Task.deployCounterReadConfigZ,
-      NI.Task.COUNTER_READ_SCHEMAS.config.parse({
+      {
+        ...NI.Task.COUNTER_READ_SCHEMAS.config.parse({ channels: [] }),
         channels: [
           {
             ...NI.Task.createCIChannel(),
             key: "0",
             device: "34",
-            minVal: 1,
-            maxVal: 0,
+            range: { lower: 1, upper: 0 },
           },
         ],
-      }),
+      },
     ],
   ])("should reject a reversed range on a %s channel", (_, deployZ, config) => {
     const paths = deployZ
       .safeParse(config)
       .error?.issues.filter(({ message }) => message === RANGE_MESSAGE)
       .map(({ path }) => path);
-    expect(paths).toEqual([["channels", 0, "minVal"]]);
+    expect(paths).toEqual([["channels", 0, "range", "lower"]]);
   });
 });
 
 describe("default ranges", () => {
   const hardware = {
-    ...ni.hardwareZ.parse({}),
+    ...ni.device.hardwareZ.parse({}),
     aiCurrentRanges: [
       { lower: -0.01, upper: 0.01 },
       { lower: -0.02, upper: 0.02 },

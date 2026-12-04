@@ -7,10 +7,98 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { channel, resource, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Schematic } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
+import { ContextMenu as SchematicContextMenu } from "@/feature/schematic/ContextMenu";
+import { Palette } from "@/platform/palette";
+import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
 
-const SearchListItem = Search.createListItem({ icon: <Icon.Schematic /> });
+const ICON = <Icon.Schematic />;
 
-export const SEARCH_LIST_ITEMS: Search.ListItems = { schematic: SearchListItem };
+const useActions = (item: resource.Resource): Palette.Action[] => {
+  const open = Panel.useOpenResource();
+  const [enter, beside] = Search.useOpenActions(item, open);
+  const rename = Search.useRenameAction(
+    item,
+    Schematic.useRename(),
+    "Schematic",
+    String,
+  );
+  return [enter, beside, rename].filter((a) => a != null);
+};
+
+/** The channel as a list, empty when no channel is set. */
+const toList = (key: channel.Key | undefined): channel.Key[] =>
+  key == null || key === 0 ? [] : [key];
+
+/** The channels that a node writes commands to. */
+const controlsOf = (config: schematic.NodeConfig): channel.Key[] => {
+  if (config.variant !== "symbol")
+    return "commandChannel" in config ? toList(config.commandChannel) : [];
+  const states = config.states.flatMap(({ source }) =>
+    source?.type === "channel" ? toList(source.command) : [],
+  );
+  return [...states, ...config.commands.map((c) => c.channel)];
+};
+
+/** What the schematic drives sets it apart from one that only shows values. */
+const Fields = ({ schematicKey }: { schematicKey: schematic.Key }): ReactElement => {
+  const { nodes, project } = Schematic.use({ key: schematicKey });
+  const controls = nodes.flatMap(({ config }) => controlsOf(config));
+  const reads = nodes.flatMap(({ config }) => Schematic.Node.channelsOf(config));
+  return (
+    <Search.Fields
+      fields={[
+        {
+          value: (
+            <Search.Entry icon={ICON}>
+              {strings.count(nodes.length, "symbol")}
+            </Search.Entry>
+          ),
+        },
+        {
+          label: "Controls",
+          value: controls.length > 0 ? <Search.ChannelList keys={controls} /> : null,
+        },
+        {
+          label: "Reads",
+          value: reads.length > 0 ? <Search.ChannelList keys={reads} /> : null,
+        },
+        {
+          value: project != null ? <Search.ProjectName projectKey={project} /> : null,
+        },
+      ]}
+    />
+  );
+};
+
+const Pane = ({ item }: Search.PartProps): ReactElement => {
+  const actions = useActions(item);
+  return (
+    <>
+      <Search.Detail icon={ICON} title={item.name} aside="Schematic">
+        <Fields schematicKey={item.id.key} />
+      </Search.Detail>
+      <Palette.ActionBar actions={actions} />
+    </>
+  );
+};
+
+const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
+  const actions = useActions(item);
+  return (
+    <SchematicContextMenu
+      keys={[item.id.key]}
+      primaryMenuItems={<Palette.ActionItems actions={actions} />}
+    />
+  );
+};
+
+const ListItem = Search.createListItem({ icon: ICON, Pane, ContextMenu });
+
+export const SEARCH_LIST_ITEMS: Search.ListItems = { schematic: ListItem };

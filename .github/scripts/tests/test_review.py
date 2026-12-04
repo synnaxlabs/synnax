@@ -82,7 +82,8 @@ def record(
 
 
 def lines(items: list[dict[str, Any]]) -> str:
-    return "".join(json.dumps(i) + "\n" for i in items)
+    """The items one per line, with non-ASCII text left raw as `gh --jq` leaves it."""
+    return "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items)
 
 
 class FakeGH:
@@ -104,6 +105,8 @@ class FakeGH:
         self.writes: list[tuple[str, str, dict[str, Any]]] = []
         self.head = "head"
         """The head of the pull request now."""
+        self.status = "ahead"
+        """How the head of the pull request now compares to the reviewed head."""
         self.mutations: list[tuple[str, ...]] = []
 
     def __call__(self, *args: str, stdin: str | None = None) -> str:
@@ -112,8 +115,10 @@ class FakeGH:
             self.writes.append((args[2], args[3], json.loads(stdin)))
             return ""
         path = args[2] if args[1] == "--paginate" else args[1]
-        if path.startswith(f"repos/{REPO}/compare/base...head"):
+        if path == f"repos/{REPO}/compare/main...head":
             return lines(self.files)
+        if path == f"repos/{REPO}/compare/head...{self.head}":
+            return self.status + "\n"
         if path == "graphql":
             query = next(a for a in args if a.startswith("query="))
             if "userContentEdits" in query:
@@ -136,6 +141,8 @@ class FakeGH:
         if path == f"repos/{REPO}/commits/head":
             return MESSAGE + "\n"
         if path == f"repos/{REPO}/pulls/7":
+            if ".base.ref" in args:
+                return "main\n"
             return (self.head if ".head.sha" in args else self.body) + "\n"
         raise AssertionError(f"unexpected gh call: {args}")
 
@@ -235,6 +242,21 @@ class TestInlineFindings:
         rule = f"[`AGENTS.md`](https://github.com/{REPO}/blob/head/AGENTS.md)"
         assert rule in first["body"]
 
+    def test_should_post_them_on_a_head_that_a_push_kept(self, gh: FakeGH) -> None:
+        gh.head = "newer"
+        post(record(finding()), target=TARGET, gh=gh)
+        [posted] = gh.written("POST", "pulls/7/reviews")
+        assert posted["commit_id"] == "head"
+
+    def test_should_post_nothing_on_a_head_a_force_push_dropped(
+        self, gh: FakeGH
+    ) -> None:
+        gh.head, gh.status = "newer", "diverged"
+        post(record(finding()), target=TARGET, gh=gh)
+        [(method, path, payload)] = gh.writes
+        assert (method, path) == ("PATCH", f"repos/{REPO}/check-runs/55")
+        assert payload["conclusion"] == "neutral"
+
     def test_should_fence_a_suggestion_past_its_own_backticks(self, gh: FakeGH) -> None:
         post(record(finding(suggestion="x := `a````")), target=TARGET, gh=gh)
         [posted] = gh.written("POST", "pulls/7/reviews")
@@ -244,6 +266,13 @@ class TestInlineFindings:
         self, gh: FakeGH
     ) -> None:
         gh.threads = [thread("sedosaur")]
+        post(record(finding()), target=TARGET, gh=gh)
+        assert gh.written("POST", "pulls/7/reviews") == []
+
+    def test_should_read_a_thread_with_a_unicode_line_separator(
+        self, gh: FakeGH
+    ) -> None:
+        gh.threads = [thread("sedosaur", "Text such as `1\u2028h` fails.")]
         post(record(finding()), target=TARGET, gh=gh)
         assert gh.written("POST", "pulls/7/reviews") == []
 
@@ -574,8 +603,19 @@ class TestSummary:
         run, body = f"repos/{REPO}/check-runs/55", f"repos/{REPO}/pulls/7"
         assert [at for at, _ in patches] == [run, body, run]
         assert list(patches[0][1]) == ["output"]
-        assert patches[2][1] == {"status": "completed", "conclusion": "success"}
         assert gh.writes[0][:2] == ("PATCH", run)
+
+    def test_should_keep_the_text_when_it_completes_the_check_run(
+        self, gh: FakeGH
+    ) -> None:
+        post(record(finding()), target=TARGET, gh=gh)
+        [recorded, done] = gh.written("PATCH", "check-runs/55")
+        assert done == {
+            "status": "completed",
+            "conclusion": "success",
+            "output": recorded["output"],
+        }
+        assert render.RULES in done["output"]["text"]
 
 
 class TestListing:
@@ -675,6 +715,20 @@ class TestGH:
         with pytest.raises(subprocess.CalledProcessError):
             call_gh("api", "-X", "POST", f"repos/{REPO}/pulls/7/reviews")
         assert "HTTP 422: Unprocessable Entity" in capfd.readouterr().err
+
+    def test_should_show_the_body_of_a_failed_create(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        fake = tmp_path / "gh"
+        fake.write_text('#!/bin/sh\necho \'{"message": "Line invalid"}\'\nexit 1\n')
+        fake.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+        with pytest.raises(subprocess.CalledProcessError):
+            call_gh("api", "-X", "POST", f"repos/{REPO}/pulls/7/reviews")
+        assert "Line invalid" in capfd.readouterr().err
 
     @pytest.fixture
     def fake(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Executable:

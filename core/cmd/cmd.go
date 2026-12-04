@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package cmd builds the synnax command-line tool. It holds the root command, its
+// flags, and the configuration that the subcommands read.
 package cmd
 
 import (
@@ -18,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/purge"
 	"github.com/synnaxlabs/synnax/cmd/start"
 	"github.com/synnaxlabs/synnax/cmd/update"
 	"github.com/synnaxlabs/synnax/cmd/version"
@@ -51,6 +54,7 @@ func NewCmd() *cobra.Command {
 		cert.NewCmd(),
 		start.NewCmd(),
 		update.NewCmd(release.DefaultConfig),
+		purge.NewCmd(),
 	)
 	root.AddCommand(serviceCmds()...)
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {

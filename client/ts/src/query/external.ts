@@ -17,6 +17,7 @@ export { Deleted } from "@/query/deleted";
 export { type DeriveTrigger, deriveTrigger } from "@/query/derived";
 export { LookupIndex } from "@/query/indexes";
 export { list } from "@/query/list";
+export { isOffline } from "@/query/offline";
 export {
   type Cached,
   type ChangeHandler,
@@ -54,6 +55,7 @@ export {
   keyedZ,
   type ListenerSpec,
   partialUpdate,
+  type SetOrigin,
   type Stamp,
   Table,
   type TableEvent,

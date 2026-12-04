@@ -50,9 +50,15 @@ export interface UseSingleAllowNoneProps<K extends record.Key> {
   autoSelectOnNone?: boolean;
 }
 
-/** Props for {@link useSingle} when a selection is mandatory. */
+/**
+ * Props for {@link useSingle} when a selection is mandatory. A pick never clears it.
+ */
 export interface UseSingleRequiredProps<K extends record.Key> {
-  value: K;
+  /**
+   * The selected option. Absent shows no option as selected, such as for a field
+   * whose items hold different values, until the user picks one.
+   */
+  value?: K;
   onChange: (next: K, extra: UseOnChangeExtra<K>) => void;
   allowNone: false | undefined;
   closeDialogOnSelect?: boolean;
@@ -72,7 +78,10 @@ export type UseSingleProps<K extends record.Key> = optional.Optional<
   UseSingleInternalProps<K>,
   "allowNone"
 > &
-  CursorProps<K>;
+  CursorProps<K> & {
+    /** Called when the user picks the entry that is selected. */
+    onReselect?: (key: K) => void;
+  };
 
 /** Props for {@link useMultiple}. */
 export interface UseMultipleProps<K extends record.Key> extends CursorProps<K> {
@@ -191,6 +200,7 @@ export const useSingle = <K extends record.Key>({
   enableTriggers,
   moveX,
   autoSelectOnNone = false,
+  onReselect,
 }: UseSingleProps<K>): UseReturn<K> => {
   const valueRef = useSyncedRef(value);
   const { close } = Dialog.useContext();
@@ -223,6 +233,7 @@ export const useSingle = <K extends record.Key>({
   const handleSelect = (key: K): void => {
     setCursor(key);
     if (valueRef.current === key) {
+      onReselect?.(key);
       if (closeDialogOnSelect) close();
       else clear();
       return;
@@ -327,7 +338,9 @@ export const useMultiple = <K extends record.Key>({
     onChange(v, { clicked: key });
     if (closeDialogOnSelect) close();
   };
-  const clear = (): void => onChange([], { clicked: null });
+  const clear = (): void => {
+    if (allowNone) onChange([], { clicked: null });
+  };
   const setSelected = (keys: K[]): void => onChange(keys, { clicked: null });
   List.usePin(target);
   return { onSelect, setSelected, clear, ...rest };

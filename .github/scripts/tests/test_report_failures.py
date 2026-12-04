@@ -28,6 +28,7 @@ REQUEUED = {
     "Agent - Console QA",
     "Agent - Lint",
     "Agent - Nightly",
+    "Agent - Recording triage",
     "Agent - Shepherd",
     "Agent - Task",
     "Dismiss - Sedosaur",

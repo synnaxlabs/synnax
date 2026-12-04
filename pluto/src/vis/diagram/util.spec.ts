@@ -55,6 +55,30 @@ describe("internalNodeBox", () => {
   });
 });
 
+describe("nodeAt", () => {
+  const at = (id: string, position: xy.XY, z: number): InternalNode =>
+    ({
+      id,
+      measured: { width: 40, height: 40 },
+      internals: { positionAbsolute: position, z },
+    }) as unknown as InternalNode;
+  const nodes = [at("low", { x: 0, y: 0 }, 1), at("high", { x: 20, y: 20 }, 2)];
+  const all = (): boolean => true;
+
+  it("should return the topmost node that holds the point", () => {
+    expect(Diagram.nodeAt(nodes, { x: 30, y: 30 }, all)).toEqual("high");
+    expect(Diagram.nodeAt(nodes, { x: 10, y: 10 }, all)).toEqual("low");
+  });
+
+  it("should skip the nodes that keep rejects", () => {
+    expect(Diagram.nodeAt(nodes, { x: 30, y: 30 }, (k) => k !== "high")).toEqual("low");
+  });
+
+  it("should return null when no node holds the point", () => {
+    expect(Diagram.nodeAt(nodes, { x: 100, y: 100 }, all)).toBeNull();
+  });
+});
+
 describe("resolveEndpoint", () => {
   it.each([
     { side: "right", expected: { x: 148, y: 64 } },
@@ -203,5 +227,47 @@ describe("selectNodesScreenBounds", () => {
 
   it("returns null when no node is rendered", () => {
     expect(Diagram.selectNodesScreenBounds(document.createElement("div"))).toBeNull();
+  });
+
+  describe("selected", () => {
+    const appendEdge = (root: HTMLElement, selected: boolean): SVGPathElement => {
+      const edge = root.appendChild(
+        document.createElementNS("http://www.w3.org/2000/svg", "g"),
+      );
+      edge.classList.add("react-flow__edge");
+      if (selected) edge.classList.add("selected");
+      return edge.appendChild(
+        document.createElementNS("http://www.w3.org/2000/svg", "path"),
+      );
+    };
+
+    it("spans only the selected nodes and their content", () => {
+      const root = document.createElement("div");
+      const a = appendNode(root);
+      a.classList.add("selected");
+      rect(a, 100, 100, 50, 50);
+      const label = a.appendChild(document.createElement("span"));
+      rect(label, 80, 110, 30, 20);
+      rect(appendNode(root), 300, 40, 50, 50);
+      expect(Diagram.selectNodesScreenBounds(root, true)).toEqual(
+        box.construct({ x: 80, y: 100 }, { x: 150, y: 150 }),
+      );
+    });
+
+    it("spans the selected edges", () => {
+      const root = document.createElement("div");
+      rect(appendNode(root), 100, 100, 50, 50);
+      rect(appendEdge(root, true), 150, 120, 200, 10);
+      rect(appendEdge(root, false), 0, 0, 10, 10);
+      expect(Diagram.selectNodesScreenBounds(root, true)).toEqual(
+        box.construct({ x: 150, y: 120 }, { x: 350, y: 130 }),
+      );
+    });
+
+    it("returns null when nothing is selected", () => {
+      const root = document.createElement("div");
+      rect(appendNode(root), 100, 100, 50, 50);
+      expect(Diagram.selectNodesScreenBounds(root, true)).toBeNull();
+    });
   });
 });

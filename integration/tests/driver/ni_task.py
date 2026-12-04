@@ -9,7 +9,6 @@
 
 """NI-specific task test cases."""
 
-import ctypes
 import pathlib
 import platform
 from abc import abstractmethod
@@ -17,6 +16,7 @@ from collections.abc import Callable, Sequence
 
 import synnax as sy
 from framework import resources
+from tests.driver import ni_syscfg
 from tests.driver.task import (
     ReadTask,
     ReadTaskCase,
@@ -40,20 +40,9 @@ def _ensure_ni_max_config(log: Callable[[str], None]) -> None:
         log("ni_max_config.nce not found in fixtures, skipping config sync")
         return
 
-    import nisyscfg  # Windows-only; caller guards with platform check
-
     log("Importing NI MAX config ...")
-    with nisyscfg.Session() as session:
-        detailed_result = ctypes.POINTER(ctypes.c_char)()
-        status = session._library.ImportConfiguration(
-            session._session,
-            str(_NI_MAX_CONFIG).encode(),
-            b"",
-            nisyscfg.enums.ImportMode.MERGE_ITEMS,
-            ctypes.byref(detailed_result),
-        )
-    if status != 0:
-        raise RuntimeError(f"NISysCfgImportConfiguration failed with status {status}")
+    with ni_syscfg.Session() as session:
+        session.import_config(str(_NI_MAX_CONFIG))
     log("NI MAX config imported successfully")
 
 
@@ -118,7 +107,7 @@ class _NITaskMixin[TaskT: Task](TaskCase[TaskT]):
 
     def setup(self) -> None:
         if platform.system().lower() != "windows":
-            self.skip("Windows DAQmx drivers required")
+            self.skip("Windows NI-DAQmx drivers required")
         if self.simulated:
             _ensure_ni_max_config(self.log)
         # The NI scanner registers devices with location = NI MAX alias.

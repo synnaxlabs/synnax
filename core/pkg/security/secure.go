@@ -46,31 +46,6 @@ func newSecureProvider(cfg ProviderConfig) (Provider, error) {
 	return p, nil
 }
 
-// defaultCipherSuites is the default list of cipher suites used by the node. Order of
-// the list is irrelevant, as prioritization is hard-coded in the go standard library.
-// This is a subset of the cipher suites supported by the go standard library[1], which
-// are also marked as recommended by IETF[2]. Mozilla recommends the same suites because
-// athey provide forward secrecy and authentication[3].
-//
-// Thanks to the CockroachDB team for this list of cipher suites[4].
-//
-// [1]:
-// https://github.com/golang/go/blob/4aa1efed4853ea067d665a952eee77c52faac774/src/crypto/tls/cipher_suites.go#L215-L270
-// [2]:
-// https://www.iana.org/assignments/tls-parameters/tls-parameters.xhtml#tls-parameters-4
-// [3]:
-// https://wiki.mozilla.org/Security/Server_Side_TLS#Intermediate_compatibility_.28recommended.29
-// [4]:
-// https://github.com/cockroachdb/cockroach/blob/a9fcbd15b24bcf09e139785921be8d9ff8cad729/pkg/security/tls.go#L106
-var defaultCipherSuites = []uint16{
-	tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
-	tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
-	tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
-	tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
-	tls.TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
-	tls.TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
-}
-
 func (p *secureProvider) TLSConfigFor(src cert.Source) *tls.Config {
 	return p.baseTLSConfig(src.GetCertificate)
 }
@@ -106,11 +81,9 @@ func chainOf(src cert.Source) (*x509.Certificate, *x509.CertPool, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	leaf := c.Leaf
-	if leaf == nil {
-		if leaf, err = x509.ParseCertificate(c.Certificate[0]); err != nil {
-			return nil, nil, err
-		}
+	leaf, err := cert.Leaf(c)
+	if err != nil {
+		return nil, nil, err
 	}
 	intermediates := x509.NewCertPool()
 	for _, der := range c.Certificate[1:] {
@@ -132,7 +105,6 @@ func (p *secureProvider) baseTLSConfig(
 		ClientAuth:           tls.NoClientCert,
 		ClientCAs:            p.certPool,
 		GetClientCertificate: p.getClientCert,
-		CipherSuites:         defaultCipherSuites,
 		MinVersion:           tls.VersionTLS13,
 		NextProtos:           []string{"http/1.1", "h2"},
 	}

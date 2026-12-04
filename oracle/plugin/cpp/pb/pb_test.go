@@ -10,6 +10,7 @@
 package pb_test
 
 import (
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -33,7 +34,7 @@ var _ = Describe("C++ PB Plugin", func() {
 	BeforeEach(func() {
 		loader = NewMockFileLoader()
 		pbPlugin = pb.New(pb.Options{
-			FileNamePattern: "proto.gen.h",
+			FilenamePattern: "proto.gen.h",
 		})
 	})
 
@@ -54,7 +55,7 @@ var _ = Describe("C++ PB Plugin", func() {
 	Describe("DefaultOptions", func() {
 		It("Should return options with default file pattern", func() {
 			opts := pb.DefaultOptions()
-			Expect(opts.FileNamePattern).To(Equal("proto.gen.h"))
+			Expect(opts.FilenamePattern).To(Equal("proto.gen.h"))
 		})
 	})
 
@@ -209,8 +210,8 @@ var _ = Describe("C++ PB Plugin", func() {
 					"kind_set_to_proto(const ::x::filter::Set<std::string>& self) {",
 					"if (self.eq.has_value()) {\n        auto [v, err] = kind_to_pb(*self.eq);",
 					"if (pb.has_eq()) {\n        auto [v, err] = kind_from_pb(pb.eq());",
-					"if (self.eq.has_value()) pb.set_eq(static_cast<pb::Level>(*self.eq));",
-					"if (pb.has_eq()) cpp.eq = static_cast<Level>(pb.eq());",
+					"auto [v, err] = level_to_pb(*self.eq);",
+					"auto [v, err] = level_from_pb(pb.eq());",
 				)
 			},
 		)
@@ -628,6 +629,31 @@ var _ = Describe("C++ PB Plugin", func() {
 				},
 			)
 
+			It("Should pair escaped C++ and protobuf enum value names", func() {
+				source := `
+					@cpp output "client/cpp/serial"
+					@pb output "core/pkg/service/serial/pb"
+
+					Parity enum {
+						none = "none"
+					}
+
+					BaudRate enum {
+						b9600 = 9600
+					}
+
+					Port struct {
+						parity Parity
+						baud_rate BaudRate
+					}
+				`
+				resp := MustGenerate(source, "serial", loader, pbPlugin)
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					"{PARITY_NONE_, pb::PARITY_NONE_VALUE}",
+					"case BaudRate::B9600_: return {pb::BAUD_RATE_B_9600",
+				)
+			})
+
 			It(
 				"Should return error for unrecognized string enum values",
 				func() {
@@ -660,7 +686,7 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 
 			It(
-				"Should return error for unrecognized int enum values",
+				"Should translate an int enum by name and refuse other values",
 				func() {
 					source := `
 					@cpp output "client/cpp/status"
@@ -676,10 +702,16 @@ var _ = Describe("C++ PB Plugin", func() {
 					}
 				`
 					resp := MustGenerate(source, "status", loader, pbPlugin)
-					content := MustContentOf(resp, "proto.gen.h")
-
-					// Int enum struct field backward conversion should check for errors
-					Expect(content).To(ContainSubstring("x::errors::Error"))
+					ExpectContent(resp, "proto.gen.h").
+						ToContain(
+							"kind_to_pb(const Kind cpp) {",
+							"case Kind::Known: return {pb::KIND_KNOWN,",
+							"std::pair<Kind, x::errors::Error> kind_from_pb(",
+							"case pb::KIND_UNKNOWN: return {Kind::Unknown,",
+							"\"unrecognized Kind protobuf value\"",
+							"auto [v, err] = kind_from_pb(pb.kind());",
+						).
+						ToNotContain("static_cast<Kind>", "unordered_map")
 				},
 			)
 
@@ -850,6 +882,35 @@ var _ = Describe("C++ PB Plugin", func() {
 				Entry("a signed key", "items map<int16, string>",
 					"std::int16_t", "cpp.items[key] = v;"),
 			)
+
+			It("Should check a string enum map key on decode", func() {
+				source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Port enum {
+						dio0 = "DIO0"
+						dio1 = "DIO1"
+					}
+
+					Alias = Port
+
+					Ports struct {
+						items   map<Port, uint32>
+						aliased map<Alias, uint32>
+					}
+				`
+				resp := MustGenerate(source, "types", loader, pbPlugin)
+				check := `if (auto key_err = x::pb::member(k, {"DIO0", "DIO1"}); key_err) return {{}, key_err};`
+				ExpectContent(resp, "proto.gen.h").ToContain(
+					check,
+					"cpp.items[k] = v;",
+					"cpp.aliased[k] = v;",
+					"(*pb.mutable_items())[k] =",
+				)
+				Expect(strings.Count(MustContentOf(resp, "proto.gen.h"), check)).
+					To(Equal(2))
+			})
 
 			It("Should iterate and insert for map fields", func() {
 				source := `
@@ -1386,6 +1447,34 @@ var _ = Describe("C++ PB Plugin", func() {
 					ToContain("from_proto")
 			})
 
+			It("Should include the proto header of a cross-namespace int enum", func() {
+				loader.Add("schemas/control", `
+					@cpp output "x/cpp/control"
+					@pb output "x/go/control/pb"
+
+					Concurrency enum {
+						exclusive = 0
+						shared = 1
+					}
+				`)
+				source := `
+					import "schemas/control"
+
+					@cpp output "client/cpp/task"
+					@pb output "core/pkg/service/task/pb"
+
+					Task struct {
+						concurrency control.Concurrency
+					}
+				`
+				resp := MustGenerate(source, "task", loader, pbPlugin)
+				ExpectContent(resp, "task/proto.gen.h").ToContain(
+					`#include "x/cpp/control/proto.gen.h"`,
+					"::x::control::concurrency_to_pb(this->concurrency)",
+					"::x::control::concurrency_from_pb(pb.concurrency())",
+				)
+			})
+
 			It(
 				"Should include the base's proto header for cross-namespace extends",
 				func() {
@@ -1833,9 +1922,9 @@ var _ = Describe("C++ PB Plugin", func() {
 			)
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			It(
-				"Should qualify translators from a schema with the same file name",
+				"Should qualify translators from a schema with the same filename",
 				func() {
 					loader.Add("schemas/x/color", `
 					@cpp output "x/cpp/color"

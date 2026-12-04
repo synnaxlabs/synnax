@@ -18,7 +18,6 @@
     color: var(--pluto-gray-l10);
     font-family: var(--pluto-font-family);
     font-size: var(--pluto-small-size);
-    font-variant-numeric: tabular-nums;
 }
 
 .console-range-card__mark {
@@ -164,4 +163,23 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+}
+
+/* In the search palette, the card fills the pane, and its head lines up with the first
+   result. */
+.console-palette__pane > .console-range-card {
+    flex: 0 1 auto;
+    width: auto;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+
+    & > * {
+        margin: 0 12px;
+    }
+
+    & > .console-range-card__head {
+        height: var(--console-palette-item-height);
+        margin-bottom: -1rem;
+    }
 }

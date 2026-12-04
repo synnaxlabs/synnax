@@ -23,9 +23,15 @@ import (
 	"github.com/synnaxlabs/x/query"
 )
 
-// restoreMarkerFile is the file in the data directory that marks a Restore that did not
-// finish. It holds the name of the backup.
-const restoreMarkerFile = "RESTORING"
+const (
+	// restoreMarkerFile is the file in the data directory that marks a Restore that did
+	// not finish. It holds the name of the backup.
+	restoreMarkerFile = "RESTORING"
+	// stagedKVDir holds the key-value store of a backup while a Restore moves it in.
+	stagedKVDir = kvDir + ".restore"
+	// retiredKVDir holds the replaced key-value store while a Restore moves it out.
+	retiredKVDir = kvDir + ".old"
+)
 
 // orphansDir is where a Restore stages, inside the Cesium directory, the channels that
 // the backup does not know.
@@ -223,7 +229,7 @@ func (b *Backups) restoreTS(src xfs.FS) (string, error) {
 // replaceKV replaces the key-value store with the copy in the backup src. The live
 // store stays in place until the copy is complete.
 func (b *Backups) replaceKV(src xfs.FS) error {
-	staged, retired := kvDir+".restore", kvDir+".old"
+	staged, retired := stagedKVDir, retiredKVDir
 	if err := b.fs.Remove(staged); err != nil {
 		return err
 	}

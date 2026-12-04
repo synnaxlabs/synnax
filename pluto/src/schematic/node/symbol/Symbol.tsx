@@ -11,10 +11,12 @@ import type { schematic } from "@synnaxlabs/client";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { type ReactElement, type RefCallback, useState } from "react";
 
+import { Channel } from "@/channel";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Control } from "@/schematic/node/common/control";
 import { Custom } from "@/schematic/node/common/custom";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
@@ -42,13 +44,16 @@ const bindStates = (
 });
 
 interface DrawnProps
-  extends Resolved, Pick<Config, "color" | "orientation" | "scale" | "motionDisabled"> {
+  extends
+    Resolved,
+    Pick<Config, "color" | "orientation" | "mirrored" | "scale" | "motionDisabled"> {
   value: Custom.StateValues;
   readings?: Record<string, Custom.Reading>;
   onClick?: () => void;
   partClicks?: Record<string, () => void>;
   onClickDelay?: Config["onClickDelay"];
   anchorRef?: RefCallback<HTMLElement>;
+  disabled?: boolean;
 }
 
 const Drawn = ({
@@ -59,6 +64,7 @@ const Drawn = ({
   invalid,
   color,
   orientation,
+  mirrored,
   scale,
   motionDisabled,
   value,
@@ -67,6 +73,7 @@ const Drawn = ({
   partClicks,
   onClickDelay,
   anchorRef,
+  disabled,
 }: DrawnProps): ReactElement => {
   const [nodeColor] = Color.useValues([color]);
   const paints = Custom.usePaints(spec, value, { nodeColor, builtIn });
@@ -78,6 +85,7 @@ const Drawn = ({
       spec={spec}
       builtIn={builtIn}
       orientation={orientation}
+      mirrored={mirrored}
       scale={scale}
       paints={paints}
       readings={readings}
@@ -99,6 +107,7 @@ const Drawn = ({
       className={className}
       onClick={onClick}
       onClickDelay={onClickDelay}
+      disabled={disabled}
     >
       {drawing}
     </Toggle.Button>
@@ -173,8 +182,16 @@ export const Node = ({
   selected,
   onConfigChange,
 }: NodeProps<Config>): ReactElement => {
-  const { label, orientation, scale, color, states, stalenessTimeout, motionDisabled } =
-    config;
+  const {
+    label,
+    orientation,
+    mirrored,
+    scale,
+    color,
+    states,
+    stalenessTimeout,
+    motionDisabled,
+  } = config;
   const resolved = useResolved(config.spec);
   const bound = bindStates(resolved, states);
   const commandChannels =
@@ -185,6 +202,7 @@ export const Node = ({
     sinks: bind.sinks(commandChannels),
     stalenessTimeout,
   });
+  const deleted = Channel.useAnyDeleted([...bind.channels(states), ...commandChannels]);
   const value = bind.values(states, readings);
   const missing = bind.missing(states, readings);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -232,24 +250,28 @@ export const Node = ({
       <Control.State
         config={config.control ?? DEFAULT_CONTROL}
         channels={commandChannels}
+        deleted={deleted}
         onChange={onConfigChange}
       />
       <Indicator.Slot
         stale={bind.stale(states, readings)}
         unknown={missing.size > 0 || unmatched}
       />
+      {deleted && <Deleted.Item />}
       <Drawn
         {...bound}
         color={color}
         orientation={orientation}
+        mirrored={mirrored}
         scale={scale}
         motionDisabled={motionDisabled}
         value={value}
         readings={bind.stateReadings(states, readings)}
         onClick={onClick}
-        partClicks={partClicks}
+        partClicks={deleted ? undefined : partClicks}
         onClickDelay={config.onClickDelay}
         anchorRef={setAnchor}
+        disabled={deleted}
       />
       <Dialog.Frame
         visible={promptVisible}
@@ -276,6 +298,7 @@ const NO_VALUES: Custom.StateValues = new Map();
 export const Preview = ({
   color,
   orientation,
+  mirrored,
   scale,
   motionDisabled,
   ...rest
@@ -286,6 +309,7 @@ export const Preview = ({
       {...bound}
       color={color}
       orientation={orientation}
+      mirrored={mirrored}
       scale={scale}
       motionDisabled={motionDisabled}
       value={NO_VALUES}

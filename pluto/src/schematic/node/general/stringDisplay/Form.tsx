@@ -58,12 +58,17 @@ const TelemForm = (): ReactElement => {
   );
 };
 
-const StyleForm = (): ReactElement => (
+const LabelForm = (): ReactElement => (
   <Base.Sections x>
     <Base.Section title="Label">
       <Label.Form path={path.label} />
       <Orientation.Field path={path} hideInner label="Position" />
     </Base.Section>
+  </Base.Sections>
+);
+
+const StyleForm = (): ReactElement => (
+  <Base.Sections x>
     <Base.Section title="Appearance">
       <Form.ColorField path={path.strokeColor} label="Stroke" />
       <Form.ColorField path={path.textColor} label="Text" />
@@ -79,9 +84,16 @@ const StyleForm = (): ReactElement => (
 );
 
 export const StringDisplayForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs tabs={["telemetry", "style"]} tab={tab} onTabChange={onTabChange}>
+  <Properties.Tabs
+    tabs={["telemetry", "style", "label"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
     <Tabs.Content itemKey="style">
       <StyleForm />
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <LabelForm />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <TelemForm />

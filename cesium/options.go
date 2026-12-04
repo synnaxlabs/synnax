@@ -19,41 +19,37 @@ import (
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
-	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 type Option func(*options)
 
+// defaultChunkSize keeps a chunk of a fixed-span read at about 64 MB of 8-byte samples.
+const defaultChunkSize = 1 << 23
+
 type options struct {
 	alamos.Instrumentation
-	fs               xfs.FS
-	metaCodec        encoding.Codec
-	dirname          string
-	gcCfg            GCConfig
-	fileSize         telem.Size
-	relayBufferSize  int
-	streamBufferSize int
-	// slowConsumerTimeout bounds how long the relay waits for a streamer to receive a
-	// frame before dropping it.
-	slowConsumerTimeout time.Duration
-	chunkSize           int64
-	clock               xtime.Clock
-	// restartInterval is how long the relay and the garbage collector wait before they
-	// restart after a panic.
+	fs        xfs.FS
+	metaCodec encoding.Codec
+	dirname   string
+	gcCfg     GCConfig
+	fileSize  telem.Size
+	chunkSize int64
+	// restartInterval is how long the garbage collector waits before it restarts after
+	// a panic.
 	restartInterval time.Duration
+	// errorHandler receives each error that no call returns.
+	errorHandler func(error)
 }
 
 func (o *options) Report() alamos.Report { return alamos.Report{"dirname": o.dirname} }
 
 func newOptions(dirname string, opts ...Option) (*options, error) {
 	o := &options{
-		dirname:             dirname,
-		relayBufferSize:     defaultRelayBufferSize,
-		streamBufferSize:    defaultStreamBufferSize,
-		slowConsumerTimeout: defaultSlowConsumerTimeout,
-		chunkSize:           defaultChunkSize,
-		restartInterval:     time.Second,
+		dirname:         dirname,
+		chunkSize:       defaultChunkSize,
+		restartInterval: time.Second,
 	}
 	for _, opt := range opts {
 		opt(o)
@@ -64,14 +60,15 @@ func newOptions(dirname string, opts ...Option) (*options, error) {
 	return o, nil
 }
 
+// newMetaCodec returns the default codec of channel metadata. It matches object names
+// case-insensitively because databases written before Channel.Virtual and
+// Channel.Concurrency carried json tags stored them under their Go field names.
+func newMetaCodec() encoding.Codec {
+	return json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true))
+}
+
 func mergeAndValidateOptions(o *options) error {
-	// The default codec matches object names case-insensitively because databases
-	// written before Channel.Virtual and Channel.Concurrency carried json tags stored
-	// them under their Go field names.
-	o.metaCodec = override.Nil[encoding.Codec](
-		json.NewCodec(jsonv2.MatchCaseInsensitiveNames(true)),
-		o.metaCodec,
-	)
+	o.metaCodec = override.Nil[encoding.Codec](newMetaCodec(), o.metaCodec)
 	o.fs = override.Nil(xfs.Default, o.fs)
 	gcCfg := GCConfig{
 		MaxGoroutine: 10,
@@ -83,15 +80,17 @@ func mergeAndValidateOptions(o *options) error {
 	}
 	o.gcCfg = gcCfg
 	o.fileSize = override.Numeric(1*telem.Gigabyte, o.fileSize)
+	if o.errorHandler == nil {
+		o.errorHandler = func(err error) {
+			o.L.Error("cesium background error", zap.Error(err))
+		}
+	}
 	v := validate.New("cesium.options")
-	v.Positive("relay_buffer_size", o.relayBufferSize)
-	v.Positive("stream_buffer_size", o.streamBufferSize)
-	v.Positive("slow_consumer_timeout", o.slowConsumerTimeout)
 	v.Positive("chunk_size", o.chunkSize)
 	return v.Error()
 }
 
-// WithFS sets the file system that cesium will use to store data. This defaults to the
+// WithFS sets the file system that Cesium will use to store data. This defaults to the
 // OS file system.
 func WithFS(fs xfs.FS) Option { return func(o *options) { o.fs = fs } }
 
@@ -113,23 +112,12 @@ func WithFileSizeCap(size telem.Size) Option {
 	return func(o *options) { o.fileSize = size }
 }
 
-// WithRelayBufferSize sets the buffer size, in frames, of the relay's main pipe. Every
-// written frame moves through this pipe, and writers block when it fills. Defaults to
-// 1000 frames.
-func WithRelayBufferSize(size int) Option {
-	return func(o *options) { o.relayBufferSize = size }
-}
-
-// WithStreamBufferSize sets the buffer size, in frames, of each streamer's connection
-// to the relay pipe. Defaults to 100 frames.
-func WithStreamBufferSize(size int) Option {
-	return func(o *options) { o.streamBufferSize = size }
-}
-
-// WithSlowConsumerTimeout sets the maximum amount of time the relay will wait for a
-// streamer to receive a frame before dropping it. Defaults to 20ms.
-func WithSlowConsumerTimeout(timeout time.Duration) Option {
-	return func(o *options) { o.slowConsumerTimeout = timeout }
+// WithErrorHandler sets the handler of the errors that Open and the removals of deleted
+// channels cannot return, such as a skipped channel directory or a failed removal. Open
+// and background routines call it, so it must not call into the DB. Defaults to logging
+// the error.
+func WithErrorHandler(h func(error)) Option {
+	return func(o *options) { o.errorHandler = h }
 }
 
 // WithChunkSize sets the most samples, summed over an iterator's channels, that one
@@ -139,7 +127,3 @@ func WithSlowConsumerTimeout(timeout time.Duration) Option {
 func WithChunkSize(size int64) Option {
 	return func(o *options) { o.chunkSize = size }
 }
-
-// WithClock sets the clock that times the AutoIndexPersistInterval of each writer. It
-// must be monotonic. Defaults to xtime.Real.
-func WithClock(clock xtime.Clock) Option { return func(o *options) { o.clock = clock } }
