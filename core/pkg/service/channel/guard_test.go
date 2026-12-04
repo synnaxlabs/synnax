@@ -186,8 +186,9 @@ var _ = Describe("BareGuard", Ordered, func() {
 					ContainSubstring(`"`+name+`" now reads a channel that is not in `+
 						`a folder, but it read channel "plant.`+name+`" before`),
 					ContainSubstring(`write the path "plant.`+name+`" to read that `+
-						`channel. to read the channel that is not in a folder, save `+
-						`once without "`+name+`", then add it again`),
+						`channel. to read the channel that is not in a folder, remove `+
+						`"`+name+`" and save a text that builds with no errors. then `+
+						`add "`+name+`" again`),
 				)))
 			},
 			Entry("a read", func(name string) string {

@@ -252,8 +252,10 @@ func (e *movedReadError) Error() string {
 func (e *movedReadError) GetHint() string {
 	return fmt.Sprintf(
 		"write the path %q to read that channel. to read the channel that is not in a "+
-			"folder, save once without %q, then add it again",
+			"folder, remove %q and save a text that builds with no errors. then add "+
+			"%q again",
 		e.held.path,
+		e.held.name,
 		e.held.name,
 	)
 }
