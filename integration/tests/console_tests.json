@@ -60,6 +60,7 @@
         { "case": "console/schematic/groups_locks_order" },
         { "case": "console/schematic/channels_and_clipboard" },
         { "case": "console/schematic/layers_and_view" },
+        { "case": "console/schematic/import_export" },
         { "case": "console/schematic/edit_props" },
         { "case": "console/schematic/select_state_indicator" },
         { "case": "console/schematic/select_state_indicator_enumeration" },
