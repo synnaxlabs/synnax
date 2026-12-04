@@ -114,9 +114,9 @@ class NPortSerialLoopback(HardwareCase):
                 )
             ],
         )
-        self.client.tasks.configure(write)
-        self.client.tasks.configure(read)
-        self.track_test_tasks(self.client.tasks.retrieve(keys=[write.key, read.key]))
+        for tsk in (write, read):
+            self.client.tasks.configure(tsk)
+            self.track_test_tasks(self.client.tasks.retrieve(keys=[tsk.key]))
         with (
             read.run(timeout=_TASK_TIMEOUT),
             write.run(timeout=_TASK_TIMEOUT),
