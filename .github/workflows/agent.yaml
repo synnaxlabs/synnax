@@ -44,6 +44,12 @@ on:
         description: "Job time budget, setup included"
         type: number
         default: 60
+      resume-minutes:
+        description:
+          "Resume a Claude Code session that ends with more than this many minutes left.
+          0 never resumes, and Codex is never resumed."
+        type: number
+        default: 0
       setup:
         description: "Repository script to run after checkout, before the agent"
         type: string
@@ -271,6 +277,7 @@ jobs:
           TITLE: ${{ inputs.title }}
           LABELS: ${{ inputs.labels }}
           BUDGET: ${{ inputs.timeout-minutes }}
+          RESUME: ${{ inputs.resume-minutes }}
           RECIPIENT: ${{ inputs.recipient }}
           PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
           SANDBOX: ${{ inputs.sandbox || inputs.posthog != '' }}
@@ -290,6 +297,10 @@ jobs:
           if [ -n "$TITLE" ]; then args+=(--title "$TITLE"); fi
           if [ -n "$LABELS" ]; then args+=(--labels "$LABELS"); fi
           if [ "$SANDBOX" = true ]; then args+=(--sandbox); fi
+          # The wrapper resumes only Claude Code.
+          if [ "$AGENT" = claude ] && [ "$RESUME" -gt 0 ]; then
+            args+=(--resume-minutes "$RESUME")
+          fi
           if [ -n "$POSTHOG_DIR" ]; then args+=(--add-dir "$POSTHOG_DIR"); fi
           if [ -n "$RECIPIENT" ]; then
             printf '%s\n' "$RECIPIENT" > "$RUNNER_TEMP/recipient.asc"

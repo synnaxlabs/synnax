@@ -7,9 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Calls one agent per theme each night to improve the repo. The prompts in
-# .github/agents/nightly say when to open a PR and when to open none. The reports of all
-# themes go to Slack in one message.
+# Calls one agent per theme each night to improve the repo, and the test-quality agent
+# on Mondays only. The prompts in .github/agents/nightly say when to open a PR and when
+# to open none. One short Slack message lists the PRs the run opened, and the run
+# summary holds the full reports.
 
 name: Agent - Nightly
 
@@ -44,6 +45,7 @@ jobs:
       contents: read
     outputs:
       themes: ${{ steps.prompt.outputs.themes }}
+      started: ${{ steps.prompt.outputs.started }}
       flake-hunt: ${{ steps.prompt.outputs.flake-hunt }}
       slop: ${{ steps.prompt.outputs.slop }}
       test-quality: ${{ steps.prompt.outputs.test-quality }}
@@ -76,8 +78,12 @@ jobs:
         env:
           THEME: ${{ inputs.theme || 'all' }}
         run: |
-          THEMES=(flake-hunt slop test-quality docs-drift duplication-go duplication-ts
+          echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+          THEMES=(flake-hunt slop docs-drift duplication-go duplication-ts
             duplication-python duplication-cpp)
+          if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$(date -u +%u)" = 1 ]; then
+            THEMES+=(test-quality)
+          fi
           [ "$THEME" = all ] || THEMES=("$THEME")
           echo "themes=$(jq --compact-output --null-input '$ARGS.positional' \
             --args "${THEMES[@]}")" >> "$GITHUB_OUTPUT"
@@ -96,6 +102,7 @@ jobs:
                 cat ".github/agents/nightly/$theme.md"
               fi
               printf '\nToday is %s. The theme is %s.\n' "$(date -u +%F)" "$theme"
+              echo "End each PR body with the line \`Nightly run $GITHUB_RUN_ID: $theme\`."
               echo "$EOF"
             } >> "$GITHUB_OUTPUT"
           done
@@ -129,9 +136,17 @@ jobs:
     needs: [prompt, agent]
     if: always()
     runs-on: ubuntu-latest
-    permissions: {}
+    permissions:
+      contents: read
+      pull-requests: read
     timeout-minutes: 10
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       # A single artifact skips the per-artifact folder, so the reports always merge.
       - name: Download the reports
         if: needs.agent.result != 'skipped'
@@ -141,25 +156,28 @@ jobs:
           path: ${{ runner.temp }}/reports
           merge-multiple: true
 
-      - name: Post the reports to Slack
+      # The agents open their own PRs, so the run finds them by the run ID each PR body
+      # ends with. The issue search index lags new PRs, so the step lists the latest PRs
+      # and the script picks the run's own. The full reports go to the run summary.
+      - name: Post the PRs to Slack
         env:
+          GH_TOKEN: ${{ github.token }}
           THEMES: ${{ needs.prompt.outputs.themes || '[]' }}
-          RESULT: ${{ needs.agent.result }}
+          STARTED: ${{ needs.prompt.outputs.started }}
+          PROMPT_RESULT: ${{ needs.prompt.result }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          RUN_URL:
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
+            github.run_id }}
         run: |
-          REPORT=$(jq --raw-output '.[]' <<< "$THEMES" | while read -r theme; do
-            f="$RUNNER_TEMP/reports/$theme.md"
-            if [ -f "$f" ]; then
-              cat "$f"
-            else
-              printf '*%s*\nDid not run.\n' "$theme"
-            fi
-            echo
-          done)
-          [ -n "$REPORT" ] || REPORT="No agent ran ($RESULT)."
-          printf '*Nightly agents*\n%s\n<%s|Run>\n' "$REPORT" \
-            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" |
-            jq --raw-input --slurp '{text: .}' |
+          mkdir -p "$RUNNER_TEMP/reports"
+          gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 300 \
+            --json number,title,url,labels,body,headRefName,createdAt \
+            > "$RUNNER_TEMP/prs.json"
+          python3 -I .github/scripts/nightly_report.py --run-id "$GITHUB_RUN_ID" \
+            --run-url "$RUN_URL" --themes "$THEMES" --prs "$RUNNER_TEMP/prs.json" \
+            --reports "$RUNNER_TEMP/reports" --prompt-result "$PROMPT_RESULT" \
+            --since "$STARTED" --summary "$GITHUB_STEP_SUMMARY" |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \
               --data @- "$SLACK_WEBHOOK_URL"

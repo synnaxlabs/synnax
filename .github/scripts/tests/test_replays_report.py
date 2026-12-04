@@ -98,6 +98,46 @@ class TestParse:
         parsed = parse(f"```json\n{report(problem())}\n```")
         assert len(parsed.problems) == 1
 
+    @pytest.mark.parametrize(
+        "wrap",
+        [
+            "I checked each group.\n\n```json\n{}\n```\n\nDone.",
+            "Report:\n```\n{}\n```",
+            "Here is the report: {}",
+            "{}\n\nAll recordings read.",
+            "A note with {{ braces }}.\n{}",
+            'The error was {{"code": 1}}.\n{}',
+            '{}\n\nAn event:\n```json\n{{"type": "crash"}}\n```',
+        ],
+    )
+    def test_should_read_a_report_with_prose_around_it(self, wrap: str) -> None:
+        """Should find the JSON when the model writes text and other JSON around it."""
+        parsed = parse(wrap.format(report(problem())))
+        assert len(parsed.problems) == 1
+
+    def test_should_not_read_a_problem_of_a_cut_report_as_the_report(self) -> None:
+        """Should name a report cut after a whole problem as JSON that does not parse,
+        not take the problem object as the report."""
+        text = report(problem(), problem(groups=[OTHER], error_issues=[]))
+        cut = text[: text.rindex('"groups"')]
+        with pytest.raises(Invalid, match="JSON that does not parse"):
+            parse(cut)
+
+    @pytest.mark.parametrize(
+        ("text", "reason"),
+        [
+            ("", "the report is empty"),
+            ("  \n", "the report is empty"),
+            ("No recording read.", "the report is prose with no JSON (18 chars)"),
+            ('{"checked": 3, "problems": [', "JSON that does not parse (28 chars)"),
+        ],
+    )
+    def test_should_tell_why_a_report_has_no_json(self, text: str, reason: str) -> None:
+        """Should tell an empty report from prose and from cut JSON, and quote none of
+        it."""
+        with pytest.raises(Invalid, match=re.escape(reason)):
+            parse(text)
+
     def test_should_read_the_example_report_of_the_prompt(self) -> None:
         """Should accept each field that the agent's prompt shows."""
         text = PROMPT.read_text(encoding="utf-8")
@@ -435,9 +475,31 @@ class TestMain:
         linear = FakeLinear()
         assert main([], linear, open_token) == 1
         assert linear.slack() == [
-            "Weekly recording triage failed: the report is not JSON. https://run"
+            "Weekly recording triage failed: the report is prose with no JSON (29"
+            " chars). https://run"
         ]
         assert "a@b.com" not in capsys.readouterr().err
+
+    def test_should_tell_slack_when_the_report_is_empty(self, encrypt: Encrypt) -> None:
+        """Should tell an empty final message from a bad one."""
+        encrypt("")
+        linear = FakeLinear()
+        assert main([], linear, open_token) == 1
+        assert linear.slack() == [
+            "Weekly recording triage failed: the report is empty. https://run"
+        ]
+
+    def test_should_tell_slack_when_the_agent_gave_no_report(
+        self, encrypt: Encrypt, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Should name an agent run with no output, not a report that fails to
+        decrypt."""
+        monkeypatch.setenv("REPORT", "")
+        linear = FakeLinear()
+        assert main([], linear, open_token) == 1
+        assert linear.slack() == [
+            "Weekly recording triage failed: the agent run gave no report. https://run"
+        ]
 
     def test_should_tell_slack_and_raise_when_linear_fails(
         self, encrypt: Encrypt

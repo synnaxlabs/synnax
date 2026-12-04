@@ -684,6 +684,7 @@ class TestWorkflow:
             "PRIVATE",
             "PROMPT",
             "RECIPIENT",
+            "RESUME",
             "SANDBOX",
             "STARTED",
             "TITLE",

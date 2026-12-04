@@ -95,6 +95,7 @@ var _ = Describe("Signals", Ordered, func() {
 			Signals: sigs,
 		}))
 		StartRun(sigs.Run)
+		Eventually(sigs.Ready()).Should(BeClosed())
 	})
 
 	newSocket := func() socket.Socket {
