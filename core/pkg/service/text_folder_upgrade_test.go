@@ -29,9 +29,9 @@ var _ = Describe("Folder text upgrade", func() {
 		func(ctx SpecContext) {
 			n := testutil.NewNode(ctx)
 			stand := folder("Stand A")
-			// A v0.62 Core bound "pt" to the user's channel, the higher key, which the
-			// built-in of the name in its folder takes from it. The top-level folder
-			// takes "Metrics" from the channel.
+			// The text passes read "pt" as the user's channel, the higher key, which
+			// the built-in of the name in its folder takes from it. The top-level
+			// folder takes "Metrics" from the channel.
 			stored := storeV062(
 				ctx,
 				n,
