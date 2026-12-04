@@ -13,7 +13,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -159,9 +158,9 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 				Clock:    coverIdle,
 				Start:    100 * telem.SecondTS,
 			}))
-			// A Delete returns once the log covers it, so no mark of an earlier frame
-			// is left to write when the hold arms.
-			Expect(db.Delete([]cesium.ChannelKey{coverSpare})).To(Succeed())
+			// Run logs the Drop of a deleted key before it removes the directory, so
+			// no frame or mark is left to write when the hold arms.
+			deleteKeys(db, coverSpare)
 			h.armed.Store(true)
 		})
 
@@ -173,9 +172,12 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 			return breakRead(ctx, re)
 		}
 
-		// cutImages expects every sample of want in each crash image of disk with the
-		// held frame cut.
-		cutImages := func(ctx context.Context, want []int64) {
+		// cutImages runs check on the reopen of each crash image of disk with the held
+		// frame cut, and expects no failure in any image.
+		cutImages := func(
+			ctx context.Context,
+			check func(g Gomega, image xfs.FS, re *cesium.DB),
+		) {
 			GinkgoHelper()
 			var failures []string
 			for runKey := range uint64(8) {
@@ -186,47 +188,69 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 				}))
 				h.cut(image)
 				re, closeRe := breakOpen(ctx, image)
-				got, err := breakRead(ctx, re)
-				if err != nil || !slices.Equal(got, want) {
-					failures = append(failures, fmt.Sprintf(
-						"run key %d: samples %v, error %v", runKey, got, err,
-					))
-				}
+				check(NewGomega(func(message string, _ ...int) {
+					failures = append(
+						failures,
+						fmt.Sprintf("run key %d: %s", runKey, message),
+					)
+				}), image, re)
 				closeRe()
 			}
 			Expect(failures).To(BeEmpty())
 		}
 
-		DescribeTable("Should bring a key back with its files", func(
+		DescribeTable("Should keep the files of a Delete that it cuts", func(
 			ctx SpecContext,
 			keys ...cesium.ChannelKey,
 		) {
-			dropped := make(chan error, 1)
-			go func() { dropped <- db.Delete(keys) }()
+			segments := breakSegments(disk)
+			deleted := make(chan error, 1)
+			go func() { deleted <- db.Delete(keys) }()
 			Eventually(h.held).WithTimeout(time.Minute).Should(BeClosed())
-			Consistently(dropped).ShouldNot(Receive(), "a Delete before its cover")
+			Eventually(deleted).Should(
+				Receive(Succeed()),
+				"a Delete once its frame is durable",
+			)
+			// Run removes the channel file of breakData, then waits for the log to take
+			// its Drop.
+			Eventually(disk.List).WithArguments(strconv.Itoa(int(breakData))).
+				Should(HaveLen(len(segments)))
 			Expect(idle.Close()).To(Succeed())
 			kept := MustSucceed(disk.Crash(fault.CrashConfig{}))
 			re, closeRe := breakOpen(ctx, kept)
-			// The Delete takes the samples, and a second Delete removes the key
-			// that its removal did not reach.
-			Expect(breakRead(ctx, re)).To(BeEmpty())
-			Expect(re.Delete(keys)).To(Succeed())
+			// The image holds the Delete, so the reopen keeps it and removes the files
+			// of each key.
 			for _, k := range keys {
-				_, err := re.RetrieveChannel(ctx, k)
-				Expect(err).To(MatchError(cesium.ErrChannelNotFound))
-				Expect(err).To(MatchError(ContainSubstring(
-					"channel with key %d not found", k,
-				)))
-				Expect(kept.Exists(strconv.Itoa(int(k)))).To(BeFalse(), "key %d", k)
+				Expect(re.RetrieveChannel(ctx, k)).Error().To(SatisfyAll(
+					MatchError(cesium.ErrChannelNotFound),
+					MatchError(ContainSubstring("channel <%d>: channel not found", k)),
+				))
+				Eventually(kept.Exists).WithArguments(strconv.Itoa(int(k))).
+					Should(BeFalse(), "key %d", k)
 			}
 			closeRe()
-			cutImages(ctx, []int64{10, 11, 20, 21, 22})
+			// The cut takes the Delete. Open skips breakData, whose channel file is
+			// gone, and keeps the files of each key, so a second Delete removes them.
+			cutImages(ctx, func(g Gomega, image xfs.FS, re *cesium.DB) {
+				g.Expect(re.RetrieveChannel(ctx, breakData)).Error().
+					To(MatchError(cesium.ErrChannelNotFound))
+				g.Expect(breakSegments(image)).To(Equal(segments))
+				for _, k := range keys {
+					g.Expect(re.Keys()).To(ContainElement(SatisfyAll(
+						HaveField("Key", k),
+						HaveField("Deleted", false),
+					)), "key %d", k)
+				}
+				g.Expect(re.Delete(keys)).To(Succeed())
+				for _, k := range keys {
+					g.Eventually(image.Exists).WithArguments(strconv.Itoa(int(k))).
+						Should(BeFalse(), "key %d", k)
+				}
+			})
 			h.let()
-			Eventually(dropped).Should(Receive(Succeed()))
 		},
-			Entry("in a Delete of the key alone", breakData),
-			Entry("in a Delete of the key and its index", breakData, breakIdx),
+			Entry("of the key alone", breakData),
+			Entry("of the key and its index", breakData, breakIdx),
 		)
 
 		It("Should keep the file of a segment that a burying Tombstone empties", func(
@@ -241,14 +265,15 @@ var _ = Describe("Check: a record whose frame fault 5d cuts before the log cover
 				)
 			}()
 			Eventually(h.held).WithTimeout(time.Minute).Should(BeClosed())
-			Consistently(deleted).ShouldNot(
-				Receive(),
-				"a DeleteTimeRange before its cover",
+			Eventually(deleted).Should(
+				Receive(Succeed()),
+				"a DeleteTimeRange once its frame is durable",
 			)
 			Expect(idle.Close()).To(Succeed())
 			Expect(durable(ctx)).To(Equal([]int64{20, 21, 22}))
-			cutImages(ctx, []int64{10, 11, 20, 21, 22})
+			cutImages(ctx, func(g Gomega, _ xfs.FS, re *cesium.DB) {
+				g.Expect(breakRead(ctx, re)).To(Equal([]int64{10, 11, 20, 21, 22}))
+			})
 			h.let()
-			Eventually(deleted).Should(Receive(Succeed()))
 		})
 	})
