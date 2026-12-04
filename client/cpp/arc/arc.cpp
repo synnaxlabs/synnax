@@ -26,10 +26,10 @@ namespace {
 /// again.
 std::pair<::service::arc::pb::Arc, x::errors::Error> create_proto(const Arc &arc) {
     auto [pb, err] = to_proto(arc);
-    if (err) return {pb, err};
+    if (err) return {{}, err};
     pb.mutable_base()->clear_reads();
     pb.mutable_base()->clear_writes();
-    return {pb, x::errors::NIL};
+    return {std::move(pb), x::errors::NIL};
 }
 }
 
