@@ -113,10 +113,22 @@ func (db *DB) openLogIterator(
 		c.idx = index.Domain{
 			Instrumentation: db.Instrumentation,
 			DB:              &c.src,
-			Channel:         db.mu.channels[clock],
+			Channel:         db.mu.channels[clock].Channel,
 		}
 		clocks[clock] = c
 	}
 	data := &logSource{view: &c.view, nth: c.view.add(key)}
-	return unary.NewIterator(db.Instrumentation, ch, data, &c.idx, cfg)
+	return ch.reads.OpenIterator(data, &c.idx, cfg)
+}
+
+// logChannel is a channel of the pointer log layout, with the reads of its key, which
+// live as long as the channel.
+type logChannel struct {
+	Channel
+	reads *unary.Reads
+}
+
+// newLogChannel returns the logChannel of ch.
+func (db *DB) newLogChannel(ch Channel) logChannel {
+	return logChannel{Channel: ch, reads: unary.NewReads(db.Instrumentation, ch)}
 }

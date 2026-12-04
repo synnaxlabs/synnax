@@ -11,6 +11,7 @@ package state_test
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -167,6 +168,120 @@ var _ = Describe("Writer", func() {
 			close(done)
 			Eventually(reads).Should(Receive(BeNumerically(">", 1)))
 			Expect(s.Channel(5).Len()).To(Equal(25))
+		})
+
+	It("Should keep the time order of a held Channel the same while later commits "+
+		"extend, add, and seal pointers of its key", func() {
+		start(head(5, 3))
+		w := open(clockWriter(0, false, 5))
+		var (
+			id            = MustSucceed(w.NewSegment(5))
+			number, index uint32
+			length        uint32
+		)
+		// add commits a sample at a new alignment, which starts a pointer, and ext
+		// commits the next sample of the alignment, which extends it.
+		add := func(at int64) {
+			GinkgoHelper()
+			number, index, length = MustSucceed(w.NewAlignment()), 1, length+8
+			Expect(w.Commit(commit(1, number, 0, at, at, slot(id, length)))).
+				To(Succeed())
+		}
+		ext := func(at int64) {
+			GinkgoHelper()
+			index, length = index+1, length+8
+			Expect(w.Commit(commit(1, number, index-1, at, at, slot(id, length)))).
+				To(Succeed())
+		}
+		seal := func() {
+			GinkgoHelper()
+			MustSucceed(w.Seal(5))
+			id, length = MustSucceed(w.NewSegment(5)), 0
+		}
+		ranges := func(ch *state.Channel) []state.Range {
+			var out []state.Range
+			for i := 0; ; i++ {
+				r, ok := ch.At(i)
+				if !ok {
+					return out
+				}
+				out = append(out, r)
+			}
+		}
+		add(10)
+		ext(11)
+		add(20)
+		seal()
+		ext(21)
+		add(40)
+		add(30)
+		ext(31)
+		old := s.Channel(5)
+		first := ranges(old)
+		Expect(first).To(HaveLen(5))
+		Expect(first[2].Start).To(Equal(first[1].Pointer.Last + 1))
+		var (
+			read  = make(chan struct{})
+			done  = make(chan struct{})
+			reads = make(chan int, 1)
+		)
+		go func() {
+			defer GinkgoRecover()
+			for n := 1; ; n++ {
+				Expect(ranges(old)).To(Equal(first))
+				for i, r := range first {
+					Expect(old.SearchGE(r.Pointer.First)).To(Equal(i))
+					Expect(old.SearchLE(r.Pointer.Last)).To(Equal(i))
+				}
+				if n == 1 {
+					close(read)
+				}
+				select {
+				case <-done:
+					reads <- n
+					return
+				default:
+				}
+			}
+		}()
+		Eventually(read).Should(BeClosed())
+		// gaps are free stamps between the pointers of old.
+		gaps := slices.Concat(
+			[]int64{12, 13, 14, 15, 16, 17, 18, 19},
+			[]int64{22, 23, 24, 25, 26, 27, 28, 29},
+			[]int64{32, 33, 34, 35},
+		)
+		for i, gap := range gaps {
+			at := 100 + 10*int64(i)
+			add(at)
+			ext(at + 1)
+			add(at - 5)
+			ext(at - 4)
+			add(gap)
+			if i%4 == 0 {
+				seal()
+				ext(at - 3)
+			}
+		}
+		close(done)
+		Eventually(reads).Should(Receive(BeNumerically(">", 1)))
+		all := ranges(s.Channel(5))
+		Expect(all).To(HaveLen(5 + 3*len(gaps) + 5))
+		for i := 1; i < len(all); i++ {
+			Expect(all[i].Pointer.First).To(BeNumerically(">", all[i-1].Pointer.Last))
+		}
+	})
+
+	It("Should publish the stamp of the last sample that a commit makes visible",
+		func() {
+			start(head(5, 3))
+			w := open(clockWriter(0, false, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(4, n, 0, 3, 6, slot(id, 32)))).To(Succeed())
+			Expect(s.Channel(5).Last()).To(Equal(telem.TimeStamp(6)))
+			Expect(w.Commit(commit(2, n, 4, 7, 9, slot(id, 48)))).To(Succeed())
+			Expect(s.Channel(5).Last()).To(Equal(telem.TimeStamp(9)))
 		})
 
 	It("Should give out segment 1 and alignment number 1 first in a new database",

@@ -11,7 +11,6 @@ package log
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"os"
 	"sync"
@@ -316,18 +315,15 @@ func (l *Log) open(generation uint64) error {
 		Size:       uint64(size),
 		PrevCRC:    l.prevCRC,
 	}
-	first := h.Encode(0)
-	if _, err = file.WriteAt(first, 0); err == nil {
-		if _, err = file.WriteAt(h.Encode(HeaderCopy), HeaderCopy); err == nil {
-			err = file.Sync()
-		}
+	if err = WriteHeader(file, h); err == nil {
+		err = file.Sync()
 	}
 	if err != nil {
 		return errors.Join(err, file.Close())
 	}
 	l.file, l.size, l.gen = file, size, generation
 	l.fencedFull = false
-	l.prevCRC = binary.LittleEndian.Uint32(first[60:])
+	l.prevCRC = h.CRC()
 	l.prevEnd, l.lastEnd = FramesStart, FramesStart
 	return nil
 }

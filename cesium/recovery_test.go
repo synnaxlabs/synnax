@@ -237,8 +237,8 @@ var _ = Describe("Recovery", func() {
 		Expect(logs).To(BeNumerically(">=", 2))
 	})
 
-	DescribeTable("Should refuse a log file size that is not whole blocks of 4 MiB "+
-		"or more", func(ctx SpecContext, size telem.Size) {
+	DescribeTable("Should refuse a log file size that is not whole 4 KiB blocks of "+
+		"8 MiB or more", func(ctx SpecContext, size telem.Size) {
 		Expect(cesium.Open(
 			ctx,
 			"",
@@ -248,7 +248,7 @@ var _ = Describe("Recovery", func() {
 		)).Error().To(MatchError(validate.ErrValidation))
 		Expect(fs.List("")).To(BeEmpty())
 	},
-		Entry("under 4 MiB", telem.Size(log.MinFileSize-log.BlockSize)),
+		Entry("under 8 MiB", telem.Size(log.MinFileSize-log.BlockSize)),
 		Entry("not whole blocks", telem.Size(log.MinFileSize+1)),
 	)
 

@@ -112,12 +112,19 @@ func (s *Committed) ReadStored(r io.ReaderAt, p []byte, off int64) error {
 	for len(p) > 0 {
 		n := min(int(BlockSize-off%BlockSize), len(p))
 		if _, err := r.ReadAt(p[:n], s.FileOffset(off)); err != nil {
-			return errors.Wrapf(corruptIfShort(err), "read at stream offset %d of "+
-				"segment %d of key %d", off, s.ID, s.Key)
+			return s.ReadError(err, off)
 		}
 		p, off = p[n:], off+int64(n)
 	}
 	return nil
+}
+
+// ReadError returns the error of ReadStored for err, the error of a read of the stored
+// bytes at stream offset off of s. It lets a caller that reads the bytes of one block
+// itself, at the file offset from BlockOffset, return the same errors as ReadStored.
+func (s *Committed) ReadError(err error, off int64) error {
+	return errors.Wrapf(corruptIfShort(err), "read at stream offset %d of segment %d "+
+		"of key %d", off, s.ID, s.Key)
 }
 
 // corruptIfShort replaces err with place.ErrCorrupt when it is the error of a file that
