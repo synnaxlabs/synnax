@@ -11,9 +11,10 @@
 
 Usage: agent_progress.py fetch <artifact> <dir>
        agent_progress.py start [--previous <progress.json>] [--units <file>]
-       [--root <dir>]
+       [--root <dir>] [--flat]
        agent_progress.py merge --previous <progress.json> --current <progress.json>
        --out <progress.json> [--root <dir>]
+       git diff --numstat --no-renames <base> HEAD | agent_progress.py packages
 
 A progress file is the JSON object `{"done": [...], "not_reached": [...]}`. Each entry
 is a path from the repository root. An entry `<dir>/*` means the files directly in
@@ -32,16 +33,23 @@ oldest first. This rotates the units between runs. A unit may carry text after a
 which progress entries leave out. With no units, `start` prints the entries the last run
 did not reach. Both drop an entry that no longer exists. A missing or bad progress file
 counts as a first run.
+
+`packages` prints the directories of the changed source files, most added lines first.
+It skips generated files.
 """
 
 import argparse
 import json
 import subprocess
 import sys
+from collections import Counter
 from dataclasses import dataclass, field
+from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+SOURCE = {".go", ".ts", ".tsx", ".py", ".cpp", ".h", ".astro", ".rs"}
+GENERATED = ("*.gen.*", "*_gen.*", "*/versions/*")
 # The most `done` entries a progress file keeps.
 MAX_DONE = 5_000
 _TIMEOUT = 20
@@ -143,25 +151,35 @@ def _key(unit: str) -> str:
     return unit.split("\t", 1)[0]
 
 
-def _unit_of(entry: str, keys: set[str]) -> str | None:
-    """Returns the unit that holds the entry: the entry itself, or the closest
-    directory above it that is a unit."""
+def _unit_of(entry: str, keys: set[str], root: Path, flat: bool) -> str | None:
+    """Returns the unit that holds the entry: the entry itself, or for a file, the
+    unit of its directory. A file in a unit's subdirectory counts for the unit unless
+    the units are flat. A directory counts only for itself."""
     for form in (entry, entry.rstrip("/"), entry.removesuffix("/*")):
         if form in keys:
             return form
     path = PurePosixPath(entry.removesuffix("/*").rstrip("/"))
-    if f"{path.parent}/*" in keys:
-        return f"{path.parent}/*"
-    for parent in path.parents:
-        if str(parent) in keys:
-            return str(parent)
+    if entry.endswith(("/", "/*")) or (root / path).is_dir():
+        return None
+    for unit in (f"{path.parent}/*", str(path.parent)):
+        if unit in keys:
+            return unit
+    if not flat:
+        for parent in path.parents:
+            if str(parent) in keys:
+                return str(parent)
     return None
 
 
 def start(
-    progress: Progress | None, root: Path, units: list[str] | None = None
+    progress: Progress | None,
+    root: Path,
+    units: list[str] | None = None,
+    *,
+    flat: bool = False,
 ) -> list[str]:
-    """Returns the entries the run starts with, in order."""
+    """Returns the entries the run starts with, in order. Flat units hold only the
+    files directly in them."""
     progress = progress or Progress()
     if units is None:
         return _unique([e for e in progress.not_reached if exists(root, e)])
@@ -169,13 +187,34 @@ def start(
     keys = set(by_key)
 
     def of(entries: list[str]) -> list[str]:
-        return _unique([u for e in entries if (u := _unit_of(e, keys))])
+        return _unique([u for e in entries if (u := _unit_of(e, keys, root, flat))])
 
     not_reached = of(progress.not_reached)
     done = [u for u in of(progress.done) if u not in set(not_reached)]
     named = set(not_reached) | set(done)
     new = [k for k in by_key if k not in named]
     return [by_key[k] for k in [*not_reached, *new, *done]]
+
+
+def _source(path: str) -> bool:
+    return PurePosixPath(path).suffix in SOURCE and not any(
+        fnmatch(path, g) for g in GENERATED
+    )
+
+
+def packages(numstat: str) -> list[str]:
+    """Returns the directories of the changed source files in `git diff --numstat`
+    output, most added lines first. A file at the root has no directory, so it is
+    left out."""
+    added: Counter[str] = Counter()
+    for line in numstat.splitlines():
+        parts = line.split("\t")
+        if len(parts) != 3 or not parts[0].isdigit() or not _source(parts[2]):
+            continue
+        parent = str(PurePosixPath(parts[2]).parent)
+        if parent != ".":
+            added[parent] += int(parts[0])
+    return [d for d, n in sorted(added.items(), key=lambda i: (-i[1], i[0])) if n > 0]
 
 
 def main() -> None:
@@ -189,12 +228,18 @@ def main() -> None:
     start_parser.add_argument("--previous", type=Path)
     start_parser.add_argument("--units", type=Path)
     start_parser.add_argument("--root", type=Path, default=Path("."))
+    start_parser.add_argument("--flat", action="store_true")
     merge_parser = commands.add_parser("merge")
     merge_parser.add_argument("--previous", type=Path, required=True)
     merge_parser.add_argument("--current", type=Path, required=True)
     merge_parser.add_argument("--out", type=Path, required=True)
     merge_parser.add_argument("--root", type=Path, default=Path("."))
+    commands.add_parser("packages")
     args = parser.parse_args()
+    if args.command == "packages":
+        for package in packages(sys.stdin.read()):
+            print(package)
+        return
     if args.command == "fetch":
         sys.exit(0 if fetch(args.artifact, args.dir, args.repo) else 1)
     if args.command == "merge":
@@ -209,7 +254,7 @@ def main() -> None:
     units = None
     if args.units is not None:
         units = [u.strip() for u in args.units.read_text().splitlines() if u.strip()]
-    for entry in start(load(args.previous), args.root, units):
+    for entry in start(load(args.previous), args.root, units, flat=args.flat):
         print(entry)
 
 
