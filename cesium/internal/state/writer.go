@@ -655,7 +655,9 @@ func (w *Writer) Seal(key uint32) (log.Seal, error) {
 // Taken is the time range of the samples of a key that a take back took out of the
 // visible view.
 type Taken struct {
-	Key       uint32
+	// Key is the key whose samples the take back took.
+	Key uint32
+	// TimeRange holds every sample that the take back took.
 	TimeRange telem.TimeRange
 }
 
@@ -688,9 +690,10 @@ func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 }
 
 // TakeBackUnknown takes back as TakeBack does after a failed log sync, which leaves
-// unknown until the next start whether the log holds the entry. A segment with no
-// durable Create keeps its file, sealed with no samples, so the replay at the next
-// start names it or the orphan pass removes it. No Seal goes to the log.
+// unknown until the next start whether the log holds the entry, and returns the samples
+// it took. A segment with no durable Create keeps its file, sealed with no samples, so
+// the replay at the next start names it or the orphan pass removes it. No Seal goes to
+// the log.
 func (w *Writer) TakeBackUnknown() ([]Taken, error) {
 	r := &takeBackRequest{w: w, unknown: true}
 	if err := w.call(r); err != nil {
