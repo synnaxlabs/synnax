@@ -10,7 +10,7 @@
 import { ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { TimeStamp } from "@synnaxlabs/x";
+import { id, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -278,14 +278,21 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     // An identifier holds at most 12 characters.
     const base = createIdentifier().slice(0, 10);
     const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const other = await createBusSlave(client, await createMaster(client, rack.key), {
-      identifier: `${base}-a`,
+    // Two valid slave identifiers clash only when equal, so a device holds the other.
+    const other = await client.devices.create({
+      key: id.create(),
+      name: uniqueName("ni_device"),
+      rack: rack.key,
+      location: "Dev1",
+      make: "NI",
+      model: "USB-6000",
+      properties: { identifier: `${base}-a` },
     });
     const slave = await setup();
     fireEvent.change(identifierInput(), { target: { value: `${base}_a` } });
     await save();
     await screen.findByText(
-      `Module ${other.name} has an identifier that gives the same channel names. ` +
+      `Device ${other.name} has an identifier that gives the same channel names. ` +
         "Pick another identifier.",
     );
     const unchanged = await retrieve(slave.key);

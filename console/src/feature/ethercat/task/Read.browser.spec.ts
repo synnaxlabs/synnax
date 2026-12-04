@@ -1122,14 +1122,14 @@ describe("Read", () => {
 
   it("should name the slots of two slaves whose identifiers give the same names", async () => {
     const ownRack = await createRack();
-    const base = createIdentifier();
+    const base = createIdentifier().slice(0, 10);
     const name = uniqueName("slave");
     const props = { pdos: createPDOs() };
     // The other slave sorts first, so the problem names it first.
     const slave = await createRackSlave(ownRack.key, {
       ...props,
       name: `${name} b`,
-      identifier: `${base}-a`,
+      identifier: `${base}_a`,
     });
     const other = await createRackSlave(ownRack.key, {
       ...props,
@@ -1153,14 +1153,14 @@ describe("Read", () => {
 
   it("should give two slaves whose identifiers give the same names the same problem", async () => {
     const ownRack = await createRack();
-    const base = createIdentifier();
+    const base = createIdentifier().slice(0, 10);
     const name = uniqueName("slave");
     const props = { pdos: createPDOs() };
     // The first slave of the task sorts second.
     const first = await createRackSlave(ownRack.key, {
       ...props,
       name: `${name} b`,
-      identifier: `${base}-a`,
+      identifier: `${base}_a`,
     });
     const second = await createRackSlave(ownRack.key, {
       ...props,
@@ -1584,7 +1584,7 @@ describe("Read", () => {
   });
 
   it("should reject an index name that another slave's index holds", async () => {
-    const base = createIdentifier();
+    const base = createIdentifier().slice(0, 6);
     const index = await client.channels.create({
       name: `${base}_state_time`,
       dataType: "timestamp",
@@ -1638,7 +1638,7 @@ describe("Read", () => {
   });
 
   it("should reject an index name that another slave's command index holds", async () => {
-    const base = createIdentifier();
+    const base = createIdentifier().slice(0, 8);
     const index = await client.channels.create({
       name: `${base}_cmd_time`,
       dataType: "timestamp",
@@ -2352,7 +2352,7 @@ describe("Read", () => {
     });
 
     it("should reject an identifier that gives the channel names of another device", async () => {
-      const base = createIdentifier();
+      const base = createIdentifier().slice(0, 10);
       const owner = await client.devices.create({
         key: id.create(),
         name: uniqueName("ni_device"),
