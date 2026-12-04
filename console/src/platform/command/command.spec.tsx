@@ -322,4 +322,12 @@ describe("Command.createBindings", () => {
     });
     expect(bindings).toEqual({ a: ["Mod+R", "Alt+H", "F2", "Escape"] });
   });
+
+  it("should drop the + key while single keys are off, since it types a character", () => {
+    const keys = ["Plus", "Shift+Plus", "Mod+Plus"];
+    const bindings = Command.createBindings([create("a", keys)], {
+      singleKeysDisabled: true,
+    });
+    expect(bindings).toEqual({ a: ["Mod+Plus"] });
+  });
 });
