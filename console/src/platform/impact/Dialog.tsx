@@ -99,8 +99,8 @@ type Picks = Record<string, impact.Effect>;
 const recordKey = (e: impact.Entry): string => resource.idToString(e.record);
 
 /**
- * How the user clears a blocker: a selector when it offers drop, a check when it
- * offers only delete, and nothing in the dialog when it offers neither.
+ * How the user clears a blocker: a selector when it offers drop, a check when it offers
+ * only delete, and nothing in the dialog when it offers neither.
  */
 type PickKind = "choice" | "check" | "stuck";
 

@@ -977,8 +977,8 @@ func elemGroups(ref *walkedRef) ([]elemGroup, bool) {
 	return groups, true
 }
 
-// detachElemBody writes to b the code that removes each element that holds the target
-// t from the array or map of g, whose field holds targets in mode.
+// detachElemBody writes to b the code that removes each element that holds the target t
+// from the array or map of g, whose field holds targets in mode.
 func (rd *renderer) detachElemBody(b *strings.Builder, g elemGroup, mode leafMode) {
 	container := g.prefix[len(g.prefix)-1]
 	elem := rd.r.ResolveTypeRef(container.elem, rd.ctx)

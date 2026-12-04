@@ -195,7 +195,7 @@ func (s *Service) addEntries(p *planned, removed map[resource.ID]int) {
 		entry := Entry{Record: record, Effect: effect}
 		if effect == EffectRestrict {
 			entry.Choices = []Effect{EffectCancel}
-			if s.droppable(*p, record) {
+			if s.droppable(p.batches, record) {
 				entry.Choices = append(entry.Choices, EffectDrop)
 			}
 			if _, ok := s.cfg.Deleters[record.Type]; ok {
@@ -317,14 +317,15 @@ func Token(kind string, records []resource.ID, p Plan) string {
 	return h.Sum()
 }
 
-// droppable reports whether the entry of record may take drop in p: Drops holds the
-// type of record, and each link of its holders to a record that p removes can drop.
-func (s *Service) droppable(p planned, record resource.ID) bool {
+// droppable reports whether the entry of record may take drop in the delete of batches:
+// Drops holds the type of record, and each link of its holders to a record that the
+// delete removes can drop.
+func (s *Service) droppable(batches []batch, record resource.ID) bool {
 	if !s.cfg.Drops.Contains(record.Type) {
 		return false
 	}
 	holds := func(holder gorp.Target) bool { return s.cfg.RecordOf(holder) == record }
-	for _, b := range p.batches {
+	for _, b := range batches {
 		if _, err := b.effects.Drop(holds); err != nil {
 			return false
 		}

@@ -41,11 +41,10 @@ type Deleter struct {
 		removed []resource.ID,
 		effects gorp.DeleteEffects,
 	) error
-	// Stop stops what removed runs before the change deletes or rewrites them, such as
-	// a running task, and waits for it. Service.Stop calls it outside any transaction
-	// or snapshot. Nil
-	// stops nothing.
-	Stop func(ctx context.Context, removed []resource.ID) error
+	// Stop stops what records run before the change deletes or rewrites them, such as a
+	// running task, and waits for it. Service.Stop calls it outside any transaction or
+	// snapshot. Nil stops nothing.
+	Stop func(ctx context.Context, records []resource.ID) error
 	// Entries returns the records beyond the holders of removed that the delete
 	// touches, with the effects that Plan returned for removed, such as the tombstones
 	// that a channel delete replaces. Its entries offer no choice. hidden holds the
@@ -312,9 +311,9 @@ func (s *Service) Apply(
 
 // Stopping returns the records that the delete of records with the picks of opts
 // removes or drops from and whose Deleter has a Stop, as snap sees it and as Apply
-// plans. It returns
-// none when the plan cancels the delete or opts.Token names another plan, since Apply
-// then deletes nothing. Picks fail as they fail Plan. Stopping writes nothing.
+// plans. It returns none when the plan cancels the delete or opts.Token names another
+// plan, since Apply then deletes nothing. Picks fail as they fail Plan. Stopping writes
+// nothing.
 func (s *Service) Stopping(
 	ctx context.Context,
 	snap gorp.Snapshot,
