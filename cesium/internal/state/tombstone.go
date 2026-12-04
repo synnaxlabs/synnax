@@ -469,8 +469,8 @@ func (s *State) endDeletes(records []log.Record, err error) {
 		if !ok {
 			continue
 		}
-		// A claim keeps a second delete of a key from the range of the first, so no
-		// two deletes in flight log a Tombstone of one key from one start.
+		// A claim keeps a second delete of a key from the range of the first, so no two
+		// deletes in flight log a Tombstone of one key from one start.
 		i := slices.IndexFunc(s.deletes, func(d *Delete) bool {
 			return d.logged.Key == t.Key && d.logged.Start == t.Start
 		})
@@ -487,9 +487,9 @@ func (s *State) endDeletes(records []log.Record, err error) {
 // returns once the state applied the durable entry, or with the error of the log that
 // refused it, and then drops the claims of d. With no Tombstone, it ends d at once. It
 // returns an error that wraps channel.ErrNotFound when the key of a Tombstone went
-// since BeginDelete, a ClockError when a key that ts leaves keeps a sample in the
-// range of a clock that ts deletes, or an error that wraps ErrRefused for another
-// rule that a Tombstone breaks. Then it logs nothing.
+// since BeginDelete, a ClockError when a key that ts leaves keeps a sample in the range
+// of a clock that ts deletes, or an error that wraps ErrRefused for another rule that a
+// Tombstone breaks. Then it logs nothing.
 func (d *Delete) Log(ts []*log.Tombstone) error {
 	if err := d.s.enqueue(&logDeleteRequest{d: d, ts: ts}); err != nil {
 		return err

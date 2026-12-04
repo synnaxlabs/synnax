@@ -76,8 +76,8 @@ type WriterConfig struct {
 	Holder any
 }
 
-// claim is the time range that a writer may write on one key, or that a delete holds.
-// A pin keeps stamps that a writer writes against from a delete, and conflicts with no
+// claim is the time range that a writer may write on one key, or that a delete holds. A
+// pin keeps stamps that a writer writes against from a delete, and conflicts with no
 // writer.
 type claim struct {
 	w          *Writer
@@ -165,15 +165,14 @@ func (r *openRequest) run(s *State) {
 // OpenWriter opens a writer of cfg. It returns an error that wraps channel.ErrNotFound
 // when one of its keys or its clock has a live delete intent, or when a Drop after
 // cfg.Drops dropped one of its keys. When the claim of a key it writes reaches the
-// claim of a delete, it waits until the delete releases it and tries again. It
-// returns an error that wraps validate.ErrValidation when the start lies in stored
-// data of one of its keys, and a claim.HeldError of the key when a bounded claim starts
-// inside the claim of another writer, or when another writer that is not bounded
-// claims one of its keys. The writer
-// takes over each open segment of its keys that no writer holds, when it has the same
-// clock, type, and version, and every commit of it is durable. The open queues until
-// Run runs it: when ctx ends first, or during a wait, OpenWriter returns the error of
-// ctx, and the writer never opens.
+// claim of a delete, it waits until the delete releases it and tries again. It returns
+// an error that wraps validate.ErrValidation when the start lies in stored data of one
+// of its keys, and a claim.HeldError of the key when a bounded claim starts inside the
+// claim of another writer, or when another writer that is not bounded claims one of its
+// keys. The writer takes over each open segment of its keys that no writer holds, when
+// it has the same clock, type, and version, and every commit of it is durable. The open
+// queues until Run runs it: when ctx ends first, or during a wait, OpenWriter returns
+// the error of ctx, and the writer never opens.
 func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error) {
 	w := &Writer{
 		s:      s,

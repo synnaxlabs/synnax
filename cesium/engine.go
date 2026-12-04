@@ -570,8 +570,8 @@ func (e *engine) giveReader(rd *segment.Reader) {
 	}
 }
 
-// committed returns the identity, block layout, and committed part of seg, a segment
-// of key.
+// committed returns the identity, block layout, and committed part of seg, a segment of
+// key.
 func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed {
 	return segment.Committed{
 		DB:       e.db,

@@ -533,10 +533,29 @@ var _ = Describe("Delete on the pointer log", func() {
 			To(MatchError(cesium.ErrDBClosed))
 	})
 
-	It("Should change nothing for a range with no data", func(ctx SpecContext) {
-		write(ctx, 10, 11)
-		Expect(db.DeleteTimeRange(ctx, keys, span(20, 30))).To(Succeed())
-		Expect(values(ctx, data)).To(Equal([]int64{10, 11}))
+	DescribeTable(
+		"Should change nothing for a range with no data",
+		func(ctx SpecContext, tr telem.TimeRange) {
+			write(ctx, 10, 11, 12)
+			Expect(db.DeleteTimeRange(ctx, keys, tr)).To(Succeed())
+			Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
+			Expect(changes).To(BeEmpty())
+		},
+		Entry("past the data", span(20, 30)),
+		Entry("of no length, inside the data", span(11, 11)),
+	)
+
+	It("Should refuse a range that starts after it ends", func(ctx SpecContext) {
+		write(ctx, 10, 11, 12)
+		Expect(db.DeleteTimeRange(ctx, keys, span(12, 11))).To(SatisfyAll(
+			MatchError(validate.ErrValidation),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"delete start %d cannot be after delete end %d",
+				12*telem.SecondTS,
+				11*telem.SecondTS,
+			))),
+		))
+		Expect(values(ctx, data)).To(Equal([]int64{10, 11, 12}))
 		Expect(changes).To(BeEmpty())
 	})
 
