@@ -114,13 +114,14 @@ const field = (name: string): HTMLElement => html(page.getByLabelText(name));
 const openModal = async (
   content: ReactNode,
   behind?: ReactNode,
+  props?: Dialog.DialogProps,
 ): Promise<{ trigger: HTMLElement; dialog: Element }> => {
   await renderThemed(
     <Triggers.Provider>
       {behind}
       <Dialog.Frame variant="modal">
         <Dialog.Trigger>Open</Dialog.Trigger>
-        <Dialog.Dialog>{content}</Dialog.Dialog>
+        <Dialog.Dialog {...props}>{content}</Dialog.Dialog>
       </Dialog.Frame>
     </Triggers.Provider>,
   );
@@ -315,6 +316,18 @@ const Nested = (): ReactElement => {
         </Dialog.Dialog>
       </Dialog.Frame>
     </Triggers.Provider>
+  );
+};
+
+/** A modal body that grows to most of the window when its button is clicked. */
+const GrowingBody = (): ReactElement => {
+  const [grown, setGrown] = useState(false);
+  const style: CSSProperties = { height: grown ? window.innerHeight * 0.7 : 20 };
+  return (
+    <>
+      <button onClick={() => setGrown(true)}>Grow</button>
+      <div style={style} />
+    </>
   );
 };
 
@@ -874,6 +887,44 @@ describe("Dialog", () => {
         await userEvent.keyboard("{Escape}");
         await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
         expect(document.activeElement).toBe(start);
+      });
+    });
+
+    describe("name", () => {
+      it("should name the native dialog by the label and description of its surface", async () => {
+        const { dialog } = await openModal(
+          <>
+            <h2 id="modal-title">Settings</h2>
+            <p id="modal-description">Changes apply to every window.</p>
+          </>,
+          undefined,
+          { "aria-labelledby": "modal-title", "aria-describedby": "modal-description" },
+        );
+        expect(dialog.tagName).toBe("DIALOG");
+        await expect.element(page.getByRole("dialog")).toHaveAccessibleName("Settings");
+        await expect
+          .element(page.getByRole("dialog"))
+          .toHaveAccessibleDescription("Changes apply to every window.");
+      });
+    });
+
+    describe("position", () => {
+      it("should place a modal that grows in the frame that it grows", async () => {
+        const { dialog } = await openModal(<GrowingBody />);
+        const surface = surfaceOf(dialog);
+        const shifted = CSS.BM("dialog", "modal", "position", "shifted");
+        // This observer comes after the frame's, so it reads the class that the frame
+        // set for the same size, before the browser paints it.
+        const seen: boolean[] = [];
+        const observer = new ResizeObserver(() =>
+          seen.push(surface.classList.contains(shifted)),
+        );
+        observer.observe(surface);
+        onTestFinished(() => observer.disconnect());
+        await expect.poll(() => seen).toEqual([false]);
+        await userEvent.click(button("Grow"));
+        await expect.element(surface).toHaveClass(shifted);
+        expect(seen).toEqual([false, true]);
       });
     });
 

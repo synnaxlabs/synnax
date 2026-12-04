@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 func validateNonZeroArray[T any](exprs []T, opName string) []T {
@@ -515,7 +516,7 @@ func emitLiteralValue[T antlr.ParserRuleContext](
 		if !ok {
 			return errors.Newf("unexpected default value type %T for u64", defaultVal)
 		}
-		ctx.Writer.WriteI64Const(int64(v))
+		ctx.Writer.WriteI64Const(xmath.Reinterpret[int64](v))
 	case types.KindF32:
 		v, ok := defaultVal.(float32)
 		if !ok {
@@ -569,8 +570,8 @@ func emitStringValue[T antlr.ParserRuleContext](
 	}
 	strBytes := []byte(str)
 	offset := ctx.Module.AddData(strBytes)
-	ctx.Writer.WriteI32Const(int32(offset))
-	ctx.Writer.WriteI32Const(int32(len(strBytes)))
+	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](offset))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](len(strBytes)))
 	ctx.Resolver.EmitStringFromLiteral(ctx.Writer, ctx.WriterID)
 	return nil
 }

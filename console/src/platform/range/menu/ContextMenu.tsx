@@ -31,11 +31,16 @@ import { useCreateModal } from "@/platform/range/useCreateModal";
 import { useOpen } from "@/platform/range/useOpen";
 import { Session } from "@/session";
 
+/** An item of the range menu that a surface can replace with its own. */
+export type MenuItemKey = "open" | "plot";
+
 export interface ContextMenuProps {
   /** The keys of the ranges the menu acts on. */
   keys: ranger.Key[];
   /** Items the surface puts first, such as the action a click on the range does. */
   primaryMenuItems?: ReactNode;
+  /** Items the menu leaves out because the primary items of the surface do the same. */
+  replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the range in place. Without it, Rename is absent. */
   onRename?: (range: ranger.Range) => void;
   /** Starts a child of the range in place. Without it, the create form opens. */
@@ -48,10 +53,13 @@ export interface ContextMenuProps {
   extraMenuItems?: ReactNode;
 }
 
+const NO_ITEMS: readonly MenuItemKey[] = [];
+
 /** The menu for ranges, wherever a range shows: lists, the overview, and plots. */
 export const ContextMenu = ({
   keys,
   primaryMenuItems,
+  replacedItems = NO_ITEMS,
   onRename,
   onStartChild,
   onNext,
@@ -109,7 +117,7 @@ export const ContextMenu = ({
   return (
     <Base.Menu>
       {primaryMenuItems}
-      {single != null && (
+      {single != null && !replacedItems.includes("open") && (
         <Menu.Item itemKey="open" onClick={() => open(single.key)}>
           <Icon.Details />
           Open
@@ -117,10 +125,12 @@ export const ContextMenu = ({
       )}
       {canPlot && (
         <>
-          <Menu.Item itemKey="plot" onClick={() => plot(keys)}>
-            <Icon.LinePlot />
-            Plot
-          </Menu.Item>
+          {!replacedItems.includes("plot") && (
+            <Menu.Item itemKey="plot" onClick={() => plot(keys)}>
+              <Icon.LinePlot />
+              Plot
+            </Menu.Item>
+          )}
           <AddToPlot ranges={ranges} />
           {ranges.length > 1 && (
             <Menu.Item itemKey="compare" onClick={() => plot(keys, "relative")}>

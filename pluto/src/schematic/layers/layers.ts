@@ -20,7 +20,7 @@ export const LINES = "lines";
 const linesKey = (group: string): string => `${LINES}:${group}`;
 
 const LINES_NAME = "Lines";
-const GROUP_NAME = Node.resolveSpec(Node.GroupBox.VARIANT).name;
+const GROUP_NAME = Node.GroupBox.spec.name;
 const CUSTOM_NAME = "Custom symbol";
 
 /** Kind is what an item of the layers stands for. */
@@ -33,7 +33,7 @@ export interface Item {
   name: string;
   /** locked is whether a lock of its own holds a symbol or group in place. */
   locked: boolean;
-  /** pinned is whether a lock holds the item in place: its own, or a group's. */
+  /** pinned is whether the item is pinned, as {@link Group.pinnedOf} defines it. */
   pinned: boolean;
   /** variant is the kind of a line. */
   variant?: string;
@@ -47,8 +47,8 @@ export interface Branch {
   children?: Branch[];
 }
 
-/** Layers is the tree of the layers, top of the stack first, and its items. */
-export interface Layers {
+/** Tree holds the layers as a tree, top of the stack first, and as a list of items. */
+export interface Tree {
   tree: Branch[];
   items: Item[];
 }
@@ -58,6 +58,32 @@ export type Zone = "before" | "after" | "inside";
 
 const isBox = (config: schematic.NodeConfig | undefined): boolean =>
   config?.variant === Node.GroupBox.VARIANT;
+
+/**
+ * renameOf returns a function that gives the item a name, as the actions that set the
+ * name of a group or the label of a symbol. A group given its default name keeps no
+ * name of its own.
+ * @returns undefined when the item takes no name.
+ */
+export const renameOf = (
+  key: string,
+  config: schematic.ElementConfig,
+): ((name: string) => schematic.Action[]) | undefined => {
+  if (config.variant === Node.GroupBox.VARIANT)
+    return (name) =>
+      schematic.setChanged({
+        key,
+        base: config,
+        next: { ...config, name: name === GROUP_NAME ? "" : name },
+      });
+  if (!Node.isConfig(config) || !("label" in config)) return undefined;
+  return (name) =>
+    schematic.setChanged({
+      key,
+      base: config,
+      next: { ...config, label: { ...config.label, label: name } },
+    });
+};
 
 const nameOf = (config: schematic.NodeConfig): string => {
   if (config.variant === Node.GroupBox.VARIANT)
@@ -81,7 +107,7 @@ export interface BuildParams {
  * top-level Lines item sits where the lines draw, and holds the lines that join two
  * groups or no group. Lines list top first. Junctions are not listed.
  */
-export const build = ({ nodes, edges }: BuildParams): Layers => {
+export const build = ({ nodes, edges }: BuildParams): Tree => {
   const parentOf = Group.buildParentOf(nodes);
   const pinned = Group.pinnedOf(nodes, edges);
   const tree: Branch[] = [];
@@ -231,12 +257,12 @@ export const move = ({
   const levelOf = (parent: string | undefined): Order.Layer[] =>
     parent == null
       ? [
-          Order.LINES,
+          Order.LINES_LAYER,
           ...nodes.filter((n) => !parentOf.has(n.key)).flatMap((n) => leaves(n.key)),
         ]
       : leaves(parent);
   let insert: number;
-  const place = placeOf(target === LINES ? [Order.LINES] : leaves(target));
+  const place = placeOf(target === LINES ? [Order.LINES_LAYER] : leaves(target));
   if (place.length > 0)
     // The tree lists the stack top first, so over the target is higher in the stack.
     insert =

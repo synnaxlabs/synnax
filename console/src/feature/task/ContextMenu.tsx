@@ -29,11 +29,16 @@ import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Task as PlatformTask } from "@/platform/task";
 
+/** An item of the task menu that a surface can replace with its own. */
+export type MenuItemKey = "edit" | "plot";
+
 export interface ContextMenuProps {
   /** The keys of the tasks the menu acts on. */
   keys: task.Key[];
   /** Items the surface puts first, such as the actions of a search result. */
   primaryMenuItems?: ReactNode;
+  /** Items the menu leaves out because the primary items of the surface do the same. */
+  replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the task or of its Arc. Without it, Rename is absent. */
   onRename?: (record: task.Task) => void;
   /** The key that renames on this surface. Rename shows it and binds nothing. */
@@ -47,12 +52,16 @@ const hasDataSaving = (
 ): config is { dataSavingDisabled: boolean | undefined } =>
   config != null && typeof config === "object" && "dataSavingDisabled" in config;
 
+const NO_ITEMS: readonly MenuItemKey[] = [];
+
+const isArcItem = (key: MenuItemKey): key is PlatformArc.MenuItemKey => key === "edit";
+
 /**
  * The menu for tasks, wherever a task shows. When every task runs an Arc, it is the
  * menu of those Arcs.
  */
 export const ContextMenu = (props: ContextMenuProps): ReactElement => {
-  const { keys, onRename } = props;
+  const { keys, onRename, replacedItems = NO_ITEMS } = props;
   const tasks =
     Task.useResultMultiple(keys.length > 0 ? { where: { key: { in: keys } } } : null)
       .data ?? [];
@@ -65,19 +74,28 @@ export const ContextMenu = (props: ContextMenuProps): ReactElement => {
             const tsk = tasks.find((t) => arc.task.arcKeyOf(t) === key);
             if (tsk != null) onRename(tsk);
           };
-    return <PlatformArc.ContextMenu {...props} keys={arcKeys} onRename={renameArc} />;
+    return (
+      <PlatformArc.ContextMenu
+        {...props}
+        keys={arcKeys}
+        onRename={renameArc}
+        replacedItems={replacedItems.filter(isArcItem)}
+      />
+    );
   }
-  return <TaskMenu {...props} tasks={tasks} />;
+  return <TaskMenu {...props} tasks={tasks} replacedItems={replacedItems} />;
 };
 
 interface TaskMenuProps extends ContextMenuProps {
   tasks: task.Task[];
+  replacedItems: readonly MenuItemKey[];
 }
 
 const TaskMenu = ({
   keys,
   tasks,
   primaryMenuItems,
+  replacedItems,
   onRename,
   renameTrigger,
   extraMenuItems,
@@ -155,7 +173,7 @@ const TaskMenu = ({
         </>
       )}
       <Menu.Divider />
-      {canUpdate && single != null && (
+      {canUpdate && single != null && !replacedItems.includes("edit") && (
         <Menu.Item
           itemKey="edit"
           onClick={() =>
@@ -195,7 +213,7 @@ const TaskMenu = ({
           )}
         </>
       )}
-      {plotTasks.length > 0 && (
+      {plotTasks.length > 0 && !replacedItems.includes("plot") && (
         <Menu.Item itemKey="plot" onClick={() => plot(plotTasks)}>
           <Icon.LinePlot />
           Plot

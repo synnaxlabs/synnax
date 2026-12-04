@@ -284,13 +284,76 @@ const MessageDetails = ({
   );
 };
 
-interface FieldDetailsProps extends MessagePanelProps {
-  field: ICD.TreeField;
+/**
+ * @returns the record keys that the other enabled records of a topic read. A record
+ * with no record key reads only the records that none of them read.
+ */
+const claimedOf = (siblings: readonly ReadRecord[], recordKey: string): string[] =>
+  recordKey === ""
+    ? siblings.filter((r) => !r.disabled && r.recordKey !== "").map((r) => r.recordKey)
+    : [];
+
+/** @returns the note for a sample of topic name that holds no record of the record. */
+const emptyMessage = (
+  name: string,
+  recordKey: string,
+  claimed: readonly string[],
+): string => {
+  if (recordKey !== "") return `Read no record with key ${recordKey} from ${name}.`;
+  if (claimed.length === 0) return `Read no records from ${name}.`;
+  return `Read no records from ${name} that no other record reads.`;
+};
+
+interface LastPayloadProps extends Pick<
+  ICD.LastPayloadProps,
+  "state" | "payload" | "field"
+> {
+  /** The name of the topic of the record. */
+  name: string;
+  recordKey: string;
+  /** The record keys that the other records of the topic read. */
+  claimed: readonly string[];
 }
 
-const FieldDetails = ({ device, topic, ...rest }: FieldDetailsProps) => {
+/** The last payload of a record. */
+const LastPayload = ({ name, recordKey, claimed, ...rest }: LastPayloadProps) => (
+  <ICD.LastPayload
+    {...rest}
+    pendingMessage={`Reading ${name}`}
+    emptyMessage={emptyMessage(name, recordKey, claimed)}
+  />
+);
+
+interface FieldDetailsProps extends MessagePanelProps {
+  field: ICD.TreeField;
+  /** The listen of the record, when it listens. */
+  lastPayload?: ICD.LastPayloadState;
+}
+
+const FieldDetails = ({ device, topic, lastPayload, ...rest }: FieldDetailsProps) => {
   const prefix = usePrefix(device.name, topic, rest.path);
-  return <ICD.FieldDetails {...rest} prefix={prefix} />;
+  const name = PForm.useFieldValue(topicPath(topic).name);
+  const recordKey = PForm.useFieldValue(rest.path.recordKey);
+  const siblings = PForm.useFieldValue(topicPath(topic).records);
+  const message = PForm.useFieldValue(rest.path.messages[rest.read].message);
+  const read = PForm.useFieldValue(PICD.formPath.messages[message].payload, {
+    optional: true,
+    ctx: rest.format,
+  });
+  return (
+    <ICD.FieldDetails {...rest} prefix={prefix}>
+      {lastPayload != null && read != null && read.format !== "json" && (
+        <LastPayload
+          state={lastPayload}
+          payload={read}
+          field={rest.field.key}
+          name={name}
+          recordKey={recordKey}
+          claimed={claimedOf(siblings, recordKey)}
+        />
+      )}
+    </ICD.FieldDetails>
+  );
 };
 
 /** The name of a topic. */
@@ -324,18 +387,9 @@ interface RecordDetailsProps {
   /** Makes the record read a new message of the format with no fields. */
   onFormatCreate: (format: payload.Format) => void;
   bindDisabled: boolean;
+  /** The listen of the record, when it listens. */
+  lastPayload?: ICD.LastPayloadState;
 }
-
-/** @returns the note for a sample of topic name that holds no record of the record. */
-const emptyMessage = (
-  name: string,
-  recordKey: string,
-  claimed: readonly string[],
-): string => {
-  if (recordKey !== "") return `Read no record with key ${recordKey} from ${name}.`;
-  if (claimed.length === 0) return `Read no records from ${name}.`;
-  return `Read no records from ${name} that no other record reads.`;
-};
 
 /**
  * The record key of a record. A record that reads one message also shows its timestamp,
@@ -351,17 +405,12 @@ const RecordDetails: FC<RecordDetailsProps> = ({
   onFormatChange,
   onFormatCreate,
   bindDisabled,
+  lastPayload,
 }) => {
   const isPreview = Task.useIsPreview();
   const name = PForm.useFieldValue(topicPath(topic).name);
   const recordKey = PForm.useFieldValue(path.recordKey);
   const siblings = PForm.useFieldValue(topicPath(topic).records);
-  const claimed =
-    recordKey === ""
-      ? siblings
-          .filter((r) => !r.disabled && r.recordKey !== "")
-          .map((r) => r.recordKey)
-      : [];
   const reads = PForm.useFieldValue(path.messages);
   const icdKey = PForm.useFieldValue(path.icd);
   const read = PForm.useFieldValue(
@@ -406,15 +455,13 @@ const RecordDetails: FC<RecordDetailsProps> = ({
             />
           )}
         </PForm.Section>
-        {name !== "" && read != null && read.format !== "json" && (
-          <ICD.LastPayload
-            // A sibling that claims or frees a key changes the records this one reads.
-            key={[device.key, ...claimed].join("/")}
+        {lastPayload != null && read != null && read.format !== "json" && (
+          <LastPayload
+            state={lastPayload}
             payload={read}
-            source={recordKey === "" ? name : `${name}, key ${recordKey}`}
-            pendingMessage={`Reading ${name}`}
-            emptyMessage={emptyMessage(name, recordKey, claimed)}
-            sample={(client) => lastRecord(client, device, name, recordKey, claimed)}
+            name={name}
+            recordKey={recordKey}
+            claimed={claimedOf(siblings, recordKey)}
           />
         )}
         {reads.length === 1 && (
@@ -809,6 +856,27 @@ const Records: FC<RecordsProps> = ({
     current == null ? undefined : records.find(({ key }) => key === current.source);
   const topic = rec == null ? "" : topicOf(topics, rec.key);
   const format = rec == null ? undefined : formats.get(rec.icd);
+  // The record and field panes of a record that reads one message share one listen.
+  const single = rec != null && rec.messages.length === 1 ? rec : undefined;
+  const singleFormat = PForm.useFieldValue(
+    PICD.formPath.messages[single?.messages[0].message ?? ""].payload.format,
+    { optional: true, ctx: format },
+  );
+  const recordTopic = topics.find(({ key }) => key === topic);
+  const name = recordTopic?.name ?? "";
+  const listened =
+    single != null && name !== "" && singleFormat != null && singleFormat !== "json";
+  const recordKey = single?.recordKey ?? "";
+  const claimed = claimedOf(recordTopic?.records ?? [], recordKey);
+  let source = "";
+  if (listened) source = recordKey === "" ? name : `${name}, key ${recordKey}`;
+  const lastPayloadState = ICD.useLastPayload({
+    // A sibling that claims or frees a key changes the records this one reads.
+    key: [device.key, single?.key ?? "", ...claimed].join("/"),
+    source,
+    sample: (client) => lastRecord(client, device, name, recordKey, claimed),
+  });
+  const lastPayload = listened ? lastPayloadState : undefined;
   let details = null;
   let title = null;
   let detailsPath: deep.Target<unknown> | null = null;
@@ -838,6 +906,7 @@ const Records: FC<RecordsProps> = ({
         field={current.field}
         format={format}
         device={device}
+        lastPayload={lastPayload}
       />
     );
   } else if (rec != null && format != null && current?.kind === "message") {
@@ -878,6 +947,7 @@ const Records: FC<RecordsProps> = ({
           onFormatChange={(icdKey, message) => setMessage(rec.key, icdKey, message)}
           onFormatCreate={(format) => setNewMessage(rec.key, format)}
           bindDisabled={bindDisabled}
+          lastPayload={lastPayload}
         />
       );
   }
