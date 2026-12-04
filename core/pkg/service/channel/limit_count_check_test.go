@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -76,4 +77,30 @@ var _ = Describe("Channel limit count", func() {
 			next := newIndex()
 			Expect(create(ctx, &next)).To(limitExceeded)
 		})
+
+	It("Should let a channel be deleted, and free its place in the count, after a "+
+		"commit that would make it a built-in fails", func(ctx SpecContext) {
+		ch := newIndex()
+		Expect(create(ctx, &ch)).To(Succeed())
+		rollback := errors.New("rollback")
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			builtIn := channel.Channel{
+				Name:     ch.Name,
+				DataType: ch.DataType,
+				IsIndex:  true,
+			}
+			if err := chSvc.NewWriter(tx).Declare(ctx, &builtIn); err != nil {
+				return err
+			}
+			Expect(builtIn.Key()).To(Equal(ch.Key()))
+			gorp.BeforeCommit(tx, func(context.Context) error { return rollback })
+			return nil
+		})).To(MatchError(rollback))
+		Expect(chSvc.IsBuiltIn(ch.Key())).To(BeFalse())
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return chSvc.NewWriter(tx).Delete(ctx, ch.Key(), false)
+		})).To(Succeed())
+		next := newIndex()
+		Expect(create(ctx, &next)).To(Succeed())
+	})
 })

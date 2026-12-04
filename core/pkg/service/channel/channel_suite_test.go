@@ -29,6 +29,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/types"
 )
@@ -37,6 +38,20 @@ var (
 	db  *gorp.DB
 	svc *channel.Service
 )
+
+// errRollback is the error that rolls back the transactions of bodyFails and
+// laterHookFails.
+var errRollback = errors.New("rollback")
+
+// bodyFails rolls back a transaction from its body.
+func bodyFails(gorp.Tx) error { return errRollback }
+
+// laterHookFails fails the commit of tx in a hook that runs after the hooks that the
+// transaction registered before it.
+func laterHookFails(tx gorp.Tx) error {
+	gorp.BeforeCommit(tx, func(context.Context) error { return errRollback })
+	return nil
+}
 
 func TestChannel(t *testing.T) {
 	RegisterFailHandler(Fail)
