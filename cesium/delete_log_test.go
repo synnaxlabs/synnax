@@ -966,8 +966,8 @@ var _ = Describe("Delete on the pointer log", func() {
 })
 
 var _ = Describe("Range deletes and channel deletes on the pointer log", func() {
-	It("Should keep the segment files of a key that a channel Delete drops while a "+
-		"range delete reads its cuts, until it ends", func(ctx SpecContext) {
+	It("Should remove the files of a key that a channel Delete takes while a range "+
+		"delete reads its cuts, once the range delete ends", func(ctx SpecContext) {
 		fs := newReadGateFS(xfs.NewMem())
 		db := mustOpenDBOnFS(ctx, fs, cesium.WithPointerLog())
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
@@ -999,11 +999,11 @@ var _ = Describe("Range deletes and channel deletes on the pointer log", func() 
 			)
 		}()
 		Eventually(fs.g.entered).Should(BeClosed())
-		deleteKeys(db, data)
+		Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
 		Consistently(fs.Exists).
 			WithArguments(dir).
 			WithTimeout(300*time.Millisecond).
-			Should(BeTrue(), "the range delete reads the segments of the key")
+			Should(BeTrue(), "the range delete claims the key")
 		close(fs.g.release)
 		Eventually(deleted).Should(Receive(MatchError(cesium.ErrChannelNotFound)))
 		Eventually(fs.Exists).WithArguments(dir).Should(BeFalse())

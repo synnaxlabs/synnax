@@ -172,6 +172,39 @@ describe("Arc queries", () => {
     });
   });
 
+  describe("useMultiple", () => {
+    it("should retrieve the Arcs with the keys", async () => {
+      const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
+      const { result } = await renderHookSuspended(
+        () => Arc.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the Arcs is renamed", async () => {
+      const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
+      const { result } = await renderHookSuspended(
+        () => Arc.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.arcs.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
+    });
+  });
+
   describe("useDelete", () => {
     it("should delete a single arc", async () => {
       const testArc = await client.arcs.create({

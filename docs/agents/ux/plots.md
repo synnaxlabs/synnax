@@ -1,0 +1,152 @@
+# Plots
+
+## Plot ranges
+
+- Ranges are bars in a strip above the plot. Overlapping ranges stack in lanes by start,
+  longer first, so a parent sits above its children. Three lanes are 20 px and show the
+  name. Up to four more are 4 px, with no name.
+- A bar is its range color tinted over the background, with a 1 px border in the color.
+  The name is in the range hue, centered on its cap height, and fades at its end. A side
+  cut by the plot edge has square corners and fades out over 40 px, and the name stays
+  at the edge. A fade means only "more of this range is outside the view".
+- The time sits at the bar's end with tabular digits: `T+h:mm:ss` for a running range,
+  and the short length (`10min`) for any other. The name gets the room first.
+- A running bar ends at the newest sample of a live plot, or at now. Its end is a 2 px
+  cap in the range color that bends around the corners, with a glow that pulses every
+  1.6 s, drawn at 15 Hz. 30 Hz doubled the CPU cost for no visible gain. Rejected: a
+  fade, a dot, stripes, or a hollow bar for "running", and elapsed time after the name.
+- In the plot, each range draws its start and end lines. Only a range that holds no
+  other range gets a fill, so fills do not stack. A range with no color is not drawn.
+- Hover fills the range, dims the others, and shows its name, start, end, and duration.
+  A running range shows its start, how long it has run, and its planned end if it has
+  one. The tooltip wraps a name past 240 px.
+- A click on a range zooms to it and pauses the plot. A second click on that range goes
+  back to the view and pause state from before. If the view changes between the two
+  clicks, the second click zooms in again. Clicks nest, one level per click.
+- The menu of a range starts with "Zoom to range", which does what a click does. While
+  the plot shows that zoom, the item reads "Zoom out". The tooltip hides while the menu
+  is open.
+
+## Plot breaks
+
+- On an absolute time x1 axis, each gap between ranges, past a margin on each side,
+  collapses into a seam. An x2 axis always shows true time, as the axes share one view.
+  A seam draws a 12 px grey band through the plot and the range strip, with dashed
+  edges, and a `//` centered in a gap in the axis line.
+- All segments share one tick interval. In each segment, the first tick whose full label
+  fits is an anchor with the date and time: "Nov 18 14:31". No label comes before the
+  anchor of its segment, and no label overlaps a seam or an anchor.
+- A range bar that crosses a seam draws on each side, cut at the seam with the fade of
+  the plot edge. A range wholly inside a collapsed gap draws nothing.
+- A click on a band, or on its `//` on the axis, opens the break in every plot mode. An
+  open gap keeps a faint `//` at its middle, and a click on it closes the gap. A click
+  on the plot never closes a gap, so a click on data stays a click on data.
+- When a break opens or closes, the times at the edges of the view stay in view. The
+  zoom history and the selection keep their times too.
+- The plot menu holds "Open all breaks" while a break is closed, and "Close all breaks"
+  while one is open. Reset zoom closes all breaks. The Session stores the open breaks
+  with the view, so a reload shows the same times.
+- A toggle in the plot controls hides and shows the breaks. Hidden breaks show the plot
+  in true time. The toggle resets the zoom, and it shows while the plot has a break,
+  shown or hidden. The Session stores whether the breaks hide.
+- Over a band, the tooltip lists the hidden time ("Hidden", "From", "To") and "Click to
+  show". Over a segment, it lists only the lines of that segment.
+- A measure across a closed break keeps the true ΔX and ΔY and marks ΔX with `//`. It
+  draws no oblique line and no slope, as no line joins data across a break.
+- A select drag stops at the seams of the segment where it starts. A zoom box crosses
+  seams. To select across a gap, open its break.
+
+## Plot controls
+
+- The controls on a plot hold tools for reading it: zoom, pan, select, reset zoom,
+  tooltip, the range strip, the breaks toggle, measure, and hold. Each is state of the
+  window, never saved with the plot. A setting saved with the plot goes in the toolbar,
+  even when it changes what the plot shows, such as the time mode.
+
+## Plot range select
+
+- The dialog opens above the field. The Live row holds one chip per preset and an Off
+  chip, which shows while the plot has no live window.
+- A duration typed into the search (`15s`, `2h`, `1:30`) lists a live option at the top
+  of the list. Picking it replaces the live window. Enter sets it and closes the dialog.
+
+## Plot axes
+
+- The toolbar's axes sit in a `Properties.Rail` on the left, the same rail as the
+  schematic element config. Each tab shows `LinePlot.axisIcon`: a faint plot frame with
+  the axis side drawn solid. An inset band was rejected for the first style.
+
+## Plot data tab
+
+- The labels share one column as wide as the widest label, so every field starts at one
+  edge. X1, the field people change least, sits at the end of the Ranges row, as both
+  set the x axis. Below a toolbar width of 144rem it takes its own row at the bottom.
+- The time mode, "Absolute" and "Relative" at medium size, sits right of X1. It moves
+  down with X1 below 171rem. X1 then fills its row, and the time mode lines up with the
+  right edge of Y1 and Y2. Below 76rem it shows only its icons: a clock and a timeline.
+  A change of mode resets the zoom, because a zoom in one mode means nothing in the
+  other. Rejected: the plot controls (the mode is saved), and the toolbar header (it
+  holds actions and tabs).
+- The X1 dialog floats, so it can be wider than its trigger.
+
+## Plot drops
+
+- A channel dropped on the plot area goes to Y1, on a Y axis to that axis, and on the X
+  axis becomes its channel. A string, JSON, bytes, or UUID channel has no target, as the
+  axis pickers hide these types. Both read `LinePlot.UNPLOTTABLE_DATA_TYPES`.
+
+## Plot lines tab
+
+- The aggregation and detail of a line are compact selects, not rows of buttons. The
+  trigger shows an icon and a label that says what it sets ("Min/max", "Medium detail").
+  Each option says what it does to the plot in a few words ("Keeps spikes visible"), not
+  how it works, so the dropdown stays narrow.
+- A waveform marks min/max, a sine wave marks average, and `Icon.Meter` marks the
+  detail.
+- Icon buttons alone were rejected: a user must hover each one to learn it.
+
+## Plot legend
+
+- A padded Lyra `Divider` separates the axis groups: the shared border, with 0.5rem
+  above and below. A 1 px line with no space was too heavy.
+- In relative time, each range name sits above its channels. The range name is weight
+  500 in gray l10, and a channel is weight 400 in gray l9. Only the range has a swatch.
+  When the lines use more than one axis, each channel starts with its axis ("Y1") under
+  the swatch, in the style of the axis names of the absolute legend and the Data tab:
+  weight 500 in gray l9. With one axis, the label adds nothing. Rejected: a swatch on
+  each channel (one color again and again), a guide or bar in the range color, an axis
+  at the end of the channel, and an axis icon (a small box at text size).
+- A range name wraps to a second line, then is cut. A channel name stays on one line and
+  fades. Each name is at most 40rem wide. The swatch, the T0 badge, and the eye stay on
+  the first line, 3 px or more after the name. A wrapped name keeps the full width of
+  its box, because CSS cannot shrink it to its longest line. Rejected: JS that measures
+  the lines (the legend lays out in CSS only), and range names on one line, which hides
+  the end of a long name, where names often differ.
+- The eyes take no room at rest. On hover the legend grows to the right as they fade in,
+  so no text moves.
+- Option or Alt click on an eye shows only that item, and a second one restores what was
+  hidden before. A channel hidden in all ranges shows again only in the range whose eye
+  the user clicks. A rolling window is named as its saved range is, such as "Rolling
+  5min".
+- A range's T0 badge sits at the right edge, before its eye, so the badges of all ranges
+  line up.
+- Show all is a plot menu item, shown when an item is hidden. Rejected: a "Show all (N
+  hidden)" button at the end of the legend, which took a line for an action the menu
+  already has.
+
+## Plot hover and tooltip
+
+- A name in the plot tooltip stays on one line, at most 40rem wide as in the legend, and
+  fades. A name has the color of its swatch in the legend. Rejected: two lines, which
+  double the height because each range repeats under every channel, a cut in the middle,
+  and 24rem, which cut common channel names after about 20 characters.
+- The pointer on a legend entry draws its lines twice as wide and on top. The other
+  lines draw at 25 percent over the background: the other ranges in relative time, and
+  the other channels in absolute time. The pointer on a line of the plot only makes its
+  tooltip entry bold. Rejected: a dim from the plot, which flickers as the pointer
+  crosses lines to read values.
+- The tooltip groups by channel. Under each channel, each range shows its color, name,
+  and value, from high to low. Rejected: channels under each range, and one flat list.
+- The tooltip lists as many entries as fit inside the plot, and stays inside it. The
+  last entry then reads "and N more". Rejected: a fixed count, which cuts a compare of 2
+  channels and 8 ranges, and no limit, where entries past the plot edge do not show.

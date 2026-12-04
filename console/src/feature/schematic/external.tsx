@@ -16,6 +16,7 @@ import { Panel } from "@/platform/panel";
 import type { Selector } from "@/platform/selector";
 
 export * from "@/feature/schematic/commands";
+export * from "@/feature/schematic/ContextMenu";
 export * from "@/feature/schematic/link";
 export * from "@/feature/schematic/search";
 export * from "@/feature/schematic/symbol";

@@ -18,6 +18,7 @@ import type { ReactElement } from "react";
 import { ArrangeKeys } from "@/feature/schematic/ArrangeKeys";
 import { Controller } from "@/feature/schematic/Controller";
 import { Controls } from "@/feature/schematic/Controls";
+import { Layers } from "@/feature/schematic/layers";
 import { Legend } from "@/feature/schematic/Legend";
 import { ContextMenu } from "@/feature/schematic/menu/ContextMenu";
 import { Navigate } from "@/feature/schematic/navigate";
@@ -55,8 +56,10 @@ const Internal = (): ReactElement => {
   const visible = Session.Panel.useSelectIsTabVisible();
   const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
 
-  const handleSelectionChange = (selected: string[]) =>
-    dispatch(Session.Schematic.setSelected({ key, selected }));
+  const handleSelectionChange = (
+    selected: string[],
+    { placed }: Base.SelectionOptions = {},
+  ) => dispatch(Session.Schematic.setSelected({ key, selected, placed }));
 
   const handleViewportChange = (viewport: Diagram.Viewport) =>
     dispatch(Session.Schematic.setViewport({ key, viewport }));
@@ -114,6 +117,7 @@ const Internal = (): ReactElement => {
       >
         {isCurrentlyEditable && <Diagram.Background />}
         {isCurrentlyEditable && <ArrangeKeys />}
+        {isCurrentlyEditable && <Layers.Panel />}
         <Controls />
       </Base.Schematic>
       <Legend />

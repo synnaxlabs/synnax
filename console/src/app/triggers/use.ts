@@ -17,6 +17,7 @@ import { useRef } from "react";
 import { Palette } from "@/app/palette";
 import { Vis } from "@/app/vis";
 import { Panel } from "@/feature/panel";
+import { ContextMenu } from "@/platform/context-menu";
 import { Panel as PlatformPanel } from "@/platform/panel";
 import { Selector } from "@/platform/selector";
 import { Session } from "@/session";
@@ -56,7 +57,7 @@ export const PROVIDER_PROPS = createProviderProps(Session.Runtime.ENGINE);
 const OVERLAY_TRIGGERS: Triggers.Trigger[] = [PPanel.OVERLAY_TRIGGER];
 const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
 const CLOSE_TRIGGERS: Triggers.Trigger[] = [PPanel.CLOSE_TRIGGER];
-const RENAME_TRIGGERS: Triggers.Trigger[] = [PlatformPanel.RENAME_TRIGGER];
+const RENAME_TRIGGERS: Triggers.Trigger[] = [ContextMenu.RENAME_TRIGGER];
 const CREATE_TAB_TRIGGERS: Triggers.Trigger[] = [PPanel.CREATE_TAB_TRIGGER];
 const OPEN_WINDOW_TRIGGERS: Triggers.Trigger[] = [Panel.OPEN_WINDOW_TRIGGER];
 

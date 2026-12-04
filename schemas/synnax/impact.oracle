@@ -106,7 +106,7 @@ Plan struct {
     hidden  Hidden        {
         @doc value """
             counts the entries that the caller cannot see: their records, or a folder on
-            their paths. One pick covers the ones that stop the change.
+            their paths. One pick covers each of them that offers it.
         """
     }
     token   string        {
@@ -117,7 +117,7 @@ Plan struct {
         """
     }
     records resource.ID[] {
-        @doc value "are the records that the caller deletes."
+        @doc value "are the records that the change names."
     }
 
     @doc value "is every record that a change touches, with the picks for each."

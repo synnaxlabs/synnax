@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -845,6 +846,21 @@ var _ = Describe("Writer", func() {
 			w := open(clockWriter(100, false, 5))
 			Expect(w.Close()).To(Succeed())
 			open(clockWriter(200, false, 5))
+		})
+
+		It("Should report the keys that open writers write or pin as claimed, until "+
+			"they close", func() {
+			w := open(clockWriter(100, false, 5))
+			d := open(state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 7, DataType: 4}},
+				Clock: 6,
+				Start: 100,
+			})
+			Expect(s.Claimed([]uint32{5, 6, 7, 8})).
+				To(Equal(set.New[uint32](5, 6, 7)))
+			Expect(w.Close()).To(Succeed())
+			Expect(d.Close()).To(Succeed())
+			Expect(s.Claimed([]uint32{5, 6, 7})).To(BeEmpty())
 		})
 
 		It("Should pin the clock of a writer of data against stored stamps, with no "+

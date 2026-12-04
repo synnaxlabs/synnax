@@ -635,6 +635,21 @@ var _ = Describe("Writer on the pointer log", func() {
 			Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
 			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
 		})
+		It("Should keep the files of a deleted key until its open writer closes", func(
+			ctx SpecContext,
+		) {
+			w := openWriter(ctx, 10*telem.SecondTS)
+			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(db.Delete([]cesium.ChannelKey{data})).To(Succeed())
+			Consistently(segments).WithArguments(data).Should(HaveLen(1))
+			MustSucceed2(w.Write(ctx, frame(12, 13), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+			Eventually(fs.Exists).WithArguments(dirOf(data)).Should(BeFalse())
+			reopen(ctx)
+			Expect(db.Keys()).To(ConsistOf(HaveField("Key", idx)))
+		})
 	})
 
 	It("Should refuse a stamp that does not rise", func(ctx SpecContext) {

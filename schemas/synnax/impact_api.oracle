@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
 import "schemas/synnax/group"
 import "schemas/synnax/impact"
 import "schemas/synnax/resource"
@@ -40,6 +41,21 @@ Change union on type {
             parents, then deletes the folders.
         """
     }
+    move_channels {
+        channels channel.Key[] {
+            @doc value "are the channels to move."
+        }
+        group    group.Key?    {
+            @doc value """
+                is the channel folder to move the channels to. Absent moves them out of
+                any folder.
+            """
+        }
+
+        @doc value """
+            moves channels to a channel folder, and heals each tombstone at a new path.
+        """
+    }
 
     @doc value "is a change that a plan covers."
 }
@@ -66,6 +82,13 @@ Response union on type {
 
         @doc value "answers an ungroup of channel folders."
     }
+    move_channels {
+        plan impact.Plan {
+            @doc value "is the plan of the move."
+        }
+
+        @doc value "answers a move of channels."
+    }
 
     @doc value "is the plan of a change, under the type of the change."
 }
@@ -81,7 +104,7 @@ PlanRequest struct {
         @ts preserve_keys
     }
     hidden impact.Effect?             {
-        @doc value "is the pick for every hidden entry that stops the change."
+        @doc value "is the pick for every hidden entry that offers it."
     }
 
     @doc value "asks what a change would do with the caller's picks."
@@ -103,7 +126,7 @@ ApplyRequest struct {
         @ts preserve_keys
     }
     hidden impact.Effect?             {
-        @doc value "is the pick for every hidden entry that stops the change."
+        @doc value "is the pick for every hidden entry that offers it."
     }
 
     @doc value "carries out a change with the caller's picks."
