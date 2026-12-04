@@ -33,6 +33,7 @@ const renderCommands = ({ focused = false, ...props }: RenderProps): void => {
     setFitViewOnResize: noop,
     fitViewOptions: {},
     hasFocus: () => focused,
+    hoveredNode: () => null,
     zoom: noop,
     onSnapChange: noop,
   };
