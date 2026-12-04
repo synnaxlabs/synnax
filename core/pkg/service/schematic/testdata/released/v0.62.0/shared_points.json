@@ -49,7 +49,7 @@
       }
     },
     {
-      "key": "drain_a",
+      "key": "pipe_drain_a",
       "source": {
         "node": "tank",
         "param": "4"
@@ -65,7 +65,7 @@
       }
     },
     {
-      "key": "drain_b",
+      "key": "pipe_drain_b",
       "source": {
         "node": "drain_b",
         "param": "1"
