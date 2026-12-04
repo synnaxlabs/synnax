@@ -18,14 +18,17 @@ import pytest
 
 from agent_progress import (
     Progress,
-    cut,
     exists,
     latest_run,
     load,
     merge,
+    pack,
     packages,
+    plan,
     slices,
     start,
+    unfinished,
+    week,
 )
 
 SCRIPT = Path(__file__).parent.parent / "agent_progress.py"
@@ -267,17 +270,98 @@ class TestSlices:
         assert slices({}, 100) == []
 
 
-class TestCut:
-    """Tests for the units that make the first slice."""
+class TestPack:
+    """Tests for packing units into slices of at most a number of lines."""
 
-    def test_should_take_the_fewest_units_that_hold_the_lines(self) -> None:
-        assert cut(["a\t40", "b\t40", "c\t40", "d\t40"], 100) == 3
+    def test_should_fill_each_slice_up_to_the_limit(self) -> None:
+        units = [("a", 40), ("b", 40), ("c", 40), ("d", 10)]
+        assert pack(units, 100) == [[("a", 40), ("b", 40)], [("c", 40), ("d", 10)]]
 
-    def test_should_take_at_least_one_unit(self) -> None:
-        assert cut(["a\t500", "b\t1"], 100) == 1
+    def test_should_give_a_unit_over_the_limit_its_own_slice(self) -> None:
+        units = [("a", 10), ("b", 500), ("c", 10)]
+        assert pack(units, 100) == [[("a", 10)], [("b", 500)], [("c", 10)]]
 
-    def test_should_take_every_unit_when_they_hold_too_few(self) -> None:
-        assert cut(["a\t1", "b\t1"], 100) == 2
+    def test_should_return_no_slices_for_no_units(self) -> None:
+        assert pack([], 100) == []
+
+
+def _slice(id: str, day: int, units: list[str]) -> dict[str, Any]:
+    area = id.rsplit("-", 1)[0]
+    return {
+        "id": id,
+        "area": area,
+        "day": day,
+        "units": units,
+        "lines": [1] * len(units),
+    }
+
+
+class TestWeek:
+    """Tests for giving each slice of the areas a day of the week."""
+
+    def test_should_spread_the_slices_over_the_days_in_order(self) -> None:
+        areas = {"a": [(f"a/{i}", 60) for i in range(5)], "b": [("b", 10)]}
+        got = week(areas, 100)
+        assert [(s["id"], s["day"]) for s in got] == [
+            ("a-1", 0),
+            ("a-2", 1),
+            ("a-3", 2),
+            ("a-4", 3),
+            ("a-5", 4),
+            ("b-1", 5),
+        ]
+        assert got[0]["units"] == ["a/0"]
+        assert got[0]["lines"] == [60]
+
+    def test_should_wrap_after_seven_days(self) -> None:
+        areas = {"a": [(f"a/{i}", 60) for i in range(9)]}
+        assert [s["day"] for s in week(areas, 100)] == [0, 1, 2, 3, 4, 5, 6, 0, 1]
+
+
+class TestUnfinished:
+    """Tests for the slices of the last run that its attempts did not finish."""
+
+    def test_should_keep_the_units_the_run_did_not_finish(self) -> None:
+        previous = {"run": "7", "slices": [_slice("a-1", 0, ["x", "y", "z"])]}
+        progress = {"a-1": Progress(done=["x"], run="7", run_done=["x", "z"])}
+        assert unfinished(previous, progress) == [_slice("a-1", 0, ["y"])]
+
+    def test_should_drop_a_finished_slice(self) -> None:
+        previous = {"run": "7", "slices": [_slice("a-1", 0, ["x"])]}
+        progress = {"a-1": Progress(run="7", run_done=["x"])}
+        assert unfinished(previous, progress) == []
+
+    def test_should_keep_every_unit_with_no_progress_of_the_run(self) -> None:
+        """Progress of an older run is what a session that wrote nothing leaves."""
+        s = _slice("a-1", 0, ["x", "y"])
+        previous = {"run": "7", "slices": [s, _slice("b-1", 1, ["z"])]}
+        progress = {"a-1": Progress(run="6", run_done=["x", "y"]), "b-1": None}
+        assert unfinished(previous, progress) == [s, _slice("b-1", 1, ["z"])]
+
+    def test_should_carry_nothing_with_no_last_plan(self) -> None:
+        assert unfinished(None, {}) == []
+
+
+class TestPlan:
+    """Tests for the slices that run on a day."""
+
+    def test_should_run_the_carried_slices_first_then_the_day(self) -> None:
+        slices_of_week = [_slice("a-1", 0, ["x"]), _slice("a-2", 1, ["y"])]
+        carried = [_slice("b-1", 4, ["z"])]
+        assert plan(slices_of_week, 1, carried) == [
+            _slice("b-1", 4, ["z"]),
+            _slice("a-2", 1, ["y"]),
+        ]
+
+    def test_should_run_a_slice_of_the_day_whole_when_it_carried_over(self) -> None:
+        slices_of_week = [_slice("a-1", 0, ["x", "y"])]
+        carried = [_slice("a-1", 0, ["y"])]
+        assert plan(slices_of_week, 0, carried) == slices_of_week
+
+    def test_should_fail_above_the_matrix_limit(self) -> None:
+        slices_of_week = [_slice(f"a-{i}", 0, ["x"]) for i in range(257)]
+        with pytest.raises(ValueError, match="257 slices"):
+            plan(slices_of_week, 0, [])
 
 
 class TestMain:
@@ -302,25 +386,69 @@ class TestMain:
         ).stdout
         assert out == "core\n"
 
-    def test_should_list_the_units_of_tracked_source_files(self, repo: Path) -> None:
-        """Should skip test files, other files, untracked files, and excluded
-        paths, and keep the files of a tests directory."""
+    def test_should_plan_the_tracked_source_files(self, repo: Path) -> None:
+        """Should skip test files, generated files, other files, untracked files, and
+        excluded paths, and keep the files of a tests directory."""
         (repo / "core/pkg/a_test.go").write_text("package x\n" * 50)
         (repo / "core/pkg/notes.md").write_text("text\n" * 50)
+        (repo / "core/pkg/gen.go").write_text("// Code generated. DO NOT EDIT.\n" * 9)
         (repo / "core/untracked.go").write_text("package x\n" * 50)
         (repo / "core/tests").mkdir()
         (repo / "core/tests/case.py").write_text("x = 1\n")
+        (repo / "areas.json").write_text(
+            json.dumps({"core": ["core", ":(exclude)core/main.go"], "x": ["x"]})
+        )
         subprocess.run(["git", "init", "-q"], check=True, cwd=repo)
         tracked = ["core/pkg", "core/main.go", "core/tests", "x"]
         subprocess.run(["git", "add", *tracked], check=True, cwd=repo)
-        args = ["slices", "--max-lines", "3", "core", ":(exclude)core/main.go"]
-        assert run(*args, cwd=repo) == "core\t3\n"
+        out = repo / "plan/plan.json"
+        args = ["plan", "--areas", "areas.json", "--day", "0", "--max-lines", "3"]
+        printed = run(*args, "--run", "7", "--out", out, cwd=repo)
+        core = {"id": "core-1", "area": "core", "day": 0, "units": ["core"]}
+        assert json.loads(printed) == [{**core, "lines": [3]}]
+        assert json.loads(out.read_text()) == {
+            "run": "7",
+            "slices": [{**core, "lines": [3]}],
+        }
 
-    def test_should_mark_the_end_of_the_slice(self, tmp_path: Path) -> None:
-        units = tmp_path / "units.txt"
-        units.write_text("a\t3\nb\t3\nc\t3\n")
-        out = run("start", "--units", units, "--slice-lines", "5", cwd=tmp_path)
-        assert out == "a\t3\nb\t3\n\nc\t3\n"
+    def test_should_plan_the_unfinished_slices_of_the_last_run(
+        self, repo: Path
+    ) -> None:
+        (repo / "areas.json").write_text(json.dumps({"x": ["x"]}))
+        subprocess.run(["git", "init", "-q"], check=True, cwd=repo)
+        subprocess.run(["git", "add", "x"], check=True, cwd=repo)
+        last = repo / "last"
+        (last / "bug-hunt-plan").mkdir(parents=True)
+        old = {"id": "y-2", "area": "y", "day": 3, "units": ["y/a", "y/b"]}
+        (last / "bug-hunt-plan/plan.json").write_text(
+            json.dumps({"run": "7", "slices": [{**old, "lines": [1, 2]}]})
+        )
+        (last / "progress-bug-hunt-y-2").mkdir()
+        (last / "progress-bug-hunt-y-2/progress.json").write_text(
+            json.dumps({"run": "7", "run_done": ["y/a"]})
+        )
+        args: list[str | Path] = ["plan", "--areas", "areas.json", "--day", "1"]
+        args += ["--previous", last]
+        assert json.loads(run(*args, cwd=repo)) == [
+            {**old, "units": ["y/b"], "lines": [2]}
+        ]
+
+    def test_should_fail_with_no_matrix_for_too_many_slices(self, repo: Path) -> None:
+        for i in range(7 * 257 - 1):  # With x/go/x.go, day 0 gets 257.
+            (repo / f"x/f{i}.go").write_text("package x\n")
+        (repo / "areas.json").write_text(json.dumps({"x": ["x"]}))
+        subprocess.run(["git", "init", "-q"], check=True, cwd=repo)
+        subprocess.run(["git", "add", "x"], check=True, cwd=repo)
+        args = ["plan", "--areas", "areas.json", "--day", "0", "--max-lines", "1"]
+        result = subprocess.run(
+            [sys.executable, SCRIPT, *args],
+            capture_output=True,
+            text=True,
+            cwd=repo,
+        )
+        assert result.returncode == 1
+        assert "257 slices are more than 256 matrix jobs" in result.stderr
+        assert result.stdout == ""
 
     def test_should_run_with_no_previous_file(self, repo: Path) -> None:
         assert run("start", "--previous", "missing.json", cwd=repo) == ""

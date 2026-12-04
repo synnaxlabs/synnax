@@ -7,16 +7,17 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Calls one agent per code area twice a week to find and fix real bugs. The areas are in
-# .github/agents/bug-hunt-areas.json. Each run reads a slice of about 5,000 source lines
-# of its area in full, and the next run starts where it stopped. Once every area ends,
-# the run posts the PRs it opened to Slack.
+# Calls one agent per slice of code each day to find and fix real bugs. The plan job
+# splits the areas in .github/agents/bug-hunt-areas.json into slices of about 5,000
+# source lines, and each slice runs on the same weekday, so each week reads all the
+# code. A slice that a run did not finish runs again the next day. Once every slice
+# ends, the run posts the PRs it opened to Slack.
 
 name: Agent - Bug hunt
 
 on:
   schedule:
-    - cron: "0 6 * * 1,4" # Mondays and Thursdays, 6am UTC
+    - cron: "0 6 * * *" # Daily, 6am UTC
   workflow_dispatch:
 
 permissions: {}
@@ -27,74 +28,74 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  prompt:
-    name: Write the prompts
+  plan:
+    name: Plan the slices
     runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
     outputs:
-      areas: ${{ steps.prompt.outputs.areas }}
-      prompts: ${{ steps.prompt.outputs.prompts }}
-    # Each area can wait up to 40 seconds on a failed progress download.
-    timeout-minutes: 30
+      slices: ${{ steps.plan.outputs.slices }}
+      instructions: ${{ steps.plan.outputs.instructions }}
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      # Each area splits into units of at most 5,000 lines. The units rotate between
-      # runs, and the first units of about 5,000 lines are the slice the run must read.
-      - name: Write the prompts
-        id: prompt
+      # Without the last run's plan and progress, no slice carries over.
+      - name: Read the last run
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          AREAS: .github/agents/bug-hunt-areas.json
         run: |
-          # Prints the units of the area in the order to work them, from the progress
-          # of the last run of the area on main.
-          start() {
-            local name="progress-bug-hunt-$1" dir="$RUNNER_TEMP/progress/$1"
-            python3 -I .github/scripts/agent_progress.py fetch "$name" "$dir" \
-              --repo "$GITHUB_REPOSITORY" || true
-            python3 -I .github/scripts/agent_progress.py start --units "$2" \
-              --previous "$dir/progress.json" --slice-lines 5000
-          }
-          echo "areas=$(jq --compact-output keys_unsorted "$AREAS")" >> "$GITHUB_OUTPUT"
-          prompts='{}'
-          for area in $(jq --raw-output 'keys_unsorted[]' "$AREAS"); do
-            mapfile -t specs < <(jq --raw-output --arg a "$area" '.[$a][]' "$AREAS")
-            python3 -I .github/scripts/agent_progress.py slices "${specs[@]}" \
-              > "$RUNNER_TEMP/$area.txt"
-            prompt=$(
-              cat .github/agents/bug-hunt.md
-              printf "\n## Your area\n\nYour area is \`%s\`, the git pathspecs" "$area"
-              printf " \`%s\`" "${specs[@]}"
-              printf '.\n\n### Your slice\n\n'
-              while IFS=$'\t' read -r unit lines; do
-                if [ -z "$unit" ]; then
-                  printf '\n### Then, while time remains\n\n'
-                else
-                  printf -- "- \`%s\` (%s lines)\n" "$unit" "$lines"
-                fi
-              done < <(start "$area" "$RUNNER_TEMP/$area.txt")
-            )
-            prompts=$(jq --compact-output --arg a "$area" --arg p "$prompt" \
-              '. + {($a): $p}' <<< "$prompts")
-          done
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow agent.bugs.yaml \
+            --branch main --status completed --limit 1 --json databaseId \
+            --jq '.[0].databaseId // empty')
+          if [ -n "$run" ]; then
+            timeout 600 gh run download "$run" --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/last" --pattern bug-hunt-plan \
+              --pattern 'progress-bug-hunt-*'
+          fi
+
+      # GitHub runs at most 256 jobs from one matrix, and the plan fails above that.
+      - name: Plan the slices
+        id: plan
+        run: |
+          python3 -I .github/scripts/agent_progress.py plan \
+            --areas .github/agents/bug-hunt-areas.json \
+            --day "$(( $(date -u +%u) % 7 ))" --previous "$RUNNER_TEMP/last" \
+            --run "$GITHUB_RUN_ID" --out "$RUNNER_TEMP/plan/plan.json" \
+            > "$RUNNER_TEMP/slices.json"
+          slices=$(jq --compact-output 'map(. + {list: ([.units, .lines]
+            | transpose | map("- \u0060\(.[0])\u0060 (\(.[1]) lines)") | join("\n"))})' \
+            "$RUNNER_TEMP/slices.json")
+          echo "slices=$slices" >> "$GITHUB_OUTPUT"
           EOF=$(openssl rand -hex 16)
-          printf 'prompts<<%s\n%s\n%s\n' "$EOF" "$prompts" "$EOF" >> "$GITHUB_OUTPUT"
+          {
+            echo "instructions<<$EOF"
+            cat .github/agents/bug-hunt.md
+            echo "$EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload the plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bug-hunt-plan
+          path: ${{ runner.temp }}/plan/plan.json
+          retention-days: 30
 
   agent:
-    name: Agent (${{ matrix.area }})
-    needs: prompt
+    name: Agent (${{ matrix.slice.id }})
+    needs: plan
+    if: needs.plan.outputs.slices != '[]'
     strategy:
       fail-fast: false
       matrix:
-        area: ${{ fromJSON(needs.prompt.outputs.areas) }}
+        slice: ${{ fromJSON(needs.plan.outputs.slices) }}
     concurrency:
-      group: agent-bug-hunt-${{ matrix.area }}
+      group: agent-bug-hunt-${{ matrix.slice.id }}
       cancel-in-progress: false
     permissions:
       actions: read
@@ -105,14 +106,21 @@ jobs:
     uses: ./.github/workflows/agent.yaml
     with:
       prompt: |
-        ${{ fromJSON(needs.prompt.outputs.prompts)[matrix.area] }}
+        ${{ needs.plan.outputs.instructions }}
+
+        ## Your slice
+
+        Your area is `${{ matrix.slice.area }}`, and your slice is
+        `${{ matrix.slice.id }}`. Its units:
+
+        ${{ matrix.slice.list }}
 
         The reviewer for a `review/human` PR is
         `${{ vars.AGENT_REVIEWER || 'pjdotson' }}`.
         End each PR body with the line `Bug hunt run ${{ github.run_id }}`.
       agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
       output: report
-      progress: progress-bug-hunt-${{ matrix.area }}
+      progress: progress-bug-hunt-${{ matrix.slice.id }}
       setup: .github/agents/setup.sh
       timeout-minutes: 240
     secrets:
@@ -154,9 +162,9 @@ jobs:
             | (tier("review/bot")) as $bot
             | (map(select(all(.labels[]; .name | startswith("review/") | not))))
               as $none
-            | (if $result == "success" then "Every area finished."
-               else "Some areas did not finish (\($result))." end) as $areas
-            | ["*Bug hunt*: \(length) PRs opened. \($areas) <\($run)|Run>",
+            | (if $result == "success" then "Every slice finished."
+               else "Some slices did not finish (\($result))." end) as $slices
+            | ["*Bug hunt*: \(length) PRs opened. \($slices) <\($run)|Run>",
                "Label - Classify can still raise a tier and request a review."]
             + (if ($human | length) > 0
                then ["", "*Needs your review*"] + ($human | map(line)) else [] end)
@@ -173,7 +181,7 @@ jobs:
 
   relay-failure:
     name: Relay the failure
-    needs: [prompt, agent, slack]
+    needs: [plan, agent, slack]
     if: always() && contains(needs.*.result, 'failure')
     permissions:
       actions: write

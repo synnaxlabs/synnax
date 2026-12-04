@@ -11,11 +11,12 @@
 
 Usage: agent_progress.py fetch <artifact> <dir>
        agent_progress.py start [--previous <progress.json>] [--units <file>]
-       [--root <dir>] [--flat] [--slice-lines <n>]
+       [--root <dir>] [--flat]
        agent_progress.py merge --previous <progress.json> --current <progress.json>
        --out <progress.json> [--run <id>] [--root <dir>]
        git diff --numstat --no-renames <base> HEAD | agent_progress.py packages
-       agent_progress.py slices [--max-lines <n>] [--root <dir>] <pathspec>...
+       agent_progress.py plan --areas <areas.json> --day <0-6> [--previous <dir>]
+       [--run <id>] [--out <plan.json>] [--max-lines <n>] [--root <dir>]
 
 A progress file is the JSON object `{"done": [...], "not_reached": [...]}`. Each entry
 is a path from the repository root. An entry `<dir>/*` means the files directly in
@@ -39,12 +40,16 @@ counts as a first run.
 `packages` prints the directories of the changed source files, most added lines first.
 It skips generated files.
 
-`slices` splits the source files that git pathspecs match, less test files and
-generated files, into units of at most `--max-lines` lines, and prints each with its
-lines after a tab. A unit is a directory, `<dir>/*` for the files directly in a
-directory over the limit, or one of those files when together they are over the limit
-too. With `--slice-lines`, `start` reads these lines and prints an empty line after the
-first units that hold that many lines: the slice the run reads first.
+`plan` splits the source files of each area, less test files and generated files,
+into units of at most `--max-lines` lines. A file whose first lines hold `DO NOT
+EDIT` is generated. A unit is a directory, `<dir>/*` for the
+files directly in a directory over the limit, or one of those files when together they
+are over the limit too. It packs the units of each area into slices of at most
+`--max-lines` lines, gives slice `i` of the week the day `i % 7`, and prints the slices
+of `--day` as a JSON matrix. With `--previous`, the directory of the last run's plan
+(`bug-hunt-plan/plan.json`) and progress (`progress-bug-hunt-<id>/progress.json`), it
+adds the units of each slice of the last run that its attempts did not finish. It
+writes the plan to `--out`, and fails when the matrix holds more than 256 slices.
 """
 
 import argparse
@@ -52,6 +57,7 @@ import json
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
@@ -77,6 +83,9 @@ TESTS = (
     "*/mock_api.h",
     "*/testutil.h",
 )
+# A file with this text in its first lines is generated, as Go's convention marks it.
+GENERATED_MARK = b"DO NOT EDIT"
+_HEAD_LINES = 20
 # The most `done` entries a progress file keeps.
 MAX_DONE = 5_000
 _TIMEOUT = 20
@@ -258,17 +267,6 @@ def packages(numstat: str) -> list[str]:
     return [d for d, n in sorted(added.items(), key=lambda i: (-i[1], i[0])) if n > 0]
 
 
-def cut(units: list[str], lines: int) -> int:
-    """Returns how many of the units, each a path, a tab, and a line count, make the
-    first slice: the fewest that hold the lines, and at least one."""
-    held = 0
-    for i, unit in enumerate(units):
-        held += int(unit.split("\t")[1])
-        if held >= lines:
-            return i + 1
-    return len(units)
-
-
 def slices(lines: dict[str, int], max_lines: int) -> list[tuple[str, int]]:
     """Returns the units of the files, given as paths to their line counts, with the
     lines of each, in path order."""
@@ -310,8 +308,88 @@ def _count_lines(root: Path, pathspecs: list[str]) -> dict[str, int]:
         if any(fnmatch(path, t) for t in TESTS):
             continue
         with (root / path).open("rb") as f:
-            lines[path] = sum(1 for _ in f)
+            head = [f.readline() for _ in range(_HEAD_LINES)]
+            if any(GENERATED_MARK in line for line in head):
+                continue
+            lines[path] = sum(1 for line in head if line) + sum(1 for _ in f)
     return lines
+
+
+# The most jobs GitHub runs from one matrix.
+MAX_MATRIX = 256
+
+
+def pack(units: list[tuple[str, int]], max_lines: int) -> list[list[tuple[str, int]]]:
+    """Returns the units in order, packed into slices of at most `max_lines` lines. A
+    unit over the limit is a slice of its own."""
+    packed: list[list[tuple[str, int]]] = []
+    held = 0
+    for unit in units:
+        if not packed or held + unit[1] > max_lines:
+            packed.append([])
+            held = 0
+        packed[-1].append(unit)
+        held += unit[1]
+    return packed
+
+
+def week(
+    areas: dict[str, list[tuple[str, int]]], max_lines: int
+) -> list[dict[str, Any]]:
+    """Returns every slice of the areas, in area order, each with the day of the week
+    it runs on."""
+    out: list[dict[str, Any]] = []
+    for area, units in areas.items():
+        for i, held in enumerate(pack(units, max_lines)):
+            out.append(
+                {
+                    "id": f"{area}-{i + 1}",
+                    "area": area,
+                    "day": len(out) % 7,
+                    "units": [u for u, _ in held],
+                    "lines": [n for _, n in held],
+                }
+            )
+    return out
+
+
+def unfinished(
+    previous: dict[str, Any] | None, progress: Mapping[str, Progress | None]
+) -> list[dict[str, Any]]:
+    """Returns each slice of the previous plan with the units its run did not finish,
+    from the progress of each slice by ID."""
+    if previous is None:
+        return []
+    out = []
+    for s in previous.get("slices", []):
+        p = progress.get(s["id"])
+        done = set(p.run_done) if p and p.run == previous.get("run") else set()
+        kept = [i for i, u in enumerate(s["units"]) if u not in done]
+        if kept:
+            units = [s["units"][i] for i in kept]
+            out.append({**s, "units": units, "lines": [s["lines"][i] for i in kept]})
+    return out
+
+
+def plan(
+    slices_of_week: list[dict[str, Any]], day: int, carried: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Returns the slices that run on the day: the unfinished slices of the last run,
+    then the slices of the day."""
+    today = [s for s in slices_of_week if s["day"] == day]
+    ids = {s["id"] for s in today}
+    out = [s for s in carried if s["id"] not in ids] + today
+    if len(out) > MAX_MATRIX:
+        raise ValueError(f"{len(out)} slices are more than {MAX_MATRIX} matrix jobs")
+    return out
+
+
+def _load_json(path: Path) -> dict[str, Any] | None:
+    try:
+        raw = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+    return raw if isinstance(raw, dict) else None
 
 
 def main() -> None:
@@ -326,7 +404,6 @@ def main() -> None:
     start_parser.add_argument("--units", type=Path)
     start_parser.add_argument("--root", type=Path, default=Path("."))
     start_parser.add_argument("--flat", action="store_true")
-    start_parser.add_argument("--slice-lines", type=int)
     merge_parser = commands.add_parser("merge")
     merge_parser.add_argument("--previous", type=Path, required=True)
     merge_parser.add_argument("--current", type=Path, required=True)
@@ -334,15 +411,35 @@ def main() -> None:
     merge_parser.add_argument("--run", default="")
     merge_parser.add_argument("--root", type=Path, default=Path("."))
     commands.add_parser("packages")
-    slices_parser = commands.add_parser("slices")
-    slices_parser.add_argument("--max-lines", type=int, default=5_000)
-    slices_parser.add_argument("--root", type=Path, default=Path("."))
-    slices_parser.add_argument("pathspecs", nargs="+")
+    plan_parser = commands.add_parser("plan")
+    plan_parser.add_argument("--areas", type=Path, required=True)
+    plan_parser.add_argument("--day", type=int, choices=range(7), required=True)
+    plan_parser.add_argument("--previous", type=Path)
+    plan_parser.add_argument("--run", default="")
+    plan_parser.add_argument("--out", type=Path)
+    plan_parser.add_argument("--max-lines", type=int, default=5_000)
+    plan_parser.add_argument("--root", type=Path, default=Path("."))
     args = parser.parse_args()
-    if args.command == "slices":
-        counted = _count_lines(args.root, args.pathspecs)
-        for unit, count in slices(counted, args.max_lines):
-            print(f"{unit}\t{count}")
+    if args.command == "plan":
+        areas = {
+            area: slices(_count_lines(args.root, specs), args.max_lines)
+            for area, specs in json.loads(args.areas.read_text()).items()
+        }
+        previous, progress = None, {}
+        if args.previous is not None:
+            previous = _load_json(args.previous / "bug-hunt-plan/plan.json")
+            for s in previous.get("slices", []) if previous else []:
+                name = f"progress-bug-hunt-{s['id']}/progress.json"
+                progress[s["id"]] = load(args.previous / name)
+        carried = unfinished(previous, progress)
+        try:
+            matrix = plan(week(areas, args.max_lines), args.day, carried)
+        except ValueError as e:
+            sys.exit(str(e))
+        if args.out is not None:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(json.dumps({"run": args.run, "slices": matrix}))
+        print(json.dumps(matrix, separators=(",", ":")))
         return
     if args.command == "packages":
         for package in packages(sys.stdin.read()):
@@ -362,10 +459,7 @@ def main() -> None:
     units = None
     if args.units is not None:
         units = [u.strip() for u in args.units.read_text().splitlines() if u.strip()]
-    entries = start(load(args.previous), args.root, units, flat=args.flat)
-    if args.slice_lines is not None and entries:
-        entries.insert(cut(entries, args.slice_lines), "")
-    for entry in entries:
+    for entry in start(load(args.previous), args.root, units, flat=args.flat):
         print(entry)
 
 
