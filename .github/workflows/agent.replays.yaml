@@ -53,8 +53,7 @@ jobs:
   report:
     name: File the problems
     needs: triage
-    # Runs after a failed agent too, so Slack hears of it on a dispatched run.
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.triage.result == 'success' }}
     # Ubuntu 26.04 ships libgcrypt 1.12.0, which can reject the imported report key with
     # "Bad secret key" on its first use. libgcrypt 1.12.1 fixes this.
     runs-on: ubuntu-24.04
@@ -70,7 +69,6 @@ jobs:
 
       - name: File the problems
         env:
-          TRIAGE: ${{ needs.triage.result }}
           REPORT: ${{ needs.triage.outputs.report }}
           REPORT_PRIVATE_KEY: ${{ secrets.SECURITY_REPORT_PRIVATE_KEY }}
           LINEAR_CLIENT_ID: ${{ secrets.LINEAR_CLIENT_ID }}

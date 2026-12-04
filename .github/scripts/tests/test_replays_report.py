@@ -106,12 +106,22 @@ class TestParse:
             "Here is the report: {}",
             "{}\n\nAll recordings read.",
             "A note with {{ braces }}.\n{}",
+            'The error was {{"code": 1}}.\n{}',
+            '{}\n\nAn event:\n```json\n{{"type": "crash"}}\n```',
         ],
     )
     def test_should_read_a_report_with_prose_around_it(self, wrap: str) -> None:
-        """Should find the JSON when the model writes text around it."""
+        """Should find the JSON when the model writes text and other JSON around it."""
         parsed = parse(wrap.format(report(problem())))
         assert len(parsed.problems) == 1
+
+    def test_should_not_read_a_problem_of_a_cut_report_as_the_report(self) -> None:
+        """Should name a report cut after a whole problem as JSON that does not parse,
+        not take the problem object as the report."""
+        text = report(problem(), problem(groups=[OTHER], error_issues=[]))
+        cut = text[: text.rindex('"groups"')]
+        with pytest.raises(Invalid, match="JSON that does not parse"):
+            parse(cut)
 
     @pytest.mark.parametrize(
         ("text", "reason"),
@@ -479,27 +489,16 @@ class TestMain:
             "Weekly recording triage failed: the report is empty. https://run"
         ]
 
-    @pytest.mark.parametrize(
-        ("triage", "reason"),
-        [
-            ("failure", "the agent run failed, so there is no report"),
-            ("success", "the agent run gave no report"),
-        ],
-    )
     def test_should_tell_slack_when_the_agent_gave_no_report(
-        self,
-        encrypt: Encrypt,
-        monkeypatch: pytest.MonkeyPatch,
-        triage: str,
-        reason: str,
+        self, encrypt: Encrypt, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Should name an agent run that failed or gave no output, not a bad report."""
-        monkeypatch.setenv("TRIAGE", triage)
+        """Should name an agent run with no output, not a report that fails to
+        decrypt."""
         monkeypatch.setenv("REPORT", "")
         linear = FakeLinear()
         assert main([], linear, open_token) == 1
         assert linear.slack() == [
-            f"Weekly recording triage failed: {reason}. https://run"
+            "Weekly recording triage failed: the agent run gave no report. https://run"
         ]
 
     def test_should_tell_slack_and_raise_when_linear_fails(
