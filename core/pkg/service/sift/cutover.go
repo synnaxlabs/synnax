@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"uuid"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
@@ -21,8 +22,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	xnet "github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
@@ -35,11 +38,12 @@ type legacyProperties struct {
 }
 
 // DeviceMigration returns the migration that moves each Sift device of legacy into the
-// environment table, under device.TypedKey of its key. The environment keeps the
-// secret of the device's API key and its status. A device whose properties do not
-// decode, whose URI does not parse, or whose environment is invalid is quarantined.
-// Legacy devices stay in legacy, as task configs and upload statuses still reference
-// them. A device that already has an environment is skipped.
+// environment table, under device.TypedKey of its key, and deletes the device. The
+// environment keeps the secret of the device's API key and its status. A device whose
+// properties do not decode, whose URI does not parse, or whose environment is invalid
+// is quarantined. A device that already has an environment is skipped. A stream config
+// whose device did not move loses its environment, and each upload status takes the
+// key of the environment of its device.
 func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 	return migrate.New(
 		"v63_sift_typed_environments",
@@ -57,12 +61,19 @@ func (s *Service) DeviceMigration(legacy *device.Service) gorp.Migration {
 				Exec(ctx, tx); err != nil {
 				return err
 			}
+			w := legacy.NewWriter(tx)
 			for _, d := range rows {
 				if err := s.move(ctx, tx, ins, d); err != nil {
 					return err
 				}
+				if err := w.Delete(ctx, d.Key); err != nil {
+					return err
+				}
 			}
-			return nil
+			if err := s.clearMissingEnvironments(ctx, tx, ins); err != nil {
+				return err
+			}
+			return s.rekeyUploads(ctx, tx)
 		},
 	)
 }
@@ -139,4 +150,73 @@ func parseURI(uri string) (xnet.Address, error) {
 	}
 	addr.Port = new(uint16(p))
 	return addr, nil
+}
+
+// clearMissingEnvironments clears the environment of each stored stream config whose
+// environment does not exist, as its device did not move.
+func (s *Service) clearMissingEnvironments(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+) error {
+	var cfgs []StreamConfig
+	if err := gorp.NewRetrieve[uuid.UUID, StreamConfig]().
+		Entries(&cfgs).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	keys := make(set.Set[environment.Key])
+	for _, c := range cfgs {
+		if c.Device != nil {
+			keys.Add(*c.Device)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	var found []environment.Environment
+	if err := s.Environments.NewRetrieve().
+		Where(environment.MatchKeys(keys.Slice()...)).
+		SkipMissingKeys().
+		Entries(&found).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for _, e := range found {
+		keys.Remove(e.Key)
+	}
+	var cleared []StreamConfig
+	for _, c := range cfgs {
+		if c.Device == nil || !keys.Contains(*c.Device) {
+			continue
+		}
+		ins.L.Warn(
+			"cleared the environment of a Sift stream config, as its device did not move",
+			zap.Stringer("config", c.Key),
+			zap.Stringer("environment", *c.Device),
+		)
+		c.Device = nil
+		cleared = append(cleared, c)
+	}
+	return gorp.WrapWriter[uuid.UUID, StreamConfig](tx).Set(ctx, cleared...)
+}
+
+// rekeyUploads sets the device of each upload status to device.TypedKey of the legacy
+// device key it holds. It reads the details as a map, as a legacy key need not decode
+// as an environment key.
+func (s *Service) rekeyUploads(ctx context.Context, tx gorp.Tx) error {
+	var uploads []status.Status[map[string]any]
+	if err := s.cfg.Status.NewRetrieve[map[string]any]().
+		WherePrefix(uploadKeyPrefix).
+		Entries(&uploads).
+		Exec(ctx, tx); err != nil {
+		return err
+	}
+	for i := range uploads {
+		d := uploads[i].Details
+		if legacyKey, ok := d["device"].(string); ok && legacyKey != "" {
+			d["device"] = device.TypedKey(legacyKey).String()
+		}
+	}
+	return s.cfg.Status.NewWriter(tx).SetMany(ctx, &uploads)
 }
