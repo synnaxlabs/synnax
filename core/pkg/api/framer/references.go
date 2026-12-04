@@ -195,8 +195,8 @@ func (r *referenceStream) count(res StreamerResponse) bool {
 	return asked
 }
 
-// readiness returns the channel that closes once the transport encodes frames with
-// keys that hold the reference change channel.
+// readiness returns the channel that closes once the transport encodes frames with keys
+// that hold the reference change channel.
 func (r *referenceStream) readiness() <-chan struct{} {
 	r.mu.Lock()
 	defer r.mu.Unlock()

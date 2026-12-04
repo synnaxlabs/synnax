@@ -278,8 +278,8 @@ func (c *Codec) Update(ctx context.Context, keys []channel.Key) error {
 
 // Stage resolves the state of keys as Update does, and holds it until Apply takes it,
 // so a stream can swap its state when its relay applies the request. States apply in
-// the order of their stages. Stage takes every request after the open, one with no
-// keys too.
+// the order of their stages. Stage takes every request after the open, one with no keys
+// too.
 func (c *Codec) Stage(ctx context.Context, keys []channel.Key) error {
 	var s *state
 	if len(keys) > 0 {

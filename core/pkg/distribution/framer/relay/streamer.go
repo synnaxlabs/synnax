@@ -239,8 +239,7 @@ func (s *streamer) forward(
 	// received counts the frames taken from responses. At the top of the loop, the
 	// streamer has forwarded all of them.
 	var received uint64
-	// applied counts the requests since the last send, which the next response
-	// carries.
+	// applied counts the requests since the last send, which the next response carries.
 	applied := 0
 	send := func(res Response) error {
 		res.Applied, applied = applied, 0

@@ -677,8 +677,8 @@ var _ = Describe("Change channels", func() {
 		It("Should send a change committed before the stream counts the keys update "+
 			"that adds the channel", func(ctx SpecContext) {
 			shown, proj := setup(ctx)
-			// The sender picks at random between a held frame and the response that
-			// counts the update, so each round orders the two again.
+			// The sender picks at random between the frame of the change and the
+			// response that counts the update, so each round orders the two again.
 			const rounds = 8
 			hold := func(res apiframer.StreamerResponse) bool {
 				return len(res.Frame.Get(shown.Key()).Series) > 0
