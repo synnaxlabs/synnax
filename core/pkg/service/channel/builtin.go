@@ -126,11 +126,16 @@ func (w Writer) Declare(ctx context.Context, ch *Channel) error {
 	}
 	key := ch.Key()
 	gorp.BeforeCommit(w.tx, func(context.Context) error {
-		w.svc.mu.Lock()
-		defer w.svc.mu.Unlock()
 		w.svc.builtIns.Store(w.svc.builtIns.Load().with(key))
-		w.svc.mu.externalNonVirtualSet.Remove(key)
 		return nil
+	})
+	gorp.AfterEnd(w.tx, func(committed bool) {
+		if !committed {
+			return
+		}
+		w.svc.mu.Lock()
+		w.svc.mu.externalNonVirtualSet.Remove(key)
+		w.svc.mu.Unlock()
 	})
 	return nil
 }
