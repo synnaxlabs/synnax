@@ -22,7 +22,9 @@ Keep your progress in the file that `AGENT_PROGRESS` names, as the JSON object
 `{"done": [...], "not_reached": [...]}`. Each entry is a unit, as the lists name it.
 Write the file before you start, and again after each unit, since a stopped session
 keeps only what it wrote. `done` lists the units you read in full. The next run of your
-area starts with the rest.
+area starts with the rest. When the file that `AGENT_PROGRESS_LAST` names has `run`
+equal to `GITHUB_RUN_ID`, an earlier attempt of this run stopped: skip the units in its
+`run_done`.
 
 ## Tools
 

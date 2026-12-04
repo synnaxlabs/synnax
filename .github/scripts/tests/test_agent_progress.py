@@ -70,8 +70,13 @@ class TestLoad:
 
     def test_should_drop_entries_that_are_not_strings(self, tmp_path: Path) -> None:
         path = tmp_path / "progress.json"
-        path.write_text('{"done": "a", "not_reached": [1, null, "b"]}')
+        path.write_text('{"done": "a", "not_reached": [1, null, "b"], "run": 7}')
         assert load(path) == Progress(not_reached=["b"])
+
+    def test_should_read_the_run(self, tmp_path: Path) -> None:
+        path = tmp_path / "progress.json"
+        path.write_text('{"run": "7", "run_done": ["a"]}')
+        assert load(path) == Progress(run="7", run_done=["a"])
 
 
 class TestExists:
@@ -119,21 +124,38 @@ class TestMerge:
         previous = Progress(done=["core/main.go", "core/pkg"], not_reached=["x/go"])
         current = Progress(done=["x/go"], not_reached=["core/pkg"])
         assert merge(previous, current, repo) == Progress(
-            done=["core/main.go", "x/go"], not_reached=["core/pkg"]
+            done=["core/main.go", "x/go"], not_reached=["core/pkg"], run_done=["x/go"]
         )
 
     def test_should_drop_done_entries_that_no_longer_exist(self, repo: Path) -> None:
         current = Progress(done=["gone", "x/go"])
-        assert merge(Progress(done=["old"]), current, repo) == Progress(done=["x/go"])
+        merged = merge(Progress(done=["old"]), current, repo)
+        assert merged is not None
+        assert merged.done == ["x/go"]
 
     def test_should_keep_the_earlier_progress_with_no_file(self, repo: Path) -> None:
         previous = Progress(done=["x/go"], not_reached=["core"])
         assert merge(previous, None, repo) == previous
         assert merge(None, None, repo) is None
 
+    def test_should_gather_what_the_attempts_of_a_run_finished(
+        self, repo: Path
+    ) -> None:
+        first = merge(None, Progress(done=["core"]), repo, run="7")
+        assert first is not None
+        second = merge(first, Progress(done=["x/go"]), repo, run="7")
+        assert second is not None
+        assert second.run_done == ["core", "x/go"]
+        third = merge(second, Progress(done=["core/pkg"]), repo, run="8")
+        assert third == Progress(
+            done=["core", "x/go", "core/pkg"], run="8", run_done=["core/pkg"]
+        )
+
     def test_should_start_from_the_run_on_a_first_run(self, repo: Path) -> None:
         current = Progress(done=["x/go"], not_reached=["core"])
-        assert merge(None, current, repo) == current
+        assert merge(None, current, repo, run="7") == Progress(
+            done=["x/go"], not_reached=["core"], run="7", run_done=["x/go"]
+        )
 
 
 class TestStart:
@@ -312,6 +334,8 @@ class TestMain:
         assert json.loads(out.read_text()) == {
             "done": ["x/go"],
             "not_reached": ["core"],
+            "run": "",
+            "run_done": ["x/go"],
         }
 
     def test_should_write_nothing_with_no_progress(self, tmp_path: Path) -> None:

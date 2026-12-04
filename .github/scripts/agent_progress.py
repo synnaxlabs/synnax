@@ -13,7 +13,7 @@ Usage: agent_progress.py fetch <artifact> <dir>
        agent_progress.py start [--previous <progress.json>] [--units <file>]
        [--root <dir>] [--flat] [--slice-lines <n>]
        agent_progress.py merge --previous <progress.json> --current <progress.json>
-       --out <progress.json> [--root <dir>]
+       --out <progress.json> [--run <id>] [--root <dir>]
        git diff --numstat --no-renames <base> HEAD | agent_progress.py packages
        agent_progress.py slices [--max-lines <n>] [--root <dir>] <pathspec>...
 
@@ -25,7 +25,8 @@ is a path from the repository root. An entry `<dir>/*` means the files directly 
 directory. A missing artifact leaves no file. A failed call leaves no file and exits 1.
 
 `merge` writes the progress to save after a run to `--out`: `not_reached` of the run,
-and `done` of all runs, oldest first. A run that wrote no file leaves the earlier
+`done` of all runs, oldest first, and with `--run`, what the attempts of that run
+finished. A run that wrote no file leaves the earlier
 progress, and with neither file, `merge` writes nothing.
 
 With `--units`, a file of one unit per line, `start` prints every unit: first the ones
@@ -51,14 +52,31 @@ import json
 import subprocess
 import sys
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 SOURCE = {".go", ".ts", ".tsx", ".py", ".cpp", ".h", ".astro", ".rs"}
-GENERATED = ("*.gen.*", "*_gen.*", "*/versions/*")
-TESTS = ("*_test.*", "*.spec.*", "*/test_*.py", "*/mock/*", "*/testutil/*")
+GENERATED = (
+    "*.gen.*",
+    "*_gen.*",
+    "*/versions/*",
+    "*.pb.go",
+    "*_pb2*.py",
+    "*_string.go",
+    "*_generated.*",
+)
+TESTS = (
+    "*_test.*",
+    "*.spec.*",
+    "*/test_*.py",
+    "*/mock/*",
+    "*/testutil/*",
+    "*/mock.h",
+    "*/mock_api.h",
+    "*/testutil.h",
+)
 # The most `done` entries a progress file keeps.
 MAX_DONE = 5_000
 _TIMEOUT = 20
@@ -68,6 +86,9 @@ _TIMEOUT = 20
 class Progress:
     done: list[str] = field(default_factory=list)
     not_reached: list[str] = field(default_factory=list)
+    # The workflow run that saved the progress, and what its attempts finished.
+    run: str = ""
+    run_done: list[str] = field(default_factory=list)
 
 
 def _entries(value: object) -> list[str]:
@@ -88,8 +109,12 @@ def load(path: Path | None) -> Progress | None:
         return None
     if not isinstance(raw, dict):
         return None
+    run = raw.get("run")
     return Progress(
-        done=_entries(raw.get("done")), not_reached=_entries(raw.get("not_reached"))
+        done=_entries(raw.get("done")),
+        not_reached=_entries(raw.get("not_reached")),
+        run=run if isinstance(run, str) else "",
+        run_done=_entries(raw.get("run_done")),
     )
 
 
@@ -144,16 +169,23 @@ def fetch(name: str, directory: Path, repo: str) -> bool:
 
 
 def merge(
-    previous: Progress | None, current: Progress | None, root: Path
+    previous: Progress | None, current: Progress | None, root: Path, run: str = ""
 ) -> Progress | None:
-    """Returns the progress to save after a run, or None when there is none."""
+    """Returns the progress to save after an attempt of the run, or None when there
+    is none. `run_done` gathers what the attempts of the run finished."""
     if current is None:
         return previous
     earlier = previous.done if previous else []
     named = set(current.done) | set(current.not_reached)
     done = _unique([*(e for e in earlier if e not in named), *current.done])
     done = [e for e in done if exists(root, e)][-MAX_DONE:]
-    return Progress(done=done, not_reached=current.not_reached)
+    same = previous.run_done if previous and run and previous.run == run else []
+    return Progress(
+        done=done,
+        not_reached=current.not_reached,
+        run=run,
+        run_done=_unique([*same, *current.done]),
+    )
 
 
 def _key(unit: str) -> str:
@@ -299,6 +331,7 @@ def main() -> None:
     merge_parser.add_argument("--previous", type=Path, required=True)
     merge_parser.add_argument("--current", type=Path, required=True)
     merge_parser.add_argument("--out", type=Path, required=True)
+    merge_parser.add_argument("--run", default="")
     merge_parser.add_argument("--root", type=Path, default=Path("."))
     commands.add_parser("packages")
     slices_parser = commands.add_parser("slices")
@@ -318,9 +351,9 @@ def main() -> None:
     if args.command == "fetch":
         sys.exit(0 if fetch(args.artifact, args.dir, args.repo) else 1)
     if args.command == "merge":
-        merged = merge(load(args.previous), load(args.current), args.root)
+        merged = merge(load(args.previous), load(args.current), args.root, args.run)
         if merged is not None:
-            text = json.dumps({"done": merged.done, "not_reached": merged.not_reached})
+            text = json.dumps(asdict(merged))
             args.out.parent.mkdir(parents=True, exist_ok=True)
             partial = args.out.with_name(f"{args.out.name}.partial")
             partial.write_text(text)
