@@ -111,7 +111,7 @@ static std::string validate_health_response(
         if (!body.contains(ptr)) return missing;
     } catch (const x::json::json::out_of_range &) { return missing; }
     if (body[ptr] == er.expected_value) return "";
-    return "The value at '" + er.pointer + "' is " + body[ptr].dump() +
+    return "The value at '" + er.pointer + "' is " + excerpt(body[ptr].dump()) +
            ", but the health check expects " + er.expected_value.dump() + ".";
 }
 
