@@ -185,6 +185,17 @@ type cover struct {
 	dropped set.Set[ChannelKey]
 }
 
+func newCover() cover {
+	return cover{
+		advanced:  make(chan struct{}),
+		held:      map[uint64]int{},
+		blocked:   &lineCount{},
+		unlinking: map[ChannelKey]int{},
+		unlinked:  make(chan struct{}),
+		dropped:   make(set.Set[ChannelKey]),
+	}
+}
+
 // takeDir reports whether the directory of key is due: a Drop took key out of the
 // state, and no segment of key is dead or in an unlink. When it is due, takeDir counts
 // its removal as an unlink of key. The caller holds the lock.

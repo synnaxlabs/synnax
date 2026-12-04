@@ -164,6 +164,37 @@ func (s *State) openWriter(w *Writer) error {
 	if err := s.core.liveIntent(keys); err != nil {
 		return err
 	}
+	if err := s.checkReach(w, start); err != nil {
+		return err
+	}
+	end := telem.TimeStamp(math.MaxInt64)
+	if w.cfg.Bounded {
+		end = start
+	}
+	for _, key := range keys {
+		if _, ok := w.claims[key]; ok {
+			continue
+		}
+		_, written := w.types[key]
+		c := &claim{
+			w:       w,
+			start:   start,
+			end:     end,
+			bounded: w.cfg.Bounded,
+			pinned:  !written,
+		}
+		w.claims[key] = c
+		ch := s.core.channel(key)
+		ch.claims = append(ch.claims, c)
+	}
+	s.takeOver(w)
+	s.storeKeysIfChanged()
+	return nil
+}
+
+// checkReach returns an error when w, which starts at start, starts inside the stored
+// data of one of its keys or reaches the claim of another writer.
+func (s *State) checkReach(w *Writer, start telem.TimeStamp) error {
 	for key := range w.types {
 		ch := s.core.channels[key]
 		if ch == nil {
@@ -195,28 +226,6 @@ func (s *State) openWriter(w *Writer) error {
 			}
 		}
 	}
-	end := telem.TimeStamp(math.MaxInt64)
-	if w.cfg.Bounded {
-		end = start
-	}
-	for _, key := range keys {
-		if _, ok := w.claims[key]; ok {
-			continue
-		}
-		_, written := w.types[key]
-		c := &claim{
-			w:       w,
-			start:   start,
-			end:     end,
-			bounded: w.cfg.Bounded,
-			pinned:  !written,
-		}
-		w.claims[key] = c
-		ch := s.core.channel(key)
-		ch.claims = append(ch.claims, c)
-	}
-	s.takeOver(w)
-	s.storeKeysIfChanged()
 	return nil
 }
 
