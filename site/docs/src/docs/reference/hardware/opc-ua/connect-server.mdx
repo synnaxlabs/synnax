@@ -76,7 +76,7 @@ Python does not test the connection. To log in, keep the password as a secret an
 its key:
 
 ```python
-password = client.secrets.set(name="Line 1 PLC password", value="<password>")
+password = client.secrets.create(name="Line 1 PLC password", value="<password>")
 auth = opcua.server.UsernameAuth(username="operator", password=password.key)
 ```
 
@@ -98,7 +98,7 @@ TypeScript does not test the connection. To log in, keep the password as a secre
 pass its key:
 
 ```typescript
-const password = await client.secrets.set({
+const password = await client.secrets.create({
   name: "Line 1 PLC password",
   source: "stored",
   value: "<password>",
