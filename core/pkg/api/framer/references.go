@@ -39,8 +39,8 @@ type referenceStream struct {
 	queueSize int
 	// out holds the frames of the changes for the goroutine that sends the stream.
 	out chan StreamerResponse
-	// opened closes when the stream sends its first response, which clients read as
-	// the open ack. run sends nothing to out before it.
+	// opened closes when the stream sends its first response, which clients read as the
+	// open ack. run sends nothing to out before it.
 	opened     chan struct{}
 	openedOnce sync.Once
 	// queue holds the changes of the commits that wait to be sent. It is nil until the
