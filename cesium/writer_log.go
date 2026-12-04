@@ -803,11 +803,11 @@ func (w *logWriter) flush() error {
 // writer holds none of them. After the engine closes, close only closes the files, and
 // returns ErrDBClosed.
 func (w *logWriter) close() error {
-	if w.unstored {
-		return nil
-	}
 	if w.e.closed.Load() {
 		return errors.Join(ErrDBClosed, w.closeFiles())
+	}
+	if w.unstored {
+		return nil
 	}
 	err := w.sync(context.Background())
 	err = errors.Join(err, w.st.Close(), w.closeFiles())

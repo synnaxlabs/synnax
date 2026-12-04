@@ -172,11 +172,13 @@ func (w *Writer) Write(
 }
 
 // Commit makes the written samples of the writer available to reads, except the
-// channels for which skip returns true. It returns the end of the commit. The returned
-// bool is true when it skipped a channel of an index with samples to commit, and the
-// end is then zero. The samples of a skipped channel stay uncommitted. Commit calls
-// skip as Write does. A nil skip skips nothing. A group that a write skipped since its
-// last commit, with no later write landing in it, commits nothing.
+// channels for which skip returns true. It returns the end of the commit. With nothing
+// to commit, it returns the end of the last commit, or the start of the writer before
+// its first commit. The returned bool is true when it skipped a channel of an index
+// with samples to commit, and the end is then zero. The samples of a skipped channel
+// stay uncommitted. Commit calls skip as Write does. A nil skip skips nothing. A group
+// that a write skipped since its last commit, with no later write landing in it,
+// commits nothing.
 func (w *Writer) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,

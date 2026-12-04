@@ -712,12 +712,17 @@ var _ = Describe("Writer on the pointer log", func() {
 
 	DescribeTable(
 		"Should close a writer at once after Run ends, and only close its files",
-		func(ctx SpecContext, closeDB bool) {
+		func(ctx SpecContext, closeDB, unstored bool) {
 			var faults syncFaults
 			files := newOpenFS(syncFaultFS{FS: fs, faults: &faults})
 			fs = files
 			reopen(ctx)
-			w := openWriter(ctx, 10*telem.SecondTS)
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Clock:    idx,
+				Channels: keys,
+				Start:    10 * telem.SecondTS,
+				Unstored: unstored,
+			}))
 			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
 			MustSucceed2(w.Commit(ctx, nil))
 			stop()
@@ -741,8 +746,9 @@ var _ = Describe("Writer on the pointer log", func() {
 			}
 			Expect(db.Close()).To(Succeed())
 		},
-		Entry("before the DB closes", false),
-		Entry("after the DB closes", true),
+		Entry("before the DB closes", false, false),
+		Entry("after the DB closes", true, false),
+		Entry("of an unstored writer after the DB closes", true, true),
 	)
 
 	It("Should refuse a writer of two clocks, and a writer without its clock", func(
