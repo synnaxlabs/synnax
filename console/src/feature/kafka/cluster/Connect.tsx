@@ -24,7 +24,6 @@ import {
   useForm,
   ZERO_FORM_VALUES,
 } from "@/feature/kafka/cluster/queries";
-import { Device } from "@/feature/kafka/device";
 import { Address } from "@/platform/address";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -204,7 +203,7 @@ const AuthFields = (): ReactElement => {
   );
 };
 
-const Connect = ({
+export const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
@@ -255,8 +254,6 @@ const Connect = ({
   );
 };
 
-/** The connect form of a typed Kafka cluster. */
-export const NETWORK: PlatformDevice.Network = { ...Device.NETWORK, Connect };
 
 export const useConnectModal = PlatformDevice.createConnectModal(Connect, INTEGRATION);
 
