@@ -106,6 +106,27 @@ var _ = Describe("Delete claims", func() {
 		Expect(w.Close()).To(Succeed())
 	})
 
+	It("Should keep the storage of a stored channel when a later Delete in its "+
+		"transaction fails the commit on a virtual channel that a writer holds",
+		func(ctx SpecContext) {
+			stored := create(
+				ctx,
+				channel.Channel{DataType: telem.TimestampT, IsIndex: true},
+			)
+			virtual := createVirtual(ctx)
+			w := MustSucceed(open(ctx, virtual.Key()))
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				Expect(chSvc.NewWriter(tx).Delete(ctx, stored.Key(), false)).
+					To(Succeed())
+				Expect(chSvc.NewWriter(tx).Delete(ctx, virtual.Key(), false)).
+					To(Succeed())
+				return nil
+			})).To(refusedOpen(virtual.Key()))
+			exists(ctx, stored.Key(), virtual.Key())
+			MustSucceed(node.Storage.TS.RetrieveChannel(ctx, uint32(stored.Key())))
+			Expect(w.Close()).To(Succeed())
+		})
+
 	It("Should release the claim of a delete when a later delete fails the commit",
 		func(ctx SpecContext) {
 			free, held := createVirtual(ctx), createVirtual(ctx)

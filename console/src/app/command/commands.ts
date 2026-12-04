@@ -38,6 +38,7 @@ import { Version } from "@/feature/version";
 import { Code } from "@/platform/code";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
+import { Tree } from "@/platform/tree";
 import { Window } from "@/platform/window";
 import { Session } from "@/session";
 
@@ -73,6 +74,7 @@ export const COMMANDS: Command.Command[] = [
   ...FileBrowser.COMMANDS,
   ...Code.COMMANDS,
   ...Toolbars.COMMANDS,
+  ...Tree.COMMANDS,
 ];
 
 // Browsers act on these before the page sees them, so the page binds none of them.

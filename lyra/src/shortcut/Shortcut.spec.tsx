@@ -9,7 +9,12 @@
 
 import type { runtime } from "@synnaxlabs/x";
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement, ReactNode } from "react";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  type ReactNode,
+  useRef,
+} from "react";
 import {
   afterEach,
   beforeEach,
@@ -705,6 +710,83 @@ describe("Shortcut", () => {
       escape();
       expect(closeModal).toHaveBeenCalledOnce();
       expect(exitFocus).not.toHaveBeenCalled();
+    });
+
+    describe("focus", () => {
+      interface FocusAreasProps {
+        item: () => void;
+        tab: () => void;
+      }
+
+      // An item area that needs the focus, beside a deeper tab area that does not.
+      const FocusAreas = ({ item, tab }: FocusAreasProps): ReactElement => {
+        const ref = useRef<HTMLDivElement>(null);
+        return (
+          <>
+            <Shortcut.Area active focus={ref}>
+              <div ref={ref}>
+                <button type="button">item</button>
+              </div>
+              <Provides command="item.rename" handler={item} />
+            </Shortcut.Area>
+            <Shortcut.Area active>
+              <Shortcut.Area active>
+                <Provides command="tab.rename" handler={tab} />
+              </Shortcut.Area>
+            </Shortcut.Area>
+            <button type="button">outside</button>
+          </>
+        );
+      };
+
+      const BINDINGS = { "item.rename": ["Escape"], "tab.rename": ["Escape"] };
+
+      const focus = (name: string): void => {
+        const button = Array.from(document.querySelectorAll("button")).find(
+          (b) => b.textContent === name,
+        );
+        act(() => button?.focus());
+      };
+
+      it("should run the command of an area that holds the focus over a deeper one", () => {
+        const item = vi.fn();
+        const tab = vi.fn();
+        renderAreas(<FocusAreas item={item} tab={tab} />, BINDINGS);
+        focus("item");
+        escape();
+        expect(item).toHaveBeenCalledOnce();
+        expect(tab).not.toHaveBeenCalled();
+      });
+
+      it("should provide no commands while the focus is outside its element", () => {
+        const item = vi.fn();
+        const tab = vi.fn();
+        renderAreas(<FocusAreas item={item} tab={tab} />, {
+          "item.rename": ["Escape"],
+        });
+        focus("outside");
+        expect(escape()).toBe(true);
+        expect(item).not.toHaveBeenCalled();
+      });
+
+      it("should give a key to an overlay over an area that holds the focus", () => {
+        const item = vi.fn();
+        const tab = vi.fn();
+        const overlay = vi.fn();
+        renderAreas(
+          <>
+            <FocusAreas item={item} tab={tab} />
+            <Shortcut.Area active overlay>
+              <Provides command="overlay.close" handler={overlay} />
+            </Shortcut.Area>
+          </>,
+          { ...BINDINGS, "overlay.close": ["Escape"] },
+        );
+        focus("item");
+        escape();
+        expect(overlay).toHaveBeenCalledOnce();
+        expect(item).not.toHaveBeenCalled();
+      });
     });
 
     it("should leave a press that no active area provides to the page", () => {

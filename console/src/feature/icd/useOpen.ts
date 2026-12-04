@@ -7,7 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-package update
+import { icd } from "@synnaxlabs/client";
 
-// matchOwner does nothing, because a new file takes the access rules of its directory.
-func matchOwner(string) error { return nil }
+import { Panel } from "@/platform/panel";
+
+/** Returns a function that opens an ICD in a tab. */
+export const useOpen = (): ((key: icd.Key) => void) => {
+  const openTab = Panel.useOpenTab();
+  return (key) => openTab({ variant: "resource", resource: icd.resourceID(key) });
+};
