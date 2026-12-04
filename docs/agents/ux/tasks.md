@@ -10,9 +10,10 @@
   message is "Failed to deploy changes", and the footer description starts with "The
   task still runs its last deployed config." Rejected: "Failed to start task" there,
   which reads as if the task stopped.
-- A failed deploy or a reply to a task command toasts only while no focused window shows
-  the task's tab. Where the tab shows, the footer shows the failure, and a toast would
-  cover it. When the Console cannot check, it toasts.
+- A failed deploy, a reply to a task command, or a problem that starts on the task
+  status toasts only while no focused window shows the task's tab. Where the tab shows,
+  the footer shows it, and a toast would cover it. When the Console cannot check, it
+  toasts. A problem that started in place does not toast later, when the tab closes.
 - The header stays compact: the rack name hangs under the utility buttons and adds no
   height.
 - A disabled channel dims to half strength. Its enabled dot stays at full strength, as

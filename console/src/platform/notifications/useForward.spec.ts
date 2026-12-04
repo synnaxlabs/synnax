@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import type { Notifications } from "@/platform/notifications";
 import { renderForward, settleWrites } from "@/platform/notifications/testutil";
@@ -57,6 +57,23 @@ const createAlarm = (): Partial<status.New> & Pick<status.New, "variant"> => ({
   key: uniqueName("alarm"),
   variant: "info",
 });
+
+type PlaceCheck = Mock<(params: Notifications.PlaceParams) => Promise<boolean>>;
+
+/** Waits for the place check of the thing with the key, then for the forwarder. */
+const settleCheck = async (check: PlaceCheck, key: string): Promise<void> => {
+  // Wrapped, since vi.waitFor waits for a promise that its callback returns.
+  const { answer } = await vi.waitFor(() => {
+    const i = check.mock.calls.findIndex(([params]) => params.key === key);
+    if (i === -1) throw new Error(`the place of ${key} was not checked`);
+    const result = check.mock.results[i];
+    if (result.type !== "return") throw new Error(`the place check of ${key} failed`);
+    return { answer: result.value };
+  });
+  await act(async () => {
+    await answer;
+  });
+};
 
 const REPLY: Notifications.Rule = { kind: () => "reply" };
 const STATE: Notifications.Rule = { kind: () => "state" };
@@ -267,6 +284,98 @@ describe("Notifications.useForward", () => {
     });
   });
 
+  describe("state in place", () => {
+    it("should notify a problem only when no place shows its thing", async () => {
+      const shown = await createOwner();
+      const statesInPlace: PlaceCheck = vi.fn(async ({ key }) => key === shown.key);
+      await renderForward(client, { channel: { ...STATE, statesInPlace } });
+      const [inPlace, elsewhere] = await write(
+        { owner: shown, variant: "error" },
+        { variant: "error" },
+      );
+      await screen.findByText(elsewhere.message);
+      await settleCheck(statesInPlace, shown.key);
+      expect(screen.queryByText(inPlace.message)).toBeNull();
+    });
+
+    it("should not notify a problem that started in place when it is written again", async () => {
+      const owner = await createOwner();
+      let shown = true;
+      const statesInPlace: PlaceCheck = vi.fn(
+        async ({ key }) => key === owner.key && shown,
+      );
+      await renderForward(client, { channel: { ...STATE, statesInPlace } });
+      const [first] = await write({ owner, variant: "error" });
+      await settleCheck(statesInPlace, owner.key);
+      shown = false;
+      const [second] = await write({ owner, variant: "error" });
+      await settleWrites(client);
+      expect(screen.queryByText(first.message)).toBeNull();
+      expect(screen.queryByText(second.message)).toBeNull();
+      const [, next] = await write(
+        { owner, variant: "success" },
+        { owner, variant: "error" },
+      );
+      expect(await screen.findByText(next.message)).toBeTruthy();
+    });
+
+    it("should check the place only of a thing in use", async () => {
+      const used = await createOwner();
+      const unused = await createOwner();
+      const inUse = vi.fn(
+        async ({ key }: Notifications.InUseParams) => key !== unused.key,
+      );
+      const statesInPlace: PlaceCheck = vi.fn(async () => false);
+      await renderForward(client, { channel: { ...STATE, inUse, statesInPlace } });
+      const [, error] = await write(
+        { owner: unused, variant: "error" },
+        { owner: used, variant: "error" },
+      );
+      await screen.findByText(error.message);
+      const checked = statesInPlace.mock.calls.map(([{ key }]) => key);
+      expect(checked).toContain(used.key);
+      expect(checked).not.toContain(unused.key);
+    });
+
+    it("should not notify a problem in place whose use check fails", async () => {
+      const owner = await createOwner();
+      const exc = new Error("The Core is unreachable.");
+      const inUse = vi.fn(async ({ key }: Notifications.InUseParams) => {
+        if (key === owner.key) throw exc;
+        return true;
+      });
+      const statesInPlace: PlaceCheck = vi.fn(async ({ key }) => key === owner.key);
+      const printError = vi.spyOn(console, "error").mockImplementation(() => {});
+      await renderForward(client, { channel: { ...STATE, inUse, statesInPlace } });
+      const [error] = await write({ owner, variant: "error" });
+      await settleCheck(statesInPlace, owner.key);
+      expect(screen.queryByText(error.message)).toBeNull();
+      expect(printError).toHaveBeenCalledWith(
+        `failed to check if the thing of ${error.key} is in use`,
+        exc,
+      );
+      printError.mockRestore();
+    });
+
+    it("should notify a problem whose place check fails and print the error", async () => {
+      const owner = await createOwner();
+      const exc = new Error("The Core is unreachable.");
+      const statesInPlace: PlaceCheck = vi.fn(async ({ key }) => {
+        if (key === owner.key) throw exc;
+        return false;
+      });
+      const printError = vi.spyOn(console, "error").mockImplementation(() => {});
+      await renderForward(client, { channel: { ...STATE, statesInPlace } });
+      const [error] = await write({ owner, variant: "error" });
+      expect(await screen.findByText(error.message)).toBeTruthy();
+      expect(printError).toHaveBeenCalledWith(
+        `failed to check where the state ${error.key} shows`,
+        exc,
+      );
+      printError.mockRestore();
+    });
+  });
+
   describe("key rules", () => {
     const KEY_RULES: Notifications.KeyRules = { "progress:": STATE };
 
@@ -343,6 +452,23 @@ describe("Notifications.useForward", () => {
       act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
       expect(screen.queryByText(warning.message)).toBeNull();
       expect(screen.getByText(reply)).toBeTruthy();
+    });
+
+    it("should not notify a warning that started in place after 5 s", async () => {
+      fakeTimers();
+      const shown = await createOwner();
+      const other = await createOwner();
+      const statesInPlace: PlaceCheck = vi.fn(async ({ key }) => key === shown.key);
+      await renderForward(client, { channel: { ...DELAYED, statesInPlace } });
+      const [inPlace, elsewhere] = await write(
+        { owner: shown, variant: "warning" },
+        { owner: other, variant: "warning" },
+      );
+      await settleCheck(statesInPlace, shown.key);
+      await settleCheck(statesInPlace, other.key);
+      act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+      expect(screen.getByText(elsewhere.message)).toBeTruthy();
+      expect(screen.queryByText(inPlace.message)).toBeNull();
     });
 
     it("should not notify a held warning whose status is deleted", async () => {

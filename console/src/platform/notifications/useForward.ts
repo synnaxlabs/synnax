@@ -29,8 +29,8 @@ export interface InUseParams {
 /** Resolves whether a focused window shows a tab of the resource. */
 export type IsShown = (id: resource.ID) => Promise<boolean>;
 
-/** Parameters for {@link Rule.repliesInPlace}. */
-export interface ReplyParams extends InUseParams {
+/** Parameters for {@link Rule.statesInPlace} and {@link Rule.repliesInPlace}. */
+export interface PlaceParams extends InUseParams {
   isShown: IsShown;
 }
 
@@ -44,11 +44,17 @@ export interface Rule {
    */
   inUse?: (params: InUseParams) => Promise<boolean>;
   /**
+   * @returns whether a place on screen shows the state of the thing, so a problem that
+   * starts while it shows never notifies. Runs only when a problem starts on a thing in
+   * use. Leave it out when no place shows the state.
+   */
+  statesInPlace?: (params: PlaceParams) => Promise<boolean>;
+  /**
    * @returns whether the place that sent a command to the thing shows its reply, so the
    * reply never notifies. Runs only for a reply that would notify. Leave it out when
    * every reply of the thing notifies.
    */
-  repliesInPlace?: (params: ReplyParams) => Promise<boolean>;
+  repliesInPlace?: (params: PlaceParams) => Promise<boolean>;
   /** Whether a warning notifies only if its problem is still open after 5 s. */
   warningsDelayed?: boolean;
 }
@@ -87,8 +93,11 @@ const getOwner = (
 
 interface Problem {
   status: status.Status;
-  /** Undefined until the check resolves. */
-  inUse?: boolean;
+  /**
+   * Whether its thing is in use and no place on screen shows it. Undefined until the
+   * checks resolve.
+   */
+  notifies?: boolean;
   /** True until the delay of a rule with delayed warnings ends. */
   delayed: boolean;
   shown: boolean;
@@ -122,7 +131,7 @@ const createForwarder = ({
   const replies = new Map<status.Key, status.Status>();
 
   const show = (problem: Problem): void => {
-    if (problem.inUse !== true) return;
+    if (problem.notifies !== true) return;
     const held = problem.delayed && problem.status.variant === "warning";
     if (!problem.shown && held) return;
     problem.shown = true;
@@ -151,23 +160,42 @@ const createForwarder = ({
         problem.delayed = false;
         if (!problem.shown) show(problem);
       }, WARNING_DELAY.milliseconds);
-    if (rule.inUse == null) {
-      problem.inUse = true;
+    const current = (): boolean => problems.get(stat.key) === problem;
+    const settle = (notifies: boolean): void => {
+      problem.notifies = notifies;
       show(problem);
+    };
+    // Each check only filters noise, so a problem whose check fails still shows.
+    const checkPlace = (): void => {
+      if (rule.statesInPlace == null) {
+        settle(true);
+        return;
+      }
+      void rule.statesInPlace({ client, key, isShown }).then(
+        (inPlace) => {
+          if (current()) settle(!inPlace);
+        },
+        (exc: unknown) => {
+          if (!current()) return;
+          console.error(`failed to check where the state ${stat.key} shows`, exc);
+          settle(true);
+        },
+      );
+    };
+    if (rule.inUse == null) {
+      checkPlace();
       return;
     }
     void rule.inUse({ client, key }).then(
       (inUse) => {
-        if (problems.get(stat.key) !== problem) return;
-        problem.inUse = inUse;
-        show(problem);
+        if (!current()) return;
+        if (inUse) checkPlace();
+        else settle(false);
       },
-      // The check only filters noise, so a status whose check fails still shows.
       (exc: unknown) => {
-        if (problems.get(stat.key) !== problem) return;
+        if (!current()) return;
         console.error(`failed to check if the thing of ${stat.key} is in use`, exc);
-        problem.inUse = true;
-        show(problem);
+        checkPlace();
       },
     );
   };
@@ -238,12 +266,14 @@ const createForwarder = ({
 /**
  * Notifies the status writes that the Core streams, by kind. A reply notifies unless it
  * is a success, loading, or disabled status, or the place that sent its command shows
- * it. An alarm notifies at once. A state notifies only when it is a warning or an error
- * and its thing is in use. A delayed warning notifies only if its status is still bad
- * 5 s after the problem starts. Mount it once, in the main window.
+ * it. An alarm notifies at once. A state notifies only when it is a warning or an
+ * error, its thing is in use, and no place on screen showed it when its problem
+ * started. A delayed warning notifies only if its status is still bad 5 s after the
+ * problem starts. Mount it once, in the main window.
  * @param rules - The rules of the features whose things own statuses.
  * @param keyRules - The rules of the features whose statuses no thing owns.
- * @param isShown - Passed to {@link Rule.repliesInPlace}.
+ * @param isShown - Passed to {@link Rule.statesInPlace} and
+ * {@link Rule.repliesInPlace}.
  */
 export const useForward = (
   rules: Rules,
