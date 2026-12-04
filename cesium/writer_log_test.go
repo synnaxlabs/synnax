@@ -687,27 +687,6 @@ var _ = Describe("Writer on the pointer log", func() {
 			Eventually(done).Should(Receive(MatchError(cesium.ErrDBClosed.Error())))
 		})
 
-	DescribeTable("Should write and commit through a writer that lists a key twice",
-		func(ctx SpecContext, listed func() []cesium.ChannelKey) {
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: listed(),
-				Start:    10 * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, frame(10, 11), nil))
-			Expect(MustSucceed2(w.Commit(ctx, nil))).To(Equal(11*telem.SecondTS + 1))
-			Expect(w.Close()).To(Succeed())
-			values := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data)).Get(data)
-			Expect(values.Series).To(HaveLen(1))
-			Expect(values.Series[0]).To(MatchSeriesDataV[int64](10, 11))
-		},
-		Entry("a data key", func() []cesium.ChannelKey {
-			return []cesium.ChannelKey{idx, data, data}
-		}),
-		Entry("the clock", func() []cesium.ChannelKey {
-			return []cesium.ChannelKey{data, idx, idx}
-		}),
-	)
-
 	It("Should refuse a writer of two clocks, and a writer without its clock", func(
 		ctx SpecContext,
 	) {

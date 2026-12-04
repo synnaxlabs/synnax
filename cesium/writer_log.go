@@ -151,9 +151,6 @@ func (db *DB) readLogChannels(
 	}
 	keys := make([]state.WriterKey, 0, len(cfg.Channels))
 	for i, key := range cfg.Channels {
-		if _, ok := w.byKey[key]; ok {
-			continue
-		}
 		ch, ok := db.channelOf(key)
 		if !ok {
 			return state.WriterConfig{}, channel.Wrap(key, channel.ErrNotFound)
