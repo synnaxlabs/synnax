@@ -353,10 +353,10 @@ func (c *keyEntry) ends(start, end telem.TimeStamp) (Ends, bool) {
 			}
 			found = true
 			if p.First < start {
-				e.Left = &Edge{Ref: Ref{Segment: seg.vis, Pointer: p}}
+				e.Left = &Edge{Segment: seg.vis, Pointer: p}
 			}
 			if p.Last >= end {
-				e.Right = &Edge{Ref: Ref{Segment: seg.vis, Pointer: p}}
+				e.Right = &Edge{Segment: seg.vis, Pointer: p}
 			}
 		}
 	}

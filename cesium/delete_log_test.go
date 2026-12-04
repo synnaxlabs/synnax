@@ -142,6 +142,9 @@ var _ = Describe("Delete on the pointer log", func() {
 		idx, data cesium.ChannelKey
 		keys      []cesium.ChannelKey
 		changes   []cesium.HistoryChange
+		// changesMu guards changes, since deletes on their own goroutines report at
+		// once.
+		changesMu sync.Mutex
 	)
 	open := func(ctx context.Context) {
 		GinkgoHelper()
@@ -154,6 +157,8 @@ var _ = Describe("Delete on the pointer log", func() {
 		))
 		stop = StartRun(db.Run)
 		db.OnHistoryChange(func(_ context.Context, c cesium.HistoryChange) {
+			changesMu.Lock()
+			defer changesMu.Unlock()
 			changes = append(changes, c)
 		})
 	}
