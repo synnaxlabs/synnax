@@ -9,6 +9,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -75,6 +76,8 @@ The Console creates a channel for each field that the task reads. It names the c
 after the device, the position of the entry, and the field, such as `Controller_1_flow`.
 
 To read more than one message in an entry, select the entry and click **Add message**.
+
+<Video id="hardware/udp/read-task" label="Create and start a UDP read task" />
 
   </Fragment>
   <Fragment slot="python">
