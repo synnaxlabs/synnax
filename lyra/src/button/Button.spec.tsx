@@ -425,6 +425,72 @@ describe("Button", () => {
       expect(onClick).toHaveBeenCalledTimes(2);
     });
 
+    describe("with an onClickDelay", () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      const advance = (ms: number) =>
+        act(() => {
+          vi.advanceTimersByTime(ms);
+        });
+
+      const renderHeld = (onClick: () => void) =>
+        render(
+          <Triggers.Provider>
+            <Button.Button trigger={["T"]} onClickDelay={1000} onClick={onClick}>
+              Hello
+            </Button.Button>
+          </Triggers.Provider>,
+        );
+
+      it("should call onClick once the trigger is held for the delay", () => {
+        const onClick = vi.fn();
+        const c = renderHeld(onClick);
+        fireEvent.keyDown(c.container, { code: "T" });
+        advance(999);
+        expect(onClick).not.toHaveBeenCalled();
+        advance(1);
+        expect(onClick).toHaveBeenCalledOnce();
+        fireEvent.keyUp(c.container, { code: "T" });
+        expect(onClick).toHaveBeenCalledOnce();
+      });
+
+      it("should not call onClick when the trigger is released before the delay", () => {
+        const onClick = vi.fn();
+        const c = renderHeld(onClick);
+        fireEvent.keyDown(c.container, { code: "T" });
+        advance(500);
+        fireEvent.keyUp(c.container, { code: "T" });
+        advance(2000);
+        expect(onClick).not.toHaveBeenCalled();
+      });
+
+      it("should not call onClick when the window loses focus during the hold", () => {
+        const onClick = vi.fn();
+        const c = renderHeld(onClick);
+        fireEvent.keyDown(c.container, { code: "T" });
+        advance(500);
+        fireEvent.blur(window);
+        advance(2000);
+        expect(onClick).not.toHaveBeenCalled();
+      });
+
+      it("should not restart the hold on a repeated keydown", () => {
+        const onClick = vi.fn();
+        const c = renderHeld(onClick);
+        fireEvent.keyDown(c.container, { code: "T" });
+        advance(600);
+        fireEvent.keyDown(c.container, { code: "T", repeat: true });
+        advance(400);
+        expect(onClick).toHaveBeenCalledOnce();
+      });
+    });
+
     it("Should not call onClick when the button is inside an inactive scope", () => {
       const onClick = vi.fn();
       const c = render(

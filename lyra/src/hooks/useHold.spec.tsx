@@ -15,7 +15,7 @@ import {
   renderHook,
   type RenderResult,
 } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
+import { type PropsWithChildren, type ReactElement, useRef } from "react";
 import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,6 +33,21 @@ const Host = (props: UseHoldProps<HTMLButtonElement>): ReactElement => {
     >
       <span>{hold.delay.milliseconds}</span>
     </button>
+  );
+};
+
+// Starts and ends a hold the way a shortcut does: away from the target button.
+const ShortcutHost = (props: UseHoldProps<HTMLButtonElement>): ReactElement => {
+  const hold = useHold(props);
+  const ref = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button ref={ref} aria-pressed={hold.pressed} onClick={hold.onClick}>
+        target
+      </button>
+      <button onClick={() => hold.press(() => ref.current?.click())}>press</button>
+      <button onClick={hold.release}>release</button>
+    </>
   );
 };
 
@@ -290,6 +305,58 @@ describe("useHold", () => {
       const { button } = renderHold({ disabled: true });
       fireEvent.keyDown(button, { key: " " });
       expect(pressed(button)).toBe(false);
+    });
+  });
+
+  describe("press", () => {
+    const renderShortcut = (props: UseHoldProps<HTMLButtonElement>) => {
+      const c = render(<ShortcutHost {...props} />);
+      return { ...c, target: c.getByText("target") };
+    };
+
+    it("should click through onClick once held for the delay", () => {
+      const onClick = vi.fn();
+      const c = renderShortcut({ onClick, onClickDelay: DELAY });
+      fireEvent.click(c.getByText("press"));
+      expect(pressed(c.target)).toBe(true);
+      advance(499);
+      expect(onClick).not.toHaveBeenCalled();
+      advance(1);
+      expect(onClick).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ type: "click", target: c.target }),
+      );
+      expect(pressed(c.target)).toBe(false);
+    });
+
+    it("should cancel on a release before the delay", () => {
+      const onClick = vi.fn();
+      const c = renderShortcut({ onClick, onClickDelay: DELAY });
+      fireEvent.click(c.getByText("press"));
+      fireEvent.click(c.getByText("release"));
+      expect(pressed(c.target)).toBe(false);
+      advance(1000);
+      expect(onClick).not.toHaveBeenCalled();
+    });
+
+    it("should swallow a plain click after a press fires", () => {
+      const onClick = vi.fn();
+      const c = renderShortcut({ onClick, onClickDelay: DELAY });
+      fireEvent.click(c.getByText("press"));
+      advance(500);
+      fireEvent.click(c.target);
+      expect(onClick).toHaveBeenCalledOnce();
+    });
+
+    it("should do nothing without a delay or while disabled", () => {
+      const onClick = vi.fn();
+      const c = renderShortcut({ onClick });
+      fireEvent.click(c.getByText("press"));
+      expect(pressed(c.target)).toBe(false);
+      c.rerender(<ShortcutHost onClick={onClick} onClickDelay={DELAY} disabled />);
+      fireEvent.click(c.getByText("press"));
+      expect(pressed(c.target)).toBe(false);
+      advance(1000);
+      expect(onClick).not.toHaveBeenCalled();
     });
   });
 
