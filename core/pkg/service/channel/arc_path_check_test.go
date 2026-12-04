@@ -18,6 +18,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -124,18 +125,20 @@ var _ = Describe(
 			Entry("a folder with a dash while dashed names are off", "stand-c"),
 		)
 
-		It("Should resolve a path and a bare name of two v0.62 holders in one folder "+
-			"to the highest key", func(ctx SpecContext) {
+		It("Should resolve a bare name at the top level only, and a channel of the "+
+			"same name in a folder by its path", func(ctx SpecContext) {
 			g := folder(ctx, "repeat_a")
-			lower := create(ctx, UniqueChannelName(), &g.Key)
-			higher := create(ctx, UniqueChannelName(), &g.Key)
-			higher.Name = lower.Name
-			Expect(gorp.WrapWriter[channel.Key, channel.Channel](db).Set(ctx, higher)).
-				To(Succeed())
+			name := UniqueChannelName()
+			inFolder := create(ctx, name, &g.Key)
 			r := svc.NewArcSymbolResolver(db)
-			Expect(r.Resolve(ctx, lower.Name)).To(HaveField("ID", int(higher.Key())))
-			Expect(r.Resolve(ctx, "repeat_a."+lower.Name)).
-				To(HaveField("ID", int(higher.Key())))
+			Expect(r.Resolve(ctx, name)).Error().To(SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(ContainSubstring(`no channel at "`+name+`"`)),
+			))
+			top := create(ctx, name, nil)
+			Expect(r.Resolve(ctx, name)).To(HaveField("ID", int(top.Key())))
+			Expect(r.Resolve(ctx, "repeat_a."+name)).
+				To(HaveField("ID", int(inFolder.Key())))
 		})
 	},
 )
