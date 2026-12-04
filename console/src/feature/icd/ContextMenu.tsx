@@ -21,11 +21,16 @@ import { ContextMenu as Base } from "@/platform/context-menu";
 import { Core } from "@/platform/core";
 import { Link } from "@/platform/link";
 
+/** An item of the ICD menu that a surface can replace with its own. */
+export type MenuItemKey = "open";
+
 export interface ContextMenuProps {
   /** The keys of the ICDs the menu acts on. */
   keys: icd.Key[];
   /** Items the surface puts first, such as the actions of a search result. */
   primaryMenuItems?: ReactNode;
+  /** Items the menu leaves out because the primary items of the surface do the same. */
+  replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the ICD. Without it, Rename is absent. */
   onRename?: (record: icd.ICD) => void;
   /** The key that renames on this surface. Rename shows it and binds nothing. */
@@ -34,10 +39,13 @@ export interface ContextMenuProps {
   extraMenuItems?: ReactNode;
 }
 
+const NO_ITEMS: readonly MenuItemKey[] = [];
+
 /** The menu for ICDs, wherever an ICD shows. */
 export const ContextMenu = ({
   keys,
   primaryMenuItems,
+  replacedItems = NO_ITEMS,
   onRename,
   renameTrigger,
   extraMenuItems,
@@ -62,7 +70,7 @@ export const ContextMenu = ({
     <Base.Menu>
       {primaryMenuItems}
       <Menu.Divider />
-      {single != null && (
+      {single != null && !replacedItems.includes("open") && (
         <Menu.Item itemKey="open" onClick={() => open(single.key)}>
           <Icon.Edit />
           Open

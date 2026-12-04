@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/synnaxlabs/x/search"
+	"github.com/synnaxlabs/x/set"
 )
 
 // Search is a full-text index of the text that each primary key of type K holds. Search
@@ -150,21 +151,50 @@ func (s *Search[S, K]) Get(scope S, q search.Query[K]) (search.Result[K], error)
 	if !ok {
 		return s.committed.Search(q), nil
 	}
-	pending := search.New[K]()
+	pending, except := stagedIndex(staged, q.Except)
+	committed := s.committed.Search(
+		search.Query[K]{Term: q.Term, Except: except, Limit: q.Limit},
+	)
+	return search.Merge(q.Limit, committed, pending.Search(q)), nil
+}
+
+// Tiers returns the tiers of the entries that match term, with the changes of scope
+// applied, as Get reads them before its full-match check. It blocks until the bulk load
+// finishes.
+func (s *Search[S, K]) Tiers(scope S, term string) (search.Tiers[K], error) {
+	<-s.population.done
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if err := s.population.err; err != nil {
+		return search.Tiers[K]{}, err
+	}
+	staged, ok := s.overlay.get(scope)
+	if !ok {
+		return s.committed.Match(term, nil), nil
+	}
+	pending, except := stagedIndex(staged, nil)
+	return search.MergeTiers(
+		s.committed.Match(term, except),
+		pending.Match(term, nil),
+	), nil
+}
+
+// stagedIndex returns an index of the staged text, and the keys to leave out of the
+// committed index: the staged keys, and the keys that except refuses. Both hold the
+// changes staged when stagedIndex returns, so a later change leaves no key out of both.
+func stagedIndex[K comparable](
+	staged *texts[K],
+	except func(K) bool,
+) (*search.Index[K], func(K) bool) {
+	pending, keys := search.New[K](), set.New(staged.keys...)
 	for _, key := range staged.keys {
 		if text := staged.get(key); text.Primary != nil {
 			pending.SetText(key, text)
 		}
 	}
-	committed := s.committed.Search(search.Query[K]{
-		Term: q.Term,
-		Except: func(key K) bool {
-			_, ok := staged.text[key]
-			return ok || (q.Except != nil && q.Except(key))
-		},
-		Limit: q.Limit,
-	})
-	return search.Merge(q.Limit, committed, pending.Search(q)), nil
+	return pending, func(key K) bool {
+		return keys.Contains(key) || (except != nil && except(key))
+	}
 }
 
 func (s *Search[S, K]) flush(staged *texts[K]) {

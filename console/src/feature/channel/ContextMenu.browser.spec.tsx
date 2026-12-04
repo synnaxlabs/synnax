@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Channel } from "@/feature/channel";
+import { createTestCalculatedChannel } from "@/platform/channel/testutil";
 import { findModalButton, renderResourceMenu } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -37,7 +38,7 @@ describe("Channel.ContextMenu", () => {
     );
     fireEvent.click(await screen.findByText("Rename"));
     expect(onRename).toHaveBeenCalledWith(expect.objectContaining({ key: ch.key }));
-    for (const item of ["Copy", "Copy link", "Copy properties", "Delete"])
+    for (const item of ["Copy", "Copy link", "Copy as JSON", "Delete"])
       expect(screen.getByText(item)).toBeTruthy();
   });
 
@@ -63,6 +64,29 @@ describe("Channel.ContextMenu", () => {
       await expect(client.channels.retrieve(ch.key)).rejects.toSatisfy((e) =>
         NotFoundError.matches(e),
       );
+    });
+  });
+
+  describe("replaced items", () => {
+    it("should offer Edit calculation for a calculated channel", async () => {
+      const ch = await createTestCalculatedChannel(client);
+      await renderResourceMenu(<Channel.ContextMenu keys={[ch.key]} />, { client });
+      expect(await screen.findByText("Edit calculation")).toBeTruthy();
+    });
+
+    it("should leave out Edit calculation when the surface replaces it", async () => {
+      const ch = await createTestCalculatedChannel(client);
+      await renderResourceMenu(
+        <Channel.ContextMenu
+          keys={[ch.key]}
+          onRename={() => {}}
+          replacedItems={["openCalculated"]}
+        />,
+        { client },
+      );
+      // Rename needs the same grant as Edit calculation.
+      expect(await screen.findByText("Rename")).toBeTruthy();
+      expect(screen.queryByText("Edit calculation")).toBeNull();
     });
   });
 });

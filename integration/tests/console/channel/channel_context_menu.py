@@ -8,44 +8,13 @@
 #  included in the file licenses/APL.txt.
 
 import synnax as sy
-from console.case import ConsoleCase
 from framework.utils import assert_link_format
+from tests.console.channel.shared_channels_case import SharedChannelsCase
 from x import random_name
 
 
-class ChannelContextMenu(ConsoleCase):
+class ChannelContextMenu(SharedChannelsCase):
     """Test channel context menu operations."""
-
-    suffix: str
-    shared_index: str
-    shared_data: str
-
-    def setup(self) -> None:
-        super().setup()
-        self.suffix = random_name()
-        self._create_shared_channels()
-
-    def _create_shared_channels(self) -> None:
-        """Create shared index + data channel for read-only tests."""
-        self.shared_index = f"shared_idx_{self.suffix}"
-        self.shared_data = f"shared_data_{self.suffix}"
-
-        self.client.channels.create(
-            name=self.shared_index,
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        self.console.channels.wait_for_channels(self.shared_index, timeout=5.0)
-        self.console.channels.create(
-            name=self.shared_data,
-            data_type=sy.DataType.FLOAT32,
-            index=self.shared_index,
-        )
-
-    def teardown(self) -> None:
-        with self._try_to("delete channels"):
-            self.console.channels.delete([self.shared_data, self.shared_index])
-        super().teardown()
 
     def run(self) -> None:
         """Run all channel context menu tests."""

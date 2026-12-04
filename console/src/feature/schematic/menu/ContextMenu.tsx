@@ -13,6 +13,7 @@ import type { ReactElement } from "react";
 
 import { ArrangeItem } from "@/feature/schematic/menu/ArrangeItem";
 import { OpenLinePlotItem } from "@/feature/schematic/menu/OpenLinePlotItem";
+import { PropertiesItems } from "@/feature/schematic/menu/PropertiesItems";
 import { SymbolMenuItems } from "@/feature/schematic/toolbar/selection";
 import { Framer } from "@/platform/framer";
 import { Session } from "@/session";
@@ -29,6 +30,7 @@ export const ContextMenu = (): ReactElement => {
       <OpenLinePlotItem />
       <Menu.Divider />
       <Schematic.Menu.ClipboardItems />
+      <PropertiesItems />
       <Schematic.Menu.SelectAllItem />
       <Menu.Divider />
       <ArrangeItem />

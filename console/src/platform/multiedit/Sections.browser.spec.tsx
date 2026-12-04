@@ -31,6 +31,28 @@ describe("NumberFormatSection", () => {
     fireEvent.blur(input);
     expect(onPrecisionChange).toHaveBeenLastCalledWith(3);
   });
+
+  it("should show Mixed and select no notation for fields that differ", () => {
+    const onNotationChange = vi.fn();
+    const { getByText } = render(
+      <MultiEdit.NumberFormatSection
+        notation="scientific"
+        precision={4}
+        mixed={{ notation: true, precision: true }}
+        onNotationChange={onNotationChange}
+        onPrecisionChange={vi.fn()}
+      />,
+    );
+    const input = getByText("Precision")
+      .closest(".lyra-input__item")
+      ?.querySelector("input");
+    assert(input != null);
+    expect(input.value).toBe("");
+    expect(input.placeholder).toBe("Mixed");
+    const notation = getByText("Notation").closest(".lyra-input__item");
+    assert(notation != null);
+    expect(notation.querySelector(".lyra--selected")).toBeNull();
+  });
 });
 
 describe("StalenessSection", () => {
@@ -67,5 +89,18 @@ describe("StalenessSection", () => {
   it("should show the default timeout when no element has one", async () => {
     await renderWithConsole(<MultiEdit.StalenessSection onTimeoutChange={vi.fn()} />);
     expect(field().value).toBe("5s");
+    expect(field().placeholder).not.toBe("Mixed");
+  });
+
+  it("should show Mixed when the timeouts differ", async () => {
+    await renderWithConsole(
+      <MultiEdit.StalenessSection
+        timeout={Number(TimeSpan.seconds(3).valueOf())}
+        mixed
+        onTimeoutChange={vi.fn()}
+      />,
+    );
+    expect(field().value).toBe("");
+    expect(field().placeholder).toBe("Mixed");
   });
 });
