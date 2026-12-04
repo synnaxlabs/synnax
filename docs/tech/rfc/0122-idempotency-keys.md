@@ -4,7 +4,7 @@
 - **Date**: 2026-12-02
 - **Related**: [RFC 0073 - Authentication](0073-authentication.md),
   [RFC 0113 - Driver](0113-driver-core-outages.md),
-  [PR #9325 - [docs] Add RFC 0123 for Freighter HTTP methods](https://github.com/synnaxlabs/synnax/pull/9325),
+  [PR #9325 - [docs] Add RFC 0123 for resource URLs and HTTP methods](https://github.com/synnaxlabs/synnax/pull/9325),
   [PR #9129 - SY-6895: Make rack and API key creates safe to retry](https://github.com/synnaxlabs/synnax/pull/9129),
   [PR #9130 - SY-6895: Send a saved enrollment ID when the Driver enrolls](https://github.com/synnaxlabs/synnax/pull/9130)
 
@@ -27,7 +27,9 @@ UUIDv4 advised. Freighter params carry it on every transport: an HTTP header, an
 metadata as `idempotency-key`, since gRPC allows only lowercase keys
 (`client/cpp/auth/auth.h:35`). The Core reads both, as it does for `Authorization`
 (`core/pkg/api/auth/middleware.go:113`). Creates are unary, so WebSocket streams do not
-take it. Under RFC 0123 every write stays `POST`, so the header applies to `POST` only.
+take it. Under RFC 0123 the header applies to `POST` (creates and custom write methods
+such as `:dispatch` and `:batchDelete`) and `PATCH`. `PUT` and `DELETE` are idempotent
+by method, and `GET` and `QUERY` are safe, so they reject it.
 
 The draft defines the value as an RFC 9651 Structured Field String, so it is quoted:
 `Idempotency-Key: "8e03978e-..."`. Every client sends the quoted form. The Core parses
@@ -88,9 +90,10 @@ and retries.
 
 No create requires a key yet. Today the Freighter HTTP server sends every error as a 400
 (`freighter/go/http/unary_server.go:179`), and the TS client decodes a typed error only
-from a 400 (`freighter/ts/src/http.ts:427`). The server gets a status function that the
-Core injects, with 400 as the default, and the TS client decodes any 4xx. Python already
-decodes any non-2xx. gRPC carries the typed error as today.
+from a 400 (`freighter/ts/src/http.ts:427`). On `/api/v2`, the server gets a status
+function that the Core injects, with 400 as the default, and the TS client decodes a
+typed error from any non-2xx status. Python already does. `/api/v1` keeps its 400 and
+`{type, data}` body until it is removed. gRPC carries the typed error as today.
 
 ### 1.4 API key create
 
