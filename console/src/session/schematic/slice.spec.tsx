@@ -582,6 +582,19 @@ describe("sliceStateZ", () => {
     expect(parsed.windows.main.s1.legend.colors).toEqual({ a: [255, 0, 0, 1] });
   });
 
+  // A Console reads a newer session through its own schema, so a properties tab that
+  // only the newer Console has fails the parse, and the session drops the slice.
+  it.each([
+    { tab: "arrange", success: true },
+    { tab: "future", success: false },
+  ])("should parse a stored $tab properties tab: $success", ({ tab, success }) => {
+    const stored = {
+      version: 1,
+      windows: { main: { s1: { toolbar: { propertiesTab: tab } } } },
+    };
+    expect(Schematic.sliceStateZ.safeParse(stored).success).toBe(success);
+  });
+
   it("should parse an empty slice as version 1", () => {
     expect(Schematic.sliceStateZ.parse({})).toEqual({
       version: 1,

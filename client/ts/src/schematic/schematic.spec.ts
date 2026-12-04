@@ -13,7 +13,7 @@ import { describe, expect, it, test } from "vitest";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import { schematic } from "@/schematic";
-import { createTestClient, expectDeleted } from "@/testutil";
+import { createTestClient, expectDeleted, expectLive } from "@/testutil";
 
 const newProjectSchematic = async (client: ReturnType<typeof createTestClient>) => {
   const proj = await client.projects.create({ name: "dispatch" });
@@ -478,6 +478,55 @@ describe("Schematic", () => {
       await client.schematics.dispatch(schem.key, actions);
       const res = await client.schematics.retrieve(schem.key);
       expect(res.nodes[0].position).toEqual({ x: 29, y: 58 });
+    });
+
+    describe("undo with two clients", () => {
+      const move = (key: string, x: number): schematic.Action =>
+        schematic.setNodePosition({ key, position: { x, y: 0 } });
+
+      // Clients a and b each hold the schematic, with nodes n1 and n2 at x 0.
+      const setUp = async () => {
+        const { schem } = await newProjectSchematic(client);
+        await client.schematics.dispatch(schem.key, setNodes("n1", "n2"));
+        const a = createTestClient();
+        const b = createTestClient();
+        await a.schematics.retrieve(schem.key);
+        await b.schematics.retrieve(schem.key);
+        // xOf reads where the client's cache holds a node.
+        const xOf = (c: typeof a, node: string): number | undefined =>
+          expectLive(c.schematics.watch(schem.key).getCached()).nodes.find(
+            (n) => n.key === node,
+          )?.position.x;
+        // A new client reads what the Core holds, not a cache.
+        const stored = async (): Promise<Record<string, number>> =>
+          Object.fromEntries(
+            (await createTestClient().schematics.retrieve(schem.key)).nodes.map((n) => [
+              n.key,
+              n.position.x,
+            ]),
+          );
+        return { key: schem.key, a, b, xOf, stored };
+      };
+
+      test("an undo takes back the client's own edit and keeps another's", async () => {
+        const { key, a, b, xOf, stored } = await setUp();
+        await a.schematics.dispatch(key, [move("n1", 10)]);
+        await b.schematics.dispatch(key, [move("n2", 20)]);
+        await expect.poll(() => xOf(a, "n2")).toBe(20);
+        expect(await a.schematics.undo(key)).toBe(true);
+        await expect.poll(stored).toEqual({ n1: 0, n2: 20 });
+      });
+
+      test("an undo skips an edit that another client changed since", async () => {
+        const { key, a, b, xOf, stored } = await setUp();
+        await a.schematics.dispatch(key, [move("n1", 10)]);
+        await a.schematics.dispatch(key, [move("n2", 10)]);
+        await expect.poll(() => xOf(b, "n2")).toBe(10);
+        await b.schematics.dispatch(key, [move("n2", 20)]);
+        await expect.poll(() => xOf(a, "n2")).toBe(20);
+        expect(await a.schematics.undo(key)).toBe(true);
+        await expect.poll(stored).toEqual({ n1: 0, n2: 20 });
+      });
     });
 
     test("round-trips telem args through dispatch", async () => {
