@@ -159,7 +159,7 @@ public:
         return true;
     }
 
-    MockScanner(
+    explicit MockScanner(
         const std::vector<std::vector<synnax::device::Device>> &devices_,
         const std::vector<x::errors::Error> &scan_errors_ = {},
         const std::vector<x::errors::Error> &start_errors_ = {},
