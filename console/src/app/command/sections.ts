@@ -49,46 +49,6 @@ export const collect = (ctx: Shortcut.ContextValue): Section[] => {
   ];
 };
 
-const chord = (
-  key: string,
-  mods: Partial<Omit<Shortcut.Chord, "key">> = {},
-): Shortcut.Chord => ({
-  key,
-  mod: false,
-  control: false,
-  alt: false,
-  shift: false,
-  ...mods,
-});
-
-const gesture = (key: string, name: string, ...bindings: Shortcut.Chord[]): Entry => ({
-  key,
-  name,
-  bindings: bindings.map((c) => [c]),
-});
-
-/** The mouse gestures of each area, by the area's name. */
-export const GESTURES: Record<string, Entry[]> = {
-  Schematic: [
-    gesture("select", "Select an area", chord("Drag")),
-    gesture("multi", "Add to the selection", chord("Click", { shift: true })),
-    gesture("pan", "Pan", chord("Drag", { shift: true })),
-    gesture("zoom", "Zoom", chord("Scroll")),
-    gesture("fit", "Fit to view", chord("Click", { mod: true })),
-  ],
-  "Line plot": [
-    gesture("zoom", "Zoom to an area", chord("Drag")),
-    gesture("pan", "Pan", chord("Drag", { shift: true }), chord("Middle drag")),
-    gesture(
-      "select",
-      "Select a span",
-      chord("Drag", { alt: true }),
-      chord("Right drag"),
-    ),
-    gesture("reset", "Reset the zoom", chord("Click", { mod: true })),
-  ],
-};
-
 /** @returns whether the name holds every word of the term, in any case. */
 export const matches = (name: string, term: string): boolean => {
   const lower = name.toLowerCase();
