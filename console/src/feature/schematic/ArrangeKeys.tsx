@@ -9,6 +9,7 @@
 
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Diagram } from "@synnaxlabs/pluto";
+import { record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { useArrange } from "@/feature/schematic/arrange";
@@ -17,7 +18,7 @@ import { Session } from "@/session";
 
 type ArrangeCommand = keyof typeof ARRANGE_COMMANDS;
 
-const ENTRIES = Object.keys(ARRANGE_COMMANDS) as ArrangeCommand[];
+const ENTRIES = record.keys(ARRANGE_COMMANDS);
 
 interface ProvideProps {
   command: ArrangeCommand;
