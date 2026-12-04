@@ -24,8 +24,8 @@ import (
 )
 
 var (
-	// errConflict is the error of a writer open or a commit that reaches stored data or
-	// another writer's claim.
+	// errConflict is the error of a writer open or a commit that reaches stored data,
+	// or the claim of another writer or a delete.
 	errConflict = errors.Wrap(validate.ErrValidation, "write conflict")
 	// ErrExhausted is returned by NewAlignment when every stored alignment number is
 	// given out.
@@ -82,6 +82,14 @@ type claim struct {
 
 func (c *claim) reaches(first, last telem.TimeStamp) bool {
 	return first <= c.end && last >= c.start
+}
+
+// owner names what holds c in an error: a writer, or a delete, which has none.
+func (c *claim) owner() string {
+	if c.w == nil {
+		return "a delete"
+	}
+	return "another writer"
 }
 
 // Writer is the state of one Cesium writer: its claims and the open segment that it
@@ -184,14 +192,20 @@ func (s *State) openWriter(w *Writer) error {
 			refused := false
 			switch {
 			case o.pinned:
-			case w.cfg.Bounded:
+			case w.cfg.Bounded, o.w == nil:
 				refused = o.reaches(start, start)
 			default:
 				refused = !o.bounded
 			}
 			if refused {
-				return errors.Wrapf(errConflict, "writer of key %d starting at %d "+
-					"reaches the claim of another writer from %d", key, start, o.start)
+				return errors.Wrapf(
+					errConflict,
+					"writer of key %d starting at %d reaches the claim of %s from %d",
+					key,
+					start,
+					o.owner(),
+					o.start,
+				)
 			}
 		}
 	}
@@ -358,7 +372,7 @@ func (s *State) newSegment(r *segmentRequest) {
 		Version:  s.cfg.Version,
 		DataType: r.dataType,
 	}, visSpan: noSpan(), dur: durable{span: noSpan()}}
-	s.core.segments[id] = seg
+	s.core.addSegment(seg)
 	ch := s.core.channel(r.key)
 	ch.insert(seg)
 	ch.publish()
@@ -445,6 +459,11 @@ type refusedRequest struct {
 func (*refusedRequest) fail(error) {}
 
 func (r *refusedRequest) run(s *State) {
+	for _, rec := range r.records {
+		if seal, ok := rec.(*log.Seal); ok {
+			delete(s.sealing, seal.Segment)
+		}
+	}
 	for _, rec := range r.records {
 		if _, ok := rec.(*log.Reserve); ok {
 			s.core.reserved = s.core.limits
@@ -545,11 +564,11 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 			if o.w != w && !o.pinned && o.reaches(first, last) {
 				return errors.Wrapf(
 					errConflict,
-					"commit of key %d from %d to %d reaches "+
-						"the claim of another writer from %d",
+					"commit of key %d from %d to %d reaches the claim of %s from %d",
 					seg.key,
 					first,
 					last,
+					o.owner(),
 					o.start,
 				)
 			}
@@ -632,11 +651,13 @@ func (r *sealRequest) run(s *State) {
 	r.w.done <- nil
 }
 
-// sealVisible seals seg in the visible view, takes it from w, and returns its Seal.
+// sealVisible seals seg in the visible view, takes it from w, and returns its Seal,
+// which w logs.
 func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
+	s.sealing[seg.vis.ID] = w
 	return log.Seal{
 		Segment: seg.vis.ID,
 		Length:  seg.vis.Length,
@@ -672,7 +693,7 @@ func (r *takeBackRequest) run(s *State) {
 // TakeBack takes the samples that no durable record covers out of the visible view of
 // every segment that w holds, seals each at its durable length, and returns their
 // Seals, which the caller logs. A segment with no durable Create leaves the state for
-// TakeDead instead. A writer calls it after a failed sync, with no entry of its own in
+// OnDead instead. A writer calls it after a failed sync, with no entry of its own in
 // the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, error) {
 	r := &takeBackRequest{w: w}
@@ -693,7 +714,12 @@ func (w *Writer) TakeBackUnknown() error {
 func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 	seals := make([]log.Seal, 0, len(w.held))
 	for _, seg := range w.held {
-		if !seg.dur.created && unknown {
+		ch := s.core.channels[seg.key]
+		// Visible data that is not durable is a suffix of vis, so samples leave when
+		// vis runs past the durable length.
+		gone := seg.vis.Length > seg.dur.length
+		switch {
+		case !seg.dur.created && unknown:
 			seg.vis = Segment{
 				ID:       seg.vis.ID,
 				Clock:    seg.vis.Clock,
@@ -703,21 +729,21 @@ func (s *State) takeBack(w *Writer, unknown bool) []log.Seal {
 			}
 			seg.holder = nil
 			delete(w.held, seg.key)
-			s.core.channels[seg.key].publish()
-			continue
-		}
-		if !seg.dur.created {
+		case !seg.dur.created:
 			delete(w.held, seg.key)
 			s.discard(seg)
-			continue
+		default:
+			seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
+			seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
+			ch.respan()
+			ch.checkViews()
+			seals = append(seals, s.sealVisible(w, seg))
 		}
-		seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
-		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
-		ch := s.core.channels[seg.key]
-		ch.respan()
-		ch.checkViews()
-		seals = append(seals, s.sealVisible(w, seg))
-		ch.publish()
+		if gone {
+			ch.cut()
+		} else {
+			ch.publish()
+		}
 	}
 	sortSeals(seals)
 	return seals
@@ -732,32 +758,35 @@ func sortSeals(seals []log.Seal) {
 
 type switchRequest struct{ generation uint64 }
 
-// run takes each unheld open segment that no durable Create made out of the state
-// instead of sealing it, since it has no durable byte, for the database to unlink.
+// run takes the durable snapshot that the head of the new log holds, seals each open
+// segment that no writer holds, appends the Seals, and hands the snapshot over. An
+// unheld open segment that no durable Create made has no durable byte, so it leaves the
+// state for the database to unlink.
 func (r *switchRequest) run(s *State) {
+	snap := s.core.snapshot()
 	var seals []log.Seal
 	for id, seg := range s.core.segments {
 		if seg.holder != nil || seg.vis.Sealed {
 			continue
 		}
-		if !seg.dur.created {
+		if seg.dur.created {
+			s.core.channels[seg.key].seal(seg)
+			seals = append(seals, log.Seal{
+				Segment: id,
+				Length:  seg.vis.Length,
+				TailCRC: seg.vis.TailCRC,
+			})
+		} else {
 			s.discard(seg)
-			continue
 		}
-		s.core.channels[seg.key].seal(seg)
-		seals = append(seals, log.Seal{
-			Segment: id,
-			Length:  seg.vis.Length,
-			TailCRC: seg.vis.TailCRC,
-		})
 		s.core.channels[seg.key].publish()
 	}
 	sortSeals(seals)
-	snap := s.core.snapshot()
 	if len(seals) > 0 {
 		var e log.Entry
 		for i := range seals {
 			e.Add(&seals[i])
+			s.sealing[seals[i].Segment] = nil
 		}
 		s.cfg.Append(&e)
 	}
@@ -767,13 +796,11 @@ func (r *switchRequest) run(s *State) {
 func (*switchRequest) fail(error) {}
 
 // discard takes seg, which has no durable byte, out of the state, for the database to
-// unlink its file.
+// unlink its file. The caller publishes the channel of seg.
 func (s *State) discard(seg *segEntry) {
-	ch := s.core.channels[seg.key]
-	ch.remove(seg)
-	delete(s.core.segments, seg.vis.ID)
+	s.core.channels[seg.key].remove(seg)
+	s.core.removeSegment(seg)
 	s.core.addDead(Dead{Segment: seg.vis.ID, Key: seg.key})
-	ch.publish()
 }
 
 // Switch queues the switch of the state to the log of generation, which the log owner
@@ -797,11 +824,13 @@ func (r *closeRequest) run(s *State) {
 	for _, seg := range r.w.held {
 		seg.holder = nil
 	}
+	maps.DeleteFunc(s.sealing, func(_ uint64, w *Writer) bool { return w == r.w })
 	clear(r.w.held)
 	clear(r.w.claims)
 	r.w.done <- nil
 }
 
 // Close releases the claims of w and the open segments it holds, which a later writer
-// may take over. Call it once the last entry of w is durable.
+// may take over, and forgets each Seal that w was given and did not log. Call it once
+// the last entry of w is durable.
 func (w *Writer) Close() error { return w.call(&closeRequest{w: w}) }

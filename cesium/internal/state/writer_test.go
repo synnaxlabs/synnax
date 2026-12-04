@@ -379,11 +379,12 @@ var _ = Describe("Writer", func() {
 				durable(create(clk, 5, 5))
 				Expect(w.TakeBack()).To(Equal([]log.Seal{{Segment: clk}}))
 				Expect(s.Channel(6)).To(BeNil())
-				Expect(s.TakeDead()).To(Equal([]state.Dead{{Segment: data, Key: 6}}))
+				Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(data, 6, 0)))
 				durable(&log.Seal{Segment: clk})
-				Expect(s.TakeDead()).To(Equal([]state.Dead{
-					{Segment: clk, Key: 5, Sequence: a.last()},
-				}), "sealed with no durable pointer")
+				Expect(a.takeDead(s)).To(
+					HaveExactElements(deadSegment(clk, 5, a.last())),
+					"sealed with no durable pointer",
+				)
 			})
 
 		It("Should take a commit over the samples that a take back cut, "+
@@ -802,8 +803,8 @@ var _ = Describe("Writer", func() {
 			Eventually(a.switched).Should(HaveLen(1))
 			Expect(a.seals()).To(BeEmpty())
 			Expect(s.Channel(5)).To(BeNil())
-			Expect(s.TakeDead()).To(Equal([]state.Dead{{Segment: id, Key: 5}}))
-			Expect(s.TakeDead()).To(BeEmpty())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(id, 5, 0)))
+			Expect(a.takeDead(s)).To(BeEmpty())
 		})
 
 		It("Should fail a request that comes after the state failed", func() {

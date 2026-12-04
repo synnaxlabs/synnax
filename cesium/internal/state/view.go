@@ -86,8 +86,35 @@ type keyEntry struct {
 	sealed []Segment
 	claims []*claim
 	pub    atomic.Pointer[Channel]
+	count  *pubCount
 	// visSpan and durSpan join the spans of every segment in each view.
 	visSpan, durSpan span
+	// cuts is the Cuts of the next Channel that the owner publishes.
+	cuts uint64
+}
+
+// pubCount counts the publishes of the owner, for a reader that loads more than one
+// Channel: it is odd while a request of the owner publishes, and grows by two with each
+// request that publishes. Only the owner writes it.
+type pubCount struct {
+	n    atomic.Uint64
+	open bool
+}
+
+// begin makes the count odd before the first publish of a request.
+func (p *pubCount) begin() {
+	if !p.open {
+		p.open = true
+		p.n.Add(1)
+	}
+}
+
+// end makes the count even again at the end of a request that published.
+func (p *pubCount) end() {
+	if p.open {
+		p.open = false
+		p.n.Add(1)
+	}
 }
 
 func byID(o *segEntry, id uint64) int { return cmp.Compare(o.vis.ID, id) }
@@ -199,6 +226,21 @@ func (c *keyEntry) checkViews() {
 	}
 }
 
+// cut counts a change that took visible samples out of c, and publishes c.
+func (c *keyEntry) cut() {
+	c.cuts++
+	c.publish()
+}
+
+// samples returns the samples of ptrs.
+func samples(ptrs []Pointer) uint64 {
+	var n uint64
+	for _, p := range ptrs {
+		n += uint64(p.Samples)
+	}
+	return n
+}
+
 // checkHolders panics when the holder of a segment of c and the segments that its
 // writer holds disagree.
 func (c *keyEntry) checkHolders() {
@@ -229,11 +271,12 @@ func (c *keyEntry) publish() {
 		c.pub.Store(nil)
 		return
 	}
-	ch := &Channel{Key: c.key, sealed: c.sealed}
+	ch := &Channel{Key: c.key, Cuts: c.cuts, sealed: c.sealed}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {
 		ch.open = append(ch.open, s.vis)
 	}
+	c.count.begin()
 	c.pub.Store(ch)
 }
 
