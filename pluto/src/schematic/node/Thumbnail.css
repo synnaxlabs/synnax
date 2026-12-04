@@ -26,8 +26,8 @@
         max-height: 2.5rem;
     }
 
-    /* Over the stroke rules of each symbol, which load in no fixed order. */
     & :is(path, rect, circle, ellipse, line, polyline, polygon) {
+        /* stylelint-disable-next-line declaration-no-important -- ties symbol rules */
         stroke-width: 1.25px !important;
     }
 
