@@ -279,7 +279,7 @@ at_cfg_path(const x::errors::Error &err, const std::string &cfg_path) {
 }
 
 /// @brief the units and DAQmx scale key a channel with a custom scale is created
-/// with. Registers the custom scale with DAQmx.
+/// with.
 struct ScaledUnits {
     /// @brief the DAQmx units constant, or the custom scale marker.
     int32_t units = 0;
@@ -292,6 +292,11 @@ struct ScaledUnits {
     }
 };
 
+/// @brief parses the channel units and registers the custom scale with DAQmx.
+/// @param custom_scale the custom scale of the channel.
+/// @param units_str the units of the channel.
+/// @param dmx the DAQmx API to register the scale with.
+/// @returns the units and scale key to create the channel with.
 inline std::pair<ScaledUnits, x::errors::Error> resolve_scaled_units(
     const ::synnax::ni::Scale &custom_scale,
     const std::string &units_str,
