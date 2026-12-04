@@ -11,6 +11,7 @@ package framer_test
 
 import (
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 	"uuid"
@@ -47,9 +48,41 @@ var _ = Describe("Calculation change stream breaker", func() {
 			Exec(ctx, db)).To(Succeed())
 		return ch
 	}
-	// serve opens a stream of ch as a new user that may retrieve ch and granted, on a
-	// test stream with buffers, and returns the error that the stream ends with. With
-	// missed set, the stream asks for a marker when the Core drops frames for it.
+	// settle returns once the change of each earlier commit has passed the relay, so a
+	// stream that opens after it receives none of them. The Core sends changes in
+	// commit order, so settle commits a label and waits until a root stream gets it.
+	settle := func(ctx SpecContext) {
+		GinkgoHelper()
+		ch := find(ctx, "sy_label_set")
+		fence, server := freightertestutil.NewStreams[
+			apiframer.StreamerRequest,
+			apiframer.StreamerResponse,
+		](ctx)
+		done := make(chan error, 1)
+		go func() { done <- apiSvc.Stream(rootCtx(ctx), server) }()
+		Expect(fence.Send(apiframer.StreamerRequest{
+			Keys: channel.Keys{ch.Key()},
+		})).To(Succeed())
+		Expect(MustSucceed(fence.Receive()).Frame.Empty()).To(BeTrue())
+		l := label.Label{Key: uuid.New(), Name: "settle", Color: labelColor}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Label.NewWriter(tx).Create(ctx, &l)
+		})).To(Succeed())
+		for seen := false; !seen; {
+			res := MustSucceed(fence.Receive())
+			for _, series := range res.Frame.Get(ch.Key()).Series {
+				for sample := range series.Samples() {
+					seen = seen || strings.Contains(string(sample), l.Key.String())
+				}
+			}
+		}
+		Expect(fence.CloseSend()).To(Succeed())
+		Eventually(ctx, done).Should(Receive(BeNil()))
+	}
+	// serve settles, then opens a stream of ch as a new user that may retrieve ch and
+	// granted, on a test stream with buffers, and returns the error that the stream
+	// ends with. With missed set, the stream asks for a marker when the Core drops
+	// frames for it.
 	serve := func(
 		ctx SpecContext,
 		ch channel.Channel,
@@ -58,6 +91,7 @@ var _ = Describe("Calculation change stream breaker", func() {
 		granted ...resource.ID,
 	) <-chan error {
 		GinkgoHelper()
+		settle(ctx)
 		u := createUserGranted(
 			ctx,
 			append(svcframer.ResourceIDs(channel.Keys{ch.Key()}), granted...)...,
