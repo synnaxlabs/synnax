@@ -95,6 +95,8 @@ type State struct {
 	// replayed is true once replay mode ends.
 	replayed bool
 	// The fields below belong to the owner.
+	// spare is the queue that the next step gives to enqueue.
+	spare             []request
 	nextID, nextAlign uint64
 	blocks            blocks
 	// refusedBlocks holds blocks from before the Reserve in flight, which a refusal of
@@ -197,7 +199,7 @@ func (s *State) drain() {
 func (s *State) run() {
 	s.mu.Lock()
 	queue, closed := s.mu.queue, s.mu.closed
-	s.mu.queue = nil
+	s.mu.queue = s.spare
 	s.mu.Unlock()
 	for _, r := range queue {
 		if err := s.Err(); err != nil {
@@ -206,6 +208,8 @@ func (s *State) run() {
 		}
 		r.run(s)
 	}
+	clear(queue)
+	s.spare = queue[:0]
 	if err := s.Err(); err != nil {
 		s.failParked(err)
 	} else if closed {

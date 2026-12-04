@@ -115,7 +115,7 @@ type DB struct {
 	mu struct {
 		dbs channelDBs
 		// channels is the channel list of the pointer log layout.
-		channels map[ChannelKey]Channel
+		channels map[ChannelKey]logChannel
 		// torn holds the keys of the pointer log layout whose directory holds no
 		// segment and no channel file that passes its check: a create or a removal that
 		// a crash cut short. A create of the key writes over its files, and a Delete of

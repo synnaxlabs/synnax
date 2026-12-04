@@ -128,22 +128,6 @@ func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
 	return i, nil
 }
 
-// NewIterator returns an iterator of ch over the ranges that src holds, which takes the
-// stamps of ch from idx. The pointer log layout opens its iterators with it.
-func NewIterator(
-	ins alamos.Instrumentation,
-	ch channel.Channel,
-	src domain.Source,
-	idx *index.Domain,
-	cfgs ...IteratorConfig,
-) (*Iterator, error) {
-	cfg, err := config.New(IteratorConfig{AutoChunkSize: 1e5}, cfgs...)
-	if err != nil {
-		return nil, err
-	}
-	return newIterator(ins, ch, src, idx, newOffsetResolver(ch.DataType, ins), cfg), nil
-}
-
 func newIterator(
 	ins alamos.Instrumentation,
 	ch channel.Channel,
