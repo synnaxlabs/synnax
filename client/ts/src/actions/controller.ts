@@ -175,6 +175,7 @@ export interface Transaction<Action> {
    * transaction.
    */
   add: (actions: Action | Action[]) => void;
+  /** @throws {NotCachedError} if the doc is no longer cached, before any send. */
   commit: (opts?: CommitOptions) => Promise<boolean>;
   abort: () => void;
 }
@@ -1258,7 +1259,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
    * @throws {NotCachedError} if the doc isn't cached.
    */
   transaction(key: Key, kind?: string): Transaction<Action> {
-    const initial = this.cached(key);
+    this.cached(key);
     const entry = this.createPending(id.create());
     const opened: Opened<Action> = {
       tick: this.tick,
@@ -1290,12 +1291,11 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
         // The batch that adopts the entry adds to its actions.
         const actions = [...entry.actions];
         // The undo restores the doc without the transaction, so it keeps the edits made
-        // while the transaction was open. When a new epoch or an eviction dropped the
-        // pending entries, it restores the doc as it was at the open.
+        // while the transaction was open.
         const r = this.rebases.get(key);
         const before =
           r == null
-            ? initial
+            ? this.cached(key)
             : this.rebuild(key, {
                 ...r,
                 pending: r.pending.filter((p) => p !== entry),

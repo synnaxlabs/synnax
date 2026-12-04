@@ -1058,6 +1058,17 @@ describe("actions.Controller", () => {
       expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1)]);
     });
 
+    it("keeps an edit made between two adds when it undoes", async () => {
+      const { docs, controller } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k", "move");
+      tx.add(set("a", 1));
+      await controller.dispatch("k", [set("a", 5)]);
+      tx.add(set("a", 2));
+      expect(await tx.commit()).toBe(true);
+      expect(controller.prepareUndo("k")?.actions).toEqual([set("a", 1), set("a", 5)]);
+    });
+
     it("commits an add to a value made while it was open", async () => {
       const { docs, controller, send } = setupStore();
       prime(docs, "k", { a: 0 });
@@ -1103,6 +1114,18 @@ describe("actions.Controller", () => {
       expect(await tx.commit()).toBe(false);
       expect(send).not.toHaveBeenCalled();
       expect(docs.get("k")).toBeUndefined();
+      expect(controller.hasPending("k")).toBe(false);
+      expect(controller.hasUndo("k")).toBe(false);
+    });
+
+    it("rejects the commit and sends nothing when the doc is deleted while it is open", async () => {
+      const { docs, controller, send } = setupStore();
+      prime(docs, "k", { a: 0 });
+      const tx = controller.transaction("k");
+      tx.add(set("a", 1));
+      docs.delete("k");
+      await expect(tx.commit()).rejects.toThrow(NotCachedError);
+      expect(send).not.toHaveBeenCalled();
       expect(controller.hasPending("k")).toBe(false);
       expect(controller.hasUndo("k")).toBe(false);
     });
