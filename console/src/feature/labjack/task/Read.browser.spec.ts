@@ -365,10 +365,7 @@ describe("Read", () => {
     expect(diChannel.name).toBe(namedChannel);
     expect(diChannel.dataType.toString()).toBe("uint8");
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
+    const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.readIndex).not.toBe(0);
     expect(updated.properties.AI.channels.AIN0).toBe(ai.channel);
     expect(updated.properties.DI.channels.DIO8).toBe(di.channel);
@@ -445,10 +442,7 @@ describe("Read", () => {
       draft.key,
       LabJack.Task.READ_SCHEMAS,
     );
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
+    const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     const key = updated.properties.AI.channels.AIN0;
     expect(key).not.toBe(999999999);
     expect(task.config.channels[0].channel).toBe(key);
@@ -465,10 +459,7 @@ describe("Read", () => {
     );
     const { container } = await renderRead({ client, taskKey: draft.key });
     await deployAndAwaitTask(client, container, draft.key, LabJack.Task.READ_SCHEMAS);
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
+    const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.readIndex).not.toBe(0);
     expect(updated.properties.readIndex).not.toBe(999999999);
     const index = await client.channels.retrieve(updated.properties.readIndex);

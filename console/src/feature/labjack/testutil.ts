@@ -37,9 +37,8 @@ const TYPED_MODELS: Record<Device.Model, labjack.device.Model> = {
 
 /**
  * Creates a rack and a LabJack device on the live Core with a unique identifier so
- * channels created from it never collide across runs. The device is in the typed table,
- * which task forms read, and in the generic table under the same key, which holds the
- * channels that task forms map ports to.
+ * channels created from it never collide across runs, and stores the given properties
+ * on it.
  */
 export const createLabJackDevice = async (
   client: Synnax,
@@ -48,36 +47,21 @@ export const createLabJackDevice = async (
     configured = true,
     properties = {},
   }: CreateLabJackDeviceOptions = {},
-): Promise<Device.Device> => {
+): Promise<Device.Target> => {
   const rack = await client.racks.create({ name: `lj_rack_${id.create()}` });
-  const props = {
-    ...Device.ZERO_PROPERTIES,
-    identifier: createIdentifier(),
-    ...properties,
-  };
   const typedModel = TYPED_MODELS[model];
-  const typed = await client.labjack.devices.create({
+  const { key } = await client.labjack.devices.create({
     rack: rack.key,
     name: `lj_dev_${id.create()}`,
     serial: Math.floor(Math.random() * 400_000) * 10_000 + 7,
     connection: "LJM_ctUSB",
     model: typedModel,
     ports: { model: typedModel },
-    identifier: configured ? props.identifier : "",
+    identifier: configured ? createIdentifier() : "",
   });
-  return await client.devices.create(
-    {
-      key: typed.key,
-      name: typed.name,
-      rack: rack.key,
-      location: "dev1",
-      make: Device.MAKE,
-      model,
-      configured,
-      properties: props,
-    },
-    Device.SCHEMAS,
-  );
+  const { properties: before } = await Device.retrieveTarget(client, key);
+  await Device.writeProperties(client, key, before, { ...before, ...properties });
+  return await Device.retrieveTarget(client, key);
 };
 
 export interface CreateTypedLabJackDeviceOptions {
@@ -86,9 +70,8 @@ export interface CreateTypedLabJackDeviceOptions {
 }
 
 /**
- * Creates a rack and a typed LabJack device on the live Core, with a unique identifier
- * unless one is given. Task configs still reference the generic device table, so a
- * generic device holds the same key, as a migrated device does.
+ * Creates a rack and a LabJack device on the live Core, with a unique identifier
+ * unless one is given.
  */
 export const createTypedLabJackDevice = async (
   client: Synnax,
@@ -98,29 +81,15 @@ export const createTypedLabJackDevice = async (
   }: CreateTypedLabJackDeviceOptions = {},
 ): Promise<string> => {
   const rack = await client.racks.create({ name: `lj_rack_${id.create()}` });
-  const name = `lj_dev_${id.create()}`;
   const { key } = await client.labjack.devices.create({
     rack: rack.key,
-    name,
+    name: `lj_dev_${id.create()}`,
     serial: Math.floor(Math.random() * 0xfffffffe) + 1,
     connection: "LJM_ctUSB",
     model,
     identifier,
     ports: { model },
   });
-  await client.devices.create(
-    {
-      key,
-      name,
-      rack: rack.key,
-      location: "dev1",
-      make: Device.MAKE,
-      model: model === "t7" ? Device.T7_MODEL : Device.T4_MODEL,
-      configured: true,
-      properties: { ...Device.ZERO_PROPERTIES, identifier },
-    },
-    Device.SCHEMAS,
-  );
   return key;
 };
 

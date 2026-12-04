@@ -10,15 +10,10 @@
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { LabJack } from "@/feature/labjack";
 import { createAsyncSynnaxWrapper } from "@/testutil";
-
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedLabJackDevices: true } };
-});
 
 const client = createTestClient();
 const NONE = LabJack.Device.ZERO_PROPERTIES;
