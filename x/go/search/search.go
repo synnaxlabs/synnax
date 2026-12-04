@@ -167,13 +167,7 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	}
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
-	s := idx.scratch()
-	if n := len(idx.entries) - len(s.slots); n > 0 {
-		s.slots = append(s.slots, make([]uint32, n)...)
-	}
-	for i, word := range words {
-		s.match(&idx.trie, word, uint32(i+1))
-	}
+	s := idx.matchWords(words)
 	complete := false
 	for _, m := range s.matches {
 		if int(m.matched) == len(words) && idx.kept(m.id, q.Except) {
@@ -189,16 +183,69 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 		}
 	}
 	slices.Sort(s.ranked)
-	kept := s.ranked[:limited(len(s.ranked), q.Limit)]
-	res := Result[K]{
-		Keys:     make([]K, len(kept)),
-		ranks:    make([]uint32, len(kept)),
-		complete: complete,
+	res := idx.resultOf(s.ranked[:limited(len(s.ranked), q.Limit)])
+	res.complete = complete
+	idx.release(s)
+	return res
+}
+
+// Match returns the tiers of the entries that match term, leaving out the keys for
+// which except returns true. A nil except leaves out nothing. Each tier holds every
+// such match, and Gate applies a limit after the full-match check.
+func (idx *Index[K]) Match(term string, except func(K) bool) Tiers[K] {
+	words := tokenize(firstWords(term, maxQueryWords))
+	if len(words) == 0 {
+		return Tiers[K]{}
 	}
-	for i, r := range kept {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+	s := idx.matchWords(words)
+	for _, m := range s.matches {
+		if int(m.matched) == len(words) && idx.kept(m.id, except) {
+			s.ranked = append(s.ranked, idx.rank(m.id, m.score))
+		}
+	}
+	full := len(s.ranked)
+	for _, m := range s.matches {
+		if int(m.matched) < len(words) && idx.kept(m.id, except) {
+			s.ranked = append(s.ranked, idx.rank(m.id, m.score))
+		}
+	}
+	slices.Sort(s.ranked[:full])
+	slices.Sort(s.ranked[full:])
+	t := Tiers[K]{
+		full:    idx.resultOf(s.ranked[:full]),
+		partial: idx.resultOf(s.ranked[full:]),
+	}
+	idx.release(s)
+	return t
+}
+
+// matchWords returns a scratch that holds the matches of each word. The caller holds
+// idx.mu and passes the scratch to release.
+func (idx *Index[K]) matchWords(words []string) *scratch {
+	s := idx.scratch()
+	if n := len(idx.entries) - len(s.slots); n > 0 {
+		s.slots = append(s.slots, make([]uint32, n)...)
+	}
+	for i, word := range words {
+		s.match(&idx.trie, word, uint32(i+1))
+	}
+	return s
+}
+
+// resultOf returns the keys and ranks of the packed ranks of ranked, in order.
+func (idx *Index[K]) resultOf(ranked []uint64) Result[K] {
+	res := Result[K]{Keys: make([]K, len(ranked)), ranks: make([]uint32, len(ranked))}
+	for i, r := range ranked {
 		res.Keys[i] = idx.entries[uint32(r&math.MaxUint32)].key
 		res.ranks[i] = uint32(r >> 32)
 	}
+	return res
+}
+
+// release clears s and keeps it for a later search, unless enough scratches are idle.
+func (idx *Index[K]) release(s *scratch) {
 	for _, m := range s.matches {
 		s.slots[m.id] = 0
 	}
@@ -207,7 +254,6 @@ func (idx *Index[K]) Search(q Query[K]) Result[K] {
 	case idx.scratches <- s:
 	default:
 	}
-	return res
 }
 
 // scratch returns an idle scratch, or a new one when none is idle.

@@ -44,15 +44,29 @@ func Merge[K comparable](limit int, results ...Result[K]) Result[K] {
 	complete := slices.ContainsFunc(results, func(r Result[K]) bool {
 		return r.complete && len(r.Keys) > 0
 	})
+	merged := merge(limit, results, func(r Result[K]) bool {
+		return r.complete == complete
+	})
+	merged.complete = complete
+	return merged
+}
+
+// merge ranks the keys of the results that keep accepts together, and keeps the
+// closest limit of them.
+func merge[K comparable](
+	limit int,
+	results []Result[K],
+	keep func(Result[K]) bool,
+) Result[K] {
 	total := 0
 	for _, r := range results {
-		if r.complete == complete {
+		if keep(r) {
 			total += len(r.Keys)
 		}
 	}
 	packed := make([]uint64, 0, total)
 	for _, r := range results {
-		if r.complete != complete {
+		if !keep(r) {
 			continue
 		}
 		for _, rank := range r.ranks {
@@ -63,20 +77,62 @@ func Merge[K comparable](limit int, results ...Result[K]) Result[K] {
 	packed = packed[:limited(len(packed), limit)]
 	keys := make([]K, 0, total)
 	for _, r := range results {
-		if r.complete == complete {
+		if keep(r) {
 			keys = append(keys, r.Keys...)
 		}
 	}
 	merged := Result[K]{
-		Keys:     make([]K, len(packed)),
-		ranks:    make([]uint32, len(packed)),
-		complete: complete,
+		Keys:  make([]K, len(packed)),
+		ranks: make([]uint32, len(packed)),
 	}
 	for i, p := range packed {
 		merged.Keys[i] = keys[uint32(p&math.MaxUint32)]
 		merged.ranks[i] = uint32(p >> 32)
 	}
 	return merged
+}
+
+// Tiers holds the matches of a search before the full-match check: the entries that
+// match every word of the term, and the entries that match only some words, each
+// closest match first.
+type Tiers[K comparable] struct {
+	full, partial Result[K]
+}
+
+// MergeTiers combines the tiers of one term matched in several indexes, and returns
+// the tiers that one index holding every entry would. Equal matches keep the order of
+// tiers.
+func MergeTiers[K comparable](tiers ...Tiers[K]) Tiers[K] {
+	full, partial := make([]Result[K], len(tiers)), make([]Result[K], len(tiers))
+	for i, t := range tiers {
+		full[i], partial[i] = t.full, t.partial
+	}
+	every := func(Result[K]) bool { return true }
+	return Tiers[K]{full: merge(0, full, every), partial: merge(0, partial, every)}
+}
+
+// Gate returns the keys of the full matches when kept accepts one of them, and the keys
+// of the partial matches otherwise, closest match first. It returns at most limit keys,
+// or every key when limit is 0. Gate calls kept on the full matches in rank order and
+// stops at the first that kept accepts. It leaves out the full matches that kept
+// refuses, and keeps the full matches after the first accepted one unchecked: they
+// count toward limit. A nil kept accepts every key. Gate returns the error of kept.
+func (t Tiers[K]) Gate(limit int, kept func(K) (bool, error)) ([]K, error) {
+	keys := t.partial.Keys
+	for i, k := range t.full.Keys {
+		if kept != nil {
+			ok, err := kept(k)
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+		}
+		keys = t.full.Keys[i:]
+		break
+	}
+	return keys[:limited(len(keys), limit)], nil
 }
 
 // limited returns n cut to limit, or n when limit is 0.

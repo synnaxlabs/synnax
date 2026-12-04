@@ -735,3 +735,68 @@ func BenchmarkDependents(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkSearchFilter measures a search filter alone and beside a filter that reads
+// each entry, against which the search checks its full matches.
+func BenchmarkSearchFilter(b *testing.B) {
+	for _, size := range []int{1_000, 10_000} {
+		b.Run(fmt.Sprintf("n=%d", size), func(b *testing.B) {
+			db := openBenchDB(b)
+			ctx := context.Background()
+			entries := makeIndexBenchEntries(size)
+			if err := gorp.NewCreate[int32, indexBenchEntry]().
+				Entries(&entries).Exec(ctx, db); err != nil {
+				b.Fatal(err)
+			}
+			idx := gorp.NewSearchIndex(
+				"name", func(e *indexBenchEntry) []string { return []string{e.Name} },
+			)
+			table, err := gorp.OpenTable(
+				ctx,
+				gorp.TableConfig[int32, indexBenchEntry]{
+					DB:      db,
+					Indexes: []gorp.Index[int32, indexBenchEntry]{idx},
+				},
+			)
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer func() {
+				if err := table.Close(); err != nil {
+					b.Error(err)
+				}
+			}()
+			term := "name-" + strconv.Itoa(size/2)
+			even := gorp.Match(func(_ gorp.Context, e *indexBenchEntry) (bool, error) {
+				return e.Score%2 == 0, nil
+			})
+			for _, tc := range []struct {
+				name   string
+				filter func() gorp.Filter[int32, indexBenchEntry]
+			}{
+				{"alone", func() gorp.Filter[int32, indexBenchEntry] {
+					return idx.Filter(term)
+				}},
+				{"record sibling", func() gorp.Filter[int32, indexBenchEntry] {
+					return gorp.And(idx.Filter(term), even)
+				}},
+			} {
+				b.Run(tc.name, func(b *testing.B) {
+					b.ReportAllocs()
+					b.ResetTimer()
+					for range b.N {
+						var out []indexBenchEntry
+						if err := table.NewRetrieve().
+							Where(tc.filter()).
+							Entries(&out).Exec(ctx, db); err != nil {
+							b.Fatal(err)
+						}
+						if len(out) == 0 {
+							b.Fatal("expected a match")
+						}
+					}
+				})
+			}
+		})
+	}
+}

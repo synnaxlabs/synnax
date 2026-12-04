@@ -10,6 +10,10 @@
 package gorp_test
 
 import (
+	"bytes"
+	"slices"
+	"time"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
@@ -221,7 +225,8 @@ var _ = Describe("SearchIndex", func() {
 				Where(idx.Filter("valve")))).To(ConsistOf(int32(3), int32(5)))
 		})
 
-		DescribeTable("Should compose with other filters",
+		DescribeTable(
+			"Should compose with other filters",
 			func(ctx SpecContext, filter func() gorp.Filter[int32, indexedEntry],
 				expected []int32,
 			) {
@@ -247,6 +252,22 @@ var _ = Describe("SearchIndex", func() {
 						gorp.MatchKeys[int32, indexedEntry](1, 2, 3, 4),
 					)
 				}, []int32{2, 3}),
+			Entry("Or with a full match", func() gorp.Filter[int32, indexedEntry] {
+				return gorp.Or(idx.Filter("pressure sensor"), matchName("valve"))
+			}, []int32{1, 3}),
+			Entry("Not with a full match", func() gorp.Filter[int32, indexedEntry] {
+				return gorp.Not(idx.Filter("pressure sensor"))
+			}, []int32{2, 3, 4}),
+			Entry(
+				"Or with a full match inside And",
+				func() gorp.Filter[int32, indexedEntry] {
+					return gorp.And(
+						gorp.Or(idx.Filter("pressure sensor"), matchName("valve")),
+						notID(1),
+					)
+				},
+				[]int32{3},
+			),
 		)
 
 		DescribeTable("Should keep the partial matches when the filters with a search "+
@@ -288,6 +309,101 @@ var _ = Describe("SearchIndex", func() {
 			) gorp.Retrieve[int32, indexedEntry] {
 				return r.Where(idx.Filter("pressure sensor")).Where(notID(4))
 			}, []int32{1}),
+			Entry("a raw predicate", func(
+				r gorp.Retrieve[int32, indexedEntry],
+			) gorp.Retrieve[int32, indexedEntry] {
+				return r.Where(idx.Filter("pressure sensor")).Where(
+					gorp.MatchRaw[int32, indexedEntry](
+						func(_, value []byte) (bool, error) {
+							return !bytes.Contains(
+								value,
+								[]byte("pressure sensor"),
+							), nil
+						},
+					),
+				)
+			}, []int32{2, 4}),
+			Entry("two searches, each checked against the other filters only", func(
+				r gorp.Retrieve[int32, indexedEntry],
+			) gorp.Retrieve[int32, indexedEntry] {
+				return r.Where(gorp.And(
+					idx.Filter("pressure sensor"),
+					idx.Filter("analog"),
+					notID(1),
+				))
+			}, []int32{4}),
+			Entry("two searches with no other filter", func(
+				r gorp.Retrieve[int32, indexedEntry],
+			) gorp.Retrieve[int32, indexedEntry] {
+				return r.Where(
+					gorp.And(idx.Filter("pressure sensor"), idx.Filter("digital")),
+				)
+			}, []int32{}),
+		)
+
+		It("Should read the full matches for the other filters only up to the first "+
+			"they keep", func(ctx SpecContext) {
+			var checked []int32
+			counted := gorp.Match(func(_ gorp.Context, e *indexedEntry) (bool, error) {
+				checked = append(checked, e.ID)
+				return true, nil
+			})
+			Expect(retrieveIDs(ctx, db, table.NewRetrieve().
+				Where(idx.Filter("analog")).
+				Where(counted).
+				Limit(1))).To(Equal([]int32{3}))
+			Expect(checked).To(Equal([]int32{3, 3}))
+		})
+
+		It("Should not keep a full match whose entry is gone", func(ctx SpecContext) {
+			var encoded []byte
+			Expect(table.NewRetrieve().
+				Where(gorp.MatchKeys[int32, indexedEntry](1)).
+				Where(gorp.MatchRaw[int32, indexedEntry](func(key, _ []byte) (bool, error) {
+					encoded = slices.Clone(key)
+					return true, nil
+				})).
+				Exec(ctx, db)).To(Succeed())
+			Expect(db.Delete(ctx, encoded)).To(Succeed())
+			Expect(MustSucceed(idx.Search(ctx, db, search.Query[int32]{
+				Term: "pressure sensor",
+			})).Keys).To(Equal([]int32{1}))
+			Expect(retrieveIDs(ctx, db, table.NewRetrieve().
+				Where(idx.Filter("pressure sensor")).
+				Where(notID(4)))).To(Equal([]int32{2}))
+		})
+
+		It("Should let the other filters commit to and search the same index",
+			func(ctx SpecContext) {
+				var (
+					armed  = true
+					nested []int32
+				)
+				searching := gorp.Match(func(
+					gctx gorp.Context,
+					_ *indexedEntry,
+				) (bool, error) {
+					if !armed {
+						return true, nil
+					}
+					armed = false
+					committed := make(chan struct{})
+					go func() {
+						defer GinkgoRecover()
+						defer close(committed)
+						createIndexed(ctx, db, indexedEntry{ID: 5, Name: "valve stem"})
+					}()
+					Eventually(committed).Should(BeClosed())
+					res, err := idx.Search(gctx, db, search.Query[int32]{Term: "stem"})
+					nested = res.Keys
+					return true, err
+				})
+				Expect(retrieveIDs(ctx, db, table.NewRetrieve().
+					Where(idx.Filter("pressure sensor")).
+					Where(searching))).To(Equal([]int32{1}))
+				Expect(nested).To(Equal([]int32{5}))
+			},
+			SpecTimeout(10*time.Second),
 		)
 	})
 
