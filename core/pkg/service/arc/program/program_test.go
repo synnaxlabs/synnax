@@ -14,7 +14,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/lsp"
@@ -151,7 +150,7 @@ done => program.exit(message="x", variant="bogus")`,
 			GinkgoHelper()
 			server, docURI := SetupTestServer(lsp.Config{
 				NewRoot: func() *symbol.Symbol {
-					return arc.NewRoot(nil, program.NewSymbols()...)
+					return symbol.NewRoot(nil, program.NewSymbols())
 				},
 			})
 			OpenArcDocument(server, ctx, docURI, src)
@@ -205,6 +204,11 @@ done => program.exit(message="x", variant="bogus")`,
 			first.Next(node.Context{Context: ctx})
 			second.Next(node.Context{Context: ctx})
 			Expect(MustBeOk(exit.Requested()).Message).To(Equal("first"))
+		})
+
+		It("Should name its module program", func() {
+			Expect(newExitModule(&program.ExitState{})).
+				To(HaveField("ModuleName()", "program"))
 		})
 
 		It("Should fail to open without an exit state", func() {

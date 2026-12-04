@@ -1214,15 +1214,17 @@ var _ = Describe("Task", Ordered, func() {
 	})
 
 	Describe("Write Error Paths", func() {
-		// startFailedWrite starts a task that copies a virtual channel into a stored
-		// channel, then fails the write of the copy in storage. It returns the task,
-		// its stored record, and the index and channel that the task writes.
+		// startFailedWrite starts a task that runs src, then fails the writes of the
+		// task in storage. src formats with the names of a virtual channel and of the
+		// stored channel that the task writes. It returns the task, its stored
+		// record, and the index and channel that the task writes.
 		startFailedWrite := func(
 			ctx SpecContext,
+			src string,
 		) (driver.Task, task.Task, channel.Channel, channel.Channel) {
 			GinkgoHelper()
 			idx, out := createIndexed(ctx, "faulty_out")
-			src := createVirtualCh(ctx, "faulty_src", telem.Uint8T)
+			in := createVirtualCh(ctx, "faulty_src", telem.Uint8T)
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-write-storage-fail",
@@ -1230,7 +1232,7 @@ var _ = Describe("Task", Ordered, func() {
 				Config: configToMap(arctask.Config{ArcKey: uuid.New()}),
 			}
 			createTask(ctx, svcTask)
-			prog := arc.Text{Raw: fmt.Sprintf("%s -> %s\n", src.Name, out.Name)}
+			prog := arc.Text{Raw: fmt.Sprintf(src, in.Name, out.Name)}
 			t := MustSucceed(newTextFactory(ctx, prog).
 				ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start", Key: "cmd-start"})).
@@ -1239,10 +1241,10 @@ var _ = Describe("Task", Ordered, func() {
 			DeferCleanup(func() { faultyFS.SetOptions() })
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
 				ControlSubject: testSubject,
-				Keys:           []channel.Key{src.Key()},
+				Keys:           []channel.Key{in.Key()},
 				Start:          telem.Now(),
 			}))
-			Expect(w.Write(frame.NewUnary(src.Key(), telem.NewSeriesV[uint8](1)))).
+			Expect(w.Write(frame.NewUnary(in.Key(), telem.NewSeriesV[uint8](1)))).
 				To(BeTrue())
 			Expect(w.Close()).To(Succeed())
 			return t, svcTask, idx, out
@@ -1264,9 +1266,12 @@ var _ = Describe("Task", Ordered, func() {
 			return stat
 		}
 
+		// copySrc copies the virtual channel into the stored channel.
+		const copySrc = "%[1]s -> %[2]s\n"
+
 		It("Should name the channel of a storage error that fails a write",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx)
+				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
 				DeferCleanup(func() {
 					Expect(t.Stop()).To(MatchError(fstestutil.ErrFault))
 				})
@@ -1280,7 +1285,7 @@ var _ = Describe("Task", Ordered, func() {
 
 		It("Should name the channel of a storage error that a stop returns",
 			func(ctx SpecContext) {
-				t, svcTask, idx, out := startFailedWrite(ctx)
+				t, svcTask, idx, out := startFailedWrite(ctx, copySrc)
 				Eventually(func(g Gomega) {
 					g.Expect(retrieve(ctx, svcTask).Message).
 						To(Equal("Failed to write channel data"))
@@ -1290,6 +1295,23 @@ var _ = Describe("Task", Ordered, func() {
 				stat := retrieve(ctx, svcTask)
 				Expect(stat.Message).To(Equal("Failed to stop task"))
 				Expect(stat.Description).To(named(idx, out))
+			},
+		)
+
+		It("Should name the channel of a storage error that an exit returns",
+			func(ctx SpecContext) {
+				t, svcTask, idx, out := startFailedWrite(
+					ctx,
+					"import program\n"+copySrc+`%[1]s => program.exit(message="Done")`,
+				)
+				DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
+				Eventually(func(g Gomega) {
+					stat := retrieve(ctx, svcTask)
+					g.Expect(stat.Message).To(Equal("Failed to stop task"))
+					g.Expect(stat.Variant).To(Equal(status.VariantError))
+					g.Expect(stat.Details.Running).To(BeFalse())
+					g.Expect(stat.Description).To(named(idx, out))
+				}).Should(Succeed())
 			},
 		)
 	})
