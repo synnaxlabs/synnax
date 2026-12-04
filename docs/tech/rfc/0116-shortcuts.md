@@ -179,8 +179,9 @@ previous (Mod+G, Mod+Shift+G). The Provider blocks them even under a modal, wher
 command runs them. Phase 7 names each area, so the sheet groups keys by area, and gives
 each panel tab a title and its mouse gestures. Phase 8 comes after phase 7, so its Help
 menu opens the sheet and the keyboard settings, and its items show changed keys. It
-drops the plugin's Meta+W (`console/src-tauri/src/main.rs:37`). Phase 9 lands with no
-way to set a key, so phase 10 ships the setting and the canvas badge together.
+keeps the plugin's Meta+W block (`console/src-tauri/src/main.rs:37`), so Meta+W cannot
+close a window before the menu bar mounts. Phase 9 lands with no way to set a key, so
+phase 10 ships the setting and the canvas badge together.
 
 ## 6 Resolved decisions
 
