@@ -119,33 +119,30 @@ const retrieve: Tree.Retrieve = async (c, key) =>
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection,
-    state: { shape, getResource },
+    selection: { ids },
+    state,
   } = props;
-  const { ids, rootID, parentID } = selection;
   const resourceIDs = ids.map((id) => rack.resourceID(Number(id.key)));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const hasDeviceCreatePermission = Access.useCreateGranted(device.TYPE_RESOURCE_ID);
   const handleDelete = useDelete(props);
-  const rename = useRename(props);
-  const groupFromSelection = Group.useCreateFromSelection();
+  const resources = Tree.useResources(state, ids);
+  const first = resources[0];
+  const rename = useRename();
   const openConnectDevice = Device.useConnectModal();
   const openCredentials = Credential.useModal();
   const isSingle = ids.length === 1;
   const rackKey = Number(ids[0]?.key ?? 0);
   return (
     <ContextMenu.Menu>
-      {hasUpdatePermission && isSingle && <ContextMenu.RenameItem onClick={rename} />}
-      {hasUpdatePermission && (
-        <Group.ContextMenuItem
-          ids={ids}
-          rootID={rootID}
-          parentID={parentID}
-          shape={shape}
-          onClick={() => groupFromSelection(props)}
+      {hasUpdatePermission && isSingle && (
+        <ContextMenu.RenameItem
+          onClick={() => rename(first)}
+          triggerIndicator={ContextMenu.RENAME_TRIGGER}
         />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
       {hasDeviceCreatePermission && isSingle && (
         <Menu.Item
@@ -164,7 +161,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
             onClick={() =>
               openCredentials({
                 subject: resourceIDs[0],
-                title: ["Sign-in", getResource(ids[0]).name],
+                title: ["Sign-in", first.name],
               })
             }
           >
@@ -174,9 +171,9 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         </>
       )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       {isSingle && (
-        <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
+        <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
       )}
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
@@ -198,6 +195,7 @@ export const GROUP_MEMBER: Group.Member = {
 const DROPPABLE_TYPES = new Set<resource.Type>(["group", "device"]);
 
 const TreeItem = Tree.createItem({
+  useRename,
   icon: <Icon.Rack />,
   typeName: "Driver",
   children: ({ client, id }) => [

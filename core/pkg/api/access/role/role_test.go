@@ -157,6 +157,7 @@ var _ = Describe("Delete", func() {
 		r, p, needs := createWithPolicy(ctx)
 		u := createUser(ctx)
 		grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
+		grantAll(ctx, u, need{access.ActionRetrieve, p.ResourceID()})
 		Expect(del(AuthedCtx(ctx, u), apirole.DeleteRequest{
 			Keys: []role.Key{r.Key},
 		})).Error().To(denied(u, needs[refused].action, needs[refused].object))

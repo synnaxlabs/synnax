@@ -41,6 +41,7 @@ const RENAMED: channel.Payload = {
   expression: "",
   operations: [],
   concurrency: control.Concurrency.exclusive,
+  description: "",
 };
 const OTHER: channel.Payload = { ...RENAMED, key: 2, name: "other" };
 const SENTINEL: channel.Payload = { ...RENAMED, key: 3, name: "sentinel" };
@@ -60,6 +61,7 @@ const CREATED: channel.Stored = {
   operations: undefined,
   expression: "",
   group: undefined,
+  description: "",
 };
 
 /** Returns a frame of another client's create of the channel. */

@@ -349,6 +349,61 @@ var _ = Describe("TableProvider", func() {
 		)
 	})
 
+	Describe("HiddenKey", func() {
+		var provider *resource.TableProvider[string, channelEntry]
+		BeforeEach(func(ctx SpecContext) {
+			channels.create(
+				ctx,
+				db,
+				channelEntry{Key: "4", Name: "pump"},
+				channelEntry{Key: "5", Name: "pump"},
+				channelEntry{Key: "6", Name: "pump station"},
+			)
+			cfg := channels.config(resource.TypeChannel)
+			cfg.HiddenKey = func(key string) bool {
+				return key == "2" || key == "4" || key == "5"
+			}
+			provider = resource.NewTableProvider(cfg)
+		})
+
+		It("Should fill a search with the matches that are not hidden",
+			func(ctx SpecContext) {
+				Expect(MustSucceed(provider.Search(
+					ctx,
+					db,
+					search.Query[resource.ID]{Term: "pump", Limit: 2},
+				)).Keys).To(ConsistOf(channels.id("1"), channels.id("6")))
+			},
+		)
+
+		It("Should leave out a hidden key before it checks for a full match",
+			func(ctx SpecContext) {
+				cfg := channels.config(resource.TypeChannel)
+				cfg.HiddenKey = func(key string) bool { return key == "6" }
+				Expect(MustSucceed(resource.NewTableProvider(cfg).Search(
+					ctx,
+					db,
+					search.Query[resource.ID]{Term: "pump station"},
+				)).Keys).To(ConsistOf(
+					channels.id("1"),
+					channels.id("2"),
+					channels.id("4"),
+					channels.id("5"),
+				))
+			},
+		)
+
+		It("Should fill a list with the records that are not hidden",
+			func(ctx SpecContext) {
+				Expect(provider.List(ctx, db, 3, nil)).To(Equal([]resource.Resource{
+					{ID: channels.id("1"), Name: "pump pressure"},
+					{ID: channels.id("3"), Name: "valve"},
+					{ID: channels.id("6"), Name: "pump station"},
+				}))
+			},
+		)
+	})
+
 	Describe("List", func() {
 		It("Should return at most limit records in the order of their keys",
 			func(ctx SpecContext) {

@@ -33,10 +33,11 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const resourceIDs = ids.map((id) => opcua.server.resourceID(id.key));
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
   const handleDelete = useDeleteServer(props);
+  const resources = Tree.useResources(props.state, ids);
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
       <Menu.Divider />

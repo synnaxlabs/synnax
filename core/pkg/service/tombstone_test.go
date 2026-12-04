@@ -293,10 +293,13 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		})
 	})
 
-	It("Should heal a schematic's link onto a channel made at a tombstone path", func(
+	// deleteInSchematic creates a channel in folder g that a schematic shows and
+	// deletes it, so a tombstone keeps its path.
+	deleteInSchematic := func(
 		ctx SpecContext,
-	) {
-		g := createFolder(ctx)
+		g group.Group,
+	) (channel.Channel, schematic.Schematic) {
+		GinkgoHelper()
 		dead := channel.Channel{
 			Name:     UniqueChannelName(),
 			DataType: telem.Float32T,
@@ -320,6 +323,25 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Delete(ctx, dead.Key(), false)
 		})).To(Succeed())
+		return dead, sch
+	}
+	// expectShows checks that sch shows only the channel with key k.
+	expectShows := func(ctx SpecContext, sch schematic.Schematic, k channel.Key) {
+		GinkgoHelper()
+		var stored schematic.Schematic
+		Expect(layer.Schematic.NewRetrieve().
+			Where(schematic.MatchKeys(sch.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Nodes).To(HaveLen(1))
+		Expect(stored.Nodes[0].Config.Variant).To(HaveField("Channel", k))
+	}
+
+	It("Should heal a schematic's link onto a channel made at a tombstone path", func(
+		ctx SpecContext,
+	) {
+		g := createFolder(ctx)
+		dead, sch := deleteInSchematic(ctx, g)
 		live := channel.Channel{
 			Name:     dead.Name,
 			DataType: telem.Float32T,
@@ -329,14 +351,31 @@ var _ = Describe("Channel tombstones", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return layer.Channel.NewWriter(tx).Create(ctx, &live)
 		})).To(Succeed())
-		var stored schematic.Schematic
-		Expect(layer.Schematic.NewRetrieve().
-			Where(schematic.MatchKeys(sch.Key)).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Nodes).To(HaveLen(1))
-		Expect(stored.Nodes[0].Config.Variant).
-			To(HaveField("Channel", live.Key()))
+		expectShows(ctx, sch, live.Key())
+		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
+	})
+
+	It("Should heal a schematic's link onto a channel that an ungroup moves", func(
+		ctx SpecContext,
+	) {
+		p := createFolder(ctx)
+		g := createFolderIn(ctx, &p)
+		dead, sch := deleteInSchematic(ctx, p)
+		live := channel.Channel{
+			Name:     dead.Name,
+			DataType: telem.Float32T,
+			Virtual:  true,
+			Group:    &g.Key,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return layer.Channel.NewWriter(tx).Create(ctx, &live)
+		})).To(Succeed())
+		expectShows(ctx, sch, dead.Key())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			_, err := layer.Tree.ApplyUngroup(ctx, tx, []group.Key{g.Key}, "", nil)
+			return err
+		})).To(Succeed())
+		expectShows(ctx, sch, live.Key())
 		Expect(tombstones(ctx)).ToNot(ContainElement(HaveField("Key", dead.Key())))
 	})
 })

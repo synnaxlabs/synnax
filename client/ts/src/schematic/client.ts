@@ -202,7 +202,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached document and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
    * @throws {NotCachedError} if the document isn't cached, before any change.
    */
   async dispatch(

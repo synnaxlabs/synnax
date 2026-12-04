@@ -12,22 +12,27 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { ReactElement } from "react";
 
+import { DUPLICATE_TRIGGER } from "@/vis/diagram/triggers";
+
 /** Props for {@link ClipboardItems}. */
 export interface ClipboardItemsProps {
   cut: () => void;
   copy: () => void;
   paste: () => void;
+  /** Duplicates the selection. Without it, the menu has no Duplicate. */
+  duplicate?: () => void;
   hasSelection: boolean;
 }
 
 /**
- * Renders the cut, copy, and paste entries of a diagram context menu, wired to the
- * triggers from the diagram's useClipboard. Render inside a {@link Menu}.
+ * Renders the cut, copy, paste, and duplicate entries of a diagram context menu, wired
+ * to the triggers from the diagram's useClipboard. Render inside a {@link Menu}.
  */
 export const ClipboardItems = ({
   cut,
   copy,
   paste,
+  duplicate,
   hasSelection,
 }: ClipboardItemsProps): ReactElement => (
   <>
@@ -53,5 +58,16 @@ export const ClipboardItems = ({
       <Icon.Paste />
       Paste
     </Menu.Item>
+    {duplicate != null && (
+      <Menu.Item
+        itemKey="duplicate"
+        onClick={duplicate}
+        disabled={!hasSelection}
+        triggerIndicator={DUPLICATE_TRIGGER}
+      >
+        <Icon.Copy />
+        Duplicate
+      </Menu.Item>
+    )}
   </>
 );

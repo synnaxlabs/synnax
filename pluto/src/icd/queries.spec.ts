@@ -46,6 +46,39 @@ describe("ICD queries", () => {
     });
   });
 
+  describe("useMultiple", () => {
+    it("should retrieve the ICDs with the keys", async () => {
+      const [a, b] = await Promise.all([createICD(), createICD()]);
+      const { result } = await renderHookSuspended(
+        () => ICD.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the ICDs is renamed", async () => {
+      const [a, b] = await Promise.all([createICD(), createICD()]);
+      const { result } = await renderHookSuspended(
+        () => ICD.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.icds.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
+    });
+  });
+
   describe("useList", () => {
     it("should list ICDs by key", async () => {
       const [a, b] = await Promise.all([createICD(), createICD()]);

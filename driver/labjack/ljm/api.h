@@ -16,10 +16,12 @@
 #include "driver/labjack/ljm/LabJackM.h"
 
 namespace driver::labjack::ljm {
-#ifdef __APPLE__
+#if defined(__APPLE__)
 const std::string LJM_LIBRARY_NAME = "/usr/local/lib/libLabJackM.dylib";
-#else
+#elif defined(_WIN32)
 const std::string LJM_LIBRARY_NAME = "LabjackM.dll";
+#else
+const std::string LJM_LIBRARY_NAME = "libLabJackM.so";
 #endif
 
 inline const LibraryInfo LIBRARY_INFO = {

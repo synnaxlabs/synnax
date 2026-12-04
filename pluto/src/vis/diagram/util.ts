@@ -16,6 +16,7 @@ import type {
 } from "@xyflow/react";
 
 import type { diagram } from "@/vis/diagram/aether";
+import type { snap } from "@/vis/diagram/snap";
 
 export const selectNode = (key: string): HTMLDivElement => {
   const el = document.querySelector(`[data-id="${key}"]`);
@@ -53,6 +54,26 @@ export const internalNodeBox = (node: InternalNode | null): box.Box => {
   const { width, height } = node.measured;
   if (width == null || height == null) return box.ZERO;
   return box.construct(node.internals.positionAbsolute, { width, height });
+};
+
+/**
+ * nodeAt returns the key of the topmost node that holds a point in flow coordinates,
+ * among the nodes that keep accepts, or null when none does. A node holds a point
+ * within its measured box.
+ */
+export const nodeAt = (
+  nodes: Iterable<InternalNode>,
+  point: xy.XY,
+  keep: (key: string) => boolean,
+): string | null => {
+  let top: InternalNode | null = null;
+  for (const node of nodes) {
+    if (!keep(node.id)) continue;
+    const b = internalNodeBox(node);
+    if (box.areaIsZero(b) || !box.contains(b, point)) continue;
+    if (top == null || node.internals.z >= top.internals.z) top = node;
+  }
+  return top?.id ?? null;
 };
 
 interface HandleGeometry {
@@ -96,6 +117,21 @@ export const resolveEndpoint = (
     default:
       return { position: xy.translateY(origin, h / 2), orientation };
   }
+};
+
+/** @returns the handles of a node as a snap reads them, from its top left corner. */
+export const snapHandlesOf = ({
+  handleBounds,
+}: Pick<NodeGeometry, "handleBounds">): snap.Handle[] => {
+  if (handleBounds == null) return [];
+  const geometry = { positionAbsolute: xy.ZERO, handleBounds };
+  const all = [...(handleBounds.source ?? []), ...(handleBounds.target ?? [])];
+  return all.flatMap(({ id }) => {
+    if (id == null) return [];
+    const end = resolveEndpoint(geometry, id);
+    if (end == null) return [];
+    return [{ id, offset: end.position, side: end.orientation }];
+  });
 };
 
 export const selectNodeBox = (flow: ReactFlowInstance, key: string): box.Box => {
@@ -145,6 +181,14 @@ export class NodeLayout {
     this.box = box;
     this.handles = handles;
     handles.forEach((h) => (h.node = this));
+  }
+
+  /** @returns a copy whose box and handles change apart from this layout's. */
+  clone(): NodeLayout {
+    const handles = this.handles.map(
+      (h) => new HandleLayout(h.position, h.orientation),
+    );
+    return new NodeLayout(this.key, this.box, handles);
   }
 
   static fromFlow(key: string, flow: ReactFlowInstance): NodeLayout {

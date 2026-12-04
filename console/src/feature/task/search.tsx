@@ -7,20 +7,153 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { resource } from "@synnaxlabs/client";
+import { type resource, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Task } from "@synnaxlabs/pluto";
+import { strings } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
+import {
+  ContextMenu as TaskContextMenu,
+  type MenuItemKey,
+} from "@/feature/task/ContextMenu";
+import { Palette } from "@/platform/palette";
 import { Panel } from "@/platform/panel";
 import { Search } from "@/platform/search";
+import { Task as PlatformTask } from "@/platform/task";
 
-const useOpen = () => {
-  const openTab = Panel.useOpenTab();
-  return ({ id }: resource.Resource) => openTab({ variant: "resource", resource: id });
+const dataSavingOf = (config: unknown): boolean | null =>
+  config != null && typeof config === "object" && "dataSavingDisabled" in config
+    ? config.dataSavingDisabled !== true
+    : null;
+
+const sampleRateOf = (config: unknown): number | null =>
+  config != null &&
+  typeof config === "object" &&
+  "sampleRate" in config &&
+  typeof config.sampleRate === "number"
+    ? config.sampleRate
+    : null;
+
+const channelCountOf = (config: unknown): number | null =>
+  config != null &&
+  typeof config === "object" &&
+  "channels" in config &&
+  Array.isArray(config.channels)
+    ? config.channels.length
+    : null;
+
+/** "4 channels at 100 Hz", or as much of it as the task has. */
+const channelsOf = (channels: number, sampleRate: number | null): string => {
+  const count = strings.count(channels, "channel");
+  return sampleRate == null ? count : `${count} at ${sampleRate} Hz`;
 };
 
-const SearchListItem = Search.createListItem({
-  icon: <Icon.Task />,
-  useOnSelect: useOpen,
-});
+const ICON = <Icon.Task />;
 
-export const SEARCH_LIST_ITEMS: Search.ListItems = { task: SearchListItem };
+const useActions = (item: resource.Resource): Palette.Action[] => {
+  const tsk = Task.useResult({ key: item.id.key }).data;
+  const { getPlotChannels } = PlatformTask.useRegistry();
+  const plot = PlatformTask.usePlot();
+  const open = Panel.useOpenResource();
+  const [enter, beside] = Search.useOpenActions(item, open, "Configure");
+  const rename = Search.useRenameAction(item, Task.useRename(), "Task", String);
+  const plotChannels = tsk == null ? undefined : getPlotChannels(tsk.type);
+  if (tsk == null || plotChannels == null)
+    return [enter, beside, rename].filter((a) => a != null);
+  const plotTask: Palette.Action = {
+    slot: "alt",
+    label: "Plot",
+    onClick: () =>
+      plot([{ key: tsk.key, name: tsk.name, config: tsk.config, plotChannels }]),
+  };
+  return [enter, beside, plotTask, rename].filter((a) => a != null);
+};
+
+const Content = ({ item, ...rest }: Search.ContentProps): ReactElement => {
+  const tsk = Task.useResult({ key: item.id.key }).data;
+  const { getIcon } = PlatformTask.useRegistry();
+  return (
+    <Search.Row
+      {...rest}
+      name={item.name}
+      icon={tsk == null ? ICON : getIcon(tsk.type)}
+    >
+      <Search.TaskSummary status={tsk?.status} />
+    </Search.Row>
+  );
+};
+
+const Fields = ({ tsk }: { tsk: task.Task }): ReactElement => {
+  const dataSaving = dataSavingOf(tsk.config);
+  const sampleRate = sampleRateOf(tsk.config);
+  const channels = channelCountOf(tsk.config);
+  return (
+    <Search.Fields
+      fields={[
+        {
+          value:
+            tsk.status == null ? null : (
+              <Search.TaskState
+                status={tsk.status}
+                running={tsk.status.details.running}
+              />
+            ),
+        },
+        { value: task.drifted(tsk.payload) ? <Search.Drifted /> : null },
+        { value: tsk.rack === 0 ? null : <Search.RackName rackKey={tsk.rack} /> },
+        {
+          value:
+            channels == null ? null : (
+              <Search.Entry icon={<Icon.Channel />}>
+                {channelsOf(channels, sampleRate)}
+              </Search.Entry>
+            ),
+        },
+        // Saving is the default, so only its absence is worth a line.
+        {
+          value:
+            dataSaving === false ? (
+              <Search.Entry icon={<Icon.DatabaseOff />}>Data saving off</Search.Entry>
+            ) : null,
+        },
+      ]}
+    />
+  );
+};
+
+const Pane = ({ item }: Search.PartProps): ReactElement => {
+  const tsk = Task.useResult({ key: item.id.key }).data;
+  const { getIcon, parseType } = PlatformTask.useRegistry();
+  const actions = useActions(item);
+  return (
+    <>
+      <Search.Detail
+        icon={tsk == null ? ICON : getIcon(tsk.type)}
+        title={item.name}
+        aside={tsk == null ? undefined : parseType(tsk.type)}
+      >
+        {tsk != null && <Fields tsk={tsk} />}
+      </Search.Detail>
+      <Palette.ActionBar actions={actions} />
+    </>
+  );
+};
+
+const REPLACED_ITEMS: MenuItemKey[] = ["edit", "plot"];
+
+/** Start and Stop live in the menu, never on a quick key. */
+const ContextMenu = ({ item }: Search.PartProps): ReactElement => {
+  const actions = useActions(item);
+  return (
+    <TaskContextMenu
+      keys={[item.id.key]}
+      primaryMenuItems={<Palette.ActionItems actions={actions} />}
+      replacedItems={REPLACED_ITEMS}
+    />
+  );
+};
+
+const ListItem = Search.createListItem({ Content, Pane, ContextMenu });
+
+export const SEARCH_LIST_ITEMS: Search.ListItems = { task: ListItem };

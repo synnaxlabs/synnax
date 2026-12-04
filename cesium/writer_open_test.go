@@ -182,12 +182,10 @@ var _ = Describe("Writer open", func() {
 			Eventually(created, stallTimeout).Should(Receive(Succeed()))
 		})
 
-		It("Should fail to delete the channel", func() {
+		It("Should delete the channel without waiting for the open", func() {
 			deleted := make(chan error, 1)
-			go func() { deleted <- db.DeleteChannel(idxKey) }()
-			Eventually(deleted, stallTimeout).Should(
-				Receive(MatchError(cesium.ErrOpen)),
-			)
+			go func() { deleted <- db.Delete([]cesium.ChannelKey{idxKey}) }()
+			Eventually(deleted, stallTimeout).Should(Receive(Succeed()))
 		})
 
 		It("Should not stall the DB behind a time range delete", func(ctx SpecContext) {
@@ -390,8 +388,12 @@ var _ = Describe("Writer open", func() {
 			finishDelete()
 		})
 
-		It("Should fail to delete a channel it holds", func() {
-			Expect(db.DeleteChannel(dataKey)).To(MatchError(cesium.ErrOpen))
+		It("Should delete a channel it holds without waiting for it", func(
+			ctx SpecContext,
+		) {
+			Expect(db.Delete([]cesium.ChannelKey{dataKey})).To(Succeed())
+			Expect(db.RetrieveChannel(ctx, dataKey)).Error().
+				To(MatchError(cesium.ErrChannelNotFound))
 			finishDelete()
 		})
 

@@ -159,6 +159,16 @@ var _ = Describe("NameErrors", func() {
 		)))
 	})
 
+	It("Should name each channel of a Cesium channel error inside a distribution one",
+		func(ctx SpecContext) {
+			err := distchannel.Error{Key: data.Key(), Err: channelErr(idx.Key())}
+			Expect(svc.NameErrors(ctx, err, nil)).To(MatchError(fmt.Sprintf(
+				"channel %q: channel %q: bad write: validation error",
+				data.Name,
+				idx.Name,
+			)))
+		})
+
 	It("Should name the error inside a path error", func(ctx SpecContext) {
 		err := validate.PathedError(channelErr(data.Key()), "index")
 		pathErr := MustBeOk(errors.AsType[validate.PathError](

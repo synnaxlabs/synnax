@@ -36,7 +36,7 @@ export interface Pick {
 export interface PlanOptions {
   /** picks has at most one pick for each record. */
   picks?: Pick[];
-  /** hidden is the pick for every hidden entry that stops the change. */
+  /** hidden is the pick for every hidden entry that offers it. */
   hidden?: Effect;
 }
 
@@ -125,6 +125,25 @@ export const deleteChannels = (keys: channel.Key[]): Change => ({
 export const deleteGroups = (keys: group.Key[]): Change => ({
   type: "delete_groups",
   groups: keys,
+});
+
+/**
+ * Returns the change that moves the channels, folders, and tombstones in the channel
+ * folders with keys to their parents, then deletes the folders.
+ */
+export const ungroupGroups = (keys: group.Key[]): Change => ({
+  type: "ungroup_groups",
+  groups: keys,
+});
+
+/**
+ * Returns the change that moves the channels with keys to the channel folder to, or out
+ * of any folder when to is absent, and heals each tombstone at a new path.
+ */
+export const moveChannels = (keys: channel.Key[], to?: group.Key): Change => ({
+  type: "move_channels",
+  channels: keys,
+  group: to,
 });
 
 /** Returns the plan as it is now, which error carries. */

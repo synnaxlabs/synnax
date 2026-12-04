@@ -69,6 +69,9 @@ export interface Pipe {
   /** unfinished is true for a pipe a person is still drawing. Its corners stay where
    * the pen put them, and the router draws the leg to each handle. */
   unfinished?: boolean;
+  /** replaced is true for a pipe a person draws again. It draws nothing, but keeps the
+   * sides it takes at its tees, so the pull turns no other end. */
+  replaced?: boolean;
   /** segments is a path dragged before bends existed. It draws only when bends is
    * empty. Both empty means the router draws the line. */
   segments: schematic.Segment[];
@@ -78,6 +81,9 @@ export interface Pipe {
   tubular: boolean;
   /** width is the full width the line draws, extra lines included. */
   width: number;
+  /** rank sets which pipe passes over where two pipes cross: the higher rank. Pipes of
+   * equal rank cross by the default rule. Defaults to 0. */
+  rank?: number;
   /** label is the text written along the pipe, and where a person placed each copy of
    * it. Absent or blank text writes none. */
   label?: { text: string; size: number; positions: schematic.EdgeLabelPosition[] };
@@ -95,6 +101,8 @@ export interface Line {
   strokeWidth: number;
   /** width is the full width the line draws. */
   width: number;
+  /** rank sets which line passes over where two lines cross. */
+  rank?: number;
   color?: color.Ref;
   tubular: boolean;
   /** labels are the copies of the line's label that it draws. */
@@ -221,7 +229,7 @@ const sidesOf = (from: xy.XY, p: xy.XY): location.Outer[] => {
  * nearest corner lies behind or beside the port it joins. The end turns to a side of
  * the tee that the corner lies on and no other end uses, so a moved tee drags the
  * corner at its angle. Every other end keeps its port. A pipe a person is still drawing
- * takes no side, so it never turns another end.
+ * takes no side, so it never turns another end. A pipe it replaces keeps its sides.
  */
 const face = (resolved: Resolved[]): Resolved[] => {
   const used = new Map<string, Set<location.Outer>>();
@@ -332,7 +340,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       const target = bodies.get(pipe.target.node);
       return source == null || target == null ? [] : [{ pipe, source, target }];
     }),
-  );
+  ).filter(({ pipe }) => pipe.replaced !== true);
   const square = new Map<string, xy.XY[]>();
   const fixed: Route.Fixed[] = [];
   const settled: Route.Request[] = [];
@@ -448,6 +456,7 @@ export const layout = ({ bodies, pipes, cache, budget }: LayoutParams): Line[] =
       variant: pipe.variant,
       strokeWidth: pipe.strokeWidth,
       width: pipe.width,
+      rank: pipe.rank,
       color: pipe.color,
       tubular: pipe.tubular,
       labels: [],

@@ -52,7 +52,13 @@
     },
     {
       "sequence_name": "Server-2",
-      "tests": [{ "case": "hitl/server2_driver" }, { "case": "hitl/server2_service" }]
+      "tests": [
+        { "case": "hitl/server2_driver" },
+        { "case": "hitl/server2_service" },
+        { "case": "hitl/server2_network" },
+        { "case": "hitl/server2_labjack" },
+        { "case": "hitl/server2_arc" }
+      ]
     },
     {
       "sequence_name": "Several Drivers",

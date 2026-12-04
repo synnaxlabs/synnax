@@ -120,15 +120,15 @@ class DevicesClient(ResourceClient):
         self.layout.delete_with_confirmation(rack_item)
         self.wait_for_rack_removed(name)
 
-    def copy_rack_properties(self, name: str) -> sy.Rack:
-        """Copy a rack's properties to the clipboard and return them.
+    def copy_rack_as_json(self, name: str) -> sy.Rack:
+        """Copy a rack to the clipboard as JSON and return it.
 
         :param name: Name of the rack.
         :returns: The copied rack.
         """
         self.show_toolbar()
         rack_item = self._get_item(self.RACK_PREFIX, name)
-        self.ctx_menu.action(rack_item, "Copy properties")
+        self.ctx_menu.action(rack_item, "Copy as JSON")
         return sy.Rack.model_validate_json(self.layout.read_clipboard())
 
     def _ensure_device_visible(self, name: str) -> Locator | None:
@@ -451,15 +451,15 @@ class DevicesClient(ResourceClient):
             action=action,
         )
 
-    def copy_properties(self, name: str) -> sy.Device:
-        """Copy a device's properties to the clipboard and return them.
+    def copy_as_json(self, name: str) -> sy.Device:
+        """Copy a device to the clipboard as JSON and return it.
 
         :param name: Name of the device.
         :returns: The copied device.
         """
         self.show_toolbar()
         device_item = self.get(name)
-        self.ctx_menu.action(device_item, "Copy properties")
+        self.ctx_menu.action(device_item, "Copy as JSON")
         return sy.Device.model_validate_json(self.layout.read_clipboard())
 
     def change_identifier(self, name: str, new_identifier: str) -> None:

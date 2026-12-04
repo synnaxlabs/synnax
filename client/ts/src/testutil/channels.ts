@@ -9,9 +9,10 @@
 
 import { DataType, id } from "@synnaxlabs/x";
 
-import type { channel } from "@/channel";
+import { channel } from "@/channel";
 import type Synnax from "@/client";
-import type { spyOnSend } from "@/testutil/client";
+import { group } from "@/group";
+import type { RequestCount, spyOnSend } from "@/testutil/client";
 
 export const newIndexedPair = async (
   client: Synnax,
@@ -49,14 +50,30 @@ export const newIndexedBoolPair = async (
   return [index, data];
 };
 
-export const newVirtualChannel = async (client: Synnax): Promise<channel.Channel> => {
+/** @returns a new virtual channel, in folder when given, or at the top. */
+export const newVirtualChannel = async (
+  client: Synnax,
+  folder?: group.Group,
+): Promise<channel.Channel> => {
   const ch = await client.channels.create({
     name: id.create(),
     dataType: DataType.FLOAT64,
     virtual: true,
+    group: folder?.key,
   });
   return ch;
 };
+
+/** @returns a new channel folder, in parent when given, or at the top. */
+export const createChannelGroup = async (
+  client: Synnax,
+  parent?: group.Group,
+): Promise<group.Group> =>
+  await client.groups.create(
+    parent == null
+      ? { name: id.create(), scope: "channel" }
+      : { name: id.create(), parent: group.resourceID(parent.key) },
+  );
 
 export const newVirtualBoolChannel = async (
   client: Synnax,
@@ -86,3 +103,16 @@ export const builtInsFetches = (
       ? [send.mock.results[i].value as Promise<unknown>]
       : [],
   );
+
+/**
+ * @returns the channel retrieves in count that can name one of keys: each one not by
+ * key, and each one by key that names one of them. A client fetches a channel that it
+ * does not hold when another spec file renames or moves it, so a retrieve of other keys
+ * alone does not count.
+ * @throws {CacheReconciledError} where {@link RequestCount.to} does.
+ */
+export const retrievesOf = (count: RequestCount, keys: channel.Key[]): unknown[] =>
+  count.to("/channel/retrieve").filter((req) => {
+    const named = channel.retrieveRequestZ.parse(req).where?.key?.in;
+    return named == null || named.some((key) => keys.includes(key));
+  });

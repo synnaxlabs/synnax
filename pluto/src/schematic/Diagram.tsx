@@ -13,11 +13,7 @@ import { context } from "@synnaxlabs/lyra/context";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { box, xy } from "@synnaxlabs/x";
-import {
-  EdgeLabelRenderer,
-  useReactFlowStoreApi,
-  useUpdateNodeInternals,
-} from "@xyflow/react";
+import { EdgeLabelRenderer, useNodesStore, useReactFlowStoreApi } from "@xyflow/react";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -32,7 +28,13 @@ import { CSS } from "@/css";
 import { Edge } from "@/schematic/edge";
 import type { ElementConfig } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import {
+  createHighlightStore,
+  HighlightContext,
+  useHighlighted,
+} from "@/schematic/highlight";
 import { Keepout } from "@/schematic/keepout";
+import { useLock } from "@/schematic/lock";
 import { Node } from "@/schematic/node";
 import {
   inheritedColor,
@@ -72,6 +74,34 @@ const [LockedContext, useLockedContext] = context.create<ReadonlySet<string>>({
   displayName: "Schematic.LockedContext",
 });
 
+// handlesKeyOf names what places a node's handles: its symbol, its turn, and its flip.
+const handlesKeyOf = (config: Node.Config | undefined): string | null => {
+  if (config == null) return null;
+  const orientation = "orientation" in config ? config.orientation : "";
+  const mirrored = "mirrored" in config && config.mirrored;
+  return `${Node.symbolKey(config)}:${orientation}:${mirrored}`;
+};
+
+const [ParentOfContext, useParentOfContext] = context.create<Map<string, string>>({
+  defaultValue: new Map(),
+  displayName: "Schematic.ParentOfContext",
+});
+
+// The group that a person is inside, after a double-click on one of its members.
+const [FocusContext, useFocusContext] = context.create<string | null>({
+  defaultValue: null,
+  displayName: "Schematic.FocusContext",
+});
+
+export { FocusContext };
+
+// Whether one of the groups is selected. A selected item that a selected group holds
+// leaves its outline and edit controls to the group.
+const useAnySelected = (groups: readonly string[], selected: boolean): boolean =>
+  useNodesStore(
+    (s) => selected && groups.some((g) => s.nodeLookup.get(g)?.selected === true),
+  );
+
 const NodeRenderer = ({
   position,
   nodeKey,
@@ -80,40 +110,71 @@ const NodeRenderer = ({
 }: Base.NodeProps): ReactElement | null => {
   const [config, handleChange] = useConfig<Node.Config>(nodeKey);
   const locked = useLockedContext().has(nodeKey);
-  const dispatch = useSingleDispatch();
-  const handleLockChange = (next: boolean) =>
-    dispatch(schematic.set({ path: ["nodes", nodeKey, "locked"], value: next }));
-  // React Flow re-measures handles only on a resize. A symbol change may not resize.
-  const updateNodeInternals = useUpdateNodeInternals();
-  const symbolKey = config == null ? null : Node.symbolKey(config);
-  const prevSymbolKey = useRef(symbolKey);
-  useEffect(() => {
-    if (prevSymbolKey.current === symbolKey) return;
-    prevSymbolKey.current = symbolKey;
-    updateNodeInternals(nodeKey);
-  }, [symbolKey, nodeKey, updateNodeInternals]);
+  const parent = useParentOfContext().get(nodeKey);
+  const covered = useAnySelected(parent == null ? [] : [parent], selected);
+  const focused = useFocusContext() === nodeKey;
+  const highlighted = useHighlighted(nodeKey);
+  const lock = useLock();
+  const handleLockChange = (next: boolean) => lock.set([nodeKey], next);
+  // React Flow re-measures handles only on a resize, and a symbol change, a turn, or a
+  // flip may not resize. Its own hook waits a frame, so the lines would draw one frame
+  // to the old handles. This measures before paint.
+  const { optionsStore } = useReactFlowStoreApi();
+  const handlesKey = handlesKeyOf(config);
+  const prevHandlesKey = useRef(handlesKey);
+  useLayoutEffect(() => {
+    if (prevHandlesKey.current === handlesKey) return;
+    prevHandlesKey.current = handlesKey;
+    const { domNode, updateNodeInternals } = optionsStore.getState();
+    const nodeElement = domNode?.querySelector<HTMLDivElement>(
+      `.react-flow__node[data-id="${nodeKey}"]`,
+    );
+    if (nodeElement == null) return;
+    updateNodeInternals(
+      new Map([[nodeKey, { id: nodeKey, nodeElement, force: true }]]),
+      {
+        triggerFitView: false,
+      },
+    );
+  }, [handlesKey, nodeKey, optionsStore]);
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
+  let content: ReactElement;
   if (Node.isJunction(config))
-    return (
+    content = (
       <>
         <Node.Junction config={config} />
         <Tee nodeKey={nodeKey} />
       </>
     );
-  // Most symbols take no position, so a move draws them again only when they do.
-  const Spec = Node.resolveSpec(config.variant);
+  else {
+    // Most symbols take no position, so a move draws them again only when they do.
+    const Spec = Node.resolveSpec(config.variant);
+    content = (
+      <Spec.Node
+        config={config}
+        onConfigChange={handleChange}
+        position={Spec.needsPosition === true ? position : undefined}
+        nodeKey={nodeKey}
+        selected={selected && !covered}
+        draggable={draggable}
+        locked={locked}
+        onLockChange={handleLockChange}
+      />
+    );
+  }
+  // The marks style the node of React Flow around this element, which shows nothing.
   return (
-    <Spec.Node
-      config={config}
-      onConfigChange={handleChange}
-      position={Spec.needsPosition === true ? position : undefined}
-      nodeKey={nodeKey}
-      selected={selected}
-      draggable={draggable}
-      locked={locked}
-      onLockChange={handleLockChange}
-    />
+    <div
+      className={CSS.cls(
+        CSS.BE("schematic", "node"),
+        covered && CSS.BEM("schematic", "node", "covered"),
+        focused && CSS.BEM("schematic", "node", "focused"),
+        highlighted && CSS.BEM("schematic", "node", "highlighted"),
+      )}
+    >
+      {content}
+    </div>
   );
 };
 
@@ -180,12 +241,26 @@ const FormingTees = (): ReactElement | null => {
 };
 
 const EdgeRenderer = (props: Base.EdgeProps): ReactElement | null => {
-  const [config, handleChange] = useConfig(props.edgeKey);
+  const { edgeKey, sourceNode, targetNode, selected } = props;
+  const [config, handleChange] = useConfig(edgeKey);
+  const holders = Group.holdersOf(
+    { key: edgeKey, source: { node: sourceNode }, target: { node: targetNode } },
+    useParentOfContext(),
+  );
+  // A line that a selected group holds keeps its selected stroke, but no grips.
+  const covered = useAnySelected(holders, selected);
+  const highlighted = useHighlighted(edgeKey);
   // React flow takes time to unmount, so the config can be temporarily undefined.
   if (config == null) return null;
   const Spec = Edge.resolveSpec(config.variant);
   return (
-    <Spec.Edge config={config as Edge.Config} onChange={handleChange} {...props} />
+    <Spec.Edge
+      config={config as Edge.Config}
+      onChange={handleChange}
+      {...props}
+      selected={selected && !covered}
+      highlighted={highlighted}
+    />
   );
 };
 
@@ -245,7 +320,6 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
     const draft = lines.draft();
     const pipes: Edge.Lines.Pipe[] = [];
     for (const edge of full) {
-      if (edge.key === draft?.replaces) continue;
       const { config } = edge;
       const sourceNode = nodeLookup.get(edge.source.node);
       const targetNode = nodeLookup.get(edge.target.node);
@@ -262,11 +336,13 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
         target: { node: edge.target.node, handle: target },
         variant: config.variant,
         bends: lines.dragged(edge.key) ?? carried.get(edge.key) ?? config.bends,
+        replaced: edge.key === draft?.replaces,
         segments: config.segments,
         strokeWidth: config.strokeWidth,
         color: config.strokeColor,
         tubular: Edge.tubular(spec.draw),
         width: spec.renderedWidth(config.strokeWidth),
+        rank: edge.zIndex,
         label:
           text.trim() === ""
             ? undefined
@@ -336,7 +412,21 @@ const LinesProvider = ({ children }: PropsWithChildren): ReactElement => {
           meets.set(end.node, xy.sub(at, box.center(body.box)));
       }
     }
-    lines.commit(laid, meets);
+    // A pipe whose symbols both have bodies drops out of layout only when no path
+    // reaches it.
+    const unrouted = new Set(
+      pipes
+        .filter(
+          (p) =>
+            p.unfinished !== true &&
+            p.replaced !== true &&
+            bodies.has(p.source.node) &&
+            bodies.has(p.target.node) &&
+            !byKey.has(p.key),
+        )
+        .map((p) => p.key),
+    );
+    lines.commit(laid, meets, unrouted);
   };
   const recomputeRef = useSyncedRef(recompute);
   const scheduleRef = useRef<((force: boolean) => void) | null>(null);
@@ -410,11 +500,16 @@ const Provider = ({ children }: PropsWithChildren): ReactElement => {
   const parentOf = useParentOf();
   const members = Group.childrenOf(parentOf);
   const locked = useLocked();
+  const [highlight] = useState(createHighlightStore);
   return (
     <Node.GroupBox.MembersProvider value={members}>
-      <LockedContext value={locked}>
-        <LinesProvider>{children}</LinesProvider>
-      </LockedContext>
+      <ParentOfContext value={parentOf}>
+        <LockedContext value={locked}>
+          <HighlightContext value={highlight}>
+            <LinesProvider>{children}</LinesProvider>
+          </HighlightContext>
+        </LockedContext>
+      </ParentOfContext>
     </Node.GroupBox.MembersProvider>
   );
 };

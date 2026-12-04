@@ -13,6 +13,7 @@ import type { control, record } from "@synnaxlabs/x";
 import { useStore } from "react-redux";
 
 import {
+  type LayersState,
   type LegendState,
   SLICE_NAME,
   type SliceState,
@@ -56,6 +57,22 @@ const selectState = ({ state, key }: KeyedSelectorParams): State =>
   Window.selectDocument(state, selectSliceState(state), key) ?? ZERO_STATE;
 
 export const useGet = createGetter(selectState);
+
+const selectCopied = (state: StoreState): schematic.ElementConfig | null =>
+  selectSliceState(state).copied;
+
+/** @returns the config of the element whose properties were copied last, or null. */
+export const useSelectCopied = (): schematic.ElementConfig | null =>
+  Select.useMemo(selectCopied, []);
+
+/**
+ * @returns a function that reads the config of the element whose properties were
+ * copied last, or null, when it runs.
+ */
+export const useGetCopied = (): (() => schematic.ElementConfig | null) => {
+  const store = useStore<StoreState>();
+  return () => selectCopied(store.getState());
+};
 
 const selectSelected = (params: KeyedSelectorParams): string[] =>
   selectState(params)?.selected;
@@ -129,6 +146,11 @@ export const useSelectTooltipsDisabled = createSelector(selectTooltipsDisabled);
 const selectSnap = (params: KeyedSelectorParams): SnapState => selectState(params).snap;
 
 export const useSelectSnap = createSelector(selectSnap);
+
+const selectLayers = (params: KeyedSelectorParams): LayersState =>
+  selectState(params).layers;
+
+export const useSelectLayers = createSelector(selectLayers);
 
 const selectViewport = (params: KeyedSelectorParams): Viewport =>
   selectState(params).viewport;

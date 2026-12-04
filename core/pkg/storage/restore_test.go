@@ -90,6 +90,7 @@ var _ = Describe("Restore", func() {
 			writeFile(filepath.Join(dir, restoreMarkerFile), name)
 			interrupt()
 			before := entries(dir)
+			Expect(storage.Layout()).To(ContainElements(before))
 			Expect(storage.OpenLayer(
 				ctx,
 				storage.LayerConfig{Dirname: dir, Version: "0.60.0"},

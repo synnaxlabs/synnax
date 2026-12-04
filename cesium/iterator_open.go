@@ -28,7 +28,6 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	defer db.mu.RUnlock()
 	var (
 		internal []*unary.Iterator
-		releases []func()
 		cache    = index.NewCache()
 	)
 	defer func() {
@@ -38,22 +37,11 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		for _, u := range internal {
 			err = errors.Combine(err, u.Close())
 		}
-		for _, release := range releases {
-			release()
-		}
 	}()
 	for _, key := range cfg.Channels {
 		uDB, ok := db.mu.dbs.unary[key]
 		if !ok {
 			return nil, channel.Wrap(key, channel.ErrNotFound)
-		}
-		if ch := uDB.Channel(); !ch.IsIndex {
-			idx := db.mu.dbs.unary[ch.Index]
-			release, err := idx.Retain()
-			if err != nil {
-				return nil, err
-			}
-			releases = append(releases, release)
 		}
 		u, err := uDB.OpenIterator(unary.IteratorConfig{
 			Bounds:        cfg.Bounds,
@@ -69,7 +57,6 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
 	return &Iterator{
 		internal:  internal,
-		releases:  releases,
 		cache:     cache,
 		limited:   limited,
 		chunkSize: db.chunkSize,

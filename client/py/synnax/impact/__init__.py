@@ -7,7 +7,14 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from synnax.impact.client import Client, Pick, delete_channels, delete_groups
+from synnax.impact.client import (
+    Client,
+    Pick,
+    delete_channels,
+    delete_groups,
+    move_channels,
+    ungroup_groups,
+)
 from synnax.impact.errors import EXCEPTION_PROVIDER, PlanChangedError
 from synnax.impact.types_gen import (
     ApplyRequest,
@@ -19,9 +26,13 @@ from synnax.impact.types_gen import (
     Effect,
     Entry,
     Hidden,
+    MoveChannelsChange,
+    MoveChannelsResponse,
     Plan,
     PlanRequest,
     Response,
+    UngroupGroupsChange,
+    UngroupGroupsResponse,
 )
 
 __all__ = [
@@ -36,11 +47,17 @@ __all__ = [
     "Effect",
     "Entry",
     "Hidden",
+    "MoveChannelsChange",
+    "MoveChannelsResponse",
     "Pick",
     "Plan",
     "PlanChangedError",
     "PlanRequest",
     "Response",
+    "UngroupGroupsChange",
+    "UngroupGroupsResponse",
     "delete_channels",
     "delete_groups",
+    "move_channels",
+    "ungroup_groups",
 ]

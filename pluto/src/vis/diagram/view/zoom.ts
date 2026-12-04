@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { useReactFlow } from "@xyflow/react";
 import { useRef } from "react";
 
@@ -35,24 +34,6 @@ const stepZoom = (zoom: number, sign: 1 | -1): number | undefined =>
     : ZOOM_STOPS.findLast((s) => s < zoom * (1 - STOP_TOLERANCE));
 
 export type ZoomCommand = "in" | "out" | "fit" | "selection" | "actual";
-
-/**
- * The keys of each zoom command. Menus show the first. As in a browser, Shift with = or
- * - zooms too, so Control and + zooms in.
- */
-export const ZOOM_TRIGGERS: Record<ZoomCommand, Triggers.Trigger[]> = {
-  in: [
-    ["Control", "Equal"],
-    ["Control", "Shift", "Equal"],
-  ],
-  out: [
-    ["Control", "Minus"],
-    ["Control", "Shift", "Minus"],
-  ],
-  fit: [["Shift", "1"]],
-  selection: [["Shift", "2"]],
-  actual: [["Shift", "0"]],
-};
 
 /**
  * @returns a function that zooms the diagram. In and out step through the zoom stops,

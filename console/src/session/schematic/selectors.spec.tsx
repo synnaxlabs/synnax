@@ -51,6 +51,7 @@ const customState: Schematic.State = {
   tooltipsDisabled: true,
   viewport: { position: { x: 7, y: 8 }, zoom: 2, mode: "pan" },
   snap: { disabled: true, mode: "handles" },
+  layers: { hidden: true, width: 320 },
 };
 
 const storeWith = (slice: Schematic.SliceState) =>
@@ -75,7 +76,10 @@ const wrapperFor = (
 };
 
 const createCustomStore = (): ReturnType<typeof storeWith> =>
-  storeWith({ version: 1, windows: inWindow({ [KEY]: customState }) });
+  storeWith({
+    ...Schematic.ZERO_SLICE_STATE,
+    windows: inWindow({ [KEY]: customState }),
+  });
 
 describe("schematic getters", () => {
   it("should read a schematic's state on demand across dispatches", () => {
@@ -111,7 +115,10 @@ describe("schematic getters", () => {
 
 describe("schematic selector hooks", () => {
   const store = (): ReturnType<typeof storeWith> =>
-    storeWith({ version: 1, windows: inWindow({ [KEY]: customState }) });
+    storeWith({
+      ...Schematic.ZERO_SLICE_STATE,
+      windows: inWindow({ [KEY]: customState }),
+    });
 
   it("should resolve the key from the surrounding scope", () => {
     const { result } = renderHook(() => Schematic.useSelectSelected(), {
@@ -214,6 +221,13 @@ describe("schematic selector hooks", () => {
     expect(result.current).toEqual(customState.snap);
   });
 
+  it("should return the layers panel state", () => {
+    const { result } = renderHook(() => Schematic.useSelectLayers(), {
+      wrapper: wrapperFor(store(), KEY),
+    });
+    expect(result.current).toEqual(customState.layers);
+  });
+
   it("should return the viewport", () => {
     const { result } = renderHook(() => Schematic.useSelectViewport(), {
       wrapper: wrapperFor(store(), KEY),
@@ -224,7 +238,10 @@ describe("schematic selector hooks", () => {
 
 describe("schematic selector stability under dispatch", () => {
   const store = (): ReturnType<typeof storeWith> =>
-    storeWith({ version: 1, windows: inWindow({ [KEY]: customState }) });
+    storeWith({
+      ...Schematic.ZERO_SLICE_STATE,
+      windows: inWindow({ [KEY]: customState }),
+    });
 
   it("should keep a stable reference when an unrelated field changes", () => {
     const s = store();
@@ -266,7 +283,7 @@ describe("schematic selector stability under dispatch", () => {
 
   it("should re-point the selector when its key dependency changes", () => {
     const s = storeWith({
-      version: 1,
+      ...Schematic.ZERO_SLICE_STATE,
       windows: inWindow({
         [KEY]: customState,
         "schematic-2": {
@@ -331,7 +348,7 @@ const setup = async ({ editable, userClient = client, scoped = true }: SetupPara
     client: userClient,
     preloadedState: {
       [Schematic.SLICE_NAME]: {
-        version: 1,
+        ...Schematic.ZERO_SLICE_STATE,
         windows: inWindow({ [created.key]: { ...Schematic.ZERO_STATE, editable } }),
       },
     },

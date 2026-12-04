@@ -59,6 +59,9 @@ type Deleter struct {
 	) (shown, hidden []Entry, err error)
 }
 
+// deleteChange names a delete of records in its token, as its API arm does.
+const deleteChange = "delete"
+
 // ServiceConfig is the configuration for opening an impact service.
 type ServiceConfig struct {
 	// Deleters plans and deletes each type of record that a delete may remove: the
@@ -138,7 +141,7 @@ func (s *Service) Plan(
 	records []resource.ID,
 	opts PlanOptions,
 ) (Plan, error) {
-	chosen, err := newPicks(opts)
+	chosen, err := NewPicks(opts)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -146,7 +149,7 @@ func (s *Service) Plan(
 	if err != nil {
 		return Plan{}, err
 	}
-	r.plan.Token = Token(records, r.plan)
+	r.plan.Token = Token(deleteChange, records, r.plan)
 	return r.plan, nil
 }
 
@@ -162,18 +165,18 @@ type ApplyOptions struct {
 	Visible func(resource.ID) bool
 }
 
-// picks is PlanOptions with its picks checked.
-type picks struct {
+// Picks are the picks of PlanOptions, checked by NewPicks.
+type Picks struct {
 	named   map[resource.ID]Effect
 	hidden  *Effect
 	visible func(resource.ID) bool
 }
 
-// newPicks checks the picks of opts. A pick that is not a choice fails with a
+// NewPicks returns the picks of opts. A pick that is not a choice fails with a
 // validation error for the pick with the smallest record.
-func newPicks(opts PlanOptions) (picks, error) {
+func NewPicks(opts PlanOptions) (Picks, error) {
 	if opts.Hidden != nil && !isChoice(*opts.Hidden) {
-		return picks{}, errors.Wrapf(
+		return Picks{}, errors.Wrapf(
 			validate.ErrValidation,
 			"%s is not a choice",
 			*opts.Hidden,
@@ -186,13 +189,13 @@ func newPicks(opts PlanOptions) (picks, error) {
 		}
 	}
 	if len(invalid) > 0 {
-		return picks{}, errors.Wrapf(
+		return Picks{}, errors.Wrapf(
 			validate.ErrValidation,
 			"%s is not a choice",
 			opts.Picks[slices.MinFunc(invalid, compareRecords)],
 		)
 	}
-	return picks{named: opts.Picks, hidden: opts.Hidden, visible: opts.Visible}, nil
+	return Picks{named: opts.Picks, hidden: opts.Hidden, visible: opts.Visible}, nil
 }
 
 // isChoice reports whether e is a word that a pick may take.
@@ -208,12 +211,13 @@ func isChoice(e Effect) bool {
 }
 
 // sees reports whether the caller may see r.
-func (p picks) sees(r resource.ID) bool { return p.visible == nil || p.visible(r) }
+func (p Picks) sees(r resource.ID) bool { return p.visible == nil || p.visible(r) }
 
-// pickOf returns the pick for e, or its default, or nothing when e allows no pick. A
-// pick that names a hidden entry does not reach it, so it answers as a pick for no
-// entry does, and the hidden pick reaches only a hidden entry that allows it.
-func (p picks) pickOf(e Entry) (Effect, error) {
+// Of returns the pick for e, or its default, or nothing when e allows no pick. A pick
+// that names a hidden entry does not reach it, so it answers as a pick for no entry
+// does, and the hidden pick reaches only a hidden entry that allows it. A pick that e
+// does not allow fails with a validation error.
+func (p Picks) Of(e Entry) (Effect, error) {
 	var (
 		pick    Effect
 		ok      bool
@@ -256,7 +260,7 @@ func (s *Service) Apply(
 	records []resource.ID,
 	opts ApplyOptions,
 ) (Plan, error) {
-	chosen, err := newPicks(PlanOptions{
+	chosen, err := NewPicks(PlanOptions{
 		Picks:   opts.Picks,
 		Hidden:  opts.Hidden,
 		Visible: opts.Visible,
@@ -269,7 +273,7 @@ func (s *Service) Apply(
 		return Plan{}, err
 	}
 	if opts.Token != "" {
-		if t := Token(records, r.plan); t != opts.Token {
+		if t := Token(deleteChange, records, r.plan); t != opts.Token {
 			r.plan.Token = t
 			return Plan{}, PlanChangedError{Plan: r.plan}
 		}
@@ -299,7 +303,7 @@ func (s *Service) Stopping(
 	records []resource.ID,
 	opts ApplyOptions,
 ) ([]resource.ID, error) {
-	chosen, err := newPicks(PlanOptions{
+	chosen, err := NewPicks(PlanOptions{
 		Picks:   opts.Picks,
 		Hidden:  opts.Hidden,
 		Visible: opts.Visible,
@@ -311,7 +315,7 @@ func (s *Service) Stopping(
 	if err != nil || r.cancel != nil {
 		return nil, err
 	}
-	if opts.Token != "" && Token(records, r.plan) != opts.Token {
+	if opts.Token != "" && Token(deleteChange, records, r.plan) != opts.Token {
 		return nil, nil
 	}
 	var stopping []resource.ID
@@ -379,7 +383,7 @@ func (s *Service) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	records []resource.ID,
-	chosen picks,
+	chosen Picks,
 ) (resolution, error) {
 	var (
 		r       resolution
@@ -435,20 +439,20 @@ func withEarlier(entries, earlier []Entry) []Entry {
 			merged = append(merged, e)
 		}
 	}
-	slices.SortFunc(merged, compareEntries)
+	slices.SortFunc(merged, CompareEntries)
 	return merged
 }
 
 // choose applies chosen to the entries of p. It returns the records that the picks
 // delete, and the error of the first entry that takes cancel, in the order that the
 // delete reaches the entries.
-func choose(p planned, chosen picks) ([]resource.ID, *gorp.RestrictError, error) {
+func choose(p planned, chosen Picks) ([]resource.ID, *gorp.RestrictError, error) {
 	var (
 		records   []resource.ID
 		cancelled set.Set[resource.ID]
 	)
 	for _, e := range p.Entries {
-		pick, err := chosen.pickOf(e)
+		pick, err := chosen.Of(e)
 		if err != nil {
 			return nil, nil, err
 		}
