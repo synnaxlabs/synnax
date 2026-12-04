@@ -89,6 +89,31 @@ var _ = Describe("Service", func() {
 		return s
 	}
 
+	Describe("NewService", func() {
+		DescribeTable(
+			"Should reject a config missing a required field",
+			func(field string, unset func(*apiserver.ServiceConfig)) {
+				cfg := apiserver.ServiceConfig{Server: svc.TCP.Servers, Status: svc.Status}
+				unset(&cfg)
+				Expect(apiserver.NewService(cfg)).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry("server", "server", func(c *apiserver.ServiceConfig) { c.Server = nil }),
+			Entry(
+				"status",
+				"status",
+				func(c *apiserver.ServiceConfig) { c.Status = nil },
+			),
+		)
+
+		It("Should let a later config override an earlier one", func() {
+			base := apiserver.ServiceConfig{Server: svc.TCP.Servers}
+			Expect(apiserver.NewService(base, apiserver.ServiceConfig{
+				Status: svc.Status,
+			})).ToNot(BeNil())
+		})
+	})
+
 	Describe("Create", func() {
 		It("Should stamp the dispatch key onto the create broadcast", func(
 			ctx SpecContext,
@@ -181,6 +206,51 @@ var _ = Describe("Service", func() {
 				testutil.AuthedCtx(ctx, u),
 				apiserver.RetrieveRequest{
 					Where: &server.Where{Name: &filter.String{Eq: &s.Name}},
+				},
+			))
+			Expect(res.Servers).To(BeEmpty())
+		})
+
+		It("Should reject a search that resumes after a key", func(ctx SpecContext) {
+			r := createServer(ctx)
+			grantRetrieve(ctx)
+			Expect(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.RetrieveRequest{
+					SearchTerm: r.Name,
+					After:      &apiserver.Cursor{Key: r.Key},
+				},
+			)).Error().To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should return a path error for a malformed where", func(ctx SpecContext) {
+			grantRetrieve(ctx)
+			Expect(retrieve(testutil.AuthedCtx(ctx, u), apiserver.RetrieveRequest{
+				Where: &server.Where{Name: &filter.String{Regex: new("(a")}},
+			})).Error().To(SatisfyAll(
+				BeAssignableToTypeOf(validate.PathError{}),
+				MatchError(ContainSubstring("where.name.regex: error parsing regexp")),
+				MatchError(validate.ErrValidation),
+			))
+		})
+
+		It("Should return no servers for a zero limit", func(ctx SpecContext) {
+			createServer(ctx)
+			grantRetrieve(ctx)
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.RetrieveRequest{Limit: new(uint32(0))},
+			))
+			Expect(res.Servers).To(BeEmpty())
+		})
+
+		It("Should return no servers for a missing key", func(ctx SpecContext) {
+			grantRetrieve(ctx)
+			missing := uuid.New()
+			res := MustSucceed(retrieve(
+				testutil.AuthedCtx(ctx, u),
+				apiserver.RetrieveRequest{
+					Where: &server.Where{Key: &filter.Set[server.Key]{Eq: &missing}},
 				},
 			))
 			Expect(res.Servers).To(BeEmpty())
