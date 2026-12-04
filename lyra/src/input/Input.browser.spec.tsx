@@ -19,7 +19,7 @@ import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Icon } from "@/icon";
 import { Input } from "@/input";
-import { computed, height, renderThemed, resolve } from "@/styletest";
+import { computed, height, renderThemed, resolve, withMotionAsync } from "@/styletest";
 import { Triggers } from "@/triggers";
 
 const renderInput = async (
@@ -86,7 +86,7 @@ describe("Input", () => {
     );
   });
 
-  it("should clip a placeholder wider than the input at its outline", async () => {
+  it("should clip a placeholder wider than the input and fade its end", async () => {
     const { container } = await renderThemed(
       <div style={{ width: "10rem" }}>
         <Input.Text
@@ -99,6 +99,11 @@ describe("Input", () => {
     const placeholder = container.querySelector(`.${CSS.BE("input", "placeholder")}`)!;
     expect(placeholder.scrollWidth).toBeGreaterThan(placeholder.clientWidth);
     expect(computed(placeholder, "overflow-x")).toBe("hidden");
+    await withMotionAsync(async () => {
+      await expect
+        .poll(() => computed(placeholder, "mask-image"))
+        .toContain("gradient");
+    });
   });
 
   describe("start icon", () => {
