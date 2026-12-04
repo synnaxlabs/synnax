@@ -901,9 +901,9 @@ describe("Dialog", () => {
           { "aria-labelledby": "modal-title", "aria-describedby": "modal-description" },
         );
         expect(dialog.tagName).toBe("DIALOG");
-        await expect.element(dialog).toHaveAccessibleName("Settings");
+        await expect.element(page.getByRole("dialog")).toHaveAccessibleName("Settings");
         await expect
-          .element(dialog)
+          .element(page.getByRole("dialog"))
           .toHaveAccessibleDescription("Changes apply to every window.");
       });
     });
