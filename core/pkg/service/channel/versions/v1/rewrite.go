@@ -78,6 +78,11 @@ func (r *Renames) Resolve(_ context.Context, name string) (*symbol.Symbol, error
 	return r.symbol(name, b.key), nil
 }
 
+// ResolveKey implements symbol.Resolver. It finds nothing, since no pass reads a key.
+func (*Renames) ResolveKey(_ context.Context, key uint32) (*symbol.Symbol, error) {
+	return nil, errors.Wrapf(query.ErrNotFound, "channel %d", key)
+}
+
 // symbol returns the channel symbol of key under name.
 func (r *Renames) symbol(name string, key Key) *symbol.Symbol {
 	return &symbol.Symbol{
@@ -611,6 +616,11 @@ func (n names) Resolve(ctx context.Context, name string) (*symbol.Symbol, error)
 		return n.renames.symbol(name, key), nil
 	}
 	return nil, err
+}
+
+// ResolveKey implements symbol.Resolver, as Renames.ResolveKey does.
+func (n names) ResolveKey(ctx context.Context, key uint32) (*symbol.Symbol, error) {
+	return n.renames.ResolveKey(ctx, key)
 }
 
 // Search implements symbol.Resolver. It finds nothing, since no pass completes names.

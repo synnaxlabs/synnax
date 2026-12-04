@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
@@ -67,10 +68,15 @@ var _ = Describe("Streamer", Ordered, func() {
 			Framer:  node.Framer,
 			Channel: channelSvc,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: NameRules(),
+		}))
 		channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:      node.DB,
 			Channel: channelSvc,
 			Status:  statusSvc,
+			Group:   groups,
 		}))
 		calc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:           node.DB,

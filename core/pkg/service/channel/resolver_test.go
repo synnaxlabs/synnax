@@ -67,7 +67,39 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		Expect(sym.Renameable).To(BeFalse())
 	})
 
-	It("Should resolve a channel by numeric key", func(ctx SpecContext) {
+	It("Should keep the partial matches of a search when a built-in channel matches "+
+		"every word", func(ctx SpecContext) {
+		builtIn := channel.Channel{
+			Name:     "kiwiberry_mangosteen",
+			Virtual:  true,
+			DataType: telem.Float32T,
+		}
+		partial := channel.Channel{
+			Name:     "kiwiberry",
+			Virtual:  true,
+			DataType: telem.Float32T,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			w := svc.NewWriter(tx)
+			if err := w.Declare(ctx, &builtIn); err != nil {
+				return err
+			}
+			return w.Create(ctx, &partial)
+		})).To(Succeed())
+		DeferCleanup(func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				w := svc.NewWriter(tx)
+				if err := w.Delete(ctx, partial.Key(), false); err != nil {
+					return err
+				}
+				return w.Delete(ctx, builtIn.Key(), true)
+			})).To(Succeed())
+		})
+		Expect(svc.NewArcSymbolResolver(db).Search(ctx, "kiwiberry mangosteen")).
+			To(ConsistOf(HaveField("ID", int(partial.Key()))))
+	})
+
+	It("Should resolve a channel by key", func(ctx SpecContext) {
 		ch := &channel.Channel{
 			Name:     "resolver_key_test_ch",
 			Virtual:  true,
@@ -78,11 +110,25 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		})).To(Succeed())
 
 		sym := MustSucceed(
-			svc.NewArcSymbolResolver(db).Resolve(ctx, strconv.Itoa(int(ch.Key()))),
+			svc.NewArcSymbolResolver(db).ResolveKey(ctx, uint32(ch.Key())),
 		)
 		Expect(sym.Name).To(Equal("resolver_key_test_ch"))
 		Expect(sym.Kind).To(Equal(symbol.KindChannel))
 		Expect(sym.Type).To(Equal(types.Chan(types.I64())))
+	})
+
+	It("Should not resolve digits as a key", func(ctx SpecContext) {
+		keyed := &channel.Channel{
+			Name:     "resolver_digits_keyed",
+			Virtual:  true,
+			DataType: telem.Int64T,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, keyed)
+		})).To(Succeed())
+		digits := strconv.Itoa(int(keyed.Key()))
+		Expect(svc.NewArcSymbolResolver(db).Resolve(ctx, digits)).Error().
+			To(MatchError(query.ErrNotFound))
 	})
 
 	It("Should return an error for a nonexistent symbol", func(ctx SpecContext) {
@@ -134,11 +180,11 @@ var _ = Describe("NewArcSymbolResolver", func() {
 				To(HaveField("ID", int(visible.Key())))
 		})
 
-		It("Should not resolve a hidden channel by numeric key", func(ctx SpecContext) {
+		It("Should not resolve a hidden channel by key", func(ctx SpecContext) {
 			r := svc.NewSubjectResolver(db, hide())
-			Expect(r.Resolve(ctx, strconv.Itoa(int(hidden.Key())))).Error().
+			Expect(r.ResolveKey(ctx, uint32(hidden.Key()))).Error().
 				To(MatchError(query.ErrNotFound))
-			Expect(r.Resolve(ctx, strconv.Itoa(int(visible.Key())))).
+			Expect(r.ResolveKey(ctx, uint32(visible.Key()))).
 				To(HaveField("ID", int(visible.Key())))
 		})
 
@@ -155,6 +201,32 @@ var _ = Describe("NewArcSymbolResolver", func() {
 					ContainElement(HaveField("ID", int(visible.Key()))),
 					Not(ContainElement(HaveField("ID", int(hidden.Key())))),
 				))
+		})
+
+		It("Should keep the visible partial matches of a search when a hidden channel "+
+			"matches every word", func(ctx SpecContext) {
+			full := channel.Channel{
+				Name:     "resolver_filter_hidden_kiwiberry",
+				Virtual:  true,
+				DataType: telem.Float32T,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &full)
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, full.Key(), false)
+				})).To(Succeed())
+			})
+			r := svc.NewSubjectResolver(db, func(
+				context.Context,
+			) (func(resource.ID) bool, error) {
+				return func(id resource.ID) bool { return id != full.ResourceID() }, nil
+			})
+			Expect(r.Search(ctx, "resolver kiwiberry")).To(SatisfyAll(
+				ContainElement(HaveField("ID", int(visible.Key()))),
+				Not(ContainElement(HaveField("ID", int(full.Key())))),
+			))
 		})
 
 		It("Should return the error of the access check", func(ctx SpecContext) {
@@ -218,7 +290,8 @@ var _ = Describe("NewArcSymbolResolver", func() {
 				}, nil
 			})
 			Expect(r.Resolve(ctx, ch.Name)).To(HaveField("ID", int(ch.Key())))
-			Expect(r.Resolve(ctx, ch.Key().String())).To(HaveField("ID", int(ch.Key())))
+			Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
+				To(HaveField("ID", int(ch.Key())))
 		})
 
 		It("Should resolve the highest key of a bare name in two folders", func(
@@ -296,6 +369,24 @@ var _ = Describe("NewConsistentResolver", func() {
 				To(HaveField("ID", int(later.Key())))
 		},
 	)
+
+	It("Should resolve a renamed channel by key the way it first did", func(
+		ctx SpecContext,
+	) {
+		r := channel.NewConsistentResolver(svc.NewArcSymbolResolver(db))
+		Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
+			To(HaveField("Name", "consistent_resolver_ch"))
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Rename(
+				ctx, ch.Key(), "consistent_resolver_ch_by_key", false,
+			)
+		})).To(Succeed())
+		Expect(r.ResolveKey(ctx, uint32(ch.Key()))).
+			To(HaveField("Name", "consistent_resolver_ch"))
+		Expect(channel.NewConsistentResolver(svc.NewArcSymbolResolver(db)).
+			ResolveKey(ctx, uint32(ch.Key()))).
+			To(HaveField("Name", "consistent_resolver_ch_by_key"))
+	})
 
 	It("Should return a separate symbol for each lookup", func(ctx SpecContext) {
 		r := channel.NewConsistentResolver(svc.NewArcSymbolResolver(db))
