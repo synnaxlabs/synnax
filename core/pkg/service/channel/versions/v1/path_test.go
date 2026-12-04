@@ -1,0 +1,172 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package v1_test
+
+import (
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/parser"
+	"github.com/synnaxlabs/arc/stl"
+	"github.com/synnaxlabs/arc/types"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Path rename", func() {
+	pathRewriter := func(
+		channels map[v1.Key]v1.TextChannel,
+		paths map[v1.Key]string,
+	) v1.Rewriter {
+		return v1.Rewriter{
+			Renames: v1.PathRename(channels, paths, parser.Config{}),
+			Ambient: stl.NewSymbols(),
+		}
+	}
+	f64 := func(name string) v1.TextChannel {
+		return v1.TextChannel{Name: name, DataType: telem.Float64T}
+	}
+	calculation := func(text string) v1.Source {
+		return v1.Source{Text: text, Form: v1.FormCalculation}
+	}
+	program := func(text string) v1.Source {
+		return v1.Source{Text: text, Form: v1.FormProgram}
+	}
+	body := func(text string) v1.Source {
+		return v1.Source{
+			Text:     text,
+			Form:     v1.FormBody,
+			Function: "scale",
+			Outputs:  types.Params{{Name: "output", Type: types.F64()}},
+		}
+	}
+
+	Describe("Rewrite", func() {
+		It("Should write the path of the channel in a folder that a name reads", func(
+			ctx SpecContext,
+		) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt")},
+				map[v1.Key]string{1: "plant.pt"},
+			)
+			Expect(MustSucceed(w.Rewrite(ctx, calculation("return pt * 2"))).Text).
+				To(Equal("return plant.pt * 2"))
+		})
+
+		It("Should bind a name to the channel with the highest key", func(
+			ctx SpecContext,
+		) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("pt")},
+				map[v1.Key]string{1: "plant.pt", 2: "rig.pt"},
+			)
+			Expect(MustSucceed(w.Rewrite(ctx, calculation("return pt * 2"))).Text).
+				To(Equal("return rig.pt * 2"))
+		})
+
+		It("Should leave a name that reads a channel that is not in a folder", func(
+			ctx SpecContext,
+		) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("pt")},
+				map[v1.Key]string{1: "plant.pt"},
+			)
+			res := MustSucceed(w.Rewrite(ctx, calculation("return pt * 2")))
+			Expect(res.Text).To(Equal("return pt * 2"))
+			Expect(res.References).To(BeEmpty())
+		})
+
+		It("Should leave a name whose path has a segment that Arc cannot read", func(
+			ctx SpecContext,
+		) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt")},
+				map[v1.Key]string{1: "Stand A.pt"},
+			)
+			res := MustSucceed(w.Rewrite(ctx, calculation("return pt * 2")))
+			Expect(res.Text).To(Equal("return pt * 2"))
+			Expect(res.References).To(BeEmpty())
+		})
+
+		DescribeTable(
+			"Should keep a text whose path an imported module names as a member",
+			func(ctx SpecContext, src v1.Source) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{1: f64("inf")},
+					map[v1.Key]string{1: "math.inf"},
+				)
+				res := MustSucceed(w.Rewrite(ctx, src))
+				Expect(res.Text).To(Equal(src.Text))
+				Expect(res.References).To(HaveLen(1))
+				Expect(res.References[0].Kept).To(BeTrue())
+				Expect(res.References[0].Captured).To(BeTrue())
+				Expect(res.References[0].NewName).To(Equal("math.inf"))
+			},
+			Entry("a program", program("import math\nfunc f() f64 { return inf }")),
+			Entry("a graph function body", body("{ return inf }")),
+		)
+	})
+
+	Describe("Bound", func() {
+		renames := v1.PathRename(
+			map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("pt")},
+			map[v1.Key]string{1: "plant.pt"},
+			parser.Config{},
+		)
+
+		It("Should return the channel that a name reads", func() {
+			Expect(MustBeOk(renames.Bound("pt"))).To(Equal(v1.Key(2)))
+		})
+
+		It("Should return false for a name that no channel holds", func() {
+			_, ok := renames.Bound("ox")
+			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("Channels", func() {
+		w := pathRewriter(
+			map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
+			map[v1.Key]string{1: "Stand A.pt", 2: "Stand A.out"},
+		)
+
+		It("Should return the channels that the nodes and functions of a program "+
+			"read and write", func(ctx SpecContext) {
+			reads, writes := MustSucceed2(w.Channels(ctx, program(
+				"func pass() {v f64} f64 { return v }\n"+
+					"func copy() { out = pt }\n"+
+					"pt -> pass() -> out",
+			)))
+			Expect(reads).To(Equal([]v1.Key{1}))
+			Expect(writes).To(Equal([]v1.Key{2}))
+		})
+
+		It("Should return the channels that a graph function body reads", func(
+			ctx SpecContext,
+		) {
+			reads, writes := MustSucceed2(w.Channels(ctx, body("{ return pt }")))
+			Expect(reads).To(Equal([]v1.Key{1}))
+			Expect(writes).To(BeEmpty())
+		})
+
+		It("Should return no channels of a text that does not parse", func(
+			ctx SpecContext,
+		) {
+			reads, writes := MustSucceed2(w.Channels(ctx, program("func {")))
+			Expect(reads).To(BeEmpty())
+			Expect(writes).To(BeEmpty())
+		})
+
+		It("Should fail for a calculation", func(ctx SpecContext) {
+			Expect(w.Channels(ctx, calculation("return pt"))).Error().
+				To(MatchError(ContainSubstring("no channels of text form")))
+		})
+	})
+})

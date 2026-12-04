@@ -148,7 +148,8 @@ type Reference struct {
 	Bound   bool
 	// Captured is true when the reference reads the channel, but a symbol that the text
 	// declares takes the old or the new name there: in the scopes that the analyzer has
-	// bound when it reads the reference, or in the finished scopes.
+	// bound when it reads the reference, or in the finished scopes. It is also true
+	// when the new name is a path that an imported module names as one of its members.
 	Captured bool
 	// Kept is true when the rewrite left the reference on the old name although it may
 	// read the channel: the text does not parse or bind, or a reference of it is
@@ -519,8 +520,9 @@ func declares(scope *symbol.Symbol, name string) bool {
 // bind returns r with how the channel reads it, given reads, each read of r by the
 // analyzer, and base, the analyzed text. r reads the channel when the channel takes the
 // old name in each read and in the finished scope at r. It is captured when either
-// takes the old name, or when a symbol that the text declares takes the new name in
-// either.
+// takes the old name, when a symbol that the text declares takes the new name in
+// either, or when the new name is a path that an import also names in the finished
+// scope.
 func bind(
 	ctx context.Context,
 	base parsed,
@@ -536,8 +538,12 @@ func bind(
 	if err != nil {
 		return Reference{}, err
 	}
+	clash, err := pathClash(ctx, at, r.NewName)
+	if err != nil {
+		return Reference{}, err
+	}
 	all, some := isChannel(old), isChannel(old)
-	declared := renamed != nil && !isChannel(renamed)
+	declared := clash || renamed != nil && !isChannel(renamed)
 	for _, rd := range reads {
 		all = all && isChannel(rd.old)
 		some = some || isChannel(rd.old)

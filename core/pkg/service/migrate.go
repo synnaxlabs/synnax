@@ -157,7 +157,16 @@ func newArcTextMigration(cfg parser.Config) gorp.Migration {
 			var changed []arc.Arc
 			for _, a := range arcs {
 				b := a.Base()
-				renamed, err := renameSource(ctx, tx, w, a.ResourceID(), &b.Source)
+				stage := func(src channelv1.Source, res channelv1.Result) error {
+					return channelv1.StageKept(
+						ctx,
+						tx,
+						a.ResourceID(),
+						src.Function,
+						res,
+					)
+				}
+				renamed, err := renameSource(ctx, w, &b.Source, stage)
 				if err != nil {
 					return err
 				}
@@ -314,22 +323,20 @@ func storedTexts(src arc.Source) []channelv1.Source {
 	return nil
 }
 
-// renameSource rewrites each stored text of src with w, stages each reference that the
-// rewrite kept on an old name as a text site of holder, and reports whether it changed
-// src.
+// renameSource rewrites each stored text of src with w, calls done with each text and
+// what the rewrite made of it, and reports whether it changed src.
 func renameSource(
 	ctx context.Context,
-	tx gorp.Tx,
 	w channelv1.Rewriter,
-	holder resource.ID,
 	src *arc.Source,
+	done func(channelv1.Source, channelv1.Result) error,
 ) (bool, error) {
 	rewrite := func(source channelv1.Source) (string, error) {
 		res, err := w.Rewrite(ctx, source)
 		if err != nil {
 			return "", err
 		}
-		return res.Text, channelv1.StageKept(ctx, tx, holder, source.Function, res)
+		return res.Text, done(source, res)
 	}
 	changed := false
 	switch v := src.Variant.(type) {

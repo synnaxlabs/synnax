@@ -1334,6 +1334,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newModuleClashMigration(storedArcConfig),
 			newArcTextMigration(storedArcConfig),
 			newRenameReport(l.Resource, l.Status),
+			newPathMigration(storedArcConfig, l.Status),
 		),
 	}); !ok(err, nil) {
 		return nil, err

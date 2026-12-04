@@ -323,9 +323,8 @@ func (w Writer) DeletePlanned(
 // DeleteManyByNames deletes the top-level channels with the given names, compared in
 // NFC. Unless allowBuiltIn is true, deleting any built-in channel returns an error and
 // no channels are deleted. It finds a channel past the license limit. When a writer
-// holds one of
-// the channels, the commit of the transaction fails with an error that wraps
-// cesium.ErrOpen.
+// holds one of the channels, the commit of the transaction fails with an error that
+// wraps cesium.ErrOpen.
 func (w Writer) DeleteManyByNames(
 	ctx context.Context, names []string, allowBuiltIn bool,
 ) error {
@@ -1098,8 +1097,8 @@ func siblings(channels []Channel) []group.Sibling {
 
 // nameTaken returns err as a validation error at the request position of the channel
 // whose name clashes when err is a clash of sibling names, and returns err unchanged
-// otherwise. places holds the place of each channel of the request, and requested
-// holds the request position of each, or is nil when they match. errors.As finds the
+// otherwise. places holds the place of each channel of the request, and requested holds
+// the request position of each, or is nil when they match. errors.As finds the
 // gorp.UniqueError of the clash in the error.
 func nameTaken(err error, places []group.Sibling, requested []int) error {
 	var clash gorp.UniqueError
@@ -1240,10 +1239,9 @@ func (w Writer) checkRename(c Channel, next string, allowBuiltIn bool) error {
 }
 
 // checkChainedRenames returns the clash of a rename of a channel to the name that
-// another
-// channel of the same request, renamed, holds now in the same folder. places holds the
-// place that each of keys takes. The rename writes one channel at a time, so without it
-// the outcome would depend on which channel has the lower key.
+// another channel of the same request, renamed, holds now in the same folder. places
+// holds the place that each of keys takes. The rename writes one channel at a time, so
+// without it the outcome would depend on which channel has the lower key.
 func checkChainedRenames(renamed []Channel, keys Keys, places []group.Sibling) error {
 	held := make(map[group.Sibling]Key, len(renamed))
 	for _, c := range renamed {
