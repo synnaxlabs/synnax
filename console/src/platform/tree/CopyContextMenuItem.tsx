@@ -9,9 +9,9 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { ReactElement } from "react";
 
+import { useCopyCommand } from "@/platform/tree/context";
 import type { Resource } from "@/platform/tree/types";
 import { useCopy } from "@/platform/tree/useCopy";
 
@@ -20,16 +20,21 @@ export interface CopyContextMenuItemProps {
   resources: Resource[];
 }
 
-/** Copies the names of resources, as Cmd+C does in the tree. */
+/**
+ * Copies the names of resources, as Cmd+C does in the tree. The menus of every surface
+ * use it, so each surface needs `Tree.Provider` above it. Only a menu that the tree
+ * opens shows the key.
+ */
 export const CopyContextMenuItem = ({
   resources,
 }: CopyContextMenuItemProps): ReactElement | null => {
   const { toClipboard } = useCopy();
+  const command = useCopyCommand();
   if (resources.length === 0) return null;
   return (
     <Menu.Item
       itemKey="copy"
-      shortcut={Shortcut.COPY_COMMAND}
+      shortcut={command}
       onClick={() => toClipboard(resources)}
     >
       <Icon.Copy />
