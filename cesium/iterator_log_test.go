@@ -492,6 +492,55 @@ var _ = Describe("Reads on the pointer log", func() {
 		Expect(iter.Value().Get(data).Series[0]).To(MatchSeriesDataV[int64](10, 11))
 		Expect(iter.Error()).To(Succeed())
 	})
+	It(
+		"Should open and close a read of one key on its clock with few allocations",
+		func(
+			ctx SpecContext,
+		) {
+			if raceEnabled {
+				Skip("the race detector adds allocations of its own")
+			}
+			db := mustOpenDBOnFS(ctx, xfs.NewMem(), cesium.WithPointerLog())
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			keys := []cesium.ChannelKey{idx, data}
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: keys,
+				Clock:    idx,
+				Start:    10 * telem.SecondTS,
+			}))
+			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+				telem.NewSeriesSecondsTSV(10, 11, 12),
+				telem.NewSeriesV[int64](1, 2, 3),
+			}), nil))
+			MustSucceed2(w.Commit(ctx, nil))
+			Expect(w.Close()).To(Succeed())
+			cfg := cesium.IteratorConfig{
+				Channels: []cesium.ChannelKey{data},
+				Bounds:   (11 * telem.SecondTS).SpanRange(telem.Second),
+			}
+			var (
+				found         bool
+				openErr, cErr error
+			)
+			allocs := testing.AllocsPerRun(100, func() {
+				var i *cesium.Iterator
+				if i, openErr = db.OpenIterator(cfg); openErr == nil {
+					found = i.SeekFirst()
+					cErr = i.Close()
+				}
+			})
+			Expect(openErr).ToNot(HaveOccurred())
+			Expect(cErr).ToNot(HaveOccurred())
+			Expect(found).To(BeTrue())
+			// The clock, its view, and its index share one allocation.
+			Expect(allocs).To(BeNumerically("<=", 12))
+		},
+	)
 	It("Should allocate no range reader at a seek and a step of an open read", func(
 		ctx SpecContext,
 	) {
