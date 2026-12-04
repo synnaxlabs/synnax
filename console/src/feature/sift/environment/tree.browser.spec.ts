@@ -14,7 +14,7 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Sift } from "@/feature/sift";
-import { createRack, createEnvironment } from "@/feature/sift/testutil";
+import { createEnvironment, createRack } from "@/feature/sift/testutil";
 import { Tree } from "@/platform/tree";
 import {
   createHostItems,
