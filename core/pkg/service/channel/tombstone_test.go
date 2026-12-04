@@ -436,9 +436,9 @@ var _ = Describe("Tombstone", Ordered, func() {
 			name := UniqueChannelName()
 			dead := deleteHeld(ctx, channel.Channel{Name: name + "_2"})
 			user := create(ctx, channel.Channel{Name: name})
-			builtIn := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
+			builtin := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			var renamed channel.Channel
 			Expect(svc.NewRetrieve().
@@ -456,9 +456,9 @@ var _ = Describe("Tombstone", Ordered, func() {
 			name := UniqueChannelName()
 			deleteHeld(ctx, channel.Channel{Name: name + "_2"})
 			user := create(ctx, channel.Channel{Name: name, Group: &g.Key})
-			builtIn := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
+			builtin := channel.Channel{Name: name, DataType: telem.JSONT, Virtual: true}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return svc.NewWriter(tx).Declare(ctx, &builtIn)
+				return svc.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			var renamed channel.Channel
 			Expect(svc.NewRetrieve().
