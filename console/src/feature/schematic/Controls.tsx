@@ -14,6 +14,7 @@ import { Control, Diagram, Schematic } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
+import { TOGGLE_CONTROL_COMMAND } from "@/feature/schematic/commands";
 import { CSS } from "@/platform/css";
 import { Framer } from "@/platform/framer";
 import { Vis } from "@/platform/vis";
@@ -27,6 +28,7 @@ const ControlToggleButton = (): ReactElement => {
     <Button.Toggle
       value={isAcquired}
       onChange={handleChange}
+      command={TOGGLE_CONTROL_COMMAND.key}
       tooltipLocation={location.BOTTOM_LEFT}
       size="small"
       tooltip={`${isAcquired ? "Release" : "Acquire"} control`}
