@@ -203,7 +203,6 @@ func BenchmarkReadOneClock(b *testing.B) {
 	}
 }
 
-// BenchmarkStreamFixedSpan reads an index and its data channels with one fixed-span
 // createIndexedChannels creates the given number of index channels, each with perIndex
 // float32 data channels that it indexes. It returns their keys, each index followed by
 // its data channels.
