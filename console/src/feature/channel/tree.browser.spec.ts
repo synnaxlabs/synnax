@@ -489,6 +489,29 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
     });
 
+    it("says what to do when a blocker the user cannot see has no delete", async () => {
+      const index = await createChannel();
+      await createLabJack(index);
+      const userClient = await createTestClientWithPolicy(client, {
+        name: uniqueName("impact"),
+        objects: [channelClient.resourceID(index.key)],
+        actions: ["retrieve", "delete"],
+      });
+      await openDelete(userClient, [index]);
+      fireEvent.click(
+        await screen.findByRole("checkbox", {
+          name: "1 record you cannot see Delete too",
+        }),
+      );
+      await clickDelete();
+      await screen.findByText(`Cannot delete channel ${index.name}`);
+      screen.getByText(
+        "A record that you cannot see uses the channel and cannot be deleted with it. " +
+          "Ask someone who can see it to remove the channel from it.",
+      );
+      expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
+    });
+
     it("says what to do when only some blockers offer Delete too", async () => {
       const index = await createChannel();
       await createLabJack(index);

@@ -9,14 +9,7 @@
 
 import "@/feature/channel/tree.css";
 
-import {
-  channel,
-  impact,
-  isCalculated,
-  query,
-  status,
-  type Synnax,
-} from "@synnaxlabs/client";
+import { channel, isCalculated, query, status, type Synnax } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -78,7 +71,7 @@ const useDelete = ({
   const open = Impact.useDialog();
   return () =>
     open({
-      change: impact.deleteChannels(ids.map((id) => Number(id.key))),
+      channels: ids.map((id) => Number(id.key)),
       names: getResource(ids).map((r) => r.name),
     });
 };
