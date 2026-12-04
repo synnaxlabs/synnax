@@ -109,7 +109,7 @@ describe("device/tree", () => {
     await findTreeRow(chassis.name);
     expandTreeRow(chassis.name);
     const indicator = async () =>
-      (await findTreeRow(module.name)).querySelector(".pluto-device__status-indicator")
+      (await findTreeRow(module.name)).querySelector(".pluto-status__indicator")
         ?.outerHTML;
     const before = await indicator();
     expect(before).toBeDefined();
@@ -119,6 +119,7 @@ describe("device/tree", () => {
       variant: "error",
       message: uniqueName("message"),
       time: TimeStamp.now(),
+      details: { rack: chassis.rack, connected: false },
     });
     await waitFor(async () => expect(await indicator()).not.toBe(before));
   });
@@ -190,6 +191,18 @@ describe("device/tree", () => {
     await openTreeRowContextMenu(dev.name);
     fireEvent.click(await screen.findByText("Configure"));
     expect(await screen.findByText("Save and create read task")).toBeTruthy();
+  });
+
+  // A menu that grows while open can resize inside a ResizeObserver loop in WebKit.
+  it("should open the menu of a found device with its integration items", async () => {
+    const dev = await createTestDevice(client, {
+      make: NI.Device.MAKE,
+      configured: false,
+    });
+    await renderDeviceTree(hostDevices(dev));
+    await openTreeRowContextMenu(dev.name);
+    await screen.findByText("Rename");
+    expect(screen.queryByText("Configure")).not.toBeNull();
   });
 
   it("should open the EtherCAT form from Configure on a configured slave", async () => {
@@ -313,7 +326,7 @@ describe("permission to write the device", () => {
       client: await roles.get("Viewer"),
       resources: [createResource(deviceClient.resourceID(dev.key), dev.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

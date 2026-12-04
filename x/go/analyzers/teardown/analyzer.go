@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package teardown is a golangci-lint plugin that rejects Close calls in Ginkgo
+// teardown nodes. Tests register cleanup in the node that opens the resource instead.
 package teardown
 
 import (

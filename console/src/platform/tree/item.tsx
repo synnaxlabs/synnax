@@ -113,14 +113,26 @@ export interface Item extends FC<ItemProps> {
   ContextMenu?: ContextMenu;
   /** A deep link opens a resource of this type. */
   linkable: boolean;
+  /** The name of the resource type, such as "Task", when the item gives one. */
+  typeName?: string;
+  /** Whether a double click on the item opens its resource. */
+  selectable: boolean;
   /** Returns the icon that the item shows for the resource. */
   icon: (resource: Resource) => Icon.ReactElement | undefined;
   /** Renders its children with the handler that a double click on the item runs. */
   OnSelect: FC<OnSelectProps>;
+  /** Whether the item renames its resource in place. */
+  renamable: boolean;
+  /** Renders its children with the handler that renames the resource in place. */
+  OnRename: FC<OnRenameProps>;
 }
 
 export interface OnSelectProps {
   children: (onSelect: (resource: Resource) => void) => ReactNode;
+}
+
+export interface OnRenameProps {
+  children: (onRename: (resource: Resource) => void) => ReactNode;
 }
 
 export interface Items extends Partial<Record<resource.Type, Item>> {}
@@ -155,6 +167,8 @@ const noop = (): void => {};
 export interface CreateItemParams {
   icon?: Icon.ReactElement | ((resource: Resource) => Icon.ReactElement);
   useOnSelect?: () => (resource: Resource) => void;
+  /** Returns the handler that renames in place. Cmd+E in the tree runs it. */
+  useRename?: () => (resource: Resource) => void;
   /** Lists the children of a node of this type. */
   children?: Children;
   /** Whether a node of this type expands. Defaults to whether it lists children. */
@@ -177,7 +191,8 @@ export interface CreateItemParams {
 
 export const createItem = ({
   icon,
-  useOnSelect = () => noop,
+  useOnSelect,
+  useRename,
   children,
   hasChildren = children != null,
   folder = false,
@@ -191,6 +206,8 @@ export const createItem = ({
   Content: ContentComp,
 }: CreateItemParams): Item => {
   const Row = ContentComp ?? DefaultRow;
+  const useSelect = useOnSelect ?? (() => noop);
+  const useOnRename = useRename ?? (() => noop);
   const resolveIcon = (resource: Resource): Icon.ReactElement | undefined =>
     Icon.resolve(typeof icon === "function" ? icon(resource) : icon);
   const facts = typeName == null ? [] : [typeName];
@@ -203,7 +220,7 @@ export const createItem = ({
     />
   );
   const Component = (props: ItemProps): ReactElement => {
-    const onSelect = useOnSelect();
+    const onSelect = useSelect();
     const handleDoubleClick = () => onSelect(props.resource);
     return (
       <Row
@@ -214,12 +231,18 @@ export const createItem = ({
     );
   };
   const OnSelect = ({ children }: OnSelectProps): ReactNode => {
-    const onSelect = useOnSelect();
+    const onSelect = useSelect();
     return children(onSelect);
+  };
+  const OnRename = ({ children }: OnRenameProps): ReactNode => {
+    const onRename = useOnRename();
+    return children(onRename);
   };
   const item = Component as Item;
   item.icon = resolveIcon;
   item.OnSelect = OnSelect;
+  item.OnRename = OnRename;
+  item.renamable = useRename != null;
   item.hasChildren = hasChildren;
   item.folder = folder;
   item.children = children;
@@ -229,6 +252,8 @@ export const createItem = ({
   item.haulPreview = haulPreview ?? defaultHaulPreview;
   item.ContextMenu = ContextMenu;
   item.linkable = linkable;
+  item.typeName = typeName;
+  item.selectable = useOnSelect != null;
   return item;
 };
 

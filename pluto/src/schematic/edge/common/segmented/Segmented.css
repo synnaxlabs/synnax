@@ -14,13 +14,105 @@
     height: 100%;
     z-index: 1000000000;
 
-    &.lyra--direction-x {
+    &.pluto-diagram-edge-handle__dragger--ns {
         cursor: ns-resize;
     }
 
-    &.lyra--direction-y {
+    &.pluto-diagram-edge-handle__dragger--ew {
         cursor: ew-resize;
     }
+
+    &.pluto-diagram-edge-handle__dragger--nesw {
+        cursor: nesw-resize;
+    }
+
+    &.pluto-diagram-edge-handle__dragger--nwse {
+        cursor: nwse-resize;
+    }
+
+    &.pluto-diagram-edge-handle__dragger--move {
+        cursor: move;
+    }
+}
+
+.pluto-diagram-edge__band {
+    stroke: none;
+}
+
+/* Chrome leaves a path with no stroke out of the hit test where it lies outside the
+   box of the lines' layer. */
+.pluto-schematic .react-flow__edge-interaction {
+    stroke: transparent;
+}
+
+/* A line's press zone is 18 screen pixels wide, the size of the tee grip, and never
+   narrower than the line. */
+.pluto-schematic .pluto-diagram-edge__body .react-flow__edge-interaction {
+    stroke-width: max(
+        var(--pluto-diagram-edge-zone),
+        calc(18px / var(--pluto-diagram-zoom, 1))
+    );
+}
+
+/* A copy of the label that a person presses to slide it. The lines' layer draws it. */
+.pluto-diagram-edge__label {
+    fill: transparent;
+    pointer-events: all;
+    cursor: grab;
+}
+
+/* Sits on the baseline of the copy it edits, and covers the copy's text. */
+.pluto-diagram-edge__label-field {
+    position: absolute;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+    pointer-events: all;
+}
+
+.pluto-diagram-edge__label-text {
+    position: absolute;
+    left: 0;
+    bottom: -0.25em;
+    translate: -50% 0;
+    padding: 0 2px;
+    border-radius: 2px;
+    background: var(--pluto-gray-l0);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    text-align: center;
+    white-space: nowrap;
+}
+
+/* Above every symbol and tee, so a selected pipe's end wins where they meet. */
+.pluto-diagram-edge__end {
+    position: absolute;
+    width: 18px;
+    height: 18px;
+    translate: -50% -50%;
+    scale: var(--pluto-diagram-handle-scale, calc(1 / var(--pluto-diagram-zoom, 1)));
+    z-index: 2000;
+    pointer-events: all;
+    cursor: move;
+
+    &::after {
+        content: "";
+        position: absolute;
+        inset: 5px;
+        border-radius: 50%;
+        background: var(--pluto-gray-l0);
+        border: 1px solid var(--pluto-primary-z);
+    }
+}
+
+.lyra--editable:not(.pluto-lines--drawing)
+    .react-flow__edge:not(.selected):hover
+    .pluto-diagram-edge__band,
+.lyra--editable:not(.pluto-lines--drawing) .pluto-diagram-edge__band--follows,
+.pluto-diagram-edge__band--highlighted {
+    stroke: var(--pluto-primary-z);
+    stroke-opacity: 0.4;
 }
 
 .react-flow__edge {
@@ -31,6 +123,14 @@
     z-index: 10000;
 }
 
-.pluto-schematic-edge-form {
-    padding: 2rem;
+/* A line's type select is as wide as a text field. */
+.pluto-schematic-edge-form__type {
+    --pluto-control-width: 40rem;
+}
+
+/* The state of the path is as tall as a control, so it lines up with its label. */
+.pluto-schematic-edge-form__route {
+    display: flex;
+    align-items: center;
+    height: var(--pluto-height-medium);
 }

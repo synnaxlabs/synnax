@@ -66,10 +66,13 @@ TimeFormat enum {
 
 Header struct {
     name  string = "" {
-        @doc value "is the header name, unique within a request."
+        @doc value         "is the header name, unique within a request."
+        @go validate       pattern "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$" "Header name must be a token: letters, digits, and !#$%&'*+-.^_`|~"
+        @validate required
     }
     value string = "" {
-        @doc value "is the header value."
+        @doc value   "is the header value."
+        @go validate pattern "^([^[:cntrl:]]|[[:blank:]])*$" "Header value must not hold a line break or other control character"
     }
 
     @doc value  "is a single HTTP header sent with a request."
@@ -78,7 +81,8 @@ Header struct {
 
 QueryParam struct {
     parameter string = "" {
-        @doc value "is the parameter name, unique within a request."
+        @doc value         "is the parameter name, unique within a request."
+        @validate required
     }
     value     string = "" {
         @doc value "is the parameter value."
@@ -175,7 +179,7 @@ ReadConfig struct extends task.PersistConfig {
     device    device.Key = "" {
         @doc value "is the key of the HTTP server device to poll."
     }
-    rate      telem.Rate = 1 {
+    rate      telem.Rate = 1Hz {
         @doc value "is the polling rate applied to all endpoints, in Hertz."
     }
     endpoints ReadEndpoint[] {
@@ -186,6 +190,7 @@ ReadConfig struct extends task.PersistConfig {
         configures an HTTP read task, which polls one or more endpoints on an HTTP
         server device and writes extracted JSON values to Synnax channels.
     """
+    @go entry   "http_read_config"
     @go marshal
     @go migrate
 }
@@ -258,7 +263,8 @@ BaseWriteField struct {
         @key
     }
     pointer string = "" {
-        @doc value "is the JSON Pointer where the value is placed in the body."
+        @doc value   "is the JSON Pointer where the value is placed in the body."
+        @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
     }
 
     @doc value  "carries the fields every write body field shares."
@@ -339,6 +345,7 @@ WriteConfig struct extends task.StartConfig {
         configures an HTTP write task, which sends an HTTP request whenever a value is
         written to an endpoint's command channel.
     """
+    @go entry   "http_write_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -346,6 +353,7 @@ WriteConfig struct extends task.StartConfig {
 
 ScanConfig struct extends task.ScanConfig {
     @doc value  "configures an HTTP scan task."
+    @go entry   "http_scan_config"
     @go imex    body
     @go marshal
     @go migrate

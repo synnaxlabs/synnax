@@ -292,13 +292,23 @@ var _ = Describe("Module", func() {
 		})
 
 		It(
+			"Should construct a qualified ranges.end node through a CompoundFactory",
+			func() {
+				cfg := end.Config(uuid.New().String())
+				cfg.Node.Type = "ranges.end"
+				n := MustSucceed(node.CompoundFactory{mod}.Create(cfg))
+				Expect(n).ToNot(BeNil())
+			},
+		)
+
+		It(
 			"Should return a clean error when create is missing name",
 			func() {
 				cfg := node.Config{Node: ir.Node{Type: "create", Inputs: types.Params{
 					{Name: "parent", Type: types.String(), Value: ""},
 					{Name: "color", Type: types.String(), Value: ""},
 				}, Outputs: create.Outputs}}
-				state := node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}})
+				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}}))
 				cfg.State = state.Node("")
 				Expect(mod.Create(cfg)).Error().
 					To(MatchError(ContainSubstring("ranges.create inputs")))
@@ -315,7 +325,7 @@ var _ = Describe("Module", func() {
 						Outputs: end.Outputs,
 					},
 				}
-				state := node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}})
+				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}}))
 				cfg.State = state.Node("")
 				Expect(mod.Create(cfg)).Error().
 					To(MatchError(ContainSubstring("ranges.end inputs")))

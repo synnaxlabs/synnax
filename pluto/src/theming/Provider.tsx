@@ -8,29 +8,25 @@
 // included in the file licenses/APL.txt.
 
 import geistMono from "@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2";
-import inter200 from "@fontsource/inter/files/inter-latin-200-normal.woff2";
-import inter300 from "@fontsource/inter/files/inter-latin-300-normal.woff2";
-import inter400 from "@fontsource/inter/files/inter-latin-400-normal.woff2";
-import inter500 from "@fontsource/inter/files/inter-latin-500-normal.woff2";
-import inter600 from "@fontsource/inter/files/inter-latin-600-normal.woff2";
-import inter700 from "@fontsource/inter/files/inter-latin-700-normal.woff2";
-import inter800 from "@fontsource/inter/files/inter-latin-800-normal.woff2";
-import inter900 from "@fontsource-variable/inter/files/inter-latin-standard-normal.woff2";
+import interStandard from "@fontsource-variable/inter/files/inter-latin-standard-normal.woff2";
+import interWeight from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2";
 import { Theming as Base } from "@synnaxlabs/lyra/theming";
 import { type PropsWithChildren, type ReactElement, useEffect } from "react";
 
 import { Aether } from "@/aether";
 import { theming } from "@/theming/aether";
 
-const FONT_URLS = [
-  { name: "Inter Nine", url: inter900 },
-  { name: "Inter Eight", url: inter800 },
-  { name: "Inter Seven", url: inter700 },
-  { name: "Inter Six", url: inter600 },
-  { name: "Inter Five", url: inter500 },
-  { name: "Inter Four", url: inter400 },
-  { name: "Inter Three", url: inter300 },
-  { name: "Inter Two", url: inter200 },
+const FONT_URLS: theming.FontSpec[] = [
+  { name: "Inter Variable", url: interStandard },
+  { name: "Inter Tabular", url: interStandard, tabular: true },
+  { name: "Inter Nine", url: interWeight, weight: 900 },
+  { name: "Inter Eight", url: interWeight, weight: 800 },
+  { name: "Inter Seven", url: interWeight, weight: 700 },
+  { name: "Inter Six", url: interWeight, weight: 600 },
+  { name: "Inter Five", url: interWeight, weight: 500 },
+  { name: "Inter Four", url: interWeight, weight: 400 },
+  { name: "Inter Three", url: interWeight, weight: 300 },
+  { name: "Inter Two", url: interWeight, weight: 200 },
   { name: "Geist Mono", url: geistMono },
 ];
 
@@ -53,7 +49,7 @@ export interface ProviderProps extends Base.ProviderProps {}
 
 /**
  * The lyra theming provider plus a bridge that hands the theme and its fonts to the
- * aether worker thread. Mount it inside the Aether provider.
+ * Aether worker thread. Mount it inside the Aether provider.
  */
 export const Provider = ({ children, ...rest }: ProviderProps): ReactElement => (
   <Base.Provider {...rest}>

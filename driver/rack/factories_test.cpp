@@ -14,9 +14,13 @@
 
 #include "gtest/gtest.h"
 
+#include "driver/http/scan_task.h"
 #include "driver/labjack/names.h"
 #include "driver/ni/names.h"
 #include "driver/rack/rack.h"
+#include "driver/serial/serial.h"
+#include "driver/tcp/tcp.h"
+#include "driver/udp/udp.h"
 #include "driver/version/version.h"
 
 namespace driver::rack {
@@ -53,6 +57,52 @@ TEST(RackFactoriesTest, BuildsFactoriesForBuiltIntegrations) {
         cancel.stop();
         EXPECT_TRUE(handled) << type;
         EXPECT_EQ(tsk, nullptr) << type;
+    }
+}
+
+#ifndef SYNNAX_NILINUXRT
+/// @brief it should build LabJack into the Driver on Windows, macOS, and Linux.
+TEST(RackFactoriesTest, BuildsLabJack) {
+    const auto built = built_integrations();
+    EXPECT_NE(std::ranges::find(built, labjack::INTEGRATION_NAME), built.end());
+}
+#endif
+
+/// @brief it should answer the boot start of a disabled scanner with only a disabled
+/// status, so the scanner never shows as starting.
+TEST(RackFactoriesTest, DisabledScannerAtBootNeverShowsAsStarting) {
+    x::breaker::Breaker cancel;
+    const std::vector<std::pair<std::string, std::string>> scanners = {
+        {http::INTEGRATION_NAME, http::SCAN_TASK_TYPE},
+        {opcua::INTEGRATION_NAME, opcua::SCAN_TASK_TYPE},
+    };
+    const Config cfg{.integrations = {http::INTEGRATION_NAME, opcua::INTEGRATION_NAME}};
+    const auto factory = cfg.new_factory(
+        nullptr,
+        std::make_shared<x::thread::rt::Manager>()
+    );
+    for (const auto &[integration, type]: scanners) {
+        const auto ctx = std::make_shared<task::MockContext>(nullptr);
+        cancel.start();
+        const auto [tsk, handled] = factory->configure_task(
+            ctx,
+            synnax::task::Task{
+                .name = type,
+                .type = type,
+                .config = {{"disabled", true}}
+            },
+            task::NO_COMMAND,
+            cancel
+        );
+        cancel.stop();
+        EXPECT_TRUE(handled) << type;
+        ASSERT_NE(tsk, nullptr) << type;
+        const auto statuses = ctx->snapshot();
+        ASSERT_EQ(statuses.size(), 1) << type;
+        EXPECT_EQ(statuses[0].variant, synnax::status::VARIANT_DISABLED) << type;
+        EXPECT_EQ(statuses[0].message, "Scanner disabled") << type;
+        EXPECT_FALSE(statuses[0].details.running) << type;
+        tsk->stop(false);
     }
 }
 
@@ -212,5 +262,53 @@ TEST(RackFactoriesTest, DisabledIntegrationLogsAtBoot) {
     EXPECT_TRUE(handled);
     EXPECT_EQ(tsk, nullptr);
     EXPECT_TRUE(ctx->snapshot().empty());
+}
+
+namespace {
+/// @returns the status of a commanded configure of an empty read task of type, under a
+/// config that runs integrations.
+synnax::task::Status
+read_status(const std::string &type, const std::vector<std::string> &integrations) {
+    x::breaker::Breaker cancel;
+    const Config cfg{.integrations = integrations};
+    const auto factory = cfg.new_factory(
+        nullptr,
+        std::make_shared<x::thread::rt::Manager>()
+    );
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    cancel.start();
+    const auto [tsk, handled] = factory->configure_task(
+        ctx,
+        synnax::task::Task{.name = "t", .type = type},
+        "start-cmd",
+        cancel
+    );
+    cancel.stop();
+    EXPECT_TRUE(handled);
+    EXPECT_EQ(tsk, nullptr);
+    const auto statuses = ctx->snapshot();
+    EXPECT_EQ(statuses.size(), 1);
+    return statuses.empty() ? synnax::task::Status{} : statuses.front();
+}
+
+/// @brief BUS holds the name and the read task type of each bus integration.
+const std::vector<std::pair<std::string, std::string>> BUS = {
+    {serial::INTEGRATION_NAME, serial::READ_TASK_TYPE},
+    {tcp::INTEGRATION_NAME, tcp::READ_TASK_TYPE},
+    {udp::INTEGRATION_NAME, udp::READ_TASK_TYPE},
+};
+}
+
+/// @brief it should configure the tasks of a bus integration that a config names.
+TEST(RackFactoriesTest, ListedBusIntegrationConfiguresItsTasks) {
+    for (const auto &[name, type]: BUS) {
+        const auto status = read_status(type, {name});
+        EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+        EXPECT_EQ(status.message, "Failed to configure task");
+        EXPECT_EQ(
+            status.description,
+            "device: this field is required\nentries: at least one entry must be enabled"
+        );
+    }
 }
 }

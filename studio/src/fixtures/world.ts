@@ -324,19 +324,19 @@ const hardware = async (
       is_simulated: false,
       resource_name: "PXI1Slot2",
       identifier: "daq",
-      analogInput: {
-        portCount: 32,
+      analog_input: {
+        port_count: 32,
         index: daq,
         channels: Object.fromEntries(SENSORS.map((s, port) => [String(port), key(s)])),
       },
-      analogOutput: { portCount: 4, stateIndex: 0, channels: {} },
-      counterInput: { portCount: 4, index: 0, channels: {} },
-      digitalInputOutput: { portCount: 3, lineCounts: [32, 8, 8] },
-      digitalInput: { portCount: 3, lineCounts: [32, 8, 8], index: 0, channels: {} },
-      digitalOutput: {
-        portCount: 3,
-        lineCounts: [32, 8, 8],
-        stateIndex: 0,
+      analog_output: { port_count: 4, state_index: 0, channels: {} },
+      counter_input: { port_count: 4, index: 0, channels: {} },
+      digital_input_output: { port_count: 3, line_counts: [32, 8, 8] },
+      digital_input: { port_count: 3, line_counts: [32, 8, 8], index: 0, channels: {} },
+      digital_output: {
+        port_count: 3,
+        line_counts: [32, 8, 8],
+        state_index: 0,
         channels: {},
       },
     },
@@ -354,8 +354,7 @@ const hardware = async (
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        minVal: 0,
-        maxVal: 100,
+        range: { lower: 0, upper: 100 },
         // A 0 to 10 V level probe over the tank's capacity.
         customScale: {
           type: "linear" as const,
@@ -370,8 +369,7 @@ const hardware = async (
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        minVal: 0,
-        maxVal: 1000,
+        range: { lower: 0, upper: 1000 },
         // A 0.5 to 4.5 V transducer over 0 to 1000 psi.
         customScale: {
           type: "linear" as const,
@@ -387,8 +385,7 @@ const hardware = async (
       type: "ai_thermocouple" as const,
       units: "DegC" as const,
       thermocoupleType: cryogenic ? ("T" as const) : ("K" as const),
-      minVal: cryogenic ? -200 : -50,
-      maxVal: cryogenic ? 50 : 150,
+      range: { lower: cryogenic ? -200 : -50, upper: cryogenic ? 50 : 150 },
       cjc: { source: "const_val" as const, val: 25 },
     };
   });

@@ -21,6 +21,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/analyzer"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/go/types"
@@ -503,6 +504,45 @@ var _ = Describe("Go Types Plugin", func() {
 		})
 
 		Context("enums", func() {
+			It("Should declare an enum only in its own Go output", func() {
+				source := `
+				Direction enum {
+					read = "read"
+					write = "write"
+
+					@go output "core/service/channel"
+				}
+
+				Holder struct {
+					key string
+
+					@go output "core/service/channel"
+				}
+
+				Use struct {
+					direction Direction
+
+					@go output "core/api/channel"
+				}
+			`
+				table, diag := Analyze(source, "channel", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				req := &plugin.Request{Resolutions: table}
+				resp := MustSucceed(goPlugin.Generate(req))
+				files := lo.SliceToMap(
+					resp.Files,
+					func(f plugin.File) (string, string) {
+						return f.Path, string(f.Content)
+					},
+				)
+				api := files["core/api/channel/types.gen.go"]
+				Expect(api).To(ContainSubstring("type Use struct"))
+				Expect(api).NotTo(ContainSubstring("type Direction string"))
+				Expect(api).To(ContainSubstring("channel.Direction"))
+				Expect(files["core/service/channel/types.gen.go"]).
+					To(ContainSubstring("type Direction string"))
+			})
+
 			It("Should generate string enum type and constants", func() {
 				source := `
 				@go output "core/status"
@@ -568,10 +608,45 @@ var _ = Describe("Go Types Plugin", func() {
 					Expect(
 						content,
 					).To(ContainSubstring(`RTDTypePt3750 RTDType = "Pt3750"`))
-					Expect(content).To(ContainSubstring(`RtdType RTDType`))
+					Expect(content).To(ContainSubstring(`RTDType RTDType`))
 					Expect(content).ToNot(ContainSubstring(`RtdTypePt3750`))
 				},
 			)
+
+			It("Should name every use of an enum member by its @go name", func() {
+				source := `
+				@go output "core/ranger"
+
+				Stage enum {
+					to_do = "to_do" {
+						@go name "ToDo"
+					}
+					done = "done"
+				}
+
+				Step union on stage Stage {
+					to_do {
+						note string
+					}
+					done {
+						note string
+					}
+				}
+
+				Range struct {
+					stage Stage = to_do
+					step  Step
+				}
+			`
+				resp := MustGenerate(source, "ranger", loader, goPlugin)
+				ExpectContent(resp, "types.gen.go").
+					ToContain(
+						`StageToDo Stage = "to_do"`,
+						"r.Stage = StageToDo",
+						"case StageToDo:",
+					).
+					ToNotContain("StageToDO")
+			})
 
 			It(
 				"Should generate int enum type and constants with their values",
@@ -676,6 +751,73 @@ var _ = Describe("Go Types Plugin", func() {
 			)
 
 			It(
+				"Should generate the reference tag of each value of a direction enum",
+				func() {
+					source := `
+					@go output "core/channel"
+
+					Direction enum {
+						read = "read"
+						write = "write"
+						@ref directions
+					}
+				`
+					table, diag := Analyze(source, "channel", loader)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+
+					resp := MustSucceed(
+						goPlugin.Generate(&plugin.Request{Resolutions: table}),
+					)
+
+					content := string(resp.Files[0].Content)
+					Expect(content).To(ContainSubstring(
+						`func (d Direction) Tag() uint8 {
+	switch d {
+	case DirectionRead:
+		return 1
+	case DirectionWrite:
+		return 2
+	}
+	return 0
+}`,
+					))
+					Expect(content).To(ContainSubstring(
+						`func DirectionOfTag(tag uint8) (d Direction, ok bool) {
+	switch tag {
+	case 1:
+		return DirectionRead, true
+	case 2:
+		return DirectionWrite, true
+	}
+	return d, false
+}`,
+					))
+				},
+			)
+
+			It(
+				"Should generate no reference tags for an enum with no @ref directions",
+				func() {
+					source := `
+					@go output "core/channel"
+
+					Direction enum {
+						read = "read"
+						write = "write"
+					}
+				`
+					table, diag := Analyze(source, "channel", loader)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+
+					resp := MustSucceed(
+						goPlugin.Generate(&plugin.Request{Resolutions: table}),
+					)
+
+					Expect(string(resp.Files[0].Content)).ToNot(ContainSubstring("Tag"))
+				},
+			)
+
+			It(
 				"Should generate an IsValid method for int enums",
 				func() {
 					source := `
@@ -744,6 +886,81 @@ var _ = Describe("Go Types Plugin", func() {
 						content,
 					).To(ContainSubstring(`func (a AxisKey) IsValid() bool {`))
 					Expect(content).To(ContainSubstring(`type YAxisKey string`))
+				},
+			)
+
+			It("Should generate an exclusion as the members it does not omit", func() {
+				source := `
+					@go output "core/modbus"
+
+					DataType enum {
+						float64 = "float64"
+						int16   = "int16"
+						json    = "json"
+					}
+
+					Numeric enum of DataType omit {
+						json
+					}
+				`
+				table, diag := Analyze(source, "modbus", loader)
+				Expect(diag.Ok()).To(BeTrue(), diag.String())
+				resp := MustSucceed(
+					goPlugin.Generate(&plugin.Request{Resolutions: table}),
+				)
+				content := string(resp.Files[0].Content)
+				Expect(content).To(ContainSubstring(`type Numeric string`))
+				Expect(
+					content,
+				).To(ContainSubstring(`case NumericFloat64, NumericInt16:`))
+				Expect(content).ToNot(ContainSubstring(`NumericJSON`))
+			})
+
+			It(
+				"Should generate a narrowing enum as a standalone type of the kept members",
+				func() {
+					loader.Add("schemas/telem", `
+					@go output "x/go/telem"
+
+					DataType enum {
+						float64 = "float64"
+						int16   = "int16"
+						json    = "json"
+					}
+				`)
+					source := `
+					import "schemas/telem"
+
+					@go output "core/modbus"
+
+					DataType enum of telem.DataType {
+						int16
+						float64
+					}
+				`
+					table, diag := Analyze(source, "modbus", loader)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+
+					resp := MustSucceed(
+						goPlugin.Generate(&plugin.Request{Resolutions: table}),
+					)
+					file, ok := lo.Find(resp.Files, func(f plugin.File) bool {
+						return strings.HasPrefix(f.Path, "core/modbus/")
+					})
+					Expect(ok).To(BeTrue())
+					content := string(file.Content)
+					Expect(content).To(ContainSubstring(`type DataType string`))
+					Expect(
+						content,
+					).To(ContainSubstring(`DataTypeInt16 DataType = "int16"`))
+					Expect(content).To(ContainSubstring(
+						`DataTypeFloat64 DataType = "float64"`,
+					))
+					Expect(
+						content,
+					).To(ContainSubstring(`case DataTypeInt16, DataTypeFloat64:`))
+					Expect(content).ToNot(ContainSubstring(`json`))
+					Expect(content).ToNot(ContainSubstring(`x/go/telem`))
 				},
 			)
 		})
@@ -1118,7 +1335,7 @@ func (p Pair[A, B]) ToAny() Pair[any, any] {
 			})
 		})
 
-		Context("schemas with the same file name", func() {
+		Context("schemas with the same filename", func() {
 			BeforeEach(func() {
 				loader.Add("schemas/x/color", `
 					@go output "x/go/color"

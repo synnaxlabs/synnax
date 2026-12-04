@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <fstream>
 #include <system_error>
 
+#include "x/cpp/fs/file.h"
 #include "x/cpp/fs/fs.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -21,10 +21,12 @@ namespace driver::opcua::certificate {
 namespace {
 const std::string APPLICATION_URI_PREFIX = "urn:synnax:driver:";
 const std::string COMMON_NAME_PREFIX = "Synnax Driver ";
-const std::string FILE_NAME = "Synnax Driver";
+const std::string FILENAME = "Synnax Driver";
 constexpr auto DIR_PERMISSIONS = std::filesystem::perms::owner_all;
 constexpr auto KEY_PERMISSIONS = std::filesystem::perms::owner_read |
                                  std::filesystem::perms::owner_write;
+constexpr auto CERT_PERMISSIONS = KEY_PERMISSIONS | std::filesystem::perms::group_read |
+                                  std::filesystem::perms::others_read;
 
 x::errors::Error failed(const std::string &action, const std::filesystem::path &path) {
     return {
@@ -33,29 +35,16 @@ x::errors::Error failed(const std::string &action, const std::filesystem::path &
     };
 }
 
-/// @brief writes the file through a temporary file, so a crash never leaves a partial
-/// file at the path.
 x::errors::Error write_file(
     const std::filesystem::path &path,
     const std::string &data,
-    const std::optional<std::filesystem::perms> perms = std::nullopt
+    const std::filesystem::perms mode
 ) {
-    auto tmp = path;
-    tmp += ".tmp";
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        if (!out) return failed("write", tmp);
-        if (perms.has_value()) {
-            std::error_code ec;
-            std::filesystem::permissions(tmp, *perms, ec);
-            if (ec) return failed("set permissions on", tmp);
-        }
-        out.write(data.data(), static_cast<std::streamsize>(data.size()));
-        if (!out) return failed("write", tmp);
-    }
-    std::error_code ec;
-    std::filesystem::rename(tmp, path, ec);
-    if (ec) return failed("write", path);
+    if (const auto err = x::fs::create(path, data, mode))
+        return {
+            errors::DRIVER_CERTIFICATE_FAILED,
+            "Failed to write " + path.string() + ": " + err.message()
+        };
     return x::errors::NIL;
 }
 
@@ -77,16 +66,16 @@ std::filesystem::path Store::certs_dir() const {
 
 bool Store::is_cert_file(const std::filesystem::path &path) {
     const auto name = path.filename().string();
-    return name.starts_with(FILE_NAME + " [") && name.ends_with("].der");
+    return name.starts_with(FILENAME + " [") && name.ends_with("].der");
 }
 
 std::filesystem::path Store::cert_path(const Identity &id) const {
-    const auto name = FILE_NAME + " [" + id.certificate.thumbprint() + "].der";
+    const auto name = FILENAME + " [" + id.certificate.thumbprint() + "].der";
     return this->certs_dir() / name;
 }
 
 std::filesystem::path Store::key_path(const Identity &id) const {
-    const auto name = FILE_NAME + " [" + id.certificate.thumbprint() + "].pem";
+    const auto name = FILENAME + " [" + id.certificate.thumbprint() + "].pem";
     return this->cfg.dir / "own" / "private" / name;
 }
 
@@ -140,7 +129,11 @@ x::errors::Error Store::issue(const std::string &application_uri) {
     if (const auto
             key_err = write_file(this->key_path(id), id.private_key, KEY_PERMISSIONS))
         return key_err;
-    if (const auto cert_err = write_file(this->cert_path(id), id.certificate.der()))
+    if (const auto cert_err = write_file(
+            this->cert_path(id),
+            id.certificate.der(),
+            CERT_PERMISSIONS
+        ))
         return cert_err;
     this->identities.push_back(std::move(id));
     return x::errors::NIL;

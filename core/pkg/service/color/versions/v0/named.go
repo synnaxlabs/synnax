@@ -7,22 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of a named color and of a color reference, the
+// first and latest one. The color package aliases its types, and the formats of other
+// records embed its references.
 package v0
-
-import (
-	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
-)
-
-var _ gorp.Entry[Key] = Named{}
-
-// GorpKey implements gorp.Entry.
-func (n Named) GorpKey() Key { return n.Key }
-
-// ResourceID returns the resource ID of the named color.
-func (n Named) ResourceID() resource.ID {
-	return resource.ID{Type: resource.TypeColor, Key: n.Key.String()}
-}
 
 // Inline returns the fixed color that takes the place of a reference to n when n is
 // deleted. The fixed color keeps the light value of n.

@@ -19,7 +19,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
+import { Device as PDevice, type Flux, type Location } from "@synnaxlabs/pluto";
 import { deep, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
@@ -290,7 +290,7 @@ const beforeSave = async ({
   return true;
 };
 
-const SLOT_FORMAT: PDevice.LocationFormat = { shape: "slot" };
+const SLOT_FORMAT: Location.Format = { shape: "slot" };
 
 const NAME_INPUT_PROPS = {
   level: "h2",

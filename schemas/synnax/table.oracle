@@ -52,9 +52,7 @@ CellConfig union on variant {
             @doc value "is the typography level of the cell text."
         }
         weight     float64 = 400 {
-            @doc value    "is the font weight of the cell text."
-            @validate max 1000
-            @validate min 1
+            @doc value "is the font weight of the cell text."
         }
         align      FlexAlignment = FlexAlignmentCenter {
             @doc value "is the alignment of the cell text along the row axis."
@@ -77,11 +75,13 @@ CellConfig union on variant {
     }
     value {
         channel           channel.Key = 0 {
-            @doc value "is the channel whose value the cell displays."
+            @doc value     "is the channel whose value the cell displays."
+            @ref direction read
+            @ref kind      use
+            @ref on_delete weak
         }
         rolling_average   int32 = 1 {
-            @doc value    "is the sample window for rolling-average smoothing."
-            @validate min 1
+            @doc value "is the sample window for rolling-average smoothing."
         }
         precision         int32?            {
             @doc value """
@@ -114,10 +114,8 @@ CellConfig union on variant {
             @doc value "is the unit suffix displayed after the value."
         }
         staleness_timeout telem.TimeSpan = 5s {
-            @doc value    "is the span after which the value is considered stale."
-            @ts type      telem.NumericTimeSpan
-            @validate max 9007199254740991
-            @validate min 1000000000
+            @doc value "is the span after which the value is considered stale."
+            @ts type   telem.NumericTimeSpan
         }
         staleness_color   color.Ref?        {
             @doc value """
@@ -151,12 +149,10 @@ Cell struct {
 
 Row struct {
     key   string = create {
-        @doc value         "is the unique identifier for this row within the table."
-        @validate required
+        @doc value "is the unique identifier for this row within the table."
     }
     size  float64 = 36 {
-        @doc value    "is the height of the row in pixels."
-        @validate min 1
+        @doc value "is the height of the row in pixels."
     }
     cells Cell[] = [] {
         @doc value "are the cells of the row, from left to right."
@@ -169,12 +165,10 @@ Row struct {
 
 Column struct {
     key  string = create {
-        @doc value         "is the unique identifier for this column within the table."
-        @validate required
+        @doc value "is the unique identifier for this column within the table."
     }
     size float64 = 72 {
-        @doc value    "is the width of the column in pixels."
-        @validate min 1
+        @doc value "is the width of the column in pixels."
     }
 
     @doc value  "is a single column in a table, with a key and width."
@@ -388,6 +382,7 @@ Table struct {
         Tables support multiple columns, channel data sources, and customizable
         formatting options.
     """
+    @go entry
     @go imex
     @go marshal
     @go migrate

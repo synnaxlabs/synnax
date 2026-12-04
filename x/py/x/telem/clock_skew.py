@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from x.telem.telem import CrudeTimeSpan, TimeSpan, TimeStamp
+from x.telem.time_span import CrudeTimeSpan, TimeSpan
+from x.telem.timestamp import TimeStamp
 
 
 class ClockSkewCalculator:

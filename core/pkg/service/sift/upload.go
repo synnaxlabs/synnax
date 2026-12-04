@@ -495,12 +495,12 @@ func uploadProgress(d UploadDetails) string {
 }
 
 // sampleCount formats n samples, with a comma between each group of three digits.
-func sampleCount(n int64) string {
+func sampleCount(n uint64) string {
 	if n == 1 {
 		return "1 sample"
 	}
-	s := strconv.FormatInt(n, 10)
-	for i := len(s) - 3; i > 0 && s[i-1] != '-'; i -= 3 {
+	s := strconv.FormatUint(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
 		s = s[:i] + "," + s[i:]
 	}
 	return s + " samples"

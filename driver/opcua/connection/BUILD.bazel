@@ -15,12 +15,15 @@ cc_library(
     srcs = [
         "connection.cpp",
         "pool.cpp",
+        "server.cpp",
     ],
     hdrs = [
         "connection.h",
+        "server.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/opcua/server",
         "//driver/errors",
         "//driver/opcua/certificate",
         "//driver/opcua/errors",
@@ -45,6 +48,7 @@ cc_test(
         "keepalive_test.cpp",
         "pool_test.cpp",
         "security_test.cpp",
+        "server_test.cpp",
     ],
     deps = [
         ":connection",
@@ -62,6 +66,22 @@ cc_test(
         "@abseil-cpp//absl/log:log_entry",
         "@abseil-cpp//absl/log:log_sink",
         "@abseil-cpp//absl/log:log_sink_registry",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "credentials_test",
+    srcs = ["credentials_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":connection",
+        "//client/cpp/testutil",
+        "//driver/opcua/errors",
+        "//driver/secret",
+        "//driver/secret/testutil",
+        "//x/cpp/testutil",
+        "//x/cpp/x509/testutil",
         "@googletest//:gtest_main",
     ],
 )

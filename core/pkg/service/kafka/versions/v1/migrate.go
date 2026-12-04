@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds version 1 of the Kafka task config format, the current one. Its
+// migrations lift v0 read and write configs and stage their inline records and
+// channels.
 package v1
 
 import (
@@ -17,7 +20,6 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
-	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/kafka/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	"go.uber.org/zap"
@@ -55,21 +57,12 @@ func MigrateReadConfig(ctx context.Context, old v0.ReadConfig) (ReadConfig, erro
 	return cfg, nil
 }
 
-// MigrateWriteConfig lifts a v0 write config to v1. It keeps the channels of old and
-// adds no targets.
-func MigrateWriteConfig(ctx context.Context, old v0.WriteConfig) (WriteConfig, error) {
-	return autoMigrateWriteConfig(ctx, old)
-}
-
-// CreateICD creates ic through tx.
-type CreateICD func(ctx context.Context, tx gorp.Tx, ic icd.ICD) error
-
-// NoteLift returns the note for ResolveReadConfig that logs each change to a field of
-// the config with key through ins.
+// NoteLift returns the note for ResolveReadConfig and ResolveWriteConfig that logs each
+// change to a field of the config with key through ins.
 func NoteLift(ins alamos.Instrumentation, key uuid.UUID) func(path, change string) {
 	return func(path, change string) {
 		ins.L.Warn(
-			"changed a Kafka read field to v1",
+			"changed a Kafka task field to v1",
 			zap.Stringer("config", key),
 			zap.String("field", path),
 			zap.String("change", change),
@@ -122,8 +115,19 @@ var ReadMigration = migrate.New(
 	},
 )
 
-// WriteMigration lifts each stored v0 write config to v1. It keeps the channels of each
-// config.
+// StagedChannelsKVPrefix is the KV key prefix under which WriteMigration stages the
+// channels of each config. The rest of the key is the config key as a string, and the
+// value is the InlineWrite that holds the channels, as JSON.
+const StagedChannelsKVPrefix = "sy_kafka_write_staged_channels/"
+
+// StagedChannelsKVKey returns the staging KV key of the channels of the write config
+// with the given key.
+func StagedChannelsKVKey(key uuid.UUID) []byte {
+	return []byte(StagedChannelsKVPrefix + key.String())
+}
+
+// WriteMigration lifts each stored v0 write config to v1. It stages the channels of
+// each config under StagedChannelsKVPrefix, with its topic, record key, and record.
 var WriteMigration = migrate.New(
 	"v63_kafka_write_targets",
 	func(ctx context.Context, tx gorp.Tx, _ alamos.Instrumentation) error {
@@ -135,10 +139,21 @@ var WriteMigration = migrate.New(
 		}
 		news := make([]WriteConfig, len(olds))
 		for i, old := range olds {
-			var err error
-			if news[i], err = autoMigrateWriteConfig(ctx, old); err != nil {
+			cfg, err := MigrateWriteConfig(ctx, old)
+			if err != nil {
 				return errors.Wrapf(err, "config %s", old.Key)
 			}
+			if cfg.Inline != nil {
+				b, err := json.Marshal(cfg.Inline)
+				if err != nil {
+					return errors.Wrapf(err, "config %s", old.Key)
+				}
+				if err = tx.Set(ctx, StagedChannelsKVKey(cfg.Key), b); err != nil {
+					return err
+				}
+				cfg.Inline = nil
+			}
+			news[i] = cfg
 		}
 		return gorp.WrapWriter[uuid.UUID, WriteConfig](tx).Set(ctx, news...)
 	},

@@ -9,7 +9,7 @@
 
 // Package pipeline is the single in-memory execution path that takes a set of .oracle
 // schema files and produces (a) the canonical formatted schema source for each input
-// and (b) the canonical generated output for each registered plugin. Every other oracle
+// and (b) the canonical generated output for each registered plugin. Every other Oracle
 // entrypoint - sync, generate, check - is a consumer of this pipeline. There is no
 // other code path that turns schemas into outputs; sync and generate cannot disagree
 // with check about what is "valid", because they all run the same Run.
@@ -88,11 +88,10 @@ type Result struct {
 	Versions *versions.Resolver
 }
 
-// Run executes the pipeline end to end. The returned Result is always non-nil and
-// reflects whatever was completed before the first fatal failure. Diagnostics surface
-// non-fatal issues (warnings, info, hints). The error return is reserved for IO
-// failures and unexpected errors that prevent the pipeline from running at all;
-// analyzer or plugin diagnostics do not surface as a Go error.
+// Run executes the pipeline end to end. Diagnostics surface non-fatal issues (warnings,
+// info, hints). The error return is reserved for IO failures and unexpected errors that
+// prevent the pipeline from running at all; analyzer or plugin diagnostics do not
+// surface as a Go error.
 func Run(ctx context.Context, opts Options) (*Result, error) {
 	if opts.RepoRoot == "" {
 		return nil, errors.New("pipeline: RepoRoot is required")
@@ -114,17 +113,17 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	sort.Strings(r.Schemas)
 
 	if err := readAndFormat(ctx, r, opts, workers); err != nil {
-		return r, err
+		return nil, err
 	}
 
 	chains, err := versions.Discover(opts.RepoRoot)
 	if err != nil {
-		return r, err
+		return nil, err
 	}
 	r.Chains = chains
 	if len(chains) > 0 {
 		if err := mergeLiveSources(ctx, r, loader, chains); err != nil {
-			return r, err
+			return nil, err
 		}
 	}
 	effective := newOverlayLoader(loader, r.effectiveSources())
@@ -296,13 +295,18 @@ func readAndFormat(ctx context.Context, r *Result, opts Options, workers int) er
 func analyze(r *Result, loader analyzer.FileLoader) {
 	// The loader already overlays the canonical in-memory bytes (formatted sources plus
 	// merged live projections), so analysis sees exactly what sync would write to disk.
-	table, diag := analyzer.Analyze(r.Schemas, loader)
+	var rules analyzer.ApplyRules
+	if r.Versions != nil {
+		rules = r.Versions.ApplyRules
+	}
+	table, diag := analyzer.Analyze(r.Schemas, loader, rules)
 	if diag != nil {
 		r.Diagnostics.Combine(diag)
 	}
-	if r.Diagnostics.Ok() {
-		r.Resolutions = table
+	if !r.Diagnostics.Ok() {
+		return
 	}
+	r.Resolutions = table
 }
 
 func generate(ctx context.Context, r *Result, opts Options, workers int) {

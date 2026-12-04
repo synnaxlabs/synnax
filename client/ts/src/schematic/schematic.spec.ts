@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { id, uuid } from "@synnaxlabs/x";
-import { describe, expect, it, test, vi } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
@@ -31,9 +31,9 @@ const group = (): schematic.NodeConfig => nodeCfg({ variant: "group_box" });
 
 const node = (
   key: string,
-  config: schematic.NodeConfig = nodeCfg({ variant: "vent" }),
+  config: schematic.NodeConfig = nodeCfg({ variant: "box" }),
   position = { x: 0, y: 0 },
-): schematic.Node => ({ key, position, zIndex: 0, config });
+): schematic.Node => ({ key, position, zIndex: 0, locked: false, config });
 
 const edge = (
   key: string,
@@ -45,6 +45,7 @@ const edge = (
   key,
   source: { node: srcNode, param: srcParam },
   target: { node: tgtNode, param: tgtParam },
+  zIndex: 0,
   config: schematic.edgeConfigZ.parse({ variant: "pipe" }),
 });
 
@@ -122,12 +123,11 @@ describe("Schematic", () => {
         name: "Schematic",
       });
       await client.projects.delete(proj.key);
-      await vi.waitFor(
-        async () =>
-          await expect(client.schematics.retrieve(v.key)).rejects.toThrow(
-            NotFoundError,
-          ),
-      );
+      await expect
+        .poll(
+          async () => await client.schematics.retrieve(v.key).catch((e: unknown) => e),
+        )
+        .toBeInstanceOf(NotFoundError);
     });
   });
 
@@ -149,6 +149,11 @@ describe("Schematic", () => {
 
   describe("config case preservation", () => {
     test("preserves element key casing and round-trips telem args", async () => {
+      const ch = await client.channels.create({
+        name: `value_${id.create()}`,
+        dataType: "float32",
+        virtual: true,
+      });
       const proj = await client.projects.create({ name: "CaseTest" });
       const schem = await client.schematics.create({
         project: proj.key,
@@ -157,7 +162,7 @@ describe("Schematic", () => {
           {
             key: "myNode_A1",
             position: { x: 0, y: 0 },
-            config: { variant: "value", channel: 42, rollingAverage: 5 },
+            config: { variant: "value", channel: ch.key, rollingAverage: 5 },
           },
         ],
       });
@@ -166,7 +171,7 @@ describe("Schematic", () => {
       const { config } = retrieved.nodes[0];
       expect(config.variant).toBe("value");
       if (config.variant !== "value") return;
-      expect(config.channel).toBe(42);
+      expect(config.channel).toBe(ch.key);
       expect(config.rollingAverage).toBe(5);
     });
   });
@@ -201,24 +206,6 @@ describe("Schematic", () => {
         client.schematics.configsOf(s),
       );
       expect(client.schematics.configsOf(next)).not.toHaveProperty("n2");
-    });
-  });
-
-  describe("copy", () => {
-    test("copy one", async () => {
-      const proj = await client.projects.create({
-        name: "Schematic",
-      });
-      const schem = await client.schematics.create({
-        project: proj.key,
-        name: "Schematic",
-      });
-      const schem2 = await client.schematics.copy({
-        key: schem.key,
-        name: "Schematic2",
-      });
-      expect(schem2.name).toEqual("Schematic2");
-      expect(schem2.key).not.toEqual(uuid.ZERO);
     });
   });
 
@@ -494,23 +481,39 @@ describe("Schematic", () => {
     });
 
     test("round-trips telem args through dispatch", async () => {
+      const [state, command] = await client.channels.create([
+        { name: `state_${id.create()}`, dataType: "float32", virtual: true },
+        { name: `command_${id.create()}`, dataType: "float32", virtual: true },
+      ]);
       const { schem } = await newProjectSchematic(client);
       await client.schematics.dispatch(schem.key, [
         schematic.setNode({
           node: {
             key: "valveNode_B2",
             position: { x: 0, y: 0 },
-            config: { variant: "valve", stateChannel: 12, commandChannel: 13 },
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "valve" },
+              states: [
+                {
+                  key: "active",
+                  source: { type: "channel", key: state.key, command: command.key },
+                },
+              ],
+            },
           },
         }),
       ]);
       const res = await client.schematics.retrieve({ key: schem.key });
       expect(res.nodes.map((n) => n.key)).toEqual(["valveNode_B2"]);
       const { config } = res.nodes[0];
-      expect(config.variant).toBe("valve");
-      if (config.variant !== "valve") return;
-      expect(config.stateChannel).toBe(12);
-      expect(config.commandChannel).toBe(13);
+      expect(config.variant).toBe("symbol");
+      if (config.variant !== "symbol") return;
+      expect(config.states[0].source).toEqual({
+        type: "channel",
+        key: state.key,
+        command: command.key,
+      });
     });
   });
 });

@@ -28,11 +28,10 @@ Named struct {
         @key
     }
     name     string       {
-        @doc value           "is the name of the color."
+        @doc value    "is the name of the color."
         @index sorted
         @patch
         @search
-        @validate min_length 1
     }
     light    color.Color  {
         @doc value "is the color in the light theme."
@@ -81,6 +80,7 @@ Named struct {
         is a color with a name. A record that uses it holds its key, so an edit to the
         color changes each user.
     """
+    @go entry
     @go marshal
     @go migrate
     @pb omit

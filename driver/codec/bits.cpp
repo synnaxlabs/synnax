@@ -107,18 +107,15 @@ default_raw(const synnax::icd::BinaryField &f) {
             if (!v.default_.has_value()) return {std::nullopt, x::errors::NIL};
             if constexpr (std::is_same_v<F, synnax::icd::FloatBinaryField>) {
                 const double d = v.default_->value;
-                const auto text = x::json::Number(d).to_string();
-                if (!std::isfinite(d))
-                    return {
-                        std::nullopt,
-                        x::errors::Error(CONFIG_ERROR, text + " is not finite"),
-                    };
                 if (encoding == Encoding::FLOAT64)
                     return {std::bit_cast<std::uint64_t>(d), x::errors::NIL};
                 if (std::abs(d) > std::numeric_limits<float>::max())
                     return {
                         std::nullopt,
-                        x::errors::Error(CONFIG_ERROR, text + " overflows float32"),
+                        x::errors::Error(
+                            CONFIG_ERROR,
+                            x::json::Number(d).to_string() + " overflows float32"
+                        ),
                     };
                 return {
                     std::bit_cast<std::uint32_t>(static_cast<float>(d)),
@@ -136,6 +133,31 @@ default_raw(const synnax::icd::BinaryField &f) {
             }
         },
         f
+    );
+}
+
+std::optional<std::uint64_t>
+raw_bits(const synnax::icd::BinaryField &f, const synnax::icd::RawValue &value) {
+    const auto n = synnax::icd::base(f).bit_length;
+    const bool is_signed = std::holds_alternative<synnax::icd::IntegerBinaryField>(f);
+    if (const auto *i = std::get_if<synnax::icd::IntegerRawValue>(&value)) {
+        const std::int64_t v = i->value.value;
+        const auto shift = 64 - n;
+        const bool fits = is_signed ? (v << shift) >> shift == v
+                                    : v >= 0 && (n >= 63 || v >> n == 0);
+        if (!fits) return std::nullopt;
+        return static_cast<std::uint64_t>(v);
+    }
+    const std::uint64_t u = std::get<synnax::icd::UnsignedRawValue>(value).value.value;
+    const auto width = is_signed ? n - 1 : n;
+    if (width < 64 && u >> width != 0) return std::nullopt;
+    return u;
+}
+
+std::string to_string(const synnax::icd::RawValue &value) {
+    return std::visit(
+        [](const auto &v) { return std::to_string(v.value.value); },
+        value
     );
 }
 }

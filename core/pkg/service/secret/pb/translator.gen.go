@@ -24,6 +24,7 @@ import (
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // BaseToPB converts Base to Base.
@@ -522,6 +523,8 @@ func SecretFromPB(pb *Secret) (secret.Secret, error) {
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Secret: no variant set")
 	}
 	return r, nil
 }

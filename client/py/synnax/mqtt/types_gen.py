@@ -17,7 +17,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from synnax import channel as channel_, device as device_, icd as icd_, task
-from x import telem
+from x import control, telem
 
 SPARKPLUG_DATA_TYPE_INT8: Literal["int8"] = "int8"
 
@@ -174,7 +174,7 @@ ReadEntry = Annotated[
 
 
 class PlainWriteTarget(BaseWriteTarget):
-    """Publishes the JSON documents of one ICD message to one topic."""
+    """Publishes the JSON, text, or binary payloads of one ICD message to one topic."""
 
     type: Literal["plain"] = "plain"
     topic: str = ""
@@ -221,7 +221,7 @@ class EdgeConfig(task.StartConfig):
     device: device_.Key = ""
     group: str = ""
     edge_node: str = ""
-    authority: int = Field(default=0, ge=0, le=255)
+    authority: control.Authority = Field(default=control.Authority(0), ge=0, le=255)
     tags: list[EdgeTag] = Field(default_factory=list)
 
     @_override

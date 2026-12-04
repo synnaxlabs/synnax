@@ -61,7 +61,7 @@ type Checkpoint struct {
 	// so an idle index or an idle stream does not hold it back.
 	Through telem.TimeStamp
 	// Samples is the number of values Sift confirmed since the previous checkpoint.
-	Samples int64
+	Samples uint64
 	// Behind holds, for each data channel written without its index whose values Sift
 	// has not confirmed, the time before which Sift confirmed every value of it. It is
 	// empty while every channel arrives with its index.
@@ -482,9 +482,11 @@ func (e *Engine) read(
 		return err
 	}
 	defer func() { err = errors.Combine(err, idx.Close()) }()
+	keys := channel.KeysFromChannels(channels)
 	data, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   channel.KeysFromChannels(channels),
-		Bounds: tr,
+		Keys:        keys,
+		UntimedKeys: keys,
+		Bounds:      tr,
 	})
 	if err != nil {
 		return err
@@ -785,7 +787,7 @@ type attempt struct {
 	configID string
 	sent     Positions
 	// pending counts the values sent since the last checkpoint.
-	pending int64
+	pending uint64
 	last    time.Time
 	// failed is set once a send or a confirm fails, after which Sift confirms nothing
 	// more.
@@ -1014,8 +1016,9 @@ func (e *Engine) stored(
 	ts telem.TimeStamp,
 ) (found bool, err error) {
 	it, err := e.cfg.Framer.OpenIterator(ctx, framer.IteratorConfig{
-		Keys:   channel.Keys{ch},
-		Bounds: telem.TimeRange{Start: ts, End: telem.TimeStampMax},
+		Keys:        channel.Keys{ch},
+		UntimedKeys: channel.Keys{ch},
+		Bounds:      telem.TimeRange{Start: ts, End: telem.TimeStampMax},
 	})
 	if err != nil {
 		return false, err

@@ -17,6 +17,7 @@ import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
 import { Label } from "@/schematic/node/common/label";
+import { Orientation } from "@/schematic/node/common/orientation";
 import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 import { Gauge as VisGauge } from "@/vis/gauge";
 import { Properties } from "@/vis/properties";
@@ -45,12 +46,13 @@ const handleLevelChange = (v: text.Level, { set }: Base.ContextValue): void => {
 };
 
 export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs tabs={["telemetry", "style"]} tab={tab} onTabChange={onTabChange}>
+  <Properties.Tabs
+    tabs={["telemetry", "style", "label"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
     <Tabs.Content itemKey="style">
       <Base.Sections x>
-        <Base.Section title="Label">
-          <Label.Form path={path.label} />
-        </Base.Section>
         <Base.Section title="Appearance">
           <Form.ColorField
             path={path.strokeColor}
@@ -74,15 +76,23 @@ export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
             inputProps={GAUGE_BAR_WIDTH_INPUT_PROPS}
           />
         </Base.Section>
-        <Base.Section title="Range">
-          <Form.UnitsField />
-          <Form.BoundsFields path={path.bounds} padHelpText={false} />
+      </Base.Sections>
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Base.Sections x>
+        <Base.Section title="Label">
+          <Label.Form path={path.label} />
+          <Orientation.Field path={path} hideInner label="Position" />
         </Base.Section>
       </Base.Sections>
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <Base.Sections x>
-        <Value.TelemForm />
+        <Value.TelemForm>
+          <Base.Section title="Range">
+            <Form.RangeField path={path.bounds} unordered />
+          </Base.Section>
+        </Value.TelemForm>
       </Base.Sections>
     </Tabs.Content>
   </Properties.Tabs>

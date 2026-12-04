@@ -128,11 +128,11 @@ export const closeOf = (
     .close;
 
 export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtError"> {
-  /** Client backing the console wrapper; null (default) for Core-free specs. */
+  /** Client backing the Console wrapper; null (default) for Core-free specs. */
   client?: Client | null;
   preloadedState?: ConsolePreloadedState;
   store?: TestStore;
-  /** Extra aether components merged over the default console test registry. */
+  /** Extra Aether components merged over the default Console test registry. */
   additionalRegistry?: aether.ComponentRegistry;
   /** Receives every event the modal reports; discards them by default. */
   analytics?: Analytics.Sink;
@@ -140,6 +140,8 @@ export interface RenderModalOpenerOptions extends Pick<RenderOptions, "onCaughtE
   extra?: ReactNode;
   /** Wraps the hook but not the modal stack, such as a context that the hook reads. */
   provider?: FC<PropsWithChildren>;
+  /** Builds the console stack. Defaults to createConsoleWrapper. */
+  createWrapper?: typeof createConsoleWrapper;
 }
 
 export interface ModalOpenerHandle<R> {
@@ -172,8 +174,9 @@ export const renderModalOpener = async <Args extends unknown[], R>(
     analytics = Analytics.NOOP,
     extra,
     provider: HookProvider,
+    createWrapper = createConsoleWrapper,
   } = options;
-  const { wrapper: Console, store: resolvedStore } = await createConsoleWrapper({
+  const { wrapper: Console, store: resolvedStore } = await createWrapper({
     client,
     preloadedState,
     store,
@@ -211,7 +214,10 @@ export const renderModalOpener = async <Args extends unknown[], R>(
   };
 };
 
-export interface OpenModalOptions<P> extends Pick<RenderModalOpenerOptions, "extra"> {
+export interface OpenModalOptions<P> extends Pick<
+  RenderModalOpenerOptions,
+  "extra" | "createWrapper"
+> {
   client?: Client | null;
   params?: P;
 }
@@ -224,11 +230,12 @@ export interface OpenModalOptions<P> extends Pick<RenderModalOpenerOptions, "ext
  */
 export const openModal = async <P,>(
   useOpen: () => Modals.Opener<P>,
-  { client = null, params, extra }: OpenModalOptions<P> = {},
+  { client = null, params, extra, createWrapper }: OpenModalOptions<P> = {},
 ): Promise<ModalOpenerHandle<void>> =>
   await renderModalOpener(useOpen as () => (params?: P) => void, [params], {
     client,
     extra,
+    createWrapper,
   });
 
 /**
@@ -271,6 +278,17 @@ export const findLastButton = (text: string): HTMLButtonElement => {
   return btn;
 };
 
+/**
+ * Finds the surface of the open modal: the box inside its native dialog that holds the
+ * modal's content and class names.
+ */
+export const findSurface = (): HTMLElement => {
+  const dialog = screen.getByRole("dialog", { hidden: true });
+  const surface = dialog.querySelector<HTMLElement>(":scope > .lyra--modal");
+  if (surface == null) throw new Error("modal surface not found");
+  return surface;
+};
+
 /** Finds the icon-only dismiss button a modal Header renders. */
 export const findDismissButton = (): HTMLButtonElement => {
   const btn = screen
@@ -280,7 +298,7 @@ export const findDismissButton = (): HTMLButtonElement => {
   return btn as HTMLButtonElement;
 };
 
-/** Finds the checkbox input backing the pluto switch field with the given label. */
+/** Finds the checkbox input backing the Pluto switch field with the given label. */
 export const getSwitch = (label: string): HTMLInputElement => {
   const input = screen
     .getByText(label)

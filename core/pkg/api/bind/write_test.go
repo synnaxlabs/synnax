@@ -11,6 +11,7 @@ package bind_test
 
 import (
 	"context"
+	"fmt"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -25,6 +26,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -57,6 +60,13 @@ type copyRequest struct{ sources []resource.ID }
 var _ bind.Copy = copyRequest{}
 
 func (r copyRequest) Sources() []resource.ID { return r.sources }
+
+// namedRequest is a write request that names records.
+type namedRequest struct{ records []resource.ID }
+
+var _ bind.Named = namedRequest{}
+
+func (r namedRequest) Named() []resource.ID { return r.records }
 
 // unmapped is a record whose table has no resource type.
 type unmapped struct{ Key string }
@@ -276,9 +286,8 @@ func createTask(ctx context.Context) task.Task {
 	return t
 }
 
-func setPair(ctx context.Context, tx gorp.Tx, rng ranger.Key, value string) error {
-	return svc.KV.NewWriter(tx).
-		SetMany(ctx, []kv.Pair{{Range: rng, Key: "k", Value: value}})
+func createPair(ctx context.Context, tx gorp.Tx, rng ranger.Key, value string) error {
+	return svc.KV.NewWriter(tx).Create(ctx, kv.Pair{Range: rng, Key: "k", Value: value})
 }
 
 func labelExists(ctx context.Context, key label.Key) bool {
@@ -361,8 +370,11 @@ var _ = Describe("Write", func() {
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Ranger.NewWriter(tx).Delete(ctx, parent.Key)
 				},
-				granted: []need{{access.ActionDelete, parent.ResourceID()}},
-				needed:  need{access.ActionDelete, child.ResourceID()},
+				granted: []need{
+					{access.ActionDelete, parent.ResourceID()},
+					{access.ActionRetrieve, child.ResourceID()},
+				},
+				needed: need{access.ActionDelete, child.ResourceID()},
 			}
 		}),
 		Entry(
@@ -386,8 +398,11 @@ var _ = Describe("Write", func() {
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					return svc.Label.NewWriter(tx).Delete(ctx, l.Key)
 				},
-				granted: []need{{access.ActionDelete, l.ResourceID()}},
-				needed:  need{access.ActionUpdate, holder.ResourceID()},
+				granted: []need{
+					{access.ActionDelete, l.ResourceID()},
+					{access.ActionRetrieve, holder.ResourceID()},
+				},
+				needed: need{access.ActionUpdate, holder.ResourceID()},
 			}
 		}),
 		Entry(
@@ -471,7 +486,7 @@ var _ = Describe("Write", func() {
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
 						return svc.Ranger.NewWriter(tx).
-							AddLabels(ctx, r.Key, []label.Key{l.Key})
+							Apply(ctx, r.Key, insertRangeLabel(l.Key))
 					},
 					granted: []need{{access.ActionUpdate, r.ResourceID()}},
 					needed:  need{access.ActionRetrieve, l.ResourceID()},
@@ -484,7 +499,7 @@ var _ = Describe("Write", func() {
 				r := createRange(ctx, nil)
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return setPair(ctx, tx, r.Key, "new")
+						return createPair(ctx, tx, r.Key, "new")
 					},
 					needed: need{access.ActionUpdate, r.ResourceID()},
 				}
@@ -496,7 +511,7 @@ var _ = Describe("Write", func() {
 				r := createRange(ctx, nil)
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return setPair(ctx, tx, r.Key, "new")
+						return createPair(ctx, tx, r.Key, "new")
 					},
 					needed: need{access.ActionUpdate, r.ResourceID()},
 				}
@@ -507,11 +522,20 @@ var _ = Describe("Write", func() {
 			func(ctx context.Context) rule {
 				r := createRange(ctx, nil)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return setPair(ctx, tx, r.Key, "stored")
+					return createPair(ctx, tx, r.Key, "stored")
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
-						return setPair(ctx, tx, r.Key, "changed")
+						return svc.KV.NewWriter(tx).Apply(
+							ctx,
+							kv.Pair{Range: r.Key, Key: "k"}.GorpKey(),
+							kv.NewSetAction(
+								kv.SetPayload{
+									Path:  []string{"value"},
+									Value: "changed",
+								},
+							),
+						)
 					},
 					needed: need{access.ActionUpdate, r.ResourceID()},
 				}
@@ -522,7 +546,7 @@ var _ = Describe("Write", func() {
 			func(ctx context.Context) rule {
 				r := createRange(ctx, nil)
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return setPair(ctx, tx, r.Key, "stored")
+					return createPair(ctx, tx, r.Key, "stored")
 				})).To(Succeed())
 				return rule{
 					write: func(ctx context.Context, tx gorp.Tx) error {
@@ -537,7 +561,7 @@ var _ = Describe("Write", func() {
 			return rule{
 				write: func(ctx context.Context, tx gorp.Tx) error {
 					_, _, err := svc.APIKey.NewWriter(tx).
-						Create(ctx, other.ResourceID(), "key")
+						Create(ctx, other.ResourceID(), "key", 0)
 					return err
 				},
 				needed: need{access.ActionCreate, other.ResourceID()},
@@ -550,7 +574,7 @@ var _ = Describe("Write", func() {
 				var k apikey.APIKey
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					k, _, err = svc.APIKey.NewWriter(tx).
-						Create(ctx, other.ResourceID(), "key")
+						Create(ctx, other.ResourceID(), "key", 0)
 					return err
 				})).To(Succeed())
 				return rule{
@@ -685,7 +709,7 @@ var _ = Describe("Write", func() {
 			grant(ctx, u, access.ActionUpdate, r.ResourceID())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
 				return svc.Ranger.NewWriter(tx).
-					RemoveLabels(ctx, r.Key, []label.Key{l.Key})
+					Apply(ctx, r.Key, removeRangeLabel(l.Key))
 			})).To(Succeed())
 		},
 	)
@@ -752,13 +776,13 @@ var _ = Describe("Write", func() {
 				if err := svc.Ranger.NewWriter(tx).Create(ctx, &r); err != nil {
 					return err
 				}
-				return setPair(ctx, tx, r.Key, "new")
+				return createPair(ctx, tx, r.Key, "new")
 			}, need{access.ActionCreate, r.ResourceID()}
 		}),
 		Entry("an owner deleted", func(ctx context.Context) (apply, need) {
 			r := createRange(ctx, nil)
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return setPair(ctx, tx, r.Key, "stored")
+				return createPair(ctx, tx, r.Key, "stored")
 			})).To(Succeed())
 			return func(ctx context.Context, tx gorp.Tx) error {
 				return svc.Ranger.NewWriter(tx).Delete(ctx, r.Key)
@@ -770,7 +794,7 @@ var _ = Describe("Write", func() {
 		u := newUser(ctx)
 		var k apikey.APIKey
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) (err error) {
-			k, _, err = svc.APIKey.NewWriter(tx).Create(ctx, u.ResourceID(), "own")
+			k, _, err = svc.APIKey.NewWriter(tx).Create(ctx, u.ResourceID(), "own", 0)
 			return err
 		})).To(Succeed())
 		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
@@ -785,7 +809,7 @@ var _ = Describe("Write", func() {
 			var k apikey.APIKey
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 				k, _, err = svc.APIKey.NewWriter(tx).
-					Create(ctx, other.ResourceID(), "key")
+					Create(ctx, other.ResourceID(), "key", 0)
 				return err
 			})).To(Succeed())
 			Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
@@ -798,6 +822,47 @@ var _ = Describe("Write", func() {
 					Exec(ctx, tx)
 			})).To(denied(u, access.ActionUpdate, other.ResourceID()))
 		},
+	)
+
+	DescribeTable(
+		"Should name no record in a denial on a record that only Gorp changed and the subject cannot retrieve",
+		func(
+			ctx SpecContext,
+			setup func(ctx context.Context) (apply, resource.ID, access.Action),
+		) {
+			u := newUser(ctx)
+			f, named, action := setup(ctx)
+			grant(ctx, u, access.ActionDelete, named)
+			Expect(write(ctx, u, f)).To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(fmt.Sprintf(
+					"%s cannot %s a record that it cannot retrieve: %s",
+					u.ResourceID(),
+					action,
+					access.ErrDenied,
+				)),
+			))
+		},
+		Entry(
+			"a detached holder",
+			func(ctx context.Context) (apply, resource.ID, access.Action) {
+				l := createLabel(ctx)
+				createRange(ctx, nil, l.Key)
+				return func(ctx context.Context, tx gorp.Tx) error {
+					return svc.Label.NewWriter(tx).Delete(ctx, l.Key)
+				}, l.ResourceID(), access.ActionUpdate
+			},
+		),
+		Entry(
+			"a cascaded child",
+			func(ctx context.Context) (apply, resource.ID, access.Action) {
+				parent := createRange(ctx, nil)
+				createRange(ctx, &parent.Key)
+				return func(ctx context.Context, tx gorp.Tx) error {
+					return svc.Ranger.NewWriter(tx).Delete(ctx, parent.Key)
+				}, parent.ResourceID(), access.ActionDelete
+			},
+		),
 	)
 
 	It("Should roll back every write when access is denied", func(ctx SpecContext) {
@@ -938,6 +1003,52 @@ var _ = Describe("Write", func() {
 		},
 	)
 
+	It(
+		"Should require retrieve on each record that a request names before apply runs",
+		func(ctx SpecContext) {
+			u := newUser(ctx)
+			l := createLabel(ctx)
+			ran := false
+			write := bind.Write(
+				binder,
+				func(context.Context, gorp.Tx, namedRequest) (struct{}, error) {
+					ran = true
+					return struct{}{}, nil
+				},
+			)
+			req := namedRequest{records: []resource.ID{l.ResourceID()}}
+			Expect(write(AuthedCtx(ctx, u), req)).
+				Error().To(denied(u, access.ActionRetrieve, l.ResourceID()))
+			Expect(ran).To(BeFalse())
+			grant(ctx, u, access.ActionRetrieve, l.ResourceID())
+			MustSucceed(write(AuthedCtx(ctx, u), req))
+			Expect(ran).To(BeTrue())
+		},
+	)
+
+	It(
+		"Should name the first named record that the subject cannot retrieve",
+		func(ctx SpecContext) {
+			u := newUser(ctx)
+			seen, hidden := createLabel(ctx), createLabel(ctx)
+			grant(ctx, u, access.ActionRetrieve, seen.ResourceID())
+			ran := false
+			write := bind.Write(
+				binder,
+				func(context.Context, gorp.Tx, namedRequest) (struct{}, error) {
+					ran = true
+					return struct{}{}, nil
+				},
+			)
+			req := namedRequest{
+				records: []resource.ID{seen.ResourceID(), hidden.ResourceID()},
+			}
+			Expect(write(AuthedCtx(ctx, u), req)).
+				Error().To(denied(u, access.ActionRetrieve, hidden.ResourceID()))
+			Expect(ran).To(BeFalse())
+		},
+	)
+
 	It("Should return the response of apply", func(ctx SpecContext) {
 		u := newUser(ctx)
 		Expect(bind.Write(
@@ -967,6 +1078,75 @@ var _ = Describe("Write", func() {
 			Expect(labelExists(ctx, l.Key)).To(BeFalse())
 		},
 	)
+})
+
+var _ = Describe("Mirror records", func() {
+	It("Should refuse a write that changes only mirror records", func(ctx SpecContext) {
+		u := newUser(ctx)
+		Expect(write(ctx, u, func(ctx context.Context, tx gorp.Tx) error {
+			return gorp.NewCreate[channel.Key, channel.Tombstone]().
+				Entry(&channel.Tombstone{Key: 1, Name: "orphan"}).
+				Exec(ctx, tx)
+		})).To(MatchError(
+			"[bind] - a write changed mirror records and no record they mirror",
+		))
+	})
+
+	Describe("Beside a checked change", func() {
+		var ch channel.Channel
+		BeforeEach(func(ctx SpecContext) {
+			ch = channel.Channel{
+				Name:     channeltestutil.UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+		})
+		deleteKeepingTombstone := func(ctx context.Context, tx gorp.Tx) error {
+			if err := gorp.NewCreate[channel.Key, channel.Tombstone]().
+				Entry(&channel.Tombstone{Key: ch.Key(), Name: ch.Name}).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			return svc.Channel.NewWriter(tx).Delete(ctx, ch.Key(), false)
+		}
+		stored := func(ctx SpecContext) (channelStored, tombstoneStored bool) {
+			GinkgoHelper()
+			channelStored = MustSucceed(
+				gorp.NewRetrieve[channel.Key, channel.Channel]().
+					Where(gorp.MatchKeys[channel.Key, channel.Channel](ch.Key())).
+					Exists(ctx, db),
+			)
+			tombstoneStored = MustSucceed(
+				gorp.NewRetrieve[channel.Key, channel.Tombstone]().
+					Where(gorp.MatchKeys[channel.Key, channel.Tombstone](ch.Key())).
+					Exists(ctx, db),
+			)
+			return channelStored, tombstoneStored
+		}
+
+		It("Should need nothing for the mirror when the subject may make the change",
+			func(ctx SpecContext) {
+				u := newUser(ctx)
+				grant(ctx, u, access.ActionDelete, ch.ResourceID())
+				Expect(write(ctx, u, deleteKeepingTombstone)).To(Succeed())
+				channelStored, tombstoneStored := stored(ctx)
+				Expect(channelStored).To(BeFalse())
+				Expect(tombstoneStored).To(BeTrue())
+			},
+		)
+
+		It("Should still check the change beside the mirror", func(ctx SpecContext) {
+			u := newUser(ctx)
+			Expect(write(ctx, u, deleteKeepingTombstone)).
+				To(denied(u, access.ActionDelete, ch.ResourceID()))
+			channelStored, tombstoneStored := stored(ctx)
+			Expect(channelStored).To(BeTrue())
+			Expect(tombstoneStored).To(BeFalse())
+		})
+	})
 })
 
 var _ = Describe("Owned records", func() {
@@ -1149,7 +1329,7 @@ var _ = Describe("Records placed in owned records", func() {
 				CertificatePath: "/var/lib/synnax/driver.der",
 				Rack:            rck.Key,
 			}}
-			return svc.Certificate.NewWriter(tx).Set(ctx, &cert, nil)
+			return svc.Certificate.NewWriter(tx).Create(ctx, &cert, nil)
 		})).To(Succeed())
 	})
 	newStatus := func() status.Status[any] {
@@ -1164,16 +1344,6 @@ var _ = Describe("Records placed in owned records", func() {
 	setStatus := func(st *status.Status[any]) apply {
 		return func(ctx context.Context, tx gorp.Tx) error {
 			return svc.Status.NewWriter(tx).Set(ctx, st)
-		}
-	}
-	setRack := func(key certificate.Key, r rack.Key) apply {
-		return func(ctx context.Context, tx gorp.Tx) error {
-			c := certificate.Certificate{Variant: certificate.FileCertificate{
-				Base:            certificate.Base{Key: key, Name: "Driver"},
-				CertificatePath: "/var/lib/synnax/driver.der",
-				Rack:            r,
-			}}
-			return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
 		}
 	}
 	deniedUpdate := func(subject resource.ID) OmegaMatcher {
@@ -1219,57 +1389,6 @@ var _ = Describe("Records placed in owned records", func() {
 				To(deniedUpdate(other.ResourceID()))
 		},
 	)
-
-	It("Should require update to take a certificate and place a status in it",
-		func(ctx SpecContext) {
-			st := newStatus()
-			Expect(
-				writeAs(
-					ctx,
-					other.ResourceID(),
-					func(ctx context.Context, tx gorp.Tx) error {
-						if err := setRack(
-							cert.Base().Key,
-							other.Key,
-						)(
-							ctx,
-							tx,
-						); err != nil {
-							return err
-						}
-						return setStatus(&st)(ctx, tx)
-					},
-				),
-			).To(deniedUpdate(other.ResourceID()))
-		},
-	)
-
-	It("Should require update to give a certificate away and take a status out of it",
-		func(ctx SpecContext) {
-			st := newStatus()
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return setStatus(&st)(ctx, tx)
-			})).To(Succeed())
-			Expect(
-				writeAs(
-					ctx,
-					rck.ResourceID(),
-					func(ctx context.Context, tx gorp.Tx) error {
-						if err := setRack(
-							cert.Base().Key,
-							other.Key,
-						)(
-							ctx,
-							tx,
-						); err != nil {
-							return err
-						}
-						return svc.Status.NewWriter(tx).Delete(ctx, st.Key)
-					},
-				),
-			).To(deniedUpdate(rck.ResourceID()))
-		},
-	)
 })
 
 var _ = Describe("Vouched records", func() {
@@ -1284,7 +1403,7 @@ var _ = Describe("Vouched records", func() {
 			if err := svc.Rack.NewWriter(tx).Create(ctx, &rck); err != nil {
 				return err
 			}
-			return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("sift-api-key"))
+			return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("sift-api-key"))
 		})).To(Succeed())
 		key = s.Base().Key
 	})
@@ -1347,7 +1466,7 @@ var _ = Describe("Vouched records", func() {
 			Pem:  certPEM,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Certificate.NewWriter(tx).Set(ctx, &c, []byte(keyPEM))
+			return svc.Certificate.NewWriter(tx).Create(ctx, &c, []byte(keyPEM))
 		})).To(Succeed())
 		return c.Base().Key
 	}
@@ -1592,6 +1711,75 @@ var _ = Describe("WriteRetrievable", func() {
 	})
 })
 
+var _ = Describe("RehearseRetrievable", func() {
+	createLabelAs := func(
+		ctx context.Context,
+		tx gorp.Tx,
+		_ bind.Retrievable,
+		l label.Label,
+	) (label.Label, error) {
+		return l, svc.Label.NewWriter(tx).Create(ctx, &l)
+	}
+
+	It("Should return the error that the write fails with", func(ctx SpecContext) {
+		u := newUser(ctx)
+		l := label.Label{Key: uuid.New(), Name: "denied", Color: labelColor}
+		rehearse := bind.RehearseRetrievable(binder, createLabelAs)
+		rehearsed := rehearse(AuthedCtx(ctx, u), l)
+		Expect(rehearsed).To(MatchError(access.ErrDenied))
+		Expect(bind.WriteRetrievable(binder, createLabelAs)(AuthedCtx(ctx, u), l)).
+			Error().To(MatchError(rehearsed.Error()))
+	})
+
+	It("Should roll back a write that passes its checks", func(ctx SpecContext) {
+		u := newUser(ctx)
+		grant(ctx, u, access.ActionCreate, resource.ID{Type: resource.TypeLabel})
+		l := label.Label{Key: uuid.New(), Name: "rehearsed", Color: labelColor}
+		Expect(bind.RehearseRetrievable(binder, createLabelAs)(AuthedCtx(ctx, u), l)).
+			To(Succeed())
+		Expect(svc.Label.NewRetrieve().
+			Where(label.MatchKeys(l.Key)).
+			Exists(ctx, db)).To(BeFalse())
+	})
+})
+
+var _ = Describe("Redact", func() {
+	var (
+		subject = user.ResourceID(uuid.New())
+		shown   = label.ResourceID(uuid.New())
+		hidden  = label.ResourceID(uuid.New())
+	)
+	visible := func(id resource.ID) bool { return id == shown }
+
+	It("Should return an error that is not a denial", func() {
+		err := errors.New("failed")
+		Expect(bind.Redact(err, visible)).To(BeIdenticalTo(err))
+	})
+
+	It("Should return a denial when nothing is hidden", func() {
+		err := access.Denied(subject, access.ActionUpdate, hidden)
+		Expect(bind.Redact(err, nil)).To(Equal(err))
+	})
+
+	It("Should return a denial on a record that visible shows", func() {
+		err := access.Denied(subject, access.ActionUpdate, shown)
+		Expect(bind.Redact(err, visible)).To(Equal(err))
+	})
+
+	It("Should name no record in a denial on a record that visible hides", func() {
+		denied := access.Denied(subject, access.ActionUpdate, hidden)
+		redacted := bind.Redact(denied, visible)
+		Expect(redacted).To(MatchError(fmt.Sprintf(
+			"%s cannot update a record that it cannot retrieve: %s",
+			subject,
+			access.ErrDenied,
+		)))
+		Expect(redacted).To(MatchError(access.ErrDenied))
+		_, named := errors.AsType[access.DeniedError](redacted)
+		Expect(named).To(BeFalse())
+	})
+})
+
 var _ = Describe("WriteUnchecked", func() {
 	It("Should commit the writes of apply", func(ctx SpecContext) {
 		l := MustSucceed(bind.WriteUnchecked(
@@ -1622,3 +1810,19 @@ var _ = Describe("WriteUnchecked", func() {
 		Expect(labelExists(ctx, created.Key)).To(BeFalse())
 	})
 })
+
+// insertRangeLabel returns the action that adds the label to a range.
+func insertRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}
+
+// removeRangeLabel returns the action that removes the label from a range.
+func removeRangeLabel(l label.Key) ranger.Action {
+	return ranger.NewRemoveAction(ranger.RemovePayload{
+		Path: []string{"labels"},
+		Key:  l.String(),
+	})
+}

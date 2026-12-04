@@ -21,6 +21,7 @@ import (
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -228,6 +229,22 @@ var _ = Describe("Create", func() {
 		})).Error().To(denied(u, access.ActionCreate, p.ResourceID()))
 		Expect(projectExists(ctx, p.Key)).To(BeFalse())
 	})
+	It(
+		"Should stamp the dispatch key onto the create broadcast",
+		func(ctx SpecContext) {
+			u := createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType)
+			rec := &Recorder[project.Key, project.Action]{}
+			DeferCleanup(projectSvc.Actions().OnChange(rec.Record))
+			MustSucceed(create(AuthedCtx(ctx, u), apiproject.CreateRequest{
+				Projects:    []project.Project{{Name: "Stamped"}},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		},
+	)
 	It("Should create the project with create on it", func(ctx SpecContext) {
 		u := createUser(ctx)
 		grantOn(ctx, u.ResourceID(), access.ActionCreate, projectType)
@@ -320,6 +337,7 @@ var _ = Describe("Delete", func() {
 		ctx SpecContext,
 	) {
 		grantOn(ctx, u.ResourceID(), access.ActionDelete, p.ResourceID())
+		grantOn(ctx, u.ResourceID(), access.ActionRetrieve, l.ResourceID())
 		Expect(deleteAs(ctx)).Error().
 			To(denied(u, access.ActionDelete, l.ResourceID()))
 		Expect(projectExists(ctx, p.Key)).To(BeTrue())

@@ -19,11 +19,14 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -31,11 +34,13 @@ import (
 var (
 	db         *gorp.DB
 	channelSvc *channel.Service
+	creator    calctestutil.Creator
 	framerSvc  *framer.Service
 )
 
 func TestIngest(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Sift Ingest Suite", SuiteConfig())
 }
 
@@ -47,10 +52,13 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
 	}))
+	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      node.DB,
 		Channel: channelSvc,
@@ -62,6 +70,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:      channelSvc,
 		ChannelGraph: channelGraph,
 	}))
+	StartRun(framerSvc.Run)
 })
 
 // createIndex creates an index channel with a unique name.
@@ -111,11 +120,14 @@ func write(
 		series = append(series, s)
 	}
 	w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-		Keys:  keys,
-		Start: stamps[0],
+		Keys:           keys,
+		Start:          stamps[0],
+		ControlSubject: testSubject,
 	}))
 	Expect(MustSucceed(w.Write(frame.NewMulti(keys, series)))).To(BeTrue())
 	Expect(w.Close()).To(Succeed())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var testSubject = control.Subject{Name: "test_writer"}

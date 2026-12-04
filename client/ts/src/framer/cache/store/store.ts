@@ -9,7 +9,6 @@
 
 import { alamos } from "@synnaxlabs/alamos";
 import {
-  type DataType,
   type destructor,
   map,
   MultiSeries,
@@ -120,11 +119,12 @@ export const calculated = (p: channel.Payload): boolean =>
 
 /**
  * Caches blocks of channel samples under one byte budget. The least recently used block
- * leaves first. Every block of a channel holds one data type. A join appends streamed
- * samples to the raw block of their time, which stays open until the stream moves past
- * it. A sealed block stays valid until a history change names it while the history
- * signals stream. Other blocks expire. A streamed index channel and its data channels
- * keep about liveSamples raw samples each, from the floor of the index on.
+ * leaves first. A block holds the series of every data type of its channel and tile,
+ * so a type change keeps history. A join appends streamed samples to the raw block of
+ * their time, which stays open until the stream moves past it. A sealed block stays
+ * valid until a history change names it while the history signals stream. Other blocks
+ * expire. A streamed index channel and its data channels keep about liveSamples raw
+ * samples each, from the floor of the index on.
  */
 export class Store {
   private readonly budget: number;
@@ -135,10 +135,9 @@ export class Store {
   private readonly node: () => number | undefined;
   // Map order is recency order: a get moves its entry to the end.
   private readonly entries = new Map<string, Entry>();
-  private readonly dataTypes = new Map<channel.Key, DataType>();
   private readonly live = new Map<channel.Key, Live>();
   // newest holds the newest raw block that held samples of each channel. A block that
-  // leaves stays its newest, until the channel's data type changes.
+  // leaves stays its newest.
   private readonly newest = new Map<channel.Key, number>();
   // epochs counts the changes to the series of each channel's raw blocks.
   private readonly epochs = new Map<channel.Key, number>();
@@ -146,6 +145,7 @@ export class Store {
   private readonly streamed = new Map<channel.Key, Series>();
   private bytes = 0;
   private readonly calculated = new Set<channel.Key>();
+  private readonly names = new Map<channel.Key, string>();
   // leaseholders holds the node of each stored channel.
   private readonly leaseholders = new Map<channel.Key, number>();
   private readonly liveSamples: number;
@@ -200,7 +200,7 @@ export class Store {
       if (block.coveredCount > 0)
         this.newest.set(
           block.channel,
-          Math.max(block.index, this.newest.get(block.channel) ?? -Infinity),
+          Math.max(block.tile, this.newest.get(block.channel) ?? -Infinity),
         );
     }
     const bytes = block.bytes + ENTRY_OVERHEAD;
@@ -291,6 +291,11 @@ export class Store {
     );
   }
 
+  /** @returns the name of a channel that setChannel recorded. */
+  nameOf(ch: channel.Key): string | undefined {
+    return this.names.get(ch);
+  }
+
   /** @returns true when the Core stores the channel's samples. */
   stored(ch: channel.Key): boolean {
     return this.leaseholders.has(ch);
@@ -316,6 +321,7 @@ export class Store {
    * index's floor its raw samples follow.
    */
   setChannel(p: channel.Payload): void {
+    this.names.set(p.key, p.name);
     const index = p.isIndex ? p.key : p.index;
     if (index !== 0) {
       this.indexOf.set(p.key, index);
@@ -376,15 +382,15 @@ export class Store {
     const start = this.floors.get(index)?.start;
     if (
       start != null &&
-      cacheBlock.domainOf(start.alignment) === BigInt(block.index) &&
+      cacheBlock.domainOf(start.alignment) === BigInt(block.tile) &&
       at.before(start.time)
     )
       return false;
     const indexBlock =
-      index === block.channel ? block : this.peekRaw(index, block.index);
+      index === block.channel ? block : this.peekRaw(index, block.tile);
     const offset = indexBlock?.indexOffset(at);
     if (offset == null) return false;
-    block.truncate(cacheBlock.alignmentOf(block.index, offset), at);
+    block.truncate(cacheBlock.alignmentOf(block.tile, offset), at);
     return true;
   }
 
@@ -393,21 +399,16 @@ export class Store {
     return this.indexOf.get(ch);
   }
 
-  /** @returns the data type of the channel's cached samples. */
-  dataType(ch: channel.Key): DataType | undefined {
-    return this.dataTypes.get(ch);
-  }
-
   /**
-   * @returns the channel's raw block at the index, cached empty when absent. An expired
+   * @returns the channel's raw block at the tile, cached empty when absent. An expired
    * block comes back without its fetched samples.
    * @throws {UnexpectedError} if another kind of block holds the raw block's key.
    */
-  raw(ch: channel.Key, index: number): cacheBlock.Raw {
-    const cached = this.findRaw(ch, index);
-    const key = cacheBlock.rawKey(ch, index);
+  raw(ch: channel.Key, tile: number): cacheBlock.Raw {
+    const cached = this.findRaw(ch, tile);
+    const key = cacheBlock.rawKey(ch, tile);
     if (cached == null) {
-      const block = new cacheBlock.Raw(ch, index, this.now);
+      const block = new cacheBlock.Raw(ch, tile, this.now);
       this.set(key, block);
       return block;
     }
@@ -416,11 +417,11 @@ export class Store {
   }
 
   /**
-   * @returns the channel's raw block at the index, or undefined when none is cached.
+   * @returns the channel's raw block at the tile, or undefined when none is cached.
    * @throws {UnexpectedError} if another kind of block holds the raw block's key.
    */
-  findRaw(ch: channel.Key, index: number): cacheBlock.Raw | undefined {
-    const key = cacheBlock.rawKey(ch, index);
+  findRaw(ch: channel.Key, tile: number): cacheBlock.Raw | undefined {
+    const key = cacheBlock.rawKey(ch, tile);
     const cached = this.get(key);
     if (cached == null) return undefined;
     if (!(cached instanceof cacheBlock.Raw))
@@ -429,7 +430,7 @@ export class Store {
   }
 
   /**
-   * @returns the index of the newest raw block of the channel that a read or the stream
+   * @returns the tile of the newest raw block of the channel that a read or the stream
    * filled with samples, or -Infinity when none did.
    */
   newestBlock(ch: channel.Key): number {
@@ -480,10 +481,10 @@ export class Store {
   join(block: cacheBlock.Raw): void {
     const live = this.liveOf(block.channel);
     if (live.block === block) return;
-    if (live.block != null) this.seal(live, live.block.index < block.index);
+    if (live.block != null) this.seal(live, live.block.tile < block.tile);
     block.buffer = live.buffer;
     live.block = block;
-    this.set(cacheBlock.rawKey(block.channel, block.index), block);
+    this.set(cacheBlock.rawKey(block.channel, block.tile), block);
   }
 
   /**
@@ -504,7 +505,7 @@ export class Store {
       live.buffer.startRun();
     } else if (live.buffer.leadingBuffer == null) {
       if (block.fetched.length === 0)
-        this.findRaw(block.channel, block.index - 1)?.cutNewest();
+        this.findRaw(block.channel, block.tile - 1)?.cutNewest();
       p = block.continued(p);
     }
     const res = live.buffer.write(new MultiSeries([p]));
@@ -512,7 +513,7 @@ export class Store {
     if (flushed) block.fill(res.flushed.series, block.coveredEnd, block.coveredCount);
     block.extend(p.timeRange.end, cacheBlock.offsetOf(p.alignment) + p.length);
     if (opened || flushed || res.allocated.series.length > 0)
-      this.set(cacheBlock.rawKey(block.channel, block.index), block);
+      this.set(cacheBlock.rawKey(block.channel, block.tile), block);
     if (this.indexOf.get(block.channel) === block.channel)
       this.trim(block.channel, block);
   }
@@ -526,40 +527,12 @@ export class Store {
     if (live != null) this.seal(live);
   }
 
-  /**
-   * Records the channel's data type. A channel's data type can change, and series of
-   * two data types cannot be read together, so a new data type drops every block of the
-   * channel and its stream's buffer.
-   * @returns true if the data type changed.
-   */
-  retainDataType(ch: channel.Key, dataType: DataType): boolean {
-    const held = this.dataTypes.get(ch);
-    this.dataTypes.set(ch, dataType);
-    if (held == null || held.equals(dataType)) return false;
-    this.instrumentation.L.warn("channel data type changed, dropping its blocks", {
-      channel: ch,
-      prev: held.toString(),
-      next: dataType.toString(),
-    });
-    for (const [key, { block }] of this.entries)
-      if (block.channel === ch) this.delete(key);
-    this.newest.delete(ch);
-    this.floors.delete(ch);
-    const live = this.live.get(ch);
-    if (live == null) return true;
-    live.buffer.retainDataType(dataType);
-    if (live.block != null) live.block.buffer = null;
-    live.block = null;
-    return true;
-  }
-
   /** Drops every block and stream buffer. */
   close(): void {
     this.live.forEach(({ buffer }) => buffer.close());
     this.live.clear();
     this.invalidateHandlers.clear();
     this.entries.clear();
-    this.dataTypes.clear();
     this.newest.clear();
     this.streamed.clear();
     this.indexOf.clear();
@@ -576,7 +549,7 @@ export class Store {
     if (complete) block.extend(block.range.end, block.coveredCount);
     block.buffer = null;
     live.block = null;
-    this.set(cacheBlock.rawKey(block.channel, block.index), block);
+    this.set(cacheBlock.rawKey(block.channel, block.tile), block);
   }
 
   // Moves the index's floor once more than half the sample limit streamed past it. The
@@ -588,13 +561,13 @@ export class Store {
     const committed = this.now().sub(reader.COMMIT_MARGIN);
     let since = 0;
     let next: Mark | null = null;
-    walk: for (let i = open.index; ; i--) {
-      const block = i === open.index ? open : this.peekRaw(index, i);
+    walk: for (let i = open.tile; ; i--) {
+      const block = i === open.tile ? open : this.peekRaw(index, i);
       if (block == null) break;
       const series = block.seriesIn(TimeRange.MAX);
       for (let j = series.length - 1; j >= 0; j--) {
         const s = series[j];
-        if (prev != null && s.alignment < prev.start.alignment) break walk;
+        if (prev != null && s.timeRange.start.before(prev.start.time)) break walk;
         since += s.length;
         if (next == null && since >= keep && !s.timeRange.start.after(committed))
           next = { time: s.timeRange.start, alignment: s.alignment };
@@ -604,7 +577,7 @@ export class Store {
     if (
       next == null ||
       since <= 2 * keep ||
-      (prev != null && next.alignment <= prev.start.alignment)
+      (prev != null && !next.time.after(prev.start.time))
     )
       return;
     const kept = prev?.start;
@@ -631,17 +604,17 @@ export class Store {
     const floor = index == null ? undefined : this.floors.get(index);
     if (floor == null) return;
     const { start, kept } = floor;
-    if (cacheBlock.domainOf(start.alignment) === BigInt(block.index))
+    if (cacheBlock.domainOf(start.alignment) === BigInt(block.tile))
       block.split(start.alignment, start.time);
-    if (kept != null && cacheBlock.domainOf(kept.alignment) === BigInt(block.index)) {
+    if (kept != null && cacheBlock.domainOf(kept.alignment) === BigInt(block.tile)) {
       block.split(kept.alignment, kept.time);
       block.trim(kept.alignment, kept.time);
     }
   }
 
   // Returns the cached raw block, leaving its recency alone.
-  private peekRaw(ch: channel.Key, index: number): cacheBlock.Raw | undefined {
-    const block = this.entries.get(cacheBlock.rawKey(ch, index))?.block;
+  private peekRaw(ch: channel.Key, tile: number): cacheBlock.Raw | undefined {
+    const block = this.entries.get(cacheBlock.rawKey(ch, tile))?.block;
     return block instanceof cacheBlock.Raw ? block : undefined;
   }
 

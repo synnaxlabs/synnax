@@ -249,6 +249,13 @@ func (r *renderer) renderField(typeName, keyPrefix string, f resolution.Field) {
 func (r *renderer) renderEnum(t resolution.Type, f resolution.EnumForm) {
 	head := t.Name + " enum"
 	values := f.Values
+	if f.Narrows() {
+		head += " of " + r.ref(f.Superset)
+		if f.Exclusion {
+			head += " omit"
+		}
+		values = f.Declared
+	}
 	if len(f.Extends) > 0 {
 		head += " extends " + r.refList(f.Extends)
 		values = f.Declared
@@ -256,11 +263,13 @@ func (r *renderer) renderEnum(t resolution.Type, f resolution.EnumForm) {
 	r.line(head + " {")
 	r.indent++
 	for _, v := range values {
-		line := v.Name + " = "
-		if f.IsIntEnum {
-			line += strconv.FormatInt(v.IntValue(), 10)
-		} else {
-			line += strconv.Quote(v.StringValue())
+		line := v.Name
+		switch {
+		case f.Narrows():
+		case f.IsIntEnum:
+			line += " = " + strconv.FormatInt(v.IntValue(), 10)
+		default:
+			line += " = " + strconv.Quote(v.StringValue())
 		}
 		exprs := append(
 			r.keptExpressions(v.Domains), r.extraValueLines(t.Name, v.Name)...,
@@ -467,11 +476,14 @@ func (r *renderer) value(v resolution.ExpressionValue) string {
 		}
 		return strconv.Quote(s)
 	case resolution.ValueKindInt:
-		if v.Duration != "" {
-			return v.Duration
+		if v.UnitLiteral != "" {
+			return v.UnitLiteral
 		}
 		return strconv.FormatInt(v.IntValue, 10)
 	case resolution.ValueKindFloat:
+		if v.UnitLiteral != "" {
+			return v.UnitLiteral
+		}
 		// The schema grammar has no exponent form, so 'f' keeps tiny magnitudes
 		// like 0.000006 parseable where 'g' would emit 6e-06.
 		s := strconv.FormatFloat(v.FloatValue, 'f', -1, 64)

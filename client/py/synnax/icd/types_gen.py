@@ -14,11 +14,11 @@ from __future__ import annotations
 from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from synnax import channel as channel_
+from synnax import channel as channel_, enumeration as enumeration_
 from synnax.resource import ID
-from x import filter, payload as payload_, telem
+from x import filter, payload as payload_, telem, validate
 from x.codec import Bytes
 
 CHECKSUM_ALGORITHM_CRC16_CCITT_FALSE: Literal["crc16_ccitt_false"] = "crc16_ccitt_false"
@@ -36,6 +36,11 @@ BYTE_ORDER_BIG_ENDIAN: Literal["big_endian"] = "big_endian"
 
 
 ByteOrder = Literal["little_endian", "big_endian"]
+
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
 
 IMPORT_FORMAT_DBC: Literal["dbc"] = "dbc"
 
@@ -84,6 +89,30 @@ class Checksum(BaseModel):
     byte_order: ByteOrder = "little_endian"
 
 
+class Word(BaseModel):
+    """Maps one device word to one entry of an enumeration.
+
+    Attributes:
+        text: Is the word that the device sends or receives.
+        entry: Is the key of the entry of the enumeration that the word stands for.
+    """
+
+    text: str
+    entry: str
+
+
+class Order(BaseModel):
+    """Is a sort of icds.
+
+    Attributes:
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
+    """
+
+    field: OrderField
+    descending: bool = False
+
+
 class ConstantTimestampDefault(BaseModel):
     """Is one fixed timestamp."""
 
@@ -92,7 +121,7 @@ class ConstantTimestampDefault(BaseModel):
 
 
 class NowTimestampDefault(BaseModel):
-    """Is the time of each read or write."""
+    """Is the time of each write. A read ignores it."""
 
     type: Literal["now"] = "now"
 
@@ -112,7 +141,7 @@ class ConstantUUIDDefault(BaseModel):
 
 
 class RandomUUIDDefault(BaseModel):
-    """Is a new random UUID for each read or write."""
+    """Is a new random UUID for each write. A read ignores it."""
 
     type: Literal["random"] = "random"
 
@@ -173,7 +202,7 @@ class JSONWriteValue(BaseModel):
     value: str
 
 
-class UuidWriteValue(BaseModel):
+class UUIDWriteValue(BaseModel):
     """Is a fixed UUID."""
 
     type: Literal["uuid"] = "uuid"
@@ -197,8 +226,30 @@ WriteValue = Annotated[
     | BooleanWriteValue
     | TimestampWriteValue
     | JSONWriteValue
-    | UuidWriteValue
+    | UUIDWriteValue
     | BytesWriteValue,
+    Field(discriminator="type"),
+]
+
+
+class IntegerRawValue(BaseModel):
+    """Is a signed integer."""
+
+    type: Literal["integer"] = "integer"
+    value: payload_.Integer = Field(ge=-9223372036854775808, le=9223372036854775807)
+
+
+class UnsignedRawValue(BaseModel):
+    """Is an unsigned integer."""
+
+    type: Literal["unsigned"] = "unsigned"
+    value: payload_.Unsigned = Field(ge=0, le=18446744073709551615)
+
+
+# Is a raw value of an integer binary field. It matches a decoded value that is
+# the same number, whatever its variant.
+RawValue = Annotated[
+    IntegerRawValue | UnsignedRawValue,
     Field(discriminator="type"),
 ]
 
@@ -240,9 +291,11 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the icd at the position.
+        name: Is the name of the icd at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
 
 class BaseField(BaseModel):
@@ -262,11 +315,11 @@ class BaseField(BaseModel):
 
     key: FieldKey = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
-    scale: float = 1
-    offset: float = 0
+    scale: float = Field(default=1, allow_inf_nan=False)
+    offset: float = Field(default=0, allow_inf_nan=False)
     units: str = ""
-    min: float | None = None
-    max: float | None = None
+    min: float | None = Field(default=None, allow_inf_nan=False)
+    max: float | None = Field(default=None, allow_inf_nan=False)
 
 
 class ReadBinding(BaseModel):
@@ -276,13 +329,13 @@ class ReadBinding(BaseModel):
         field: Is the key of the message field to read.
         channel: Is the channel the value of the field is written to.
         data_type: Is the data type of the channel that a client creates for the field.
-            Empty takes the default of the field's kind. The Core ignores it once the
+            Absent takes the default of the field's kind. The Core ignores it once the
             channel exists.
     """
 
     field: FieldKey
     channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
-    data_type: telem.DataType = telem.DataType("")
+    data_type: telem.DataType | None = None
 
 
 class WriteBaseBinding(BaseModel):
@@ -293,32 +346,6 @@ class WriteBaseBinding(BaseModel):
     """
 
     field: FieldKey
-
-
-class CanIdentifier(BaseModel):
-    """Matches a CAN frame by arbitration identifier."""
-
-    type: Literal["can"] = "can"
-    id: int = Field(default=0, ge=0, le=4294967295)
-    extended: bool = False
-    fd: bool = False
-    bitrate_switched: bool = False
-    mask: int | None = Field(default=None, ge=0, le=4294967295)
-
-
-class FieldIdentifier(BaseModel):
-    """Matches a binary frame by the raw value of one of its fields."""
-
-    type: Literal["field"] = "field"
-    field: FieldKey
-    value: int = Field(default=0, ge=-2147483648, le=2147483647)
-
-
-# Selects which frames on a bus belong to a binary message.
-Identifier = Annotated[
-    CanIdentifier | FieldIdentifier,
-    Field(discriminator="type"),
-]
 
 
 class FloatJSONMatch(JSONBaseMatch):
@@ -427,12 +454,54 @@ Framing = Annotated[
 ]
 
 
+class States(BaseModel):
+    """Links a field to an enumeration and spells its entries for a device.
+
+    Attributes:
+        enumeration: Is the enumeration whose entries the field holds.
+        words: Are the words of the device. A read takes each word as the value of its
+            entry. A write sends the first word of the entry whose value it writes.
+    """
+
+    enumeration: enumeration_.Key
+    words: Annotated[list[Word], AfterValidator(validate.unique("text"))] = Field(
+        default_factory=list
+    )
+
+
+class CANIdentifier(BaseModel):
+    """Matches a CAN frame by arbitration identifier."""
+
+    type: Literal["can"] = "can"
+    id: int = Field(default=0, ge=0, le=4294967295)
+    extended: bool = False
+    fd: bool = False
+    bitrate_switched: bool = False
+    mask: int | None = Field(default=None, ge=0, le=4294967295)
+
+
+class FieldIdentifier(BaseModel):
+    """Matches a binary frame by the raw value of one of its fields."""
+
+    type: Literal["field"] = "field"
+    field: FieldKey
+    value: RawValue
+
+
+# Selects which frames on a bus belong to a binary message.
+Identifier = Annotated[
+    CANIdentifier | FieldIdentifier,
+    Field(discriminator="type"),
+]
+
+
 class RetrieveRequest(BaseModel):
     """Is a request to retrieve icds.
 
     Attributes:
         where: Selects the icds to retrieve. An absent where selects all of them.
         search_term: Keeps the icds that match the term, closest match first.
+        order: Sorts the icds. An absent order returns them in no set order.
         after: Starts the icds strictly past this position in their order.
         limit: Is the most icds to return.
     """
@@ -441,6 +510,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
 
@@ -553,7 +623,7 @@ class FloatJSONField(JSONBaseField):
     """Is a JSON number read as a float."""
 
     type: Literal["float"] = "float"
-    enum_values: list[payload_.FloatEntry] = Field(default_factory=list)
+    states: States | None = None
     default: payload_.Float | None = None
 
 
@@ -561,7 +631,7 @@ class IntegerJSONField(JSONBaseField):
     """Is a JSON number read as a signed integer."""
 
     type: Literal["integer"] = "integer"
-    enum_values: list[payload_.IntegerEntry] = Field(default_factory=list)
+    states: States | None = None
     default: payload_.Integer | None = Field(
         default=None, ge=-9223372036854775808, le=9223372036854775807
     )
@@ -571,7 +641,7 @@ class UnsignedJSONField(JSONBaseField):
     """Is a JSON number read as an unsigned integer."""
 
     type: Literal["unsigned"] = "unsigned"
-    enum_values: list[payload_.UnsignedEntry] = Field(default_factory=list)
+    states: States | None = None
     default: payload_.Unsigned | None = Field(
         default=None, ge=0, le=18446744073709551615
     )
@@ -589,7 +659,7 @@ class BooleanJSONField(JSONBaseField):
     """Is a JSON boolean."""
 
     type: Literal["boolean"] = "boolean"
-    enum_values: list[payload_.BooleanEntry] = Field(default_factory=list)
+    states: States | None = None
     default: bool | None = None
 
 
@@ -608,7 +678,7 @@ class JSONJSONField(JSONBaseField):
     default: str | None = None
 
 
-class UuidJSONField(JSONBaseField):
+class UUIDJSONField(JSONBaseField):
     """Is a UUID held in a JSON string."""
 
     type: Literal["uuid"] = "uuid"
@@ -622,8 +692,8 @@ class BytesJSONField(JSONBaseField):
     default: str | None = None
 
 
-# Is a field read from a JSON document. With no default, a read needs its value
-# and a write needs a channel.
+# Is a field read from a JSON document. With no default, or a now or random
+# default, a read needs its value. With no default, a write needs a channel.
 JSONField = Annotated[
     FloatJSONField
     | IntegerJSONField
@@ -632,7 +702,7 @@ JSONField = Annotated[
     | BooleanJSONField
     | TimestampJSONField
     | JSONJSONField
-    | UuidJSONField
+    | UUIDJSONField
     | BytesJSONField,
     Field(discriminator="type"),
 ]

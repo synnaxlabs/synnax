@@ -7,15 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package validate checks values against rules and collects each failure as an error at
+// the path of the field. Configuration and schema types use it in their Validate
+// methods.
 package validate
 
 import (
+	"fmt"
 	"reflect"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/types"
 )
 
@@ -47,6 +53,23 @@ func (ruleError) Is(target error) bool { return target == ErrValidation }
 // Errorf returns a validation error whose message is the formatted text alone.
 func Errorf(format string, args ...any) error {
 	return ruleError{errors.Newf(format, args...)}
+}
+
+// causedError is an error with its own message over a cause that errors.As reaches and
+// errors.Is does not, so no sentinel of the cause decides how a codec encodes it.
+type causedError struct {
+	msg   string
+	cause error
+}
+
+func (e causedError) Error() string { return e.msg }
+
+func (e causedError) As(target any) bool { return errors.As(e.cause, target) }
+
+// WithCause returns a validation error whose message is the formatted text alone.
+// errors.As finds cause through it, and errors.Is does not.
+func WithCause(cause error, format string, args ...any) error {
+	return ruleError{causedError{msg: fmt.Sprintf(format, args...), cause: cause}}
 }
 
 // Ternary adds the error with the given message to the validator if the condition is
@@ -173,6 +196,14 @@ func (v *Validator) NotEmptySlice[T any](field string, value []T) bool {
 	return v.Ternary(field, len(value) == 0, "must be non-empty")
 }
 
+// MinItems returns true and attaches an error to v if the slice has fewer than minLen
+// items.
+func (v *Validator) MinItems[T any](field string, value []T, minLen int) bool {
+	return v.Ternaryf(
+		field, len(value) < minLen, "must hold at least %d items", minLen,
+	)
+}
+
 // NotEmptyString returns true and attaches an error to v if the string is empty.
 func (v *Validator) NotEmptyString[T ~string](field string, value T) bool {
 	return v.Ternary(field, value == "", "required")
@@ -192,12 +223,11 @@ func (v *Validator) MinLength[T ~string](field string, value T, minLen int) bool
 // MaxLength returns true and attaches an error to v if the string has more than maxLen
 // Unicode code points.
 func (v *Validator) MaxLength[T ~string](field string, value T, maxLen int) bool {
-	return v.Ternaryf(
-		field,
-		utf8.RuneCountInString(string(value)) > maxLen,
-		"must be at most %d characters long",
-		maxLen,
-	)
+	// A value within the cap formats no message, so a valid write allocates nothing.
+	if utf8.RuneCountInString(string(value)) <= maxLen {
+		return len(v.errs) > 0
+	}
+	return v.Ternaryf(field, true, "must be at most %d characters long", maxLen)
 }
 
 // MinBytes returns true and attaches an error to v if value holds fewer than minLen
@@ -209,4 +239,67 @@ func (v *Validator) MinBytes[T ~[]byte](field string, value T, minLen int) bool 
 		"must be at least %d bytes long",
 		minLen,
 	)
+}
+
+// MaxBytes returns true and attaches an error to v if the UTF-8 encoding of the string
+// holds more than maxLen bytes.
+func (v *Validator) MaxBytes[T ~string](field string, value T, maxLen int) bool {
+	return v.Ternaryf(
+		field,
+		len(value) > maxLen,
+		"must be at most %d bytes long",
+		maxLen,
+	)
+}
+
+// Unique attaches an error to v at field.i.key for each item i of the n items whose key
+// an earlier item holds, and returns true if it attached any. keyOf returns the key of
+// item i, which must be comparable.
+func (v *Validator) Unique(field, key string, n int, keyOf func(i int) any) bool {
+	seen := make(set.Set[any], n)
+	for i := range n {
+		k := keyOf(i)
+		if seen.Contains(k) {
+			v.errs = append(v.errs, PathedError(
+				ruleError{errors.New("must be unique")},
+				field,
+				strconv.Itoa(i),
+				key,
+			))
+			continue
+		}
+		seen.Add(k)
+	}
+	return len(v.errs) > 0
+}
+
+// Increasing attaches an error to v at field.i.key, or at field.i when key is empty,
+// for each item i after the first of the n items that does not strictly increase on
+// item i-1, and returns true if it attached any. increases(i) reports whether item i
+// increases on item i-1.
+func (v *Validator) Increasing(
+	field, key string, n int, increases func(i int) bool,
+) bool {
+	attached := false
+	for i := 1; i < n; i++ {
+		if increases(i) {
+			continue
+		}
+		path := []string{field, strconv.Itoa(i)}
+		if key != "" {
+			path = append(path, key)
+		}
+		v.errs = append(v.errs, PathedError(
+			ruleError{errors.New("must be greater than the item before it")},
+			path...,
+		))
+		attached = true
+	}
+	return attached
+}
+
+// MultipleOf returns true and attaches an error to v if the integer value is not a
+// whole multiple of step. step must be positive.
+func (v *Validator) MultipleOf[T types.Integer](field string, value, step T) bool {
+	return v.Ternaryf(field, value%step != 0, "must be a multiple of %v", step)
 }

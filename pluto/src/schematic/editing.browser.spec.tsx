@@ -1,0 +1,2442 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { type channel, DataType, schematic } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { Haul } from "@synnaxlabs/lyra/haul";
+import { Triggers } from "@synnaxlabs/lyra/triggers";
+import {
+  box,
+  type direction,
+  type location,
+  sleep,
+  TimeSpan,
+  uuid,
+  xy,
+} from "@synnaxlabs/x";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type ReactElement, useEffect, useState } from "react";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { page } from "vitest/browser";
+
+import { Channel } from "@/channel";
+import { CSS } from "@/css";
+import { Errors } from "@/errors";
+import { Schematic } from "@/schematic";
+import { PartsMenu } from "@/schematic/testutil";
+import { controlTest } from "@/telem/control/aether/testutil";
+import { createAsyncSynnaxWrapper } from "@/testutil";
+import { Diagram } from "@/vis/diagram";
+import { diagram } from "@/vis/diagram/aether";
+import { canvasTest } from "@/vis/render/testutil";
+import { stringValue } from "@/vis/stringValue/aether";
+import { symbolNode } from "@/vis/symbolNode/aether";
+import { value } from "@/vis/value/aether";
+
+const client = createTestClient();
+
+type NewNode = NonNullable<schematic.New["nodes"]>[number];
+type NewEdge = NonNullable<schematic.New["edges"]>[number];
+
+const valve = (
+  key: string,
+  position: xy.XY,
+  orientation: location.Outer = "left",
+): NewNode => ({
+  key,
+  position,
+  config: { variant: "symbol", spec: { type: "builtin", name: "valve" }, orientation },
+});
+
+/** junction is a tee's junction, centered on at. */
+const junction = (key: string, at: xy.XY): NewNode => ({
+  key,
+  position: xy.translate(at, { x: -16, y: -16 }),
+  config: {
+    variant: "symbol",
+    spec: { type: "builtin", name: "cross_junction" },
+    orientation: "left",
+  },
+});
+
+const pipe = (
+  key: string,
+  [sourceNode, sourceParam]: [string, string],
+  [targetNode, targetParam]: [string, string],
+  config: Partial<schematic.EdgeConfig> = {},
+): NewEdge => ({
+  key,
+  source: { node: sourceNode, param: sourceParam },
+  target: { node: targetNode, param: targetParam },
+  config: { variant: "pipe", ...config },
+});
+
+const MOUSE = {
+  pointerdown: "mousedown",
+  pointermove: "mousemove",
+  pointerup: "mouseup",
+} as const;
+
+interface Keys {
+  altKey?: boolean;
+  shiftKey?: boolean;
+}
+
+// Sends a pointer event to whatever is drawn at a point, then the mouse event a browser
+// sends after it unless a handler prevents it.
+const fire = (
+  type: keyof typeof MOUSE,
+  at: xy.XY,
+  buttons: number,
+  keys: Keys = {},
+): void => {
+  const target = document.elementFromPoint(at.x, at.y) ?? document.body;
+  const init = {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    clientX: at.x,
+    clientY: at.y,
+    button: 0,
+    buttons,
+    view: window,
+    ...keys,
+  };
+  const event = new PointerEvent(type, {
+    ...init,
+    pointerId: 1,
+    pointerType: "mouse",
+    isPrimary: true,
+  });
+  target.dispatchEvent(event);
+  if (!event.defaultPrevented) target.dispatchEvent(new MouseEvent(MOUSE[type], init));
+};
+
+const frame = async (): Promise<void> =>
+  await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+const step = async (
+  type: keyof typeof MOUSE,
+  at: xy.XY,
+  buttons: number,
+  keys: Keys = {},
+): Promise<void> =>
+  await act(async () => {
+    fire(type, at, buttons, keys);
+    await frame();
+  });
+
+/** glide moves the pointer in even steps, so each frame sees the motion. */
+const glide = async (
+  from: xy.XY,
+  to: xy.XY,
+  buttons: number,
+  keys: Keys = {},
+): Promise<void> => {
+  const steps = 8;
+  for (let i = 1; i <= steps; i++)
+    await step(
+      "pointermove",
+      xy.translate(from, xy.scale(xy.sub(to, from), i / steps)),
+      buttons,
+      keys,
+    );
+};
+
+const drag = async (from: xy.XY, to: xy.XY, keys: Keys = {}): Promise<void> => {
+  await step("pointerdown", from, 1, keys);
+  await glide(from, to, 1, keys);
+  await step("pointerup", to, 0, keys);
+};
+
+const click = async (at: xy.XY): Promise<void> => {
+  await step("pointerdown", at, 1);
+  await step("pointerup", at, 0);
+};
+
+/** boxDrag drags out a selection box, which takes Alt in the zoom mode of the specs. */
+const boxDrag = async (from: xy.XY, to: xy.XY): Promise<void> => {
+  fireEvent.keyDown(document, { key: "Alt", code: "AltLeft" });
+  await drag(from, to, { altKey: true });
+  fireEvent.keyUp(document, { key: "Alt", code: "AltLeft" });
+};
+
+/** tap presses and lets go in place, then sends the click a browser sends after. */
+const tap = async (at: xy.XY, keys: Keys = {}): Promise<void> => {
+  await step("pointerdown", at, 1, keys);
+  await step("pointerup", at, 0, keys);
+  await act(async () => {
+    const target = document.elementFromPoint(at.x, at.y) ?? document.body;
+    target.dispatchEvent(
+      new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX: at.x,
+        clientY: at.y,
+        button: 0,
+        view: window,
+        ...keys,
+      }),
+    );
+    await frame();
+  });
+};
+
+const press = async (key: string): Promise<void> =>
+  await act(async () => {
+    (document.activeElement ?? document.body).dispatchEvent(
+      new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+    );
+    await frame();
+  });
+
+const center = (el: Element): xy.XY => {
+  const r = el.getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+};
+
+const query = (selector: string): Element => {
+  const el = document.querySelector(selector);
+  if (el == null) throw new Error(`the schematic drew nothing at ${selector}`);
+  return el;
+};
+
+const port = (node: string, param: string): xy.XY =>
+  center(query(`.react-flow__handle[data-nodeid="${node}"][data-handleid="${param}"]`));
+
+const body = (node: string): xy.XY =>
+  center(query(`.react-flow__node[data-id="${node}"]`));
+
+/** pointsOf returns the points of a pipe as drawn on the screen. */
+const pointsOf = (edge: string): xy.XY[] => {
+  const path = query(`.react-flow__edge[data-id="${edge}"] path`) as SVGPathElement;
+  const ctm = path.getScreenCTM();
+  if (ctm == null) throw new Error(`pipe ${edge} is not on the screen`);
+  const numbers = (path.getAttribute("d") ?? "").match(/-?[\d.]+/g)?.map(Number) ?? [];
+  const points: xy.XY[] = [];
+  for (let i = 0; i + 1 < numbers.length; i += 2) {
+    const p = new DOMPoint(numbers[i], numbers[i + 1]).matrixTransform(ctm);
+    points.push({ x: p.x, y: p.y });
+  }
+  return points;
+};
+
+const midpoint = (edge: string): xy.XY => {
+  const [a, b] = pointsOf(edge);
+  return xy.scale(xy.translate(a, b), 0.5);
+};
+
+/** toFlow converts a point on the screen to the coordinates of the diagram. */
+const toFlow = (p: xy.XY): xy.XY => {
+  const viewport = query(".react-flow__viewport") as HTMLElement;
+  const m = new DOMMatrix(getComputedStyle(viewport).transform);
+  const r = viewport.parentElement!.getBoundingClientRect();
+  return { x: (p.x - r.left - m.e) / m.a, y: (p.y - r.top - m.f) / m.a };
+};
+
+const near = (a: xy.XY, b: xy.XY): boolean => xy.distance(a, b) < 1;
+
+/** selectedKeys returns the keys of the selected symbols and lines, sorted. */
+const selectedKeys = (): string[] =>
+  [
+    ...document.querySelectorAll(
+      ".react-flow__node.selected, .react-flow__edge.selected",
+    ),
+  ]
+    .map((el) => el.getAttribute("data-id") ?? "")
+    .sort();
+
+const CORNER = Schematic.Edge.Segmented.CORNER_ATTRIBUTE;
+
+interface Rendered {
+  key: string;
+  stored: () => Promise<schematic.Schematic>;
+  undo: () => void;
+  /** Adds a valve with no position, as a click in the symbol list does. */
+  add: () => Promise<void>;
+  /** Drags the items from outside the schematic and drops them at a point. */
+  haul: (items: Haul.Item[], at: xy.XY) => Promise<void>;
+  /** Drags the channels from outside the schematic and drops them at a point. */
+  drop: (channels: number[], at: xy.XY) => Promise<void>;
+  onSelectionChange: ReturnType<
+    typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
+  >;
+  /** edit turns edit mode on or off. */
+  edit: () => void;
+  /** order runs an order change on the selection. */
+  order: (step: Schematic.Order.Step) => Promise<void>;
+  /** flip flips the selection. */
+  flip: (dir: direction.Direction) => Promise<void>;
+}
+
+interface Arrange {
+  order: (step: Schematic.Order.Step) => void;
+  flip: (dir: direction.Direction) => void;
+}
+
+interface RenderOptions {
+  snap?: Diagram.snap.State;
+  /** Whether the schematic is in edit mode. Defaults to true. */
+  editable?: boolean;
+}
+
+const renderSchematic = async (
+  nodes: NewNode[],
+  edges: NewEdge[] = [],
+  selected: string[] = [],
+  { snap, editable = true }: RenderOptions = {},
+): Promise<Rendered> => {
+  const project = await client.projects.create({ name: `project_${uuid.create()}` });
+  const { key } = await client.schematics.create({
+    project: project.key,
+    name: "schematic",
+    nodes,
+    edges,
+  });
+  const wrapper = await createAsyncSynnaxWrapper({
+    client,
+    additionalRegistry: {
+      ...diagram.REGISTRY,
+      ...symbolNode.REGISTRY,
+      ...value.REGISTRY,
+      ...stringValue.REGISTRY,
+      ...controlTest.createRegistry(),
+    },
+    renderContext: canvasTest.record(),
+    telemFactories: [],
+  });
+  const Undo = (): ReactElement => {
+    const { undo } = Schematic.useUndo();
+    return (
+      <button type="button" onClick={undo} style={{ position: "fixed", bottom: 0 }}>
+        Undo
+      </button>
+    );
+  };
+  const arrange: { current: Arrange | null } = { current: null };
+  // Exposes the order and flip hooks, which work only inside the schematic.
+  const ArrangeCapture = ({ keys }: { keys: string[] }): null => {
+    const order = Schematic.useOrder();
+    const flip = Schematic.useFlip();
+    useEffect(() => {
+      arrange.current = {
+        order: (step) => order(keys, step),
+        flip: (dir) => flip(keys, dir),
+      };
+    });
+    return null;
+  };
+  const arranged = async (run: (a: Arrange) => void): Promise<void> =>
+    await act(async () => {
+      if (arrange.current == null) throw new Error("the schematic is not drawn");
+      run(arrange.current);
+    });
+  const Add = (): ReactElement => {
+    const addNode = Schematic.useAddNode();
+    const handleClick = () =>
+      addNode({
+        key: uuid.create(),
+        config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+      });
+    return (
+      <button
+        type="button"
+        onClick={handleClick}
+        style={{ position: "fixed", bottom: 0, right: 0 }}
+      >
+        Add valve
+      </button>
+    );
+  };
+  // The source reads the channels to haul when the drag starts.
+  let hauled: Haul.Item[] = [];
+  const Source = (): ReactElement => {
+    const { startDrag, onDragEnd } = Haul.useDrag({ type: "test-source" });
+    return (
+      <div
+        draggable
+        aria-label="Channels"
+        onDragStart={(event) => startDrag({ event, items: hauled, preview: null })}
+        onDragEnd={onDragEnd}
+        style={{ position: "fixed", bottom: 0, left: 100, width: 10, height: 10 }}
+      />
+    );
+  };
+  const onSelectionChange =
+    vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>();
+  const View = (): ReactElement => {
+    const [keys, setKeys] = useState(selected);
+    const [edit, setEdit] = useState(editable);
+    const [snapState, setSnapState] = useState(snap);
+    // The schematic places a drop by the viewport it last reported.
+    const [viewport, setViewport] = useState<Schematic.SchematicProps["viewport"]>({
+      position: xy.ZERO,
+      zoom: 1,
+    });
+    const handleSelectionChange: NonNullable<
+      Schematic.SchematicProps["onSelectionChange"]
+    > = (next, options) => {
+      setKeys(next);
+      onSelectionChange(next, options);
+    };
+    return (
+      <Triggers.Provider>
+        <Errors.SuspenseBoundary loading={null}>
+          <Schematic.Suspended schematicKey={key}>
+            <Undo />
+            <Add />
+            <button
+              type="button"
+              onClick={() => setEdit((e) => !e)}
+              style={{ position: "fixed", bottom: 0, left: 80 }}
+            >
+              Edit
+            </button>
+            <Schematic.Schematic
+              editable={edit}
+              visible
+              viewport={viewport}
+              onViewportChange={setViewport}
+              onEditableChange={() => {}}
+              fitViewOnResize={false}
+              setFitViewOnResize={() => {}}
+              viewportMode="zoom"
+              onViewportModeChange={() => {}}
+              selected={keys}
+              onSelectionChange={handleSelectionChange}
+              snap={snapState}
+              onSnapChange={setSnapState}
+              menu={<PartsMenu />}
+            >
+              <ArrangeCapture keys={keys} />
+            </Schematic.Schematic>
+          </Schematic.Suspended>
+        </Errors.SuspenseBoundary>
+      </Triggers.Provider>
+    );
+  };
+  const container = document.createElement("div");
+  container.style.cssText =
+    "position: fixed; left: 0; top: 0; width: 1000px; height: 600px";
+  document.body.appendChild(container);
+  await act(async () => {
+    render(
+      <Haul.Provider>
+        <Source />
+        <View />
+      </Haul.Provider>,
+      { wrapper, container },
+    );
+  });
+  await waitFor(() => {
+    for (const n of nodes)
+      if (n.config.variant !== Schematic.Node.GroupBox.VARIANT)
+        expect(port(n.key, "1").x).toBeGreaterThan(0);
+    for (const e of edges) expect(pointsOf(e.key).length).toBeGreaterThan(1);
+  });
+  // Lines lay out a frame after the symbols they join.
+  await act(async () => {
+    await frame();
+    await frame();
+  });
+  const haul = async (items: Haul.Item[], at: xy.XY): Promise<void> => {
+    hauled = items;
+    const target = document.elementFromPoint(at.x, at.y) ?? document.body;
+    const dataTransfer = new DataTransfer();
+    const pointer = { clientX: at.x, clientY: at.y, dataTransfer };
+    await act(async () => {
+      fireEvent.dragStart(screen.getByLabelText("Channels"), { dataTransfer });
+      fireEvent.dragOver(target, pointer);
+      fireEvent.drop(target, pointer);
+      await frame();
+    });
+  };
+  return {
+    key,
+    stored: async () => await client.schematics.retrieve({ key }),
+    undo: () => fireEvent.click(screen.getByText("Undo")),
+    add: async () =>
+      await act(async () => {
+        fireEvent.click(screen.getByText("Add valve"));
+        await frame();
+      }),
+    haul,
+    drop: async (channels, at) =>
+      await haul(
+        channels.map((key) => Channel.createHaulItem(key)),
+        at,
+      ),
+    onSelectionChange,
+    edit: () => fireEvent.click(screen.getByText("Edit")),
+    order: async (step) => await arranged((a) => a.order(step)),
+    flip: async (dir) => await arranged((a) => a.flip(dir)),
+  };
+};
+
+const ends = (edges: schematic.Edge[]): string[] =>
+  edges
+    .map((e) => `${e.source.node}:${e.source.param}>${e.target.node}:${e.target.param}`)
+    .sort();
+
+/** junctionOf returns the one new junction of a schematic. */
+const junctionOf = (nodes: schematic.Node[]): schematic.Node => {
+  const junctions = nodes.filter((n) => !["a", "b", "c"].includes(n.key));
+  expect(junctions).toHaveLength(1);
+  return junctions[0];
+};
+
+/**
+ * tee returns the ports the pipes of a schematic join to its one new junction, or
+ * throws when the pipes do not all meet there.
+ */
+const tee = (nodes: schematic.Node[], edges: schematic.Edge[]): string[] => {
+  const { key } = junctionOf(nodes);
+  return edges
+    .map((e) => {
+      if (e.source.node === key) return `${e.target.node}:${e.target.param}`;
+      if (e.target.node === key) return `${e.source.node}:${e.source.param}`;
+      throw new Error(`pipe ${e.key} does not meet the junction`);
+    })
+    .sort();
+};
+
+describe("Schematic editing", () => {
+  // Canvas.useRegion measures against the lower2d canvas and bails without it.
+  const canvas = document.createElement("div");
+
+  beforeAll(async () => {
+    // A menu here draws each item 75 px tall, so the page is tall enough for it.
+    await page.viewport(1200, 1000);
+    canvas.className = "pluto-canvas--lower2d";
+    document.body.appendChild(canvas);
+  });
+
+  afterAll(() => canvas.remove());
+
+  describe("pen", () => {
+    const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 500, y: 300 })];
+
+    it("should draw a pipe through the bends a person places and finish on a port", async () => {
+      const s = await renderSchematic(NODES);
+      const from = port("a", "2");
+      const bend = xy.translate(from, { x: 150, y: 0 });
+      await drag(from, bend);
+      await glide(bend, port("b", "1"), 0);
+      await click(port("b", "1"));
+      await waitFor(async () => {
+        const { edges } = await s.stored();
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+        expect(edges[0].config.bends.some((b) => near(b, toFlow(bend)))).toBe(true);
+      });
+    });
+
+    it("should take back the last bend on Backspace", async () => {
+      const s = await renderSchematic(NODES);
+      const from = port("a", "2");
+      const first = xy.translate(from, { x: 150, y: 0 });
+      const second = xy.translate(first, { x: 0, y: 100 });
+      await drag(from, first);
+      await glide(first, second, 0);
+      await click(second);
+      await press("Backspace");
+      await glide(second, port("b", "1"), 0);
+      await click(port("b", "1"));
+      await waitFor(async () => {
+        const { edges } = await s.stored();
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+        expect(edges[0].config.bends.some((b) => near(b, toFlow(first)))).toBe(true);
+        expect(edges[0].config.bends.some((b) => near(b, toFlow(second)))).toBe(false);
+      });
+    });
+
+    it("should cancel the pipe on Escape", async () => {
+      const s = await renderSchematic(NODES);
+      const from = port("a", "2");
+      const bend = xy.translate(from, { x: 150, y: 0 });
+      await drag(from, bend);
+      expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).not.toBeNull();
+      await press("Escape");
+      expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).toBeNull();
+      await click(port("b", "1"));
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect((await s.stored()).edges).toEqual([]);
+    });
+
+    it("should leave keys typed into a text field to the field", async () => {
+      await renderSchematic(NODES);
+      const from = port("a", "2");
+      await drag(from, xy.translate(from, { x: 150, y: 0 }));
+      const field = document.createElement("input");
+      document.body.appendChild(field);
+      field.focus();
+      const prevented = [" ", "Backspace", "Escape"].map((key) => {
+        const e = new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+        });
+        field.dispatchEvent(e);
+        return e.defaultPrevented;
+      });
+      field.remove();
+      expect(prevented).toEqual([false, false, false]);
+      expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).not.toBeNull();
+    });
+
+    it("should end the pipe on a press outside the diagram", async () => {
+      await renderSchematic(NODES);
+      const from = port("a", "2");
+      await drag(from, xy.translate(from, { x: 150, y: 0 }));
+      const outside = document.createElement("div");
+      document.body.appendChild(outside);
+      await act(async () => {
+        outside.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+        await frame();
+      });
+      outside.remove();
+      expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).toBeNull();
+    });
+
+    it("should end the pipe when the window loses focus", async () => {
+      await renderSchematic(NODES);
+      const from = port("a", "2");
+      await drag(from, xy.translate(from, { x: 150, y: 0 }));
+      await act(async () => {
+        window.dispatchEvent(new FocusEvent("blur"));
+        await frame();
+      });
+      expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).toBeNull();
+    });
+
+    it("should flip which part of a bend comes first on Space", async () => {
+      const draw = async (flip: boolean): Promise<xy.XY[]> => {
+        const s = await renderSchematic(NODES);
+        const from = port("a", "2");
+        const first = xy.translate(from, { x: 100, y: 0 });
+        const second = xy.translate(first, { x: 100, y: 120 });
+        await drag(from, first);
+        await glide(first, second, 0);
+        if (flip) await press(" ");
+        await click(second);
+        await glide(second, port("b", "1"), 0);
+        await click(port("b", "1"));
+        let bends: xy.XY[] = [];
+        await waitFor(async () => {
+          const { edges } = await s.stored();
+          expect(edges).toHaveLength(1);
+          bends = edges[0].config.bends;
+        });
+        return bends;
+      };
+      const corner = (flip: boolean): ((b: xy.XY) => boolean) => {
+        const first = toFlow(xy.translate(port("a", "2"), { x: 100, y: 0 }));
+        const second = xy.translate(first, { x: 100, y: 120 });
+        const at = flip ? { x: second.x, y: first.y } : { x: first.x, y: second.y };
+        return (b) => near(b, at);
+      };
+      const down = await draw(false);
+      expect(down.some(corner(false))).toBe(true);
+      const across = await draw(true);
+      expect(across.some(corner(true))).toBe(true);
+    });
+
+    it("should join a pipe in a tee where a drawing ends on it", async () => {
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 600, y: 100 }),
+          valve("c", { x: 330, y: 300 }, "top"),
+        ],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+      );
+      const from = port("c", "1");
+      await drag(from, { x: from.x, y: midpoint("e").y });
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+      });
+    });
+
+    it("should branch a new pipe out of a pipe on an ⌥-drag", async () => {
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 600, y: 100 }),
+          valve("c", { x: 330, y: 300 }, "top"),
+        ],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+      );
+      const from = midpoint("e");
+      const bend = xy.translate(from, { x: 0, y: 80 });
+      await drag(from, bend, { altKey: true });
+      await glide(bend, port("c", "1"), 0);
+      await click(port("c", "1"));
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+      });
+    });
+
+    it("should never join a branch to the pipe it leaves", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 600, y: 100 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+      );
+      const from = midpoint("e");
+      const bend = xy.translate(from, { x: 0, y: 80 });
+      await drag(from, bend, { altKey: true });
+      await glide(bend, port("b", "1"), 0);
+      await click(port("b", "1"));
+      await press("Escape");
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      const { nodes, edges } = await s.stored();
+      expect(nodes.map((n) => n.key).sort()).toEqual(["a", "b"]);
+      expect(ends(edges)).toEqual(["a:2>b:1"]);
+    });
+
+    it("should mark a line invalid only where it crosses a symbol lines route around", async () => {
+      await renderSchematic([
+        valve("a", { x: 100, y: 100 }),
+        junction("j", { x: 260, y: 118 }),
+        valve("m", { x: 400, y: 100 }),
+      ]);
+      const LINE = `.${CSS.B("lines")} path[stroke]`;
+      const ERROR = `.${CSS.B("lines")} path[stroke="var(--pluto-error-z)"]`;
+      const from = port("a", "2");
+      const past = xy.translate(from, { x: 160, y: 0 });
+      await step("pointerdown", from, 1);
+      await glide(from, past, 1);
+      expect(document.querySelector(LINE)).not.toBeNull();
+      expect(document.querySelector(ERROR)).toBeNull();
+      await glide(past, xy.translate(from, { x: 360, y: 0 }), 1);
+      await waitFor(() => expect(document.querySelector(ERROR)).not.toBeNull());
+    });
+
+    const MOVED = [
+      valve("a", { x: 100, y: 100 }),
+      valve("b", { x: 500, y: 100 }),
+      valve("c", { x: 500, y: 300 }),
+    ];
+
+    it("should move the end of a pipe from the port that holds it", async () => {
+      const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      await drag(port("b", "1"), port("c", "1"));
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>c:1"]),
+      );
+    });
+
+    it("should move the end of a selected pipe from its grip", async () => {
+      const s = await renderSchematic(
+        MOVED,
+        [pipe("e", ["a", "2"], ["b", "1"])],
+        ["e"],
+      );
+      const grip = await waitFor(() =>
+        query(`[${Schematic.Edge.Segmented.END_ATTRIBUTE}="target"]`),
+      );
+      await drag(center(grip), port("c", "1"));
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>c:1"]),
+      );
+    });
+
+    it("should slide the part of a pipe a plain drag starts on, and select it", async () => {
+      const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      const from = midpoint("e");
+      const to = xy.translate(from, { x: 0, y: 60 });
+      await drag(from, to);
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes).toHaveLength(3);
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+        const y = toFlow(to).y;
+        expect(edges[0].config.bends.some((b) => Math.abs(b.y - y) < 1)).toBe(true);
+      });
+      expect(query(`.react-flow__edge[data-id="e"]`).classList).toContain("selected");
+    });
+
+    it("should join a pipe dropped on a port in use through a new tee 24 out", async () => {
+      const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      const from = port("c", "1");
+      const to = port("b", "1");
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      expect(document.querySelector(`.${CSS.BM("tee", "forming")}`)).not.toBeNull();
+      await step("pointerup", to, 0);
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(tee(nodes, edges)).toEqual(["a:2", "b:1", "c:1"]);
+        const center = xy.translate(junctionOf(nodes).position, { x: 16, y: 16 });
+        expect(Math.abs(xy.distance(center, toFlow(to)) - 24)).toBeLessThan(2);
+      });
+    });
+
+    it("should pull an end through the corners its line shows, not the stored ones", async () => {
+      // b moved alone 30 down from where the corners were drawn, so its line slides the
+      // 45° part: it shows corners at (270, 118) and (400, 248).
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 500, y: 230 }),
+          valve("c", { x: 100, y: 0 }),
+        ],
+        [
+          pipe("e", ["a", "2"], ["b", "1"], {
+            bends: [
+              { x: 300, y: 118 },
+              { x: 400, y: 218 },
+            ],
+          }),
+        ],
+      );
+      await drag(port("a", "2"), port("c", "2"));
+      await waitFor(async () => {
+        const { edges } = await s.stored();
+        expect(ends(edges)).toEqual(["c:2>b:1"]);
+        const { bends } = edges[0].config;
+        expect(bends.some((b) => near(b, { x: 270, y: 118 }))).toBe(true);
+        expect(bends.some((b) => near(b, { x: 400, y: 248 }))).toBe(true);
+        expect(bends.some((b) => near(b, { x: 300, y: 118 }))).toBe(false);
+      });
+    });
+
+    it("should put a pulled end back when let go on empty canvas", async () => {
+      const s = await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      const before = pointsOf("e");
+      await drag(port("b", "1"), { x: 300, y: 450 });
+      expect(document.querySelector(`.${CSS.BM("lines", "drawing")}`)).toBeNull();
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(ends((await s.stored()).edges)).toEqual(["a:2>b:1"]);
+      expect(pointsOf("e")).toEqual(before);
+    });
+
+    it("should hide a tee that a pulled end leaves, and heal it on release", async () => {
+      const s = await renderSchematic(
+        [
+          ...MOVED,
+          valve("d", { x: 330, y: 400 }, "top"),
+          junction("j", { x: 350, y: 300 }),
+        ],
+        [
+          pipe("aj", ["a", "2"], ["j", "1"]),
+          pipe("jb", ["j", "2"], ["b", "1"]),
+          pipe("jc", ["j", "3"], ["c", "1"]),
+        ],
+        ["jc"],
+      );
+      const grip = center(
+        await waitFor(() =>
+          query(`[${Schematic.Edge.Segmented.END_ATTRIBUTE}="source"]`),
+        ),
+      );
+      const to = port("d", "1");
+      await step("pointerdown", grip, 1);
+      await glide(grip, to, 1);
+      expect(query(`.react-flow__node[data-id="j"] .pluto-tee`).classList).toContain(
+        CSS.BM("tee", "heals"),
+      );
+      await step("pointerup", to, 0);
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.map((n) => n.key).sort()).toEqual(["a", "b", "c", "d"]);
+        expect(ends(edges)).toEqual(["a:2>b:1", "d:1>c:1"]);
+      });
+    });
+
+    it("should never turn another line at a tee while an end is pulled", async () => {
+      // Both pipes hook back over the tee at (350, 300). p1 turns to the top first, so
+      // p2 turns to the left.
+      await renderSchematic(
+        [
+          valve("c", { x: 500, y: 182 }),
+          valve("d", { x: 100, y: 100 }),
+          junction("j", { x: 350, y: 300 }),
+        ],
+        [
+          pipe("p1", ["j", "3"], ["c", "1"], { bends: [{ x: 350, y: 200 }] }),
+          pipe("p2", ["j", "2"], ["d", "2"], {
+            bends: [
+              { x: 330, y: 180 },
+              { x: 250, y: 180 },
+              { x: 250, y: 118 },
+            ],
+          }),
+        ],
+      );
+      const before = pointsOf("p2");
+      expect(before[1].x).toBeLessThan(before[0].x - 1);
+      const from = port("c", "1");
+      const to = { x: 700, y: 500 };
+      await step("pointerdown", from, 1);
+      await glide(from, to, 1);
+      expect(pointsOf("p2")).toEqual(before);
+      await step("pointerup", to, 0);
+    });
+
+    it("should take a press within 9 screen pixels of a pipe", async () => {
+      await renderSchematic(MOVED, [pipe("e", ["a", "2"], ["b", "1"])]);
+      const zone = query(
+        `.react-flow__edge[data-id="e"] .react-flow__edge-interaction`,
+      );
+      expect(getComputedStyle(zone).strokeWidth).toBe("18px");
+    });
+  });
+
+  describe("splice", () => {
+    const LINE = [valve("a", { x: 100, y: 100 }), valve("b", { x: 600, y: 100 })];
+    const E = pipe("e", ["a", "2"], ["b", "1"]);
+
+    it("should run a pipe through a symbol dragged onto it, and undo both in one step", async () => {
+      const s = await renderSchematic([...LINE, valve("c", { x: 330, y: 300 })], [E]);
+      const from = body("c");
+      await drag(from, { x: from.x, y: midpoint("e").y });
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>c:1", "c:2>b:1"]),
+      );
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+        expect(nodes.find((n) => n.key === "c")?.position).toEqual({ x: 330, y: 300 });
+      });
+    });
+
+    it("should turn a symbol to run along the pipe it lands on", async () => {
+      const s = await renderSchematic(
+        [...LINE, valve("c", { x: 330, y: 300 }, "top")],
+        [E],
+      );
+      const from = body("c");
+      await drag(from, { x: from.x, y: midpoint("e").y });
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(edges).toHaveLength(2);
+        expect(nodes.find((n) => n.key === "c")?.config).toMatchObject({
+          orientation: "left",
+        });
+      });
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+        const c = nodes.find((n) => n.key === "c");
+        expect(c?.config).toMatchObject({ orientation: "top" });
+        expect(c?.position).toEqual({ x: 330, y: 300 });
+      });
+    });
+  });
+
+  describe("line menu", () => {
+    const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })];
+
+    // The ports of a and b sit at (169.5, 118) and (402.6, 318).
+    const BENT = pipe("e", ["a", "2"], ["b", "1"], {
+      bends: [
+        { x: 300, y: 118 },
+        { x: 300, y: 318 },
+      ],
+    });
+
+    const open = async (at: xy.XY): Promise<void> =>
+      await act(async () => {
+        fireEvent.contextMenu(document.elementFromPoint(at.x, at.y)!, {
+          clientX: at.x,
+          clientY: at.y,
+        });
+        await frame();
+      });
+
+    const pick = async (name: RegExp): Promise<void> => {
+      const item = await screen.findByRole("menuitem", { name, hidden: true });
+      await act(async () => {
+        fireEvent.click(item);
+        await frame();
+      });
+    };
+
+    it("should make a corner 45° and square again", async () => {
+      const s = await renderSchematic(NODES, [BENT], ["e"]);
+      const corner = await waitFor(() => query(`[${CORNER}="1"]`));
+      await open(center(corner));
+      await pick(/Make corner 45°/);
+      await waitFor(async () =>
+        expect((await s.stored()).edges[0].config.bends).toHaveLength(3),
+      );
+      await open(center(await waitFor(() => query(`[${CORNER}="1"]`))));
+      await pick(/Make corner square/);
+      await waitFor(async () =>
+        expect((await s.stored()).edges[0].config.bends).toHaveLength(2),
+      );
+    });
+
+    it("should make every corner of the selected lines 45°", async () => {
+      const s = await renderSchematic(
+        [...NODES, valve("c", { x: 500, y: 100 }), valve("d", { x: 800, y: 300 })],
+        [
+          BENT,
+          pipe("f", ["c", "2"], ["d", "1"], {
+            bends: [
+              { x: 700, y: 118 },
+              { x: 700, y: 318 },
+            ],
+          }),
+        ],
+        ["e", "f"],
+      );
+      await open(midpoint("e"));
+      await pick(/Make corners 45°/);
+      await waitFor(async () =>
+        expect(
+          (await s.stored()).edges.map((e) => e.config.bends.length).sort(),
+        ).toEqual([4, 4]),
+      );
+      await open(midpoint("e"));
+      await pick(/Make corners square/);
+      await waitFor(async () =>
+        expect(
+          (await s.stored()).edges.map((e) => e.config.bends.length).sort(),
+        ).toEqual([2, 2]),
+      );
+    });
+
+    it("should select the symbols and lines joined to a line", async () => {
+      await renderSchematic(
+        [...NODES, valve("x", { x: 700, y: 100 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+      );
+      await open(midpoint("e"));
+      await pick(/Select connected/);
+      const selected = (key: string): boolean =>
+        query(`.react-flow__node[data-id="${key}"]`).classList.contains("selected");
+      await waitFor(() => expect(selected("a") && selected("b")).toBe(true));
+      expect(selected("x")).toBe(false);
+    });
+
+    it("should select each symbol of the same kind from a symbol's menu", async () => {
+      await renderSchematic(
+        [
+          ...NODES,
+          {
+            key: "x",
+            position: { x: 700, y: 100 },
+            config: {
+              variant: "symbol",
+              spec: { type: "builtin", name: "ball_valve" },
+              orientation: "left",
+            },
+          },
+        ],
+        [],
+        ["a"],
+      );
+      await open(center(query('.react-flow__node[data-id="a"]')));
+      await pick(/Select same kind/);
+      const selected = (key: string): boolean =>
+        query(`.react-flow__node[data-id="${key}"]`).classList.contains("selected");
+      await waitFor(() => expect(selected("b")).toBe(true));
+      expect(selected("x")).toBe(false);
+    });
+
+    const pressMenuKey = async (): Promise<void> => {
+      const canvas = query(".pluto-diagram__container");
+      if (!(canvas instanceof HTMLElement)) throw new Error("no canvas to focus");
+      canvas.focus();
+      await act(async () => {
+        fireEvent.keyDown(canvas, { code: "ShiftLeft", shiftKey: true });
+        fireEvent.keyDown(canvas, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { code: "F10", shiftKey: true });
+        fireEvent.keyUp(canvas, { code: "ShiftLeft" });
+        await frame();
+      });
+    };
+
+    it("should open the menu over the selection on Shift+F10", async () => {
+      // A symbol far below puts a at the top of the view, so the menu fits under it.
+      await renderSchematic([...NODES, valve("c", { x: 400, y: 700 })], [], ["a"]);
+      await pressMenuKey();
+      const menu = await screen.findByRole("menu", { hidden: true });
+      const symbol = query('.react-flow__node[data-id="a"]').getBoundingClientRect();
+      const { left, top } = menu.getBoundingClientRect();
+      expect(left).toBeGreaterThan(symbol.left);
+      expect(left).toBeLessThan(symbol.right);
+      expect(top).toBeGreaterThan(symbol.top);
+      expect(top).toBeLessThan(symbol.bottom);
+    });
+
+    it("should open the menu over a selected straight line on Shift+F10", async () => {
+      await renderSchematic(
+        [...NODES, valve("c", { x: 400, y: 100 })],
+        [pipe("h", ["a", "2"], ["c", "1"])],
+        ["h"],
+      );
+      const [from, to] = pointsOf("h");
+      expect(to.y).toBeCloseTo(from.y);
+      await pressMenuKey();
+      const menu = await screen.findByRole("menu", { hidden: true });
+      const { left, top } = menu.getBoundingClientRect();
+      expect(left).toBeGreaterThan(from.x);
+      expect(left).toBeLessThan(to.x);
+      expect(top).toBeCloseTo(from.y, 0);
+    });
+
+    it("should route a drawn pipe automatically", async () => {
+      const s = await renderSchematic(NODES, [BENT], ["e"]);
+      await open(midpoint("e"));
+      await pick(/Route automatically/);
+      await waitFor(async () =>
+        expect((await s.stored()).edges[0].config.bends).toEqual([]),
+      );
+    });
+
+    it("should add a copy of a label where the menu opens, and remove it", async () => {
+      const s = await renderSchematic(NODES, [
+        pipe("e", ["a", "2"], ["b", "1"], {
+          label: { text: "Feed", level: "small", positions: [] },
+        }),
+      ]);
+      await open(midpoint("e"));
+      await pick(/Add label here/);
+      await waitFor(async () =>
+        expect((await s.stored()).edges[0].config.label.positions).toHaveLength(2),
+      );
+      const copy = await waitFor(() =>
+        query(`[${Schematic.Edge.Segmented.LABEL_ATTRIBUTE}="1"]`),
+      );
+      await open(center(copy));
+      await pick(/Remove label/);
+      await waitFor(async () =>
+        expect((await s.stored()).edges[0].config.label.positions).toHaveLength(1),
+      );
+    });
+  });
+
+  describe("conversion", () => {
+    // A copy of the parts of a schematic that v0.62 stored where lines share a
+    // connection point: two valves, and two junctions with all four ports in use.
+    const part = (
+      key: string,
+      x: number,
+      y: number,
+      name: string,
+      orientation: location.Outer,
+    ): NewNode => ({
+      key,
+      position: { x, y },
+      config: { variant: "symbol", spec: { type: "builtin", name }, orientation },
+    });
+    const NODES = [
+      part("n36", 900, 560, "solenoid_valve", "top"),
+      part("n67", 1205, 370, "solenoid_valve", "top"),
+      part("n68", 1065, 790, "cross_junction", "left"),
+      part("n69", 1125, 775, "solenoid_valve", "left"),
+      part("n70", 1280, 765, "vacuum_pump", "left"),
+      part("n71", 1210, 715, "relief_valve", "left"),
+      part("n89", 1665, 230, "compressor", "left"),
+      part("n90", 1565, 290, "solenoid_valve", "left"),
+      part("n91", 1830, 235, "relief_valve", "top"),
+      part("n92", 1475, 370, "cross_junction", "left"),
+      part("n94", 1475, 425, "cross_junction", "left"),
+      part("n95", 1460, 470, "solenoid_valve", "top"),
+      part("n96", 1585, 455, "solenoid_valve", "top"),
+      part("n102", 1460, 810, "solenoid_valve", "top"),
+      part("n126", 1775, 830, "manual_valve", "top"),
+      part("n128", 1475, 935, "cross_junction", "left"),
+      part("n130", 1350, 860, "solenoid_valve", "left"),
+      part("n131", 1325, 925, "solenoid_valve", "left"),
+      part("n132", 1590, 850, "relief_valve", "top"),
+    ].map((n) => ({
+      ...n,
+      position: { x: n.position.x - 850, y: n.position.y - 200 },
+    }));
+    const line = (
+      key: string,
+      source: string,
+      target: string,
+      strokeWidth: number,
+    ): NewEdge => {
+      const [sn, sp] = source.split(":");
+      const [tn, tp] = target.split(":");
+      return pipe(key, [sn, sp], [tn, tp], { strokeWidth });
+    };
+    const EDGES = [
+      line("e81", "n68:2", "n69:1", 2),
+      line("e82", "n69:2", "n70:1", 2),
+      line("e83", "n69:1", "n71:1", 1),
+      line("e107", "n89:4", "n90:2", 2),
+      line("e109", "n91:1", "n90:2", 1),
+      line("e112", "n90:1", "n92:2", 2),
+      line("e114", "n92:3", "n94:4", 3),
+      line("e115", "n67:1", "n94:1", 2),
+      line("e116", "n94:3", "n95:2", 2),
+      line("e117", "n94:2", "n96:2", 2),
+      line("e124", "n36:2", "n94:1", 2),
+      line("e133", "n102:1", "n128:4", 3),
+      line("e134", "n128:2", "n126:1", 3),
+      line("e136", "n128:1", "n131:2", 2),
+      line("e144", "n130:2", "n128:3", 2),
+      line("e145", "n132:2", "n128:2", 1),
+    ];
+
+    /** sharedOf returns each handle that more than one line holds. */
+    const sharedOf = ({ edges }: schematic.Schematic): string[] => {
+      const handles = edges
+        .flatMap((e) => [e.source, e.target])
+        .map(({ node, param }) => `${node}:${param}`);
+      return [...new Set(handles.filter((h, i) => handles.indexOf(h) !== i))].sort();
+    };
+
+    const SHARED = ["n128:2", "n69:1", "n90:2", "n94:1"];
+
+    /** convert renders the schematic for a viewer, then turns on edit mode and waits
+     * for the tees. */
+    const convert = async (): Promise<Rendered> => {
+      const s = await renderSchematic(NODES, EDGES, [], { editable: false });
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(sharedOf(await s.stored())).toEqual(SHARED);
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+      return s;
+    };
+
+    it("should put tees at the shared points of a v0.62 schematic only once a person edits it", async () => {
+      const s = await convert();
+      const { nodes, edges } = await s.stored();
+      const added = nodes.filter((n) => !NODES.some((m) => m.key === n.key));
+      expect(added).toHaveLength(4);
+      for (const j of added)
+        expect(
+          edges.filter((e) => e.source.node === j.key || e.target.node === j.key),
+        ).toHaveLength(3);
+    });
+
+    it("should give no line the color of the symbol it leaves", async () => {
+      // A new pipe out of a colored tank takes its color. A converted line keeps none.
+      const red = { type: "fixed", value: "#ff0000" } as const;
+      const s = await renderSchematic(
+        [
+          {
+            key: "t",
+            position: xy.ZERO,
+            config: { variant: "tank", strokeColor: red },
+          },
+          valve("v1", { x: 400, y: 0 }),
+          valve("v2", { x: 400, y: 200 }),
+        ],
+        [pipe("q1", ["t", "8"], ["v1", "1"]), pipe("q2", ["t", "8"], ["v2", "1"])],
+        [],
+        { editable: false },
+      );
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+      const { edges } = await s.stored();
+      expect(edges).toHaveLength(3);
+      expect(edges.filter((e) => e.config.strokeColor != null)).toEqual([]);
+    });
+
+    it("should put tees at the shared points once a symbol with no lines measures last", async () => {
+      // React Flow measures a symbol only once its box has a size. An important rule in
+      // the first layer beats the important border Pluto gives every symbol.
+      const hidden = document.createElement("style");
+      hidden.textContent = `@layer lyra.base {
+        .react-flow__node[data-id="late"] {
+          width: 0 !important;
+          height: 0 !important;
+          border: 0 !important;
+        }
+      }`;
+      document.head.appendChild(hidden);
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 400, y: 0 }),
+          valve("c", { x: 400, y: 200 }),
+          valve("late", { x: 700, y: 400 }),
+        ],
+        [pipe("p1", ["a", "2"], ["b", "1"]), pipe("p2", ["a", "2"], ["c", "1"])],
+      );
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(sharedOf(await s.stored())).toEqual(["a:2"]);
+      hidden.remove();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+    });
+
+    it("should put tees at the shared points when the router finds no path for a line", async () => {
+      // Four tanks wall valve d in, so no path reaches it.
+      const wall = (
+        key: string,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+      ) => ({
+        key,
+        position: { x, y },
+        config: { variant: "tank" as const, dimensions: { width, height } },
+      });
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 400, y: 0 }),
+          valve("c", { x: 400, y: 200 }),
+          wall("top", 400, 380, 300, 40),
+          wall("bottom", 400, 580, 300, 40),
+          wall("left", 400, 380, 40, 240),
+          wall("right", 660, 380, 40, 240),
+          valve("d", { x: 500, y: 480 }),
+          valve("e", { x: 900, y: 480 }),
+        ],
+        [pipe("p1", ["a", "2"], ["b", "1"]), pipe("p2", ["a", "2"], ["c", "1"])],
+        [],
+        { editable: false },
+      );
+      // The render waits for every line to draw, so the line that cannot comes after.
+      await client.schematics.dispatch(s.key, [
+        schematic.addEdge({ edge: pipe("q", ["d", "2"], ["e", "1"]) }),
+      ]);
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(document.querySelector(`.react-flow__edge[data-id="q"] path`)).toBeNull();
+      expect(sharedOf(await s.stored())).toEqual(["a:2"]);
+      s.edit();
+      await waitFor(async () => expect(sharedOf(await s.stored())).toEqual([]));
+    });
+
+    it("should leave the tees when a person undoes", async () => {
+      const s = await convert();
+      const converted = await s.stored();
+      s.undo();
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(await s.stored()).toEqual(converted);
+    });
+
+    it("should change nothing when a person edits the schematic again", async () => {
+      const s = await convert();
+      const converted = await s.stored();
+      s.edit();
+      s.edit();
+      await sleep.sleep(TimeSpan.milliseconds(300));
+      expect(await s.stored()).toEqual(converted);
+    });
+  });
+
+  describe("snap", () => {
+    const HANDLES: Diagram.snap.State = { disabled: false, mode: "handles" };
+    const PARTNER: Diagram.snap.State = { disabled: false, mode: "partner" };
+
+    const onGrid = (v: number): boolean => {
+      const cells = v / Diagram.snap.GRID;
+      return Math.abs(cells - Math.round(cells)) < 1e-3;
+    };
+
+    const positionOf = async (s: Rendered, key: string): Promise<xy.XY> => {
+      const n = (await s.stored()).nodes.find((n) => n.key === key);
+      if (n == null) throw new Error(`no node ${key}`);
+      return n.position;
+    };
+
+    const hold = (key: string): void =>
+      void fireEvent.keyDown(window, { key, code: `${key}Left` });
+
+    const release = (key: string): void =>
+      void fireEvent.keyUp(window, { key, code: `${key}Left` });
+
+    it("should put a side port on the grid and the box corner on the other axis", async () => {
+      const s = await renderSchematic([valve("a", { x: 100, y: 100 })], [], [], {
+        snap: HANDLES,
+      });
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 17, y: 23 }));
+      await waitFor(async () => {
+        const { x } = await positionOf(s, "a");
+        expect(x).not.toBe(100);
+        expect(onGrid(x)).toBe(true);
+      });
+      expect(onGrid(toFlow(port("a", "1")).y)).toBe(true);
+    });
+
+    it("should move freely while Command is held", async () => {
+      const s = await renderSchematic([valve("a", { x: 100, y: 100 })], [], [], {
+        snap: HANDLES,
+      });
+      const from = body("a");
+      const before = toFlow(from);
+      hold("Control");
+      await drag(from, xy.translate(from, { x: 17, y: 23 }));
+      release("Control");
+      const moved = xy.sub(toFlow(body("a")), before);
+      expect(onGrid(100 + moved.x)).toBe(false);
+      await waitFor(async () => {
+        const { x, y } = await positionOf(s, "a");
+        expect(x).toBeCloseTo(100 + moved.x);
+        expect(y).toBeCloseTo(100 + moved.y);
+      });
+    });
+
+    it("should line a port up with the port at the other end of its pipe", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+        [],
+        { snap: PARTNER },
+      );
+      const target = toFlow(port("a", "2")).y;
+      const from = body("b");
+      // 4 px off the line through the partner port, in diagram pixels.
+      const zoom = new DOMMatrix(
+        getComputedStyle(query(".react-flow__viewport")).transform,
+      ).a;
+      const to = {
+        x: from.x,
+        y: from.y + port("a", "2").y - port("b", "1").y + 4 * zoom,
+      };
+      await step("pointerdown", from, 1);
+      // The diagram starts a drag once the pointer moves 5 px, and measures the drag
+      // from there.
+      const lead = { x: 0, y: 6 };
+      await step("pointermove", xy.translate(from, lead), 1);
+      await glide(xy.translate(from, lead), xy.translate(to, lead), 1);
+      // The guide runs through the partner port, out to the moved one.
+      const guide = query(".pluto-diagram__snap-guide--x").getBoundingClientRect();
+      expect(Math.abs(guide.top - port("a", "2").y)).toBeLessThan(1);
+      expect(guide.height).toBeLessThan(2);
+      // A guide ends at the outer edge of each port.
+      expect(Math.abs(guide.left - port("a", "2").x)).toBeLessThan(4);
+      expect(Math.abs(guide.right - port("b", "1").x)).toBeLessThan(4);
+      await step("pointerup", xy.translate(to, lead), 0);
+      expect(document.querySelector(".pluto-diagram__snap-guide--x")).toBeNull();
+      expect(toFlow(port("b", "1")).y).toBeCloseTo(target);
+      await waitFor(async () => expect((await positionOf(s, "b")).y).not.toBe(300));
+    });
+
+    describe("arrow keys", () => {
+      const nudge = async (
+        snap: Diagram.snap.State,
+        key: string,
+        shift = false,
+      ): Promise<number> => {
+        const s = await renderSchematic([valve("a", { x: 100, y: 100 })], [], ["a"], {
+          snap,
+        });
+        (query('.react-flow__node[data-id="a"]') as HTMLElement).focus();
+        if (shift) hold("Shift");
+        await press(key);
+        if (shift) release("Shift");
+        let x = 100;
+        await waitFor(async () => {
+          x = (await positionOf(s, "a")).x;
+          expect(x).not.toBe(100);
+        });
+        return x;
+      };
+
+      it("should move to the next grid line with snapping on", async () => {
+        expect(await nudge(HANDLES, "ArrowRight")).toBe(102);
+      });
+
+      it("should move 1 px on Shift with snapping on", async () => {
+        expect(await nudge(HANDLES, "ArrowLeft", true)).toBe(99);
+      });
+
+      it("should move 1 px with snapping off", async () => {
+        expect(await nudge({ ...HANDLES, disabled: true }, "ArrowRight")).toBe(101);
+      });
+
+      it("should move one grid step on Shift with snapping off", async () => {
+        expect(await nudge({ ...HANDLES, disabled: true }, "ArrowRight", true)).toBe(
+          106,
+        );
+      });
+    });
+  });
+
+  // The screen is the diagram at zoom 1, so a box on the screen has the size it has in
+  // the diagram.
+  const boxOf = (key: string): box.Box => {
+    const r = query(`.react-flow__node[data-id="${key}"]`).getBoundingClientRect();
+    return box.construct(
+      toFlow({ x: r.left, y: r.top }),
+      toFlow({ x: r.right, y: r.bottom }),
+    );
+  };
+
+  const nodesOf = async (s: Rendered, count: number): Promise<schematic.Node[]> => {
+    let nodes: schematic.Node[] = [];
+    await waitFor(async () => {
+      nodes = (await s.stored()).nodes;
+      expect(nodes).toHaveLength(count);
+    });
+    return nodes;
+  };
+
+  const focusCanvas = (): void =>
+    (query(".pluto-diagram__container") as HTMLElement).focus();
+
+  const pressDuplicate = async (): Promise<void> =>
+    await act(async () => {
+      const target = document.activeElement ?? document.body;
+      fireEvent.keyDown(target, { code: "ControlLeft", ctrlKey: true });
+      fireEvent.keyDown(target, { code: "KeyD", ctrlKey: true });
+      fireEvent.keyUp(target, { code: "KeyD", ctrlKey: true });
+      fireEvent.keyUp(target, { code: "ControlLeft" });
+      await frame();
+    });
+
+  // The copy lands right of the selection by its width and 24 px, on the grid.
+  const besideOf = (width: number): number =>
+    Math.ceil((width + 24) / Diagram.snap.GRID) * Diagram.snap.GRID;
+
+  describe("place", () => {
+    const BOX: Diagram.snap.State = { disabled: false, mode: "box" };
+    // The view fits these when it mounts, so a landing does not move the view.
+    const FAR = [valve("y", { x: 0, y: 0 }), valve("z", { x: 600, y: 402 })];
+
+    const onGrid = ({ x, y }: xy.XY): boolean =>
+      [x, y].every((v) => {
+        const cells = v / Diagram.snap.GRID;
+        return Math.abs(cells - Math.round(cells)) < 1e-3;
+      });
+
+    const landed = (s: Rendered): string[] =>
+      s.onSelectionChange.mock.calls.flatMap(([keys, options]) =>
+        options?.placed === true ? keys : [],
+      );
+
+    const add = async (s: Rendered): Promise<schematic.Node> => {
+      const count = landed(s).length;
+      await s.add();
+      await waitFor(() => expect(landed(s)).toHaveLength(count + 1));
+      const key = landed(s)[count];
+      const node = (await s.stored()).nodes.find((n) => n.key === key);
+      if (node == null) throw new Error(`symbol ${key} did not land`);
+      return node;
+    };
+
+    it("should land a symbol added with no position at the view center, on the grid, and select it", async () => {
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
+      const node = await add(s);
+      expect(onGrid(node.position)).toBe(true);
+      const middle = toFlow(center(query(".react-flow")));
+      expect(xy.distance(box.center(boxOf(node.key)), middle)).toBeLessThan(
+        Diagram.snap.GRID,
+      );
+      expect(s.onSelectionChange).toHaveBeenLastCalledWith([node.key], {
+        placed: true,
+      });
+    });
+
+    it("should land the next symbol right of the last by its width and 24 px", async () => {
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
+      const first = await add(s);
+      const second = await add(s);
+      const gap = box.left(boxOf(second.key)) - box.right(boxOf(first.key));
+      expect(Math.abs(gap - 24)).toBeLessThanOrEqual(Diagram.snap.GRID / 2);
+      expect(box.center(boxOf(second.key)).y).toBeCloseTo(
+        box.center(boxOf(first.key)).y,
+        0,
+      );
+    });
+
+    it("should land at the view center again once the last symbol moves", async () => {
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
+      const first = await add(s);
+      const from = body(first.key);
+      await drag(from, xy.translate(from, { x: 0, y: 120 }));
+      await waitFor(async () => {
+        const moved = (await s.stored()).nodes.find((n) => n.key === first.key);
+        expect(moved?.position).not.toEqual(first.position);
+      });
+      const second = await add(s);
+      expect(second.position).toEqual(first.position);
+    });
+
+    it("should start a row under the first when the next spot leaves the view", async () => {
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
+      const r = query(".react-flow").getBoundingClientRect();
+      const view = box.construct(
+        toFlow({ x: r.left, y: r.top }),
+        toFlow({ x: r.right, y: r.bottom }),
+      );
+      const first = await add(s);
+      const row = [first.key];
+      let node = await add(s);
+      for (let i = 0; node.position.x > first.position.x; i++) {
+        expect(i).toBeLessThan(20);
+        expect(box.contains(view, boxOf(node.key))).toBe(true);
+        row.push(node.key);
+        node = await add(s);
+      }
+      expect(row.length).toBeGreaterThan(1);
+      expect(node.position.x).toEqual(first.position.x);
+      const bottom = Math.max(...row.map((k) => box.bottom(boxOf(k))));
+      const gap = box.top(boxOf(node.key)) - bottom;
+      expect(Math.abs(gap - 24)).toBeLessThanOrEqual(Diagram.snap.GRID / 2);
+      expect(box.contains(view, boxOf(node.key))).toBe(true);
+    });
+
+    it("should take back a landed symbol in one undo step", async () => {
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
+      await add(s);
+      s.undo();
+      await nodesOf(s, FAR.length);
+    });
+
+    it("should give the canvas the focus, so Control+D copies the landed symbol", async () => {
+      const s = await renderSchematic(FAR, [], [], { snap: BOX });
+      screen.getByText("Add valve").focus();
+      const node = await add(s);
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
+      );
+      await pressDuplicate();
+      await nodesOf(s, FAR.length + 2);
+    });
+  });
+
+  describe("duplicate", () => {
+    it("should copy the selection to its right on Control+D and select the copy", async () => {
+      const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"]);
+      const { width } = box.dims(boxOf("a"));
+      focusCanvas();
+      await pressDuplicate();
+      const nodes = await nodesOf(s, 2);
+      const copy = nodes.find((n) => n.key !== "a")!;
+      expect(copy.position).toEqual({ x: 102 + besideOf(width), y: 102 });
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([copy.key]),
+      );
+    });
+
+    it("should repeat the person's move of the copy on a second Control+D", async () => {
+      const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"]);
+      focusCanvas();
+      await pressDuplicate();
+      const copy = (await nodesOf(s, 2)).find((n) => n.key !== "a")!;
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([copy.key]),
+      );
+      const from = body(copy.key);
+      await drag(from, xy.translate(from, { x: -30, y: 90 }));
+      let moved = copy.position;
+      await waitFor(async () => {
+        moved = (await s.stored()).nodes.find((n) => n.key === copy.key)!.position;
+        expect(moved).not.toEqual(copy.position);
+      });
+      focusCanvas();
+      await pressDuplicate();
+      const third = (await nodesOf(s, 3)).find(
+        (n) => ![copy.key, "a"].includes(n.key),
+      )!;
+      expect(third.position).toEqual(
+        xy.translate(moved, xy.sub(moved, { x: 102, y: 102 })),
+      );
+    });
+
+    it("should copy each pipe between two copied symbols", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 102, y: 102 }), valve("b", { x: 402, y: 102 })],
+        [pipe("e", ["a", "2"], ["b", "1"])],
+        ["a", "b"],
+      );
+      focusCanvas();
+      await pressDuplicate();
+      const nodes = await nodesOf(s, 4);
+      const copies = nodes.filter((n) => !["a", "b"].includes(n.key));
+      await waitFor(async () => {
+        const { edges } = await s.stored();
+        expect(edges).toHaveLength(2);
+        const copied = edges.find((e) => e.key !== "e")!;
+        expect(copies.map((n) => n.key)).toContain(copied.source.node);
+        expect(copies.map((n) => n.key)).toContain(copied.target.node);
+      });
+    });
+
+    it("should duplicate from the menu of a symbol", async () => {
+      const s = await renderSchematic([valve("a", { x: 102, y: 102 })], [], ["a"]);
+      fireEvent.contextMenu(query('.react-flow__node[data-id="a"]'));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /^Duplicate/, hidden: true }),
+      );
+      await nodesOf(s, 2);
+    });
+  });
+
+  describe("Option-drag", () => {
+    const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 100 })];
+    const PIPE = pipe("e", ["a", "2"], ["b", "1"]);
+    const ALT = { altKey: true };
+
+    it("should leave a copy wired to the pipes out of the drag", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      await drag(from, xy.translate(from, { x: 0, y: 120 }), ALT);
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes).toHaveLength(3);
+        const copy = nodes.find((n) => !["a", "b"].includes(n.key))!;
+        expect(copy.position).toEqual({ x: 400, y: 100 });
+        expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(100);
+        expect(ends(edges)).toEqual([`a:2>${copy.key}:1`]);
+      });
+    });
+
+    it("should take back the copy and the move in one undo step", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      await drag(from, xy.translate(from, { x: 0, y: 120 }), ALT);
+      await nodesOf(s, 3);
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.map((n) => [n.key, n.position])).toEqual([
+          ["a", { x: 100, y: 100 }],
+          ["b", { x: 400, y: 100 }],
+        ]);
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+      });
+    });
+
+    it("should take back the copy and a move with a pause in one undo step", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      const paused = xy.translate(from, { x: 0, y: 60 });
+      const to = xy.translate(from, { x: 0, y: 120 });
+      await step("pointerdown", from, 1, ALT);
+      await glide(from, paused, 1, ALT);
+      // Longer than the window in which moves join one undo entry.
+      await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
+      await glide(paused, to, 1, ALT);
+      await step("pointerup", to, 0, ALT);
+      await nodesOf(s, 3);
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.map((n) => [n.key, n.position])).toEqual([
+          ["a", { x: 100, y: 100 }],
+          ["b", { x: 400, y: 100 }],
+        ]);
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+      });
+    });
+
+    it("should keep a drag just before an Option-drag out of its undo step", async () => {
+      // With no pipes, both drags move the same symbol and nothing else.
+      const s = await renderSchematic(NODES, [], ["b"]);
+      const from = body("b");
+      const dropped = xy.translate(from, { x: 0, y: 60 });
+      await drag(from, dropped);
+      const placed = toFlow(body("b"));
+      await drag(dropped, xy.translate(dropped, { x: 0, y: 60 }), ALT);
+      await nodesOf(s, 3);
+      s.undo();
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes).toHaveLength(2);
+        expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(100);
+        expect(near(toFlow(body("b")), placed)).toBe(true);
+      });
+    });
+
+    it("should repeat the move on the next Control+D", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      await drag(from, xy.translate(from, { x: 0, y: 120 }), ALT);
+      let moved = NODES[1].position;
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes).toHaveLength(3);
+        moved = nodes.find((n) => n.key === "b")!.position;
+        expect(moved.y).toBeGreaterThan(100);
+      });
+      focusCanvas();
+      await pressDuplicate();
+      const nodes = await nodesOf(s, 4);
+      const known = new Set(["a", "b", ...nodes.slice(0, 3).map((n) => n.key)]);
+      const last = nodes.find((n) => !known.has(n.key)) ?? nodes[3];
+      expect(last.position).toEqual(
+        xy.translate(moved, xy.sub(moved, NODES[1].position)),
+      );
+    });
+
+    it("should move a symbol without a copy when Option is not held", async () => {
+      const s = await renderSchematic(NODES, [PIPE], ["b"]);
+      const from = body("b");
+      await drag(from, xy.translate(from, { x: 0, y: 120 }));
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.find((n) => n.key === "b")!.position.y).toBeGreaterThan(100);
+      });
+      expect((await s.stored()).nodes).toHaveLength(2);
+    });
+  });
+
+  describe("channel drop", () => {
+    const FAR = [valve("y", { x: 0, y: 0 }), valve("z", { x: 600, y: 402 })];
+    const KEYS = new Set(FAR.map((n) => n.key));
+
+    const createChannels = async (
+      ...specs: Array<[suffix: string, dataType: DataType]>
+    ): Promise<channel.Channel[]> => {
+      const base = `drop_${uuid.create().slice(0, 8)}`;
+      return await client.channels.create(
+        specs.map(([suffix, dataType]) => ({
+          name: `${base}${suffix}`,
+          dataType,
+          virtual: true,
+        })),
+      );
+    };
+
+    // made returns the nodes the drop made, from the top of the column down.
+    const made = async (s: Rendered, count: number): Promise<schematic.Node[]> => {
+      let nodes: schematic.Node[] = [];
+      await waitFor(async () => {
+        nodes = (await s.stored()).nodes.filter((n) => !KEYS.has(n.key));
+        expect(nodes).toHaveLength(count);
+      });
+      return nodes.sort((a, b) => a.position.y - b.position.y);
+    };
+
+    const pane = (): xy.XY => center(query(".react-flow"));
+
+    it("should make a value at the pointer for a numeric channel, and select it", async () => {
+      const [ch] = await createChannels(["", DataType.FLOAT32]);
+      const s = await renderSchematic(FAR);
+      const at = toFlow(pane());
+      await s.drop([ch.key], pane());
+      const [node] = await made(s, 1);
+      expect(xy.distance(node.position, at)).toBeLessThan(1);
+      expect(node.config).toMatchObject({
+        variant: "value",
+        channel: ch.key,
+        label: { label: ch.name },
+      });
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
+      );
+    });
+
+    it("should make one valve for a uint8 command and state pair", async () => {
+      const [cmd, state] = await createChannels(
+        ["_cmd", DataType.UINT8],
+        ["_state", DataType.UINT8],
+      );
+      const s = await renderSchematic(FAR);
+      await s.drop([cmd.key, state.key], pane());
+      const [node] = await made(s, 1);
+      expect(node.config).toMatchObject({
+        variant: "symbol",
+        spec: { type: "builtin", name: "valve" },
+        label: { label: state.name.replace(/_state$/, "") },
+        states: [
+          {
+            key: "active",
+            source: { type: "channel", key: state.key, command: cmd.key },
+          },
+        ],
+      });
+    });
+
+    it("should stack several channels in one column, in their order", async () => {
+      const channels = await createChannels(
+        ["_a", DataType.FLOAT32],
+        ["_b", DataType.STRING],
+        ["_c", DataType.FLOAT32],
+      );
+      const s = await renderSchematic(FAR);
+      await s.drop(
+        channels.map((c) => c.key),
+        pane(),
+      );
+      const nodes = await made(s, 3);
+      expect(nodes.map((n) => n.config.variant)).toEqual([
+        "value",
+        "string_display",
+        "value",
+      ]);
+      expect(new Set(nodes.map((n) => n.position.x)).size).toBe(1);
+      await waitFor(() => {
+        const boxes = nodes.map((n) => boxOf(n.key));
+        for (let i = 1; i < boxes.length; i++)
+          expect(box.top(boxes[i])).toBeGreaterThan(box.bottom(boxes[i - 1]));
+      });
+    });
+
+    it("should take back a drop of several channels in one undo step", async () => {
+      const channels = await createChannels(
+        ["_a", DataType.FLOAT32],
+        ["_b", DataType.FLOAT32],
+      );
+      const s = await renderSchematic(FAR);
+      await s.drop(
+        channels.map((c) => c.key),
+        pane(),
+      );
+      await made(s, 2);
+      s.undo();
+      await made(s, 0);
+    });
+
+    it("should bind a symbol that the channels drop on, and select it", async () => {
+      const [cmd, state] = await createChannels(
+        ["_cmd", DataType.UINT8],
+        ["_state", DataType.UINT8],
+      );
+      const s = await renderSchematic(FAR);
+      await s.drop([state.key, cmd.key], body("y"));
+      await waitFor(async () => {
+        const node = (await s.stored()).nodes.find((n) => n.key === "y");
+        expect(node?.config).toMatchObject({
+          states: [
+            {
+              key: "active",
+              source: { type: "channel", key: state.key, command: cmd.key },
+            },
+          ],
+        });
+      });
+      expect((await s.stored()).nodes).toHaveLength(FAR.length);
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual(["y"]),
+      );
+    });
+
+    it("should make a symbol when the channel does not fit the symbol under it", async () => {
+      const [ch] = await createChannels(["", DataType.STRING]);
+      const s = await renderSchematic(FAR);
+      await s.drop([ch.key], body("y"));
+      const [node] = await made(s, 1);
+      expect(node.config).toMatchObject({ variant: "string_display", channel: ch.key });
+      const y = (await s.stored()).nodes.find((n) => n.key === "y");
+      expect(y?.config).toMatchObject({ states: [] });
+    });
+
+    describe("in view mode", () => {
+      // A refused drop sends nothing, so the specs wait for a send that never comes.
+      const settle = async (): Promise<void> =>
+        await act(async () => await sleep.sleep(TimeSpan.milliseconds(500)));
+
+      it("should add no symbol for channels dropped on the canvas", async () => {
+        const [ch] = await createChannels(["", DataType.FLOAT32]);
+        const s = await renderSchematic(FAR, [], [], { editable: false });
+        await s.drop([ch.key], pane());
+        await settle();
+        expect(document.querySelectorAll(".react-flow__node")).toHaveLength(FAR.length);
+        expect((await s.stored()).nodes).toHaveLength(FAR.length);
+      });
+
+      it("should bind no channel to a symbol that the channels drop on", async () => {
+        const [cmd, state] = await createChannels(
+          ["_cmd", DataType.UINT8],
+          ["_state", DataType.UINT8],
+        );
+        const s = await renderSchematic(FAR, [], [], { editable: false });
+        await s.drop([state.key, cmd.key], body("y"));
+        await settle();
+        const { nodes } = await s.stored();
+        expect(nodes.find((n) => n.key === "y")?.config).toMatchObject({ states: [] });
+      });
+
+      it("should add no symbol dropped from the symbol list", async () => {
+        const s = await renderSchematic(FAR, [], [], { editable: false });
+        await s.haul(
+          [
+            Schematic.createHaulItem({
+              key: uuid.create(),
+              config: { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+            }),
+          ],
+          pane(),
+        );
+        await settle();
+        expect(document.querySelectorAll(".react-flow__node")).toHaveLength(FAR.length);
+        expect((await s.stored()).nodes).toHaveLength(FAR.length);
+      });
+    });
+
+    it("should give the canvas the focus, so Control+D copies what the drop made", async () => {
+      const [ch] = await createChannels(["", DataType.FLOAT32]);
+      const s = await renderSchematic(FAR);
+      screen.getByText("Add valve").focus();
+      await s.drop([ch.key], pane());
+      const [node] = await made(s, 1);
+      await waitFor(() =>
+        expect(s.onSelectionChange.mock.lastCall?.[0]).toEqual([node.key]),
+      );
+      await pressDuplicate();
+      await made(s, 2);
+    });
+  });
+
+  it("should close up the pipe through a deleted symbol", async () => {
+    const s = await renderSchematic(
+      [
+        valve("a", { x: 100, y: 100 }),
+        valve("m", { x: 330, y: 100 }),
+        valve("b", { x: 600, y: 100 }),
+      ],
+      [pipe("e1", ["a", "2"], ["m", "1"]), pipe("e2", ["m", "2"], ["b", "1"])],
+      ["m"],
+    );
+    fireEvent.contextMenu(query('.react-flow__node[data-id="m"]'));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+    );
+    await waitFor(async () => {
+      const { nodes, edges } = await s.stored();
+      expect(nodes.map((n) => n.key).sort()).toEqual(["a", "b"]);
+      expect(ends(edges)).toEqual(["a:2>b:1"]);
+    });
+  });
+
+  it("should carry the corners of a pipe between symbols that move together", async () => {
+    const s = await renderSchematic(
+      [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })],
+      [
+        pipe("e", ["a", "2"], ["b", "1"], {
+          bends: [
+            { x: 300, y: 118 },
+            { x: 300, y: 318 },
+          ],
+        }),
+      ],
+      ["a", "b"],
+    );
+    const before = pointsOf("e");
+    const from = body("a");
+    const to = xy.translate(from, { x: 40, y: 30 });
+    await step("pointerdown", from, 1);
+    await glide(from, to, 1);
+    const moved = xy.sub(body("a"), from);
+    expect(moved.x).toBeGreaterThan(0);
+    const during = pointsOf("e");
+    before.slice(1, -1).forEach((p, i) => {
+      expect(during[i + 1].x).toBeCloseTo(p.x + moved.x);
+      expect(during[i + 1].y).toBeCloseTo(p.y + moved.y);
+    });
+    await step("pointerup", to, 0);
+    await waitFor(async () => {
+      const { nodes, edges } = await s.stored();
+      const by = xy.sub(nodes.find((n) => n.key === "a")!.position, { x: 100, y: 100 });
+      expect(by).toEqual(moved);
+      expect(edges[0].config.bends).toEqual([
+        { x: 300 + by.x, y: 118 + by.y },
+        { x: 300 + by.x, y: 318 + by.y },
+      ]);
+    });
+  });
+
+  describe("groups", () => {
+    const { PADDING } = Schematic.Node.GroupBox;
+    const NODES: NewNode[] = [
+      { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+      { ...valve("a", { x: 100, y: 100 }), parent: "g" },
+      { ...valve("b", { x: 300, y: 100 }), parent: "g" },
+    ];
+    const EDGES = [pipe("p", ["a", "2"], ["b", "1"])];
+
+    const positions = async (s: Rendered): Promise<Record<string, xy.XY>> =>
+      Object.fromEntries((await s.stored()).nodes.map((n) => [n.key, n.position]));
+
+    const FOCUSED = CSS.BEM("schematic", "node", "focused");
+    const focused = (key: string): boolean =>
+      document.querySelector(`.react-flow__node[data-id="${key}"] > .${FOCUSED}`) !=
+      null;
+
+    it("should select a group and the lines it holds on a click of a member", async () => {
+      await renderSchematic(NODES, EDGES);
+      await tap(body("a"));
+      expect(selectedKeys()).toEqual(["a", "b", "g", "p"]);
+      // The group box is the one outline. The spec reads the ring by its offset, which
+      // takes no theme token.
+      const ring = (key: string): string =>
+        getComputedStyle(query(`.react-flow__node[data-id="${key}"]`)).outlineOffset;
+      expect(ring("g")).toBe("2px");
+      expect(ring("a")).toBe("0px");
+    });
+
+    it("should move the whole group on a drag of a member", async () => {
+      const s = await renderSchematic(NODES, EDGES);
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 60, y: 40 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        const by = xy.sub(at.a, { x: 100, y: 100 });
+        expect(by.x).toBeGreaterThan(0);
+        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
+        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
+      });
+    });
+
+    it("should move the whole group on a drag of a member selected without it", async () => {
+      const s = await renderSchematic(NODES, EDGES, ["a"]);
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 60, y: 40 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        const by = xy.sub(at.a, { x: 100, y: 100 });
+        expect(by.x).toBeGreaterThan(0);
+        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
+        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
+      });
+    });
+
+    it("should keep a locked member out of its group on a delete of the group", async () => {
+      const s = await renderSchematic(
+        NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n)),
+        EDGES,
+      );
+      fireEvent.contextMenu(query('.react-flow__node[data-id="a"]'));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      );
+      await waitFor(async () => {
+        const { nodes } = await s.stored();
+        expect(nodes.map((n) => n.key)).toEqual(["b"]);
+        expect(nodes[0].parent).toBeUndefined();
+      });
+    });
+
+    it("should move a locked member with its group on a drag of the group", async () => {
+      const s = await renderSchematic(
+        NODES.map((n) => (n.key === "b" ? { ...n, locked: true } : n)),
+        EDGES,
+      );
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: 60, y: 40 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        const by = xy.sub(at.a, { x: 100, y: 100 });
+        expect(by.x).toBeGreaterThan(0);
+        expect(xy.sub(at.b, { x: 300, y: 100 })).toEqual(by);
+        expect(xy.sub(at.g, { x: 80, y: 60 })).toEqual(by);
+      });
+    });
+
+    it("should move a member alone after a double-click, and fit the box to it", async () => {
+      const s = await renderSchematic(NODES, EDGES);
+      fireEvent.dblClick(query('.react-flow__node[data-id="a"]'));
+      await waitFor(() => expect(selectedKeys()).toEqual(["a"]));
+      expect(focused("g")).toBe(true);
+      const from = body("a");
+      await drag(from, xy.translate(from, { x: -60, y: 0 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        expect(at.a.x).toBeLessThan(100);
+        expect(at.b).toEqual({ x: 300, y: 100 });
+        expect(at.g).toEqual({ x: at.a.x - PADDING, y: 60 });
+      });
+    });
+
+    it("should select the whole group and leave it on Escape", async () => {
+      await renderSchematic(NODES, EDGES);
+      fireEvent.dblClick(query('.react-flow__node[data-id="a"]'));
+      await waitFor(() => expect(focused("g")).toBe(true));
+      await act(async () => {
+        fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+        fireEvent.keyUp(window, { key: "Escape", code: "Escape" });
+      });
+      await waitFor(() => expect(selectedKeys()).toEqual(["a", "b", "g", "p"]));
+      expect(focused("g")).toBe(false);
+    });
+
+    it("should take only the junction on a press of its tee", async () => {
+      await renderSchematic(
+        [
+          { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+          { ...valve("a", { x: 100, y: 100 }), parent: "g" },
+          { ...junction("j", { x: 300, y: 118 }), parent: "g" },
+          { ...valve("b", { x: 500, y: 100 }), parent: "g" },
+        ],
+        [pipe("aj", ["a", "2"], ["j", "1"]), pipe("jb", ["j", "2"], ["b", "1"])],
+      );
+      await tap(center(query(`.react-flow__node[data-id="j"] .${CSS.B("tee")}`)));
+      expect(selectedKeys()).toEqual(["j"]);
+    });
+
+    it("should move only the junction on a drag of its tee", async () => {
+      const s = await renderSchematic(
+        [
+          { key: "g", position: { x: 80, y: 60 }, config: { variant: "group_box" } },
+          { ...valve("a", { x: 100, y: 100 }), parent: "g" },
+          { ...junction("j", { x: 300, y: 118 }), parent: "g" },
+          { ...valve("b", { x: 500, y: 100 }), parent: "g" },
+        ],
+        [pipe("aj", ["a", "2"], ["j", "1"]), pipe("jb", ["j", "2"], ["b", "1"])],
+      );
+      const from = center(query(`.react-flow__node[data-id="j"] .${CSS.B("tee")}`));
+      await drag(from, xy.translate(from, { x: 0, y: 60 }));
+      await waitFor(async () => {
+        const at = await positions(s);
+        expect(at.j.y).toBeGreaterThan(118 - 16);
+        expect(at.a).toEqual({ x: 100, y: 100 });
+        expect(at.b).toEqual({ x: 500, y: 100 });
+      });
+    });
+  });
+
+  describe("selection clicks", () => {
+    const NODES = [valve("a", { x: 100, y: 100 }), valve("b", { x: 300, y: 100 })];
+
+    // A box selection lays a box over the symbols it takes, which covers them.
+    const boxSelect = async (): Promise<void> => {
+      const a = query('.react-flow__node[data-id="a"]').getBoundingClientRect();
+      const b = query('.react-flow__node[data-id="b"]').getBoundingClientRect();
+      await boxDrag(
+        { x: b.right + 30, y: b.bottom + 30 },
+        { x: a.left - 30, y: a.top - 30 },
+      );
+      await waitFor(() => expect(selectedKeys()).toEqual(["a", "b"]));
+      const at = body("a");
+      expect(
+        document.elementFromPoint(at.x, at.y)?.closest(".react-flow__nodesselection"),
+      ).not.toBeNull();
+    };
+
+    it("should keep only the item a click in the box lands on", async () => {
+      await renderSchematic(NODES);
+      await boxSelect();
+      await tap(body("a"));
+      expect(selectedKeys()).toEqual(["a"]);
+      expect(document.querySelector(".react-flow__nodesselection-rect")).toBeNull();
+    });
+
+    it("should take an item out of the box on a Shift-click", async () => {
+      await renderSchematic(NODES);
+      await boxSelect();
+      await tap(body("b"), { shiftKey: true });
+      expect(selectedKeys()).toEqual(["a"]);
+    });
+
+    it("should clear the selection on a click of empty space in the box", async () => {
+      await renderSchematic(NODES);
+      await boxSelect();
+      await tap(xy.scale(xy.translate(body("a"), body("b")), 0.5));
+      expect(selectedKeys()).toEqual([]);
+    });
+
+    it("should keep only the clicked item of a selection with no box", async () => {
+      await renderSchematic(NODES, [], ["a", "b"]);
+      await tap(body("b"));
+      expect(selectedKeys()).toEqual(["b"]);
+    });
+  });
+
+  describe("lock", () => {
+    const NODES: NewNode[] = [
+      valve("a", { x: 100, y: 100 }),
+      { ...valve("c", { x: 400, y: 300 }), locked: true },
+    ];
+
+    it("should let a press through a locked symbol, so a box selection starts on it", async () => {
+      await renderSchematic(NODES);
+      const at = body("c");
+      expect(
+        document.elementFromPoint(at.x, at.y)?.closest(".react-flow__node"),
+      ).toBeNull();
+      await boxDrag(at, { x: 60, y: 60 });
+      await waitFor(() => expect(selectedKeys()).toEqual(["a"]));
+      expect(toFlow(body("c"))).toEqual(toFlow(at));
+    });
+
+    it("should select a locked symbol on a right click and offer to unlock it", async () => {
+      await renderSchematic(NODES);
+      const at = body("c");
+      fireEvent.contextMenu(document.elementFromPoint(at.x, at.y) ?? document.body, {
+        clientX: at.x,
+        clientY: at.y,
+      });
+      expect(
+        await screen.findByRole("menuitem", { name: /^Unlock/, hidden: true }),
+      ).toBeTruthy();
+      expect(selectedKeys()).toEqual(["c"]);
+      expect(
+        screen.queryByRole("menuitem", { name: /^Delete/, hidden: true }),
+      ).toBeNull();
+    });
+
+    it("should start and end a line on the ports of a locked symbol", async () => {
+      const s = await renderSchematic(NODES);
+      const into = port("a", "2");
+      const bend = xy.translate(into, { x: 150, y: 0 });
+      await drag(into, bend);
+      await glide(bend, port("c", "1"), 0);
+      await click(port("c", "1"));
+      const out = port("c", "2");
+      const next = xy.translate(out, { x: 60, y: 0 });
+      await drag(out, next);
+      await glide(next, port("a", "1"), 0);
+      await click(port("a", "1"));
+      await waitFor(async () =>
+        expect(ends((await s.stored()).edges)).toEqual(["a:2>c:1", "c:2>a:1"]),
+      );
+    });
+  });
+
+  describe("junction", () => {
+    const NODES = [
+      valve("a", { x: 100, y: 100 }),
+      valve("b", { x: 500, y: 100 }),
+      valve("c", { x: 100, y: 300 }),
+      valve("d", { x: 500, y: 300 }),
+      junction("j", { x: 300, y: 118 }),
+    ];
+    const EDGES = [
+      pipe("aj", ["a", "2"], ["j", "1"]),
+      pipe("jb", ["j", "2"], ["b", "1"]),
+      pipe("cd", ["c", "2"], ["d", "1"]),
+    ];
+
+    it("should size a junction's box to the junction, so its lines meet at its center", async () => {
+      await renderSchematic(NODES, EDGES);
+      const { width, height } = query(
+        `.react-flow__node[data-id="j"]`,
+      ).getBoundingClientRect();
+      expect(width).toBeCloseTo(Schematic.Node.JUNCTION_SIZE);
+      expect(height).toBeCloseTo(Schematic.Node.JUNCTION_SIZE);
+      expect(xy.distance(toFlow(body("j")), { x: 300, y: 118 })).toBeLessThan(0.5);
+    });
+
+    const FOLLOWS = CSS.BEM("diagram-edge", "band", "follows");
+    const tinted = (): string[] =>
+      ["aj", "jb", "cd"].filter((e) =>
+        query(
+          `.react-flow__edge[data-id="${e}"] .${CSS.BE("diagram-edge", "band")}`,
+        ).classList.contains(FOLLOWS),
+      );
+    const grip = (): Element =>
+      query(`.react-flow__node[data-id="j"] .${CSS.B("tee")}`);
+
+    it("should tint the lines that follow a tee under the pointer", async () => {
+      await renderSchematic(NODES, EDGES);
+      act(() => {
+        fireEvent.pointerOver(grip());
+      });
+      expect(tinted()).toEqual(["aj", "jb"]);
+      act(() => {
+        fireEvent.pointerOut(grip());
+      });
+      expect(tinted()).toEqual([]);
+    });
+
+    it("should drop the tint of a tee that goes away under the pointer", async () => {
+      const s = await renderSchematic(NODES, EDGES, ["j"]);
+      act(() => {
+        fireEvent.pointerOver(grip());
+      });
+      expect(tinted()).toEqual(["aj", "jb"]);
+      fireEvent.contextMenu(query('.react-flow__node[data-id="j"]'));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: /^Delete/, hidden: true }),
+      );
+      await waitFor(async () =>
+        expect((await s.stored()).nodes.map((n) => n.key)).not.toContain("j"),
+      );
+      s.undo();
+      await waitFor(() => {
+        grip();
+        query('.react-flow__edge[data-id="jb"]');
+      });
+      await act(async () => await frame());
+      expect(tinted()).toEqual([]);
+    });
+
+    it("should show every tee while a line is drawn", async () => {
+      await renderSchematic(NODES, EDGES);
+      const SHOWN = CSS.BM("tee", "shown");
+      expect(grip().classList).not.toContain(SHOWN);
+      const from = port("c", "1");
+      await drag(from, xy.translate(from, { x: -60, y: 100 }));
+      expect(grip().classList).toContain(SHOWN);
+      await press("Escape");
+      expect(grip().classList).not.toContain(SHOWN);
+    });
+  });
+
+  describe("order", () => {
+    // zOf returns the level React Flow draws a symbol at.
+    const zOf = (node: string): number =>
+      Number(
+        (query(`.react-flow__node[data-id="${node}"]`) as HTMLElement).style.zIndex,
+      );
+
+    const storedZ = async (s: Rendered): Promise<Record<string, number>> =>
+      Object.fromEntries((await s.stored()).nodes.map((n) => [n.key, n.zIndex]));
+
+    it("should draw a selected symbol under the lines and back over every symbol", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 100 })],
+        [],
+        ["a"],
+      );
+      await s.order("back");
+      await waitFor(async () => expect((await storedZ(s)).a).toBeLessThanOrEqual(-2));
+      // A selected symbol draws at its own level, not raised over the rest.
+      await waitFor(async () => expect(zOf("a")).toEqual((await storedZ(s)).a));
+      await s.order("front");
+      await waitFor(async () => {
+        const z = await storedZ(s);
+        expect(z.a).toBeGreaterThan(z.b);
+        expect(zOf("a")).toEqual(z.a);
+      });
+    });
+
+    it("should step a symbol forward past only the symbol it overlaps", async () => {
+      const s = await renderSchematic(
+        [
+          valve("a", { x: 100, y: 100 }),
+          valve("b", { x: 110, y: 100 }),
+          valve("c", { x: 600, y: 100 }),
+        ],
+        [],
+        ["a"],
+      );
+      await s.order("forward");
+      await waitFor(async () => {
+        const z = await storedZ(s);
+        expect(z.a).toBeGreaterThan(z.b);
+        expect(z.a).toBeLessThan(z.c);
+      });
+    });
+  });
+
+  describe("flip", () => {
+    it("should flip a valve in place, keep its line where it was, and undo in one step", async () => {
+      const s = await renderSchematic(
+        [valve("a", { x: 100, y: 100 }), valve("b", { x: 400, y: 300 })],
+        [pipe("ab", ["a", "2"], ["b", "1"])],
+        ["a"],
+      );
+      const outlet = port("a", "2");
+      const [start] = pointsOf("ab");
+      await s.flip("x");
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.find((n) => n.key === "a")?.config).toMatchObject({
+          mirrored: true,
+          orientation: "left",
+        });
+        expect(ends(edges)).toEqual(["a:1>b:1"]);
+      });
+      // The inlet now sits where the outlet was, and the line still starts there.
+      await waitFor(() => {
+        expect(near(port("a", "1"), outlet)).toBe(true);
+        expect(near(pointsOf("ab")[0], start)).toBe(true);
+      });
+      s.undo();
+      await waitFor(async () => {
+        const { nodes, edges } = await s.stored();
+        expect(nodes.find((n) => n.key === "a")?.config).toMatchObject({
+          mirrored: false,
+        });
+        expect(ends(edges)).toEqual(["a:2>b:1"]);
+      });
+    });
+  });
+});

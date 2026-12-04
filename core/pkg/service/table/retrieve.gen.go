@@ -13,8 +13,10 @@ package table
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
@@ -42,6 +44,7 @@ type indexes struct {
 	project                          *gorp.KeyReference[Key, Table, project.Key]
 	rowsCellsConfigFillColorKey      *gorp.KeyReference[Key, Table, color.Key]
 	rowsCellsConfigTextColorKey      *gorp.KeyReference[Key, Table, color.Key]
+	rowsCellsConfigChannel           *gorp.KeyReference[Key, Table, channel.Key]
 	rowsCellsConfigStalenessColorKey *gorp.KeyReference[Key, Table, color.Key]
 	search                           *gorp.SearchIndex[Key, Table]
 }
@@ -67,10 +70,18 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Table, _ group.Key) { e.Group = nil },
-			Retarget: func(e *Table, from, to group.Key) {
-				if e.Group != nil && *e.Group == from {
-					*e.Group = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
 				}
+				return nil
 			},
 		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, project.Key]{
@@ -84,10 +95,18 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
-			Retarget: func(e *Table, from, to project.Key) {
-				if e.Project != nil && *e.Project == from {
-					*e.Project = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
 				}
+				return nil
 			},
 		}),
 		rowsCellsConfigFillColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, color.Key]{
@@ -104,6 +123,9 @@ func newIndexes() indexes {
 							if v3.FillColor != nil {
 								switch v4 := v3.FillColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v4.Key)
 								}
 							}
@@ -111,6 +133,9 @@ func newIndexes() indexes {
 							if v3.FillColor != nil {
 								switch v5 := v3.FillColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v5.Key)
 								}
 							}
@@ -118,6 +143,33 @@ func newIndexes() indexes {
 					}
 				}
 				return targets
+			},
+			Locate: func(e *Table, t color.Key) []string {
+				for i21, v22 := range e.Rows {
+					for i23, v24 := range v22.Cells {
+						switch v25 := v24.Config.Variant.(type) {
+						case TextCellConfig:
+							if v25.FillColor != nil {
+								switch v26 := v25.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if v26.Key == t {
+										return []string{"rows", strconv.Itoa(i21), "cells", strconv.Itoa(i23), "config", "fill_color", "key"}
+									}
+								}
+							}
+						case ValueCellConfig:
+							if v25.FillColor != nil {
+								switch v27 := v25.FillColor.Variant.(type) {
+								case color.NamedRef:
+									if v27.Key == t {
+										return []string{"rows", strconv.Itoa(i21), "cells", strconv.Itoa(i23), "config", "fill_color", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
 			},
 			Detach: func(e *Table, t color.Key) {
 				for i11 := range e.Rows {
@@ -141,7 +193,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, from, to color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
 				for i16 := range e.Rows {
 					for i17 := range e.Rows[i16].Cells {
 						switch v18 := e.Rows[i16].Cells[i17].Config.Variant.(type) {
@@ -149,8 +206,8 @@ func newIndexes() indexes {
 							if v18.FillColor != nil {
 								switch v19 := v18.FillColor.Variant.(type) {
 								case color.NamedRef:
-									if v19.Key == from {
-										v19.Key = to
+									if t, ok := to[v19.Key]; ok {
+										v19.Key = t
 									}
 									v18.FillColor.Variant = v19
 								}
@@ -160,8 +217,8 @@ func newIndexes() indexes {
 							if v18.FillColor != nil {
 								switch v20 := v18.FillColor.Variant.(type) {
 								case color.NamedRef:
-									if v20.Key == from {
-										v20.Key = to
+									if t, ok := to[v20.Key]; ok {
+										v20.Key = t
 									}
 									v18.FillColor.Variant = v20
 								}
@@ -170,6 +227,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -221,6 +279,9 @@ func newIndexes() indexes {
 							if v3.TextColor != nil {
 								switch v4 := v3.TextColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v4.Key)
 								}
 							}
@@ -228,6 +289,9 @@ func newIndexes() indexes {
 							if v3.TextColor != nil {
 								switch v5 := v3.TextColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v5.Key)
 								}
 							}
@@ -235,6 +299,33 @@ func newIndexes() indexes {
 					}
 				}
 				return targets
+			},
+			Locate: func(e *Table, t color.Key) []string {
+				for i21, v22 := range e.Rows {
+					for i23, v24 := range v22.Cells {
+						switch v25 := v24.Config.Variant.(type) {
+						case TextCellConfig:
+							if v25.TextColor != nil {
+								switch v26 := v25.TextColor.Variant.(type) {
+								case color.NamedRef:
+									if v26.Key == t {
+										return []string{"rows", strconv.Itoa(i21), "cells", strconv.Itoa(i23), "config", "text_color", "key"}
+									}
+								}
+							}
+						case ValueCellConfig:
+							if v25.TextColor != nil {
+								switch v27 := v25.TextColor.Variant.(type) {
+								case color.NamedRef:
+									if v27.Key == t {
+										return []string{"rows", strconv.Itoa(i21), "cells", strconv.Itoa(i23), "config", "text_color", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
 			},
 			Detach: func(e *Table, t color.Key) {
 				for i11 := range e.Rows {
@@ -258,7 +349,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, from, to color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
 				for i16 := range e.Rows {
 					for i17 := range e.Rows[i16].Cells {
 						switch v18 := e.Rows[i16].Cells[i17].Config.Variant.(type) {
@@ -266,8 +362,8 @@ func newIndexes() indexes {
 							if v18.TextColor != nil {
 								switch v19 := v18.TextColor.Variant.(type) {
 								case color.NamedRef:
-									if v19.Key == from {
-										v19.Key = to
+									if t, ok := to[v19.Key]; ok {
+										v19.Key = t
 									}
 									v18.TextColor.Variant = v19
 								}
@@ -277,8 +373,8 @@ func newIndexes() indexes {
 							if v18.TextColor != nil {
 								switch v20 := v18.TextColor.Variant.(type) {
 								case color.NamedRef:
-									if v20.Key == from {
-										v20.Key = to
+									if t, ok := to[v20.Key]; ok {
+										v20.Key = t
 									}
 									v18.TextColor.Variant = v20
 								}
@@ -287,6 +383,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -324,6 +421,75 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		rowsCellsConfigChannel: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, channel.Key]{
+			Name:     "rows.cells.config.channel",
+			Table:    "channel",
+			OnDelete: gorp.Weak,
+			Kind:     gorp.Use,
+			Tag:      1, // direction read
+			Targets: func(e *Table) []channel.Key {
+				var targets []channel.Key
+				for _, v1 := range e.Rows {
+					for _, v2 := range v1.Cells {
+						switch v3 := v2.Config.Variant.(type) {
+						case ValueCellConfig:
+							if v3.Channel != 0 {
+								if targets == nil {
+									targets = make([]channel.Key, 0, len(e.Rows))
+								}
+								targets = append(targets, v3.Channel)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Table, t channel.Key) []string {
+				for i10, v11 := range e.Rows {
+					for i12, v13 := range v11.Cells {
+						switch v14 := v13.Config.Variant.(type) {
+						case ValueCellConfig:
+							if v14.Channel == t {
+								return []string{"rows", strconv.Itoa(i10), "cells", strconv.Itoa(i12), "config", "channel"}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Table, t channel.Key) {
+				for i4 := range e.Rows {
+					for i5 := range e.Rows[i4].Cells {
+						switch v6 := e.Rows[i4].Cells[i5].Config.Variant.(type) {
+						case ValueCellConfig:
+							if v6.Channel == t {
+								v6.Channel = 0
+							}
+							e.Rows[i4].Cells[i5].Config.Variant = v6
+						}
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i7 := range e.Rows {
+					for i8 := range e.Rows[i7].Cells {
+						switch v9 := e.Rows[i7].Cells[i8].Config.Variant.(type) {
+						case ValueCellConfig:
+							if t, ok := to[v9.Channel]; ok {
+								v9.Channel = t
+							}
+							e.Rows[i7].Cells[i8].Config.Variant = v9
+						}
+					}
+				}
+				return nil
+			},
+		}),
 		rowsCellsConfigStalenessColorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Table, color.Key]{
 			Name:     "rows.cells.config.staleness_color.key",
 			Table:    "color",
@@ -338,6 +504,9 @@ func newIndexes() indexes {
 							if v3.StalenessColor != nil {
 								switch v4 := v3.StalenessColor.Variant.(type) {
 								case color.NamedRef:
+									if targets == nil {
+										targets = make([]color.Key, 0, len(e.Rows))
+									}
 									targets = append(targets, v4.Key)
 								}
 							}
@@ -345,6 +514,24 @@ func newIndexes() indexes {
 					}
 				}
 				return targets
+			},
+			Locate: func(e *Table, t color.Key) []string {
+				for i17, v18 := range e.Rows {
+					for i19, v20 := range v18.Cells {
+						switch v21 := v20.Config.Variant.(type) {
+						case ValueCellConfig:
+							if v21.StalenessColor != nil {
+								switch v22 := v21.StalenessColor.Variant.(type) {
+								case color.NamedRef:
+									if v22.Key == t {
+										return []string{"rows", strconv.Itoa(i17), "cells", strconv.Itoa(i19), "config", "staleness_color", "key"}
+									}
+								}
+							}
+						}
+					}
+				}
+				return nil
 			},
 			Detach: func(e *Table, t color.Key) {
 				for i9 := range e.Rows {
@@ -361,7 +548,12 @@ func newIndexes() indexes {
 					}
 				}
 			},
-			Retarget: func(e *Table, from, to color.Key) {
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Table,
+				to map[color.Key]color.Key,
+			) error {
 				for i13 := range e.Rows {
 					for i14 := range e.Rows[i13].Cells {
 						switch v15 := e.Rows[i13].Cells[i14].Config.Variant.(type) {
@@ -369,8 +561,8 @@ func newIndexes() indexes {
 							if v15.StalenessColor != nil {
 								switch v16 := v15.StalenessColor.Variant.(type) {
 								case color.NamedRef:
-									if v16.Key == from {
-										v16.Key = to
+									if t, ok := to[v16.Key]; ok {
+										v16.Key = t
 									}
 									v15.StalenessColor.Variant = v16
 								}
@@ -379,6 +571,7 @@ func newIndexes() indexes {
 						}
 					}
 				}
+				return nil
 			},
 			Inline: func(
 				ctx context.Context,
@@ -435,6 +628,7 @@ func (i indexes) references() []gorp.Reference[Key, Table] {
 		i.project,
 		i.rowsCellsConfigFillColorKey,
 		i.rowsCellsConfigTextColorKey,
+		i.rowsCellsConfigChannel,
 		i.rowsCellsConfigStalenessColorKey,
 	}
 }
@@ -456,7 +650,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Table] {
 		return r.indexes.name.Ordered(dir)
@@ -606,8 +800,8 @@ func (r Retrieve) Entries(es *[]Table) Retrieve {
 // Limit sets the maximum number of tables to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

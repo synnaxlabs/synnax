@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package analyzer checks the semantics of a parsed Arc program. It resolves symbols,
+// infers types, and reports diagnostics before compilation.
 package analyzer
 
 import (
@@ -71,7 +73,7 @@ func checkComputedReads(ctx acontext.Context[parser.IProgramContext]) {
 		ctx.Diagnostics.Add(codes.NotConstant.Atf(
 			read.Site,
 			"cannot read '%s': its initializer is not a compile-time constant",
-			parser.PrimaryName(read.Site),
+			parser.PrimaryName(read.Site).String(),
 		))
 	}
 }
@@ -143,24 +145,20 @@ func propagateCallChannels(edges *[]acontext.CallEdge) {
 		changed = false
 		for _, edge := range resolved {
 			for id, name := range edge.Callee.Channels.Read {
-				resolvedID, resolvedName := id, name
 				if mapping, ok := edge.paramMap[int(id)]; ok {
-					resolvedID = mapping.ChannelID
-					resolvedName = mapping.ChannelName
+					id, name = mapping.ChannelID, mapping.ChannelName
 				}
-				if !lo.HasKey(edge.Caller.Channels.Read, resolvedID) {
-					edge.Caller.Channels.Read[resolvedID] = resolvedName
+				if !lo.HasKey(edge.Caller.Channels.Read, id) {
+					edge.Caller.Channels.Read[id] = name
 					changed = true
 				}
 			}
 			for id, name := range edge.Callee.Channels.Write {
-				resolvedID, resolvedName := id, name
 				if mapping, ok := edge.paramMap[int(id)]; ok {
-					resolvedID = mapping.ChannelID
-					resolvedName = mapping.ChannelName
+					id, name = mapping.ChannelID, mapping.ChannelName
 				}
-				if !lo.HasKey(edge.Caller.Channels.Write, resolvedID) {
-					edge.Caller.Channels.Write[resolvedID] = resolvedName
+				if !lo.HasKey(edge.Caller.Channels.Write, id) {
+					edge.Caller.Channels.Write[id] = name
 					changed = true
 				}
 			}
@@ -412,14 +410,15 @@ func findFuncBody(callSite antlr.ParserRuleContext) parser.IBlockContext {
 }
 
 func analyzeTopLevelAssignment(ctx acontext.Context[parser.IAssignmentContext]) {
-	name := ctx.AST.IDENTIFIER().GetText()
-	sym, err := ctx.Resolve(name)
+	target := parser.AssignmentName(ctx.AST)
+	name := target.String()
+	sym, err := ctx.ResolveName(target)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
 	}
 	if !ctx.RejectTopLevel(sym, name) {
-		sequence.RejectReactiveAssignment(ctx.Diagnostics, ctx.AST)
+		sequence.RejectReactiveAssignment(ctx)
 	}
 }
 

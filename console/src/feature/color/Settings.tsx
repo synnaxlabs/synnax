@@ -25,8 +25,14 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color as PColor, Flux, Group } from "@synnaxlabs/pluto";
-import { array, color as xcolor, compare, type record, uuid } from "@synnaxlabs/x";
-import { generateKeyBetween, generateNKeysBetween } from "fractional-indexing";
+import {
+  array,
+  color as xcolor,
+  compare,
+  fractional,
+  type record,
+  uuid,
+} from "@synnaxlabs/x";
 import pluralize from "pluralize";
 import {
   createContext,
@@ -37,10 +43,10 @@ import {
   useState,
 } from "react";
 
+import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Settings as PlatformSettings } from "@/platform/settings";
 
 const COLUMNS: List.Column[] = [
   { name: "Name", width: "minmax(24rem, 2fr)" },
@@ -264,10 +270,10 @@ const placeBefore = (
   const next = others[i].position;
   const prev = i > 0 ? others[i - 1].position : undefined;
   if (next != null && (prev == null || prev < next))
-    return [{ key: dragged, position: generateKeyBetween(prev ?? null, next) }];
+    return [{ key: dragged, position: fractional.keyBetween(prev ?? null, next) }];
   const order = others.map((c) => c.key);
   order.splice(i, 0, dragged);
-  const positions = generateNKeysBetween(null, null, order.length);
+  const positions = fractional.keysBetween(null, null, order.length);
   const current = new Map(palette.map((c) => [c.key, c.position]));
   return order.flatMap((key, j) =>
     current.get(key) === positions[j] ? [] : [{ key, position: positions[j] }],
@@ -287,7 +293,7 @@ const ItemContent = (props: List.ItemProps<color.Key>): ReactElement | null => {
   const name = Form.useField<string>(path.name);
   const { get } = Form.useContext();
   const canUpdate = Access.useUpdateGranted(color.resourceID(itemKey));
-  const itemClass = PlatformSettings.useItemClass(itemKey);
+  const itemClass = Collection.useItemClass(itemKey);
   const [over, setOver] = useState(false);
   const { startDrag, onDragEnd, onDragOver, onDrop } = Haul.useDragAndDrop({
     type: HAUL_TYPE,
@@ -391,7 +397,7 @@ interface NewColorNameProps extends Input.Control<string> {
 }
 
 const NewColorName = ({ onSave, ...rest }: NewColorNameProps): ReactElement => {
-  const onKeyDown = PlatformSettings.useCreateKeyDown(onSave);
+  const onKeyDown = Collection.useCreateKeyDown(onSave);
   return (
     <Input.Text
       placeholder="Color name"
@@ -424,11 +430,7 @@ const NewColorForm = ({
     if (variant !== "loading") save();
   };
   return (
-    <PlatformSettings.CreateProvider
-      close={onClose}
-      creating={onCreated}
-      created={onCreated}
-    >
+    <Collection.CreateProvider close={onClose} creating={onCreated} created={onCreated}>
       <Form.Form<typeof PColor.createFormSchema> {...form}>
         <div className={CSS.BE("color-settings", "form")}>
           <span className={CSS.BE("color-settings", "form-check")} />
@@ -448,16 +450,16 @@ const NewColorForm = ({
             </List.Cell>
             <List.Cell>
               <Flex.Box x align="center" justify="between">
-                <Text.Text level="small" variant="code" color={8}>
+                <Text.Text level="small" color={8}>
                   Auto
                 </Text.Text>
-                <PlatformSettings.CreateActions onSave={handleSave} status={variant} />
+                <Collection.CreateActions onSave={handleSave} status={variant} />
               </Flex.Box>
             </List.Cell>
           </List.Cells>
         </div>
       </Form.Form>
-    </PlatformSettings.CreateProvider>
+    </Collection.CreateProvider>
   );
 };
 
@@ -472,7 +474,7 @@ const NewColor = ({ colors, ...rest }: NewColorProps): ReactElement => {
     const next = colors.find(
       (c) => c.position != null && (after == null || c.position > after),
     );
-    return generateKeyBetween(after, next?.position ?? null);
+    return fractional.keyBetween(after, next?.position ?? null);
   };
   return <NewColorForm key={last} position={position} onCreated={setLast} {...rest} />;
 };
@@ -483,7 +485,7 @@ interface NewPaletteProps {
 }
 
 const NewPalette = ({ onCreated }: NewPaletteProps): ReactElement => {
-  const { close } = PlatformSettings.useCreate();
+  const { close } = Collection.useCreate();
   const { updateAsync } = PColor.useCreatePalette();
   const handleSave = async (name: string): Promise<boolean> => {
     const key = uuid.create();
@@ -492,9 +494,9 @@ const NewPalette = ({ onCreated }: NewPaletteProps): ReactElement => {
     return created;
   };
   return (
-    <PlatformSettings.CreateFrame>
+    <Collection.CreateFrame>
       <PaletteName saveLabel="Create" onSave={handleSave} onClose={close} />
-    </PlatformSettings.CreateFrame>
+    </Collection.CreateFrame>
   );
 };
 
@@ -706,7 +708,7 @@ export const Settings = (): ReactElement => {
   }
   return (
     <Context value={{ shipped, palettes, members, move }}>
-      <PlatformSettings.Table<color.Key, color.Named>
+      <Collection.Table<color.Key, color.Named>
         list={{ ...list, data }}
         columns={COLUMNS}
         noun="colors"
@@ -721,7 +723,7 @@ export const Settings = (): ReactElement => {
           if (n != null) return <NewColor key={key} {...n} />;
           return <Item key={key} {...p} />;
         }}
-      </PlatformSettings.Table>
+      </Collection.Table>
     </Context>
   );
 };

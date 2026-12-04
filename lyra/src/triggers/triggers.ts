@@ -72,7 +72,15 @@ export const isAlphanumericKey = (key: Key): key is AlphanumericKey =>
 
 // The printable keys outside the alphanumeric set. Every other Key names an action
 // (Enter, Escape, the arrows) rather than a character.
-const PUNCTUATION_KEYS_SET = new Set<Key>(["Equal", "Minus", "Period", "Space"]);
+const PUNCTUATION_KEYS_SET = new Set<Key>([
+  "BracketLeft",
+  "BracketRight",
+  "Equal",
+  "Minus",
+  "Period",
+  "Quote",
+  "Space",
+]);
 
 /** @returns whether pressing the key types a character. */
 export const isTextEntryKey = (key: Key): boolean =>
@@ -94,6 +102,9 @@ export const KEYS = [
   "Equal",
   "Minus",
   "Period",
+  "Quote",
+  "BracketLeft",
+  "BracketRight",
   "PageUp",
   "PageDown",
   "End",
@@ -202,6 +213,12 @@ export interface Event {
    * level that have not yet been notified still receive the event.
    */
   stopPropagation: () => void;
+  /**
+   * Stops the browser default of the press or release, such as the page zoom on Control
+   * and =. The repeats of a held key keep the default of their press stopped. A release
+   * that has no event of its own ignores the call.
+   */
+  preventDefault: () => void;
 }
 
 /** A callback that is fired when a trigger is activated. */
@@ -391,7 +408,15 @@ export const compareModeConfigs = <K extends string | number | symbol>(
   if (a.defaultMode !== b.defaultMode) return false;
   const aKeys = record.keys(a.modes);
   if (aKeys.length !== record.keys(b.modes).length) return false;
-  return aKeys.every((k) => array.equalUnordered(a.modes[k], b.modes[k]));
+  return aKeys.every((k) => {
+    const aTriggers = a.modes[k];
+    const bTriggers = b.modes[k];
+    return (
+      bTriggers != null &&
+      aTriggers.length === bTriggers.length &&
+      aTriggers.every((t, i) => array.equalUnordered(t, bTriggers[i]))
+    );
+  });
 };
 
 /**
@@ -432,6 +457,6 @@ export const PASTE: Trigger = ["Control", "V"];
 /** The standard group shortcut. */
 export const GROUP: Trigger = ["Control", "G"];
 /** The standard ungroup shortcut. */
-export const UNGROUP: Trigger = ["Control", "U"];
+export const UNGROUP: Trigger = ["Control", "Shift", "G"];
 /** The escape key on its own. */
 export const ESCAPE: Trigger = ["Escape"];

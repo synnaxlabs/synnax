@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@/telem/telem";
+import { type CrudeTimeSpan, TimeSpan, TimeStamp } from "@/telem/time";
 
 /**
  * Calculates and tracks clock skew between two systems using a midpoint synchronization

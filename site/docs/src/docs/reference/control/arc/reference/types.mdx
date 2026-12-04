@@ -92,11 +92,11 @@ func high() {p f64} u8 {
 tank_pt -> high() -> tank_high
 ```
 
-| Cast                                         | Compiler message                                                                                                          |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| To `bool`, `bool(x)`                         | `invalid cast: boolean conversions are not supported; define the comparison explicitly, e.g. x != 0 or abs(x - 1) < 0.01` |
-| From `str`, `i64(s)`                         | `invalid cast: cannot cast str to i64`                                                                                    |
-| `bool` to a number other than `u8`, `i32(b)` | Warning: `bool cast: bool to i32 is experimental; a future release may only allow bool to u8`                             |
+| Cast                                         | Compiler message                                                                              |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| To `bool`, `bool(x)`                         | `invalid cast: boolean conversions are not supported; define the comparison explicitly`       |
+| From `str`, `i64(s)`                         | `invalid cast: cannot cast str to i64`                                                        |
+| `bool` to a number other than `u8`, `i32(b)` | Warning: `bool cast: bool to i32 is experimental; a future release may only allow bool to u8` |
 
 <Divider.Divider x />
 

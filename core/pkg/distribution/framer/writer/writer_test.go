@@ -24,8 +24,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
@@ -49,9 +49,10 @@ var _ = Describe("Writer", func() {
 			})
 			Specify(fmt.Sprintf("Scenario: %v - Happy Path", i), func(ctx SpecContext) {
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  s.keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           s.keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(writer.Write(frame.NewMulti(
 					s.keys,
@@ -105,9 +106,10 @@ var _ = Describe("Writer", func() {
 		})
 		It("Should write and read persisted string data", func(ctx SpecContext) {
 			w := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  s.keys,
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           s.keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(
 				s.keys,
@@ -139,9 +141,10 @@ var _ = Describe("Writer", func() {
 			)[0]
 			keys := []channel.Key{idxCh.Key(), floatCh.Key(), strCh.Key()}
 			w := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: 20 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           keys,
+				Start:          20 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(
 				keys,
@@ -179,6 +182,7 @@ var _ = Describe("Writer", func() {
 					Authorities:       []control.Authority{control.AuthorityAbsolute},
 					ErrOnUnauthorized: new(true),
 					Sync:              new(true),
+					ControlSubject:    testSubject,
 				}
 				cCtx, cancel := context.WithCancel(ctx)
 				defer cancel()
@@ -217,18 +221,28 @@ var _ = Describe("Writer", func() {
 		})
 		It("Should return an error if no keys are provided", func(ctx SpecContext) {
 			Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  []channel.Key{},
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           []channel.Key{},
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			})).Error().To(MatchError(ContainSubstring("keys: must be non-empty")))
+		})
+		It("Should return an error if the subject has no name", func(ctx SpecContext) {
+			Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
+				ControlSubject: control.Subject{Key: "unnamed"},
+				Keys:           s.keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+			})).Error().To(MatchError(ContainSubstring("control_subject.name: required")))
 		})
 		It(
 			"Should return an error if a provided key has no storage channel",
 			func(ctx SpecContext) {
 				Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  []channel.Key{channel.NewKey(1, 22), s.keys[0]},
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           []channel.Key{channel.NewKey(1, 22), s.keys[0]},
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				})).Error().To(SatisfyAll(
 					MatchError(query.ErrNotFound),
 					MatchError(ContainSubstring("not found")),
@@ -237,16 +251,47 @@ var _ = Describe("Writer", func() {
 		)
 	})
 
-	Describe("Free Write Group Propagation", func() {
-		It(
+	Describe("Requests", func() {
+		It("Should reject an unknown command", func(ctx SpecContext) {
+			host := testutil.NewNode(ctx)
+			keys := channel.KeysFromChannels(
+				MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:     "unknown_time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}})),
+			)
+			w := MustSucceed(host.Framer.NewStreamWriter(ctx, writer.Config{
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				ControlSubject: testSubject,
+			}))
+			sCtx, cancel := signal.Isolated()
+			defer cancel()
+			in, out := confluencetestutil.Attach(w, 1)
+			w.Flow(sCtx, confluence.CloseOutputInletsOnExit())
+			in.Inlet() <- writer.Request{Command: writer.Command(9)}
+			var res writer.Response
+			Eventually(out.Outlet()).Should(Receive(&res))
+			Expect(res.Err).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("invalid writer command")),
+			))
+			in.Close()
+			Expect(sCtx.Wait()).To(MatchError(validate.ErrValidation))
+		})
+	})
+
+	Describe("Write Group Propagation", func() {
+		DescribeTable(
 			"Should propagate the writer's group to the streamer response",
-			func(ctx SpecContext) {
-				s := DeferClose(freeWriterScenario(ctx))
+			func(ctx SpecContext, open func(context.Context) scenario) {
+				s := DeferClose(open(ctx))
 				streamer := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
 					Keys:        s.keys,
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 10)
+				_, out := confluencetestutil.Attach(streamer, 10)
 				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				streamer.Flow(sCtx)
@@ -256,7 +301,7 @@ var _ = Describe("Writer", func() {
 					Keys:           s.keys,
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
-					ControlSubject: control.Subject{Group: 42},
+					ControlSubject: control.Subject{Group: 42, Name: "test_writer"},
 				}))
 				Expect(w.Write(frame.NewMulti(
 					s.keys,
@@ -269,25 +314,28 @@ var _ = Describe("Writer", func() {
 				Eventually(out.Outlet()).Should(Receive(&res))
 				Expect(res.Group).To(Equal(uint32(42)))
 			},
+			Entry("Storage", storageScenario),
+			Entry("Free", freeWriterScenario),
 		)
-		It(
+		DescribeTable(
 			"Should set group to zero when the writer has no group",
-			func(ctx SpecContext) {
-				s := DeferClose(freeWriterScenario(ctx))
+			func(ctx SpecContext, open func(context.Context) scenario) {
+				s := DeferClose(open(ctx))
 				streamer := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
 					Keys:        s.keys,
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 10)
+				_, out := confluencetestutil.Attach(streamer, 10)
 				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(out.Outlet()).Should(Receive(&res))
 				w := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  s.keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           s.keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(
 					s.keys,
@@ -300,6 +348,8 @@ var _ = Describe("Writer", func() {
 				Eventually(out.Outlet()).Should(Receive(&res))
 				Expect(res.Group).To(Equal(uint32(0)))
 			},
+			Entry("Storage", storageScenario),
+			Entry("Free", freeWriterScenario),
 		)
 	})
 
@@ -312,7 +362,7 @@ var _ = Describe("Writer", func() {
 					Keys:        s.keys,
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 10)
+				_, out := confluencetestutil.Attach(streamer, 10)
 				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				streamer.Flow(sCtx)
@@ -322,13 +372,13 @@ var _ = Describe("Writer", func() {
 					Keys:           s.keys,
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
-					ControlSubject: control.Subject{Group: 10},
+					ControlSubject: control.Subject{Group: 10, Name: "test_writer"},
 				}))
 				w2 := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
 					Keys:           s.keys,
 					Start:          10 * telem.SecondTS,
 					Sync:           new(true),
-					ControlSubject: control.Subject{Group: 20},
+					ControlSubject: control.Subject{Group: 20, Name: "test_writer"},
 				}))
 				Expect(w1.Write(frame.NewMulti(
 					s.keys,
@@ -383,9 +433,10 @@ var _ = Describe("Writer", func() {
 					})
 				}
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frameAt(10, 11))).To(BeTrue())
 				MustCommit(w)
@@ -393,10 +444,11 @@ var _ = Describe("Writer", func() {
 				Expect(w.Write(frameAt(20, 21))).To(BeTrue())
 				MustCommit(w)
 				fill := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 12 * telem.SecondTS,
-					Mode:  ts.WriterModePersistOnly,
-					Sync:  new(true),
+					Keys:           keys,
+					Start:          12 * telem.SecondTS,
+					Mode:           cesium.WriterModePersistOnly,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(fill.Write(frameAt(12, 13))).To(BeTrue())
 				MustCommit(fill)
@@ -416,14 +468,14 @@ var _ = Describe("Writer", func() {
 					}})),
 				)
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "low"},
+					ControlSubject: control.Subject{Key: "low", Name: "low"},
 					Keys:           keys,
 					Start:          10 * telem.SecondTS,
 					Authorities:    []control.Authority{1},
 					Sync:           new(true),
 				}))
 				holder := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "high"},
+					ControlSubject: control.Subject{Key: "high", Name: "high"},
 					Keys:           keys,
 					Start:          10 * telem.SecondTS,
 					Authorities:    []control.Authority{control.AuthorityAbsolute},
@@ -456,21 +508,24 @@ var _ = Describe("Writer", func() {
 				MustSucceed(gw.CreateChannels(ctx, channels)),
 			)
 			live := MustSucceed(gw.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys[:1],
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				ControlSubject: control.Subject{Key: "live", Name: "Live"},
+				Keys:           keys[:1],
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
 			}))
 			fill := MustSucceed(gw.Framer.OpenWriter(ctx, writer.Config{
 				Keys:             keys,
 				Start:            1 * telem.SecondTS,
-				Mode:             ts.WriterModePersistOnly,
+				Mode:             cesium.WriterModePersistOnly,
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
+				ControlSubject:   testSubject,
 			}))
 			Expect(fill.Write(frame.NewMulti(keys, series))).To(BeTrue())
 			Expect(fill.Commit()).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("cannot write to time range")),
+				MatchError(ContainSubstring("because writer [Live]<live> holds it")),
 			))
 			Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 			Expect(live.Close()).To(Succeed())
@@ -492,7 +547,7 @@ var _ = Describe("Writer", func() {
 					})
 				}
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject:   control.Subject{Key: "low"},
+					ControlSubject:   control.Subject{Key: "low", Name: "low"},
 					Keys:             keys,
 					Start:            10 * telem.SecondTS,
 					Authorities:      []control.Authority{1},
@@ -501,7 +556,7 @@ var _ = Describe("Writer", func() {
 				}))
 				Expect(w.Write(frameAt(10))).To(BeTrue())
 				holder := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					ControlSubject: control.Subject{Key: "high"},
+					ControlSubject: control.Subject{Key: "high", Name: "high"},
 					Keys:           channel.Keys{keys[0]},
 					Start:          10 * telem.SecondTS,
 					Authorities:    []control.Authority{control.AuthorityAbsolute},
@@ -526,16 +581,18 @@ var _ = Describe("Writer", func() {
 			}}))[0]
 			keys := channel.Keys{idx.Key()}
 			live := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  keys,
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				ControlSubject: control.Subject{Key: "live", Name: "Live"},
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
 			}))
 			fill := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 				Keys:             keys,
 				Start:            1 * telem.SecondTS,
-				Mode:             ts.WriterModePersistOnly,
+				Mode:             cesium.WriterModePersistOnly,
 				EnableAutoCommit: new(false),
 				Sync:             new(true),
+				ControlSubject:   testSubject,
 			}))
 			Expect(fill.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesSecondsTSV(1, 30),
@@ -543,20 +600,348 @@ var _ = Describe("Writer", func() {
 			Expect(fill.EndDomain(keys)).Error().To(And(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("cannot write to time range")),
+				MatchError(ContainSubstring("because writer [Live]<live> holds it")),
 			))
 			Expect(fill.Close()).To(MatchError(validate.ErrValidation))
 			Expect(live.Close()).To(Succeed())
 		})
+		It(
+			"Should name the writer that holds the time range of a write that fails",
+			func(ctx SpecContext) {
+				host := testutil.NewNode(ctx)
+				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:        "time",
+					IsIndex:     true,
+					DataType:    telem.TimestampT,
+					Leaseholder: 1,
+				}}))[0]
+				keys := channel.Keys{idx.Key()}
+				live := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: control.Subject{Key: "live", Name: "Live"},
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+				}))
+				fill := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: testSubject,
+					Keys:           keys,
+					Start:          1 * telem.SecondTS,
+					Mode:           cesium.WriterModePersistOnly,
+					Sync:           new(true),
+				}))
+				Expect(fill.Write(frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(1, 30),
+				}))).Error().To(And(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("cannot write to time range")),
+					MatchError(
+						ContainSubstring("because writer [Live]<live> holds it"),
+					),
+				))
+				Expect(fill.Close()).To(MatchError(validate.ErrValidation))
+				Expect(live.Close()).To(Succeed())
+			},
+		)
 		It("Should acknowledge a writer of free channels", func(ctx SpecContext) {
 			s := freeWriterScenario(ctx)
 			defer func() { Expect(s.Close()).To(Succeed()) }()
 			w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  s.keys,
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           s.keys,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			}))
 			Expect(w.EndDomain(s.keys)).To(BeTrue())
 			Expect(w.Close()).To(Succeed())
+		})
+	})
+
+	Describe("Control", func() {
+		DescribeTable(
+			"Should report a refused write once and keep the end of a commit with control",
+			func(ctx SpecContext, sync bool) {
+				host := testutil.NewNode(ctx)
+				keys := channel.KeysFromChannels(
+					MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+						Name:     "refused_time",
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					}})),
+				)
+				open := func(key string, authority control.Authority) *writer.Writer {
+					GinkgoHelper()
+					return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+						ControlSubject: control.Subject{
+							Key:  key,
+							Name: "test_writer",
+						},
+						Keys:             keys,
+						Start:            10 * telem.SecondTS,
+						Authorities:      []control.Authority{authority},
+						EnableAutoCommit: new(false),
+						Sync:             new(sync),
+					}))
+				}
+				frameAt := func(second telem.TimeStamp) frame.Frame {
+					return frame.NewMulti(
+						keys,
+						[]telem.Series{telem.NewSeriesSecondsTSV(second)},
+					)
+				}
+				low := open("low", 1)
+				Expect(low.Write(frameAt(10))).To(BeTrue())
+				Expect(MustCommit(low)).To(Equal(10*telem.SecondTS + 1))
+				high := open("high", 2)
+				Expect(low.Write(frameAt(11))).To(Equal(!sync))
+				// A synchronous command orders the write before control returns.
+				Expect(low.SetAuthority(writer.Config{
+					Authorities:    []control.Authority{1},
+					ControlSubject: testSubject,
+				})).To(Succeed())
+				Expect(high.Close()).To(Succeed())
+				Expect(low.Write(frameAt(12))).To(BeTrue())
+				end, authorized := MustSucceed2(low.Commit())
+				Expect(authorized).To(BeFalse())
+				Expect(end).To(Equal(12*telem.SecondTS + 1))
+				Expect(low.Write(frameAt(13))).To(BeTrue())
+				Expect(MustCommit(low)).To(Equal(13*telem.SecondTS + 1))
+				Expect(low.Close()).To(Succeed())
+				iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+				Expect(iter.Value().SeriesAt(0).Len()).To(Equal(int64(3)))
+				Expect(iter.Close()).To(Succeed())
+			},
+			Entry("sync", true),
+			Entry("async", false),
+		)
+		It(
+			"Should hand off control to a waiting writer when a writer's context is canceled",
+			func(ctx SpecContext) {
+				host := testutil.NewNode(ctx)
+				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:     "handoff_time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}}))[0]
+				data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:       "handoff",
+					DataType:   telem.Int16T,
+					LocalIndex: idx.LocalKey,
+				}}))[0]
+				keys := channel.Keys{idx.Key(), data.Key()}
+				frameAt := func(values []int16, seconds ...telem.TimeStamp) frame.Frame {
+					return frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesSecondsTSV(seconds...),
+						telem.NewSeries(values),
+					})
+				}
+				open := func(
+					ctx context.Context,
+					key string,
+					authority control.Authority,
+				) *writer.Writer {
+					GinkgoHelper()
+					return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+						ControlSubject: control.Subject{Key: key, Name: "test_writer"},
+						Keys:           keys,
+						Start:          10 * telem.SecondTS,
+						Authorities:    []control.Authority{authority},
+						Sync:           new(true),
+					}))
+				}
+				firstCtx, cancel := context.WithCancel(ctx)
+				defer cancel()
+				first := open(firstCtx, "first", control.AuthorityAbsolute-2)
+				second := open(ctx, "second", control.AuthorityAbsolute-3)
+				Expect(first.Write(frameAt([]int16{1, 2, 3}, 10, 11, 12))).To(BeTrue())
+				cancel()
+				Expect(first.Close()).To(Succeed())
+				Expect(second.Write(frameAt([]int16{4, 5, 6}, 13, 14, 15))).To(BeTrue())
+				Expect(MustCommit(second)).To(Equal(15*telem.SecondTS + 1))
+				Expect(second.Close()).To(Succeed())
+				iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+					Keys:   channel.Keys{data.Key()},
+					Bounds: telem.TimeRangeMax,
+				}))
+				Expect(iter.SeekFirst()).To(BeTrue())
+				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+				fr := iter.Value()
+				Expect(fr.KeysSlice()).To(ConsistOf(idx.Key(), data.Key()))
+				values := fr.Get(data.Key()).Series
+				Expect(values).To(HaveLen(1))
+				Expect(values[0].Data).To(Equal(
+					telem.NewSeriesV[int16](1, 2, 3, 4, 5, 6).Data,
+				))
+				Expect(iter.Close()).To(Succeed())
+			},
+		)
+		Describe("Lost control of the index", func() {
+			var (
+				host        testutil.Node
+				keys        channel.Keys
+				both, index frameBuilder
+			)
+			BeforeEach(func(ctx SpecContext) {
+				host = testutil.NewNode(ctx)
+				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:     "pending_time",
+					IsIndex:  true,
+					DataType: telem.TimestampT,
+				}}))[0]
+				data := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+					Name:       "pending",
+					DataType:   telem.Int64T,
+					LocalIndex: idx.LocalKey,
+				}}))[0]
+				keys = channel.Keys{idx.Key(), data.Key()}
+				both = func(values []int64, at ...telem.TimeStamp) frame.Frame {
+					return frame.NewMulti(keys, []telem.Series{
+						telem.NewSeriesSecondsTSV(at...),
+						telem.NewSeries(values),
+					})
+				}
+				index = func(_ []int64, at ...telem.TimeStamp) frame.Frame {
+					return frame.NewUnary(keys[0], telem.NewSeriesSecondsTSV(at...))
+				}
+			})
+			open := func(
+				ctx SpecContext,
+				key string,
+				authority control.Authority,
+				keys channel.Keys,
+			) *writer.Writer {
+				GinkgoHelper()
+				return MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject:   control.Subject{Key: key, Name: key},
+					Keys:             keys,
+					Start:            10 * telem.SecondTS,
+					Authorities:      []control.Authority{authority},
+					EnableAutoCommit: new(false),
+					Sync:             new(true),
+				}))
+			}
+			// openFirst opens the first writer and writes four samples with control.
+			openFirst := func(ctx SpecContext) *writer.Writer {
+				GinkgoHelper()
+				w := open(ctx, "first", 100, keys)
+				Expect(w.Write(both([]int64{1, 2, 3, 4}, 10, 11, 12, 13))).To(BeTrue())
+				return w
+			}
+			expectLengths := func(ctx SpecContext, idxLen, dataLen int64) {
+				GinkgoHelper()
+				lengths := map[channel.Key]int64{}
+				iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+					Keys:   keys,
+					Bounds: telem.TimeRangeMax,
+				}))
+				for ok := iter.SeekFirst(); ok && iter.Next(telem.TimeSpanMax); {
+					for _, key := range keys {
+						lengths[key] += iter.Value().Get(key).Len()
+					}
+				}
+				Expect(iter.Close()).To(Succeed())
+				Expect(lengths[keys[0]]).To(Equal(idxLen))
+				Expect(lengths[keys[1]]).To(Equal(dataLen))
+			}
+			DescribeTable(
+				"Should keep data and its index consistent after a refused commit",
+				func(
+					ctx SpecContext,
+					after func(w1, w2 *writer.Writer, both, index frameBuilder),
+					idxLen, dataLen int64,
+				) {
+					w1 := openFirst(ctx)
+					w2 := open(ctx, "second", 200, channel.Keys{keys[0]})
+					_, authorized := MustSucceed2(w1.Commit())
+					Expect(authorized).To(BeFalse())
+					after(w1, w2, both, index)
+					expectLengths(ctx, idxLen, dataLen)
+				},
+				Entry(
+					"commit the index and the data after control comes back",
+					func(w1, w2 *writer.Writer, _, _ frameBuilder) {
+						Expect(w2.Close()).To(Succeed())
+						_, authorized := MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeTrue())
+						Expect(w1.Close()).To(Succeed())
+					},
+					int64(4), int64(4),
+				),
+				Entry(
+					"commit the index and the data on the second commit after a "+
+						"refused write",
+					func(w1, w2 *writer.Writer, both, _ frameBuilder) {
+						Expect(w1.Write(both([]int64{5}, 14))).To(BeFalse())
+						Expect(w2.Close()).To(Succeed())
+						_, authorized := MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeFalse(), "reports the refused write")
+						_, authorized = MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeTrue())
+						Expect(w1.Close()).To(Succeed())
+					},
+					int64(4), int64(4),
+				),
+				Entry(
+					"commit the data on the second retry after a refused write",
+					func(w1, w2 *writer.Writer, both, index frameBuilder) {
+						Expect(w1.Write(both([]int64{5}, 20))).To(BeFalse())
+						Expect(w2.Write(index(nil, 14))).To(BeTrue())
+						MustSucceed2(w2.Commit())
+						Expect(w2.Close()).To(Succeed())
+						_, authorized := MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeFalse(), "reports the refused write")
+						_, authorized = MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeTrue())
+						Expect(w1.Close()).To(Succeed())
+					},
+					int64(5), int64(4),
+				),
+				Entry(
+					"commit the data on a retry after another writer commits the index",
+					func(w1, w2 *writer.Writer, _, index frameBuilder) {
+						Expect(w2.Write(index(nil, 14))).To(BeTrue())
+						MustSucceed2(w2.Commit())
+						Expect(w2.Close()).To(Succeed())
+						_, authorized := MustSucceed2(w1.Commit())
+						Expect(authorized).To(BeTrue())
+						Expect(w1.Close()).To(Succeed())
+					},
+					int64(5), int64(4),
+				),
+				Entry(
+					"commit the data with a later write",
+					func(w1, w2 *writer.Writer, both, index frameBuilder) {
+						Expect(w2.Write(index(nil, 14))).To(BeTrue())
+						MustSucceed2(w2.Commit())
+						Expect(w2.Close()).To(Succeed())
+						Expect(w1.Write(both([]int64{5}, 15))).To(BeTrue())
+						MustSucceed2(w1.Commit())
+						Expect(w1.Close()).To(Succeed())
+					},
+					int64(6), int64(5),
+				),
+			)
+			It(
+				"Should store nothing on the commit after a refused write and store "+
+					"the data written before it on the next commit",
+				func(ctx SpecContext) {
+					w1 := openFirst(ctx)
+					w2 := open(ctx, "second", 200, channel.Keys{keys[0]})
+					Expect(w1.Write(both([]int64{5}, 14))).To(BeFalse())
+					Expect(w2.Close()).To(Succeed())
+					_, authorized := MustSucceed2(w1.Commit())
+					Expect(authorized).To(BeFalse(), "reports the refused write")
+					expectLengths(ctx, 0, 0)
+					_, authorized = MustSucceed2(w1.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(w1.Close()).To(Succeed())
+					expectLengths(ctx, 4, 4)
+				},
+			)
 		})
 	})
 
@@ -580,8 +965,9 @@ var _ = Describe("Writer", func() {
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 					Keys:             keys,
 					Start:            10 * telem.SecondTS,
-					Mode:             ts.WriterModePersistOnly,
+					Mode:             cesium.WriterModePersistOnly,
 					EnableAutoCommit: new(false),
+					ControlSubject:   testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesV[int64](1, 2, 3),
@@ -617,8 +1003,9 @@ var _ = Describe("Writer", func() {
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
 					Keys:             keys,
 					Start:            10 * telem.SecondTS,
-					Mode:             ts.WriterModePersistOnly,
+					Mode:             cesium.WriterModePersistOnly,
 					EnableAutoCommit: new(false),
+					ControlSubject:   testSubject,
 				}))
 				Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeriesSecondsTSV(13, 12, 11),
@@ -635,6 +1022,39 @@ var _ = Describe("Writer", func() {
 				Eventually(committed).Should(BeClosed())
 				Expect(w.Close()).To(MatchError(ContainSubstring("index out of order")))
 			},
+		)
+		DescribeTable(
+			"Should not stream the writes of a persist-only writer",
+			func(ctx SpecContext, open func(context.Context) scenario) {
+				s := DeferClose(open(ctx))
+				streamer := MustSucceed(s.dist.Framer.NewStreamer(framer.StreamerConfig{
+					Keys:        s.keys,
+					SendOpenAck: new(true),
+				}))
+				_, out := confluencetestutil.Attach(streamer, 10)
+				sCtx, cancel := signal.WithCancel(ctx)
+				defer cancel()
+				streamer.Flow(sCtx)
+				Eventually(out.Outlet()).Should(Receive())
+				w := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
+					Keys:           s.keys,
+					Start:          10 * telem.SecondTS,
+					Mode:           cesium.WriterModePersistOnly,
+					Sync:           new(true),
+					ControlSubject: testSubject,
+				}))
+				Expect(w.Write(frame.NewMulti(
+					s.keys,
+					[]telem.Series{
+						telem.NewSeriesV[int64](1, 2, 3),
+						telem.NewSeriesV[int64](3, 4, 5),
+						telem.NewSeriesV[int64](5, 6, 7),
+					},
+				))).To(BeTrue())
+				Consistently(out.Outlet()).ShouldNot(Receive())
+			},
+			Entry("Storage", storageScenario),
+			Entry("Free", freeWriterScenario),
 		)
 	})
 
@@ -658,10 +1078,11 @@ var _ = Describe("Writer", func() {
 
 				before := telem.Now()
 				w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-					Keys:      []channel.Key{data.Key()},
-					Sync:      new(true),
-					AutoIndex: new(true),
-					Start:     1 * telem.SecondTS,
+					Keys:           []channel.Key{data.Key()},
+					Sync:           new(true),
+					AutoIndex:      new(true),
+					Start:          1 * telem.SecondTS,
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(
 					data.Key(),
@@ -722,20 +1143,21 @@ var _ = Describe("Writer", func() {
 					Keys:        keys,
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 10)
+				_, out := confluencetestutil.Attach(streamer, 10)
 				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetFreeIndexResolver(indexResolver{
+				s.dist.Framer.SetChannelResolver(indexResolver{
 					idxCh.Key():  idxCh.Key(),
 					dataCh.Key(): idxCh.Key(),
 				})
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				data := telem.NewSeriesV[float32](1, 2)
 				idx := telem.NewSeriesSecondsTSV(10*telem.SecondTS, 11*telem.SecondTS)
@@ -752,7 +1174,9 @@ var _ = Describe("Writer", func() {
 				groupDomain := writtenData.Alignment.DomainIndex()
 				Expect(groupDomain).To(BeNumerically(
 					">=",
-					MustSucceed(cesium.NewAlignmentCounter().Next()).DomainIndex(),
+					MustSucceed(
+						telem.NewAlignmentCounter(telem.LeadingDomain).Next(),
+					).DomainIndex(),
 				))
 				Expect(writtenData.Alignment.SampleIndex()).To(BeEquivalentTo(0))
 				Expect(writtenIdx.Alignment).To(Equal(writtenData.Alignment))
@@ -791,17 +1215,18 @@ var _ = Describe("Writer", func() {
 					Keys:        keys,
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 10)
+				_, out := confluencetestutil.Attach(streamer, 10)
 				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetFreeIndexResolver(indexResolver{})
+				s.dist.Framer.SetChannelResolver(indexResolver{})
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				data := telem.NewSeriesV[int64](1, 2)
 				data.TimeRange = telem.TimeRange{
@@ -836,17 +1261,18 @@ var _ = Describe("Writer", func() {
 					Keys:        keys,
 					SendOpenAck: new(true),
 				}))
-				_, out := confluence.Attach(streamer, 10)
+				_, out := confluencetestutil.Attach(streamer, 10)
 				sCtx, cancel := signal.WithCancel(ctx)
 				defer cancel()
 				streamer.Flow(sCtx)
 				var res framer.StreamerResponse
 				Eventually(out.Outlet()).Should(Receive(&res))
-				s.dist.Framer.SetFreeIndexResolver(indexResolver{})
+				s.dist.Framer.SetChannelResolver(indexResolver{})
 				writer := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				Expect(writer.Write(frame.NewMulti(
 					channel.Keys{ch.Key(), ch.Key()},
@@ -880,12 +1306,13 @@ var _ = Describe("Writer", func() {
 					Virtual:     true,
 				}
 				ch = MustSucceed(s.dist.CreateChannels(ctx, []channel.Channel{ch}))[0]
-				s.dist.Framer.SetFreeIndexResolver(nil)
+				s.dist.Framer.SetChannelResolver(nil)
 				Expect(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  channel.Keys{ch.Key()},
-					Start: 10 * telem.SecondTS,
+					Keys:           channel.Keys{ch.Key()},
+					Start:          10 * telem.SecondTS,
+					ControlSubject: testSubject,
 				})).Error().To(MatchError(
-					ContainSubstring("no free index resolver configured"),
+					ContainSubstring("no channel resolver configured"),
 				))
 			},
 		)
@@ -915,9 +1342,10 @@ var _ = Describe("Writer", func() {
 			var res framer.StreamerResponse
 			Eventually(out.Outlet()).Should(Receive(&res))
 			w := MustOpen(s.dist.Framer.OpenWriter(ctx, writer.Config{
-				Keys:  unique,
-				Start: 10 * telem.SecondTS,
-				Sync:  new(true),
+				Keys:           unique,
+				Start:          10 * telem.SecondTS,
+				Sync:           new(true),
+				ControlSubject: testSubject,
 			}))
 			for i := range series {
 				series[i].TimeRange = telem.TimeRange{
@@ -1083,7 +1511,7 @@ var _ = Describe("Writer", func() {
 					},
 				}))
 				data, unindexed := created[0], created[1]
-				s.dist.Framer.SetFreeIndexResolver(indexResolver{
+				s.dist.Framer.SetChannelResolver(indexResolver{
 					idx.Key():  idx.Key(),
 					data.Key(): idx.Key(),
 				})
@@ -1119,20 +1547,24 @@ var _ = Describe("Writer", func() {
 	})
 })
 
-// indexResolver resolves free channel indexes from a fixed key-to-index map.
+// indexResolver resolves the records of free channels from a fixed key-to-index map.
 type indexResolver map[channel.Key]channel.Key
 
-func (r indexResolver) ResolveFreeIndexes(
+func (r indexResolver) Resolve(
 	_ context.Context,
 	keys channel.Keys,
-) (map[channel.Key]channel.Key, error) {
-	indexes := make(map[channel.Key]channel.Key, len(keys))
+) (map[channel.Key]channel.Channel, error) {
+	records := make(map[channel.Key]channel.Channel, len(keys))
 	for _, k := range keys {
 		if idx, ok := r[k]; ok {
-			indexes[k] = idx
+			records[k] = channel.Channel{
+				Leaseholder: k.Lease(),
+				LocalKey:    k.LocalKey(),
+				LocalIndex:  idx.LocalKey(),
+			}
 		}
 	}
-	return indexes, nil
+	return records, nil
 }
 
 type scenario struct {
@@ -1191,3 +1623,6 @@ func freeWriterScenario(ctx context.Context) scenario {
 	keys := channel.KeysFromChannels(channels)
 	return scenario{name: "Free Writes", keys: keys, dist: dist, closer: dist}
 }
+
+// frameBuilder builds a frame of the given data values at the given seconds.
+type frameBuilder = func(values []int64, seconds ...telem.TimeStamp) frame.Frame

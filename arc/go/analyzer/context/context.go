@@ -43,6 +43,7 @@ package context
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
@@ -175,19 +176,6 @@ func (c Context[AST]) WithConfig(cfg parser.Config) Context[AST] {
 	return c
 }
 
-// Resolve resolves a single (unqualified) name in the current scope. If the
-// resolved symbol is deprecated, a warning is added to diagnostics. Use this
-// for bare identifier resolution. For qualified names (e.g., `math.abs`) use
-// ResolveQualified so the head and tail are resolved as separate symbols.
-func (c Context[AST]) Resolve(name string) (*symbol.Symbol, error) {
-	result, err := c.Scope.Resolve(c, name)
-	if err != nil {
-		return result, err
-	}
-	c.warnIfDeprecated(name, result)
-	return result, nil
-}
-
 // ResolveQualified resolves a possibly-qualified name. head is the first
 // segment (always present); tail is the second segment, empty when the
 // reference is bare. When tail is non-empty, ResolveQualified follows
@@ -204,6 +192,17 @@ func (c Context[AST]) ResolveQualified(head, tail string) (*symbol.Symbol, error
 		name = head + "." + tail
 	}
 	c.warnIfDeprecated(name, sym)
+	return sym, nil
+}
+
+// ResolveName resolves n as Symbol.ResolveName does, and warns when the symbol it finds
+// is deprecated.
+func (c Context[AST]) ResolveName(n parser.Name) (*symbol.Symbol, error) {
+	sym, err := c.Scope.ResolveName(c, n)
+	if err != nil {
+		return nil, err
+	}
+	c.warnIfDeprecated(n.String(), sym)
 	return sym, nil
 }
 
@@ -225,12 +224,7 @@ func (c Context[AST]) FloatConstant(node antlr.Tree) (float64, bool) {
 	if primary == nil || primary.QualifiedIdentifier() == nil {
 		return 0, false
 	}
-	head, tail := parser.QualifiedNameParts(primary.QualifiedIdentifier())
-	headSym, err := c.Scope.Resolve(c, head)
-	if err != nil {
-		return 0, false
-	}
-	sym, err := headSym.Resolve(c, tail)
+	sym, err := c.Scope.ResolveName(c, parser.PrimaryName(primary))
 	if err != nil || sym.Kind != symbol.KindConstant {
 		return 0, false
 	}
@@ -264,22 +258,14 @@ func (c Context[AST]) withReplacement(
 	repl *symbol.Symbol,
 ) diagnostics.Diagnostic {
 	var (
-		root  = c.Scope.Root()
-		name  = repl.QualifiedName()
-		edits []protocol.TextEdit
+		name    = repl.QualifiedName()
+		imports []protocol.TextEdit
 	)
 	if module := repl.Parent; module != nil && module.Kind == symbol.KindModule {
-		for _, child := range root.Children() {
-			if child.Kind == symbol.KindModuleAlias && child.Target != nil &&
-				child.Target.Name == module.Name {
-				name = child.Name + "." + repl.Name
-				break
-			}
-		}
-		edits = formatter.AddImport(root, module.Name)
+		name, imports = c.ModuleMember(module.Name, repl.Name)
 	}
 	line, column := uint32(token.GetLine()-1), uint32(token.GetColumn())
-	edits = append(edits, protocol.TextEdit{
+	replacement := protocol.TextEdit{
 		Range: protocol.Range{
 			Start: protocol.Position{Line: line, Character: column},
 			End: protocol.Position{
@@ -288,11 +274,28 @@ func (c Context[AST]) withReplacement(
 			},
 		},
 		NewText: name,
-	})
+	}
 	return d.WithEdits(
 		fmt.Sprintf("Replace '%s' with '%s'", token.GetText(), name),
-		edits...,
+		slices.Concat(imports, []protocol.TextEdit{replacement})...,
 	)
+}
+
+// ModuleMember returns the name that the file gives member of module, and the edits
+// that import module when the file does not.
+func (c Context[AST]) ModuleMember(
+	module, member string,
+) (string, []protocol.TextEdit) {
+	root := c.Scope.Root()
+	name := module + "." + member
+	for _, child := range root.Children() {
+		if child.Kind == symbol.KindModuleAlias && child.Target != nil &&
+			child.Target.Name == module {
+			name = child.Name + "." + member
+			break
+		}
+	}
+	return name, formatter.AddImport(root, module)
 }
 
 // bareIdentifier returns the first identifier in node that is name and not qualified.

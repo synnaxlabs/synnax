@@ -1358,6 +1358,57 @@ var _ = Describe("Union Codecs", func() {
 	)
 
 	It(
+		"Should not bind the variant of a union whose variants carry no payload",
+		func() {
+			source := `
+			@go output "core/pkg/test"
+			@go marshal
+
+			Transport union on type {
+				plaintext {}
+				tls {}
+			}
+
+			Test struct {
+				transport Transport
+			}
+		`
+			resp := MustGenerate(source, "test", loader, marshalPlugin)
+			ExpectContent(resp, "codec.gen.go").
+				ToBeValidGoSource().
+				ToContain("switch t.Variant.(type) {").
+				ToNotContain("switch v := t.Variant.(type) {")
+		},
+	)
+
+	It(
+		"Should not bind the variant when an inline field is left out of the codec",
+		func() {
+			source := `
+			@go output "core/pkg/test"
+			@go marshal
+
+			Transport union on type {
+				plaintext {}
+				tls {
+					cert string {
+						@go marshal omit
+					}
+				}
+			}
+
+			Test struct {
+				transport Transport
+			}
+		`
+			resp := MustGenerate(source, "test", loader, marshalPlugin)
+			ExpectContent(resp, "codec.gen.go").
+				ToContain("switch t.Variant.(type) {").
+				ToNotContain("switch v := t.Variant.(type) {")
+		},
+	)
+
+	It(
 		"Should generate round-trip, benchmark, and fuzz harnesses covering every variant",
 		func() {
 			source := `

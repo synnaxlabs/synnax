@@ -31,10 +31,13 @@ const openModal = async (
   const handle = await renderModalOpener(Channel.useCalculatedModal, [params ?? {}], {
     client,
     analytics,
-    // The expression editor's boundary catches a Monaco that fails to load.
-    onCaughtError: () => {},
   });
   await screen.findByPlaceholderText("Channel name");
+  // The expression editor suspends until Monaco loads. A suspension during the
+  // synchronous act of a later fireEvent fails the test.
+  await waitFor(() => expect(document.querySelector(".pluto-editor")).not.toBeNull(), {
+    timeout: 10_000,
+  });
   return handle;
 };
 
@@ -99,8 +102,6 @@ describe("useCalculatedModal", () => {
         .poll(() => findButton("Create").className.includes("disabled"))
         .toBe(false);
       fireEvent.click(findButton("Create"));
-      // expect.poll instead of waitFor: the editor suspends forever without a real
-      // monaco runtime, which starves waitFor's act-wrapped polling.
       await expect.poll(() => screen.queryByText("Name is required")).toBeTruthy();
       expect(
         screen.getByText("Expression must contain a return statement"),

@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
@@ -39,11 +38,9 @@ var _ = Describe("TruncateToIndex", func() {
 			BeforeEach(func(ctx SpecContext) {
 				fs = WrapFaultyFS(openFS())
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					},
@@ -55,11 +52,9 @@ var _ = Describe("TruncateToIndex", func() {
 			openData := func(ctx SpecContext, data telem.Series) *unary.DB {
 				GinkgoHelper()
 				db := MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: data.DataType,
 						Index:    indexDB.Channel().Key,
 					},
@@ -305,7 +300,6 @@ var _ = Describe("TruncateToIndex", func() {
 					)).To(Succeed())
 					dataDB := MustOpen(unary.Open(ctx, unary.Config{
 						FS:              MustSucceed(fs.Sub("data")),
-						MetaCodec:       json.Codec,
 						Channel:         written.Channel(),
 						Instrumentation: PanicLogger(),
 					}))
@@ -344,11 +338,9 @@ var _ = Describe("TruncateToIndex", func() {
 			It("Should name the domain when reading the index fails",
 				func(ctx SpecContext) {
 					dataDB := MustOpen(unary.Open(ctx, unary.Config{
-						FS:        MustSucceed(fs.Sub("data")),
-						MetaCodec: json.Codec,
+						FS: MustSucceed(fs.Sub("data")),
 						Channel: channel.Channel{
 							Key:      GenerateChannelKey(),
-							Name:     "data",
 							DataType: telem.Int64T,
 							Index:    indexDB.Channel().Key,
 						},
@@ -387,7 +379,8 @@ var _ = Describe("TruncateToIndex", func() {
 					dataDB := openData(ctx, telem.NewSeriesV[int64](1, 2, 3))
 					Expect(deleteRange(ctx, indexDB, tr)).To(Succeed())
 					Expect(dataDB.TruncateToIndex(ctx)).To(Succeed())
-					Expect(dataDB.HasDataFor(ctx, telem.TimeRangeMax)).To(BeFalse())
+					Expect(hasDataFor(ctx,
+						dataDB, telem.TimeRangeMax)).To(BeFalse())
 				},
 			)
 

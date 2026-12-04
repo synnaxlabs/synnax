@@ -29,8 +29,7 @@ const createTask = async (rackKey: rack.Key): Promise<void> => {
             type: "ai_voltage",
             port,
             device: fixtures.NI_USB_6343.key,
-            minVal: -10,
-            maxVal: 10,
+            range: { lower: -10, upper: 10 },
           }),
         ),
       }),
@@ -55,7 +54,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await createTask(driver.rack);
 
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     await session.moveTo({ x: 800, y: 450 });
 

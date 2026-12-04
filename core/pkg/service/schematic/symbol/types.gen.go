@@ -22,14 +22,6 @@ import (
 // Key is a unique identifier for a schematic symbol.
 type Key = versions.Key
 
-// Region is a visual styling area within a symbol state, targeting specific SVG
-// elements for dynamic coloring.
-type Region = versions.Region
-
-// StateOverride is a node's replacement for the region colors of one value that it
-// draws.
-type StateOverride = versions.StateOverride
-
 // Handle is a connection point on a symbol for linking to other diagram elements.
 type Handle = versions.Handle
 
@@ -42,11 +34,11 @@ type DrawingVariant = versions.DrawingVariant
 // DrawingType is the "type" value that selects a variant of Drawing.
 type DrawingType = versions.DrawingType
 
-// SvgDrawingType is a drawing stored as SVG markup.
-const SvgDrawingType DrawingType = versions.SvgDrawingType
+// SVGDrawingType is a drawing stored as SVG markup.
+const SVGDrawingType DrawingType = versions.SVGDrawingType
 
-// SvgDrawing is a drawing stored as SVG markup.
-type SvgDrawing = versions.SvgDrawing
+// SVGDrawing is a drawing stored as SVG markup.
+type SVGDrawing = versions.SVGDrawing
 
 // Part is a named set of shapes in the drawing that looks can change.
 type Part = versions.Part

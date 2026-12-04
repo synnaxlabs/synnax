@@ -85,6 +85,14 @@ var _ = Describe("DispatchResponse", func() {
 		Expect(json.Unmarshal(b, &decoded)).To(Succeed())
 		Expect(decoded).To(HaveKeyWithValue("actions", HaveLen(1)))
 	})
+	It("Should send an empty list when the Core added no actions", func() {
+		res := MustSucceed(actions.NoneAdded[testAction](nil))
+		Expect(string(MustSucceed(json.Marshal(res)))).To(Equal(`{"actions":[]}`))
+	})
+	It("Should return a zero response and the error of a failed dispatch", func() {
+		err := errors.New("failed")
+		Expect(actions.NoneAdded[testAction](err)).Error().To(MatchError(err))
+	})
 })
 
 var _ = Describe("State", func() {
@@ -285,6 +293,48 @@ var _ = Describe("Dispatcher", func() {
 	Describe("Attach", func() {
 		It("Should panic when the transaction is a DB", func() {
 			Expect(func() { state.Dispatcher().Attach(db, uuid.New()) }).To(Panic())
+		})
+	})
+
+	Describe("Drop", func() {
+		It(
+			"Should leave out each batch on a dropped key, before and after the drop",
+			func(
+				ctx SpecContext,
+			) {
+				d := state.Dispatcher()
+				dropped, kept := uuid.New(), uuid.New()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					d.Attach(tx, dropped, testAction{Type: "before"})
+					d.Attach(tx, kept, testAction{Type: "kept"})
+					d.Drop(tx, dropped)
+					d.Attach(tx, dropped, testAction{Type: "after"})
+					return nil
+				})).To(Succeed())
+				Expect(rec.Snapshot()).To(HaveExactElements(SatisfyAll(
+					HaveField("Key", kept),
+					HaveField("Actions", []testAction{{Type: "kept"}}),
+				)))
+			},
+		)
+
+		It("Should leave the batches of a later commit alone", func(ctx SpecContext) {
+			d := state.Dispatcher()
+			key := uuid.New()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				d.Attach(tx, uuid.New())
+				d.Drop(tx, key)
+				return nil
+			})).To(Succeed())
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				d.Attach(tx, key)
+				return nil
+			})).To(Succeed())
+			Expect(rec.Snapshot()).To(ContainElement(HaveField("Key", key)))
+		})
+
+		It("Should panic when the transaction is a DB", func() {
+			Expect(func() { state.Dispatcher().Drop(db, uuid.New()) }).To(Panic())
 		})
 	})
 })

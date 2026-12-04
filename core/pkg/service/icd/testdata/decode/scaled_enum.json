@@ -1,5 +1,29 @@
 {
-  "description": "An enum label on a scaled field writes its value unscaled, and a number is scaled.",
+  "description": "A word on a scaled field writes the value of its entry unscaled, and a number is scaled.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "Temp",
+      "entries": [
+        {
+          "key": "low",
+          "value": 1,
+          "name": "Low"
+        }
+      ]
+    },
+    {
+      "key": "00000000-0000-4000-8000-000000000102",
+      "name": "Count",
+      "entries": [
+        {
+          "key": "max",
+          "value": 9007199254740992,
+          "name": "Max"
+        }
+      ]
+    }
+  ],
   "messages": [
     {
       "name": "reading",
@@ -14,12 +38,15 @@
             "units": "",
             "pointer": "/temp",
             "type": "float",
-            "enum_values": [
-              {
-                "label": "LOW",
-                "value": 1
-              }
-            ]
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "LOW",
+                  "entry": "low"
+                }
+              ]
+            }
           },
           {
             "key": "00000000-0000-4000-8000-000000000002",
@@ -29,12 +56,15 @@
             "units": "",
             "pointer": "/count",
             "type": "integer",
-            "enum_values": [
-              {
-                "label": "MAX",
-                "value": "9007199254740993"
-              }
-            ]
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000102",
+              "words": [
+                {
+                  "text": "MAX",
+                  "entry": "max"
+                }
+              ]
+            }
           }
         ]
       },
@@ -63,11 +93,27 @@
     },
     {
       "document": { "temp": "HIGH", "count": 3 },
-      "error": "field temp: unknown enum label \"HIGH\": validation error"
+      "message": "reading",
+      "samples": [null, 6],
+      "failures": [
+        {
+          "binding": 0,
+          "missing": false,
+          "error": "field temp: unknown enum label \"HIGH\": validation error"
+        }
+      ]
     },
     {
       "document": { "temp": 4, "count": 1.5 },
-      "error": "field count: 1.5 is not an integer: validation error"
+      "message": "reading",
+      "samples": [-8, null],
+      "failures": [
+        {
+          "binding": 1,
+          "missing": false,
+          "error": "field count: 1.5 is not an integer: validation error"
+        }
+      ]
     }
   ]
 }

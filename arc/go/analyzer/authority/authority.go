@@ -16,11 +16,14 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	acontext "github.com/synnaxlabs/arc/analyzer/context"
+	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/set"
 )
+
+const removeTitle = "Remove authority"
 
 // Analyze validates authority blocks in a program and returns the Authorities.
 // It checks:
@@ -62,7 +65,7 @@ func Analyze(
 				ctx.Diagnostics.Add(codes.AuthorityDefault.Atf(
 					authBlock,
 					"multiple default authority values",
-				))
+				).WithEdits(removeTitle, formatter.RemoveStatement(authBlock)))
 				continue
 			}
 			v, ok := parseAuthorityValue(ctx.Diagnostics, authBlock, lit.GetText())
@@ -88,15 +91,15 @@ func analyzeEntry(
 	hasDefault *bool,
 	seenChannels set.Set[string],
 ) {
-	if id := entry.IDENTIFIER(); id != nil {
-		analyzeChannelEntry(ctx, entry, id.GetText(), config, seenChannels)
+	if n := parser.AuthorityEntryName(entry); n.Head != "" {
+		analyzeChannelEntry(ctx, entry, n, config, seenChannels)
 		return
 	}
 	if *hasDefault {
 		ctx.Diagnostics.Add(codes.AuthorityDefault.Atf(
 			entry,
 			"multiple default authority values",
-		))
+		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
 		return
 	}
 	v, ok := parseAuthorityValue(
@@ -114,19 +117,20 @@ func analyzeEntry(
 func analyzeChannelEntry(
 	ctx acontext.Context[parser.IProgramContext],
 	entry parser.IAuthorityEntryContext,
-	name string,
+	n parser.Name,
 	config *ir.Authorities,
 	seenChannels set.Set[string],
 ) {
+	name := n.String()
 	if seenChannels.Contains(name) {
 		ctx.Diagnostics.Add(codes.AuthorityDuplicate.Atf(
 			entry,
 			"duplicate authority: '%s'",
 			name,
-		))
+		).WithEdits(removeTitle, formatter.RemoveStatement(entry)))
 		return
 	}
-	sym, err := ctx.Resolve(name)
+	sym, err := ctx.ResolveName(n)
 	if err != nil {
 		ctx.Diagnostics.Add(codes.SymbolUndefined.Atf(
 			entry,

@@ -32,14 +32,12 @@ import (
 var (
 	indexCh = cesium.Channel{
 		Key:      1,
-		Name:     "time",
 		IsIndex:  true,
 		DataType: telem.TimestampT,
 	}
-	dataCh  = cesium.Channel{Key: 2, Name: "data", Index: 1, DataType: telem.Float64T}
+	dataCh  = cesium.Channel{Key: 2, Index: 1, DataType: telem.Float64T}
 	addedCh = cesium.Channel{
 		Key:      3,
-		Name:     "added",
 		Index:    1,
 		DataType: telem.Float64T,
 	}
@@ -178,7 +176,7 @@ var _ = Describe("Backup", func() {
 			Expect(l.KV.Set(ctx, []byte("key"), []byte("value"))).To(Succeed())
 			Expect(l.TS.CreateChannel(ctx, indexCh, dataCh)).To(Succeed())
 			write(ctx, l, 1, indexCh.Key, dataCh.Key)
-			Expect(l.Close()).To(Succeed())
+			Expect(l.Close(ctx)).To(Succeed())
 			openAt(ctx, dir, "0.60.0")
 
 			archived := archiveEntries(archiveFile(dir, onlyBackup(dir)))

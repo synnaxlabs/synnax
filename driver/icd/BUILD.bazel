@@ -7,13 +7,20 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "icd",
-    srcs = ["reader.cpp"],
-    hdrs = ["reader.h"],
+    srcs = [
+        "reader.cpp",
+        "writer.cpp",
+    ],
+    hdrs = [
+        "reader.h",
+        "writer.h",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/channel",
@@ -21,21 +28,73 @@ cc_library(
         "//driver/codec",
         "//driver/errors",
         "//x/cpp/errors",
+        "//x/cpp/payload",
         "//x/cpp/telem",
+    ],
+)
+
+cc_binary(
+    name = "icd_bench",
+    srcs = ["icd_bench.cpp"],
+    deps = [
+        ":icd",
+        "//client/cpp/channel",
+        "//client/cpp/icd",
+        "//x/cpp/bench",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+        "@google_benchmark//:benchmark",
+    ],
+)
+
+cc_library(
+    name = "retrieve",
+    srcs = ["retrieve.cpp"],
+    hdrs = ["retrieve.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//client/cpp:synnax",
+        "//client/cpp/channel",
+        "//client/cpp/enumeration",
+        "//client/cpp/icd",
+        "//driver/codec",
+        "//x/cpp/errors",
     ],
 )
 
 cc_test(
     name = "icd_test",
-    srcs = ["reader_test.cpp"],
+    srcs = [
+        "reader_test.cpp",
+        "writer_test.cpp",
+    ],
     deps = [
         ":icd",
         "//client/cpp/channel",
+        "//client/cpp/enumeration",
         "//client/cpp/icd",
         "//driver/codec",
         "//driver/errors",
         "//x/cpp/errors",
         "//x/cpp/payload",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "retrieve_test",
+    srcs = ["retrieve_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":retrieve",
+        "//client/cpp/channel",
+        "//client/cpp/enumeration",
+        "//client/cpp/icd",
+        "//client/cpp/testutil",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",

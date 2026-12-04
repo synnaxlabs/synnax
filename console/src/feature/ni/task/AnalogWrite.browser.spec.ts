@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
+import { device, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -21,6 +21,7 @@ import {
   renderNITaskForm,
 } from "@/feature/ni/task/testutil";
 import {
+  commitFieldInput,
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
@@ -349,6 +350,20 @@ describe("AnalogWrite channel names", () => {
     const item = await findChannelListItem(`${identifier}_ao_1_cmd`);
     expect(within(item).getByText(`${identifier}_ao_1_state`)).toBeTruthy();
   });
+
+  it("should rename the channels in the list when the device's identifier changes", async () => {
+    const dev = await createNIDevice(client);
+    await renderAnalogWrite(
+      createConfig([createChannel("ao_voltage", 1, { cmdChannelName: "" })], dev.key),
+    );
+    await findChannelListItem(`${dev.properties.identifier}_ao_1_cmd`);
+    const identifier = id.create();
+    await client.devices.dispatch(
+      dev.key,
+      device.set({ path: ["properties", "identifier"], value: identifier }),
+    );
+    expect(await findChannelListItem(`${identifier}_ao_1_cmd`)).toBeTruthy();
+  });
 });
 
 describe("AnalogWrite function generators", () => {
@@ -443,7 +458,10 @@ describe("AnalogWrite ports", () => {
       properties: { hardware: createHardware() },
     });
     await renderAnalogWrite(
-      createConfig([createChannel(type, 0, { minVal: 0, maxVal })], dev.key),
+      createConfig(
+        [createChannel(type, 0, { range: { lower: 0, upper: maxVal } })],
+        dev.key,
+      ),
     );
     await waitFor(() =>
       expect(screen.getByLabelText("Maximum value").getAttribute("aria-invalid")).toBe(
@@ -465,7 +483,12 @@ describe("AnalogWrite ports", () => {
     };
     await renderAnalogWrite(
       createConfig(
-        [createChannel("ao_voltage", 0, { minVal: 0, maxVal: 30, customScale })],
+        [
+          createChannel("ao_voltage", 0, {
+            range: { lower: 0, upper: 30 },
+            customScale,
+          }),
+        ],
         dev.key,
       ),
     );
@@ -494,8 +517,7 @@ describe("AnalogWrite ports", () => {
     hardware.analogOutputs[0].types.push("ao_current");
     const dev = await createNIDevice(client, { properties: { hardware } });
     const scaled = createChannel("ao_voltage", 0, {
-      minVal: 0,
-      maxVal: 100,
+      range: { lower: 0, upper: 100 },
       customScale: {
         type: "linear",
         slope: 10,
@@ -550,5 +572,43 @@ describe("AnalogWrite disabled channels", () => {
     first.unmount();
     const second = await renderAnalogWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
+  });
+});
+
+describe("AnalogWrite range units", () => {
+  const PSI_SCALE: NI.Task.Scale = {
+    type: "linear",
+    slope: 10,
+    yIntercept: 0,
+    preScaledUnits: "Volts",
+    scaledUnits: "psi",
+  };
+
+  it.each([
+    ["ao_voltage", "V"],
+    ["ao_current", "A"],
+  ] as const)("should show a %s range in %s", async (type, unit) => {
+    await renderAnalogWrite(createConfig([createChannel(type, 0)]));
+    fireEvent.click(await findChannelListItem(`cmd_${type}_0`));
+    await waitFor(() => expect(screen.getAllByText(unit)).toHaveLength(2));
+  });
+
+  it("should convert a voltage range typed in another unit", async () => {
+    await renderAnalogWrite(createConfig([createChannel("ao_voltage", 0)]));
+    fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
+    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
+    commitFieldInput(min, "500 mV");
+    await waitFor(() => expect(min.value).toBe("0.5"));
+  });
+
+  it("should show a scaled range in the scaled units and revert a typed unit", async () => {
+    await renderAnalogWrite(
+      createConfig([createChannel("ao_voltage", 0, { customScale: PSI_SCALE })]),
+    );
+    fireEvent.click(await findChannelListItem("cmd_ao_voltage_0"));
+    const min = await screen.findByLabelText<HTMLInputElement>("Minimum value");
+    await waitFor(() => expect(screen.getAllByText("psi")).toHaveLength(2));
+    commitFieldInput(min, "500 mV");
+    await waitFor(() => expect(min.value).toBe("0"));
   });
 });

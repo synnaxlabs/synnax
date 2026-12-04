@@ -18,8 +18,9 @@ option go_package = "github.com/synnaxlabs/x/control/pb";
 // Concurrency defines whether a resource can have multiple subjects acting on it at
 // once.
 enum Concurrency {
-  CONCURRENCY_EXCLUSIVE = 0;
-  CONCURRENCY_SHARED = 1;
+  CONCURRENCY_UNSPECIFIED = 0;
+  CONCURRENCY_EXCLUSIVE = 1;
+  CONCURRENCY_SHARED = 2;
 }
 
 // Subject is an entity that can hold control authority over a resource. Typically

@@ -9,6 +9,7 @@
 
 import { type Alamos, Pluto } from "@synnaxlabs/pluto";
 
+import { Analytics } from "@/app/analytics";
 import { Triggers } from "@/app/triggers";
 import { Embedded } from "@/feature/embedded";
 import { Core } from "@/platform/core";
@@ -30,6 +31,7 @@ export const Context = (props: ContextProps) => {
   const themingProps = Session.Theme.useProviderProps();
   const haulProps = Session.Haul.useProviderProps();
   const colorProps = Session.Color.useProviderProps();
+  const reportStatus = Analytics.useStatusReporter();
   return (
     <Pluto.Provider
       workerEnabled
@@ -40,6 +42,7 @@ export const Context = (props: ContextProps) => {
       alamos={ALAMOS_PROPS}
       code={CODE_PROPS}
       theming={themingProps}
+      status={{ onAdd: reportStatus }}
       {...props}
     />
   );

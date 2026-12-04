@@ -21,6 +21,7 @@ type IteratorConfig struct {
 	// Bounds represent the interval of time that the iterator will be able to access.
 	// Any domains whose Bounds overlap with the iterator's Bounds will be accessible. A
 	// zero span domain is valid, but is relatively useless.
+	//
 	// [REQUIRED]
 	Bounds telem.TimeRange
 }
@@ -52,6 +53,8 @@ type Iterator struct {
 	// currPtr stores the current domain that the iterator is pointing to. This value
 	// is only valid if the iterator is valid.
 	currPtr pointer
+	// rewrites is the GC rewrite count of currPtr's file when the iterator reached it.
+	rewrites uint64
 	// valid stores whether the iterator is currently valid.
 	valid bool
 	// closed stores whether the iterator is still open
@@ -118,7 +121,7 @@ func (i *Iterator) Next() bool {
 	if !i.valid {
 		return false
 	}
-	return i.load(i.db.idx.next(i.currPtr.End))
+	return i.load(i.db.idx.next(i.currPtr))
 }
 
 // Prev advances the iterator to the previous domain. If the iterator has been
@@ -127,7 +130,7 @@ func (i *Iterator) Prev() bool {
 	if !i.valid {
 		return false
 	}
-	return i.load(i.db.idx.prev(i.currPtr.Start))
+	return i.load(i.db.idx.prev(i.currPtr))
 }
 
 // Valid returns true if the iterator is currently pointing to a valid domain and has
@@ -147,7 +150,7 @@ func (i *Iterator) OpenReader(ctx context.Context) (*Reader, error) {
 	if i.closed {
 		return nil, ErrIteratorClosed
 	}
-	return i.db.newReader(ctx, i.currPtr)
+	return i.db.newReader(ctx, i.currPtr, i.rewrites)
 }
 
 // Size returns the number of bytes occupied by the telemetry in the current domain.
@@ -160,15 +163,15 @@ func (i *Iterator) Close() error {
 	}
 	i.closed = true
 	i.valid = false
-	i.db.resourceCount.Add(-1)
+	i.db.unpin()
 	return nil
 }
 
 // load moves the iterator to ptr at position. An invalid load keeps the last domain.
-func (i *Iterator) load(position int, ptr pointer, ok bool) bool {
+func (i *Iterator) load(position int, ptr pointer, rewrites uint64, ok bool) bool {
 	i.valid = ok && ptr.OverlapsWith(i.Bounds)
 	if i.valid {
-		i.position, i.currPtr = position, ptr
+		i.position, i.currPtr, i.rewrites = position, ptr, rewrites
 	}
 	return i.valid
 }

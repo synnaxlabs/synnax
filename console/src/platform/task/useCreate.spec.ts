@@ -56,13 +56,13 @@ const createForMake = async (deviceMake: string, deviceKey?: string) => {
 };
 
 describe("createUseCreate", () => {
-  it("should create a draft row on rack zero and open its resource tab", async () => {
+  it("should create a draft row on the rack of its device and open its resource tab", async () => {
     const dev = await createTestDevice(client);
     const { created, result } = await setup();
     act(() => result.current({ deviceKey: dev.key }));
     const key = await awaitTaskResourceTab(created);
     const tsk = await client.tasks.retrieve({ key, schemas });
-    expect(tsk.rack).toBe(0);
+    expect(tsk.rack).toBe(dev.rack);
     expect(tsk.type).toBe(TYPE);
     expect(tsk.name).toBe("New Create Task");
     expect(tsk.config.device).toBe(dev.key);

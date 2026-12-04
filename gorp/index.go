@@ -33,7 +33,7 @@ import (
 var ErrIndexInvalid = errors.New("gorp: index failed to populate")
 
 // Index is a registered secondary index on a Table. Implementations are provided by
-// gorp (LookupIndex, SortedIndex, SearchIndex) and constructed via NewLookupIndex,
+// Gorp (LookupIndex, SortedIndex, SearchIndex) and constructed via NewLookupIndex,
 // NewSortedIndex, and NewSearchIndex. The interface methods are unexported so external
 // code cannot substitute custom implementations; callers should use the provided
 // generic types.
@@ -47,18 +47,13 @@ type Index[K Key, E Entry[K]] interface {
 	// implementations hold a write lock across the populate phase and
 	// signal readiness to readers blocked in Filter; skipping finish leaks
 	// the lock and deadlocks every blocked reader.
-	populate() (func(entry E), func(error))
-	// set records entry in committed index state, keyed by entry.GorpKey(),
-	// replacing any prior mapping for the same key.
-	set(entry E)
-	// delete removes any committed mapping for key.
-	delete(key K)
+	populate() (func(entry *E), func(error))
 	// stageSet records a pending insert or update of entry against tx's
 	// per-tx delta, keyed by entry.GorpKey(). Committed index state is
 	// not modified until tx commits. When tx has no per-tx identity (a
 	// DB used directly), the mutation applies to committed state
 	// immediately.
-	stageSet(tx Tx, entry E)
+	stageSet(tx Tx, entry *E)
 	// stageDelete records a pending deletion of key against tx's per-tx
 	// delta. Committed index state is not modified until tx commits.
 	// When tx has no per-tx identity, the deletion applies to committed
@@ -103,6 +98,9 @@ func probe[K Key, V comparable](
 	snap Snapshot,
 	values []V,
 ) ([]K, error) {
+	if err := checkOpen(snap); err != nil {
+		return nil, err
+	}
 	if err := store.Wait(ctx); err != nil {
 		return nil, err
 	}
@@ -112,6 +110,34 @@ func probe[K Key, V comparable](
 		return keys, err
 	}
 	return lo.Uniq(append(keys, committing...)), nil
+}
+
+// probeEach returns, at each position of values, the keys that hold that value, as
+// probe does for one value, under one wait and one lock of store. It returns nil when
+// no key holds any of values.
+func probeEach[K Key, V comparable](
+	ctx context.Context,
+	store *index.Multi[*txState, K, V],
+	snap Snapshot,
+	values []V,
+) ([][]K, error) {
+	if err := store.Wait(ctx); err != nil {
+		return nil, err
+	}
+	committing := store.CommittingEach(values)
+	keys, err := store.GetEach(scopeOf(snap), values)
+	if err != nil || committing == nil {
+		return keys, err
+	}
+	if keys == nil {
+		keys = make([][]K, len(values))
+	}
+	for i := range keys {
+		if len(committing[i]) > 0 {
+			keys[i] = lo.Uniq(append(keys[i], committing[i]...))
+		}
+	}
+	return keys, nil
 }
 
 // indexFilter returns a Filter matching entries that hold any of values. The filter
@@ -161,7 +187,8 @@ type LookupIndex[K Key, E Entry[K], V comparable] struct {
 
 // NewLookupIndex constructs a LookupIndex over a comparable primary key K. The returned
 // index is empty; register it on a Table through TableConfig.Indexes to populate it
-// from the existing table contents and keep it in sync with future writes.
+// from the existing table contents and keep it in sync with future writes. extract
+// reads the stored entry and must not change it.
 func NewLookupIndex[K Key, E Entry[K], V comparable](
 	name string,
 	extract func(e *E) V,
@@ -176,20 +203,14 @@ func NewLookupIndex[K Key, E Entry[K], V comparable](
 // Name implements Index.
 func (l *LookupIndex[K, E, V]) Name() string { return l.name }
 
-func (l *LookupIndex[K, E, V]) populate() (func(E), func(error)) {
+func (l *LookupIndex[K, E, V]) populate() (func(*E), func(error)) {
 	insert, finish := l.store.Populate()
-	return func(entry E) { insert(entry.GorpKey(), l.extract(&entry)) },
+	return func(entry *E) { insert((*entry).GorpKey(), l.extract(entry)) },
 		func(err error) { finish(populateErr(l.name, err)) }
 }
 
-func (l *LookupIndex[K, E, V]) set(entry E) {
-	l.store.Set(entry.GorpKey(), l.extract(&entry))
-}
-
-func (l *LookupIndex[K, E, V]) delete(key K) { l.store.Delete(key) }
-
-func (l *LookupIndex[K, E, V]) stageSet(tx Tx, entry E) {
-	l.store.Stage(tx.txIdentity(), entry.GorpKey(), l.extract(&entry))
+func (l *LookupIndex[K, E, V]) stageSet(tx Tx, entry *E) {
+	l.store.Stage(tx.txIdentity(), (*entry).GorpKey(), l.extract(entry))
 }
 
 func (l *LookupIndex[K, E, V]) stageDelete(tx Tx, key K) {
@@ -199,7 +220,8 @@ func (l *LookupIndex[K, E, V]) stageDelete(tx Tx, key K) {
 // Get returns the primary keys of entries whose indexed field matches any of the
 // provided values, merging committed index state with any per-tx delta staged against
 // snap. Pass a nil snap to read committed state only. Get includes the keys of a commit
-// in flight, which can fail, so check each key against storage.
+// in flight, which can fail, so check each key against storage. The keys come in the
+// order of values, and the keys of a commit in flight come last.
 //
 // Get waits for the index to populate, or for ctx to end. It returns ErrIndexInvalid
 // if population failed. The caller owns the returned slice.
@@ -215,11 +237,12 @@ func (l *LookupIndex[K, E, V]) Get(
 // The filter sees read-your-own-writes: an indexed Retrieve inside a write tx that
 // created, updated, or deleted an entry observes those pending changes alongside
 // committed index state. A Retrieve against a DB used directly returns committed state
-// only.
+// only. A Retrieve that no other filter narrows, with no limit, cursor, or order,
+// returns the entries in the order of values.
 //
 // Filter blocks the Retrieve until the index has finished populating. If population
 // fails, the Filter falls back to a sequential scan, so queries continue to return
-// correct results at scan cost.
+// correct results at scan cost, in storage order instead of the order of values.
 func (l *LookupIndex[K, E, V]) Filter(values ...V) Filter[K, E] {
 	return indexFilter[K, E](l.store, holdsValue(l.extract), values)
 }
@@ -246,7 +269,7 @@ type SortedIndex[K Key, E Entry[K], V cmp.Ordered] struct {
 
 // NewSortedIndex constructs a SortedIndex index over the provided extract function. V
 // must satisfy cmp.Ordered (any built-in ordered primitive: signed and unsigned
-// integers, floats, or strings).
+// integers, floats, or strings). extract reads the stored entry and must not change it.
 func NewSortedIndex[K Key, E Entry[K], V cmp.Ordered](
 	name string,
 	extract func(e *E) V,
@@ -261,20 +284,14 @@ func NewSortedIndex[K Key, E Entry[K], V cmp.Ordered](
 // Name implements Index.
 func (s *SortedIndex[K, E, V]) Name() string { return s.name }
 
-func (s *SortedIndex[K, E, V]) populate() (func(E), func(error)) {
+func (s *SortedIndex[K, E, V]) populate() (func(*E), func(error)) {
 	insert, finish := s.store.Populate()
-	return func(entry E) { insert(entry.GorpKey(), s.extract(&entry)) },
+	return func(entry *E) { insert((*entry).GorpKey(), s.extract(entry)) },
 		func(err error) { finish(populateErr(s.name, err)) }
 }
 
-func (s *SortedIndex[K, E, V]) set(entry E) {
-	s.store.Set(entry.GorpKey(), s.extract(&entry))
-}
-
-func (s *SortedIndex[K, E, V]) delete(key K) { s.store.Delete(key) }
-
-func (s *SortedIndex[K, E, V]) stageSet(tx Tx, entry E) {
-	s.store.Stage(tx.txIdentity(), entry.GorpKey(), s.extract(&entry))
+func (s *SortedIndex[K, E, V]) stageSet(tx Tx, entry *E) {
+	s.store.Stage(tx.txIdentity(), (*entry).GorpKey(), s.extract(entry))
 }
 
 func (s *SortedIndex[K, E, V]) stageDelete(tx Tx, key K) {
@@ -292,9 +309,9 @@ func (s *SortedIndex[K, E, V]) Get(
 }
 
 // Filter returns an exact-match Filter[K, E] matching entries whose indexed field is
-// any of values. Read-your-own-writes semantics match LookupIndex.Filter. Ordered
-// cursor iteration (SortedIndex.Ordered / OrderBy) is not covered; only equality
-// Filter.
+// any of values. Read-your-own-writes semantics and the order of the entries match
+// LookupIndex.Filter. Ordered cursor iteration (SortedIndex.Ordered / OrderBy) is not
+// covered; only equality Filter.
 //
 // Filter blocks the Retrieve until the index has finished populating and falls back to
 // a sequential scan when populate fails. See LookupIndex.Filter for the

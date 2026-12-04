@@ -45,6 +45,7 @@ describe("auth", () => {
         host: testClientParams().host,
         port: Number(testClientParams().port),
       }),
+      secure: false,
     });
     const client = new auth.Client(transport.unary, { credentials: TEST_CREDENTIALS });
     const mw = client.middleware();
@@ -58,6 +59,7 @@ describe("auth", () => {
         host: testClientParams().host,
         port: Number(testClientParams().port),
       }),
+      secure: false,
     });
     const client = new auth.Client(transport.unary, {
       credentials: { username: TEST_CREDENTIALS.username, password: "wrong" },
@@ -77,6 +79,7 @@ describe("auth", () => {
             host: testClientParams().host,
             port: Number(testClientParams().port),
           }),
+          secure: false,
         });
         const onFailure = vi.fn();
         const client = new auth.Client(
@@ -110,6 +113,7 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       const onFailure = vi.fn();
       const client = new auth.Client(
@@ -133,6 +137,7 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       const onFailure = vi.fn();
       const client = new auth.Client(
@@ -155,6 +160,7 @@ describe("auth", () => {
     const client = auth.createTokenlessClient({
       host: testClientParams().host,
       port: Number(testClientParams().port),
+      secure: false,
     });
     it("should list the methods the Core accepts without logging in", async () => {
       const methods = await auth.retrieveMethods(client);
@@ -168,12 +174,18 @@ describe("auth", () => {
       expect(second).toEqual(first);
       expect(await auth.retrieveMethods(client)).toEqual(first);
     });
+    it("should use TLS when secure is left out", async () => {
+      const { host, port } = testClientParams();
+      const tls = auth.createTokenlessClient({ host, port });
+      await expect(auth.retrieveMethods(tls)).rejects.toThrow();
+    });
   });
 
   describe("createSession", () => {
     const tokenless = auth.createTokenlessClient({
       host: testClientParams().host,
       port: Number(testClientParams().port),
+      secure: false,
     });
     it("should open a session without a logged-in client", async () => {
       const { token, session } = await auth.createSession(tokenless, {
@@ -201,6 +213,7 @@ describe("auth", () => {
         auth.createTokenlessClient({
           host: testClientParams().host,
           port: Number(testClientParams().port),
+          secure: false,
         }),
       );
       expect(providers).toEqual([]);
@@ -217,6 +230,7 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       const client = new auth.Client(transport.unary, { credentials }, observer);
       transport.use(client.middleware());
@@ -228,12 +242,13 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       const client = new auth.Client(transport.unary, { token }, observer);
       transport.use(client.middleware());
       return client;
     };
-    const login = async (client: auth.Client) => {
+    const logIn = async (client: auth.Client) => {
       await client.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
     };
 
@@ -261,14 +276,14 @@ describe("auth", () => {
 
     it("should stay logged out until new credentials are set", async () => {
       const client = makeClient();
-      await login(client);
+      await logIn(client);
       await client.logout();
       await expect(client.sessions.retrieve()).rejects.toThrow(
         "no credentials, API key, token, or cookie",
       );
       expect(client.authenticated).toBe(false);
       client.setCredentials(TEST_CREDENTIALS);
-      await login(client);
+      await logIn(client);
       expect(client.authenticated).toBe(true);
       await client.logout();
     });
@@ -283,7 +298,7 @@ describe("auth", () => {
 
     it("should forget a saved token when logging out before a resume", async () => {
       const owner = makeClient();
-      await login(owner);
+      await logIn(owner);
       const token = owner.token;
       if (token == null) throw new Error("expected a token");
       const resumed = makeResumed(token);
@@ -304,8 +319,8 @@ describe("auth", () => {
       const credentials = { username, password };
       const ending = makeClient(credentials);
       const other = makeClient(credentials);
-      await login(ending);
-      await login(other);
+      await logIn(ending);
+      await logIn(other);
       const key = ending.session?.key;
       if (key == null) throw new Error("expected a session");
       await other.sessions.delete(key);
@@ -318,11 +333,11 @@ describe("auth", () => {
 
     it("should end a session whose resume is still in flight", async () => {
       const owner = makeClient();
-      await login(owner);
+      await logIn(owner);
       const token = owner.token;
       if (token == null) throw new Error("expected a token");
       const resumed = makeResumed(token);
-      const resuming = login(resumed);
+      const resuming = logIn(resumed);
       await resumed.logout();
       await resuming;
       expect(resumed.authenticated).toBe(false);
@@ -334,11 +349,11 @@ describe("auth", () => {
 
     it("should end each session when two logouts overlap", async () => {
       const client = makeClient();
-      await login(client);
+      await logIn(client);
       const first = client.session?.key;
       const firstLogout = client.logout();
       client.setCredentials(TEST_CREDENTIALS);
-      await login(client);
+      await logIn(client);
       const second = client.session?.key;
       await Promise.all([firstLogout, client.logout()]);
       expect(second).not.toEqual(first);
@@ -381,6 +396,7 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       let succeeded = false;
       let username: string | undefined;
@@ -408,6 +424,7 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       let failure: Error | undefined;
       const client = new auth.Client(
@@ -428,6 +445,7 @@ describe("auth", () => {
       const transport = new Transport({
         url: new url.URL({ host: "localhost", port: 1 }),
         retry: { maxRetries: 0 },
+        secure: false,
       });
       let failure: Error | undefined;
       const client = new auth.Client(
@@ -459,6 +477,7 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       const client = new auth.Client(transport.unary, { cookie: true });
       await expect(
@@ -479,7 +498,7 @@ describe("auth", () => {
       });
       const first = client.middleware()(DUMMY_CTX, async () => DUMMY_CTX);
       client.setCredentials(second);
-      await login(client);
+      await logIn(client);
       await first;
       expect(username).toEqual(second.username);
       await admin.close();
@@ -496,11 +515,11 @@ describe("auth", () => {
       const client = makeClient(TEST_CREDENTIALS, {
         onUser: (u) => (username = u?.name),
       });
-      await login(client);
+      await logIn(client);
       const first = client.session?.key;
       const renewing = client.renew();
       client.setCredentials(second);
-      await login(client);
+      await logIn(client);
       const newer = client.session?.key;
       await renewing;
       expect(newer).not.toEqual(first);
@@ -520,7 +539,7 @@ describe("auth", () => {
       const client = makeClient(TEST_CREDENTIALS, {
         onUser: (u) => (username = u?.name),
       });
-      await login(client);
+      await logIn(client);
       let reject: (() => void) | undefined;
       let calls = 0;
       const late = client.middleware()(DUMMY_CTX, async (ctx) => {
@@ -531,7 +550,7 @@ describe("auth", () => {
       });
       await expect.poll(() => reject).toBeDefined();
       client.setCredentials(second);
-      await login(client);
+      await logIn(client);
       const newer = client.session?.key;
       reject?.();
       await late;
@@ -542,7 +561,7 @@ describe("auth", () => {
 
     it("should end its own session when released", async () => {
       const client = makeClient();
-      await login(client);
+      await logIn(client);
       const key = client.session?.key;
       await client.release();
       expect(client.authenticated).toBe(false);
@@ -557,6 +576,7 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       let key: string | undefined;
       const client = new auth.Client(
@@ -565,7 +585,7 @@ describe("auth", () => {
         { onSuccess: () => (key = client.session?.key) },
       );
       transport.use(client.middleware());
-      const logging = login(client);
+      const logging = logIn(client);
       await client.release();
       await logging;
       expect(client.authenticated).toBe(false);
@@ -581,29 +601,30 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       const client = new auth.Client(transport.unary, {
         credentials: TEST_CREDENTIALS,
         persistent: true,
       });
       transport.use(client.middleware());
-      await login(client);
+      await logIn(client);
       const token = client.token;
       if (token == null) throw new Error("expected a token");
       await client.release();
       const resumed = makeResumed(token);
-      await login(resumed);
+      await logIn(resumed);
       expect(resumed.authenticated).toBe(true);
       await resumed.logout();
     });
 
     it("should leave a resumed session open when released", async () => {
       const owner = makeClient();
-      await login(owner);
+      await logIn(owner);
       const token = owner.token;
       if (token == null) throw new Error("expected a token");
       const resumed = makeResumed(token);
-      await login(resumed);
+      await logIn(resumed);
       await resumed.release();
       expect(resumed.authenticated).toBe(false);
       await expect(owner.renew().then((s) => s.key)).resolves.toEqual(
@@ -613,7 +634,7 @@ describe("auth", () => {
 
     it("should keep a newer session when a request on an older one fails", async () => {
       const client = makeClient();
-      await login(client);
+      await logIn(client);
       let newer: string | undefined;
       let failed = false;
       await client.middleware()(DUMMY_CTX, async (ctx) => {
@@ -814,6 +835,7 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       const client = new auth.Client(transport.unary, authority);
       transport.use(client.middleware());
@@ -938,6 +960,7 @@ describe("auth", () => {
           host: testClientParams().host,
           port: Number(testClientParams().port),
         }),
+        secure: false,
       });
       let username: string | undefined;
       const client = new auth.Client(

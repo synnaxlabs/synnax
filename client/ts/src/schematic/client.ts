@@ -50,8 +50,6 @@ export const DELETE_CHANNEL_NAME = "sy_schematic_delete";
 
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
-const copyReqZ = z.object({ key: keyZ, name: z.string() });
-
 const LINES: Lines = { ...group.MEMBER_LINES, ...project.MEMBER_LINES };
 
 const retrieveMultiParamsZ = z.union([
@@ -65,7 +63,6 @@ const retrieveMultiParamsZ = z.union([
 export type RetrieveParams = RetrieveSingleParams | RetrieveMultipleParams;
 export type RetrieveSingleParams = { key: Key };
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-export type CopyParams = z.input<typeof copyReqZ>;
 
 const createReqZ = z.object({
   dispatchKey: z.string(),
@@ -73,7 +70,6 @@ const createReqZ = z.object({
 });
 const createResZ = z.object({ schematics: schematicZ.array() });
 
-const copyResZ = z.object({ schematic: schematicZ });
 const emptyResZ = z.object({});
 
 export interface ClientConfig {
@@ -209,7 +205,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached document and sends them to the server, recording an
-   * undoable entry. Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
    * @throws {NotCachedError} if the document isn't cached, before any change.
    */
   async dispatch(
@@ -284,17 +281,6 @@ export class Client extends query.Retriever<
     return this.store.subscribe((event) => {
       if (event.variant === "delete") handler(event.key);
     });
-  }
-
-  async copy(params: CopyParams): Promise<Schematic> {
-    const res = await this.cfg.unary.send(
-      "/schematic/copy",
-      params,
-      copyReqZ,
-      copyResZ,
-    );
-    this.store.set(res.schematic);
-    return res.schematic;
   }
 
   private async execRetrieve(params: RetrieveRequest): Promise<Schematic[]> {

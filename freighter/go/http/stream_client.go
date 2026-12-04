@@ -35,7 +35,7 @@ var (
 // StreamClientConfig configures a streaming HTTP client built by NewStreamClient.
 type StreamClientConfig struct {
 	// Codec is used for both encoding outgoing messages and decoding incoming messages
-	// on the websocket connection. Websockets negotiate a single codec at upgrade time,
+	// on the WebSocket connection. WebSockets negotiate a single codec at upgrade time,
 	// so there is no per-direction split.
 	//
 	// [REQUIRED]
@@ -63,7 +63,7 @@ func (c StreamClientConfig) Override(other StreamClientConfig) StreamClientConfi
 
 // NewStreamClient builds a freighter.StreamClient using the merged config (left to
 // right) layered on top of the default config. Returns an error if the merged config
-// fails to validate. The returned client opens a websocket connection per call to
+// fails to validate. The returned client opens a WebSocket connection per call to
 // Stream.
 func NewStreamClient[RQ, RS freighter.Payload](
 	configs ...StreamClientConfig,
@@ -84,7 +84,7 @@ type streamClient[RQ, RS freighter.Payload] struct {
 }
 
 // Report describes the stream client's protocol and the single content type it
-// negotiates at websocket upgrade time.
+// negotiates at WebSocket upgrade time.
 func (s *streamClient[RQ, RS]) Report() alamos.Report {
 	return alamos.Report{
 		"protocol":  streamProtocol,
@@ -112,7 +112,8 @@ func (s *streamClient[RQ, RS]) Stream(
 			if err != nil {
 				return freighter.Context{Target: target}, err
 			}
-			if err = res.Body.Close(); err != nil {
+			_, err = io.Copy(io.Discard, res.Body)
+			if err = errors.Combine(err, res.Body.Close()); err != nil {
 				err = errors.Combine(err, conn.Close())
 				return freighter.Context{Target: target}, err
 			}
@@ -140,7 +141,10 @@ func (s *streamClient[RQ, RS]) Stream(
 			return oCtx, nil
 		}),
 	)
-	return stream, err
+	if err != nil {
+		return nil, err
+	}
+	return stream, nil
 }
 
 func ctxToHeaders(ctx freighter.Context) http.Header {
@@ -167,8 +171,11 @@ func (s *clientStream[RQ, RS]) Send(req RQ) error {
 	if s.sendClosed {
 		return freighter.ErrStreamClosed
 	}
-	s.peerCloseErr = s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
-	return s.peerCloseErr
+	err := s.send(WSMessage[RQ]{Type: WSMessageTypeData, Payload: req})
+	if err != nil {
+		s.setPeerError(err)
+	}
+	return err
 }
 
 func (s *clientStream[RQ, RS]) Receive() (RS, error) {

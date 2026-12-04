@@ -14,9 +14,12 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -36,12 +39,30 @@ var _ = Describe("Service", func() {
 		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
 		}))
+		secrets := secrettestutil.OpenService(
+			ctx,
+			db,
+			secret.ServiceConfig{EncryptionKey: secretsKey},
+		)
 		svc = MustOpen(opcua.OpenService(ctx, opcua.ServiceConfig{
-			DB: db,
+			DB:     db,
+			Status: statusSvc,
+			Secret: secrets,
+			Certificate: MustOpen(
+				certificate.OpenService(ctx, certificate.ServiceConfig{
+					DB:      db,
+					Secret:  secrets,
+					Status:  statusSvc,
+					Rack:    1,
+					HostKey: node.Identity.HostKey,
+				}),
+			),
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
@@ -51,16 +72,24 @@ var _ = Describe("Service", func() {
 	})
 
 	Describe("OpenService", func() {
-		It("Should reject a config missing the DB", func(ctx SpecContext) {
-			Expect(opcua.OpenService(ctx, opcua.ServiceConfig{})).Error().
-				To(MatchError(ContainSubstring("db: must be non-nil")))
-		})
+		DescribeTable("Should reject a config missing a required field",
+			func(ctx SpecContext, field string) {
+				Expect(opcua.OpenService(ctx, opcua.ServiceConfig{})).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry("db", "db"),
+			Entry("status", "status"),
+			Entry("secret", "secret"),
+			Entry("certificate", "certificate"),
+		)
 	})
 
 	Describe("Normalize", func() {
 		DescribeTable("Should lift an unversioned read config to array sampling",
 			func(ctx SpecContext, in msgpack.EncodedJSON, size int) {
-				out := MustSucceed(svc.Read.Normalize(ctx, db, 0, in))
+				out := MustSucceed(
+					MustSucceed(svc.Read.Decode(ctx, 0, in)).Normalize(ctx, db),
+				)
 				Expect(out["sampling"]).To(And(
 					HaveKeyWithValue("type", "array"),
 					HaveKeyWithValue("size", BeNumerically("==", size)),
@@ -98,7 +127,7 @@ var _ = Describe("Service", func() {
 		It("Should reject an unversioned read config with an unknown sampling", func(
 			ctx SpecContext,
 		) {
-			Expect(svc.Read.Normalize(ctx, db, 0, msgpack.EncodedJSON{
+			Expect(svc.Read.Decode(ctx, 0, msgpack.EncodedJSON{
 				"sampling": map[string]any{"type": "burst"},
 			})).Error().To(MatchError(validate.ErrValidation))
 		})
