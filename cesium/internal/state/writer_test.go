@@ -386,6 +386,35 @@ var _ = Describe("Writer", func() {
 				}), "sealed with no durable pointer")
 			})
 
+		It("Should keep a segment whose Create the log may hold, sealed with no "+
+			"samples, after a take back with its entry unknown", func() {
+			Expect(w.Commit(first())).To(Succeed())
+			durable(create(clk, 5, 5))
+			Expect(w.TakeBackUnknown()).To(Succeed())
+			Expect(segments(s.Channel(6))).To(Equal([]state.Segment{
+				{ID: data, Clock: 5, Version: 1, DataType: 4, Sealed: true},
+			}))
+			Expect(s.TakeDead()).To(BeEmpty())
+			c5, c6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(1, n, 0, 120, 120, slot(c5, 8), slot(c6, 4)))).
+				To(Succeed())
+		})
+
+		It("Should take a segment that a durable Seal buries out of the view of "+
+			"readers, and keep the other segments of its key", func() {
+			Expect(w.Commit(first())).To(Succeed())
+			durable(create(clk, 5, 5), create(data, 6, 5), first())
+			sealClk := MustSucceed(w.Seal(5))
+			buried := MustSucceed(w.NewSegment(5))
+			sealBuried := MustSucceed(w.Seal(5))
+			durable(&sealClk, create(buried, 5, 5), &sealBuried)
+			Expect(s.TakeDead()).To(Equal([]state.Dead{
+				{Segment: buried, Key: 5, Sequence: a.last()},
+			}))
+			Expect(segments(s.Channel(5))).To(ConsistOf(HaveField("ID", clk)))
+		})
+
 		It("Should take a commit over the samples that a take back cut, "+
 			"and refuse one over the durable data that it kept", func() {
 			Expect(w.Commit(first())).To(Succeed())
