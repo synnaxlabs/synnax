@@ -78,6 +78,14 @@ const std::string OUTBOX_FAILURE_MSG = "Failed to open outbox";
 /// @brief the message of the rack status when the outbox cannot send.
 const std::string OUTBOX_STUCK_MSG = "Outbox stuck";
 
+/// @brief the message of the rack status when the Arc status keys file has a fault.
+const std::string KEYS_WARNING_MSG = "Fault in Arc status keys file";
+
+/// @brief returns the warning of status keys at path that err kept from loading or
+/// from removing their temp files.
+status::Health
+keys_warning(const std::filesystem::path &path, const x::errors::Error &err);
+
 /// @brief returns the warning of an outbox in dir whose first call failed with err for
 /// stuck_after.
 status::Health outbox_stuck(
@@ -496,7 +504,8 @@ inline bool waits_out(const x::errors::Error &err, const bool reconnecting) {
 }
 
 /// @brief opens the status keys and the outbox of client in the data directory of cfg,
-/// and sets cfg.outbox_err and cfg.status_keys_store.
+/// and sets cfg.outbox_err and cfg.status_keys_store. Raises a warning on
+/// cfg.outbox_alert when the keys file has a fault.
 /// @returns the outbox, or null when it cannot open. The Driver then runs without it.
 std::unique_ptr<outbox::Outbox>
 open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client);

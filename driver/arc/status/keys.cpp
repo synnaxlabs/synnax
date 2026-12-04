@@ -51,6 +51,12 @@ decode(const std::string &payload) {
 x::errors::Error fs_error(const std::string &action, const std::error_code &ec) {
     return x::errors::Error(journal::BASE_ERROR, action + ": " + ec.message());
 }
+
+bool is_damage(const x::errors::Error &err) {
+    return err.matches(journal::CORRUPT) || err.matches(journal::UNKNOWN_MAGIC) ||
+           err.matches(journal::UNKNOWN_VERSION) ||
+           err.matches(journal::UNKNOWN_FLAG) || err.matches(journal::UNKNOWN_TYPE);
+}
 }
 
 x::errors::Error
@@ -58,8 +64,15 @@ keys_failure(const std::filesystem::path &path, const x::errors::Error &err) {
     return {
         err,
         "The Driver cannot load the status keys in " + path.string() + ": " +
-            err.data() + ". Move " + path.string() + " aside, then restart the Driver."
+            err.data() + ". Make sure that the Driver can read " + path.string() +
+            ", then restart the Driver."
     };
+}
+
+std::filesystem::path damaged_path(const std::filesystem::path &path) {
+    auto damaged = path;
+    damaged += ".damaged";
+    return damaged;
 }
 
 Keys::Keys(
@@ -97,46 +110,51 @@ std::pair<std::shared_ptr<Keys>, x::errors::Error> Keys::open(
         if (ec) return {nullptr, fs_error("failed to read " + path.string(), ec)};
         return {keys, x::errors::NIL};
     }
-    // A save syncs the whole file before it takes the place of the old one, so any
-    // damage is corruption.
-    auto [reader, err] = journal::Reader::open({
-        .path = path,
-        .magic = KEYS_MAGIC,
-        .types = {KEY_TYPE, CLUSTER_TYPE},
-    });
-    if (err) return {nullptr, err};
-    bool same_cluster = false;
-    while (true) {
-        auto [record, next_err] = reader->next();
-        if (next_err) return {nullptr, next_err};
-        if (!record) break;
-        if (record->type == CLUSTER_TYPE) {
-            same_cluster = record->payload == cluster;
-            continue;
-        }
-        auto [entry, decode_err] = decode(record->payload);
-        if (decode_err) return {nullptr, decode_err};
-        keys->put(entry.first, entry.second);
-    }
-    if (reader->cut() > 0)
-        return {
-            nullptr,
-            x::errors::Error(
-                journal::CORRUPT,
-                path.string() + " is cut off after byte " +
-                    std::to_string(reader->pos())
-            )
-        };
-    // Another cluster gave the keys, so its keys name no status of this one.
-    if (!same_cluster) {
+    const auto [same_cluster, err] = keys->load();
+    if (err && !is_damage(err)) return {nullptr, err};
+    if (err) keys->damaged = true;
+    // Damaged keys, or keys that another cluster gave, name no status of this one.
+    if (err || !same_cluster) {
         keys->entries.clear();
         keys->index.clear();
     }
-    return {keys, x::errors::NIL};
+    return {keys, err};
+}
+
+std::pair<bool, x::errors::Error> Keys::load() {
+    auto [reader, err] = journal::Reader::open({
+        .path = this->path,
+        .magic = KEYS_MAGIC,
+        .types = {KEY_TYPE, CLUSTER_TYPE},
+    });
+    if (err) return {false, err};
+    bool same_cluster = false;
+    while (true) {
+        auto [record, next_err] = reader->next();
+        if (next_err) return {false, next_err};
+        if (!record) break;
+        if (record->type == CLUSTER_TYPE) {
+            same_cluster = record->payload == this->cluster;
+            continue;
+        }
+        auto [entry, decode_err] = decode(record->payload);
+        if (decode_err) return {false, decode_err};
+        this->put(entry.first, entry.second);
+    }
+    if (reader->cut() > 0)
+        return {
+            false,
+            x::errors::Error(
+                journal::CORRUPT,
+                this->path.string() + " is cut off after byte " +
+                    std::to_string(reader->pos())
+            )
+        };
+    return {same_cluster, x::errors::NIL};
 }
 
 x::errors::Error
-Keys::save(const std::vector<std::pair<std::string, std::string>> &entries) const {
+Keys::save(const std::vector<std::pair<std::string, std::string>> &entries) {
     const auto tmp = temp_path(this->path);
     std::error_code ec;
     std::filesystem::remove(tmp, ec);
@@ -155,6 +173,10 @@ Keys::save(const std::vector<std::pair<std::string, std::string>> &entries) cons
         if (err = writer->write({.type = KEY_TYPE, .payload = encode(name, key)}); err)
             return err;
     if (err = writer->close(); err) return err;
+    if (this->damaged) {
+        if (err = x::fs::replace(this->path, damaged_path(this->path)); err) return err;
+        this->damaged = false;
+    }
     if (err = x::fs::replace(tmp, this->path); err) return err;
     const auto dir = this->path.parent_path();
     return x::fs::sync_dir(dir.empty() ? "." : dir);

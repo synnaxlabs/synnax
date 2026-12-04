@@ -57,6 +57,20 @@ outbox_failure(const std::filesystem::path &dir, const x::errors::Error &err) {
     };
 }
 
+status::Health
+keys_warning(const std::filesystem::path &path, const x::errors::Error &err) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = KEYS_WARNING_MSG,
+        .description = "The Driver cannot use the status keys file " + path.string() +
+                       ": " + sentence(err) +
+                       " Arc tasks still start. A status.set node can output no key "
+                       "until the Core takes its set. The next save replaces the "
+                       "file, and moves a damaged file to " +
+                       arc::status::damaged_path(path).string() + ".",
+    };
+}
+
 status::Health outbox_stuck(
     const std::filesystem::path &dir,
     const x::telem::TimeSpan &stuck_after,
@@ -138,13 +152,14 @@ open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
         // Another Driver can hold the outbox, so the keys file next to it stays as it
         // is.
         cfg.status_keys_store = {nullptr, cfg.outbox_err};
-    } else if (auto &[keys, keys_err] = cfg.status_keys_store; keys_err) {
+    } else if (auto &[keys, keys_err] = cfg.status_keys_store; keys == nullptr) {
         keys_err = arc::status::keys_failure(keys_path, keys_err);
         LOG(ERROR) << "[rack] " << keys_err.data();
-    } else if (const auto err = keys->remove_temps()) {
-        keys_err = arc::status::keys_failure(keys_path, err);
-        LOG(ERROR) << "[rack] " << keys_err.data();
-        keys = nullptr;
+    } else if (const auto err = keys->remove_temps(); err || keys_err) {
+        auto health = keys_warning(keys_path, keys_err ? keys_err : err);
+        LOG(WARNING) << health.message << ". " << health.description;
+        cfg.outbox_alert->raise(std::move(health));
+        keys_err = x::errors::NIL;
     }
     return std::move(outbox);
 }

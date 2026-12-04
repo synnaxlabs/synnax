@@ -403,9 +403,8 @@ TEST(OpenOutboxTest, RemovesAKeysTemp) {
     ASSERT_FALSE(std::filesystem::exists(temp));
 }
 
-/// @brief it should tell the user to move a damaged keys file aside, and keep the
-/// outbox open.
-TEST(OpenOutboxTest, ReportsADamagedKeysFile) {
+/// @brief it should start a damaged keys file with no keys, and raise a warning.
+TEST(OpenOutboxTest, WarnsOfADamagedKeysFile) {
     auto cfg = open_outbox_config();
     x::defer::defer cleanup([&] { std::filesystem::remove_all(cfg.state_dir); });
     const auto data = cfg.state_dir / DATA_DIR;
@@ -414,10 +413,12 @@ TEST(OpenOutboxTest, ReportsADamagedKeysFile) {
     std::ofstream(path, std::ios::binary) << std::string(2 * journal::HEADER_SIZE, 'x');
     const auto outbox = open_outbox(cfg, cfg.new_client());
     ASSERT_NE(outbox, nullptr);
-    const auto &[keys, err] = cfg.status_keys_store;
-    ASSERT_EQ(keys, nullptr);
-    ASSERT_MATCHES(err, journal::UNKNOWN_MAGIC);
-    EXPECT_TRUE(err.data().contains("Move " + path.string() + " aside"));
+    ASSERT_NE(ASSERT_NIL_P(cfg.status_keys_store), nullptr);
+    const auto health = cfg.outbox_alert->get();
+    ASSERT_TRUE(health.has_value());
+    EXPECT_EQ(health->variant, synnax::status::VARIANT_WARNING);
+    EXPECT_EQ(health->message, KEYS_WARNING_MSG);
+    EXPECT_TRUE(health->description.contains(path.string()));
 }
 
 /// @brief it should save the key of each set that the Core resolves.
