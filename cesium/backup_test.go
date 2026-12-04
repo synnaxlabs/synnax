@@ -263,8 +263,8 @@ var _ = Describe("Meta backup", func() {
 		It("Should lose no channel to a power loss before it returns", func(
 			ctx SpecContext,
 		) {
-			disk := MustSucceed(fault.New(fault.Config{}))
-			data := MustSucceed(disk.Sub("db"))
+			base := MustSucceed(fault.New(fault.Config{}))
+			data := MustSucceed(base.Sub("db"))
 			db := openDBOnFS(ctx, data)
 			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
@@ -272,19 +272,30 @@ var _ = Describe("Meta backup", func() {
 			db = openDBOnFS(ctx, data)
 			Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
 			Expect(db.Close()).To(Succeed())
-			disk.Writeback()
-			Expect(disk.Arm(fault.Config{SyncErrorRate: 1})).To(Succeed())
-
-			Expect(cesium.RestoreMeta(data, backup, "orphans")).
-				To(MatchError(syscall.EIO))
+			base.Writeback()
 			dir := channelKeyToPath(metaAddedCh.Key)
-			for key := range uint64(8) {
-				image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{
-					RunKey:            key + 1,
-					EntrySurvivalRate: 0.5,
-				})).Sub("db"))
-				moved := MustSucceed(image.Exists(path.Join("orphans", dir)))
-				Expect(image.Exists(dir)).To(Equal(!moved))
+			// Fail the first sync, then the second, and so on, until RestoreMeta
+			// succeeds.
+			for at := uint64(1); ; at++ {
+				disk := MustSucceed(base.Crash(fault.CrashConfig{}))
+				Expect(disk.Arm(fault.Config{SyncErrorAt: at})).To(Succeed())
+				data = MustSucceed(disk.Sub("db"))
+				err := cesium.RestoreMeta(data, backup, "orphans")
+				for key := range uint64(8) {
+					image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{
+						RunKey:            key + 1,
+						EntrySurvivalRate: 0.5,
+					})).Sub("db"))
+					moved := MustSucceed(image.Exists(path.Join("orphans", dir)))
+					Expect(image.Exists(dir)).To(Equal(!moved))
+					if err == nil {
+						Expect(moved).To(BeTrue())
+					}
+				}
+				if err == nil {
+					return
+				}
+				Expect(err).To(MatchError(syscall.EIO))
 			}
 		})
 	})
