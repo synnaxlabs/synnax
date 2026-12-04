@@ -8,13 +8,24 @@
 // included in the file licenses/APL.txt.
 
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Channel } from "@synnaxlabs/pluto";
+import type { ReactElement } from "react";
 
 import { Open } from "@/feature/channel/open";
 import { Search } from "@/platform/search";
 
+const Folder = ({ resource }: Search.DetailsProps): ReactElement | null => {
+  const { data } = Channel.useResult({
+    key: Number(resource.id.key),
+    includePath: true,
+  });
+  return data == null ? null : <Channel.Folder channel={data} />;
+};
+
 const SearchListItem = Search.createListItem({
   icon: <Icon.Channel />,
   useOnSelect: Open.use,
+  Details: Folder,
 });
 
 export const SEARCH_LIST_ITEMS: Search.ListItems = { channel: SearchListItem };

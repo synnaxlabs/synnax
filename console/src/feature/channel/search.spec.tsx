@@ -10,6 +10,7 @@
 import {
   channel as channelClient,
   DataType,
+  group,
   lineplot,
   log,
   type resource,
@@ -19,7 +20,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
@@ -41,10 +42,10 @@ const createChannel = async (overrides: Partial<channelClient.New> = {}) =>
 const SearchListItem = Channel.SEARCH_LIST_ITEMS.channel;
 if (SearchListItem == null) throw new Error("channel SearchListItem is not defined");
 
-const renderSearchItem = async (item: resource.Resource) => {
+const renderSearchItem = async (...items: resource.Resource[]) => {
   const Harness = (): ReactElement => {
     const staticProps = List.useStaticData<string, resource.Resource>({
-      data: [item],
+      data: items,
     });
     return (
       <Select.Frame<string, resource.Resource>
@@ -52,7 +53,9 @@ const renderSearchItem = async (item: resource.Resource) => {
         value={undefined}
         onChange={() => {}}
       >
-        <SearchListItem key={item.key} itemKey={item.key} index={0} />
+        {items.map((item, i) => (
+          <SearchListItem key={item.key} itemKey={item.key} index={i} />
+        ))}
       </Select.Frame>
     );
   };
@@ -61,7 +64,61 @@ const renderSearchItem = async (item: resource.Resource) => {
   return store;
 };
 
+const createFolder = async (parent?: group.Group): Promise<group.Group> =>
+  await client.groups.create(
+    parent == null
+      ? { name: uniqueName("folder"), scope: "channel" }
+      : { name: uniqueName("folder"), parent: group.resourceID(parent.key) },
+  );
+
+/** @returns the search item that shows the folder, with the text of its name. */
+const findItemOfFolder = async (folder: string): Promise<HTMLElement> => {
+  const item = (await screen.findByText(folder, { exact: true })).closest<HTMLElement>(
+    "[role='option']",
+  );
+  if (item == null) throw new Error(`no search item shows the folder ${folder}`);
+  return item;
+};
+
 describe("channel/search", () => {
+  it("shows the folder path after the name, so two channels of one name differ", async () => {
+    const outer = await createFolder();
+    const inner = await createFolder(outer);
+    const other = await createFolder();
+    const [nested, sibling] = await Promise.all([
+      createChannel({ group: inner.key }),
+      createChannel({ group: other.key }),
+    ]);
+    const name = uniqueName("pt");
+    await renderSearchItem(
+      createResource(channelClient.resourceID(nested.key), name),
+      createResource(channelClient.resourceID(sibling.key), name),
+    );
+    const nestedItem = await findItemOfFolder(`${outer.name}.${inner.name}`);
+    const siblingItem = await findItemOfFolder(other.name);
+    expect(nestedItem).not.toBe(siblingItem);
+    expect(within(nestedItem).getByText(name, { exact: true })).toBeDefined();
+    expect(within(siblingItem).getByText(name, { exact: true })).toBeDefined();
+  });
+
+  it("shows no folder for a channel at the top", async () => {
+    const folder = await createFolder();
+    const [top, inFolder] = await Promise.all([
+      createChannel(),
+      createChannel({ group: folder.key }),
+    ]);
+    await renderSearchItem(
+      createResource(channelClient.resourceID(top.key), top.name),
+      createResource(channelClient.resourceID(inFolder.key), inFolder.name),
+    );
+    await findItemOfFolder(folder.name);
+    const items = screen.getAllByRole("option");
+    expect(items.map((item) => item.textContent)).toEqual([
+      top.name,
+      `${inFolder.name}${folder.name}`,
+    ]);
+  });
+
   it("creates a line plot for the selection when no plot is focused", async () => {
     const ch = await createChannel();
     const proj = await client.projects.create({
